@@ -299,6 +299,16 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 .saved { color: var(--t-color-success); }
 ```
 
+#### The check of an app the assistant makes
+
+When the assistant in the Data Browser writes or changes an app, the app is run once, out of sight, before the assistant hears that it is saved. The app is opened, and its visible buttons are pressed once each (at most twenty). What it throws goes back to the assistant with the name of the button, together with the text the app shows.
+
+Nobody has read the code at that point, so the app does not get your data. In the check, `store` knows the app's name, where its tables are, and how their rows are defined: row classes, columns and the options of a select column. There are no rows, and other resources, files and services are refused. What the app creates, changes or deletes stays in the memory of the check. Questions, menus and pickers are answered without showing them.
+
+A `<form>` in an app frame never fires `submit`, as the sandbox does not allow forms. Give its button an `onclick`.
+
+`app check` for [connected AI agents](../app/connect-ai-agents.md) runs on the server with the same `store`. It opens the app in a stand-in for a web page and presses no buttons.
+
 ## As a table tab
 
 A packaged plugin's view can also be a tab on a table. A View in the table's `table-views` whose `view-kind` is the subject of the plugin's Installation renders that Installation's `ui.js` in the same frame drive apps use, with the same `store` (including `store.getData()` for the table, and `store.proxy`). The module exports `view({ root, store })`. Every Installation of a Release shares that Release's `ui.js`, so installing the plugin in many drives does not copy its code into each one.

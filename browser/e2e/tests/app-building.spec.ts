@@ -122,6 +122,29 @@ const WORKING = `export async function view({ root, store }) {
   line.textContent = 'Bord klaar: ' + Object.keys(tables ?? {}).join(', ');
   root.append(line);
 }`;
+/** Two tables, and a button whose handler reads a field that is not there. */
+const SAVES = `export async function view({ root, store }) {
+  const moves = (await store.getData()).tables['zetten'];
+  const games = (await store.getData()).tables['gespeelde-partijen'];
+  const { notatie } = await store.getColumns(moves.rowClass);
+  const { tegenstander } = await store.getColumns(games.rowClass);
+  const field = document.createElement('input');
+  const button = document.createElement('button');
+  const list = document.createElement('p');
+  button.textContent = 'Opslaan';
+  const draw = async () => {
+    const all = [...await store.getRows(moves), ...await store.getRows(games)];
+    list.textContent = 'Bewaard: ' + all.map(row => row.get(notatie) ?? row.get(tegenstander)).join(', ');
+  };
+  button.onclick = async () => {
+    const text = field.waarde.trim();
+    await store.newResource({ parent: moves.table, isA: [moves.rowClass], propVals: { [notatie]: text } });
+    await store.newResource({ parent: games.table, isA: [games.rowClass], propVals: { [tegenstander]: 'Oma' } });
+    await draw();
+  };
+  await draw();
+  root.append(field, button, list);
+}`;
 const appIn = (results: string[]) =>
   /"app":\s*"([^"]+)"/.exec(results.find(r => r.includes('"app":'))!)![1];
 const update =
@@ -262,6 +285,81 @@ test.describe('an app the assistant builds', () => {
       expect(model.requests.map(r => r.options?.num_ctx)).toEqual(
         Array(4).fill(65_536),
       );
+    } finally {
+      model.close();
+    }
+  });
+
+  test('has its buttons tried before it opens, and is fixed with a small edit', async ({
+    page,
+    browserDiagnostics,
+  }) => {
+    // The mistake in the app, once: in the check, not in front of anyone.
+    browserDiagnostics.expect(
+      'pageerror',
+      /Cannot read properties of undefined \(reading 'trim'\)/,
+      'the button of the first version is broken',
+    );
+    const edit =
+      (old: string) =>
+      (results: string[]): Reply => ({
+        calls: [
+          {
+            name: 'update_app',
+            arguments: {
+              app: appIn(results),
+              edits: [{ old, new: 'field.value' }],
+            },
+          },
+        ],
+      });
+    const model = await fakeOllama([
+      () => ({ calls: CREATE }),
+      update(SAVES),
+      edit('field.nergens'),
+      edit('field.waarde'),
+      () => ({ text: 'Klaar.' }),
+    ]);
+
+    const answer = async (request: number) => {
+      await expect
+        .poll(() => model.requests.length, { timeout: 30_000 })
+        .toBe(request + 1);
+
+      return model.requests[request].messages.at(-1)!.content;
+    };
+
+    try {
+      await useModel(page, model.url);
+      await openUnhostedDrive(page);
+      await sendChatMessage(page, 'Maak een schaak-app');
+      await model.next();
+      await expect(building(page)).toBeVisible({ timeout: 20_000 });
+
+      // It opens, so only pressing its button shows what is wrong.
+      await model.next();
+      const failed = await answer(2);
+      expect(failed).toContain('"ran":"failed"');
+      expect(failed).toContain('Pressing \\"Opslaan\\" threw');
+      expect(failed).toContain("reading 'trim'");
+      expect(failed).toContain('Opslaan Bewaard:');
+      await expect(building(page)).toBeVisible();
+
+      await model.next();
+      expect(await answer(3)).toContain('is not in the source');
+      await model.next();
+      expect(await answer(4)).toContain('"ran":"ok"');
+
+      const frame = page.locator('main').frameLocator('iframe');
+      // What the check saved is gone.
+      await expect(frame.getByText('Bewaard:')).toHaveText('Bewaard:', {
+        timeout: 20_000,
+      });
+      await frame.getByRole('textbox').fill('e4');
+      await frame.getByRole('button', { name: 'Opslaan' }).click();
+      await expect(frame.getByText('Bewaard:')).toHaveText('Bewaard: e4, Oma');
+      await model.next();
+      await expect(page.getByText('Klaar.')).toBeVisible();
     } finally {
       model.close();
     }

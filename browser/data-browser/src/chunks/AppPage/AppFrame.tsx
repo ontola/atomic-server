@@ -49,7 +49,7 @@ import {
   BackgroundDialog,
   type BackgroundDeclaration,
 } from './BackgroundDialog';
-import { answerWithoutData } from './checkBridge';
+import { CHECK_CLIENT, type AppCheck } from './appCheck';
 import { appErrorReporter } from './appErrorReporter';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
@@ -82,21 +82,11 @@ interface AppFrameProps {
    */
   resource?: string;
   /**
-   * Told once, when the app either finishes rendering or fails.
-   *
-   * This is what lets something other than a person watch an app run — the
-   * check that happens right after a model writes one, before it reports
-   * success.
+   * Run the app for this check instead of for a person. Its frame then talks
+   * to the check alone: nothing it asks reaches the store or the host's UI,
+   * as nobody has read its code yet.
    */
-  onOutcome?: (outcome: AppOutcome) => void;
-  /** Report the outcome, but do not draw the error bar. For an unattended run. */
-  silent?: boolean;
-  /**
-   * Run the app with no access to data: its requests are answered by
-   * `answerWithoutData`, never by the store. For the automatic check, which
-   * runs code nobody has read yet.
-   */
-  withoutData?: boolean;
+  check?: AppCheck;
 }
 
 /** Changing installation or destination must discard source tokens and pending replies. */
@@ -104,7 +94,7 @@ export function AppFrame(props: AppFrameProps | CollectionAppFrameProps) {
   if ('bundle' in props) return <CollectionAppFrame {...props} />;
 
   // The check runs an app to find out whether it is finished.
-  return props.withoutData ? (
+  return props.check ? (
     <InstalledAppFrame {...props} />
   ) : (
     <FinishedAppFrame {...props} />
@@ -170,42 +160,37 @@ interface RefreshProps {
 
 /** Finds the app's code, then runs exactly that once the gate lets it. */
 function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
-  const { app, drive, onOutcome } = props;
+  const { app, drive, check } = props;
   const store = useStore();
   const [actor] = useCurrentAgent();
   const [code, setCode] = useState<AppCode | NoAppCode>();
   const [attempt, setAttempt] = useState(0);
-  const onOutcomeRef = useRef(onOutcome);
-  useEffect(() => {
-    onOutcomeRef.current = onOutcome;
-  }, [onOutcome]);
 
   useEffect(() => {
     let cancelled = false;
 
-    void loadAppCode(store, app, drive).then(found => {
-      if (!cancelled) setCode(found);
-    });
+    void loadAppCode(store, app, drive, check ? CHECK_CLIENT : undefined).then(
+      found => {
+        if (!cancelled) setCode(found);
+      },
+    );
 
     return () => {
       cancelled = true;
     };
-  }, [store, app, drive, attempt]);
+  }, [store, app, drive, check, attempt]);
 
   // The app never got as far as running: no token, no entry point, no source.
   // Reported as a failure like any other, so a caller waiting on an outcome
   // hears now rather than sitting out the timeout for a verdict of "unknown".
   useEffect(() => {
     if (code && 'problem' in code) {
-      onOutcomeRef.current?.({
-        ok: false,
-        phase: 'load',
-        message:
-          code.problem ??
+      check?.failed(
+        code.problem ??
           /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.',
-      });
+      );
     }
-  }, [code]);
+  }, [check, code]);
 
   if (!code) return <LoaderBlock />;
 
@@ -222,7 +207,7 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
   const session = <AppFrameSession {...props} code={code} />;
 
   // The automatic check, which nobody is there to answer for.
-  if (props.withoutData) return session;
+  if (check) return session;
 
   return (
     <OpenAppGate
@@ -269,9 +254,7 @@ function AppFrameSession({
   table,
   view,
   resource: pageOf,
-  onOutcome,
-  silent,
-  withoutData,
+  check,
   code: { hash, script, src, srcDoc, source: ownSource },
   onRefresh,
 }: AppFrameProps & RefreshProps & { code: AppCode }): React.JSX.Element {
@@ -292,12 +275,6 @@ function AppFrameSession({
   const frameRef = useRef<HTMLIFrameElement>(null);
   /** Names this open view to the server, which lets one at a time work. */
   const [frameOwner] = useState(() => crypto.randomUUID());
-  // Held in a ref so an inline callback does not tear down the listener — and
-  // with it every subscription — on each render.
-  const onOutcomeRef = useRef(onOutcome);
-  useEffect(() => {
-    onOutcomeRef.current = onOutcome;
-  }, [onOutcome]);
   // Subject to the store's unsubscribe, so a view that re-renders does not
   // accumulate a listener per render and get told about one change N times.
   const bridgeRef = useRef<FrameBridge | undefined>(undefined);
@@ -365,7 +342,7 @@ function AppFrameSession({
     // What goes wrong from here on, for the app's author. A check is not
     // somebody using the app, and without a server there is nobody to tell.
     const errors =
-      withoutData || store.noServer || !driveHasServer(store, drive)
+      check || store.noServer || !driveHasServer(store, drive)
         ? undefined
         : appErrorReporter(async batch => {
             // The app reads what this person may read, and an error can hold
@@ -395,6 +372,13 @@ function AppFrameSession({
         : originalSession;
       const message = data as Record<string, unknown>;
 
+      // Before anything that reads, writes, draws host UI or forwards keys.
+      if (check) {
+        check.handle(message, session);
+
+        return;
+      }
+
       if (message.type === '__atomic_plugin_error') {
         const failure: AppError = {
           message: String(message.message ?? 'Something went wrong.'),
@@ -403,30 +387,12 @@ function AppFrameSession({
         };
         errors?.report(failure);
         setAppError(failure);
-        onOutcomeRef.current?.({ ok: false, ...failure });
 
         return;
       }
 
       if (message.type === '__atomic_plugin_console') {
         errors?.report({ phase: 'console', message: String(message.message) });
-
-        return;
-      }
-
-      if (message.type === '__atomic_plugin_rendered') {
-        onOutcomeRef.current?.({
-          ok: true,
-          children: typeof message.children === 'number' ? message.children : 0,
-        });
-
-        return;
-      }
-
-      // Before anything that reads, writes, draws host UI or forwards keys.
-      if (withoutData) {
-        if (isHostRequest(data))
-          session.post(answerWithoutData(data, { app, table }));
 
         return;
       }
@@ -605,7 +571,10 @@ function AppFrameSession({
       () => {
         if (ownSource === undefined) return;
         frame.contentWindow?.postMessage(
-          appFrameSources({ source: ownSource, client: VIEW_CLIENT_SOURCE }),
+          appFrameSources({
+            source: ownSource,
+            client: check ? CHECK_CLIENT : VIEW_CLIENT_SOURCE,
+          }),
           '*',
         );
       },
@@ -631,7 +600,7 @@ function AppFrameSession({
     ownSource,
     handleUI,
     forwardKey,
-    withoutData,
+    check,
     frameOwner,
   ]);
 
@@ -738,7 +707,7 @@ function AppFrameSession({
 
   return (
     <Wrapper>
-      {appError && !silent && (
+      {appError && (
         <ErrorBar role='alert'>
           <BarText>
             <strong>This app hit an error.</strong> {appError.message}
@@ -751,7 +720,7 @@ function AppFrameSession({
           </Row>
         </ErrorBar>
       )}
-      {outdated && !silent && (
+      {outdated && !check && (
         <Bar role='status'>
           <BarText>
             This app was updated. Refresh to use the new version.
@@ -793,11 +762,12 @@ function AppFrameSession({
         // false silently — the button does nothing and nothing says why. Still
         // no allow-same-origin, so the frame stays null-origin and cannot
         // touch this page.
-        sandbox='allow-scripts allow-modals'
+        // A check has no person to ask, so there it stays away.
+        sandbox={check ? 'allow-scripts' : 'allow-scripts allow-modals'}
         // So an app can go full screen (`element.requestFullscreen()`); a
         // frame is not allowed to without it. `allow` alone: Chrome warns
         // that it overrides a legacy `allowfullscreen` next to it.
-        allow='fullscreen'
+        allow={check ? undefined : 'fullscreen'}
         title='App'
       />
     </Wrapper>
@@ -824,13 +794,8 @@ interface BackgroundAsk {
   reply: (reply: HostReply) => void;
 }
 
-/** How a run of an app ended. */
-export type AppOutcome =
-  | { ok: true; children: number }
-  | ({ ok: false } & AppError);
-
 /** What the frame told us went wrong. */
-export interface AppError {
+interface AppError {
   message: string;
   stack?: string;
   /** Whether the app failed to open at all, or broke while being used. */

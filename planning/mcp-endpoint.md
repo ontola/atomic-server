@@ -283,7 +283,11 @@ The source names it by its subject.
 **The check** (`app_check.rs`, `plugin-runtime/src/check.js`) opens the module
 in the embedded QuickJS with a small DOM and the real `viewClient.js`, answered
 by a store without data: no network, no secrets, no capabilities, 5 seconds,
-and the runtime's fuel and memory limits. An error counts as `broken` only when
+and the runtime's fuel and memory limits. That store (`checkHost` in
+`checkAnswers.js`) knows how the app's own tables are defined (`known_of` in
+`app.rs`, `readCheckedApp.ts` in the browser) and keeps what the app writes in
+memory. The browser's check also presses the buttons; here that would need the
+promise loop of `lib.rs` for every press, so it is not done. An error counts as `broken` only when
 nothing the stand-in lacks was touched before it. A name or a property that
 browsers have and the stand-in does not (`browser-names.txt`, generated from
 Chromium), a layout measure, or an answer the store made up turns the verdict

@@ -300,9 +300,9 @@ fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
         Ok(module)
     };
     let answers = module("answers", of_input("answers")?)?;
-    let answer: Function = answers.get("answerWithoutData").map_err(ours)?;
+    let host: Function = answers.get("checkHost").map_err(ours)?;
     let no_data: String = answers.get("CHECK_NO_DATA_MESSAGE").map_err(ours)?;
-    globals.set("__checkAnswer", answer).map_err(ours)?;
+    globals.set("__checkHost", host).map_err(ours)?;
     let store: rquickjs::Value = module("store", of_input("client")?)?
         .get("store")
         .map_err(ours)?;

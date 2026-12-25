@@ -12,10 +12,14 @@
 //! say who has access. See [`NewApp`] for how narrow that is, and
 //! `planning/mcp-endpoint.md` ("Apps") for why it is safe.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use atomic_lib::{
     agents::{Agent, ForAgent},
+    class_constraints::effective_constraint,
     db::app_agent::{AppAgent, AppAgentKey},
     hierarchy::check_write,
     schema::json_schema::{
@@ -83,11 +87,43 @@ app open APP
 
 const PREFACE: &str = "AN APP IS THE LAST RESORT. A table with saved views (table, kanban by status, calendar, timer, issues) has drag and drop, live sync, undo, filters, sorting and totals already: when rows in columns are what someone needs, make a table with create --class table, not an app.";
 
-const HOW: &str = "WORK LIKE THIS. Run app create first, without a source: the person sees the app at once, and the answer has the subjects of the app, its table and its columns. Then write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone) and run app update APP < view.js, which checks it. Until a check passes, whoever opens the app sees that it is being built, not an error. Make other tables the app needs under it, with create --class table --parent APP, and use their subjects in the source. The check opens the app on the server, in a small stand-in for a web page, with no data: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Atomic asks a person once whether they trust an app before it opens.
+const HOW: &str = "WORK LIKE THIS. Run app create first, without a source: the person sees the app at once, and the answer has the subjects of the app, its table and its columns. Then write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone) and run app update APP < view.js, which checks it. Until a check passes, whoever opens the app sees that it is being built, not an error. Make other tables the app needs under it, with create --class table --parent APP, and use their subjects in the source. The check opens the app on the server, in a small stand-in for a web page. It knows the app's tables and columns but no rows, presses no buttons, and what the app saves in it is gone afterwards: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Atomic asks a person once whether they trust an app before it opens.
 A long source can be sent in parts: cat > view.js <<'EOF' in one call, cat >> view.js <<'EOF' in the next, then app update APP < view.js.";
 
 fn help() -> String {
     format!("{USAGE}\n\n{HOW}\n\n{PREFACE}\n\n{}", GUIDE.trim())
+}
+
+/// What a check may know of each kind of definition (`readCheckedApp.ts`).
+const TABLE: &[&str] = &[urls::NAME, urls::IS_A, urls::CLASSTYPE_PROP, urls::PARENT];
+const ROW_CLASS: &[&str] = &[
+    urls::SHORTNAME,
+    urls::NAME,
+    urls::DESCRIPTION,
+    urls::IS_A,
+    urls::REQUIRES,
+    urls::RECOMMENDS,
+    urls::CONSTRAINTS,
+];
+const COLUMN: &[&str] = &[
+    urls::SHORTNAME,
+    urls::NAME,
+    urls::DESCRIPTION,
+    urls::IS_A,
+    urls::DATATYPE_PROP,
+    urls::CLASSTYPE_PROP,
+    urls::ALLOWS_ONLY,
+];
+const OPTION: &[&str] = &[
+    urls::SHORTNAME,
+    urls::NAME,
+    urls::IS_A,
+    urls::COLOR,
+    urls::EMOJI,
+];
+
+fn text(resource: &Resource, property: &str) -> Option<String> {
+    resource.get(property).ok().map(|value| value.to_string())
 }
 
 /// The commands of the shell, with `app` added.
@@ -434,14 +470,13 @@ impl AppHost<'_> {
     // ---- check ----
 
     /// Checks a source, as the source of `app` when there is one: the check
-    /// then knows the app's columns.
+    /// then knows the app's tables and their columns.
     async fn checked(&self, source: String, app: Option<&str>, clock: &Clock) -> Json {
         let mut page = json!({ "app": app.unwrap_or("did:ad:the-app-being-checked") });
         if let Some(app) = app {
             if let Ok(app) = self.open(app).await {
-                if let Some(table) = app.part("app-data") {
-                    page["schema"] = self.columns_of(&table).await.unwrap_or_default();
-                    page["table"] = json!(table);
+                if let Some(known) = self.known_of(&app).await {
+                    page = known;
                 }
             }
         }
@@ -469,35 +504,104 @@ impl AppHost<'_> {
         Ok(check)
     }
 
-    /// The row class of a table and its properties: what an app looks up
-    /// before it draws anything. Definitions, not data.
-    async fn columns_of(&self, table: &str) -> Option<Json> {
-        let text = |resource: &Resource, property: &str| {
-            resource.get(property).ok().map(|value| value.to_string())
-        };
-        let row_class = text(&self.read(table).await.ok()?, urls::CLASSTYPE_PROP)?;
-        let class = self.read(&row_class).await.ok()?;
-        let mut terms = vec![row_class.clone()];
-        for list in [urls::REQUIRES, urls::RECOMMENDS] {
-            if let Ok(value) = class.get(list) {
-                terms.extend(value.to_subjects(None).unwrap_or_default());
-            }
+    /// All a check may know of an app: where its tables are and how their rows
+    /// are defined, which is what an app looks up before it draws anything.
+    /// Never a row, a value or a person, as nobody read the code yet. The
+    /// browser hands over the same (`readCheckedApp.ts`, with the reasons).
+    async fn known_of(&self, app: &App) -> Option<Json> {
+        let store = &self.appstate.store;
+        let subject = app.subject();
+        let main = app.part("app-data")?;
+        let row_class = text(&self.read(&main).await.ok()?, urls::CLASSTYPE_PROP);
+        let mut data = json!({ "table": main, "rowClass": row_class });
+        // By name, as `setAppTables` in `plugin-app.ts` stores them.
+        let named: Json = app
+            .part("plugin-schemas")
+            .and_then(|stored| serde_json::from_str(&stored).ok())
+            .unwrap_or_default();
+        let named = named["tables"].as_object().cloned().unwrap_or_default();
+        let mut tables: BTreeSet<String> = named
+            .values()
+            .filter_map(|each| each["table"].as_str().map(String::from))
+            .collect();
+        if tables.contains(&main) {
+            data["tables"] = Json::Object(named);
         }
+        tables.insert(main);
+
         let mut resources = Map::new();
-        for subject in terms {
-            let Ok(resource) = self.read(&subject).await else {
+        resources.insert(
+            subject.clone(),
+            self.fields_of(&app.resource, &[urls::NAME]),
+        );
+        for table in tables {
+            let Some((resource, fields)) = self.definition(&table, urls::TABLE, TABLE).await else {
                 continue;
             };
-            let mut props: Json =
-                serde_json::from_str(&resource.to_json_ad(Some(self.origin)).ok()?).ok()?;
-            props.as_object_mut()?.remove("@id");
-            let title = text(&resource, urls::NAME).or_else(|| text(&resource, urls::SHORTNAME));
-            resources.insert(
-                subject.clone(),
-                json!({"subject": subject, "props": props, "title": title}),
-            );
+            // Another table is named, as the app may know it, but not described.
+            let above = resource.get_parent_tree(store).await.unwrap_or_default();
+            if !above.iter().any(|r| r.get_subject().as_str() == subject) {
+                continue;
+            }
+            resources.insert(table, fields);
+
+            let Some(row_class) = text(&resource, urls::CLASSTYPE_PROP) else {
+                continue;
+            };
+            let Some((class, fields)) = self.definition(&row_class, urls::CLASS, ROW_CLASS).await
+            else {
+                continue;
+            };
+            resources.insert(row_class.clone(), fields);
+
+            for list in [urls::REQUIRES, urls::RECOMMENDS] {
+                let columns = class.get(list).and_then(|value| value.to_subjects(None));
+                for column in columns.unwrap_or_default() {
+                    let Some((_, fields)) = self.definition(&column, urls::PROPERTY, COLUMN).await
+                    else {
+                        continue;
+                    };
+                    let classes = std::slice::from_ref(&row_class);
+                    let allowed = effective_constraint(store, classes, &column).await;
+                    resources.insert(column, fields);
+
+                    for option in allowed.enum_values.iter().flatten() {
+                        let Some(option) = option.as_str() else {
+                            continue;
+                        };
+                        if let Some((_, fields)) = self.definition(option, urls::TAG, OPTION).await
+                        {
+                            resources.insert(option.to_string(), fields);
+                        }
+                    }
+                }
+            }
         }
-        Some(json!({"rowClass": row_class, "resources": resources}))
+
+        Some(json!({ "app": subject, "data": data, "resources": resources }))
+    }
+
+    /// `subject` when it is a `class`, with only these fields of it: the lists
+    /// a definition is found through can hold the subject of anything.
+    async fn definition(
+        &self,
+        subject: &str,
+        class: &str,
+        fields: &[&str],
+    ) -> Option<(Resource, Json)> {
+        let resource = self.read(subject).await.ok()?;
+        let fields = self.fields_of(&resource, fields);
+        resource.has_class(class).then_some((resource, fields))
+    }
+
+    fn fields_of(&self, resource: &Resource, fields: &[&str]) -> Json {
+        let mut props: Map<String, Json> = resource
+            .to_json_ad(Some(self.origin))
+            .ok()
+            .and_then(|props| serde_json::from_str(&props).ok())
+            .unwrap_or_default();
+        props.retain(|property, _| fields.contains(&property.as_str()));
+        Json::Object(props)
     }
 
     // ---- errors ----

@@ -14,7 +14,7 @@ import guide from './appGuide.md?raw';
 export const CREATE_APP_DESCRIPTION =
   "Create an app: a custom screen, written in JavaScript, backed by the user's own data.\n\n" +
   'THIS IS THE LAST RESORT. There are three ways to give someone a screen, and you take the FIRST one that fits.\n\n' +
-  "  1. A READY-MADE TEMPLATE. Call list_table_templates and actually look. There is already an issue tracker, a CRM pipeline, project tasks, a time tracker, expenses, a reading list, a grocery list, a workout log, plant care and a guest list. These are the most complete and most tested answer in the product: the CRM one alone arrives with a kanban pipeline grouped by stage, deal value summed and broken down per stage, and a computed 'days since contact' column. Take one with create_table_from_template, then adapt it with add_table_columns and configure_view. \n" +
+  "  1. A READY-MADE TEMPLATE. Call list_table_templates and actually look. There is already an issue tracker, a CRM pipeline, project tasks, a time tracker, expenses, a reading list, a grocery list, a workout log, plant care and a guest list. The CRM one alone arrives with a kanban pipeline grouped by stage, deal value summed and broken down per stage, and a computed 'days since contact' column. Take one with create_table_from_template, then adapt it with add_table_columns and configure_view. \n" +
   '  2. A TABLE WITH VIEWS. No template fits, but the thing is still rows. create_table builds the columns and the saved views in one call.\n' +
   '  3. THIS TOOL. Only when neither of the above can express it.\n\n' +
   'Rungs 1 and 2 are CONFIGURATION: drag-and-drop, live sync between people, undo, keyboard navigation and export already work. What you write by hand starts with none of that.\n\n' +
@@ -33,6 +33,6 @@ export const CREATE_APP_DESCRIPTION =
   '  1. create_app, without `source`. `columns` are the fields of its rows. It returns at once: the app, its own table as `data`, and the subject of every column. The user is shown the app, with a sign that it is still being built.\n' +
   '  2. create_table for each FURTHER table the app needs, after create_app has returned. Leave out `parent`: the table goes under the app, the only place the app can write to. Never make a table before the app.\n' +
   '  3. update_app with the full `source`, using the subjects from 1 and 2.\n' +
-  "  4. The code is RUN, and the result comes back as `ran`. If it is anything but 'ok' you are not finished: fix it with update_app again. The app opens for the user once it runs. Never tell them it is ready while `ran` says otherwise.\n" +
+  "  4. The code is RUN without the user's data: the app is opened and its buttons are pressed. `ran` says how that went. 'failed' or 'blank': fix it with `edits` in update_app. 'unknown' or `couldNotTell`: no reason to change code. 'ok': nothing threw, so now compare `shows` with what was asked. The app opens for the user once it runs. Never tell them it is ready before that.\n" +
   'Never call create_app a second time for the same app.\n\n' +
   `${guide.trim()}`;
