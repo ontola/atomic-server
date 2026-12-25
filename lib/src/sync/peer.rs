@@ -76,6 +76,19 @@ pub fn get_node_id() -> Option<&'static str> {
     NODE_ID.get().map(|s| s.as_str())
 }
 
+/// Sign `message` as this node. Gives the NodeID in hex, which is the Ed25519
+/// public key to check with, and the signature. `None` when this store never
+/// started a node.
+///
+/// The same key proves who this node is to its peers. So `context` is put in
+/// front of the message: name the one purpose of the signature in it, and it
+/// can serve for nothing else.
+pub fn sign_as_node(store: &Db, context: &str, message: &str) -> Option<(String, [u8; 64])> {
+    let signed = format!("{context}\n{message}");
+    let (node, signature) = super::node_key::sign(store, signed.as_bytes())?;
+    Some((node.to_string(), signature))
+}
+
 const DEVICE_NAME_KEY: &[u8] = b"_device_name";
 
 /// Get the persisted device name.

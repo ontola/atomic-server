@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `GET /access-statement?subject=…&right=read|write&nonce=…`: a statement signed with the node key of the server that you have that right on a resource, for a service that cannot look into the drive. Only rights in your own name count, not what everybody may do, and only for drives this server hosts. It is valid for two minutes. In `atomic_lib`: `hierarchy::check_own_rights` and `sync::peer::sign_as_node`.
+
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: the tray menu has "New Resource…" and "Settings…", which open in the main window on the drive you have open there.

@@ -109,6 +109,13 @@ fn stored(store: &Db) -> Option<SecretKey> {
     Some(SecretKey::from_bytes(&bytes.try_into().ok()?))
 }
 
+/// Sign `message` with the stored key. Gives the NodeID, which is the public
+/// key to check with, and the signature; `None` when there is no key yet.
+pub(super) fn sign(store: &Db, message: &[u8]) -> Option<(EndpointId, [u8; 64])> {
+    let key = stored(store)?;
+    Some((key.public(), key.sign(message).to_bytes()))
+}
+
 fn create(store: &Db, machine: Option<Fingerprint>) -> SecretKey {
     let key = SecretKey::generate();
     let mut operations = vec![insert(IROH_SECRET_KEY, key.to_bytes().to_vec())];

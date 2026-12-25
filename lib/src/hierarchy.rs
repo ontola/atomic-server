@@ -275,6 +275,8 @@ struct RightsWalk {
     /// `false` while the subject is being resolved, `true` once it was denied.
     /// An allowed subject ends the whole walk, so it is never looked up again.
     seen: std::sync::Mutex<std::collections::HashMap<String, bool>>,
+    /// Only rights the agent has itself count, see [`check_own_rights`].
+    own_only: bool,
 }
 
 fn chain_too_deep_err(subject: &crate::Subject) -> crate::errors::AtomicError {
@@ -818,6 +820,25 @@ pub fn check_rights<'a>(
     })
 }
 
+/// [`check_rights`], counting only rights that `for_agent_enum` has itself.
+/// What everybody may do counts for nothing, on the resource and on all its
+/// parents, so the public agent is always refused. For deciding who takes part
+/// in something, where "anyone may look at this" is not an invitation.
+pub fn check_own_rights<'a>(
+    store: &'a impl Storelike,
+    resource: &'a Resource,
+    for_agent_enum: &'a ForAgent,
+    right: Right,
+) -> AsyncResult<'a, AtomicResult<String>> {
+    Box::pin(async move {
+        let walk = RightsWalk {
+            own_only: true,
+            ..Default::default()
+        };
+        check_rights_step(store, resource, for_agent_enum, right, None, &walk, 0).await
+    })
+}
+
 fn check_rights_impl<'a, S: Storelike>(
     store: &'a S,
     resource: &'a Resource,
@@ -856,6 +877,7 @@ fn check_rights_impl<'a, S: Storelike>(
         // own payload, could show a name at all; everything else read a 401 and
         // rendered a stub. Writing is untouched — still owner-only.
         if matches!(right, Right::Read)
+            && !walk.own_only
             && crate::identifiers::is_agent_id(&crate::agents::migrate_legacy_agent_subject(
                 resource.get_subject().as_str(),
             ))
@@ -869,7 +891,7 @@ fn check_rights_impl<'a, S: Storelike>(
         // to the ID, so the rule never rests on a write path having checked
         // them. Only the resource itself; it grants nothing to children.
         // Hashed Classes follow once their IDs land.
-        if matches!(right, Right::Read) && depth == 0 {
+        if matches!(right, Right::Read) && depth == 0 && !walk.own_only {
             let subject = resource.get_subject().pure_id();
             if crate::property_identity::is_property_id(&subject)
                 && crate::commit::verify_property_genesis(&subject, resource.get_propvals()).is_ok()
@@ -946,6 +968,9 @@ fn check_rights_impl<'a, S: Storelike>(
             if let Ok(arr_val) = resource.get(&prop) {
                 for s in arr_val.to_subjects(None)? {
                     match s.as_str() {
+                        // Before the arm below, which would match a caller
+                        // that is the public agent itself.
+                        urls::PUBLIC_AGENT if walk.own_only => {}
                         urls::PUBLIC_AGENT => {
                             return Ok(format!(
                                 "PublicAgent has been granted rights in {}",
@@ -1482,6 +1507,91 @@ mod test {
     /// holding a public folder and a private drafts folder. Publishing and
     /// unpublishing are re-parenting between the two, so the public/private
     /// boundary is a real authorization boundary rather than a status label.
+    /// Rights for everybody, on the resource or on any parent, are not rights
+    /// of the agent itself. Rights by name are, wherever they are granted.
+    #[tokio::test]
+    async fn own_rights_leave_out_what_everybody_may_do() {
+        use super::{check_own_rights, check_rights, Right};
+        use crate::{agents::ForAgent, urls, Resource};
+
+        let store = crate::Store::init().await.unwrap();
+        store.populate().await.unwrap();
+        let node = store.create_agent(Some("node")).await.unwrap();
+        store.set_default_agent(node);
+        let reader = store.create_agent(Some("reader")).await.unwrap();
+        let writer = store.create_agent(Some("writer")).await.unwrap();
+        let stranger = store.create_agent(Some("stranger")).await.unwrap();
+
+        let everyone_and = |agent: &crate::agents::Agent| {
+            Value::ResourceArray(vec![
+                urls::PUBLIC_AGENT.into(),
+                agent.subject.to_string().into(),
+            ])
+        };
+        let mut drive = Resource::new("internal:/own-drive".into());
+        drive
+            .set_unsafe(urls::READ.into(), everyone_and(&reader))
+            .unwrap();
+        drive
+            .set_unsafe(urls::WRITE.into(), everyone_and(&writer))
+            .unwrap();
+        store.add_resource(&drive).await.unwrap();
+        let mut folder = Resource::new("internal:/own-folder".into());
+        folder
+            .set_unsafe(
+                urls::PARENT.into(),
+                Value::AtomicUrl(drive.get_subject().clone()),
+            )
+            .unwrap();
+        folder
+            .set_unsafe(
+                urls::WRITE.into(),
+                Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]),
+            )
+            .unwrap();
+        store.add_resource(&folder).await.unwrap();
+        let mut page = Resource::new("internal:/own-page".into());
+        page.set_unsafe(
+            urls::PARENT.into(),
+            Value::AtomicUrl(folder.get_subject().clone()),
+        )
+        .unwrap();
+        store.add_resource(&page).await.unwrap();
+
+        let cases = [
+            (ForAgent::from(&reader), true, false),
+            (ForAgent::from(&writer), true, true),
+            (ForAgent::from(&stranger), false, false),
+            (ForAgent::Public, false, false),
+        ];
+        for resource in [&drive, &folder, &page] {
+            for (agent, reads, writes) in &cases {
+                for (right, own) in [(Right::Read, reads), (Right::Write, writes)] {
+                    let what = format!("{right:?} on {} for {agent}", resource.get_subject());
+                    assert!(
+                        check_rights(&store, resource, agent, right).await.is_ok(),
+                        "everybody has {what}"
+                    );
+                    assert_eq!(
+                        check_own_rights(&store, resource, agent, right)
+                            .await
+                            .is_ok(),
+                        *own,
+                        "{what}"
+                    );
+                }
+            }
+        }
+
+        // Anyone may read an Agent, which makes nobody its own reader.
+        let agent = store.get_resource(&reader.subject).await.unwrap();
+        for (who, own) in [(&stranger, false), (&reader, true)] {
+            let who = ForAgent::from(who);
+            let allowed = check_own_rights(&store, &agent, &who, Right::Read).await;
+            assert_eq!(allowed.is_ok(), own, "{who}");
+        }
+    }
+
     #[tokio::test]
     async fn a_public_folder_in_a_private_drive_publishes_only_its_own_children() {
         let store = crate::Store::init().await.unwrap();
