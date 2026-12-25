@@ -1,6 +1,4 @@
-import styled from 'styled-components';
 import { ComboBox } from '@components/ComboBox';
-import { Column } from '@tomic/ui/components/Row';
 import { AIProvider } from '@components/AI/aiContstants';
 import { type AIModelIdentifier } from '../types';
 import { ModelInfoLayout } from './ModelInfoLayout';
@@ -62,59 +60,22 @@ export const OllamaModelSelector: React.FC<OllamaModelSelectorProps> = ({
     );
   }
 
-  const currentModel = models.find(m => m.model === selectedModel.id);
-  const options = models.map(model => ({
-    label: model.name,
-    searchLabel: model.model.toLowerCase(),
-    value: model.model,
-  }));
-
   return (
-    <Column>
-      <Column gap='0.2rem'>
-        <ModelAmount>{models.length} Models</ModelAmount>
-        <ComboBox
-          selectedItem={selectedModel.id}
-          options={options}
-          onSelect={value => {
-            const newVal = {
-              id: value ?? selectedModel.id,
-              provider: AIProvider.Ollama,
-            };
-            onSelect(newVal);
-          }}
-        />
-      </Column>
-      {currentModel ? (
-        <ModelInfoLayout
-          About={
-            <ModelDetailsTable>
-              <span>Format:</span>
-              <span> {currentModel.details?.format}</span>
-              <span>Parent Model:</span>
-              <span> {currentModel.details?.parent_model || '-'}</span>
-              <span>Family:</span>
-              <span> {currentModel.details?.family}</span>
-              <span>Parameter Size:</span>
-              <span> {currentModel.details?.parameter_size}</span>
-            </ModelDetailsTable>
-          }
-        />
-      ) : (
-        <ModelInfoLayout.Empty>Select a model</ModelInfoLayout.Empty>
-      )}
-    </Column>
+    <ComboBox
+      ariaLabel='Model'
+      selectedItem={selectedModel.id}
+      options={models.map(model => ({
+        label: model.name,
+        searchLabel: model.model.toLowerCase(),
+        description: model.details?.parameter_size,
+        value: model.model,
+      }))}
+      onSelect={value =>
+        onSelect({
+          id: value ?? selectedModel.id,
+          provider: AIProvider.Ollama,
+        })
+      }
+    />
   );
 };
-
-const ModelAmount = styled.div`
-  font-size: 0.8em;
-  color: ${p => p.theme.colors.textLight};
-`;
-
-const ModelDetailsTable = styled.div`
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: ${p => p.theme.size()};
-  row-gap: 0.2rem;
-`;

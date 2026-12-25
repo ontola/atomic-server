@@ -219,6 +219,7 @@ msgid "Give the agent access to skills that provide domain-specific knowledge an
 msgstr "Gib dem Agenten Zugriff auf Skills mit Fachwissen und Anleitungen. Eine Liste der Skills wird am Ende der Systemanweisung ergänzt."
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Model"
@@ -602,30 +603,11 @@ msgstr "Denkt nach"
 msgid "Loading..."
 msgstr "Wird geladen …"
 
-#. 0: models.length
 #. 0: modelList.length
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "{0} Models"
 msgstr "{0}-Modelle"
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Format:"
-msgstr "Format:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parent Model:"
-msgstr "Übergeordnetes Modell:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Family:"
-msgstr "Familie:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parameter Size:"
-msgstr "Parameteranzahl:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "Select a model"
 msgstr "Modell auswählen"
@@ -18688,5 +18670,9 @@ msgid "{0} (included)"
 msgstr "{0} (inklusive)"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
-msgid "Sends after the current reply · click to cancel"
-msgstr "Wird nach der aktuellen Antwort gesendet · klicken zum Abbrechen"
+msgid "Click to cancel this message"
+msgstr "Klicken, um diese Nachricht abzubrechen"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Sends after the current reply"
+msgstr "Wird nach der aktuellen Antwort gesendet"

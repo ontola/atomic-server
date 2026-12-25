@@ -9,13 +9,16 @@ import { AIProvider } from '@components/AI/aiContstants';
 import { OllamaModelSelector } from './OllamaModelSelector';
 
 vi.mock('@tomic/lib', () => ({ pageRequestSignal: () => undefined }));
-vi.mock('@tomic/ui/components/Row', () => ({ Column: 'div' }));
 vi.mock('@tomic/ui/components/Loader', () => ({ LoaderBlock: 'div' }));
 vi.mock('@tomic/resource-ui/components/ErrorLook', () => ({
   ErrorLook: 'span',
 }));
 vi.mock('@components/Tabs', () => ({ TAB_PANEL_HAS_ERROR_CLASS: 'has-error' }));
-vi.mock('@components/ComboBox', () => ({ ComboBox: () => null }));
+vi.mock('@components/ComboBox', () => ({
+  ComboBox: ({ options }: { options: { label: string }[] }) => (
+    <span>{options.map(option => option.label).join()}</span>
+  ),
+}));
 vi.mock('./ModelInfoLayout', () => {
   const ModelInfoLayout = () => null;
   ModelInfoLayout.Empty = 'div';
@@ -66,7 +69,7 @@ it('lists the models Ollama answers with', async () => {
   const view = renderSelector(() =>
     json({ models: [{ name: 'qwen:test', model: 'qwen:test' }] }),
   );
-  await waitFor(() => expect(view.getByText('1 Models')).toBeTruthy());
+  await waitFor(() => expect(view.getByText('qwen:test')).toBeTruthy());
 });
 
 it('says so when Ollama has no models yet', async () => {

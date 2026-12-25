@@ -330,7 +330,7 @@ export function LiveConversation(props: Props) {
         : state === 'speaking'
           ? 'Stop speaking'
           : state === 'waiting'
-            ? 'Sends after the current reply · click to cancel'
+            ? 'Click to cancel this message'
             : 'Processing · click to cancel';
 
   return (
@@ -345,6 +345,9 @@ export function LiveConversation(props: Props) {
             aria-label='Speech preview'
           >
             {words}
+            {state === 'waiting' && (
+              <WaitingNote>Sends after the current reply</WaitingNote>
+            )}
           </WordPreview>,
           micRef.current.ownerDocument.body,
         )}
@@ -425,4 +428,8 @@ const WordPreview = styled.span`
   box-shadow: 0 2px 12px rgb(0 0 0 / 15%);
   font-size: 0.9rem;
   pointer-events: none;
+`;
+const WaitingNote = styled.small`
+  display: block;
+  color: ${p => p.theme.colors.textLight};
 `;
