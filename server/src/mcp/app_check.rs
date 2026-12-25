@@ -20,7 +20,7 @@ pub fn is_broken(check: &Value) -> bool {
 pub async fn check(source: String, page: Value, left: i64) -> Value {
     use std::time::Duration;
 
-    use crate::plugins::js_runtime::{embedded_runtime, NoCapabilities};
+    use crate::plugins::{js_runtime::embedded_runtime, run_places::WithoutHost};
 
     /// An app opens in a fraction of a second. This is for one that does not.
     const MOST: Duration = Duration::from_secs(5);
@@ -43,7 +43,7 @@ pub async fn check(source: String, page: Value, left: i64) -> Value {
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
         runtime
-            .run_within(&source, &input, NoCapabilities, MOST)
+            .run_without_host(WithoutHost::Check, &source, &input, MOST)
             .await
             .map_err(|e| e.to_string())
     });
@@ -58,8 +58,9 @@ pub async fn check(source: String, page: Value, left: i64) -> Value {
             )
         }
         Ok(Err(e)) => could_not_tell(&format!("The check failed: {e}")),
-        // No runtime in this server, or one that does not start.
-        Ok(Ok(Err(e))) => could_not_tell(&format!("This server cannot check apps: {e}")),
+        // No runtime in this server, one that does not start, or a server that
+        // runs as many plugins as it can.
+        Ok(Ok(Err(e))) => could_not_tell(&format!("This server could not check the app: {e}")),
         // Out of time, fuel or memory.
         Ok(Ok(Ok(Err(e)))) => could_not_tell(&format!(
             "The check did not get to an answer, as with an endless loop: {e}"

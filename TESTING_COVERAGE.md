@@ -2734,7 +2734,13 @@ selection now includes the sandbox; the updated container gate has not been run.
 
 - `plugins/triggers.rs`: transactional event backlog while no listener runs or a
   review is pending, preserving a waiting event when auto-execution is enabled,
-  and subprocess termination/reopen before notification delivery.
+  and subprocess termination/reopen before notification delivery. A run cut off
+  midway is not repeated until the trigger is reactivated.
+- `plugins/run_places.rs`: how many plugin runs work at once, one drive's share,
+  the place requests leave free, waking who waits, and a plugin that starts
+  JavaScript itself; `plugins/triggers.rs`: a drive that has its share does not
+  hold up another drive's trigger, and its own runs later. Not covered: the `429`
+  through HTTP.
 - `plugins/sync_worker.rs`: completed-review grant requirement, pinned background
   execution, no repeat on a quiet tick, and hard restart midway through a saved
   session without a browser or duplicate Atomic create.
