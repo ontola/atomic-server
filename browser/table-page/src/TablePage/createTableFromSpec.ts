@@ -1165,6 +1165,8 @@ export async function buildTableFromSpec(
     addToOntology: (resource: Resource) => Promise<void>;
     /** Stable app-owned setup key. Repeating the same spec resumes its resources. */
     installationKey?: string;
+    /** Runs once the table can hold rows, before its views are made. */
+    onTable?: (table: string, rowClass: string) => Promise<void>;
   },
 ): Promise<BuildTableResult> {
   if (opts.installationKey)
@@ -1241,6 +1243,7 @@ export async function buildTableFromSpec(
   });
   await table.save();
   closeTable();
+  await opts.onTable?.(table.subject, rowClass.subject);
 
   try {
     return await fillTable();

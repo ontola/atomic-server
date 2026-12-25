@@ -12,6 +12,9 @@ vi.mock('@tomic/resource-ui/components/Tag/tagColours', () => ({
   tagColours: ['blue', 'red', 'green'],
 }));
 
+vi.mock('./createTableFromSpec.js', () => ({ buildTableFromSpec: vi.fn() }));
+
+const { buildTableFromSpec } = await import('./createTableFromSpec.js');
 const {
   createAssignedTask,
   pickTaskTable,
@@ -126,4 +129,49 @@ describe('createAssignedTask', () => {
       expect(save).toHaveBeenCalledTimes(1);
     },
   );
+
+  describe('in a drive without a task table', () => {
+    const save = vi.fn(async () => {});
+    const store = {
+      getDrive: () => 'drive',
+      getResource: async () => ({ get: () => undefined }),
+      newResource: vi.fn(async () => ({ subject: 'row', save })),
+    } as unknown as Store;
+
+    const create = () => {
+      vi.spyOn(CollectionBuilder.prototype, 'build').mockReturnValue({
+        getAllMembers: async () => [],
+      } as unknown as Collection);
+
+      return createAssignedTask(store, {
+        drive: 'drive',
+        agent: 'me',
+        name: 'Call Jan',
+        addToOntology: vi.fn(),
+      });
+    };
+
+    it('saves the task before the table has its views', async () => {
+      vi.mocked(buildTableFromSpec).mockImplementation(
+        async (_store, _spec, { onTable }) => {
+          await onTable!('table', 'class');
+
+          // The views never come: the app was closed.
+          return new Promise(() => {});
+        },
+      );
+
+      expect(await create()).toBe('row');
+      expect(save).toHaveBeenCalledOnce();
+      expect(store.newResource).toHaveBeenCalledWith(
+        expect.objectContaining({ parent: 'table', isA: 'class' }),
+      );
+    });
+
+    it('says so when there is no table to put it in', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      vi.mocked(buildTableFromSpec).mockRejectedValue(new Error('no rights'));
+      await expect(create()).rejects.toThrow('no rights');
+    });
+  });
 });
