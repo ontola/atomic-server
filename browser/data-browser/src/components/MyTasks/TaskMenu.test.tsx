@@ -1,7 +1,14 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, renderHook } from '@testing-library/react';
+import {
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+} from '@testing-library/react';
+import { createPortal } from 'react-dom';
 import { taskSchema, type Resource } from '@tomic/react';
 import type { ResourceMenuOptions } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { subscribeAssignDialog } from '../Assign/assignDialogState';
@@ -37,26 +44,28 @@ afterEach(cleanup);
 
 type Row = Parameters<typeof useTaskMenu>[0];
 
+function rowProps(row: Partial<Row>, assignees = [me]): Row {
+  return {
+    resource: {
+      subject: 'did:ad:task',
+      get: (property: string) =>
+        property === taskSchema.properties.assignees ? assignees : undefined,
+    } as unknown as Resource,
+    me,
+    title: 'Water the plants',
+    done: false,
+    canWrite: true,
+    standIn: false,
+    drive: 'did:ad:other',
+    onToggleDone: vi.fn(),
+    button: { current: null },
+    ...row,
+  };
+}
+
 function menuOf(row: Partial<Row>, assignees = [me]) {
-  const resource = {
-    subject: 'did:ad:task',
-    get: (property: string) =>
-      property === taskSchema.properties.assignees ? assignees : undefined,
-  } as unknown as Resource;
-  const { result } = renderHook(() =>
-    useTaskMenu({
-      resource,
-      me,
-      title: 'Water the plants',
-      done: false,
-      canWrite: true,
-      standIn: false,
-      drive: 'did:ad:other',
-      onToggleDone: vi.fn(),
-      button: { current: null },
-      ...row,
-    }),
-  );
+  const props = rowProps(row, assignees);
+  const { result } = renderHook(() => useTaskMenu(props));
   result.current.openMenu({} as React.MouseEvent);
   const options = open.mock.calls[0][2] as ResourceMenuOptions;
 
@@ -100,4 +109,25 @@ it('does not move or trash the assignment behind a comment or checklist item', (
     'comment',
     'history',
   ]);
+});
+
+it('leaves a right-click in the date field that the row opened alone', () => {
+  const props = rowProps({});
+
+  function TaskRow() {
+    const { openMenu } = useTaskMenu(props);
+
+    return (
+      <div onContextMenu={openMenu}>
+        <span>Title</span>
+        {createPortal(<input aria-label='Due date' />, document.body)}
+      </div>
+    );
+  }
+
+  render(<TaskRow />);
+  fireEvent.contextMenu(screen.getByLabelText('Due date'));
+  expect(open).not.toHaveBeenCalled();
+  fireEvent.contextMenu(screen.getByText('Title'));
+  expect(open).toHaveBeenCalledOnce();
 });

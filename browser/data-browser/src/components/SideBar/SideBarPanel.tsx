@@ -32,8 +32,6 @@ const DRAG_THRESHOLD = 6;
 
 export interface SideBarPanelProps {
   panel: Panel;
-  /** Optional initial filters for the full page. */
-  pageURL?: string;
   pageLabel?: string;
   badge?: React.ReactNode;
   /** A summary that moves into the panel's content when expanded. */
@@ -55,7 +53,6 @@ export interface SideBarPanelProps {
 export function SideBarPanel({
   children,
   panel,
-  pageURL,
   pageLabel,
   badge,
   collapsedSummary,
@@ -166,7 +163,7 @@ export function SideBarPanel({
   const interactions: React.ButtonHTMLAttributes<HTMLButtonElement> = {
     ...longPress.handlers,
     onClick: () => {
-      navigate(pageURL ?? path);
+      navigate(path);
       if (!sideBarDockable) setSideBarLocked(false);
     },
     onPointerDown: e => {

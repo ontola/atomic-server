@@ -137,6 +137,31 @@ class _ChatsScreenState extends State<ChatsScreen> {
   bool _timing = false;
 
   List<TaskItem> _assigned = const [];
+
+  /// SharedPreferences key: whether My tasks looks through all drives, as last
+  /// chosen on its page (per device).
+  static const allDrivesKey = 'my_tasks_all_drives';
+  bool _allDrives = false;
+  late final Future<void> _allDrivesRead = _loadAllDrives();
+
+  Future<void> _loadAllDrives() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      _allDrives = p.getBool(allDrivesKey) ?? false;
+    } catch (_) {}
+  }
+
+  void _setAllDrives(bool all) {
+    if (all == _allDrives) return;
+    setState(() {
+      _allDrives = all;
+      _tasks = _loadTasks();
+    });
+    SharedPreferences.getInstance()
+        .then((p) => p.setBool(allDrivesKey, all))
+        .catchError((Object _) => false);
+  }
+
   final _completing = <String>{};
 
   /// Those of [_completing] whose row still shows its check, for
@@ -166,7 +191,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         _assigned.firstWhere((t) => t.subject == timer.task,
             orElse: () => _bareTask(timer.task, timer.title)),
       for (final task in _assigned)
-        if (driveKey(task.drive) == driveKey(_drive) &&
+        if ((_allDrives || driveKey(task.drive) == driveKey(_drive)) &&
             task.subject != timer?.task &&
             !_left(task.subject))
           task,
@@ -215,6 +240,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     });
     final list = await widget.api.myTasks();
     final timed = await timer;
+    await _allDrivesRead;
     if (!mounted || read != _taskRead) return _visibleTasks();
     _assigned = list;
     _ticks.removeWhere((s, _) => !_ticking.contains(s));
@@ -917,7 +943,13 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   /// The calls of a section's page. `taskDrives` is what My tasks looks
   /// through on "all drives", the open one first: "New task" writes there.
+  /// `taskScope` is the choice between that and the open drive, when the page
+  /// opens and when it changes.
   Future<String> _pageCall(String method, String args) async {
+    if (method == 'taskScope') {
+      if (mounted) _setAllDrives((jsonDecode(args) as List).first == 'all');
+      return 'true';
+    }
     if (method != 'taskDrives') return widget.api.embedCall(method, args);
     final drive = _drive;
     final drives = await _drives.catchError((_) => _driveList);
@@ -1132,7 +1164,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
         void toggle() => setState(() => open
             ? _unfolded.remove(task.subject)
             : _unfolded.add(task.subject));
-        final details = taskDetails(context, task, subtasks: subtasks);
+        final elsewhere = driveKey(task.drive) != driveKey(_drive);
+        final details = taskDetails(context, task,
+            subtasks: subtasks, drive: elsewhere ? task.driveName : '');
         final timerButton = TaskTimerButton(
           key: ValueKey('task-timer-${task.subject}'),
           timer: timer,
@@ -1163,7 +1197,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
               detailWidget: details.isEmpty
                   ? null
                   : taskDetailLine(details,
-                      project: task.parentName, count: count),
+                      project: task.parentName,
+                      count: count,
+                      restShare: elsewhere ? 0.75 : 1),
               // The one-line rows of a desktop sidebar have the timer alone, as
               // the web's sidebar.
               trailing: compact

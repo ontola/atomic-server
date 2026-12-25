@@ -30,6 +30,7 @@ import {
 import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
 import { Button, ButtonClean } from '@tomic/ui/components/Button';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import type { TaskScope } from '../../hooks/useMyTasks';
 import { useNewTask } from '../../hooks/useNewTask';
 import { useSettings } from '../../helpers/AppSettings';
 import {
@@ -90,7 +91,7 @@ const model = selectStatusModel(taskSchema.properties.status, [
 ]);
 
 export interface TaskFilters {
-  scope?: 'all';
+  scope: TaskScope;
   status?: 'done' | 'all';
 }
 
@@ -183,7 +184,7 @@ export function MyTasksList({
           <Scope role='group' aria-label='Drives'>
             <ScopeButton
               aria-pressed={!all}
-              onClick={() => onChange({ ...filters, scope: undefined })}
+              onClick={() => onChange({ ...filters, scope: 'drive' })}
             >
               This drive
             </ScopeButton>
