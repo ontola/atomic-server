@@ -64,6 +64,10 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
     isUnhostedSubject: () => false,
+    resources: new Map(),
+    normalizeSubject: (subject: string) => subject,
+    getSyncStatus: () => ({ serverConnected: false }),
+    outbox: { whenHydrated: async () => undefined, getEntry: () => undefined },
     getResource: async (subject: string) => ({
       subject,
       error: undefined,
@@ -491,6 +495,53 @@ describe('writing as the app', () => {
 
     expect(order).toEqual(['write', 'reread did:ad:mine']);
   });
+
+  it.each([
+    ['before', 0],
+    ['just after', 10],
+  ])(
+    'does not re-read what the socket brought %s the answer',
+    async (_, delay) => {
+      const store = fakeStore({ 'did:ad:mine': APP });
+      const fetchResourceFromServer = vi.fn(async () => undefined);
+      const listeners = new Set<() => void>();
+      const held: Record<string, unknown> = { p: 'old', gone: 1 };
+
+      const push = () => {
+        held.p = ['new'];
+        delete held.gone;
+        listeners.forEach(listener => listener());
+      };
+
+      Object.assign(store, {
+        fetchResourceFromServer,
+        resources: new Map([
+          ['did:ad:mine', { get: (property: string) => held[property] }],
+        ]),
+        getSyncStatus: () => ({ serverConnected: true }),
+        on: (_event: string, listener: () => void) => {
+          listeners.add(listener);
+
+          return () => listeners.delete(listener);
+        },
+      });
+      if (delay) setTimeout(push, delay);
+      else push();
+      await handleRequest(
+        store,
+        APP,
+        DRIVE,
+        req('save', {
+          subject: 'did:ad:mine',
+          propVals: { p: ['new'] },
+          remove: ['gone'],
+        }),
+      );
+      expect(held).toEqual({ p: ['new'] });
+      expect(fetchResourceFromServer).not.toHaveBeenCalled();
+      expect(listeners.size).toBe(0);
+    },
+  );
 
   it('reports a landed save as saved even when the re-read fails', async () => {
     const store = fakeStore({ 'did:ad:mine': APP });
@@ -1385,6 +1436,42 @@ describe('proxyPlatforms', () => {
       'https://proxy.example/catalog/apps',
       expect.objectContaining({ credentials: 'omit', redirect: 'error' }),
     );
+  });
+
+  it('keeps an icon only when it is an image to show in an <img>', async () => {
+    const svg = 'data:image/svg+xml,%3Csvg%3E';
+    const icons: Record<string, [unknown, boolean]> = {
+      svg: [svg, true],
+      'svg-base64': ['data:image/svg+xml;base64,PHN2Zz4=', true],
+      png: ['data:image/png;base64,iVBORw0KGgo=', true],
+      https: ['https://proxy.example/logo.svg', true],
+      http: ['http://proxy.example/logo.svg', false],
+      html: ['data:text/html,<b>x</b>', false],
+      script: ['javascript:alert(1)', false],
+      markup: ['<svg onload="alert(1)">', false],
+      relative: ['/logo.svg', false],
+      long: [svg + 'x'.repeat(20_000), false],
+      object: [{ url: svg }, false],
+    };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json({
+          platforms: Object.entries(icons).map(([id, [icon]]) => ({
+            id,
+            icon,
+          })),
+        }),
+      ),
+    );
+
+    const { platforms } = (await call()) as {
+      platforms: { id: string; icon?: string }[];
+    };
+    expect(platforms).toHaveLength(Object.keys(icons).length);
+
+    for (const { id, icon } of platforms)
+      expect(icon, id).toBe(icons[id][1] ? icons[id][0] : undefined);
   });
 
   it('reports a proxy without an app index', async () => {

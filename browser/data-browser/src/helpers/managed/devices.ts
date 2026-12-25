@@ -16,9 +16,13 @@
 import { managedFetch } from './api';
 import { getManagedAccount } from './session';
 import { getLocalServerOrigin, isRunningInTauri } from '../tauri';
-import { pairAndSync } from '../pairing';
+import { fetchManagedInfo } from '../managedServer';
+import { syncPeer } from '../pairing';
+import { isValidNodeDid, nodeDidToRaw } from '../serverOntology';
 import { readKnownPeers, writeKnownPeers } from '../knownPeers';
-import { nodeId as parseNodeId, type Agent } from '@tomic/lib';
+import type { Agent } from '@tomic/lib';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
 const DEVICE_ID_KEY = 'atomic-device-id';
 
@@ -33,13 +37,7 @@ export type DeviceRecord = {
   last_seen: number;
 };
 
-/**
- * Stable per-install identifier; the key of our own directory record.
- *
- * Exported because Cloud Vault derives its lane id from the same value — one
- * install should be one lane, and minting a second identifier would give the
- * same device two lanes that each start at segment 1.
- */
+/** Stable per-install identifier; the key of our own directory record. */
 export function getOrCreateDeviceId(): string | null {
   if (typeof localStorage === 'undefined') return null;
 
@@ -55,16 +53,6 @@ export function getOrCreateDeviceId(): string | null {
   } catch {
     return null;
   }
-}
-
-function rotateDeviceId(): string | null {
-  try {
-    localStorage.removeItem(DEVICE_ID_KEY);
-  } catch {
-    return null;
-  }
-
-  return getOrCreateDeviceId();
 }
 
 function describeThisDevice(): { name: string; platform: string } {
@@ -89,71 +77,67 @@ function describeThisDevice(): { name: string; platform: string } {
   return { name: 'Computer', platform: 'linux' };
 }
 
-function isValidNodeDid(value: string): boolean {
-  const raw = parseNodeId(value)?.split(':')[0] ?? '';
-
-  return /^[0-9a-f]{64}$/i.test(raw);
-}
-
 /**
  * The Iroh node identity of THIS device's embedded server. Only meaningful in
  * the Tauri app (desktop/Android), where the app is the node — a plain web tab
- * has no node of its own (`/iroh-node-id` there would name the connected
- * server, not this device).
+ * has no node of its own (`/server` there names the connected server, not this
+ * device).
  */
 async function fetchOwnNodeDid(): Promise<string | null> {
   if (!isRunningInTauri()) return null;
 
-  try {
-    // Absolute origin: a bare path resolves against `tauri.localhost` (the
-    // bundled assets), not the embedded server that owns the node identity.
-    const response = await fetch(`${getLocalServerOrigin()}/iroh-node-id`);
-    const data = await response.json();
+  // Absolute origin: a bare path resolves against `tauri.localhost` (the
+  // bundled assets), not the embedded server that owns the node identity.
+  const { nodeId } = await fetchManagedInfo(getLocalServerOrigin());
 
-    return typeof data.nodeId === 'string' && isValidNodeDid(data.nodeId)
-      ? data.nodeId
-      : null;
-  } catch {
-    return null;
-  }
+  return isValidNodeDid(nodeId) ? nodeId : null;
 }
 
-async function putDeviceRecord(
-  deviceId: string,
-  body: { name: string; platform: string; node_id: string },
-): Promise<Response> {
-  return managedFetch(`/devices/${deviceId}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+/** The embedded server answers only once its node has started, which can take
+ * longer than the account does. */
+async function waitForOwnNodeDid(): Promise<string | null> {
+  for (let attempt = 0; attempt < NODE_START_SECONDS; attempt++) {
+    const nodeDid = await fetchOwnNodeDid();
+
+    if (nodeDid || !isRunningInTauri()) return nodeDid;
+
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+
+  return null;
 }
 
 /**
- * Register/refresh this device in the account's directory. Tauri-only (see
- * fetchOwnNodeDid). A 409 means the stored device id belongs to another
- * account (shared machine that switched accounts): rotate the id and retry
- * once, so each account gets its own record instead of fighting over one.
+ * The key of this device's directory record, a UUID made from the account and
+ * the node id. Not `atomic-device-id`: that comes along when someone copies
+ * their profile to a new computer, and the two would share one record. With
+ * the account in it, two accounts on one computer have a record each.
  */
-async function upsertOwnDeviceRecord(): Promise<void> {
-  const nodeDid = await fetchOwnNodeDid();
+function directoryId(accountKey: string, nodeDid: string): string {
+  const hex = bytesToHex(
+    sha256(utf8ToBytes(`${accountKey}\n${nodeDidToRaw(nodeDid)}`)),
+  );
 
-  if (!nodeDid) return;
+  // Version 8 (custom), variant 10.
+  return [
+    hex.slice(0, 8),
+    hex.slice(8, 12),
+    `8${hex.slice(13, 16)}`,
+    `8${hex.slice(17, 20)}`,
+    hex.slice(20, 32),
+  ].join('-');
+}
 
-  const deviceId = getOrCreateDeviceId();
-
-  if (!deviceId) return;
-
-  const body = { ...describeThisDevice(), node_id: nodeDid };
-  const response = await putDeviceRecord(deviceId, body);
-
-  if (response.status === 409) {
-    const freshId = rotateDeviceId();
-
-    if (freshId) {
-      await putDeviceRecord(freshId, body);
-    }
-  }
+/** Register/refresh this device in the account's directory. */
+async function upsertOwnDeviceRecord(
+  recordId: string,
+  nodeDid: string,
+): Promise<void> {
+  await managedFetch(`/devices/${recordId}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...describeThisDevice(), node_id: nodeDid }),
+  });
 }
 
 /**
@@ -162,7 +146,9 @@ async function upsertOwnDeviceRecord(): Promise<void> {
  * the two flows apart). Existing entries win: never overwrite a label or
  * lastSync the user already has.
  */
-async function seedKnownPeersFromDirectory(): Promise<string[]> {
+async function seedKnownPeersFromDirectory(
+  own: { recordId: string; nodeDid: string } | null,
+): Promise<string[]> {
   if (typeof localStorage === 'undefined') return [];
 
   const response = await managedFetch(`/devices`, {});
@@ -170,28 +156,38 @@ async function seedKnownPeersFromDirectory(): Promise<string[]> {
   if (!response.ok) return [];
 
   const devices = (await response.json()) as DeviceRecord[];
-  const ownDeviceId = getOrCreateDeviceId();
-  const ownNodeDid = await fetchOwnNodeDid();
-
+  const registered = devices.some(d => d.device_id === own?.recordId);
   const peers = readKnownPeers();
 
-  const known = new Set(peers.map(peer => peer.nodeId.toLowerCase()));
+  // By hex: a record may spell the same node `did:ad:node:` or `atomic:node:`.
+  const known = new Set(peers.map(peer => nodeDidToRaw(peer.nodeId)));
   const otherDevices: string[] = [];
   let added = false;
 
   for (const device of devices) {
-    if (device.device_id === ownDeviceId) continue;
     if (!isValidNodeDid(device.node_id)) continue;
-    if (device.node_id === ownNodeDid) continue;
+
+    const raw = nodeDidToRaw(device.node_id);
+
+    if (own && raw === nodeDidToRaw(own.nodeDid)) {
+      // Older versions kept this device under `atomic-device-id`.
+      if (registered && device.device_id !== own.recordId) {
+        await managedFetch(`/devices/${device.device_id}`, {
+          method: 'DELETE',
+        }).catch(() => undefined);
+      }
+
+      continue;
+    }
 
     // Every other device in the account is a candidate to auto-connect to —
     // including ones already in the local list (they may not be connected yet).
     otherDevices.push(device.node_id);
 
-    if (known.has(device.node_id.toLowerCase())) continue;
+    if (known.has(raw)) continue;
 
     peers.push({ nodeId: device.node_id, label: device.name });
-    known.add(device.node_id.toLowerCase());
+    known.add(raw);
     added = true;
   }
 
@@ -205,12 +201,10 @@ async function seedKnownPeersFromDirectory(): Promise<string[]> {
 
 /**
  * Dial the account's other devices so a fresh sign-in syncs WITHOUT a manual
- * "Sync now" (the last mile of zero-scan pairing). Each `/iroh-sync` reconciles
- * the drive AND registers the peer in the node's known-peers table, after which
- * the reconnect loop (`sync::peer::start`) keeps it live. Tauri-only — a web tab
- * has no node to dial from. Best-effort: an offline peer just throws and is
- * retried by the reconnect loop / the next sign-in. Same-agent only, which the
- * directory guarantees (it lists this account's devices) and AUTH enforces.
+ * "Sync now" (the last mile of zero-scan pairing). `automatic`: the node keeps
+ * the connection live, but does not pair the device for the drive. Tauri-only:
+ * a web tab has no node to dial from. An offline peer just throws; the
+ * reconnect loop or the next start tries again.
  */
 async function autoConnectPeers(
   nodeIds: string[],
@@ -221,10 +215,15 @@ async function autoConnectPeers(
 
   await Promise.allSettled(
     nodeIds.map(nodeId =>
-      pairAndSync(nodeId, drive, agent).catch(() => undefined),
+      syncPeer(nodeId, drive, agent, { automatic: true }).catch(
+        () => undefined,
+      ),
     ),
   );
 }
+
+/** Relay and node checks included, a slow start stays well under this. */
+const NODE_START_SECONDS = 60;
 
 let syncedThisSession = false;
 
@@ -243,12 +242,28 @@ export async function syncDeviceDirectory(
 
   const account = await getManagedAccount().catch(() => null);
 
-  if (!account) return;
+  if (!account || syncedThisSession) return;
 
   syncedThisSession = true;
 
-  await upsertOwnDeviceRecord().catch(() => undefined);
-  const peerNodeIds = await seedKnownPeersFromDirectory().catch(
+  const nodeDid = await waitForOwnNodeDid();
+  const own = nodeDid && {
+    nodeDid,
+    recordId: directoryId(account.email, nodeDid),
+  };
+
+  if (own) {
+    await upsertOwnDeviceRecord(own.recordId, own.nodeDid).catch(
+      () => undefined,
+    );
+  } else if (isRunningInTauri()) {
+    // Not announced and unable to dial: leave it to the next call.
+    syncedThisSession = false;
+
+    return;
+  }
+
+  const peerNodeIds = await seedKnownPeersFromDirectory(own || null).catch(
     () => [] as string[],
   );
   await autoConnectPeers(peerNodeIds, drive, agent);

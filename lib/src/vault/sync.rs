@@ -27,12 +27,14 @@
 
 use super::dek::DriveVaultKey;
 use super::envelope::{self, ObjectKind};
+use super::lane::OwnLane;
 pub use super::object_key::{
     blob_object_key, blob_prefix, checkpoint_key, checkpoint_prefix, drive_prefix, lane_prefix,
     parse_blob_key, parse_checkpoint_key, parse_segment_key, segment_key,
 };
 use super::pack::{Deletions, Pack, PackEntry};
 use super::parts::{self, ObjectSplit, Sealed};
+use super::staged::{keep_envelopes, write_rows, Merged, Staged, StagedDoc};
 use super::store::VaultObjectStore;
 use crate::db::{plugin_release::PluginRelease, Db};
 use crate::errors::AtomicResult;
@@ -42,6 +44,7 @@ use crate::storelike::Storelike;
 use crate::Subject;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use tokio::sync::OwnedMutexGuard;
 
 /// A resource's Loro oplog version vector, as peer-id string → counter.
 ///
@@ -131,6 +134,12 @@ pub struct LaneState {
     /// ([`Pack::releases`]), so a delta carries each one once.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub releases: BTreeSet<String>,
+    /// Lanes this store wrote before it kept a lane of its own. Copies of the
+    /// data on other computers may still write such a lane, and their
+    /// checkpoints cover segments they never read. So what is read from these
+    /// lanes does not count as stored: this device ships it again in its own.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub unsure_lanes: BTreeSet<String>,
 }
 
 /// How many earlier checkpoints one checkpoint declares it contains
@@ -193,7 +202,7 @@ impl LaneState {
     /// incremental. The alternative would be inventing version vectors for
     /// history we never recorded, which would silently skip ops that were never
     /// backed up.
-    fn decode(bytes: &[u8]) -> Self {
+    pub(super) fn decode(bytes: &[u8]) -> Self {
         if let Ok(state) = serde_json::from_slice::<LaneState>(bytes) {
             return state;
         }
@@ -221,8 +230,20 @@ impl LaneState {
     }
 }
 
-fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
-    format!("vault-lane:{drive_pseudonym}:{device_pubkey}").into_bytes()
+pub(super) fn lane_state_prefix(drive_pseudonym: &str) -> Vec<u8> {
+    format!("vault-lane:{drive_pseudonym}:").into_bytes()
+}
+
+pub(super) fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
+    [
+        lane_state_prefix(drive_pseudonym),
+        device_pubkey.as_bytes().to_vec(),
+    ]
+    .concat()
+}
+
+pub(super) fn pending_lane_state_prefix(drive_pseudonym: &str) -> Vec<u8> {
+    format!("vault-lane-pending:{drive_pseudonym}:").into_bytes()
 }
 
 /// Where a not-yet-uploaded export parks its lane state.
@@ -235,7 +256,11 @@ fn lane_state_key(drive_pseudonym: &str, device_pubkey: &str) -> Vec<u8> {
 /// fill. So the export writes here, and [`commit_lane_state`] promotes it once
 /// the upload is confirmed.
 fn pending_lane_state_key(drive_pseudonym: &str, device_pubkey: &str, segment: u32) -> Vec<u8> {
-    format!("vault-lane-pending:{drive_pseudonym}:{device_pubkey}:{segment}").into_bytes()
+    [
+        pending_lane_state_prefix(drive_pseudonym),
+        format!("{device_pubkey}:{segment}").into_bytes(),
+    ]
+    .concat()
 }
 
 pub fn read_lane_state(store: &Db, drive_pseudonym: &str, device_pubkey: &str) -> LaneState {
@@ -296,6 +321,12 @@ pub(crate) fn write_lane_state(
 // only across synchronous metadata operations, never while replaying packs.
 static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+pub(super) fn lock_lane_state() -> AtomicResult<std::sync::MutexGuard<'static, ()>> {
+    Ok(LANE_STATE_WRITE
+        .lock()
+        .map_err(|_| "vault lane lock poisoned")?)
+}
+
 /// Promote a parked export to this lane's committed state.
 ///
 /// Call once the segment is durably in the vault. Until then the previous
@@ -303,7 +334,8 @@ static LANE_STATE_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// has been backed up rather than one that assumed success.
 ///
 /// A no-op when nothing was parked for that segment, so a caller that
-/// double-confirms does no harm.
+/// double-confirms does no harm. A segment is recorded in [`OwnLane`] in the
+/// same step; a checkpoint takes no segment number.
 pub fn commit_lane_state(
     store: &Db,
     drive_pseudonym: &str,
@@ -312,9 +344,7 @@ pub fn commit_lane_state(
 ) -> AtomicResult<()> {
     use crate::db::trees::{Method, Operation, Tree};
 
-    let _guard = LANE_STATE_WRITE
-        .lock()
-        .map_err(|_| "vault lane lock poisoned")?;
+    let _guard = lock_lane_state()?;
     let pending_key = pending_lane_state_key(drive_pseudonym, device_pubkey, segment);
     let Some(bytes) = store.kv.get(Tree::PluginMeta, &pending_key)? else {
         return Ok(());
@@ -328,7 +358,12 @@ pub fn commit_lane_state(
     // An import that finished meanwhile may have raised a cursor past what was
     // parked. Both are claims about ops that are in the vault, so keep the
     // higher of the two per peer.
+    // An empty one says to ship the whole resource, also after an import: see
+    // `carry` in the export.
     for (subject, cursor) in &mut state.cursors {
+        if cursor.is_empty() {
+            continue;
+        }
         if let Some(imported) = committed.cursors.get(subject) {
             raise_cursor(cursor, imported);
         }
@@ -359,7 +394,7 @@ pub fn commit_lane_state(
         }
     }
     state.remember_tombstones(store, committed.checkpoint_tombstones);
-    store.kv.apply_batch(&[
+    let mut operations = vec![
         Operation {
             tree: Tree::PluginMeta,
             method: Method::Insert,
@@ -372,7 +407,16 @@ pub fn commit_lane_state(
             key: pending_key,
             val: None,
         },
-    ])
+    ];
+    // A checkpoint pass sets this to 0, a segment raises it.
+    let wrote_segment = state.segments_since_checkpoint > 0;
+    if let Some(mut own) = OwnLane::read(store, drive_pseudonym)
+        .filter(|own| wrote_segment && own.lane == device_pubkey)
+    {
+        own.segment = segment;
+        operations.push(own.write(drive_pseudonym)?);
+    }
+    store.kv.apply_batch(&operations)
 }
 
 /// Raise `cursor` to at least `to`, peer by peer.
@@ -383,7 +427,7 @@ fn raise_cursor(cursor: &mut VersionVectorMap, to: &VersionVectorMap) {
     }
 }
 
-fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
+pub(super) fn raise_deletion(deletions: &mut Deletions, lane: &str, segment: u32) {
     let at = deletions.entry(lane.to_string()).or_default();
     *at = (*at).max(segment);
 }
@@ -470,9 +514,7 @@ fn record_restore_progress(
 ) -> AtomicResult<()> {
     use crate::db::trees::Tree;
 
-    let _guard = LANE_STATE_WRITE
-        .lock()
-        .map_err(|_| "vault lane lock poisoned")?;
+    let _guard = lock_lane_state()?;
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
     for (lane, segment) in progress.checkpoint {
         let covered = state.imported_lanes.entry(lane).or_default();
@@ -704,47 +746,51 @@ impl RestoreScope {
 
     /// Where `resource` stands: by its own stamp, or else by the first
     /// resource up its `parent` chain that says, looked up among `pending`
-    /// (restored data not yet written) and then in the store.
+    /// and `staged` (restored data not yet written) and then in the store.
     async fn place(
         &self,
         store: &Db,
         resource: &Resource,
         pending: &BTreeMap<String, PendingEntry>,
-    ) -> Placement {
+        staged: &mut Staged,
+    ) -> AtomicResult<Placement> {
         match self.by_stamp(resource) {
-            Some(true) => return Placement::Inside,
-            Some(false) => return Placement::Outside,
+            Some(true) => return Ok(Placement::Inside),
+            Some(false) => return Ok(Placement::Outside),
             None => {}
         }
         let mut current = resource.clone();
         for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
             let Ok(parent) = current.get(crate::urls::PARENT) else {
-                return Placement::Unknown;
+                return Ok(Placement::Unknown);
             };
             let parent = store.normalize_subject(&Subject::from(parent.to_string()));
             if self.is_drive(&parent) {
-                return Placement::Inside;
+                return Ok(Placement::Inside);
             }
             let next = match pending.get(&pending_key(store, &parent)) {
                 Some(held) => held.resource.clone(),
-                None => match store.get_resource(&parent).await {
-                    Ok(stored) => stored,
-                    Err(_) => return Placement::Unknown,
+                None => match staged.resource(&parent.pure_id()) {
+                    Some(staged) => staged,
+                    None => match store.get_resource(&parent).await {
+                        Ok(stored) => stored,
+                        Err(_) => return Ok(Placement::Unknown),
+                    },
                 },
             };
             let next_subject = next.get_subject();
             if next.get_drive().is_some() {
-                return self.place_stamped(&next);
+                return Ok(self.place_stamped(&next));
             }
             if !next_subject.is_did() {
-                return self.place_url(store, next_subject);
+                return self.place_url(store, next_subject, staged).await;
             }
             if next_subject.is_agent_did() {
-                return Placement::Unknown;
+                return Ok(Placement::Unknown);
             }
             current = next;
         }
-        Placement::Unknown
+        Ok(Placement::Unknown)
     }
 
     fn place_stamped(&self, resource: &Resource) -> Placement {
@@ -756,30 +802,46 @@ impl RestoreScope {
 
     /// A URL subject without a stamp is in the drive through the `parent`
     /// chain the store holds.
-    fn place_url(&self, store: &Db, subject: &Subject) -> Placement {
+    async fn place_url(
+        &self,
+        store: &Db,
+        subject: &Subject,
+        staged: &mut Staged,
+    ) -> AtomicResult<Placement> {
+        // The chain is read from the store alone.
+        staged.flush(store).await?;
         if crate::sync::engine::drive_owner_chain(store, subject)
             .iter()
             .any(|owner| owner.is_within_drive(&self.drive))
         {
-            Placement::Inside
+            Ok(Placement::Inside)
         } else {
-            Placement::Outside
+            Ok(Placement::Outside)
         }
     }
 
     /// Whether a resource this store already has belongs to the drive. Its
     /// stored `parent` decides, not what the restore would make of it.
-    async fn holds_stored(&self, store: &Db, resource: &Resource) -> bool {
+    async fn holds_stored(
+        &self,
+        store: &Db,
+        resource: &Resource,
+        staged: &mut Staged,
+    ) -> AtomicResult<bool> {
         let subject = resource.get_subject();
-        match self.by_stamp(resource) {
+        Ok(match self.by_stamp(resource) {
             Some(false) => false,
-            None => self.place(store, resource, &BTreeMap::new()).await == Placement::Inside,
+            None => {
+                self.place(store, resource, &BTreeMap::new(), staged)
+                    .await?
+                    == Placement::Inside
+            }
             Some(true) => {
                 subject.is_did()
                     || resource.get(crate::urls::DRIVE_PROP).is_ok()
-                    || self.place_url(store, subject) == Placement::Inside
+                    || self.place_url(store, subject, staged).await? == Placement::Inside
             }
-        }
+        })
     }
 }
 
@@ -798,7 +860,7 @@ enum Placement {
 ///
 /// `resource` is what was read of it so far, merged in memory, and only
 /// answers where it stands. What gets written are the `entries` themselves,
-/// through the same path as every other entry ([`apply_entry`]), so a held
+/// through the same path as every other entry ([`write_admitted`]), so a held
 /// entry that waits on history is retried like any other.
 struct PendingEntry {
     subject: String,
@@ -814,6 +876,9 @@ fn pending_key(store: &Db, subject: &Subject) -> String {
 
 /// What a scoped restore does with one entry.
 enum Admission {
+    /// In the drive, and merged into the staged document of its subject. The
+    /// entry comes back when it waits on history this store does not hold.
+    Staged(Merged, Option<PackEntry>),
     /// In the drive: write these entries (the held ones for this subject, then
     /// this one), each with the index of its object.
     Write(Vec<(usize, PackEntry)>),
@@ -827,12 +892,18 @@ impl RestoreScope {
     /// Decide whether `entry`, read from object number `object`, may be
     /// written. Merges it, in memory, into what this store or the held entries
     /// already have for that subject, and places the result.
+    ///
+    /// `merges` says that the deletion rule ([`admit`]) has nothing against
+    /// the entry. The document merged here is then the one to write, and is
+    /// staged instead of being read and merged a second time.
     async fn admit(
         &self,
         store: &Db,
         entry: PackEntry,
         object: usize,
         held: &mut BTreeMap<String, PendingEntry>,
+        staged: &mut Staged,
+        merges: bool,
     ) -> AtomicResult<Admission> {
         let subject = Subject::from_raw(&entry.subject, None);
         if self.usage != VaultUse::Personal && subject.is_agent_did() {
@@ -842,30 +913,58 @@ impl RestoreScope {
 
         // One still waiting for its parent carries on from what was read of
         // it so far. A stored one is judged by what the store holds.
-        let (mut resource, mut entries) = match held.remove(&key) {
-            Some(pending) => (pending.resource, pending.entries),
-            None => match store.get_resource(&subject).await {
-                Ok(existing) => {
-                    if !self.holds_stored(store, &existing).await {
-                        tracing::warn!(
-                            "Cloud Vault restore: {} is kept in another drive here; \
-                             left as it is",
-                            entry.subject
-                        );
-                        return Ok(Admission::Outside);
+        let (resource, entries, placement) = if let Some(pending) = held.remove(&key) {
+            let (mut resource, mut entries) = (pending.resource, pending.entries);
+            let doc = resource.build_state_doc()?;
+            // One that does not import is reported when it is written.
+            let _ = doc.import_update(&entry.update);
+            resource.apply_state_doc(doc)?;
+            entries.push((object, entry));
+            let placement = self.place(store, &resource, held, staged).await?;
+            (resource, entries, placement)
+        } else {
+            let staged_key = staged.key(&entry.subject);
+            if staged.contains(&staged_key) && !subject.is_did() {
+                // Whether a URL subject is in the drive is read from the store.
+                staged.flush(store).await?;
+            }
+            let earlier = staged.take(&staged_key);
+            let was_staged = earlier.is_some();
+            let mut doc = match earlier {
+                // An earlier entry of this import got it admitted.
+                Some(doc) => doc,
+                None => {
+                    let stored = store.get_resource(&subject).await.ok();
+                    if let Some(existing) = &stored {
+                        if !self.holds_stored(store, existing, staged).await? {
+                            tracing::warn!(
+                                "Cloud Vault restore: {} is kept in another drive here; \
+                                 left as it is",
+                                entry.subject
+                            );
+                            return Ok(Admission::Outside);
+                        }
                     }
-                    (existing, Vec::new())
+                    StagedDoc::new(&entry.subject, stored)?
                 }
-                Err(_) => (Resource::new(entry.subject.clone()), Vec::new()),
-            },
+            };
+            let merged = doc.merge(&entry);
+            let placement = self.place(store, &doc.resource(), held, staged).await?;
+            if merges && placement == Placement::Inside {
+                let waiting = staged
+                    .put(store, staged_key, doc, (object, entry), merged)
+                    .await?;
+                return Ok(Admission::Staged(merged, waiting));
+            }
+            if was_staged {
+                staged
+                    .put_back(store, staged_key, &entry.subject, doc.take_merged())
+                    .await?;
+            }
+            (doc.into_resource()?, vec![(object, entry)], placement)
         };
-        let doc = resource.build_state_doc()?;
-        doc.import_update(&entry.update)?;
-        resource.apply_state_doc(doc)?;
-        let subject = entry.subject.clone();
-        entries.push((object, entry));
 
-        match self.place(store, &resource, held).await {
+        match placement {
             Placement::Inside => Ok(Admission::Write(entries)),
             Placement::Outside => {
                 tracing::warn!(
@@ -878,7 +977,7 @@ impl RestoreScope {
                 held.insert(
                     key,
                     PendingEntry {
-                        subject,
+                        subject: subject.to_string(),
                         resource,
                         entries,
                     },
@@ -1199,6 +1298,16 @@ pub(crate) async fn export_scoped(
     let mut cursors: BTreeMap<String, VersionVectorMap> = BTreeMap::new();
     let mut envelope_cursors: BTreeMap<String, i64> = BTreeMap::new();
     let mut unchanged = 0usize;
+    let mut unreadable = 0usize;
+    // Keep knowing a subject this pass has no entry for. After a delta its
+    // cursor stands. A checkpoint covers, and so deletes, the segments that
+    // had its history while not having it itself, so should the subject come
+    // back it ships whole. A delta on the old cursor would depend on history
+    // that is in no object any more.
+    let carry = |cursor: &VersionVectorMap| match full {
+        true => VersionVectorMap::new(),
+        false => cursor.clone(),
+    };
 
     for subject_str in &subjects {
         match contribution(
@@ -1267,11 +1376,42 @@ pub(crate) async fn export_scoped(
                 // Keep whatever the lane knew. A resource we failed to read is
                 // not a resource that was deleted, and forgetting it here would
                 // make the next pass claim a tombstone for it.
+                unreadable += 1;
                 if let Some(existing) = state.cursors.get(subject_str) {
-                    cursors.insert(subject_str.clone(), existing.clone());
+                    cursors.insert(subject_str.clone(), carry(existing));
                 }
             }
         }
+    }
+
+    if full && unreadable > 0 && drive_has_checkpoint {
+        // A checkpoint without them may not claim the segments that have them,
+        // and one that claims nothing drops the lane heads below what every
+        // device has read, so all of them would start over ([`super::lane`]).
+        // Ship what changed instead, and try again after as much more.
+        tracing::warn!("Cloud Vault: no checkpoint, {unreadable} resource(s) could not be read");
+        put_off_checkpoint(store, drive_pseudonym, device_pubkey)?;
+        let deltas = CheckpointPolicy {
+            max_segments: u32::MAX,
+            bytes_ratio: f64::INFINITY,
+            ..policy
+        };
+        return Box::pin(export_scoped(
+            store,
+            drive,
+            key,
+            vault,
+            drive_pseudonym,
+            device_pubkey,
+            segment,
+            checkpoint_n,
+            drive_has_checkpoint,
+            observed_lanes,
+            deltas,
+            split,
+            usage,
+        ))
+        .await;
     }
 
     // Stable order so two passes over the same change produce identical
@@ -1311,7 +1451,7 @@ pub(crate) async fn export_scoped(
     }
     for subject in carried {
         if let Some(cursor) = state.cursors.get(&subject) {
-            cursors.insert(subject, cursor.clone());
+            cursors.insert(subject, carry(cursor));
         }
     }
 
@@ -1333,8 +1473,9 @@ pub(crate) async fn export_scoped(
     let (mut pack, kind, object_key, coverage) = if full {
         // Coverage is a claim the control plane acts on by deleting, so it
         // names only lanes whose ops this device can show it holds: its own,
-        // which it wrote, and any it has imported. Every other lane keeps its
-        // full history until its own device publishes a checkpoint.
+        // which nobody else writes ([`super::lane`]), and any it has imported.
+        // Every other lane keeps its full history until its own device
+        // publishes a checkpoint.
         let mut coverage = state.imported_lanes.clone();
         if segment > 1 {
             coverage.insert(device_pubkey.to_string(), segment - 1);
@@ -1343,6 +1484,21 @@ pub(crate) async fn export_scoped(
         // Likewise the checkpoints it declares it contains: those it wrote or
         // applied, never one it has only seen listed.
         contains = state.contained_before(checkpoint_n);
+        // The checkpoint before this one is another device's that this one
+        // does not hold. It can have edits that are in no segment, and the
+        // control plane also deletes an older checkpoint whose coverage this
+        // one reaches. Claim nothing, so it is kept and caught up on; the next
+        // checkpoint claims again.
+        if checkpoint_n > 1 && !contains.contains(&(checkpoint_n - 1)) {
+            tracing::warn!("Cloud Vault: checkpoint {checkpoint_n} follows one not read here");
+            coverage.clear();
+        }
+        // Written all the same when the vault has no checkpoint yet, but what
+        // could not be read is only in the older objects.
+        if unreadable > 0 {
+            coverage.clear();
+            contains.clear();
+        }
         (
             Pack::checkpoint(
                 entries,
@@ -1445,9 +1601,10 @@ pub(crate) async fn export_scoped(
     };
     parts::put_sealed(vault, &object_key, sealed)?;
 
-    // Subjects this pass did not ship keep their marker.
+    // Subjects this pass did not ship keep their marker, unless they are to
+    // ship whole.
     for (subject, at) in &state.envelope_cursors {
-        if cursors.contains_key(subject) {
+        if !full && cursors.contains_key(subject) {
             envelope_cursors.entry(subject.clone()).or_insert(*at);
         }
     }
@@ -1496,6 +1653,19 @@ pub(crate) async fn export_scoped(
         parts: part_keys,
         too_large: false,
     }))
+}
+
+/// Count towards the next checkpoint from here.
+fn put_off_checkpoint(store: &Db, pseudonym: &str, device_pubkey: &str) -> AtomicResult<()> {
+    let _guard = lock_lane_state()?;
+    let mut state = read_lane_state(store, pseudonym, device_pubkey);
+    state.segments_since_checkpoint = 0;
+    state.bytes_since_checkpoint = 0;
+    store.kv.insert(
+        crate::db::trees::Tree::PluginMeta,
+        &lane_state_key(pseudonym, device_pubkey),
+        &serde_json::to_vec(&state)?,
+    )
 }
 
 /// Which objects a restore reads, and in what order.
@@ -1643,61 +1813,58 @@ pub async fn import_vault_batch_into(
     import_vault_objects_into(store, key, vault, &keys, drive_pseudonym, drive).await
 }
 
-/// Merge one pack entry into the store. True when its update waits on history
-/// this store does not hold.
+/// Merge one pack entry into the store at once, for an entry that cannot be
+/// staged ([`Staged`]). When nothing of it merges, the store stays as it is.
 ///
 /// `fresh` puts the entry in the place of what is stored instead of merging
 /// into it: the entry re-creates a subject whose deletion has not been applied
 /// here yet, so what is stored is the resource that was deleted.
-async fn apply_entry(store: &Db, entry: &PackEntry, fresh: bool) -> AtomicResult<bool> {
+///
+/// `guard` is the subject's write lock ([`lock_subject`]). The write replaces
+/// the stored document, so a commit landing after the read would be lost.
+async fn apply_entry(
+    store: &Db,
+    entry: &PackEntry,
+    fresh: bool,
+    guard: OwnedMutexGuard<()>,
+) -> AtomicResult<Merged> {
     let subject = Subject::from_raw(&entry.subject, None);
 
-    // Merge into whatever is already here rather than replacing it.
-    // An existing resource contributes its history; a missing one
-    // starts from an empty doc.
-    let (mut resource, stored) = match store.get_resource(&subject).await {
-        Ok(existing) if !fresh => (existing, true),
-        _ => (Resource::new(entry.subject.clone()), false),
+    // An existing resource contributes its history; a missing one starts from
+    // an empty doc.
+    let stored = match store.get_resource(&subject).await {
+        Ok(existing) if !fresh => Some(existing),
+        _ => None,
     };
-    let doc = resource.build_state_doc()?;
-    let before = doc.oplog_vv();
-    let pending = doc.import_update_status(&entry.update)?;
-    // An object read again brings nothing new. Writing it anyway would announce
-    // a change, and every connected device would be sent the whole document.
-    let changed = !stored || doc.oplog_vv() != before;
-    resource.apply_state_doc(doc)?;
-
-    // Replay already admitted history under the same rules as live sync.
-    // Two devices may have imported the same localId independently. Keep
-    // both subjects available for review, even if today's authoring rules
-    // would reject a new copy or require additional properties.
-    if changed {
-        store.persist_replicated_resource(&resource).await?;
+    let mut doc = StagedDoc::new(&entry.subject, stored)?;
+    let merged = doc.merge(entry);
+    if merged == Merged::Nothing {
+        return Ok(merged);
     }
-
-    // The envelopes that signed this history, verified before they
-    // are kept, so the restored device attributes its own past.
-    for json in &entry.envelopes {
-        if let Err(e) = crate::envelopes::import_envelope(store, &entry.subject, json).await {
-            tracing::warn!(
-                "Cloud Vault restore: envelope for {} rejected: {e}",
-                entry.subject
-            );
-        }
-    }
-
+    let rows = match doc.changed {
+        true => vec![doc.into_row()?],
+        false => Vec::new(),
+    };
     // A subject this device had destroyed is being re-created by the
     // backup. Leaving the tombstone in place would keep `is_tombstoned`
     // suppressing it from every future bulk sync, so the restored
     // resource would exist locally and never reach another replica —
     // the same stale-invariant bug `clear_tombstone` exists for (F11).
     // Objects replay in plan order, so a later tombstone still wins.
-    // Clear it even when this update waits on missing history: the
-    // resource is stored either way, and a tombstone left on a stored
+    // Clear it even when part of this update waits on missing history:
+    // the resource is stored either way, and a tombstone left on a stored
     // resource would ride along in the next checkpoint's deletions, so
     // a restore from that checkpoint would delete it again.
-    crate::sync::tombstones::clear_tombstone(store, &entry.subject);
-    Ok(pending)
+    write_rows(store, rows, vec![guard], None, Some(&entry.subject)).await?;
+    keep_envelopes(store, std::iter::once(entry)).await;
+    Ok(merged)
+}
+
+/// The write lock of `subject`, under the name every other writer uses. Never
+/// take it while holding it: see [`crate::subject_lock`].
+async fn lock_subject(store: &Db, subject: &str) -> OwnedMutexGuard<()> {
+    let subject = Subject::from_raw(subject, store.get_base_domain().as_deref());
+    store.subject_locks.lock(&subject.pure_id()).await
 }
 
 /// Whether the document stored for `subject` (a `pure_id`) holds ops that the
@@ -1728,7 +1895,9 @@ pub fn stored_holds_ops_missing_from(store: &Db, subject: &str, snapshot: &[u8])
 /// put the older document back and drop those ops; see
 /// [`stored_holds_ops_missing_from`].
 pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> AtomicResult<()> {
-    apply_entry(
+    AtomicLoroDoc::vv_map_from_snapshot(snapshot)?;
+    let guard = lock_subject(store, subject).await;
+    let merged = apply_entry(
         store,
         &PackEntry {
             subject: subject.to_string(),
@@ -1736,9 +1905,13 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
             envelopes: Vec::new(),
         },
         false,
+        guard,
     )
-    .await
-    .map(|_| ())
+    .await?;
+    match merged {
+        Merged::All => Ok(()),
+        _ => Err("the document could not be merged into the stored one".into()),
+    }
 }
 
 /// The version an update reaches, as a cursor. `None` when its header cannot be
@@ -1752,8 +1925,29 @@ fn reached_by(update: &[u8]) -> Option<VersionVectorMap> {
     )
 }
 
+/// How many ops are missing right before those in `entry`, for each author it
+/// continues: a gap in what that author wrote to the document. None when the
+/// entry waits on the ops of an author it has none of.
+fn missing_before(store: &Db, entry: &PackEntry) -> Vec<i64> {
+    let Ok((start, _)) = AtomicLoroDoc::update_range(&entry.update) else {
+        return Vec::new();
+    };
+    let key = Subject::from_raw(&entry.subject, store.get_base_domain().as_deref()).pure_id();
+    let stored = crate::db::version_vectors::read(&*store.kv, key.as_bytes()).unwrap_or_default();
+    start
+        .iter()
+        .map(|(peer, from)| {
+            let have = stored.get(&peer.to_string()).copied().unwrap_or(0);
+            i64::from(*from) - i64::from(have)
+        })
+        .filter(|gap| *gap > 0)
+        .collect()
+}
+
 /// Where an entry or a tombstone comes from, as far as deletions care.
 struct Origin {
+    /// The number of the object in this import.
+    object: usize,
     /// The lane segment it is stored in. `None` for a checkpoint.
     seat: Option<(String, u32)>,
     /// The pack's [`Pack::recreated_after`].
@@ -1766,6 +1960,12 @@ struct Origin {
     /// to catch up ([`plan_pull`]). It takes the place [`plan_restore`] would
     /// give it, before everything this device holds: see [`admit`].
     late: bool,
+    /// From a segment that may be deleted without anybody holding it: see
+    /// [`LaneState::unsure_lanes`].
+    unsure: bool,
+    /// Its entries waited on history and are tried again, after everything
+    /// else in the import.
+    retried: bool,
 }
 
 impl Origin {
@@ -1819,6 +2019,32 @@ impl DeletionLedger {
         self.touched.insert(subject.to_string());
     }
 
+    /// Note that the entry `origin` has for `subject` is written. What is
+    /// stored now comes after every deletion the entry names. A checkpoint
+    /// states it outright. A late one comes before what is stored, so it says
+    /// nothing about where that stands, unless nothing is stored
+    /// (`tombstoned`): then its entry is a re-creation that saw every deletion
+    /// on record ([`admit`]), and becomes what is stored. A checkpoint's entry
+    /// that is retried comes after what later objects noted, so it adds to that.
+    fn note_written(&mut self, subject: &str, origin: &Origin, tombstoned: bool) {
+        let deletions = if origin.seat.is_some() || (origin.late && tombstoned) {
+            self.joined(subject, origin)
+        } else if origin.late {
+            return;
+        } else if origin.retried {
+            self.joined(subject, origin)
+        } else {
+            origin
+                .recreated_after
+                .get(subject)
+                .cloned()
+                .unwrap_or_default()
+        };
+        if self.deleted_at.get(subject).unwrap_or(&Deletions::new()) != &deletions {
+            self.set(subject, deletions);
+        }
+    }
+
     /// The record of `subject` raised by what `origin` says it came after.
     fn joined(&self, subject: &str, origin: &Origin) -> Deletions {
         let mut deletions = self.deleted_at.get(subject).cloned().unwrap_or_default();
@@ -1846,9 +2072,8 @@ impl DeletionLedger {
 ///
 /// A checkpoint keeps the place [`plan_restore`] gives it: its entries apply
 /// over deletions from before it, and lose to a deletion stored after it.
-fn admit(store: &Db, ledger: &DeletionLedger, subject: &str, origin: &Origin) -> Admit {
+fn admit(tombstoned: bool, ledger: &DeletionLedger, subject: &str, origin: &Origin) -> Admit {
     let known = ledger.deleted_at.get(subject);
-    let tombstoned = crate::sync::tombstones::is_tombstoned(store, subject);
 
     if origin.late {
         // An older checkpoint applied after everything this device holds goes
@@ -1953,9 +2178,18 @@ pub async fn import_vault_objects(
     import_vault_objects_into(store, key, vault, keys, drive_pseudonym, None).await
 }
 
+/// The canonical spelling of an entry's subject, under which the ledger and
+/// the tombstones are kept. A pack from an older build may still say
+/// `did:ad:`.
+fn ledger_key(subject: &str) -> String {
+    Subject::from_raw(subject, None).pure_id()
+}
+
 /// Write one entry the drive's scope admitted, if the deletion rule
 /// ([`admit`]) lets it, and note what it proves. Gives the entry back when its
-/// update waits on history this store does not hold.
+/// update waits on history this store does not hold. If nothing of it could be
+/// merged, nothing is written or noted either: what is stored stays, and so
+/// does a tombstone.
 ///
 /// Runs only after the scope check, so an entry outside the drive never
 /// reaches the ledger. `origin` is that of the object the entry was read from,
@@ -1967,71 +2201,99 @@ async fn write_admitted(
     ledger: &mut DeletionLedger,
     summary: &mut RestoreSummary,
     progress: &mut ImportProgress,
+    staged: &mut Staged,
 ) -> AtomicResult<Option<PackEntry>> {
-    // The ledger and the tombstones are kept under the canonical spelling; a
-    // pack from an older build may still say `did:ad:`.
-    let key = Subject::from_raw(&entry.subject, None).pure_id();
-    let admitted = admit(store, ledger, &key, origin);
+    let subject = entry.subject.clone();
+    let key = ledger_key(&subject);
+    let (admitted, tombstoned, guard) = decide(store, ledger, &key, origin, staged).await?;
     if admitted == Admit::Drop {
         return Ok(None);
     }
-    // The stored resource now comes after every deletion the entry
-    // names. A checkpoint states it outright. A late one comes before what
-    // is stored, so it says nothing about where that stands, unless nothing
-    // is stored: then its entry is a re-creation that saw every deletion on
-    // record ([`admit`]), and becomes what is stored.
-    let deletions = if origin.seat.is_some() {
-        Some(ledger.joined(&key, origin))
-    } else if origin.late {
-        crate::sync::tombstones::is_tombstoned(store, &key).then(|| ledger.joined(&key, origin))
-    } else {
-        Some(
-            origin
-                .recreated_after
-                .get(&key)
-                .cloned()
-                .unwrap_or_default(),
-        )
-    };
-    if let Some(deletions) = deletions {
-        if ledger.deleted_at.get(&key).unwrap_or(&Deletions::new()) != &deletions {
-            ledger.set(&key, deletions);
+    let applied = Applied::of(&entry, origin);
+    let at_once = guard.is_some();
+    let (merged, waiting) = match guard {
+        Some(guard) => {
+            let merged = apply_entry(store, &entry, admitted == Admit::Fresh, guard).await?;
+            (merged, (merged != Merged::All).then_some(entry))
         }
+        None => staged.merge(store, origin.object, entry).await?,
+    };
+    if merged == Merged::Nothing {
+        return Ok(waiting);
     }
+    if at_once {
+        // What could not be read is not stored any more.
+        staged.unwritten.remove(&staged.key(&subject));
+    }
+    ledger.note_written(&key, origin, tombstoned);
     // A tombstoned subject that is stored again was re-created after
     // its deletion, by another device or earlier in this import.
-    if admitted == Admit::Fresh || crate::sync::tombstones::is_tombstoned(store, &key) {
-        summary.replaced.insert(entry.subject.clone());
+    if admitted == Admit::Fresh || tombstoned {
+        summary.replaced.insert(subject.clone());
     }
     if admitted == Admit::Fresh {
-        progress.shipped.remove(&entry.subject);
-        progress.replaced.insert(entry.subject.clone());
+        progress.shipped.remove(&subject);
+        progress.replaced.insert(subject);
     }
-    apply_admitted(store, entry, admitted == Admit::Fresh, summary, progress).await
+    applied.note(waiting.is_some(), summary, progress);
+    Ok(waiting)
 }
 
-/// Apply one entry that may be written, and note what it proves. Gives the
-/// entry back when its update waits on history this store does not hold.
-async fn apply_admitted(
+/// What [`admit`] says about `subject` (its [`ledger_key`]), whether it is
+/// tombstoned, and its write lock when the entry has to be written at once:
+/// it takes the place of what is stored, or lifts a tombstone. The lock is
+/// taken before the decision, so a deletion made here meanwhile is not undone.
+/// Everything else is staged, and [`Staged::flush`] looks again.
+async fn decide(
     store: &Db,
-    entry: PackEntry,
-    fresh: bool,
-    summary: &mut RestoreSummary,
-    progress: &mut ImportProgress,
-) -> AtomicResult<Option<PackEntry>> {
-    summary.removed.remove(&entry.subject);
-    summary.changed.insert(entry.subject.clone());
-    if apply_entry(store, &entry, fresh).await? {
-        return Ok(Some(entry));
+    ledger: &DeletionLedger,
+    subject: &str,
+    origin: &Origin,
+    staged: &mut Staged,
+) -> AtomicResult<(Admit, bool, Option<OwnedMutexGuard<()>>)> {
+    let look = || {
+        let tombstoned = crate::sync::tombstones::is_tombstoned(store, subject);
+        (admit(tombstoned, ledger, subject, origin), tombstoned)
+    };
+    let (admitted, tombstoned) = look();
+    if admitted == Admit::Drop || (admitted == Admit::Merge && !tombstoned) {
+        return Ok((admitted, tombstoned, None));
     }
-    summary.resources_restored += 1;
-    if let Some(reached) = reached_by(&entry.update) {
-        raise_cursor(
-            progress.shipped.entry(entry.subject.clone()).or_default(),
-            &reached,
-        );
+    // First, because writing takes the same lock.
+    if staged.contains(&staged.key(subject)) {
+        staged.flush(store).await?;
     }
-    Ok(None)
+    let guard = lock_subject(store, subject).await;
+    let (admitted, tombstoned) = look();
+    Ok((admitted, tombstoned, Some(guard)))
+}
+
+/// What an entry proves once it has applied. Read before it is handed over.
+struct Applied {
+    subject: String,
+    /// `None` also when the vault may lose it: [`Origin::unsure`].
+    reached: Option<VersionVectorMap>,
+}
+
+impl Applied {
+    fn of(entry: &PackEntry, origin: &Origin) -> Self {
+        Self {
+            subject: entry.subject.clone(),
+            reached: reached_by(&entry.update).filter(|_| !origin.unsure),
+        }
+    }
+
+    fn note(self, waits: bool, summary: &mut RestoreSummary, progress: &mut ImportProgress) {
+        summary.removed.remove(&self.subject);
+        summary.changed.insert(self.subject.clone());
+        if waits {
+            return;
+        }
+        summary.resources_restored += 1;
+        if let Some(reached) = self.reached {
+            raise_cursor(progress.shipped.entry(self.subject).or_default(), &reached);
+        }
+    }
 }
 
 /// [`import_vault_objects`] held to one drive, as in
@@ -2066,8 +2328,17 @@ pub(crate) async fn import_scoped(
     drive: Option<&Subject>,
     usage: VaultUse,
 ) -> AtomicResult<RestoreSummary> {
+    // One import into a store at a time. A second one that starts meanwhile (a
+    // restore pressed twice, a pull during a restore) would do the same work
+    // again next to the first, and record its progress from a lane state it
+    // read before the first one was done. Held as a subject lock because those
+    // belong to the store; no subject has this name.
+    let _import = store.subject_locks.lock("vault-import").await;
     let mut summary = RestoreSummary::default();
     let scope = drive.map(|drive| RestoreScope::new(store, drive, usage));
+    // Merged and not written yet. Flushed before anything reads the store for
+    // them, and at the end, before what the import proved is recorded.
+    let mut staged = Staged::new(store, scope.as_ref().map(|scope| scope.drive_id.clone()));
     // Entries whose drive is not known until their parent is read. Only
     // filled when `drive` is given.
     let mut held: BTreeMap<String, PendingEntry> = BTreeMap::new();
@@ -2177,8 +2448,14 @@ pub(crate) async fn import_scoped(
         };
         let object = read.len();
         read.push((object_key.clone(), credit, Vec::new()));
+        let seat = parse_segment_key(object_key);
         origins.push(Origin {
-            seat: parse_segment_key(object_key),
+            object,
+            retried: false,
+            unsure: seat
+                .as_ref()
+                .is_some_and(|(lane, _)| lane_state.unsure_lanes.contains(lane)),
+            seat,
             recreated_after: pack.recreated_after,
             observed: pack.observed,
             deleted_at: pack.deleted_at,
@@ -2197,16 +2474,38 @@ pub(crate) async fn import_scoped(
             }
         }
         for entry in pack.entries {
+            // No history at all: there is nothing to store, and it must not
+            // take the place of what is stored.
+            if reached_by(&entry.update).is_some_and(|reached| reached.is_empty()) {
+                continue;
+            }
             let admitted = match &scope {
                 None => vec![(object, entry)],
-                Some(scope) => match scope.admit(store, entry, object, &mut held).await? {
-                    Admission::Write(entries) => entries,
-                    Admission::Held => continue,
-                    Admission::Outside => {
-                        summary.out_of_scope += 1;
-                        continue;
+                Some(scope) => {
+                    let key = ledger_key(&entry.subject);
+                    let merges = !crate::sync::tombstones::is_tombstoned(store, &key)
+                        && admit(false, &ledger, &key, &origins[object]) == Admit::Merge;
+                    let applied = Applied::of(&entry, &origins[object]);
+                    match scope
+                        .admit(store, entry, object, &mut held, &mut staged, merges)
+                        .await?
+                    {
+                        Admission::Staged(merged, waiting) => {
+                            if merged != Merged::Nothing {
+                                ledger.note_written(&key, &origins[object], false);
+                                applied.note(waiting.is_some(), &mut summary, &mut progress);
+                            }
+                            read[object].2.extend(waiting);
+                            continue;
+                        }
+                        Admission::Write(entries) => entries,
+                        Admission::Held => continue,
+                        Admission::Outside => {
+                            summary.out_of_scope += 1;
+                            continue;
+                        }
                     }
-                },
+                }
             };
             for (from, entry) in admitted {
                 if let Some(waiting) = write_admitted(
@@ -2216,6 +2515,7 @@ pub(crate) async fn import_scoped(
                     &mut ledger,
                     &mut summary,
                     &mut progress,
+                    &mut staged,
                 )
                 .await?
                 {
@@ -2224,6 +2524,10 @@ pub(crate) async fn import_scoped(
             }
         }
 
+        // A deletion is about what the store holds.
+        if !pack.tombstones.is_empty() {
+            staged.flush(store).await?;
+        }
         for subject_str in pack.tombstones {
             // `remove_resource` rather than a bare `record_tombstone`: the
             // marker alone leaves the resource's data and index entries in
@@ -2250,7 +2554,9 @@ pub(crate) async fn import_scoped(
             }
             // A deletion only removes what this store holds in the drive.
             if let (Some(scope), Ok(existing)) = (&scope, store.get_resource(&subject).await) {
-                if !scope.holds_stored(store, &existing).await || subject.is_agent_did() {
+                if !scope.holds_stored(store, &existing, &mut staged).await?
+                    || subject.is_agent_did()
+                {
                     tracing::warn!(
                         "Cloud Vault restore: deletion of {subject_str} is outside the drive \
                          being restored; left as it is"
@@ -2308,18 +2614,23 @@ pub(crate) async fn import_scoped(
             // that had applied it, is a re-creation and keeps waiting: when
             // its parent arrives it is written over the tombstone, just as
             // when it is read after the deletion. Dropping it here would make
-            // the outcome depend on which lane sorts first.
+            // the outcome depend on which lane sorts first. The same goes for
+            // what waits on history.
+            let saw_it = |from: usize, entry: &PackEntry| {
+                !named.is_empty()
+                    && named
+                        .iter()
+                        .all(|(lane, at)| origins[from].saw(&entry.subject, lane, *at))
+            };
+            for (from, (_, _, waiting)) in read.iter_mut().enumerate() {
+                waiting.retain(|entry| ledger_key(&entry.subject) != pure || saw_it(from, entry));
+            }
             let key = pending_key(store, &subject);
             if let Some(pending) = held.remove(&key) {
                 let kept: Vec<(usize, PackEntry)> = pending
                     .entries
                     .into_iter()
-                    .filter(|(from, entry)| {
-                        !named.is_empty()
-                            && named
-                                .iter()
-                                .all(|(lane, at)| origins[*from].saw(&entry.subject, lane, *at))
-                    })
+                    .filter(|(from, entry)| saw_it(*from, entry))
                     .collect();
                 if !kept.is_empty() {
                     // Judged from what was kept alone, as it would be had the
@@ -2327,7 +2638,7 @@ pub(crate) async fn import_scoped(
                     let mut resource = Resource::new(pending.subject.clone());
                     let doc = resource.build_state_doc()?;
                     for (_, entry) in &kept {
-                        doc.import_update(&entry.update)?;
+                        let _ = doc.import_update(&entry.update);
                     }
                     resource.apply_state_doc(doc)?;
                     held.insert(
@@ -2340,13 +2651,20 @@ pub(crate) async fn import_scoped(
                     );
                 }
             }
-            match store.remove_resource(&subject).await {
-                Ok(()) => {}
-                // Already absent is the normal case when restoring into an
-                // empty store: the tombstone still has to be recorded so a
-                // later bulk sync does not pull the resource back from a peer.
-                Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
+            {
+                // A commit that read the resource before this removal and
+                // wrote it after would leave it stored and tombstoned, and
+                // the next checkpoint would carry both.
+                let _guard = lock_subject(store, &subject_str).await;
+                match store.remove_resource(&subject).await {
+                    Ok(()) => {}
+                    // Already absent is the normal case when restoring into an
+                    // empty store: the tombstone still has to be recorded so a
+                    // later bulk sync does not pull the resource back from a peer.
+                    Err(_) => crate::sync::tombstones::record_tombstone(store, &subject_str),
+                }
             }
+            staged.unwritten.remove(&staged.key(&subject_str));
             let subject = subject.pure_id();
             progress.shipped.remove(&subject);
             progress.deleted.insert(subject.clone());
@@ -2364,7 +2682,10 @@ pub(crate) async fn import_scoped(
         loop {
             let mut decided = Vec::new();
             for (key, pending) in &held {
-                match scope.place(store, &pending.resource, &held).await {
+                match scope
+                    .place(store, &pending.resource, &held, &mut staged)
+                    .await?
+                {
                     Placement::Unknown => {}
                     placement => decided.push((key.clone(), placement)),
                 }
@@ -2392,6 +2713,7 @@ pub(crate) async fn import_scoped(
                         &mut ledger,
                         &mut summary,
                         &mut progress,
+                        &mut staged,
                     )
                     .await?
                     {
@@ -2416,6 +2738,8 @@ pub(crate) async fn import_scoped(
         undecided.extend(pending.entries.iter().map(|(from, _)| *from));
     }
 
+    // Objects of which every entry applied. Credited after the last write.
+    let mut done = Vec::new();
     let mut waiting = Vec::new();
     for (object, ((object_key, credit, entries), origin)) in
         read.into_iter().zip(origins).enumerate()
@@ -2424,8 +2748,12 @@ pub(crate) async fn import_scoped(
             continue;
         }
         if entries.is_empty() {
-            progress.credit(credit);
+            done.push((object, object_key, credit));
         } else {
+            let origin = Origin {
+                retried: true,
+                ..origin
+            };
             waiting.push((object_key, credit, origin, entries));
         }
     }
@@ -2442,14 +2770,16 @@ pub(crate) async fn import_scoped(
         for (object_key, credit, origin, entries) in waiting {
             let mut pending_entries = Vec::new();
             for entry in entries {
-                // A later object deleted it: do not bring it back.
-                if progress.deleted.contains(&entry.subject)
-                    || admit(store, &ledger, &entry.subject, &origin) == Admit::Drop
-                {
-                    continue;
-                }
-                if let Some(entry) =
-                    apply_admitted(store, entry, false, &mut summary, &mut progress).await?
+                if let Some(entry) = write_admitted(
+                    store,
+                    entry,
+                    &origin,
+                    &mut ledger,
+                    &mut summary,
+                    &mut progress,
+                    &mut staged,
+                )
+                .await?
                 {
                     pending_entries.push(entry);
                     continue;
@@ -2457,7 +2787,7 @@ pub(crate) async fn import_scoped(
                 applied_any = true;
             }
             if pending_entries.is_empty() {
-                progress.credit(credit);
+                done.push((origin.object, object_key, credit));
             } else {
                 still_waiting.push((object_key, credit, origin, pending_entries));
             }
@@ -2467,9 +2797,38 @@ pub(crate) async fn import_scoped(
             break;
         }
     }
-    for (object_key, _, _, _) in &waiting {
+    staged.flush(store).await?;
+    for subject in &staged.deleted_here {
+        if crate::sync::tombstones::is_tombstoned(store, subject) {
+            summary.changed.remove(subject);
+        }
+    }
+    let mut unwritten = HashSet::new();
+    for (object, entry) in staged.unwritten.values().flatten() {
+        unwritten.insert(*object);
+        summary.changed.remove(&entry.subject);
+        progress.shipped.remove(&entry.subject);
+        ledger.touched.remove(&ledger_key(&entry.subject));
+    }
+    for (object, object_key, credit) in done {
+        if unwritten.contains(&object) {
+            tracing::warn!("Cloud Vault restore: {object_key} could not be applied in full");
+            summary.objects_unreadable += 1;
+        } else {
+            progress.credit(credit);
+        }
+    }
+    for (object_key, _, _, entries) in &waiting {
+        let missing: Vec<i64> = entries
+            .iter()
+            .flat_map(|entry| missing_before(store, entry))
+            .collect();
         tracing::warn!(
-            "Cloud Vault restore: {object_key} depends on history not available during replay"
+            "Cloud Vault restore: {object_key} depends on history not available during replay: \
+             {} of its entries wait, for {} missing ranges with {} ops",
+            entries.len(),
+            missing.len(),
+            missing.iter().sum::<i64>()
         );
         summary.objects_unreadable += 1;
     }
@@ -2534,9 +2893,10 @@ pub struct PullPlan {
 /// **Catch-up.** `unsuperseded` are the older checkpoints the control plane
 /// keeps because the newest neither contains nor covers them (its
 /// `unsuperseded_checkpoints`): written before checkpoints declared what they
-/// contain, a vault can hold dozens. When nothing else is to be fetched, a
-/// pull takes one of those this device does not hold
-/// ([`LaneState::catch_up_checkpoint`]), as `anchor`, alone. The import
+/// contain, a vault can hold dozens. When no newer checkpoint is to be
+/// fetched, a pull takes one of those this device does not hold
+/// ([`LaneState::catch_up_checkpoint`]), as `anchor`. Also next to segments:
+/// those can wait on an edit that only that checkpoint has. The import
 /// applies it late ([`Origin::late`]) and records it as held, so this
 /// device's next checkpoint contains it and the control plane prunes it. One
 /// per pass bounds the cost: a checkpoint is as large as the drive, and a
@@ -2598,10 +2958,10 @@ pub fn plan_pull(
     plan.behind |= plan.anchor.is_some()
         || (keys.is_empty() && published_checkpoint > state.applied_checkpoint);
     plan.objects.extend(plan.anchor.clone());
-    if !plan.behind {
+    if plan.anchor.is_none() {
         let unsuperseded = unsuperseded.iter().copied();
         if keys.is_empty() {
-            plan.behind = state.catch_up_checkpoint(unsuperseded).is_some();
+            plan.behind |= state.catch_up_checkpoint(unsuperseded).is_some();
         } else {
             let listed: BTreeMap<u64, &String> = keys
                 .iter()
@@ -2806,8 +3166,9 @@ pub enum BlobGroupOutcome {
     /// Opened, matched a wanted file and was stored.
     Restored(String),
     /// Opened fine but no File resource in the drive references it (a deleted
-    /// file still in the vault).
-    Unreferenced,
+    /// file still in the vault). Holds its hash, so a caller can remember
+    /// which file this is.
+    Unreferenced(String),
     /// Did not open, or did not reassemble into the file its id claims.
     Unreadable,
 }
@@ -2827,7 +3188,7 @@ pub async fn restore_blob_group(
         return Ok(BlobGroupOutcome::Unreadable);
     };
     if !wanted.contains(&plain) {
-        return Ok(BlobGroupOutcome::Unreferenced);
+        return Ok(BlobGroupOutcome::Unreferenced(plain));
     }
     let hash = blake3::Hash::from_hex(&plain).map_err(|e| e.to_string())?;
     store.put_blob(hash.as_bytes(), &bytes).await?;
@@ -2968,7 +3329,7 @@ pub async fn import_vault_blobs(
                 wanted.remove(&hash);
                 summary.blobs_restored += 1;
             }
-            BlobGroupOutcome::Unreferenced => {}
+            BlobGroupOutcome::Unreferenced(_) => {}
             BlobGroupOutcome::Unreadable => summary.blobs_unreadable += 1,
         }
     }
@@ -3790,9 +4151,10 @@ mod tests {
         );
     }
 
-    /// The same holds when the re-created resource's update is still pending
-    /// on history this restore could not read. It is stored all the same, so
-    /// it must not stay tombstoned (and so in the next checkpoint's deletions).
+    /// The same holds when part of the re-created resource's update is still
+    /// pending on history this restore could not read. The rest of it is
+    /// stored, so it must not stay tombstoned (and so in the next checkpoint's
+    /// deletions).
     #[tokio::test]
     async fn a_pending_recreation_still_clears_its_tombstone() {
         let source = Db::init_temp("vault_pending_tombstone_source")
@@ -3814,6 +4176,16 @@ mod tests {
             .unwrap();
         let note_subject = Subject::from_raw(&note, source.get_base_domain().as_deref());
         let mut resource = source.get_resource(&note_subject).await.unwrap();
+        // Written without the creation, by another device: this part applies.
+        let elsewhere = AtomicLoroDoc::new();
+        let description = crate::Value::String("written apart".into());
+        elsewhere
+            .set_property(crate::urls::DESCRIPTION, &description)
+            .unwrap();
+        elsewhere.commit_with_message("describe");
+        let doc = resource.build_state_doc().unwrap();
+        doc.import_update(&elsewhere.export_all_updates()).unwrap();
+        resource.apply_state_doc(doc).unwrap();
         resource
             .set(
                 crate::urls::NAME.into(),
@@ -3826,7 +4198,7 @@ mod tests {
         backup_delta(&source, &drive_subject, &key, &vault, DEVICE)
             .await
             .unwrap();
-        // The creating delta is unreadable, so the edit cannot fully apply.
+        // The creating delta is unreadable, so the edit cannot apply.
         vault.put(&created.object_key, b"unreadable").unwrap();
 
         let restored = Db::init_temp("vault_pending_tombstone_restored")
@@ -3835,7 +4207,9 @@ mod tests {
         crate::sync::tombstones::record_tombstone(&restored, &note);
         let summary = restore(&restored, &key, &vault).await;
         assert!(summary.objects_unreadable >= 1);
-        assert!(restored.get_resource(&note_subject).await.is_ok());
+        let stored = restored.get_resource(&note_subject).await.unwrap();
+        assert!(stored.get(crate::urls::DESCRIPTION).is_ok());
+        assert!(stored.get(crate::urls::NAME).is_err());
         assert!(
             !crate::sync::tombstones::is_tombstoned(&restored, &note),
             "a stored resource must not stay tombstoned while its update is pending"

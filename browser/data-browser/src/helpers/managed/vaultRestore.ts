@@ -13,7 +13,7 @@ import {
   mergeImportedIntoStore,
   readVaultSnapshot,
   restoreDrive,
-  restoreDriveBlobs,
+  restoreDriveFiles,
   type BlobRestoreOutcome,
   type RestoreOutcome,
   type ScratchVaultDb,
@@ -199,7 +199,6 @@ export async function restoreDriveToSnapshot({
   db,
   drive,
   drivePseudonym,
-  devicePubkey,
   driveKey,
   keyEpoch,
   snapshotId,
@@ -212,7 +211,6 @@ export async function restoreDriveToSnapshot({
   db: VaultCapableDb;
   drive: string;
   drivePseudonym: string;
-  devicePubkey: string;
   driveKey: Uint8Array;
   keyEpoch: number;
   snapshotId: string;
@@ -232,7 +230,6 @@ export async function restoreDriveToSnapshot({
     snapshotId,
     driveKey,
     keyEpoch,
-    devicePubkey,
     openScratchDb,
     onProgress: (done, total) => onProgress?.(0.2 * (total ? done / total : 1)),
   });
@@ -277,7 +274,7 @@ export async function restoreDriveToSnapshot({
       drivePseudonym,
       // Not as this device's lane: to that, the snapshot is older than what
       // was permanently deleted since, and would lose to it.
-      devicePubkey: '',
+      ownLane: false,
       driveKey,
       keyEpoch,
       source: async () => sealed,
@@ -372,7 +369,7 @@ export async function restoreDriveToSnapshot({
   // The snapshot's resources name its files; their bytes come from the vault.
   // Done before reporting failures so a partial restore still brings back the
   // files it can.
-  outcome.blobs = await restoreDriveBlobs({
+  outcome.blobs = await restoreDriveFiles({
     db,
     driveSubject: drive,
     drivePseudonym,

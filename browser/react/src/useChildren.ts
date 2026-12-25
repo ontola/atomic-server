@@ -143,6 +143,7 @@ export function useChildren(
     let cancelled = false;
     let loaded = false;
     let scheduled = false;
+    let offConnected: (() => void) | undefined;
     // Membership and optimistic changes belong to useCollection. Only the
     // display order is local. Preserve query positions for ties and absent
     // keys, including after several drag-and-drop operations.
@@ -239,6 +240,17 @@ export function useChildren(
       loaded = true;
       publish();
       setPage({ total: collection.totalMembers, read: memberCount });
+
+      // Nothing here and no server asked: only half an answer. A socket that
+      // came up later used to leave the list empty until a reload.
+      if (keys.size === 0 && !scope.complete && !store.serverConnected) {
+        offConnected = store.onceServerConnected(() => {
+          collection
+            .refresh()
+            .then(() => extractMembers())
+            .catch(e => store.notifyError(e));
+        });
+      }
     };
 
     // Never leave the list empty without saying why.
@@ -247,6 +259,7 @@ export function useChildren(
     return () => {
       cancelled = true;
       off();
+      offConnected?.();
     };
   }, [collection, disabled, drive, limit, parentSubject, ready, scope, store]);
 

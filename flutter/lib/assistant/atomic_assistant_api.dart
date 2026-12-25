@@ -14,6 +14,7 @@ import '../atomic/invite_link.dart';
 import '../atomic/new_drive_server.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
+import '../atomic/session.dart';
 import '../screens/ai_settings_screen.dart';
 import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as ffi_assistant;
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi_simple;
@@ -44,8 +45,10 @@ class AtomicAssistantApi extends AssistantApi {
       ffi_assistant.moveResource(
           subject: subject, newParent: newParent, index: index);
   @override
-  Future<void> setActiveDrive(String subject) =>
-      ffi_simple.setActiveDrive(subject: subject);
+  Future<void> setActiveDrive(String subject) async {
+    await AtomicClient.setActiveDrive(subject);
+    await AtomicSession.saveDrive(subject);
+  }
   @override
   Future<List<ChatSummary>> chats() =>
       AtomicClient.listAiChats(limit: AssistantApi.chatsPageSize);

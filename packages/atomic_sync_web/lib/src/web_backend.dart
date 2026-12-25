@@ -9,7 +9,12 @@ import 'typed.dart';
 /// The [StoreBackend] over `@tomic/lib`: what was followed is in memory,
 /// writes go to the server at once and fail when it cannot be reached.
 class WebStoreBackend
-    implements StoreBackend, CommentsBackend, FilesBackend, ListsBackend {
+    implements
+        StoreBackend,
+        CommentsBackend,
+        FilesBackend,
+        ListsBackend,
+        PrivateDriveBackend {
   WebStoreBackend(this._bridge);
 
   final AtomicWebBridge _bridge;
@@ -56,6 +61,15 @@ class WebStoreBackend
       await _bridge.call('createDrive', [name]) as String;
 
   @override
+  Future<String?> privateDriveSubject() async {
+    try {
+      return await _bridge.call('homeDrive') as String?;
+    } on StoreException {
+      return null; // Nobody is signed in.
+    }
+  }
+
+  @override
   Future<void> destroyResource(String subject) =>
       _bridge.call('destroyResource', [subject]);
 
@@ -90,6 +104,11 @@ class WebStoreBackend
   Future<OntologyInstall> installOntology(String bundleJson) =>
       throw const StoreException(StoreErrorKind.invalid,
           'An ontology cannot be installed in the browser.');
+
+  @override
+  Future<String> signCalendarFeed(String feed, CalendarFeedSettings settings) =>
+      throw const StoreException(StoreErrorKind.invalid,
+          'A calendar feed cannot be made in the browser.');
 
   @override
   Future<String> uploadFile(

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../server_url.dart';
+import '../settings_backend.dart';
 import 'client.dart';
 
 /// Where the account's Cloud Server hosts the person's drives: the origin of
@@ -31,6 +32,31 @@ String? hostedDriveOrigin(
     if (origin != null) origins.add(origin);
   }
   return origins.length == 1 ? origins.single : null;
+}
+
+/// Whether these enrollments host [drive], for offering a switch to it. Unlike
+/// [hostedDriveOrigin] an enrollment that holds no data yet counts: the person
+/// may switch, and the switch then puts the drive there. A place that is still
+/// being set up (no address yet) is unknown.
+DriveHosting driveHostingOf(
+    List<Map<String, dynamic>> enrollments, String drive) {
+  final rows = [
+    for (final e in enrollments)
+      if (e['status'] != 'Disabled' &&
+          e['drive_subject'] is String &&
+          _driveKey(e['drive_subject'] as String) == _driveKey(drive))
+        e,
+  ];
+  if (rows.isEmpty) return const DriveHosting.notHosted();
+  final origin = hostedDriveOrigin(rows, drive: drive) ??
+      rows
+          .where((e) => e['status'] == 'Active' || e['status'] == 'Error')
+          .map((e) => _httpOrigin(e['http_origin']))
+          .nonNulls
+          .firstOrNull;
+  return origin == null
+      ? const DriveHosting.unknown()
+      : DriveHosting.hosted(origin);
 }
 
 /// A drive subject without its scheme (`did:ad:` / `atomic:`) and query, so

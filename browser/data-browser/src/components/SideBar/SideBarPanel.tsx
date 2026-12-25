@@ -6,6 +6,7 @@ import { panelIcons } from './panelIcons';
 import { useResizable } from '@tomic/ui/hooks/useResizable';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 import { useLocation } from '@tanstack/react-router';
+import { Row } from '@tomic/ui/components/Row';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { panelPaths } from './panelNavigation';
@@ -19,8 +20,9 @@ import {
   panelTitle,
   usePanelList,
 } from './usePanelList';
-import { HeaderButton, HeaderRow, HeaderTitle } from './SidebarSectionHeader';
-import { SIDEBAR_BAR_HEIGHT_TOUCH } from './SidebarCSSVars';
+import { SideBarButton } from './SideBarItem';
+import { SideBarMenuRowIcon, SideBarMenuRowLabel } from './SideBarMenuItem';
+import { SIDEBAR_ROW_HEIGHT } from './SidebarCSSVars';
 
 /** Height of one row in a sidebar section; anything shorter shows nothing. */
 const ROW_HEIGHT = 32;
@@ -65,8 +67,7 @@ export function SideBarPanel({
   'data-testid': dataTestId,
 }: React.PropsWithChildren<SideBarPanelProps>): JSX.Element {
   const sectionId = useId();
-  const { agent, showSidebarIcons, sideBarDockable, setSideBarLocked } =
-    useSettings();
+  const { agent, sideBarDockable, setSideBarLocked } = useSettings();
   const navigate = useNavigateWithTransition();
   const path = panelPaths[panel];
   const current = useLocation({
@@ -195,7 +196,7 @@ export function SideBarPanel({
 
   return (
     <Section data-testid={dataTestId} role='group' aria-label={title}>
-      <HeaderRow>
+      <Row gap='0' center>
         <PanelButton
           type='button'
           {...interactions}
@@ -208,8 +209,10 @@ export function SideBarPanel({
           aria-current={current ? 'page' : undefined}
           title={title}
         >
-          {showSidebarIcons && <HeaderIcon aria-hidden />}
-          <HeaderTitle>{title}</HeaderTitle>
+          <SideBarMenuRowIcon>
+            <HeaderIcon />
+          </SideBarMenuRowIcon>
+          <SideBarMenuRowLabel>{title}</SideBarMenuRowLabel>
           {badge}
         </PanelButton>
         {!open && collapsedSummary}
@@ -227,7 +230,7 @@ export function SideBarPanel({
             $dragging={isDragging || openingDrag}
           />
         </ToggleButton>
-      </HeaderRow>
+      </Row>
       <StyledCollapse open={open} $instant={openingDrag}>
         <PanelContent
           id={sectionId}
@@ -265,7 +268,7 @@ export function SideBarPanel({
 }
 
 export const PanelNotice = styled.p.attrs({ role: 'status' })`
-  margin: 0.25rem 0.5rem;
+  margin: 0.25rem 0.2rem;
   color: ${p => p.theme.colors.textLight};
   font-size: 0.875rem;
 `;
@@ -282,28 +285,33 @@ const Caret = styled(FaChevronDown)<{ $open: boolean; $dragging: boolean }>`
     opacity 150ms ease;
 `;
 
-const ToggleButton = styled(IconButton)`
-  flex-shrink: 0;
-  font-size: 1rem;
+/** Fits in a row. */
+export const SideBarIconButton = styled(IconButton)`
+  flex: none;
+  height: 1.75rem;
+`;
 
+const ToggleButton = styled(SideBarIconButton)`
   &:hover ${Caret}, &:focus-visible ${Caret} {
     opacity: 1;
   }
   @media (pointer: coarse) {
-    width: ${SIDEBAR_BAR_HEIGHT_TOUCH};
-    height: ${SIDEBAR_BAR_HEIGHT_TOUCH};
+    width: ${SIDEBAR_ROW_HEIGHT.var()};
+    height: ${SIDEBAR_ROW_HEIGHT.var()};
   }
 `;
 
-const PanelButton = styled(HeaderButton)`
+const PanelButton = styled(SideBarButton)`
   /* Callout and text selection would fight the long-press menu. */
   touch-action: none;
   -webkit-touch-callout: none;
   user-select: none;
 `;
 
+/** Indented like the children of an open folder in the tree. */
 const PanelContent = styled.div`
   overflow-y: auto;
+  padding-inline-start: ${p => p.theme.margin}rem;
 `;
 
 const StyledCollapse = styled(Collapse)<{ $instant: boolean }>`

@@ -200,8 +200,21 @@ vi.mock('../../components/NewIdentitySection', () => ({
   },
 }));
 vi.mock('./ConnectDeviceStep', () => ({
-  ConnectDeviceStep: ({ onRetry }: { onRetry: () => void }) => (
-    <button onClick={onRetry}>Connect device</button>
+  ConnectDeviceStep: ({
+    onRetry,
+    onRestoring,
+    onConnected,
+  }: {
+    onRetry: () => void;
+    onRestoring: (running: boolean) => void;
+    onConnected: (drive: string) => void;
+  }) => (
+    <>
+      <button onClick={onRetry}>Connect device</button>
+      <button onClick={() => onRestoring(true)}>Restore starts</button>
+      <button onClick={() => onConnected('did:ad:home')}>Home arrives</button>
+      <button onClick={() => onConnected('did:ad:other')}>Other arrives</button>
+    </>
   ),
 }));
 vi.mock('../../components/Vault/LinkProviderPanel', () => ({
@@ -373,6 +386,16 @@ it('offers no Get started on a node that has an owner', async () => {
   await show();
   expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+});
+
+it('offers a link to an app to a newcomer, and returns there when started', async () => {
+  await show(`?return_to=${encodeURIComponent('/app/apps?app=learning')}`);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+  });
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith(
+    '/app/apps?app=learning',
+  );
 });
 
 it('opens settings requests directly at unlock', async () => {
@@ -823,6 +846,70 @@ it('goes into the app when the account has no backup but this browser holds an i
   );
 });
 
+describe('a plain sign-in link in a browser that holds an identity', () => {
+  const backupOf = (agent: string) => ({
+    owner_email: 'new@example.com',
+    agent_subject: agent,
+    format_version: 2,
+  });
+
+  it('goes into the app when it is the account’s own, without the form', async () => {
+    state.account = { email: 'new@example.com' };
+    const backup = Promise.withResolvers<unknown>();
+    state.recovery.mockReturnValue(backup.promise);
+    await show('?step=signin&email=new%40example.com');
+    expect(screen.getByRole('status')).toBeTruthy();
+    expect(screen.queryByLabelText('Agent secret')).toBeNull();
+
+    await act(async () => backup.resolve(backupOf('did:ad:agent:test')));
+    expect(state.navigate).toHaveBeenCalledOnce();
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+    expect(screen.queryByLabelText('Agent secret')).toBeNull();
+  });
+
+  // Where the reconcile gate sends it: going back would bounce between them.
+  it('keeps the form when the account has another identity', async () => {
+    state.account = { email: 'new@example.com' };
+    state.recovery.mockResolvedValue(backupOf('did:ad:agent:account'));
+    await show('?step=signin');
+    expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the form without an account session', async () => {
+    await show('?step=signin');
+    expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(['invite=tok', 'next=did%3Aad%3Ashared', 'return_to=agent'])(
+    'leaves a link with %s to its own flow',
+    async query => {
+      state.account = { email: 'new@example.com' };
+      state.recovery.mockResolvedValue(backupOf('did:ad:agent:test'));
+      await show(`?step=signin&${query}`);
+      expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+      expect(state.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows the form when the account service never answers', async () => {
+    vi.useFakeTimers();
+
+    try {
+      state.recovery.mockReturnValue(new Promise(() => {}));
+      await show('?step=signin');
+      expect(screen.queryByLabelText('Agent secret')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(8_000));
+      expect(screen.getByLabelText('Agent secret')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 it('keeps the form for a drive link, even with an identity here', async () => {
   state.account = { email: 'new@example.com' };
   await show('?next=did%3Aad%3Ashared');
@@ -913,6 +1000,105 @@ it('resumes when a late desktop account answer arrives without a second secret',
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('leaves a restore in the recovery step alone when the account answers late', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.hasData = false;
+    const pending = Promise.withResolvers<string>();
+    state.accountReady.mockReturnValueOnce(pending.promise);
+    await signInOnDesktop();
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    fireEvent.click(screen.getByText('Restore starts'));
+    await act(async () => pending.resolve('signed-in'));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('finishes signing in when the missing drive arrives in the recovery step', async () => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue({
+    status: 'failed',
+    error: new Error('Vault is temporarily unreachable'),
+  });
+  await signInOnDesktop();
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+  // `hasData` stays false: a slow server must not send the drive back here.
+  await act(async () => fireEvent.click(screen.getByText('Home arrives')));
+  expect(state.restoreVault).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+  expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
+  expect(ensureVaultBackup).toHaveBeenCalledWith(state.store, 'did:ad:home');
+  expect(state.prepareIdentitySwitch).toHaveBeenCalledOnce();
+});
+
+it('opens another restored drive without looking for the home again', async () => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue({
+    status: 'no-backup',
+    reason: 'drive is not backed up',
+    otherBackupAvailable: true,
+  });
+  await signInOnDesktop();
+  await act(async () => fireEvent.click(screen.getByText('Other arrives')));
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:other');
+  expect(state.restoreVault).toHaveBeenCalledOnce();
+});
+
+describe('a slow Cloud Vault restore', () => {
+  type Report = (fraction: number) => void;
+  let report: Report;
+  let finish: (outcome: unknown) => void;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    state.hasData = false;
+    state.restoreVault.mockImplementationOnce(
+      (_store, _drive, _deps, onProgress: Report) => {
+        report = onProgress;
+
+        return new Promise(resolve => {
+          finish = resolve;
+        });
+      },
+    );
+    await signInOnDesktop();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it('shows its progress and is not cut off while it advances', async () => {
+    for (const fraction of [0.1, 0.2, 0.3]) {
+      await act(() => vi.advanceTimersByTimeAsync(44_000));
+      await act(async () => report(fraction));
+    }
+
+    await act(() => vi.advanceTimersByTimeAsync(170_000));
+    expect(screen.getByRole('progressbar').getAttribute('value')).toBe('30');
+    expect(screen.queryByText('Connect device')).toBeNull();
+
+    state.restoreListed.mockResolvedValueOnce([]);
+    state.hasData = true;
+    await act(async () => finish({ status: 'restored', outcome: {} }));
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+  });
+
+  it('falls through when it never starts', async () => {
+    await act(() => vi.advanceTimersByTimeAsync(45_000));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+  });
+
+  it('falls through when it stalls', async () => {
+    await act(async () => report(0.5));
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+  });
 });
 
 it('waits for the account before checking Vault on an empty desktop', async () => {

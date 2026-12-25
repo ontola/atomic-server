@@ -140,6 +140,13 @@ impl ClientDb {
         let mut backend = DbBackend::new(db, agent, &origin)
             .as_replica()
             .with_drive(drive.clone())
+            .with_drives(
+                drives
+                    .iter()
+                    .flat_map(|drives| drives.split_whitespace())
+                    .map(str::to_string)
+                    .collect(),
+            )
             .with_commit_gate(&gate);
         let mut _held = None;
         if let Some(sign) = sign {

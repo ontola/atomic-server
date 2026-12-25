@@ -1,9 +1,45 @@
+use crate::launcher;
 use tauri::{
   menu::{Menu, MenuItem, PredefinedMenuItem},
   tray::TrayIconBuilder,
-  App, Manager,
+  App,
 };
 use tauri_plugin_opener::OpenerExt;
+
+/// The tray menu and its "Open Virtual Drive" item, which is in the menu only
+/// while the virtual drive is mounted.
+#[cfg(unix)]
+struct TrayMenu {
+  menu: Menu<tauri::Wry>,
+  virtual_drive: MenuItem<tauri::Wry>,
+  /// Where the item goes: after "Settings…".
+  position: usize,
+  shown: std::sync::Mutex<bool>,
+}
+
+/// Adds "Open Virtual Drive" to the tray menu while the drive is mounted and
+/// takes it out again when it is not. Safe to call from any thread and with an
+/// unchanged state.
+#[cfg(unix)]
+pub fn set_virtual_drive_mounted(app: &tauri::AppHandle, mounted: bool) {
+  use tauri::Manager;
+  let Some(tray) = app.try_state::<TrayMenu>() else {
+    return;
+  };
+  let mut shown = tray.shown.lock().unwrap_or_else(|e| e.into_inner());
+  if *shown == mounted {
+    return;
+  }
+  let result = if mounted {
+    tray.menu.insert(&tray.virtual_drive, tray.position)
+  } else {
+    tray.menu.remove(&tray.virtual_drive)
+  };
+  match result {
+    Ok(()) => *shown = mounted,
+    Err(error) => eprintln!("[tray] could not update the virtual drive item: {error}"),
+  }
+}
 
 /// The app's ONLY tray icon.
 ///
@@ -12,28 +48,106 @@ use tauri_plugin_opener::OpenerExt;
 /// a second one. You get two identical icons in the tray, only this one having
 /// a menu (the config can't attach one), and both vanish together when the
 /// process dies — which reads as a rendering glitch rather than two real icons.
-pub fn setup(app: &mut App, config: &atomic_server_lib::config::Config) -> tauri::Result<()> {
+///
+/// `search_shortcut` is whether the launcher got its global shortcut. Another app
+/// may own it, and then the menu must not promise it.
+pub fn setup(
+  app: &mut App,
+  config: &atomic_server_lib::config::Config,
+  search_shortcut: bool,
+) -> tauri::Result<()> {
   let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+  // The accelerator only labels the item; the global shortcut does the work.
+  let accelerator = search_shortcut.then_some(launcher::SHORTCUT);
+  // Tray menus on Linux do not show accelerators.
+  #[cfg(target_os = "linux")]
+  let search_label = accelerator.map_or("Open search".into(), |key| format!("Open search ({key})"));
+  #[cfg(not(target_os = "linux"))]
+  let search_label = "Open search";
+  let search = MenuItem::with_id(app, "search", search_label, true, accelerator)?;
+  let new = MenuItem::with_id(app, "new", "New Resource…", true, None::<&str>)?;
+  let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
   let browser = MenuItem::with_id(app, "browser", "Open in browser", true, None::<&str>)?;
   let config_item = MenuItem::with_id(app, "config", "Config folder", true, None::<&str>)?;
   let docs = MenuItem::with_id(app, "docs", "Atomic Data Docs", true, None::<&str>)?;
   let sep = PredefinedMenuItem::separator(app)?;
   let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
 
-  let menu = Menu::with_items(app, &[&open, &browser, &config_item, &docs, &sep, &quit])?;
+  let menu = Menu::with_items(
+    app,
+    &[
+      &open,
+      &search,
+      &new,
+      &settings,
+      &browser,
+      &config_item,
+      &docs,
+      &sep,
+      &quit,
+    ],
+  )?;
+  // A development build often runs next to the installed app, with the same icon.
+  let name = if cfg!(debug_assertions) {
+    "atomic.place (dev)"
+  } else {
+    "atomic.place"
+  };
+  if cfg!(debug_assertions) {
+    menu.prepend(&PredefinedMenuItem::separator(app)?)?;
+    menu.prepend(&MenuItem::new(app, name, false, None::<&str>)?)?;
+  }
+
+  // Not in the menu until the virtual drive is mounted.
+  #[cfg(unix)]
+  {
+    use tauri::Manager;
+    let position = menu
+      .items()?
+      .iter()
+      .position(|i| i.id() == "browser")
+      .unwrap_or(0);
+    app.manage(TrayMenu {
+      menu: menu.clone(),
+      virtual_drive: MenuItem::with_id(
+        app,
+        "virtual-drive",
+        "Open Virtual Drive",
+        true,
+        None::<&str>,
+      )?,
+      position,
+      shown: std::sync::Mutex::new(false),
+    });
+  }
 
   let origin = config.get_origin();
   let config_dir = config.config_dir.to_str().unwrap().to_string();
 
-  TrayIconBuilder::new()
-    .icon(app.default_window_icon().unwrap().clone())
+  // Only the shape of a template image counts: macOS draws it white or black to
+  // match the menu bar.
+  #[cfg(target_os = "macos")]
+  let tray = TrayIconBuilder::new()
+    .icon(tauri::include_image!("./icons/tray-template.png"))
+    .icon_as_template(true);
+  #[cfg(not(target_os = "macos"))]
+  let tray = TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone());
+
+  tray
+    .tooltip(name)
     .menu(&menu)
     .on_menu_event(move |app, event| match event.id.as_ref() {
-      "quit" => std::process::exit(0),
-      "open" => {
-        if let Some(window) = app.get_webview_window("main") {
-          window.show().unwrap();
-          window.set_focus().unwrap();
+      // Not `process::exit`, which skips the cleanup on `RunEvent::Exit`.
+      "quit" => app.exit(0),
+      "open" => crate::show_main_window(app),
+      "search" => launcher::request(app, launcher::Request::Show),
+      // Run the main window's app menu actions, on its active drive.
+      "new" => launcher::launcher_run(app.clone(), "app-new-resource".into()),
+      "settings" => launcher::launcher_run(app.clone(), "app-open-settings".into()),
+      #[cfg(unix)]
+      "virtual-drive" => {
+        if let Err(error) = crate::vfs::open_mount() {
+          eprintln!("[tray] could not open the virtual drive: {error}");
         }
       }
       "browser" => {

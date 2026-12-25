@@ -24,6 +24,24 @@ pub fn forget_server(server_url: String) -> Result<(), String> {
     .map_err(err)
 }
 
+/// The server the edits of `drive` go to, for the signed-in account. Null when
+/// none is recorded.
+#[frb(sync)]
+pub fn drive_server(drive: String) -> Result<Option<String>, String> {
+    atomic_lib::sync::outbox::Outbox::drive_server(db()?.as_ref(), &drive).map_err(err)
+}
+
+/// The drives on this device whose server is `server_url`, for the signed-in
+/// account.
+#[frb(sync)]
+pub fn drives_on_server(server_url: String) -> Result<Vec<String>, String> {
+    let store = db()?;
+    let origin = ws_sync::canonical_origin(&server_url);
+    let drives = atomic_lib::sync::outbox::Outbox::drives_on(store.as_ref(), &origin)
+        .map_err(err)?;
+    Ok(drives.into_iter().filter(|d| store.has_resource_locally(d)).collect())
+}
+
 /// Close the WebSocket sync session.
 pub async fn close_ws_sync() -> Result<(), String> {
     ws_sync::close_ws_sync().await;
@@ -83,7 +101,7 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
 
     // Only the explicit, verified whole-drive transfer changes an existing
     // outbox destination. Pin the account that authorised this transfer.
-    let origin = atomic_lib::client::ws::http_origin_of_ws_url(&ws_url);
+    let origin = ws_sync::canonical_origin(&server_url);
     let account = store.with_own_agent(Some(agent.clone()));
     atomic_lib::sync::outbox::Outbox::confirm_server(&account, &drive, &origin, true)
         .await.map_err(err)?;
@@ -162,7 +180,8 @@ pub(crate) async fn resume_session_on(
         }
     }
 
-    let origin = server_url.trim();
+    let origin = resume_origin(store, server_url);
+    let origin = origin.trim();
     if !origin.is_empty() && !is_unreachable_hub_url(origin) {
         // Bounded: a server that does not answer (offline, a captive portal)
         // held sign-in and every cold start until the OS gave up on the TCP
@@ -202,6 +221,15 @@ pub(crate) async fn resume_session_on(
     // now lives only on the needs-sync screen (`sync_connectivity_now`), where
     // there is a loading state for it, not a spinning button.
     Ok(drive_resource_exists(store).await)
+}
+
+/// The server to resume on: the active drive's own. `saved` is the last one that
+/// was connected, which can be the server of another drive.
+pub(crate) fn resume_origin(store: &atomic_lib::Db, saved: &str) -> String {
+    store
+        .get_active_drive()
+        .and_then(|drive| atomic_lib::sync::outbox::Outbox::drive_server(store, &drive).ok()?)
+        .unwrap_or_else(|| saved.to_string())
 }
 
 pub(crate) async fn drive_resource_exists(store: &atomic_lib::Db) -> bool {

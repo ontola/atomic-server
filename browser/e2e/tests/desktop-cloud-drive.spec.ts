@@ -7,6 +7,8 @@ import {
   LoroLoader,
   notifications,
   server,
+  taskSchema,
+  toLegacyScheme,
 } from '@tomic/lib';
 import type { Page } from '@playwright/test';
 import { managedDriveTest as test, expect } from './deployment-fixtures';
@@ -34,21 +36,82 @@ const child = {
   [core.properties.name]: 'Folder only on the Cloud Server',
 };
 
-/** `child` as a server nests it in a list: with its Loro history. */
-async function nestedChild(): Promise<Record<string, unknown>> {
+type Json = Record<string, string | string[]>;
+
+/** A resource as a server nests it in a list: with its Loro history. */
+async function withHistory(resource: Json): Promise<Record<string, unknown>> {
   await enableLoro();
   const doc = new LoroLoader.Loro.LoroDoc();
   const properties = doc.getMap('properties');
-  const { '@id': _id, ...propVals } = child;
+  const { '@id': _id, ...propVals } = resource;
   for (const [property, value] of Object.entries(propVals))
     properties.set(property, value);
   doc.commit();
   const history = Buffer.from(doc.export({ mode: 'snapshot' }));
 
   return {
-    ...child,
+    ...resource,
     [commits.properties.loroUpdate]: history.toString('base64'),
   };
+}
+
+/** An account that knows more drives than this device holds. */
+async function mockAccount(
+  page: Page,
+  { agent, home }: { agent?: string; home: string },
+  catalog: { drive_subject: string; drive_name: string }[],
+  enrollments: object[] = [],
+) {
+  const portal: Record<string, unknown> = {
+    '/api/me': { email: 'desktop@example.com' },
+    '/api/recovery-secret': {
+      agent_subject: agent,
+      drive_subject: home,
+      wrappers: [],
+    },
+    '/api/cloud-vault/eligibility': { can_enroll: false },
+    '/api/sync-enrollments': enrollments,
+  };
+  const removed: string[] = [];
+  await page.route('**/api/**', route => {
+    const { pathname } = new URL(route.request().url());
+
+    if (pathname === '/api/drives/catalog')
+      return route.fulfill({
+        json: {
+          drives: catalog.filter(d => !removed.includes(d.drive_subject)),
+          removed,
+        },
+      });
+
+    if (pathname === '/api/drives/remove') {
+      const body = route.request().postDataJSON();
+      expect(body.forget_only).toBe(true);
+      removed.push(body.drive_subject);
+
+      return route.fulfill({ status: 204 });
+    }
+
+    return pathname === '/api/drives/host'
+      ? route.fulfill({ status: 204 })
+      : route.fulfill({ json: portal[pathname] ?? [] });
+  });
+}
+
+/** Stand in for a connected node whose socket the test cannot open: mark each
+ * new store connected as soon as it exists, before its first query. */
+async function connectOverHttp(page: Page) {
+  await page.addInitScript(() => {
+    let store: typeof window.store;
+    Object.defineProperty(window, 'store', {
+      configurable: true,
+      get: () => store,
+      set(value: typeof window.store) {
+        store = value;
+        value.setServerConnected(true);
+      },
+    });
+  });
 }
 
 for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
@@ -81,31 +144,18 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
         status: 'Active',
         resource_count: 3,
       };
-      const portal: Record<string, unknown> = {
-        '/api/me': { email: 'desktop@example.com' },
-        '/api/recovery-secret': {
-          agent_subject: agent,
-          drive_subject: home,
-          wrappers: [],
-        },
-        '/api/cloud-vault/eligibility': { can_enroll: false },
-        '/api/sync-enrollments': placement === 'enrolled' ? [enrollment] : [],
-        '/api/drives/catalog': {
-          drives: [{ drive_subject: project, drive_name: 'Cloud project' }],
-          removed: [],
-        },
-      };
-      await page.route('**/api/**', route => {
-        const { pathname, searchParams } = new URL(route.request().url());
-
-        if (pathname === '/api/drives/host') {
-          return shared && searchParams.get('drive') === project
-            ? route.fulfill({ json: { http_origin: cloud } })
-            : route.fulfill({ status: 204 });
-        }
-
-        return route.fulfill({ json: portal[pathname] ?? [] });
-      });
+      await mockAccount(
+        page,
+        { agent, home },
+        [{ drive_subject: project, drive_name: 'Cloud project' }],
+        placement === 'enrolled' ? [enrollment] : [],
+      );
+      await page.route('**/api/drives/host?*', route =>
+        shared &&
+        new URL(route.request().url()).searchParams.get('drive') === project
+          ? route.fulfill({ json: { http_origin: cloud } })
+          : route.fulfill({ status: 204 }),
+      );
 
       // Opening the switcher can cache a missing DID on the embedded node
       // before the account's Cloud Server is selected.
@@ -127,7 +177,7 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
         'The SDK reports the deliberate local 404 once.',
       );
 
-      const nestedFolder = await nestedChild();
+      const nestedFolder = await withHistory(child);
       const reads = { root: 0, children: 0, individual: 0 };
       const room = 'atomic:cloud-chat';
       const notice = 'atomic:chat-notification';
@@ -334,22 +384,8 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
 
       if (shared) {
         // A fresh read must see the end time, not just the optimistic UI.
-        if (proxied) {
-          // As above, the HTTP-only proxy stands in for a connected node.
-          // The timer looks up its log at startup, so mark the new store
-          // connected as soon as it exists, before its first query.
-          await page.addInitScript(() => {
-            let store: typeof window.store;
-            Object.defineProperty(window, 'store', {
-              configurable: true,
-              get: () => store,
-              set(value: typeof window.store) {
-                store = value;
-                value.setServerConnected(true);
-              },
-            });
-          });
-        }
+        // The timer looks up its log at startup, before its first query.
+        if (proxied) await connectOverHttp(page);
 
         await page.reload();
         await expect(currentDriveTitle(page)).toHaveText('Dev drive');
@@ -360,6 +396,497 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
     },
   );
 }
+
+test('desktop My tasks reads a drive from its own server and names one it cannot read', async ({
+  page,
+  browserDiagnostics,
+}) => {
+  const missing = 'atomic:garden-project';
+  const missingTask = 'atomic:garden-task';
+  const cloudTask = 'atomic:cloud-task';
+  // A second drive on this device, on the real embedded node.
+  const shed = await page.evaluate(
+    async ({ assignees, name }) => {
+      const store = window.store;
+      const root = await store.createDrive('Shed', { personal: false });
+      const row = await store.newResource({
+        parent: root.subject,
+        propVals: {
+          [name]: 'Fix the roof',
+          [assignees]: [store.getAgent()!.subject!],
+        },
+      });
+      await row.save();
+
+      return { drive: root.subject, task: row.subject };
+    },
+    {
+      assignees: taskSchema.properties.assignees,
+      name: core.properties.name,
+    },
+  );
+  await waitForSynced(page);
+  const { agent, home } = await page.evaluate(() => ({
+    agent: window.store.getAgent()!.subject!,
+    home: window.store.getDrive()!,
+  }));
+  const task = (id: string, drive: string, name: string) => ({
+    '@id': id,
+    [core.properties.parent]: drive,
+    'https://atomicdata.dev/properties/drive': drive,
+    [core.properties.name]: name,
+    [taskSchema.properties.assignees]: [agent],
+  });
+  const drive = (id: string, name: string) => ({
+    '@id': id,
+    [core.properties.isA]: [server.classes.drive],
+    [core.properties.parent]: agent,
+    [core.properties.name]: name,
+  });
+
+  /** A node that holds one drive with one assigned task. */
+  const node = async (root: Json, row: Json) => {
+    const nestedRow = await withHistory(row);
+
+    return (url: URL) => {
+      const { searchParams: query } = url;
+      const subject = query.get('subject') ?? url.href;
+
+      if (url.pathname !== '/query')
+        return [root, row].find(r => r['@id'] === subject);
+
+      const found =
+        query.get('drive') === root['@id'] &&
+        query.get('property') === taskSchema.properties.assignees;
+      const member =
+        query.get('include_nested') === 'true' ? nestedRow : row['@id'];
+
+      return {
+        '@id': subject,
+        [core.properties.isA]: [collections.classes.collection],
+        [collections.properties.members]: found ? [member] : [],
+        [collections.properties.totalMembers]: found ? 1 : 0,
+      };
+    };
+  };
+
+  await pretendToBeTheApp(page);
+  await page.addInitScript(() => {
+    localStorage.removeItem('serverUrlExplicit');
+    localStorage.setItem('ws-disconnected', '1');
+  });
+  await connectOverHttp(page);
+
+  // Until it is restored, the real embedded node answers for the drive: it
+  // refuses the root, but answers a query about it with an empty list.
+  const restoredNode = await node(
+    drive(missing, 'Garden project'),
+    task(missingTask, missing, 'Water the plants'),
+  );
+  let restored = false;
+  await page.route(`${embedded}/**`, route => {
+    const url = new URL(route.request().url());
+    const about = [
+      url.searchParams.get('subject'),
+      url.searchParams.get('drive'),
+    ];
+    const json =
+      restored && about.some(id => id === missing || id === missingTask)
+        ? restoredNode(url)
+        : undefined;
+
+    return json
+      ? route.fulfill({ contentType: 'application/ad+json', json })
+      : route.fallback();
+  });
+
+  // The app looks again for each drive on every load and in every drive list.
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
+    'Neither node holds every drive.',
+    40,
+    /^http:\/\/localhost:(9883|9897)\/resource\?subject=atomic%3A/,
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'error',
+    /^atomic:\S+ .*(not found locally|Not found)/,
+    'The SDK reports each of those misses.',
+    40,
+    undefined,
+    { optional: true },
+  );
+
+  const catalog = [{ drive_subject: missing, drive_name: 'Garden project' }];
+  await mockAccount(page, { agent, home }, catalog);
+  await page.reload();
+  await expect(currentDriveTitle(page)).toHaveText('Dev drive');
+
+  const main = page.getByRole('main');
+  const notice = main.getByTestId('drive-load-notice');
+  const row = (name: string) =>
+    main.getByTestId('issue-row').filter({ hasText: name });
+
+  const openAllTasks = async () => {
+    await page.getByTestId('tasks-open-page').click();
+    await main.getByRole('button', { name: 'All drives' }).click();
+  };
+
+  await test.step('names the drive that no node has', async () => {
+    await openAllTasks();
+    await expect(notice).toContainText(
+      'Couldn’t load tasks from Garden project',
+    );
+    await expect(notice).toContainText('This drive isn’t on this device yet');
+    await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    await expect(main.getByText('No open tasks assigned to you')).toBeHidden();
+  });
+
+  const commitsTo: [string, string][] = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() !== 'POST' || url.pathname !== '/commit') return;
+    const subject = request.postDataJSON()[commits.properties.subject];
+    if (subject === cloudTask || subject === shed.task)
+      commitsTo.push([subject, url.origin]);
+  });
+
+  await test.step('after a restart asks the Cloud Server for a drive that was never opened, signed', async () => {
+    const cloudNode = await node(
+      drive(project, 'Cloud project'),
+      task(cloudTask, project, 'Order the signs'),
+    );
+    const agents: (string | undefined)[] = [];
+    // The Cloud Server knows this person's public profile too.
+    const profile = await page.evaluate(
+      id => window.store.readServerSnapshot(id),
+      agent,
+    );
+    await page.route(`${cloud}/**`, route => {
+      const request = route.request();
+      const url = new URL(request.url());
+
+      if (
+        url.pathname === '/query' &&
+        url.searchParams.get('property') === taskSchema.properties.assignees
+      ) {
+        const headers = request.headers();
+        agents.push(headers['x-atomic-signature'] && headers['x-atomic-agent']);
+      }
+
+      const subject = url.searchParams.get('subject');
+      const json =
+        url.pathname === '/commit'
+          ? { ...request.postDataJSON(), '@id': 'did:ad:commit:accepted' }
+          : subject === missing || subject === shed.drive
+            ? undefined
+            : (cloudNode(url) ?? {
+                '@id': subject ?? url.href,
+                ...(subject === agent && profile),
+              });
+
+      // Requests to a server that does not say its version go out unsigned.
+      return route.fulfill({
+        status: json ? 200 : 404,
+        headers: {
+          'access-control-allow-origin': '*',
+          'access-control-expose-headers': '*',
+          'x-atomic-server-version': '0.42.2',
+        },
+        contentType: 'application/ad+json',
+        ...(json ? { json } : { body: 'Not found' }),
+      });
+    });
+    await page.routeWebSocket(`${cloud.replace('http', 'ws')}/ws`, () => {});
+    catalog.push(
+      { drive_subject: project, drive_name: 'Cloud project' },
+      { drive_subject: shed.drive, drive_name: 'Shed' },
+    );
+    await mockAccount(page, { agent, home }, catalog, [
+      {
+        drive_subject: project,
+        agent_subject: agent,
+        http_origin: cloud,
+        status: 'Active',
+        resource_count: 2,
+      },
+    ]);
+    await page.reload();
+    await expect(currentDriveTitle(page)).toHaveText('Dev drive');
+    await openAllTasks();
+    await expect(row('Order the signs')).toBeVisible();
+    await expect(row('Fix the roof')).toBeVisible();
+    await expect(notice).toContainText('Garden project');
+    await expect(notice).not.toContainText('Cloud project');
+    expect(await page.evaluate(() => window.store.getServerUrl())).toBe(
+      embedded,
+    );
+    expect(agents.length).toBeGreaterThan(0);
+    expect(new Set(agents)).toEqual(new Set([toLegacyScheme(agent)]));
+  });
+
+  await test.step('sends a check to the Cloud Server of its drive', async () => {
+    await row('Order the signs').getByRole('checkbox').click();
+    await expect
+      .poll(() => new Set(commitsTo.map(String)))
+      .toEqual(new Set([[cloudTask, cloud].join()]));
+    expect(await page.evaluate(() => window.store.outbox.size)).toBe(0);
+  });
+
+  await test.step('while connected to the Cloud Server, reads and edits a drive on this device', async () => {
+    const menu = page.getByRole('menu');
+    await sideBarDriveSwitcher(page).click();
+    await menu.getByRole('menuitem', { name: /Cloud project/ }).click();
+    await expect(main).toHaveAttribute('about', project);
+    await page.evaluate(() => window.store.setServerConnected(true));
+    // Nothing of the earlier visit may help: start on the Cloud Server.
+    await page.reload();
+    await expect
+      .poll(() => page.evaluate(() => window.store?.getServerUrl()))
+      .toBe(cloud);
+    commitsTo.length = 0;
+    await openAllTasks();
+    await expect(row('Fix the roof')).toBeVisible();
+    await expect(notice).toContainText('Garden project');
+    await expect(notice).not.toContainText('Shed');
+
+    // Opening it reads it from the node that has it as well.
+    await row('Fix the roof').getByRole('link').first().click();
+    await expect(main).toHaveAttribute('about', shed.task);
+    await expect(main).toContainText('Fix the roof');
+    await page.evaluate(() => window.store.setServerConnected(true));
+    await openAllTasks();
+
+    await row('Fix the roof').getByRole('checkbox').click();
+    await expect
+      .poll(() => new Set(commitsTo.map(String)))
+      .toEqual(new Set([[shed.task, embedded].join()]));
+    await expect
+      .poll(() => page.evaluate(() => window.store.outbox.size))
+      .toBe(0);
+    // The real node has it, not just this page.
+    const saved = await page.evaluate(
+      async ({ id, own, completedAt, origin }) => {
+        const stored = await window.store.fetchResourceFromServer(id, {
+          drive: own,
+          trustedServer: origin,
+          noWebSocket: true,
+          transient: true,
+        });
+
+        return stored.get(completedAt);
+      },
+      {
+        id: shed.task,
+        own: shed.drive,
+        completedAt: taskSchema.properties.completedAt,
+        origin: embedded,
+      },
+    );
+    expect(saved).toEqual(expect.any(Number));
+    expect(await page.evaluate(() => window.store.getServerUrl())).toBe(cloud);
+  });
+
+  await test.step('after leaving the Cloud Server’s drive, still sends a check there', async () => {
+    await sideBarDriveSwitcher(page).click();
+    await page
+      .getByRole('menu')
+      .getByRole('menuitem', { name: /Dev drive/ })
+      .click();
+    await expect(main).toHaveAttribute('about', home);
+    await expect
+      .poll(() => page.evaluate(() => window.store.getServerUrl()))
+      .toBe(embedded);
+    await page.evaluate(() => window.store.setServerConnected(true));
+    await openAllTasks();
+    commitsTo.length = 0;
+    await row('Order the signs').getByRole('checkbox').click();
+    await expect
+      .poll(() => new Set(commitsTo.map(String)))
+      .toEqual(new Set([[cloudTask, cloud].join()]));
+    await expect
+      .poll(() => page.evaluate(() => window.store.outbox.size))
+      .toBe(0);
+  });
+
+  await test.step('shows the tasks of a restored drive without a retry', async () => {
+    // A restore writes to the embedded node, which is connected.
+    await expect(notice).toContainText('Garden project');
+    await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
+
+    restored = true;
+    // What a Cloud Vault restore does once the drive is on the device.
+    await page.evaluate(id => window.store.reloadResource(id), missing);
+    await expect(row('Water the plants')).toBeVisible();
+    await expect(notice).toBeHidden();
+  });
+});
+
+test('desktop My tasks groups drives of dead servers and removes them from the list for good', async ({
+  page,
+  browserDiagnostics,
+}) => {
+  const old = Array.from(
+    { length: 9 },
+    (_, i) => `http://localhost:4711/drive/2ttt7w46e${i}`,
+  );
+  const typo = ['http://dawdawd/drive/a', 'http://dawdawd/drive/b'];
+  const missing = ['atomic:garden-project', 'atomic:attic', 'atomic:cellar'];
+  const { agent, home } = await page.evaluate(
+    async ({ drives, saved, name, assignees }) => {
+      const store = window.store;
+      const personal = await store.getResource(
+        (await store.privateDriveSubject())!,
+      );
+      const list = (personal.get(drives) as string[] | undefined) ?? [];
+      await personal.set(drives, [...list, ...saved]);
+      await personal.save();
+      const me = store.getAgent()!.subject!;
+      const task = await store.newResource({
+        parent: personal.subject,
+        propVals: { [name]: 'Sweep the yard', [assignees]: [me] },
+      });
+      await task.save();
+
+      return { agent: me, home: personal.subject };
+    },
+    {
+      drives: server.properties.drives,
+      saved: [...old, ...typo],
+      name: core.properties.name,
+      assignees: taskSchema.properties.assignees,
+    },
+  );
+  await waitForSynced(page);
+  await pretendToBeTheApp(page);
+  await page.addInitScript(() => {
+    localStorage.removeItem('serverUrlExplicit');
+    localStorage.setItem('ws-disconnected', '1');
+  });
+  await connectOverHttp(page);
+  await page.route(/^http:\/\/(localhost:4711|dawdawd)\//, route =>
+    route.abort('connectionrefused'),
+  );
+  await mockAccount(
+    page,
+    { agent, home },
+    missing.map((id, i) => ({
+      drive_subject: id,
+      drive_name: ['Garden project', 'Attic', 'Cellar'][i],
+    })),
+  );
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: (net::ERR_CONNECTION_REFUSED|the server responded with a status of 404 \(Not Found\))$/,
+    'The dead servers refuse, and the embedded node lacks the other drives.',
+    200,
+    /^http:\/\/(localhost:4711|dawdawd|localhost:9883\/resource)/,
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'error',
+    /^(http:\/\/(localhost:4711|dawdawd)\/|atomic:(garden-project|attic|cellar) )/,
+    'The SDK reports each of those misses.',
+    200,
+    undefined,
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'warning',
+    /^\[atomic\] http:\/\/(localhost:4711|dawdawd) is unreachable/,
+    'Once per page load, and only when one of its drives is looked up.',
+    4,
+    undefined,
+    { optional: true },
+  );
+  await page.reload();
+  await expect(currentDriveTitle(page)).toHaveText('Dev drive');
+
+  const main = page.getByRole('main');
+  const notice = main.getByTestId('drive-load-notice');
+  const task = main
+    .getByTestId('issue-row')
+    .filter({ hasText: 'Sweep the yard' });
+
+  const openAllTasks = async () => {
+    await page.getByTestId('tasks-open-page').click();
+    await main.getByRole('button', { name: 'All drives' }).click();
+    await expect(task).toBeVisible();
+    // Every drive has answered or failed.
+    await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
+  };
+
+  await openAllTasks();
+  // The task that did load stays above the notice.
+  expect((await task.boundingBox())!.y).toBeLessThan(
+    (await notice.boundingBox())!.y,
+  );
+  await notice.getByText('More loading issues (2)').click();
+  const line = (summary: string) =>
+    notice.locator('div').filter({
+      has: page.locator(`:scope > strong:text-is("${summary}")`),
+    });
+  await expect(line('Couldn’t reach localhost:4711')).toContainText(
+    '9 drives there',
+  );
+  await expect(line('Couldn’t reach dawdawd')).toContainText('2 drives there');
+  await expect(notice).not.toContainText('2ttt7w46e');
+  await expect(notice).toContainText('These drives aren’t on this device yet');
+
+  // From here on the only edit is to the person's own list.
+  const edited: string[] = [];
+  page.on('request', request => {
+    if (
+      request.method() === 'POST' &&
+      new URL(request.url()).pathname === '/commit'
+    )
+      edited.push(request.postDataJSON()[commits.properties.subject]);
+  });
+  const dialog = page.getByRole('dialog');
+
+  const removeAll = async (
+    summary: string,
+    title: string,
+    entries: string[],
+  ) => {
+    const problem = line(summary);
+    // A shorter list is read again; the notice settles after that.
+    await expect(notice.getByRole('button', { name: 'Retry' })).toBeEnabled();
+    if (!(await problem.isVisible()))
+      await notice.getByText('More loading issues').click();
+    await problem.getByRole('button', { name: 'Remove from my list' }).click();
+    await expect(dialog).toContainText(title);
+    await expect(dialog).toContainText('Nothing in the drives is deleted.');
+    await expect(dialog.getByRole('listitem')).toHaveText(entries);
+    await dialog.getByRole('button', { name: 'Remove from my list' }).click();
+    await expect(dialog).toBeHidden();
+    await expect(problem).toBeHidden();
+  };
+
+  await removeAll(
+    'Couldn’t reach localhost:4711',
+    'Remove 9 drives from your list?',
+    old,
+  );
+  // A drive that isn't here can still be in Cloud Vault or on a team's server.
+  await expect(notice).toContainText('Garden project');
+  await expect(
+    notice.getByRole('button', { name: 'Remove from my list' }),
+  ).toHaveCount(1);
+  await expect(notice).toContainText('Couldn’t reach dawdawd');
+  await expect
+    .poll(() => page.evaluate(() => window.store.outbox.size))
+    .toBe(0);
+
+  await page.reload();
+  await expect(currentDriveTitle(page)).toHaveText('Dev drive');
+  await openAllTasks();
+  await expect(notice).toContainText('Couldn’t reach dawdawd');
+  await expect(notice).not.toContainText('localhost:4711');
+  await expect(notice).toContainText('Garden project');
+  expect(new Set(edited)).toEqual(new Set([home]));
+});
 
 async function preparePrivateHome(page: Page, httpOnly = false) {
   const { home, agent } = await page.evaluate(
@@ -387,7 +914,7 @@ async function preparePrivateHome(page: Page, httpOnly = false) {
       // Polling the settled page missed errors which disappeared on their own.
       const observer = new MutationObserver(() => {
         const error = document.body?.innerText.match(
-          /WebSocket closed by client|Resource with error|Stale replica|Could not open Drive|Could not reach|Restore from Cloud Vault|not retrying until/i,
+          /WebSocket closed by client|Resource with error|Stale replica|(?:drive|page) could not be|isn't on this device yet|The server did not answer|Could not reach|Restore from Cloud Vault|not retrying until/i,
         );
 
         if (error) {
@@ -548,3 +1075,50 @@ test(
     expect(homeReads).toBeLessThanOrEqual(2);
   },
 );
+
+test('desktop says it is waiting instead of showing an empty drive until its node connects', async ({
+  page,
+  browserDiagnostics,
+}) => {
+  const home = await preparePrivateHome(page, true);
+  await page.route('**/api/me', route =>
+    route.fulfill({ json: { email: 'desktop@example.com' } }),
+  );
+  let answering = false;
+  const queries = /^http:\/\/localhost:9883\/query\?/;
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: net::ERR_CONNECTION_REFUSED$/,
+    'The embedded node does not answer yet.',
+    20,
+    queries,
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'warning',
+    /^\[atomic\] (?:http:\/\/localhost:9883|null) is unreachable;/,
+    'The store reports the silent node once, by URL and by DID.',
+    2,
+    undefined,
+    { optional: true },
+  );
+  await page.route(queries, route =>
+    answering ? route.fallback() : route.abort('connectionrefused'),
+  );
+  await page.reload();
+
+  const main = page.getByRole('main');
+  await expect(main).toHaveAttribute('about', home);
+  await expect(main.getByText('Waiting for the server.')).toBeVisible({
+    timeout: 15_000,
+  });
+  // Longer than an empty drive takes to offer its starters.
+  await page.waitForTimeout(1_000);
+  await expect(main.getByText('Waiting for the server.')).toBeVisible();
+  await expect(main.getByLabel('Start this drive')).toHaveCount(0);
+
+  answering = true;
+  await page.evaluate(() => window.store.setServerConnected(true));
+  await expect(main.getByText('Folder on this device').first()).toBeVisible();
+  await expect(main.getByText('Waiting for the server.')).toHaveCount(0);
+});

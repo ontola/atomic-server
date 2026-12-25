@@ -1466,6 +1466,7 @@ class _SplitPanesState extends State<_SplitPanes>
                 _PaneHandle(
                   at: shown,
                   dragging: dragging != null,
+                  width: full,
                   collapsed: shell.listCollapsed.value,
                   onTap: _toggle,
                   onDragStart: () => _dragStart(full, room),
@@ -1509,6 +1510,9 @@ class _PaneHandle extends StatefulWidget {
   /// Where the divider is (the list pane's width now).
   final double at;
 
+  /// The list pane's width when it is open.
+  final double width;
+
   /// The divider is being dragged.
   final bool dragging;
   final bool collapsed;
@@ -1519,6 +1523,7 @@ class _PaneHandle extends StatefulWidget {
 
   const _PaneHandle({
     required this.at,
+    required this.width,
     required this.dragging,
     required this.collapsed,
     required this.onTap,
@@ -1694,11 +1699,14 @@ class _PaneHandleState extends State<_PaneHandle> {
                 onHorizontalDragCancel: () => onDragEnd(0),
               ),
             ),
-          // Folded: a button at the bottom left, where the bar was, opens it.
+          // Folded: a button where the bar's menu button was opens it.
           if (collapsed && !desktop)
             Positioned(
-              left: 8 + MediaQuery.paddingOf(context).left,
-              bottom: 8 + MediaQuery.viewPaddingOf(context).bottom,
+              left: AppBottomBar.menuCenter(widget.width) -
+                  kMinInteractiveDimension / 2 +
+                  MediaQuery.paddingOf(context).left,
+              bottom: (AppBottomBar.rowHeight - kMinInteractiveDimension) / 2 +
+                  MediaQuery.viewPaddingOf(context).bottom,
               child: Material(
                 color: c.barSurface,
                 elevation: 2,

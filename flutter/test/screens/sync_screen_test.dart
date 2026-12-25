@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackup, VaultBackupState, VaultBackupStatus;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show SyncCard;
 import 'package:atomic_chat/atomic_chat.dart'
@@ -13,6 +15,7 @@ import 'package:atomic_chat/atomic_chat.dart'
         ShellLayout,
         ShellScope;
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/vault_backup_host.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:flutter/foundation.dart'
@@ -55,6 +58,14 @@ class _Servers extends shared.AtomicServerBackend {
   Future<void> remove(String url) async {}
   @override
   Future<int> pushWorkspace(String url) async => 0;
+}
+
+class _NotHosted extends _Servers {
+  @override
+  Future<String?> hostingProvider() async => 'https://portal.example';
+  @override
+  Future<shared.DriveHosting> driveHosting() async =>
+      const shared.DriveHosting.notHosted();
 }
 
 class _Backend extends shared.AtomicSettingsBackend {
@@ -160,6 +171,26 @@ class _Backend extends shared.AtomicSettingsBackend {
   Future<void> Function()? get signOut => () async {};
 }
 
+class _Backup extends Fake implements VaultBackup {
+  final asked = <Object>[];
+  @override
+  final status = VaultBackupStatus(VaultBackupState.backedUp, drives: {
+    'did:ad:a':
+        VaultBackupStatus(VaultBackupState.backedUp, at: DateTime.now()),
+  });
+  @override
+  Stream<VaultBackupStatus> get watch => const Stream.empty();
+  @override
+  Future<VaultBackupStatus> backUpNow() async {
+    asked.add('now');
+    return status;
+  }
+
+  @override
+  Future<void> setEnabled(String drive, bool enabled) async =>
+      asked.add((drive, enabled));
+}
+
 Widget _app(Widget home) => MaterialApp(
       theme: ThemeData(
           brightness: Brightness.dark, extensions: const [AppColors.dark]),
@@ -172,7 +203,7 @@ void main() {
 
   testWidgets('lists unpaired connected devices, display only', (tester) async {
     // The This device card has grown (storage, background activity): give the
-    // page room so the Devices section is built.
+    // page room so the devices section is built.
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -224,7 +255,7 @@ void main() {
     expect(find.text('J'), findsOneWidget);
     expect(find.text('This device'), findsOneWidget);
     expect(find.text('Pixel'), findsOneWidget);
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Your devices'), findsOneWidget);
     // Only the current workspace shows; the others are in the switcher.
     expect(find.text('Private'), findsOneWidget);
     expect(find.text('Team'), findsNothing);
@@ -497,6 +528,56 @@ void main() {
     expect(find.text('Link your account'), findsNothing);
   });
 
+  testWidgets('the Cloud Vault row follows the running backup', (tester) async {
+    final running = ValueNotifier<VaultBackup?>(null);
+    addTearDown(running.dispose);
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(servers: _Servers(managed: true)),
+      loadCredits: () async => null,
+      vaultBackup: running,
+      loadAccount: (drive) async => AccountSummary(
+        address: 'joep@example.org',
+        portal: Uri.parse('https://portal.example'),
+        vault: const <String, dynamic>{'used_bytes': 2048, 'last_backup_at': 0},
+      ),
+    )));
+    await tester.pumpAndSettle();
+    // Before it runs: what the portal says.
+    expect(find.textContaining('On · 2.0 KB'), findsOneWidget);
+    expect(find.text('Back up now'), findsNothing);
+
+    final backup = _Backup();
+    running.value = backup;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('On · 2.0 KB'), findsNothing);
+    expect(find.text('Backed up: just now'), findsOneWidget);
+    await tester.ensureVisible(find.text('Back up now'));
+    await tester.tap(find.text('Back up now'));
+    await tester.tap(find.descendant(
+        of: find.byKey(const Key('vault-backup')),
+        matching: find.byType(Switch)));
+    await tester.pumpAndSettle();
+    expect(backup.asked, ['now', ('did:ad:a', false)]);
+
+    // The tests run as Android, which has mobile data.
+    final setting = VaultBackupHost.instance.filesOnlyOnWifi;
+    expect(setting.value, isTrue);
+    await tester.ensureVisible(find.text('Send files only on wifi'));
+    await tester.tap(find.text('Send files only on wifi'));
+    await tester.pumpAndSettle();
+    expect(setting.value, isFalse);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getBool(vaultFilesOnlyOnWifiKey),
+        isFalse);
+    await VaultBackupHost.instance.setFilesOnlyOnWifi(true);
+
+    // Signed out.
+    running.value = null;
+    await tester.pumpAndSettle();
+    expect(find.text('Back up now'), findsNothing);
+  });
+
   testWidgets('a failed vault lookup preserves the matching server status',
       (tester) async {
     await tester.pumpWidget(_app(SyncScreen(
@@ -640,6 +721,39 @@ void main() {
     expect(find.text('portal page'), findsOneWidget);
     expect(page!.cookies, isEmpty);
   });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets(
+        'a drive that is not hosted can be set up, not on iOS: $platform',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      debugDefaultTargetPlatformOverride = platform;
+      ResourceWebView? opened;
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(servers: _NotHosted()),
+        loadAccount: (_) async => null,
+        portalCookie: (_) async => 'cookie',
+        portalPage: (page) {
+          opened = page;
+          return const Scaffold(body: Text('portal'));
+        },
+      )));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not on portal.example yet'), findsOneWidget);
+      final setUp = find.text('Set up on portal.example');
+      if (platform == TargetPlatform.iOS) {
+        expect(setUp, findsNothing);
+      } else {
+        await tester.tap(setUp);
+        await tester.pumpAndSettle();
+        expect(opened!.url, startsWith('https://portal.example/'));
+        expect(opened!.cookies.single.value, 'cookie');
+      }
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets('iOS shows no way to the portal, which sells credits',
       (tester) async {

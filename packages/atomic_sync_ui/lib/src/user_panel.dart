@@ -74,9 +74,13 @@ class AtomicUserPanel extends StatefulWidget {
     this.onSignedOut,
     this.openDemo,
     this.onCopied,
+    this.openHostingProvider,
   });
 
   final AtomicSettingsBackend backend;
+
+  /// See [ServerSettingsSection.openHostingProvider].
+  final Future<void> Function(Uri provider)? openHostingProvider;
 
   /// The host is syncing. Read the local drive list again when it finishes.
   final bool syncingDrives;
@@ -733,7 +737,11 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
             ),
         // Servers, paired devices and the pairing code: the browser's
         // Devices list.
-        ServerSettingsSection(backend: _backend, onServerChanged: _load),
+        ServerSettingsSection(
+          backend: _backend,
+          onServerChanged: _load,
+          openHostingProvider: widget.openHostingProvider,
+        ),
       ],
     );
   }

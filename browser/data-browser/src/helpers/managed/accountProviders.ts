@@ -108,8 +108,9 @@ export function emailSignInUrl(portalUrl: string, email: string): string {
 }
 
 /**
- * Email a sign-in link, the same one the portal sends. The link opens on the
- * portal; this page notices the session through the shared cookie. Returns
+ * Email a sign-in link. It opens on the portal, which continues in this web
+ * app (`web_app`; an older service ignores it and stays on its own page); this
+ * page notices the session through the shared cookie. Returns
  * the link itself where the service hands it out (local development). Throws
  * a `BotCheckRequiredError` when only the portal can send it.
  */
@@ -123,6 +124,7 @@ export async function sendAccountEmailLink(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       email: email.trim(),
+      web_app: true,
       ...(proof ? { agent: proof } : {}),
     }),
   });

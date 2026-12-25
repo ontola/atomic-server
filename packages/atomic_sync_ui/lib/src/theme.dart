@@ -298,16 +298,9 @@ extension AppColorsExt on BuildContext {
   AppColors get appColors => Theme.of(this).extension<AppColors>()!;
 }
 
-/// The one section-header style of the app (Home's sections, Sync's
-/// sections): the title in the full text colour, 14 sp bold, on the bar's
-/// own surface ([AppColors.barSurface], the bottom bar's colour) that sets
-/// headers apart from the rows under them. Three levels read: header (strong, on the band), item
-/// title (normal), item caption ([AppColors.textSecondary]).
+/// The heading of a section (Sync), the line above Home's sections and the
+/// tint of a selected row.
 extension SectionHeaderStyle on AppColors {
-  /// The surface of a section header: exactly the bottom bar's colour, so
-  /// the sidebar and the bar read as one family.
-  Color get sectionBand => barSurface;
-
   /// The header's title.
   TextStyle get sectionHeaderText => TextStyle(
       color: textPrimary,
@@ -315,7 +308,8 @@ extension SectionHeaderStyle on AppColors {
       fontWeight: FontWeight.w700,
       letterSpacing: 0.2);
 
-  /// The hairline above a section, in the border colour.
+  /// The line between the documents and Home's sections, in the border
+  /// colour.
   Color get sectionDivider => border;
 
   /// The fill of the selected / highlighted row: the main colour at 10%

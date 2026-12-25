@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Translations of the Flutter packages, the same model as the web app's wuchale:
+// Translations of the Flutter app and packages, the same model as the web app's wuchale:
 // the English sentence in the code is the key (msgid).
 //
 //   node tools/flutter-i18n.mjs          extract, update the .po files, regenerate
 //   node tools/flutter-i18n.mjs --check  fail if any of that is out of date
 //
-// Reads `t('...')` and `tOf(context)('...')` calls in packages/*/lib/**/*.dart,
+// Reads `t('...')` and `tOf(context)('...')` calls in flutter/lib and packages/*/lib,
 // keeps packages/atomic_sync_ui/locales/<lang>.po (new entries are seeded from
 // browser/resource-ui/src/locales/<lang>.po when the web app has the same
 // sentence, else left empty = English; unused ones become obsolete `#~`) and
@@ -159,8 +159,8 @@ function dartFiles(dir, out = []) {
 function usedMessages() {
   const used = new Map();
   const pkgs = fs.readdirSync(path.join(root, 'packages')).sort();
-  for (const pkg of pkgs) {
-    const lib = path.join(root, 'packages', pkg, 'lib');
+  for (const dir of ['flutter', ...pkgs.map((pkg) => `packages/${pkg}`)]) {
+    const lib = path.join(root, dir, 'lib');
     if (!fs.existsSync(lib)) continue;
     for (const file of dartFiles(lib)) {
       const rel = path.relative(root, file);

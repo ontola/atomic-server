@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const db = vi.hoisted(() => ({
   putResource: vi.fn(),
@@ -218,4 +218,87 @@ it('preserves Loro batch order and flags and flushes after both outbox writes', 
   expect(db.outboxWrite.mock.invocationCallOrder[1]).toBeLessThan(
     db.flush.mock.invocationCallOrder[0],
   );
+});
+
+describe('a batch with an item that the database refuses', () => {
+  const agent = 'agent';
+  const items = ['a', 'bad', 'c'].map(subject => ({
+    subject,
+    snapshot: new Uint8Array([1]),
+    outbox: { agent, puts: [], deletes: [subject] },
+  }));
+
+  const refuse = () => {
+    db.putLoroSnapshots.mockRejectedValue(new Error('does not import'));
+    db.putLoroSnapshot.mockImplementation(async subject => {
+      if (subject === 'bad') throw new Error('does not import');
+    });
+  };
+
+  it('stores the others in order, with their outbox rows and one flush', async () => {
+    const send = await openWorker();
+    refuse();
+    // Sent before the batch is done: it has to wait for all of the batch.
+    const batch = send({ type: 'putLoroSnapshots', items, perItem: true });
+    const later = send({
+      type: 'putLoroSnapshot',
+      subject: 'a',
+      snapshot: new Uint8Array([2]),
+    });
+    const reply = await batch;
+    await later;
+
+    expect(reply).toMatchObject({
+      type: 'ok',
+      data: [null, 'does not import', null],
+    });
+    expect(db.putLoroSnapshot.mock.calls.map(([subject]) => subject)).toEqual([
+      'a',
+      'bad',
+      'c',
+      'a',
+    ]);
+    expect(db.outboxWrite.mock.calls).toEqual([
+      [agent, '[]', '["a"]'],
+      [agent, '[]', '["c"]'],
+    ]);
+    // One for the batch, one for the later write.
+    expect(db.flush).toHaveBeenCalledTimes(2);
+  });
+
+  it('does the same for rows', async () => {
+    const send = await openWorker();
+    db.putResourcesWithSnapshots.mockRejectedValue(new Error('bad row'));
+    db.putResource.mockImplementation(async jsonAd => {
+      if (jsonAd === 'bad') throw new Error('bad row');
+    });
+    const reply = await send({
+      type: 'putResourcesWithSnapshots',
+      items: [
+        { jsonAd: 'a', snapshot: new Uint8Array([1]) },
+        { jsonAd: 'bad' },
+      ],
+      perItem: true,
+    });
+
+    expect(reply).toMatchObject({ type: 'ok', data: [null, 'bad row'] });
+    expect(db.putResourceWithSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails as a whole for a tab that does not know about it, or a failed flush', async () => {
+    const send = await openWorker();
+    refuse();
+    expect(await send({ type: 'putLoroSnapshots', items })).toMatchObject({
+      type: 'error',
+      message: 'does not import',
+    });
+    expect(db.putLoroSnapshot).not.toHaveBeenCalled();
+
+    db.flush.mockImplementation(() => {
+      throw new Error('disk unavailable');
+    });
+    expect(
+      await send({ type: 'putLoroSnapshots', items, perItem: true }),
+    ).toMatchObject({ type: 'error', message: 'disk unavailable' });
+  });
 });

@@ -45,7 +45,7 @@ it('sends only the email without an identity', async () => {
   expect(await sendAccountEmailLink(' a@example.com ')).toBe(
     'https://portal.example/l',
   );
-  expect(signups).toEqual([{ email: 'a@example.com' }]);
+  expect(signups).toEqual([{ email: 'a@example.com', web_app: true }]);
 });
 
 it('sends the identity’s proof with the email', async () => {
@@ -71,7 +71,7 @@ it('registers with the email alone when the challenge fails', async () => {
   const signups = service(false);
   await sendAccountEmailLink('a@example.com', agent);
 
-  expect(signups).toEqual([{ email: 'a@example.com' }]);
+  expect(signups).toEqual([{ email: 'a@example.com', web_app: true }]);
 });
 
 it('tells a missing bot check from any other refusal, in the service’s words', async () => {

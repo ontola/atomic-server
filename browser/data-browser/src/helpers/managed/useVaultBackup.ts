@@ -26,6 +26,7 @@ import {
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
+  VaultSessionEndedError,
   type DriveKeyHandle,
   type RestoreOutcome,
   type VaultBackupProblem,
@@ -48,6 +49,8 @@ import {
 } from './vaultFileRepair';
 import { restoreDriveToSnapshot } from './vaultRestore';
 import {
+  followRestoredFiles,
+  isFetchingVaultFiles,
   noteVaultBackup,
   onVaultChanged,
   setVaultOptOut,
@@ -87,8 +90,6 @@ export type UseVaultBackup = {
    * went through, and before the first pass of this session.
    */
   problem: VaultBackupProblem | null;
-  /** This device's public key, to mark its row in the storage dialog. */
-  devicePubkey: string | null;
   enable: () => Promise<void>;
   disable: () => Promise<void>;
   backupNow: () => Promise<void>;
@@ -105,8 +106,16 @@ export type UseVaultBackup = {
    * everything stored into this device (a new or empty device). With one it
    * overwrites the drive with its state at that snapshot, as new changes that
    * sync to every device; what was added since goes to the Trash.
+   *
+   * Joins a restore of this drive that is already running. Waits for the files
+   * too (`outcome.blobs`), unless `filesInBackground`: then it resolves when the
+   * documents are in, the files follow by themselves, and a message says what
+   * could not be restored.
    */
-  restore: (snapshotId?: string) => Promise<RestoreOutcome | null>;
+  restore: (
+    snapshotId?: string,
+    options?: { filesInBackground?: boolean },
+  ) => Promise<RestoreOutcome | null>;
   /**
    * Save the sealed backup to this device as one `.atomic-vault` file. Resolves
    * to `'saved'`, `'cancelled'` (no location chosen), `'empty'` (nothing is
@@ -119,6 +128,7 @@ export type UseVaultBackup = {
    * Files of this drive whose contents are not on this device, when nothing but
    * the vault is known to have them. A drive on a server is not counted: there
    * the server has the files, and this device fetches one when it is opened.
+   * Neither are files that are still coming in after a restore.
    */
   missingFiles: number;
   /** Get those contents back from the vault. Changes nothing else. */
@@ -150,14 +160,12 @@ export function describeMissingVaultInputs(inputs: {
   driveSubject: unknown;
   agentSubject: unknown;
   signer: unknown;
-  devicePubkey: unknown;
 }): string[] {
   return [
     !inputs.db && 'no local database',
     !inputs.keys && 'the encryption keys did not load',
     !inputs.driveSubject && 'no drive is open',
     !(inputs.agentSubject && inputs.signer) && 'not signed in',
-    !inputs.devicePubkey && 'this device has no identity yet',
   ].filter(Boolean) as string[];
 }
 
@@ -227,7 +235,6 @@ export function useVaultBackup({
   agentSubject,
   signer,
   proofMessage,
-  devicePubkey,
   getDisplayMetadata,
   store,
   driveReadable,
@@ -247,7 +254,6 @@ export function useVaultBackup({
   /** Signs the derivation message. The private key is never handled here. */
   signer: VaultProofSigner | null;
   proofMessage: Uint8Array | null;
-  devicePubkey: string | null;
   getDisplayMetadata?: () => Promise<{ name?: string; emoji?: string }>;
 }): UseVaultBackup {
   const scope = useMemo(
@@ -288,13 +294,7 @@ export function useVaultBackup({
   >(null);
 
   const ready = Boolean(
-    db &&
-    keys &&
-    driveSubject &&
-    agentSubject &&
-    signer &&
-    proofMessage &&
-    devicePubkey,
+    db && keys && driveSubject && agentSubject && signer && proofMessage,
   );
 
   const missing = describeMissingVaultInputs({
@@ -303,7 +303,6 @@ export function useVaultBackup({
     driveSubject,
     agentSubject,
     signer,
-    devicePubkey,
   });
 
   const refresh = useCallback(async () => {
@@ -472,7 +471,6 @@ export function useVaultBackup({
         db: db!,
         driveSubject: driveSubject!,
         drivePseudonym,
-        devicePubkey: devicePubkey!,
         driveKey: key.driveKey,
         driveKeyEpoch: key.keyEpoch,
         beforeExport: async signal => {
@@ -485,7 +483,7 @@ export function useVaultBackup({
 
       return outcome;
     },
-    [db, driveSubject, devicePubkey, store, refreshKey],
+    [db, driveSubject, store, refreshKey],
   );
 
   const enable = useCallback(async () => {
@@ -583,7 +581,10 @@ export function useVaultBackup({
   );
 
   const restore = useCallback(
-    async (snapshotId?: string) => {
+    async (
+      snapshotId?: string,
+      { filesInBackground }: { filesInBackground?: boolean } = {},
+    ) => {
       if (status.state !== 'on') return null;
 
       return run(async () => {
@@ -608,7 +609,6 @@ export function useVaultBackup({
               db: db!,
               drive: driveSubject,
               drivePseudonym: status.enrollment.drive_pseudonym,
-              devicePubkey: devicePubkey!,
               driveKey: key.driveKey,
               keyEpoch: key.keyEpoch,
               snapshotId,
@@ -623,17 +623,19 @@ export function useVaultBackup({
             db: db!,
             driveSubject: driveSubject ?? undefined,
             drivePseudonym: status.enrollment.drive_pseudonym,
-            // This device's lane, so the import can record which *other* lanes it
-            // now provably holds. That is what lets a checkpoint published from
-            // here later claim coverage for them — the only way a lane belonging
-            // to a device that is gone ever becomes prunable.
-            devicePubkey: devicePubkey!,
             driveKey: key.driveKey,
             // The epoch the key was sealed under; restoreDrive's default of 1 is
             // wrong after a re-key and the import then fails to open anything.
             keyEpoch: key.keyEpoch,
             onProgress: (done, total) =>
               setRestoreProgress(total === 0 ? 1 : done / total),
+            // Without it this call would keep a restore it joined going after
+            // the identity it was started for is gone.
+            beforeImport: () => {
+              if (store && store.getAgent()?.subject !== agentSubject)
+                throw new VaultSessionEndedError();
+            },
+            filesInBackground,
           });
 
           // The import wrote the local database directly. Merge it into the
@@ -648,6 +650,11 @@ export function useVaultBackup({
               outcome,
               driveReadable,
             );
+            followRestoredFiles(
+              driveSubject,
+              agentSubject ?? undefined,
+              outcome.files,
+            );
           }
 
           return outcome;
@@ -661,9 +668,9 @@ export function useVaultBackup({
       status,
       ensureKey,
       db,
-      devicePubkey,
       store,
       driveSubject,
+      agentSubject,
       keys,
       driveReadable,
     ],
@@ -719,12 +726,15 @@ export function useVaultBackup({
     const local =
       !store?.getClientDb() || store.isUnhostedDrive(driveSubject ?? '');
     const count =
-      db && driveSubject && local
+      db &&
+      driveSubject &&
+      local &&
+      !isFetchingVaultFiles(driveSubject, agentSubject ?? undefined)
         ? (await missingDriveFiles(db, driveSubject)).length
         : 0;
 
     if (activeScope.current === scope) setMissingFiles({ scope, count });
-  }, [db, driveSubject, store, scope]);
+  }, [db, driveSubject, agentSubject, store, scope]);
 
   // On every read of the status, not only the first: a pull that brought in a
   // file without its contents ends in one.
@@ -793,7 +803,6 @@ export function useVaultBackup({
             file,
             db: db!,
             drivePseudonym,
-            devicePubkey: devicePubkey!,
             driveKey: key.driveKey,
             keyEpoch: key.keyEpoch,
             onProgress: (done, total) =>
@@ -808,7 +817,7 @@ export function useVaultBackup({
         }
       });
     },
-    [run, status, ensureKey, db, devicePubkey, store],
+    [run, status, ensureKey, db, store],
   );
 
   return {
@@ -816,7 +825,6 @@ export function useVaultBackup({
     busy,
     error,
     problem,
-    devicePubkey,
     downloadBackup,
     restoreFromFile,
     missingFiles: missingFiles?.scope === scope ? missingFiles.count : 0,

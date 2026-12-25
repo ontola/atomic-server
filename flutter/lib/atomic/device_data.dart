@@ -12,6 +12,7 @@ import 'own_ai.dart';
 import 'peer_sync_host.dart';
 import 'session.dart';
 import 'store_location.dart';
+import 'vault_backup_host.dart';
 import 'watch_tasks.dart';
 
 /// [DeviceData.finishRemoval] could not remove everything. It stays pending,
@@ -102,6 +103,7 @@ class DeviceData {
 
   static Future<void> _stop() async {
     if (BackgroundSync.supported) await BackgroundSync().cancel();
+    await VaultBackupHost.instance.stop();
     await PeerSyncHost.instance.stop();
     await AtomicClient.closeWsSync();
     await AtomicClient.clearAgent();

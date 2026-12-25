@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackup, VaultBackupRows;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -30,8 +32,10 @@ import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/device_data.dart';
+import '../atomic/network_meter.dart';
 import '../atomic/session.dart';
 import '../atomic/settings_backend.dart';
+import '../atomic/vault_backup_host.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'login_screen.dart';
@@ -130,6 +134,39 @@ Future<void> editOwnProfile(Future<void> Function(Widget page) push) async {
       editName: true));
 }
 
+/// Opens the portal already signed in as the agent, so the person does not
+/// meet a second login; without a cookie it opens as it always did.
+Future<void> _openPortal(
+  BuildContext context,
+  Uri portal, {
+  Future<String?> Function(Uri portal)? portalCookie,
+  Widget Function(ResourceWebView page)? portalPage,
+}) async {
+  final url = shared.AtomicAccountClient.portalDrivesUrl(portal);
+  String? cookie;
+  try {
+    cookie = await (portalCookie ?? AccountStore.portalCookie)(url);
+  } catch (_) {
+    cookie = null;
+  }
+  if (!context.mounted) return;
+  final page = ResourceWebView(
+    api: const AtomicAssistantApi(),
+    subject: url.toString(),
+    url: url.toString(),
+    title: url.host,
+    keepOnHost: true,
+    injectCss: portalChromeCss,
+    cookies: [
+      if (cookie != null && cookie.isNotEmpty)
+        WebViewCookie(name: 'session_token', value: cookie, domain: url.host),
+    ],
+  );
+  await Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => portalPage?.call(page) ?? page,
+  ));
+}
+
 /// Hides the portal's own top bar: the app already has its own.
 const portalChromeCss = 'nav.topbar{display:none!important}';
 
@@ -155,6 +192,10 @@ class SyncScreen extends StatefulWidget {
   /// The portal sign-in cookie for the web view; [AccountStore.portalCookie]
   /// by default.
   final Future<String?> Function(Uri portal)? portalCookie;
+
+  /// The running Cloud Vault backup; the app's own by default.
+  @visibleForTesting
+  final ValueListenable<VaultBackup?>? vaultBackup;
 
   /// Test seam for the page the agent profile opens in.
   @visibleForTesting
@@ -205,6 +246,7 @@ class SyncScreen extends StatefulWidget {
     this.loadUsage,
     this.loadModels,
     this.portalCookie,
+    this.vaultBackup,
     this.portalPage,
     this.profilePage,
     this.storagePage,
@@ -421,6 +463,11 @@ class _SyncScreenState extends State<SyncScreen> {
                 signInAsOther: _signInAsOther,
                 onSignedOut: () => Navigator.of(context).pop(true),
                 onCopied: _copied,
+                openHostingProvider: mayLinkToPurchases
+                    ? (provider) => _openPortal(context, provider,
+                        portalCookie: widget.portalCookie,
+                        portalPage: widget.portalPage)
+                    : null,
                 accountBuilder: (context, info) => Column(children: [
                   _AccountSection(
                     backend: _backend,
@@ -432,6 +479,8 @@ class _SyncScreenState extends State<SyncScreen> {
                     loadModels: widget.loadModels,
                     portalCookie: widget.portalCookie,
                     portalPage: widget.portalPage,
+                    vaultBackup: widget.vaultBackup ??
+                        VaultBackupHost.instance.service,
                     deleteAccount: _deleteAccount,
                   ),
                   shared.SyncSection(title: 'Privacy', children: [
@@ -520,9 +569,11 @@ class _AccountSection extends StatefulWidget {
   final Future<String?> Function(Uri portal)? portalCookie;
   final Widget Function(ResourceWebView page)? portalPage;
   final void Function(AccountSummary account) deleteAccount;
+  final ValueListenable<VaultBackup?> vaultBackup;
 
   const _AccountSection({
     required this.deleteAccount,
+    required this.vaultBackup,
     required this.backend,
     required this.info,
     this.loadAccount,
@@ -632,35 +683,12 @@ class _AccountSectionState extends State<_AccountSection> {
   void _fail(String what, Object e) =>
       shared.showErrorSnack(context, '$what: $e');
 
-  /// Opens the portal already signed in as the agent, so the person does not
-  /// meet a second login; without a cookie it opens as it always did.
-  Future<void> _openPortal(Uri portal) async {
-    final url = shared.AtomicAccountClient.portalDrivesUrl(portal);
+  Future<void> _manage(Uri portal) async {
     if (_openingPortal) return;
     setState(() => _openingPortal = true);
-    String? cookie;
-    try {
-      cookie = await (widget.portalCookie ?? AccountStore.portalCookie)(url);
-    } catch (_) {
-      cookie = null;
-    }
-    if (!mounted) return;
-    setState(() => _openingPortal = false);
-    final page = ResourceWebView(
-      api: const AtomicAssistantApi(),
-      subject: url.toString(),
-      url: url.toString(),
-      title: url.host,
-      keepOnHost: true,
-      injectCss: portalChromeCss,
-      cookies: [
-        if (cookie != null && cookie.isNotEmpty)
-          WebViewCookie(name: 'session_token', value: cookie, domain: url.host),
-      ],
-    );
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => widget.portalPage?.call(page) ?? page,
-    ));
+    await _openPortal(context, portal,
+        portalCookie: widget.portalCookie, portalPage: widget.portalPage);
+    if (mounted) setState(() => _openingPortal = false);
   }
 
   Future<void> _link(String portal) async {
@@ -732,14 +760,32 @@ class _AccountSectionState extends State<_AccountSection> {
         title: account.address,
         subtitle: account.portal.host,
       ),
-      shared.SyncRow(
-        icon: Icons.shield_outlined,
-        title: 'Cloud Vault',
-        subtitle: !account.vaultKnown
-            ? 'Status unavailable'
-            : vault == null
-                ? 'Off for ${_driveLabel()}'
-                : _vaultLine(vault),
+      ValueListenableBuilder<VaultBackup?>(
+        valueListenable: widget.vaultBackup,
+        builder: (context, backup, _) {
+          final line = !account.vaultKnown
+              ? 'Status unavailable'
+              : vault == null
+                  ? 'Off for ${_driveLabel()}'
+                  : _vaultLine(vault);
+          final drive = widget.info.activeDrive;
+          return backup == null || drive == null
+              ? shared.SyncRow(
+                  icon: Icons.shield_outlined,
+                  title: 'Cloud Vault',
+                  subtitle: line,
+                )
+              : VaultBackupRows(
+                  backup: backup,
+                  drive: drive,
+                  otherwise: line,
+                  filesOnlyOnWifi: networkCanBeMetered
+                      ? VaultBackupHost.instance.filesOnlyOnWifi
+                      : null,
+                  onFilesOnlyOnWifi:
+                      VaultBackupHost.instance.setFilesOnlyOnWifi,
+                );
+        },
       ),
       shared.SyncRow(
         icon: Icons.cloud_outlined,
@@ -757,7 +803,7 @@ class _AccountSectionState extends State<_AccountSection> {
           icon: Icons.open_in_new,
           title: 'Manage in the portal',
           trailing: _openingPortal ? const shared.SyncSpinner() : null,
-          onTap: () => _openPortal(account.portal),
+          onTap: () => _manage(account.portal),
         ),
       shared.SyncRow(
         icon: Icons.link_off,
