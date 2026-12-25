@@ -197,12 +197,13 @@ async function link(
   return 'failed';
 }
 
+const RETRY_AFTER_MS = 60_000;
 const attempts = new Map<string, Promise<AgentLinkOutcome>>();
 
 /**
- * Link `agent` to the signed-in account. Best-effort, and tried once per app
- * session for each account and agent: a failure waits for the next load
- * rather than repeating on every navigation. Never throws, so callers can
+ * Link `agent` to the signed-in account. Best-effort, and answered once per app
+ * session for each account and agent: a failure is tried again after a minute,
+ * rather than on every navigation. Never throws, so callers can
  * fire and forget.
  *
  * Callers pass the agent the account has adopted: the identity reconcile gate
@@ -228,11 +229,18 @@ export async function linkAgentToAccount(
 
   const attempt = link(agent, subject, replace)
     // Offline, or an answer that is not JSON (an older control plane serves
-    // its own app for paths it does not know): try on the next load.
+    // its own app for paths it does not know): try again later.
     .catch((): AgentLinkOutcome => 'failed')
     .then(outcome => {
       // The session ended while linking. A new sign-in should try again.
       if (outcome === 'skipped') attempts.delete(key);
+
+      // Someone can press "Try again" at once; what runs by itself on every
+      // navigation waits a little.
+      if (outcome === 'failed') {
+        if (replace) attempts.delete(key);
+        else setTimeout(() => attempts.delete(key), RETRY_AFTER_MS);
+      }
 
       return outcome;
     });
