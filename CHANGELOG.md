@@ -11,6 +11,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Desktop app: AI Chats and other lists show all their items again when they are in a drive on another server than the drive you have open. Many showed "Resource not found" instead. See the [browser changelog](browser/CHANGELOG.md).
 
+## [v0.42.4] - 2026-12-25
+
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: the tray menu has "New Resource…" and "Settings…", which open in the main window on the drive you have open there.
@@ -39,7 +41,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Sync between devices: what you deleted on one device is now passed on when that device connects to one that still has it. Before, that only worked the other way around, and the app said that nothing was synced.
 
 - Installed plugins keep working after a server changes its public name (`ATOMIC_SERVER_URL`). Private plugins installed under the old name stopped loading.
-- The User page of the native app now separates the server of the open drive (**Server for** and its name) from **Your devices**, which are for all your drives. **In use** marks the server of that drive, and a drive without one says so. Opening a drive connects to its own server; before, its changes could keep waiting on the device. atomic.place has its own card on top. When your account hosts the drive there, one button, **Switch to atomic.place**, moves that drive, and copies it there first if it is missing. If that fails, the server you used stays in use. When the drive is not hosted there yet, the card says so. Other servers are marked **Self-hosted**. The old address `node1.atomicserver.eu` is now shown and used as `node1.atomic.place`, also on a phone that had saved the old one.
+- The User page of the native app now separates the server of the open drive (**Server for** and its name) from **Your devices**, which are for all your drives. **In use** marks the server of that drive, and a drive without one says so. Opening a drive connects to its own server; before, its changes could keep waiting on the device. atomic.place has its own card on top. When your account hosts the drive there, one button, **Switch to atomic.place**, moves that drive, and copies it there first if it is missing. If that fails, the server you used stays in use. When the drive is not hosted there yet, the card says so. Other servers are marked **Self-hosted**; **Switch to this** copies the drive there too, so the app no longer goes back to the old server at the next start. The old address `node1.atomicserver.eu` is now shown and used as `node1.atomic.place`, also on a phone that had saved the old one.
 
 - Reading in a drive from Cloud Vault, after the download, is about three times faster. One damaged or unusable entry no longer stops the whole restore.
 - A full backup that lacks something, because a document could not be read or another device's backup was not fetched yet, no longer makes Cloud Vault delete the older history that has it.
@@ -48,6 +50,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Notifications: when you have both the private drive that belongs to your key and an older one, the Inbox in the first is used. In Flutter apps `Inbox.open` opens that one too, and `Inbox.addressElsewhere` tells the app to ask for your address again when it was set in the other drive.
 
 - `atomic_sync_web`: something followed on its own that was deleted, or no longer shared, while the page was offline now leaves the page after reconnecting. It stayed visible before.
+
+- An app in a marketplace can declare the columns of its rows (`app-schema` in its catalog entry). They show up as real columns in the app's table, so you can sort, filter and edit them. See the [browser changelog](browser/CHANGELOG.md) and `docs/src/plugins/publishing-apps.md`.
+
+- Each task in My tasks has a menu with everything you can do with it, and takes less room on a phone. See the [browser changelog](browser/CHANGELOG.md).
 
 ## [v0.42.3] - 2026-12-25
 

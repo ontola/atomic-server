@@ -5,7 +5,6 @@ import { withDeadline } from '../withDeadline';
 import { isRunningInTauri } from '../tauri';
 import { connectDesktopHome, sharedHost } from './desktopDrive';
 import { getManagedApiBase, hasManagedApi } from './api';
-import { PRODUCT_NAME } from './product';
 import {
   clearManagedAccountBinding,
   readManagedAccountBinding,
@@ -291,18 +290,6 @@ export async function evaluateServerReconciliation(
   }
 
   return { ok: expectedOrigin === actualOrigin, expectedOrigin };
-}
-
-export async function assertAgentMatchesManagedAccount(
-  agentSubject: string,
-): Promise<void> {
-  const result = await evaluateIdentityReconciliation(agentSubject);
-
-  if (result.ok) return;
-
-  throw new Error(
-    `This device is signed in to a different Atomic agent than your ${PRODUCT_NAME} account. Resolve the identity mismatch before continuing.`,
-  );
 }
 
 /**

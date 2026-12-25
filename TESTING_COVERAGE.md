@@ -686,6 +686,13 @@ download overlaps the vocabulary, that a refused module leaves no app, and that 
 install that failed never says it is creating one. Not covered:
 the time an install takes against a real server.
 
+Columns an app declares (`app-schema`): `app-columns.test.ts` (lib) covers which schemas
+are refused, that installing looks nothing up and delivers the properties, and that an
+update adds columns before the code, requires none, keeps a person's own and completes
+after being cut off at any save. `catalog-app-columns.spec.ts` installs such an app in a
+drive with and one without a server and reads its columns in the table, and checks that
+the server still takes a row from before an update.
+
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
 covers PKCE, signed redemption and delegation, one-time handoff consumption,
 and frame-bound capabilities. `hostStore.test.ts` checks that the host relays
@@ -4457,6 +4464,10 @@ the editor through a locator would give it focus and mask a regression.
 The checkbox tests verify hover feedback, a checked state during the exit
 animation and the reduced motion path. `IssueRow.test.tsx` covers repeated
 clicks during completion, read-only rows and ordinary issues.
+`TaskMenu.test.tsx` covers the entries of a row's menu, `useActionContext.test.tsx`
+trashing and restoring in the task's own drive, and `my-tasks.spec.ts` opening
+it by keyboard and right-click, the Trash of another unhosted drive, marking
+done and the single line on a phone. Not covered: a touch long press.
 `useTaskSearch.test.ts` covers assigned messages and checklist lines, project
 names and skipping source reads for empty queries. `TaskSchedule.test.tsx`
 covers future and overdue dates, calendar boundaries and daylight saving.

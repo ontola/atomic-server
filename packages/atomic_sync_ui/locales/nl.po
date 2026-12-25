@@ -1332,6 +1332,10 @@ msgid "Changes to this drive go to the server in use. Every drive has its own."
 msgstr "Wijzigingen in deze drive gaan naar de server die in gebruik is. Elke drive heeft zijn eigen server."
 
 #: ../lib/src/server_settings_section.dart
+msgid "Switching copies this drive to the new server."
+msgstr "Als je overstapt, wordt deze drive naar de nieuwe server gekopieerd."
+
+#: ../lib/src/server_settings_section.dart
 msgid "Connect by address"
 msgstr "Verbinden met een adres"
 

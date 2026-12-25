@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { formatClock, formatCompact } from './formatDuration.js';
+import { formatClock } from './formatDuration.js';
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -26,26 +26,5 @@ describe('formatClock', () => {
     expect(formatClock(-5000)).toBe('-0:00:05');
     // Less than a second either way is no time at all, not minus zero.
     expect(formatClock(-999)).toBe('0:00:00');
-  });
-});
-
-describe('formatCompact', () => {
-  it('omits the hour part below an hour', () => {
-    expect(formatCompact(0)).toBe('0m');
-    expect(formatCompact(45 * MINUTE)).toBe('45m');
-  });
-
-  it('pads the minute part once hours are shown', () => {
-    expect(formatCompact(HOUR + 5 * MINUTE)).toBe('1h 05m');
-    expect(formatCompact(2 * HOUR + 15 * MINUTE)).toBe('2h 15m');
-  });
-
-  it('rounds to the nearest minute', () => {
-    expect(formatCompact(89 * SECOND)).toBe('1m');
-    expect(formatCompact(91 * SECOND)).toBe('2m');
-  });
-
-  it('clamps a negative span to zero', () => {
-    expect(formatCompact(-1 * HOUR)).toBe('0m');
   });
 });

@@ -163,27 +163,6 @@ export interface QuickFilterRow {
   get(property: string): JSONValue;
 }
 
-/**
- * True when any of the columns shows `query` in this row. `query` must already
- * be normalized; an empty one matches every row.
- */
-export function rowMatchesQuickFilter(
-  row: QuickFilterRow,
-  columns: QuickFilterColumn[],
-  query: string,
-  context: QuickFilterContext,
-): boolean {
-  if (query === '') {
-    return true;
-  }
-
-  return columns.some(column =>
-    cellTexts(row.get(column.property), column, context).some(text =>
-      text.toLocaleLowerCase().includes(query),
-    ),
-  );
-}
-
 /** Joins a row's cells: a character nobody types, so no match spans two cells. */
 const CELL_SEPARATOR = '\u0000';
 
@@ -220,25 +199,6 @@ export function filterSubjectsBySearchText(
   }
 
   return subjects.filter(subject => textOf(subject)?.includes(normalized));
-}
-
-/** {@link filterSubjectsBySearchText}, straight from the rows. */
-export function filterSubjectsByQuickFilter(
-  subjects: string[],
-  rowOf: (subject: string) => QuickFilterRow | undefined,
-  columns: QuickFilterColumn[],
-  query: string,
-  context: QuickFilterContext,
-): string[] {
-  return filterSubjectsBySearchText(
-    subjects,
-    subject => {
-      const row = rowOf(subject);
-
-      return row && rowSearchText(row, columns, context);
-    },
-    query,
-  );
 }
 
 /** The references a row's columns show, whose titles have to be loaded. */
