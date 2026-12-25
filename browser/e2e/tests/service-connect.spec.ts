@@ -1,65 +1,8 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { test, expect, type Page } from '@playwright/test';
-import { before, testFilePath } from './test-utils';
+import { test, expect } from '@playwright/test';
+import { before, useUnhostedDrive } from './test-utils';
+import { mockCatalogs, SERVICE_CLASS } from './service-catalog-mock';
 
 test.beforeEach(before);
-
-const P = 'https://atomicdata.dev/integrations/properties/';
-const ZIP = readFileSync(testFilePath('view-plugin.zip'));
-const INTEGRITY = `sha384-${createHash('sha384').update(ZIP).digest('base64')}`;
-const PROXY = 'https://iap-fixture.example';
-const SERVICE_CLASS = 'https://atomicdata.dev/classes/Folder';
-
-async function mockCatalogs(page: Page) {
-  await page.route('**/integrations/catalog.json', route =>
-    route.fulfill({
-      json: [
-        {
-          'https://atomicdata.dev/properties/isA': [
-            'https://atomicdata.dev/integrations/classes/PluginCatalogEntry',
-          ],
-          'https://atomicdata.dev/properties/shortname': 'view-plugin',
-          'https://atomicdata.dev/properties/name': 'View plugin',
-          [`${P}enabled`]: true,
-          [`${P}experimental`]: true,
-          [`${P}listed`]: false,
-          [`${P}version`]: '0.1.0',
-          [`${P}plugin-package`]: 'packages/view-plugin/0.1.0/view-plugin.zip',
-          [`${P}plugin-package-integrity`]: INTEGRITY,
-          [`${P}service-class`]: SERVICE_CLASS,
-        },
-      ],
-    }),
-  );
-  await page.route('**/packages/view-plugin/0.1.0/view-plugin.zip', route =>
-    route.fulfill({ body: ZIP, contentType: 'application/zip' }),
-  );
-  await page.addInitScript(
-    ({ appOrigin, proxyOrigin }) => {
-      if (window !== window.top || window.location.origin !== appOrigin) return;
-
-      localStorage.setItem('integration-proxy-url', proxyOrigin);
-    },
-    { appOrigin: new URL(page.url()).origin, proxyOrigin: PROXY },
-  );
-  await page.route(`${PROXY}/catalog/apps`, route =>
-    route.fulfill({
-      headers: { 'Access-Control-Allow-Origin': '*' },
-      json: {
-        version: 1,
-        platforms: [
-          { id: 'notion', name: 'Notion', description: null },
-          {
-            id: 'github-issues',
-            name: 'GitHub Issues',
-            description: 'Track issues in GitHub repositories.',
-          },
-        ],
-      },
-    }),
-  );
-}
 
 /**
  * A service's Connect button installs the catalog's connecting plugin (after
@@ -131,6 +74,92 @@ test('Connect adds a service to the drive, installing its plugin once', async ({
   const second = await read(subjectOf(page.url()));
   expect(second.shortname).toBe('notion');
   expect(second.write).toContain(pluginAgents[0]);
+});
+
+/**
+ * The same in a drive no server hosts, as every drive with only a Cloud Vault
+ * backup is: the package is stored in the drive, its view runs from there, and
+ * the server hears nothing of it. A reload finds all of it again.
+ */
+test('Connect works in a drive without a server', async ({ page }) => {
+  await mockCatalogs(page);
+  const drive = await useUnhostedDrive(page);
+
+  // `/plugin-catalog` is the shop window, the same for every drive.
+  const asked: string[] = [];
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (/^\/(plugin-(?!catalog)|app-|commit)/.test(pathname))
+      asked.push(pathname);
+  });
+
+  await page.goto(new URL('/app/apps', page.url()).href);
+  await page.getByRole('checkbox', { name: 'Show experimental apps' }).check();
+  const services = page.getByRole('region', {
+    name: 'Integration proxy apps',
+    exact: true,
+  });
+  await services.getByRole('button', { name: 'Connect GitHub Issues' }).click();
+  await page
+    .locator('dialog[open]')
+    .getByRole('button', { name: 'Install' })
+    .click();
+  await expect(page.locator('h1', { hasText: 'GitHub Issues' })).toBeVisible();
+
+  const state = () =>
+    page.evaluate(async subject => {
+      const store = window.store;
+      const S = 'https://atomicdata.dev/properties/';
+      const service = await store.getResource(subject);
+      const writers = service.get(`${S}write`) as string[];
+
+      return {
+        parent: service.get(`${S}parent`),
+        agents: writers.filter(w => w !== store.getAgent()?.subject).length,
+      };
+    }, new URL(page.url()).searchParams.get('subject')!);
+  expect(await state()).toEqual({ parent: drive, agents: 1 });
+  await page.reload();
+  await expect(page.locator('h1', { hasText: 'GitHub Issues' })).toBeVisible();
+  expect(await state()).toEqual({ parent: drive, agents: 1 });
+
+  // The Installation is found again: no second review.
+  await page.goto(new URL('/app/apps', page.url()).href);
+  await expect(
+    services.getByRole('button', { name: 'Open GitHub Issues' }),
+  ).toBeVisible();
+  await services.getByRole('button', { name: 'Connect Notion' }).click();
+  await expect(page.locator('h1', { hasText: 'Notion' })).toBeVisible();
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+  // Paused it no longer runs, and uninstalling takes its code along.
+  const appFrame = page.locator('iframe[title="App"]');
+  const releases = () =>
+    page.evaluate(
+      parent =>
+        window.store.localDriveSubjects(
+          parent,
+          'https://atomicdata.dev/properties/isA',
+          'https://atomicdata.dev/classes/Release',
+        ),
+      drive,
+    );
+  expect(await releases()).toHaveLength(1);
+  await page.goto(new URL('/app/apps', page.url()).href);
+  await page
+    .getByRole('region', { name: 'Your integrations' })
+    .getByRole('link', { name: 'view-plugin', exact: true })
+    .click();
+  await page.getByRole('button', { name: 'Pause' }).click();
+  await expect(page.getByRole('button', { name: 'Resume' })).toBeVisible();
+  await expect(appFrame).toHaveCount(0);
+  await page.getByRole('button', { name: 'Uninstall' }).click();
+  await page
+    .locator('dialog[open]')
+    .getByRole('button', { name: 'Uninstall' })
+    .click();
+  await expect.poll(releases).toEqual([]);
+  expect(asked).toEqual([]);
 });
 
 /**

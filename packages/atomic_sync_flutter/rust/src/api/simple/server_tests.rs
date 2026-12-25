@@ -193,7 +193,9 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
 
     // Over WebSocket: the server's resource reaches the device (when Iroh did
     // not already deliver it), then the device's edit reaches the server.
-    open_ws_sync(base_url.clone()).await.expect("open_ws_sync");
+    open_ws_sync(base_url.clone(), true)
+        .await
+        .expect("open_ws_sync");
     if !iroh_ok {
         assert!(
             eventually(30, || async {
@@ -209,7 +211,9 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
     // Replace a running connection. The next edit must use the new session.
     let handle = state::default_store().unwrap();
     assert!(handle.is_syncing());
-    open_ws_sync(base_url.clone()).await.expect("reconnect");
+    open_ws_sync(base_url.clone(), true)
+        .await
+        .expect("reconnect");
     assert!(handle.is_syncing());
     // Device to server, over WebSocket.
     set_property(
@@ -250,7 +254,48 @@ async fn a_resource_round_trips_with_a_real_server_over_iroh_and_websocket() {
     assert!(eventually(15, || async {
         get_property(second.clone(), atomic_lib::urls::NAME.into()).await.is_ok_and(|v| v.contains("After reconnect"))
     }).await, "subscription was not restored");
+
+    // The server's search finds what this device does not hold, and brings it
+    // here. Only what this agent may read is returned.
+    let elsewhere = client.new_public_drive(&agent, "Not followed").await.unwrap();
+    let mut far = client.new_resource(&elsewhere).unwrap();
+    far.set_name("Numbat report").unwrap();
+    let far = far.save_remote(client.store()).await.unwrap().to_string();
+    let search = |drive: Option<String>, is_a: Option<String>| {
+        handle.search_server("numbat".into(), drive, 20, is_a)
+    };
+    let held = handle.search_resources("numbat".into(), None, 20, None).await.unwrap();
+    assert!(held.is_empty(), "{far} is not here yet, but found {held:?}");
+    assert!(eventually(15, || async {
+        search(None, None).await.unwrap().iter().any(|h| h.subject == far && h.title == "Numbat report")
+    }).await, "the server's hit did not reach the device");
+    assert!(handle.get_resource_data(far.clone()).await.is_ok());
+    let hits = search(Some(elsewhere.clone()), None).await.unwrap();
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].drive, elsewhere, "the hit's ancestors came along");
+    assert!(search(Some(drive.clone()), None).await.unwrap().is_empty());
+    assert!(search(None, Some(atomic_lib::urls::DRIVE.into())).await.unwrap().is_empty());
+
+    // Deleted here while the server still has it: a search must not bring it back.
+    let mut gone = client.new_resource(&elsewhere).unwrap();
+    gone.set_name("Pangolin report").unwrap();
+    let gone = gone.save_remote(client.store()).await.unwrap().to_string();
+    atomic_lib::sync::tombstones::record_tombstone(&handle.db, &gone);
+    let on_server = || {
+        let opts = atomic_lib::client::search::SearchOpts {
+            agent: Some(agent.clone()),
+            ..Default::default()
+        };
+        atomic_lib::client::search::search_server(&base_url, "pangolin", opts)
+    };
+    assert!(eventually(15, || async {
+        on_server().await.is_ok_and(|found| found.contains(&gone))
+    }).await, "the server does not find {gone}");
+    assert!(handle.search_server("pangolin".into(), None, 20, None).await.unwrap().is_empty());
+    assert!(handle.get_resource_data(gone).await.is_err());
+
     close_ws_sync().await.unwrap();
     assert!(!handle.is_syncing());
+    assert!(search(None, None).await.is_err(), "no session, no server search");
     set_active_drive(drive_before.to_string()).await.unwrap();
 }

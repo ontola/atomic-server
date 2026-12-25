@@ -13,11 +13,13 @@
 //! - [`activity_status`]: what runs in the background now (a count by kind
 //!   for a small "busy" mark in the UI).
 //! - [`app_write`]: an app writing as its own agent, on behalf of the person.
+//! - [`blocked`]: the people this person has blocked: list, block, unblock.
 //! - [`rows`]: one resource as a list row (title, class name, emoji), read
 //!   from local propvals only.
 //! - [`lists`]: the home lists (AI chats, favorites, recently opened, activity),
 //!   icons and full-text search across drives.
 //! - [`chats`]: AI chats stored as `ChatLog` pages: read, start, append.
+//! - [`log`]: a log under any resource, many small records as `ChatLog` entries.
 //! - [`chat_rooms`]: the chat of a meeting or chat room (`ChatLog` entries): read, send.
 //! - [`conversations`]: end-to-end encrypted conversations: list, read, send.
 //! - [`context`]: a resource as plain text, to hand to an AI.
@@ -31,9 +33,12 @@
 //!   a status a screen can show.
 //! - `shell`: one script of the assistant in the agent shell, as this
 //!   device's agent (feature `shell`).
+//! - [`shared_vault`]: experimental encrypted sync between trusted drive writers.
 //! - [`store_stats`]: how much data this device holds (disk, per drive).
 //! - [`tasks`]: My tasks: what is assigned to this agent in every drive; mark done.
 //! - [`recents`]: the event-driven, persisted index behind the home lists.
+//! - [`vault_backup`]: Cloud Vault: seal, import and restore the agent's own
+//!   drives, with the drive key kept in here.
 //! - [`embed`]: the dispatcher the embedded web renderer's `NativeClientDb`
 //!   talks to, with its signing policy.
 //!
@@ -53,27 +58,33 @@
 
 pub mod activity_status;
 pub mod app_write;
+pub mod blocked;
 pub mod chat_rooms;
 pub mod chats;
 pub mod comments;
 pub mod context;
 pub mod conversations;
 pub mod create;
+pub mod drive_sync;
 pub mod embed;
 pub mod files;
 pub mod lists;
+pub mod log;
 pub mod move_resource;
 pub mod notifications;
+pub mod onboarding;
 pub mod own_profile;
 pub mod peer_search;
 pub mod presence;
 pub mod profiles;
 pub mod recents;
 pub mod rows;
+pub mod shared_vault;
 #[cfg(feature = "shell")]
 pub mod shell;
 pub mod store_stats;
 pub mod tasks;
+pub mod vault_backup;
 
 #[cfg(test)]
 pub(crate) mod test_support;

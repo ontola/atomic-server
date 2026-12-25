@@ -1729,6 +1729,16 @@ pub struct DecodedSyncPush {
     pub envelopes: Vec<SyncPushEnvelope>,
 }
 
+/// The drive, the number of entries and the `LAST` flag of a whole `SYNC_PUSH`
+/// frame, without decoding the entries. `None` for any other frame.
+pub fn peek_sync_push(frame: &[u8]) -> Option<(&str, usize, bool)> {
+    let mut data = frame.strip_prefix(&[tag::SYNC_PUSH])?;
+    let drive = take_u16_str(&mut data)?;
+    let flag_bits = *data.split_off_first()?;
+    let count = take_u16(&mut data)? as usize;
+    Some((drive, count, flag_bits & sync_push_flags::LAST != 0))
+}
+
 /// Decode a SYNC_PUSH message (after the type tag).
 pub fn decode_sync_push(mut data: &[u8]) -> Option<DecodedSyncPush> {
     let drive = take_u16_str(&mut data)?;

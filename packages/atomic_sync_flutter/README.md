@@ -99,16 +99,18 @@ so changes to `lib/` are picked up; that always builds from source.
 - Finding devices on the same Wi-Fi (or machine) without the internet: see
   [Offline discovery](#offline-discovery) below. iOS needs two `Info.plist`
   keys for it.
-- Web is not supported: there is no native node in a browser. Use a
-  different `StoreBackend` there.
+- Web is not supported: there is no native node in a browser. Use
+  [`atomic_sync_web`](../atomic_sync_web/README.md) there: the same `Store` and
+  account panel over an Atomic Server.
 
 ## Account and sharing
 
 One line in your app bar opens the shared user panel (the one the Atomic app
 shows as its User page) in a dialog: change your name, switch or create
 workspaces, show your secret or sign in with one, copy or open an invite link, add
-another device and sign out. The secret and sign-in rows stay closed until
-tapped.
+another device, switch between the accounts of this device and sign out. The
+secret and sign-in rows stay closed until tapped. Pass `openDemo` to list your
+app's demo there.
 
 ```dart
 AppBar(title: Text('Notes'), actions: [AtomicAccountButton(node: node)])
@@ -140,6 +142,68 @@ session is kept in the keychain (`SecureAccountSessionStore`, or pass your own
 is linked, and sign-out removes it. `AtomicNodeSettings(node, accountProvider:
 ...)` takes the same parameters. Opening the browser uses `url_launcher` (pass `openUrl` to change that).
 
+### Back up to Cloud Vault
+
+With an account linked, the person's own drives can be backed up to it, end to
+end encrypted, in the same vaults the web app uses:
+
+```dart
+final backup = VaultBackup.forNode(node, session: accountSession)..start();
+
+StreamBuilder(
+  stream: backup.watch,
+  builder: (context, s) => Text(switch (s.data?.state) {
+    VaultBackupState.backedUp => 'Backed up at ${s.data!.at}',
+    VaultBackupState.full => 'Your backup is full',
+    VaultBackupState.paused => 'Cloud Vault is paused for this account',
+    _ => s.data?.message ?? 'Not backed up',
+  }),
+)
+```
+
+`VaultBackupRows(backup:, drive:, otherwise:)` shows this for one drive in a
+settings section, with a switch and "Back up now"; `filesOnlyOnWifi:` adds a
+switch for that setting, which the app keeps. `forHandle` takes a handle
+instead of a node.
+
+`accountSession` is the store `AtomicNodeSettings` keeps the session in. Keep
+one `VaultBackup` per node, and `dispose()` it. From `start()` on it:
+
+- backs up the private drive and the drives this identity made that no server
+  hosts, enrolling them the first time. `setEnabled(drive, false)` stops that. A
+  drive that was switched off on another device is not enrolled again.
+  With `startOnlyWhenAsked` a drive that has no vault yet is `off` until
+  `setEnabled(drive, true)`; vaults the account has are used without asking. Pass
+  a `VaultRequests` that keeps the drives switched on, so that a switch without a
+  connection still counts after a restart.
+- sends changes 5 seconds after the last one (30 at most), looks every minute
+  for what other devices did, and sends the rest when the app is hidden or quits.
+- retries by itself, and continues after a restart. `backedUp` is only said once
+  the portal confirmed everything. When the account is full, that is the
+  `full` state; nothing is bought.
+- counts files whose bytes are not on this device (`filesNotHere`) or that are
+  too large for the vault (`filesTooLarge`). Those are not backed up from here.
+- asks `maySendFiles`, when given, before every piece of a file. While it says
+  no, everything but the contents of files is backed up and `filesWaiting` counts
+  those; the state is `backedUp`. Call `tryAgain()` when the answer changes.
+
+Nothing is sent when the account does not provably belong to the signed-in
+identity (`otherIdentity`): its recovery backup, a hosted drive or an existing
+vault has to name it.
+
+On a new device, after signing in with the same identity:
+
+```dart
+for (final found in await backup.restorable()) {
+  final got = await backup.restore(found.drive);
+  if (!got.complete) print('${got.filesMissing} files are missing');
+}
+```
+
+A restore merges with what is on the device. The drive key is made, unwrapped
+and used in the native library; Dart only handles sealed bytes. Not in the web
+build: use the web app's own backup there.
+
 ## What you get
 
 - `AtomicFlutter.init()` loads the native library (call it once).
@@ -167,7 +231,8 @@ a private drive, both on this device only; nothing is sent anywhere. The Rust
 node does not remember its agent in the database file, so `open` keeps the
 secret itself: in `flutter_secure_storage` (the keychain on macOS/iOS), under a
 key made from `path`, and uses it when you pass no `agentSecret`. It is
-rewritten on every `create` / `signIn` and deleted on `signOut`.
+rewritten on every `create` / `signIn` and deleted on `signOut` (or kept with the
+other accounts, see [Identity](#identity-nodeidentity)).
 
 ```dart
 final node = await AtomicFlutter.open(path: dir, agentName: 'Alice');
@@ -257,13 +322,15 @@ opens a WebSocket to that Atomic Server, **authenticates as the node's agent**
 (a signed challenge with the same secret; no password or account), subscribes
 to `node.drive`, fetches the drive from the server if this device lacks it, then
 applies the server's changes to the local store (so `watch` and `watchChildren`
-see them) and sends every local write that is waiting, in order. Later writes
-go out as they are made. Without a drive it authenticates and sends the waiting
-writes but subscribes to nothing. Writes always succeed locally first; offline,
+see them) and sends the waiting local writes of the drives this server keeps, in
+order. Later writes go out as they are made. Writes always succeed locally first; offline,
 they wait on disk until the next `connect`. `disconnect()` stops the session.
-If the server refuses the agent or the drive, the drive fetch fails quietly
-(logged) and the node stays local-only for it; check by watching for the data.
-It does not retry or reconnect on its own: call `connect` again after a drop.
+`connect` is the person's choice: `node.drive` is sent here from now on, also
+when it went to another server before. Other drives keep their server. It throws a
+`StoreException` when the server cannot be reached or refuses the agent. With
+`StoreErrorKind.notFound` the session is open, but this server does not serve
+the node's drive, so its edits keep waiting. A dropped session reconnects by
+itself; `resume` opens a remembered server at start and never moves a drive.
 
 **A second device**, same person: open there with the same `agentSecret` and a
 new `path`, and **no `drive:`**. The secret carries the agent's private drive,
@@ -274,6 +341,14 @@ on both devices see each other's writes through it. (Pass `drive:` to work in
 another drive instead; a file that already remembers a drive keeps it, so you
 do not need to store the drive subject next to the secret.) This needs a server that holds the drive, or a paired device: two devices
 with no server pair over Iroh (`node.peers`).
+
+**`flutter_secure_storage` 10 or 11.** The package accepts both. On Android,
+version 10 moves the secrets that 9 saved to a new format the first time it
+reads them; 11 cannot read those of 9, and 9 cannot read those of 10 or 11. So
+an app that shipped with 9 pins `^10.3.1`, ships that, and goes to 11 later. If
+your app makes its own `FlutterSecureStorage`, pass
+`AndroidOptions(resetOnError: false)` there too: since 10 the default wipes
+everything the plugin keeps, the agent secret included, when it cannot read one.
 
 ## Identity, drives, sync, peers, sharing
 
@@ -293,8 +368,31 @@ final found = await node.identity.signIn(secret);    // an existing agent
 if (found.needsSync) { /* drive is not here yet: node.sync or node.peers */ }
 await node.identity.updateProfile(name: 'Alice B');
 final me = await node.identity.profile();
-await node.identity.signOut();                       // forget the agent here
+await node.identity.signOut();                       // remove the agent here
 ```
+
+**Several accounts on one device.** `signOut(keepOnDevice: true)` keeps the
+secret in the keychain, and `switchTo` signs in as one of the kept accounts.
+Unlike `signIn` it brings no work along: each account keeps its own drives.
+
+```dart
+await node.identity.signOut(keepOnDevice: true);
+await node.identity.create('Bob');                   // starts with an empty drive
+final others = await node.identity.accounts();       // Alice
+await node.identity.switchTo(others.first.subject);  // back in Alice's drive
+```
+
+After signing out `node.store.drive` is null and `node.drives.watchCurrent()`
+says so. Show a signed-out state then, and read nothing: a query without a drive
+searches the whole file, which holds the data of every account. The accounts are
+kept apart by the app, not by encryption: whoever can open the app can switch.
+
+`signOut()` without `keepOnDevice` deletes the secret in use, but not a copy that
+was kept before; `forget(subject)` removes that one. Without any copy
+(`secretOf`) that account's data cannot be opened again. The user panel offers
+all of this. An app that signs out through code of its own overrides
+`signOutAndKeep`, `switchAccount` and `createAccount` of `AtomicNodeSettings`
+too, not only `signOut`.
 
 **Whoever has the secret is the agent.** `open` keeps it (see above). `signIn` makes the store work in the drive the
 secret names (`node.drive`, `node.store.drive`).
@@ -351,7 +449,10 @@ node.peers.rename(id, 'Kitchen tablet'); node.peers.remove(id);
 `atomic://pair?…` codes the web and desktop apps show) and returns `null` for
 anything else. A code is routing only: the device dialed proves it holds the
 same agent key before anything crosses. Call `node.peers.setForeground(bool)`
-from the app lifecycle so the background search stops.
+from the app lifecycle: in the background the search and the automatic dials to
+paired devices stop, while open connections, incoming ones and `syncNow` keep
+working. To send nothing at all, `await node.peers.stop()`; `start()` opens the
+peer again under the same node id.
 
 `AtomicFlutter.open` starts the peer in the background (pass `startPeers:
 false` to keep the node local until the person asks) and starts it again after
@@ -379,8 +480,9 @@ drive past the 20th is only found through pkarr.
 Platform setup (what the code shows, see "Not verified on a device" below):
 
 - The service Iroh's mDNS discovery browses and registers is
-  `_iroh.local.swarm._udp.local.` (`iroh-0.35` `discovery/mdns.rs` names it
-  `iroh.local.swarm`, `swarm-discovery` builds `_{name}._udp.local.`). It sends
+  `_irohv1._udp.local.` (`iroh-mdns-address-lookup` names it `irohv1`,
+  `swarm-discovery` builds `_{name}._udp.local.`; before iroh 1 it was
+  `_iroh.local.swarm._udp`). It sends
   and receives plain UDP multicast on 224.0.0.251 / ff02::fb port 5353 itself.
 - iOS: add to `ios/Runner/Info.plist`, or iOS 14+ blocks local network access
   and the search finds nothing without telling anyone:
@@ -390,7 +492,7 @@ Platform setup (what the code shows, see "Not verified on a device" below):
   <string>Find your other devices on this network.</string>
   <key>NSBonjourServices</key>
   <array>
-    <string>_iroh.local.swarm._udp</string>
+    <string>_irohv1._udp</string>
   </array>
   ```
 
@@ -411,6 +513,60 @@ that use raw multicast sockets (it is granted by Apple on request); if iOS
 devices do not see each other, check that first. What is tested: two Iroh
 endpoints in one process (no relay, no pkarr) find each other through the
 advertised tags (`sync::local_directory` tests in `atomic_lib`).
+
+### Your own messages between devices (`node.apps`)
+
+Messages and datagrams of your app to another device of the drive, over the
+same Iroh connection code, for what does not belong in the store (live sound,
+say). The other side proves its agent; only agents that may read the drive get
+through, and only on a channel the app listens on.
+
+```dart
+node.apps.listen('my-app/feed').listen((s) => s.sendDatagram(data: bytes));
+final s = await node.apps.dial(nodeId, 'my-app/feed');     // on the other device
+s.datagrams().listen(play);
+```
+
+### Many small records (`node.log`)
+
+A resource costs kilobytes. Keep many small records (feeds, readings) as
+entries in a log under one resource, tens of bytes each. Two devices that add
+at once both keep theirs.
+
+```dart
+final id = await node.log.append(baby, {'t': 'Feed'}, page: '2026-12-06');
+await node.log.put(id, {'t': 'Feed', 'ml': 90});
+final recent = await node.log.recent(baby, limit: 50);     // oldest first
+```
+
+### A shared vault (`node.sharedVault`)
+
+An experiment for people who write in one drive and are never online together:
+their devices leave each other's changes, sealed, at the account service. A
+device of the drive's creator lets the others in over an app stream; after that
+`sync` is one small request when there is no news. See the class for the steps.
+
+Taking away someone's right to write the drive does not by itself close the
+vault to them: the key stays the same, and a new one needs the devices of the
+writers who stay. The owner has to pair again. `sync` on the device the owner
+paired from lists who it concerns in `formerWriters`, on every pass:
+
+```dart
+final report = await node.sharedVault.sync(session, drive, changed: true);
+if (report.formerWriters.isNotEmpty) {
+  // `streams`: a device of each writer who stays, dialled now. Empty when
+  // nobody else is left.
+  await node.sharedVault.invite(session, drive, streams, replace: true);
+}
+```
+
+What a person already received stays readable to them; a new key only keeps
+later changes from them.
+
+This is not the [backup](#back-up-to-cloud-vault), which is one person's own
+drives. An account has one vault per drive, so a device leaves a drive with a
+shared vault out of its backup. Your other devices do not know that: switch the
+backup of that drive off there (`setEnabled(drive, false)`).
 
 ### Sharing (`node.sharing`)
 
@@ -457,6 +613,10 @@ final link = node.sharing.inviteLink(null, drive);          // atomic:invite?tok
 final joined = await node.sharing.acceptInvite(pastedLink); // AcceptedInvite
 await node.drives.switchTo(joined.drive);
 ```
+
+To make an invite work without the directory, name your own device in it:
+`inviteLink(null, drive, nodes: [node.peers.nodeId!])` adds `&node=<id>`, and the
+other device tries that one first.
 
 The user panel shows an "Open an invite" row for this when the node can accept
 (`AtomicNodeSettings.openInvite`); it switches to the drive afterwards.

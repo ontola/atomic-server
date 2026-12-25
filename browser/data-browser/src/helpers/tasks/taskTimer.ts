@@ -13,7 +13,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { buildTableFromSpec } from '@tomic/table-page/TablePage/createTableFromSpec';
-import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
+import { tableTemplate } from '@tomic/table-page/TablePage/tableTemplates';
 
 const DRIVE = 'https://atomicdata.dev/properties/drive';
 const { start, end, project, billable } = workSchema.properties;
@@ -180,9 +180,7 @@ async function logTable(store: Store, agent: string, table?: Resource) {
     return { tableSubject: table.subject, classSubject };
   }
 
-  const template = TABLE_TEMPLATES.find(
-    candidate => candidate.id === 'time-tracker',
-  );
+  const template = tableTemplate('time-tracker');
   if (!template?.spec) throw new Error('The time tracker template is missing.');
 
   return buildTableFromSpec(

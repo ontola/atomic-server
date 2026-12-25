@@ -14,7 +14,8 @@
       "https://atomicdata.dev/properties/email",
       "https://atomicdata.dev/properties/invitedTo",
       "https://atomicdata.dev/properties/invitedRole",
-      "https://atomicdata.dev/properties/invitedAt"
+      "https://atomicdata.dev/properties/invitedAt",
+      "https://atomicdata.dev/properties/contactsTable"
     ]
   },
   {
@@ -74,5 +75,16 @@
     "https://atomicdata.dev/properties/shortname": "invited-at",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/timestamp",
     "https://atomicdata.dev/properties/description": "When the invite was sent."
+  },
+  {
+    "@id": "https://atomicdata.dev/properties/contactsTable",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/properties",
+    "https://atomicdata.dev/properties/shortname": "contacts-table",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/atomicURL",
+    "https://atomicdata.dev/properties/classtype": "https://atomicdata.dev/classes/Table",
+    "https://atomicdata.dev/properties/description": "Points to the Table in this private Drive whose rows are the person's Contacts. App plumbing: lists of the Drive's children leave it out."
   }
 ]

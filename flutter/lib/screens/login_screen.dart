@@ -18,6 +18,7 @@ import '../atomic/switch_account.dart';
 import '../theme.dart';
 import 'needs_sync_view.dart';
 import 'pair_screen.dart';
+import 'startup_screen.dart';
 import '../atomic/sync_failure.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -27,6 +28,10 @@ class LoginScreen extends StatefulWidget {
   /// and, when the Welcome drive was made, on its Welcome document. Called
   /// just before [onLoggedIn].
   final ValueChanged<NewIdentity>? onStarted;
+
+  /// The app started with nobody signed in. Not called when there was a saved
+  /// sign-in that could not be used (see [SecretProblem]).
+  final VoidCallback? onNoSession;
 
   /// Test seam: makes the Welcome drive of a new identity (by default the
   /// web's own, run by the embedded page).
@@ -70,6 +75,7 @@ class LoginScreen extends StatefulWidget {
       {super.key,
       required this.onLoggedIn,
       this.onStarted,
+      this.onNoSession,
       this.buildWelcome,
       this.startIdentity,
       this.accountSignIn,
@@ -100,8 +106,14 @@ enum _Step {
 }
 
 class LoginScreenState extends State<LoginScreen> {
+  /// In the phone's language.
+  shared.Translate get t => shared.tOf(context);
+
   _Step _step = _Step.loading;
   Future<void>? _restoring;
+
+  /// Still signing in with the saved session; nobody has been asked anything.
+  bool get restoring => _step == _Step.loading;
   final _email = TextEditingController();
   String? _sentTo;
   final _secretController = TextEditingController();
@@ -178,6 +190,7 @@ class LoginScreenState extends State<LoginScreen> {
       final session = await AtomicSession.loadEarly();
       Perf.once('session loaded');
       if (session == null || session.secret.isEmpty) {
+        if (AtomicSession.lastLoadProblem == null) widget.onNoSession?.call();
         setState(() => _step = _Step.welcome);
         return;
       }
@@ -236,7 +249,8 @@ class LoginScreenState extends State<LoginScreen> {
       // pkarr: one HTTPS round trip, so it goes before the device search.
       final wanted = AtomicClient.getActiveDrive();
       if (wanted != null && !await _driveReady()) {
-        setState(() => _status = 'Looking for the server your drive lives on…');
+        setState(
+            () => _status = t('Looking for the server your drive lives on…'));
         // The account knows where it hosts the drives; pkarr only names
         // servers that announced this one drive, so it is asked second.
         String? found;
@@ -270,7 +284,7 @@ class LoginScreenState extends State<LoginScreen> {
           }
         }
       }
-      if (mounted) setState(() => _status = 'Looking for your devices…');
+      if (mounted) setState(() => _status = t('Looking for your devices…'));
       final report = await AtomicClient.syncConnectivityNow();
 
       final drive = AtomicClient.getActiveDrive();
@@ -287,7 +301,7 @@ class LoginScreenState extends State<LoginScreen> {
       setState(() => _error = [
             if (_lookup.isNotEmpty) _lookup,
             report.imported > 0 || report.livePeers > 0
-                ? 'Synced, but your workspace isn’t here yet — try again'
+                ? t('Synced, but your drive isn’t here yet. Try again.')
                 : report.message,
           ].join('\n'));
     } catch (e) {
@@ -318,9 +332,9 @@ class LoginScreenState extends State<LoginScreen> {
       final made = await (widget.startIdentity ?? _startIdentity)();
       if (!made.secretStored && mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Couldn\u2019t save your sign-in on this device; '
-                'you\u2019ll need to sign in again next time'),
+          SnackBar(
+            content: Text(t('Couldn\u2019t save your sign-in on this device; '
+                'you\u2019ll need to sign in again next time')),
           ),
         );
       }
@@ -330,7 +344,7 @@ class LoginScreenState extends State<LoginScreen> {
       debugPrint('Get started: $e');
       if (mounted) {
         setState(() {
-          _error = signInError(e);
+          _error = signInError(e, t);
           _busy = false;
           _step = _Step.welcome;
         });
@@ -358,7 +372,7 @@ class LoginScreenState extends State<LoginScreen> {
     final pasted = data?.text ?? '';
 
     if (pasted.trim().isEmpty) {
-      setState(() => _error = 'Nothing to paste');
+      setState(() => _error = t('Nothing to paste'));
 
       return;
     }
@@ -387,7 +401,7 @@ class LoginScreenState extends State<LoginScreen> {
     final address = _email.text.trim();
     if (_busy) return;
     if (address.isEmpty) {
-      setState(() => _error = 'Enter your email address.');
+      setState(() => _error = t('Enter your email address.'));
       return;
     }
     setState(() {
@@ -407,7 +421,7 @@ class LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() => _error = e is StateError
             ? e.message
-            : 'Could not send the email. Try again.');
+            : t('Could not send the email. Try again.'));
       }
     } finally {
       client.close();
@@ -562,9 +576,9 @@ class LoginScreenState extends State<LoginScreen> {
       );
       if (!stored && mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Couldn\u2019t save your sign-in on this device; '
-                'you\u2019ll need to sign in again next time'),
+          SnackBar(
+            content: Text(t('Couldn\u2019t save your sign-in on this device; '
+                'you\u2019ll need to sign in again next time')),
           ),
         );
       }
@@ -587,7 +601,7 @@ class LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       debugPrint('Sign in: $e');
       setState(() {
-        _error = signInError(e);
+        _error = signInError(e, t);
         _busy = false;
       });
     }
@@ -623,13 +637,15 @@ class LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _scaffold(AppColors c) {
+    // The start-up screen goes on until it is known who is signed in.
+    if (_step == _Step.loading) return StartupView(key: startupViewKey);
     if (_step == _Step.needsSync) return _buildNeedsSync(c);
     return Scaffold(
       backgroundColor: c.pageBg,
       appBar: widget.switchAccount
           ? AppBar(
               backgroundColor: c.pageBg,
-              title: const Text('Sign in to another account'))
+              title: Text(t('Sign in to another account')))
           : null,
       body: SafeArea(
           child: Center(
@@ -650,8 +666,7 @@ class LoginScreenState extends State<LoginScreen> {
   Widget _buildStep(AppColors c) {
     switch (_step) {
       case _Step.loading:
-        return const Center(
-            key: ValueKey('loading'), child: shared.AtomicSpinner());
+        return const SizedBox.shrink(); // _scaffold shows it.
       case _Step.welcome:
         return _buildWelcome(c);
       case _Step.signInOptions:
@@ -679,7 +694,7 @@ class LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 24),
         Text(
-          'Your data stays on this device.\nSync with others when you choose to.',
+          t('Your data stays on this device.\nSync with others when you choose to.'),
           style: TextStyle(fontSize: 14, color: c.iconDisabled),
           textAlign: TextAlign.center,
         ),
@@ -689,7 +704,7 @@ class LoginScreenState extends State<LoginScreen> {
           onPressed: _busy ? null : _getStarted,
           style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Get started'),
+          child: Text(t('Get started')),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
@@ -702,7 +717,7 @@ class LoginScreenState extends State<LoginScreen> {
                   }),
           style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Sign in'),
+          child: Text(t('Sign in')),
         ),
         _errorWidget(),
       ],
@@ -719,11 +734,11 @@ class LoginScreenState extends State<LoginScreen> {
       children: [
         const shared.AtomicSpinner(),
         const SizedBox(height: 24),
-        const Text('Setting up your workspace\u2026',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        Text(t('Setting up your drive\u2026'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Text(
-          'Making your identity and a drive to look around in.',
+          t('Making your identity and a drive to look around in.'),
           style: TextStyle(fontSize: 13, color: c.iconDisabled),
           textAlign: TextAlign.center,
         ),
@@ -751,8 +766,9 @@ class LoginScreenState extends State<LoginScreen> {
                   _error = null;
                 }),
               ),
-            const Text('Sign in',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Text(t('Sign in'),
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           ],
         ),
         const SizedBox(height: 24),
@@ -762,7 +778,7 @@ class LoginScreenState extends State<LoginScreen> {
             enabled: !_busy,
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(labelText: 'Email address'),
+            decoration: InputDecoration(labelText: t('Email address')),
             onSubmitted: (_) => _sendEmail(),
             onChanged: (_) {
               if (_sentTo != null) setState(() => _sentTo = null);
@@ -771,12 +787,13 @@ class LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 12),
           FilledButton(
             onPressed: _busy ? null : _sendEmail,
-            child:
-                Text(_sentTo == null ? 'Sign in with email' : 'Resend email'),
+            child: Text(
+                _sentTo == null ? t('Sign in with email') : t('Resend email')),
           ),
           if (_sentTo != null)
-            Text(
-                'Open the link sent to $_sentTo on this device. On Android, choose Open Android app if the browser opens.'),
+            Text(t(
+                'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.',
+                {'address': _sentTo})),
           const SizedBox(height: 12),
         ],
         ElevatedButton(
@@ -784,7 +801,7 @@ class LoginScreenState extends State<LoginScreen> {
           onPressed: _busy ? null : () => _signInWithAccount(),
           style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Sign in with atomic.place'),
+          child: Text(t('Sign in with atomic.place')),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
@@ -797,7 +814,7 @@ class LoginScreenState extends State<LoginScreen> {
                   }),
           style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Sign in with a secret'),
+          child: Text(t('Sign in with a secret')),
         ),
         _errorWidget(),
       ],
@@ -822,14 +839,14 @@ class LoginScreenState extends State<LoginScreen> {
                     _error = null;
                   }),
                 ),
-                const Text('Your secret',
-                    style:
-                        TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                Text(t('Your secret'),
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 8),
             Text(
-              'Paste your secret to restore your identity.',
+              t('Paste your secret to restore your identity.'),
               style: TextStyle(fontSize: 13, color: c.iconDisabled),
             ),
             const SizedBox(height: 24),
@@ -862,7 +879,7 @@ class LoginScreenState extends State<LoginScreen> {
               // Enter submits — a secret is one line, pasted or not.
               onSubmitted: (_) => _busy ? null : _doSignIn(),
               decoration: InputDecoration(
-                labelText: 'Your secret',
+                labelText: t('Your secret'),
                 border: const OutlineInputBorder(),
                 isDense: true,
                 suffixIcon: IconButton(
@@ -870,7 +887,7 @@ class LoginScreenState extends State<LoginScreen> {
                     _obscureSecret ? Icons.visibility : Icons.visibility_off,
                     size: 20,
                   ),
-                  tooltip: _obscureSecret ? 'Show' : 'Hide',
+                  tooltip: _obscureSecret ? t('Show') : t('Hide'),
                   onPressed: () =>
                       setState(() => _obscureSecret = !_obscureSecret),
                 ),
@@ -889,7 +906,7 @@ class LoginScreenState extends State<LoginScreen> {
                             width: 18,
                             height: 18,
                             child: shared.AtomicSpinner())
-                        : const Text('Sign In'),
+                        : Text(t('Sign in')),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -898,7 +915,7 @@ class LoginScreenState extends State<LoginScreen> {
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _pasteSecretAndSignIn,
                   icon: const Icon(Icons.content_paste, size: 18),
-                  label: const Text('Paste'),
+                  label: Text(t('Paste')),
                   style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                           vertical: 14, horizontal: 12)),
@@ -951,7 +968,7 @@ class LoginScreenState extends State<LoginScreen> {
     }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Drive not synced yet — try again')),
+        SnackBar(content: Text(t('Drive not synced yet. Try again.'))),
       );
     }
   }
@@ -972,14 +989,14 @@ class LoginScreenState extends State<LoginScreen> {
             void submit() {
               final info = PairScreen.parsePeerInfo(controller.text);
               if (info == null) {
-                setDialogState(() => error = 'Not a node ID');
+                setDialogState(() => error = t('Not a node ID'));
                 return;
               }
               Navigator.of(context).pop(info.nodeId);
             }
 
             return AlertDialog(
-              title: const Text('Paste node ID'),
+              title: Text(t('Paste node ID')),
               content: TextField(
                 controller: controller,
                 autofocus: true,
@@ -992,9 +1009,9 @@ class LoginScreenState extends State<LoginScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
+                  child: Text(t('Cancel')),
                 ),
-                TextButton(onPressed: submit, child: const Text('Connect')),
+                TextButton(onPressed: submit, child: Text(t('Connect'))),
               ],
             );
           },
@@ -1031,16 +1048,16 @@ class LoginScreenState extends State<LoginScreen> {
 /// short, a word, something else on the clipboard) gets a sentence a person
 /// can act on, not the decoder's "Not valid Base64. Invalid last symbol 116,
 /// offset 9."; anything else as it came.
-String signInError(Object error) {
+String signInError(Object error, [shared.Translate t = shared.tEn]) {
   if (error is PlatformException) return keychainErrorMessage(error);
   final text = '$error';
   final notASecret = RegExp(r'Invalid key|Base64|base64|Invalid secret|decode',
           caseSensitive: false)
       .hasMatch(text);
   if (notASecret) {
-    return 'That is not a secret. A secret is the long code you saved when '
+    return t('That is not a secret. A secret is the long code you saved when '
         'you made your identity; on a device that is signed in, Sync → '
-        'Copy secret key gives it.';
+        'Copy secret key gives it.');
   }
   return text.replaceFirst('Bad state: ', '');
 }

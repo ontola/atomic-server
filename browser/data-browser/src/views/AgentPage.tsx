@@ -135,7 +135,13 @@ function Notes({ agent }: { agent: Resource }): JSX.Element | null {
     return null;
   }
 
-  return <NoteEditor agent={agent} privateDrive={privateDrive} />;
+  return (
+    <NoteEditor
+      key={JSON.stringify([privateDrive, agent.subject])}
+      agent={agent}
+      privateDrive={privateDrive}
+    />
+  );
 }
 
 function NoteEditor({
@@ -147,11 +153,11 @@ function NoteEditor({
 }): JSX.Element {
   const store = useStore();
   const [name] = useTitle(agent);
-  const { collection, invalidateCollection } = useCollection(
+  const { collection, ready, invalidateCollection } = useCollection(
     agentNoteQuery(privateDrive, agent.subject),
     { pageSize: 1 },
   );
-  const [existing] = useCollectionPage(collection, 0);
+  const [existing] = useCollectionPage(ready ? collection : undefined, 0);
   const [created, setCreated] = useState<string>();
   const [adding, setAdding] = useState(false);
   const note = useResource(existing ?? created);
@@ -205,7 +211,7 @@ function NoteEditor({
 
 /** The newest resources this agent created, in drives you can read. */
 function Created({ agent }: { agent: string }): JSX.Element {
-  const { collection } = useCollection(
+  const { collection, ready } = useCollection(
     {
       property: properties.createdBy,
       value: agent,
@@ -214,7 +220,7 @@ function Created({ agent }: { agent: string }): JSX.Element {
     },
     { pageSize: MAX_CREATED, preferServer: true },
   );
-  const subjects = useCollectionPage(collection, 0);
+  const subjects = useCollectionPage(ready ? collection : undefined, 0);
 
   return (
     <section aria-label='Created'>

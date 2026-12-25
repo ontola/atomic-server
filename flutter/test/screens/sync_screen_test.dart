@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackup, VaultBackupState, VaultBackupStatus;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show SyncCard;
 import 'package:atomic_chat/atomic_chat.dart'
@@ -13,11 +15,16 @@ import 'package:atomic_chat/atomic_chat.dart'
         ShellLayout,
         ShellScope;
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/vault_backup_host.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// A 1x1 PNG.
@@ -51,6 +58,14 @@ class _Servers extends shared.AtomicServerBackend {
   Future<void> remove(String url) async {}
   @override
   Future<int> pushWorkspace(String url) async => 0;
+}
+
+class _NotHosted extends _Servers {
+  @override
+  Future<String?> hostingProvider() async => 'https://portal.example';
+  @override
+  Future<shared.DriveHosting> driveHosting() async =>
+      const shared.DriveHosting.notHosted();
 }
 
 class _Backend extends shared.AtomicSettingsBackend {
@@ -156,6 +171,26 @@ class _Backend extends shared.AtomicSettingsBackend {
   Future<void> Function()? get signOut => () async {};
 }
 
+class _Backup extends Fake implements VaultBackup {
+  final asked = <Object>[];
+  @override
+  final status = VaultBackupStatus(VaultBackupState.backedUp, drives: {
+    'did:ad:a':
+        VaultBackupStatus(VaultBackupState.backedUp, at: DateTime.now()),
+  });
+  @override
+  Stream<VaultBackupStatus> get watch => const Stream.empty();
+  @override
+  Future<VaultBackupStatus> backUpNow() async {
+    asked.add('now');
+    return status;
+  }
+
+  @override
+  Future<void> setEnabled(String drive, bool enabled) async =>
+      asked.add((drive, enabled));
+}
+
 Widget _app(Widget home) => MaterialApp(
       theme: ThemeData(
           brightness: Brightness.dark, extensions: const [AppColors.dark]),
@@ -168,7 +203,7 @@ void main() {
 
   testWidgets('lists unpaired connected devices, display only', (tester) async {
     // The This device card has grown (storage, background activity): give the
-    // page room so the Devices section is built.
+    // page room so the devices section is built.
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -220,7 +255,7 @@ void main() {
     expect(find.text('J'), findsOneWidget);
     expect(find.text('This device'), findsOneWidget);
     expect(find.text('Pixel'), findsOneWidget);
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Your devices'), findsOneWidget);
     // Only the current workspace shows; the others are in the switcher.
     expect(find.text('Private'), findsOneWidget);
     expect(find.text('Team'), findsNothing);
@@ -232,6 +267,68 @@ void main() {
         find.descendant(of: find.byType(AppBar), matching: find.text('User')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('sync-open-settings')), findsOneWidget);
+  });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets('Delete account asks for the mail on $platform',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      debugDefaultTargetPlatformOverride = platform;
+      final asked = <String>[];
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(),
+        loadAccount: (_) async => AccountSummary(
+            address: 'me@example.com',
+            portal: Uri.parse('https://portal.example')),
+        requestDeletion: (address) async => asked.add(address),
+      )));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('delete-account')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const Key('delete-account-address')), 'me@example.com');
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('delete-account-send')));
+      await tester.pumpAndSettle();
+      expect(asked, ['me@example.com']);
+      expect(find.byKey(const Key('delete-account-sent')), findsOneWidget);
+
+      // On to this device's data.
+      await tester.tap(find.byKey(const Key('delete-account-device-too')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('remove-device-continue')), findsOneWidget);
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
+  testWidgets("without an account this device's data can still be removed",
+      (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    // The account signed in before, which goes too.
+    FlutterSecureStorage.setMockInitialValues(
+        {'atomic_previous_secrets': '["older"]'});
+    final done = <String>[];
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(),
+      loadAccount: (_) async => null,
+      removeDeviceData: () async => done.add('removed'),
+      onDeviceDataRemoved: () => done.add('told'),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('delete-account')), findsNothing);
+    await tester.tap(find.byKey(const Key('remove-device-data')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 other account'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('remove-device-continue')));
+    await tester.pumpAndSettle();
+    expect(done, isEmpty);
+    await tester.tap(find.byKey(const Key('remove-device-confirm')));
+    await tester.pumpAndSettle();
+    expect(done, ['removed', 'told']);
   });
 
   testWidgets('the ID under the name copies it, and says so', (tester) async {
@@ -431,6 +528,78 @@ void main() {
     expect(find.text('Link your account'), findsNothing);
   });
 
+  testWidgets('the Cloud Vault row follows the running backup', (tester) async {
+    final running = ValueNotifier<VaultBackup?>(null);
+    addTearDown(running.dispose);
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(servers: _Servers(managed: true)),
+      loadCredits: () async => null,
+      vaultBackup: running,
+      loadAccount: (drive) async => AccountSummary(
+        address: 'joep@example.org',
+        portal: Uri.parse('https://portal.example'),
+        vault: const <String, dynamic>{'used_bytes': 2048, 'last_backup_at': 0},
+      ),
+    )));
+    await tester.pumpAndSettle();
+    // Before it runs: what the portal says.
+    expect(find.textContaining('On · 2.0 KB'), findsOneWidget);
+    expect(find.text('Back up now'), findsNothing);
+
+    final backup = _Backup();
+    running.value = backup;
+    await tester.pumpAndSettle();
+    expect(find.textContaining('On · 2.0 KB'), findsNothing);
+    expect(find.text('Backed up: just now'), findsOneWidget);
+    await tester.ensureVisible(find.text('Back up now'));
+    await tester.tap(find.text('Back up now'));
+    await tester.tap(find.descendant(
+        of: find.byKey(const Key('vault-backup')),
+        matching: find.byType(Switch)));
+    await tester.pumpAndSettle();
+    expect(backup.asked, ['now', ('did:ad:a', false)]);
+
+    // The tests run as Android, which has mobile data.
+    final setting = VaultBackupHost.instance.filesOnlyOnWifi;
+    expect(setting.value, isTrue);
+    await tester.ensureVisible(find.text('Send files only on wifi'));
+    await tester.tap(find.text('Send files only on wifi'));
+    await tester.pumpAndSettle();
+    expect(setting.value, isFalse);
+    expect(
+        (await SharedPreferences.getInstance())
+            .getBool(vaultFilesOnlyOnWifiKey),
+        isFalse);
+    await VaultBackupHost.instance.setFilesOnlyOnWifi(true);
+
+    // Signed out.
+    running.value = null;
+    await tester.pumpAndSettle();
+    expect(find.text('Back up now'), findsNothing);
+  });
+
+  testWidgets('a failed vault lookup preserves the matching server status',
+      (tester) async {
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: _Backend(servers: _Servers(managed: true)),
+      loadCredits: () async => null,
+      loadAccount: (_) => AccountSummary.forDrive(
+        address: 'joep@example.org',
+        portal: Uri.parse('https://portal.example'),
+        drive: 'atomic:one?drive=https://node.example',
+        vaults: Future.error(StateError('offline')),
+        servers: Future.value([
+          {'drive_subject': 'atomic:two', 'status': 'Active'},
+          {'drive_subject': 'did:ad:one', 'status': 'Pending'},
+        ]),
+      ),
+    )));
+    await tester.pumpAndSettle();
+    expect(find.text('Status unavailable'), findsOneWidget);
+    expect(find.text('Pending'), findsOneWidget);
+    expect(find.text('Off for Private'), findsNothing);
+  });
+
   testWidgets('a managed server offers to link the account', (tester) async {
     String? linked;
     await tester.pumpWidget(_app(SyncScreen(
@@ -551,6 +720,63 @@ void main() {
     final page = await openPortal(tester, (_) async => null);
     expect(find.text('portal page'), findsOneWidget);
     expect(page!.cookies, isEmpty);
+  });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets(
+        'a drive that is not hosted can be set up, not on iOS: $platform',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      debugDefaultTargetPlatformOverride = platform;
+      ResourceWebView? opened;
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(servers: _NotHosted()),
+        loadAccount: (_) async => null,
+        portalCookie: (_) async => 'cookie',
+        portalPage: (page) {
+          opened = page;
+          return const Scaffold(body: Text('portal'));
+        },
+      )));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not on portal.example yet'), findsOneWidget);
+      final setUp = find.text('Set up on portal.example');
+      if (platform == TargetPlatform.iOS) {
+        expect(setUp, findsNothing);
+      } else {
+        await tester.tap(setUp);
+        await tester.pumpAndSettle();
+        expect(opened!.url, startsWith('https://portal.example/'));
+        expect(opened!.cookies.single.value, 'cookie');
+      }
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
+
+  testWidgets('iOS shows no way to the portal, which sells credits',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(servers: _Servers(managed: true)),
+        loadAccount: (_) async => AccountSummary(
+          address: 'joep@example.org',
+          portal: Uri.parse('https://portal.example'),
+        ),
+        loadCredits: () async => null,
+      )));
+      await tester.pumpAndSettle();
+      expect(
+          find.text('Unlink this device', skipOffstage: false), findsOneWidget);
+      expect(
+          find.text('Manage in the portal', skipOffstage: false), findsNothing);
+      expect(find.byKey(const Key('blocked-people'), skipOffstage: false),
+          findsOneWidget);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   group('AI settings row', () {
@@ -761,30 +987,64 @@ void main() {
       expect(find.text('Pixel'), findsOneWidget);
     });
 
-    testWidgets('the Background activity row says what runs', (tester) async {
-      tester.view.physicalSize = const Size(800, 1400);
+    testWidgets('the Background activity row shows only what no drive shows',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 2000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       var state = BackgroundState.idle;
       BackgroundActivity.instance.hostPoller = () => state;
       addTearDown(() => BackgroundActivity.instance.hostPoller = null);
+      final row = find.byKey(const Key('background-activity-row'));
+      Future<void> poll([int seconds = 1]) async {
+        await tester.pump(Duration(seconds: seconds));
+        await tester.pump();
+      }
+
       await tester.pumpWidget(_app(SyncScreen(
         backend: full(),
         loadAccount: (_) async => null,
       )));
       await tester.pumpAndSettle();
-      expect(find.text('Background activity'), findsOneWidget);
-      expect(find.text('Idle'), findsOneWidget);
+      expect(row, findsNothing);
 
-      state = const BackgroundState(total: 2, byKind: {'drives': 2});
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump();
-      expect(find.text('Syncing drives \u00b7 2 tasks'), findsOneWidget);
+      // A moment of work does not move the page; work that lasts shows.
+      state = const BackgroundState(total: 1, byKind: {'pictures': 1});
+      await poll();
+      expect(row, findsNothing);
+      await poll(2);
+      expect(find.text('Loading pictures'), findsOneWidget);
 
-      state = const BackgroundState(lastError: 'Sync timed out');
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pump();
-      expect(find.text('Sync timed out'), findsOneWidget);
+      state = const BackgroundState(total: 2, byKind: {
+        'drives': 2
+      }, drives: [
+        shared.DriveSyncStatus(
+            drive: 'did:ad:a',
+            state: shared.DriveSyncState.syncing,
+            otherSide: 'MacBook'),
+      ]);
+      await poll();
+      expect(row, findsNothing);
+      expect(find.text('Syncing with MacBook'), findsOneWidget);
+
+      // Why edits wait says what to do at its end: it wraps, never cut off.
+      const why = '3 changes are waiting for https://home.example.org. '
+          'Switch to that server to send your changes.';
+      state = const BackgroundState(lastError: why);
+      await poll();
+      expect(find.text('Sync problem'), findsOneWidget);
+      expect(
+          tester
+              .renderObject<RenderParagraph>(find.descendant(
+                  of: find.text(why), matching: find.byType(RichText)))
+              .didExceedMaxLines,
+          isFalse);
+      expect(tester.getSize(find.text(why)).height, greaterThan(30));
+
+      // The activity is shared with the tests after this one.
+      state = BackgroundState.idle;
+      await poll();
+      expect(row, findsNothing);
     });
 
     testWidgets('the device id copies on tap', (tester) async {

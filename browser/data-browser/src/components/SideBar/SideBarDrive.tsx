@@ -18,6 +18,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { ResourceSideBar } from './ResourceSideBar/ResourceSideBar';
 import { SidebarSelectionProvider } from './ResourceSideBar/SidebarSelection';
 import { SideBarHeader } from './SideBarHeader';
+import { IconSlot } from './SideBarMenuItem';
 import { SimpleErrorBlock } from '../ErrorLook';
 import { DriveLoading, useDriveActivity } from '../Drives/DriveLoading';
 import { useDesktopDriveRoute } from '../../hooks/useDesktopDriveRoute';
@@ -38,10 +39,10 @@ import { QuickCreateRow } from '../NewInstanceButton';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { UiHint } from '../UiHint';
 import { useIsPrivateDrive } from '../../hooks/useIsPrivateDrive';
+import { useStaysTrue } from '../../hooks/useStaysTrue';
 import { useSharedPartName } from '../../hooks/useSharedPartName';
 import { useHiddenDriveSubjects } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
-import { useHasPairedDevice } from '../../hooks/useHasPairedDevice';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
 
 interface SideBarDriveProps {
@@ -81,15 +82,19 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const driveHierarchy = useMemo(() => [drive], [drive]);
   const navigate = useNavigateWithTransition();
   // Read through the status so the label follows sync turning on or off.
-  const { status: syncStatus, syncing } = useDriveActivity(drive);
-  const onlyOnThisDevice =
+  const {
+    status: syncStatus,
+    syncing,
+    unreachable,
+    fetching,
+    filling,
+  } = useDriveActivity(drive);
+  // More items are on their way. Not for a sync that is over in a moment.
+  const showFilling = useStaysTrue(filling, 1_000);
+  const unhosted =
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
-  // "Only on this device" is a data-loss warning, so it shows only when it is
-  // literally true: unhosted, no Cloud Vault backup (say nothing until that is
-  // known not to be there) and no saved peer link to another device for this
-  // drive (Iroh peers do not count: the peer list records no drives).
-  const backedUp = useVaultBackedUp(syncStatus.drive, onlyOnThisDevice);
-  const hasPairedDevice = useHasPairedDevice(syncStatus.drive ?? undefined);
+  // A saved pairing alone does not confirm a second copy.
+  const backedUp = useVaultBackedUp(syncStatus.drive, unhosted);
 
   useEffect(() => {
     store.getResourceAncestry(currentResource.stable).then(result => {
@@ -120,17 +125,17 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
           </div>
         </UiHint>
       </SideBarHeader>
-      {onlyOnThisDevice && backedUp === false && !hasPairedDevice && (
+      {unhosted && backedUp === false && (
         <UnhostedNote
           clean
           data-testid='sidebar-unhosted'
-          title='This drive is only stored on this device. Open the sync settings.'
+          title='No confirmed Cloud Vault backup for this drive. Open the sync settings.'
           onClick={() => {
             onItemClick();
             navigate(`${paths.sync}&drive=${encodeURIComponent(drive)}`);
           }}
         >
-          <span>Only on this device</span>
+          <span>No confirmed backup</span>
           <u>Sync</u>
         </UnhostedNote>
       )}
@@ -174,7 +179,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
               <DriveNotice role='status'>
                 This drive could not be loaded.
               </DriveNotice>
-            ) : error ? (
+            ) : error && !sharedName ? (
               <SideBarErr>
                 {unauthorized
                   ? agent
@@ -182,9 +187,15 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                     : 'This drive is private, sign in to view it'
                   : error.message}
               </SideBarErr>
+            ) : fetching ? (
+              <DriveLoading
+                syncing={syncing}
+                unreachable={unreachable && !childrenLoading}
+              />
             ) : childrenLoading ? (
               <SideBarLoader />
             ) : null}
+            {subResources.length > 0 && showFilling && <DriveLoading syncing />}
             {showMore && <SideBarMoreRow onClick={showMore} />}
             {agentCanWrite && !error && !pending && (
               <NewResourceRow gap='0' center>
@@ -213,13 +224,7 @@ const UnhostedNote = styled(Button)`
   text-align: left;
 `;
 
-const DriveGlyph = styled.span`
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  font-size: 1rem;
-  line-height: 1;
+const DriveGlyph = styled(IconSlot)`
   color: ${p => p.theme.colors.textLight};
 `;
 
@@ -243,13 +248,14 @@ const DriveTitle = styled.h2`
 const TitleButton = styled(Button)<{ current?: boolean }>`
   display: flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.4rem;
   text-align: left;
   /* Fill the header so the chevron is always pinned to the right; the name
      truncates when longer than the sidebar. */
   flex: 1;
   min-width: 0;
-  padding: 0.35rem 0.5rem;
+  /* Icon and name in the same columns as the rows below. */
+  padding: 0.35rem 0.2rem;
   border: none;
   border-radius: ${p => p.theme.radius} 0 0 ${p => p.theme.radius};
 

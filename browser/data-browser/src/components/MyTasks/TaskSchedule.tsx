@@ -4,6 +4,7 @@ import {
   periodEnd,
   routineDue,
   type Frequency,
+  type TaskScheduleDraft,
 } from '@tomic/lib';
 import { useLocale } from '../LocaleContext';
 import { frequencyLabel } from '../../helpers/tasks/routines';
@@ -18,17 +19,25 @@ import {
 import { styled } from 'styled-components';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
+import { DueLabel } from '../DueDateChip';
 import { DropdownMenu, type DropdownItem } from '../Dropdown';
 import { formatDueDate } from '../../helpers/tasks/myTasks';
 
 type Props = {
   repeat?: Frequency;
   repeatOn?: string;
-  onRepeat?: (next?: Frequency, date?: string) => void;
-  title: string;
+  /** Set when it repeats an interval after the last time: when it is due, or
+   * opens `again` while it is closed. */
+  last?: { due: string; again: boolean };
+  onRepeat?: (next?: Frequency, date?: string, from?: 'last') => void;
+  /** The only intervals to offer, for a task that has to repeat. */
+  intervals?: readonly Frequency[];
+  /** Absent for a task that does not exist yet. */
+  title?: string;
   today: string;
   value?: string;
-  onChange: (date?: string) => void;
+  /** `preset` is the id of the chosen `dateChoices` option. */
+  onChange: (date?: string, preset?: string) => void;
 };
 
 function dayAfter(base: Date, days: number) {
@@ -115,11 +124,16 @@ export function TaskSchedule({
   value,
   onChange,
   repeat,
-  repeatOn,
+  repeatOn: chosenDay,
+  last,
   onRepeat,
+  intervals,
 }: Props) {
   const { locale } = useLocale();
-  const deadline = repeat ? routineDue(repeat, today, repeatOn) : value;
+  const isNew = title === undefined;
+  const repeatOn = last ? undefined : chosenDay;
+  const deadline =
+    last?.due ?? (repeat ? routineDue(repeat, today, repeatOn) : value);
   const weekday =
     repeat === 'weekly' && repeatOn && deadline
       ? calendarDateToLocalDate(deadline)?.toLocaleDateString(locale, {
@@ -138,9 +152,23 @@ export function TaskSchedule({
   const [choosingDay, setChoosingDay] = useState<Frequency>();
   const [choosingRepeat, setChoosingRepeat] = useState(false);
   const [picking, setPicking] = useState<boolean | Frequency>(false);
-  const triggerLabel = repeat
-    ? `Change repeat schedule for ${title} · ${frequencyLabel(repeat)}`
-    : `Set due date for ${title}`;
+  const interval = repeat && frequencyLabel(repeat, last && 'last');
+  // A new task has no row beside the picker that names its interval.
+  const summary =
+    isNew && repeat
+      ? repeatOn
+        ? `${interval} · ${dueLabel}`
+        : interval
+      : undefined;
+  const triggerLabel = isNew
+    ? summary
+      ? `Repeat · ${summary}`
+      : deadline
+        ? `Due date · ${dueLabel}`
+        : 'Due date'
+    : repeat
+      ? `Change repeat schedule for ${title} · ${interval}`
+      : `Set due date for ${title}`;
   const DeadlineIcon = repeat ? LuRepeat2 : LuCalendarDays;
   const Trigger = useMemo(
     () =>
@@ -148,14 +176,27 @@ export function TaskSchedule({
         triggerLabel,
         deadline ? (
           <>
-            <DeadlineIcon aria-hidden /> Due {dueLabel}
+            <DeadlineIcon aria-hidden />
+            {summary ? (
+              <Summary>{summary}</Summary>
+            ) : (
+              <DueLabel date={dueLabel!} again={last?.again} />
+            )}
           </>
         ) : (
           <LuCalendarPlus aria-hidden />
         ),
         !!deadline && deadline < today,
       ),
-    [triggerLabel, deadline, DeadlineIcon, today, dueLabel],
+    [
+      triggerLabel,
+      deadline,
+      DeadlineIcon,
+      today,
+      dueLabel,
+      last?.again,
+      summary,
+    ],
   );
 
   if (picking) {
@@ -176,15 +217,17 @@ export function TaskSchedule({
       id: 'due-heading',
       header: true,
       disabled: true,
-      label: 'Shared due date',
+      label: isNew ? 'Due date' : 'Shared due date',
       onClick: () => undefined,
     },
-    ...dateChoices(today, value).map(({ id, label, date }) => ({
-      id,
-      label,
-      suffix: formatDueDate(date),
-      onClick: () => onChange(date),
-    })),
+    ...dateChoices(today, isNew ? undefined : value).map(
+      ({ id, label, date }) => ({
+        id,
+        label,
+        suffix: formatDueDate(date),
+        onClick: () => onChange(date, id),
+      }),
+    ),
     {
       id: 'choose',
       label: 'Choose date',
@@ -226,6 +269,12 @@ export function TaskSchedule({
         onClick: () => setChoosingDay(undefined),
       },
       {
+        id: 'repeat-last',
+        label: frequencyLabel(rule, 'last'),
+        suffix: current && last && <DayOption>✓</DayOption>,
+        onClick: () => onRepeat(rule, undefined, 'last'),
+      },
+      {
         id: 'day-heading',
         header: true,
         disabled: true,
@@ -237,7 +286,9 @@ export function TaskSchedule({
         label: 'Any day',
         suffix: (
           <DayOption>
-            {current && !repeatOn ? '✓' : formatDueDate(periodEnd(rule, today))}
+            {current && !last && !repeatOn
+              ? '✓'
+              : formatDueDate(periodEnd(rule, today))}
           </DayOption>
         ),
         onClick: () => onRepeat(rule),
@@ -285,7 +336,7 @@ export function TaskSchedule({
       onClick: () => undefined,
     });
 
-    for (const rule of frequencies) {
+    for (const rule of intervals ?? frequencies) {
       const current = repeat === rule;
       const hasOptions = rule !== 'daily';
       choices.push({
@@ -302,10 +353,10 @@ export function TaskSchedule({
       });
     }
 
-    if (repeat)
+    if (repeat && !intervals)
       choices.push({
         id: 'repeat-stop',
-        label: 'Stop repeating',
+        label: isNew ? 'Do not repeat' : 'Stop repeating',
         onClick: () => onRepeat(undefined),
       });
   }
@@ -325,7 +376,34 @@ export function TaskSchedule({
   );
 }
 
-export function TaskDateInput({
+/** The same picker for a task that does not exist yet. `onChange` gets nothing
+ * when it no longer repeats, and `due: null` when its date is removed. */
+export function DraftSchedule({
+  draft: { due, repeat, repeatOn, from },
+  onChange,
+  today,
+  intervals,
+}: Pick<Props, 'today' | 'intervals'> & {
+  draft: TaskScheduleDraft;
+  onChange: (draft?: TaskScheduleDraft, preset?: string) => void;
+}) {
+  return (
+    <TaskSchedule
+      today={today}
+      intervals={intervals}
+      value={due ?? undefined}
+      onChange={(date, preset) => onChange({ due: date ?? null }, preset)}
+      repeat={repeat}
+      repeatOn={repeatOn}
+      last={from && { due: today, again: false }}
+      onRepeat={(rule, date, start) =>
+        onChange(rule && { repeat: rule, repeatOn: date, from: start })
+      }
+    />
+  );
+}
+
+function TaskDateInput({
   min,
   value,
   onChange,
@@ -369,6 +447,11 @@ export function TaskDateInput({
     />
   );
 }
+
+const Summary = styled.span`
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
 
 const DayOption = styled.span`
   @media (pointer: coarse) {

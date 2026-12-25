@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { decodeBrowserInvite } from '@tomic/lib';
 import { useStore } from '@tomic/react';
+import { claimInvitedTask } from '../helpers/tasks/inviteTask';
 import { useSettings } from '../helpers/AppSettings';
 import { Button } from '@tomic/ui/components/Button';
 import { Spinner } from '../components/Spinner';
@@ -26,6 +27,11 @@ const PAIRING_DEADLINE = 60_000;
 /** How long an automatic join waits for local storage to open. */
 const LOCAL_STORAGE_WAIT = 20_000;
 
+/** How long after connecting to look for the task the invite is for. The drive
+ * arrives in parts; a task that comes later is still assigned, but then the
+ * drive opens instead (see `watchInvitedTasks`). */
+const TASK_WAIT = 3_000;
+
 export function PeerInvitePage({ token }: { token: string }) {
   const store = useStore();
   const { agent, setDrive } = useSettings();
@@ -34,7 +40,9 @@ export function PeerInvitePage({ token }: { token: string }) {
   const [joining, setJoining] = useState(false);
   const [stalled, setStalled] = useState(false);
   const [error, setError] = useState<Error>();
+  const [opening, setOpening] = useState(false);
   const joinedAt = useRef<number>(undefined);
+  const readyAt = useRef<number>(undefined);
   const autoJoined = useRef(false);
   const autoOpened = useRef(false);
   let invite: ReturnType<typeof decodeBrowserInvite> | undefined;
@@ -55,6 +63,7 @@ export function PeerInvitePage({ token }: { token: string }) {
         !!drive &&
         !!store.resources.get(drive)?.isReady() &&
         current.startsWith(/* @wc-ignore */ 'Connected to');
+      if (connected) readyAt.current ??= Date.now();
       setStatus(current);
       setReady(connected);
       setStalled(
@@ -105,11 +114,26 @@ export function PeerInvitePage({ token }: { token: string }) {
     }
   };
 
-  const open = () => {
-    if (!drive) return;
+  const open = async () => {
+    if (!drive || opening) return;
+    setOpening(true);
+    const until = (readyAt.current ?? Date.now()) + TASK_WAIT;
+    let task: string | undefined;
+
+    try {
+      while (!ownInvite) {
+        task = await claimInvitedTask(store, token, { peer: true });
+        if (task || Date.now() >= until) break;
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    } catch (e) {
+      // The drive opens anyway.
+      store.notifyError(e as Error);
+    }
+
     setDrive(drive);
     window.location.assign(
-      `/app/show?${new URLSearchParams({ subject: drive })}`,
+      `/app/show?${new URLSearchParams({ subject: task ?? drive })}`,
     );
   };
 
@@ -141,7 +165,7 @@ export function PeerInvitePage({ token }: { token: string }) {
   useEffect(() => {
     if (!ownInvite || !ready || autoOpened.current) return;
     autoOpened.current = true;
-    open();
+    void open();
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [ownInvite, ready]);
 
@@ -167,13 +191,15 @@ export function PeerInvitePage({ token }: { token: string }) {
         {invite ? (
           <>
             <p>
-              This drive syncs between browsers. The person who invited you
-              needs to keep their browser open while you join.
+              This drive lives on the devices of its members. The person who
+              invited you needs to keep Atomic open while you join.
             </p>
             {!agent ? (
               <Button onClick={signIn}>Sign in to join</Button>
             ) : ready ? (
-              <Button onClick={open}>Open drive</Button>
+              <Button onClick={open} disabled={opening}>
+                {opening ? 'Opening…' : 'Open drive'}
+              </Button>
             ) : ownInvite ? (
               !error && <Spinner size='2.5rem' />
             ) : (
@@ -184,8 +210,8 @@ export function PeerInvitePage({ token }: { token: string }) {
             {joining && (
               <p role='status'>
                 {stalled
-                  ? 'This is taking longer than it should. The person who invited you needs to have this drive open in their browser. Try again, or ask them for a new invitation.'
-                  : status || 'Looking for the inviter’s browser…'}
+                  ? 'This is taking longer than it should. The person who invited you needs to have Atomic open. Try again, or ask them for a new invitation.'
+                  : status || 'Looking for the inviter’s device…'}
               </p>
             )}
             {joining && !ready && (

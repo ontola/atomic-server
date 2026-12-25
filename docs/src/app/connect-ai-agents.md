@@ -102,10 +102,58 @@ The Connect dialog in the app shows **Connected** as soon as the agent makes its
 
 ## Revoke
 
-Open **Account → Connected apps** in the app and choose **Revoke** next to the agent.
+Open **Settings → Security → Apps and keys** in the app and choose **Revoke** next to the agent.
 That takes it off every drive it could reach, at once.
 
 ## What an agent can do
 
-The server lists the tools, and a connection that may not edit sees only the read tools: get a resource, query, search, read schemas and, with edit rights, create and edit resources.
+The server lists the tools, and a connection that may not edit sees only the read tools: list drives, get a resource, query, search, read schemas and, with edit rights, create, edit and delete resources.
+
+One tool, `sh`, runs a small script with data commands and the usual text tools such as `jq` and `grep`.
+It is the quickest way for an agent to answer a question over many resources:
+
+```sh
+tasks --mine --open --due 2027-01-01     # your open tasks, in every drive the agent can reach
+create --parent atomic:<table> name="Call the printer" assignees="Anna"
+finish atomic:<start of the task's id>     # a repeating task goes to its next date
+```
+
+- `--mine` means you, the person who approved the agent. The agent itself has an identity of its own (`$AGENT`); you are `$PERSON`.
+- `ls`, `search`, `query`, `tasks` and `create` print the start of a subject (`atomic:` and ten characters). Every command and tool accepts that as the subject; with `--full-ids` they print whole ones. What is stored is always the whole subject.
+- A task can be assigned by name when exactly one person on the drive has it.
+
+### A drive the agent can read but not edit
+
+A server can hold a copy of a drive it does not host, for example because hosting was turned off.
+`list_drives` shows such a drive with `canEdit: false` and a note: the copy may be out of date, and changes to it are refused.
+Turn on hosting for the drive on its Sync page to let the agent edit it.
+
+### Build an app
+
+An agent that may edit a drive can also build a small app in it: a screen of its own, written in JavaScript, with a table for its rows.
+It does so with the command `app` of the `sh` tool, so asking for one is enough: "make an app in my drive for timing feeds".
+
+| Command | What it does |
+| --- | --- |
+| `app --help` | How an app is written |
+| `app create --name … --emoji … --row Feeding/Feedings < view.js` | Makes the app and its table, and checks it |
+| `app check APP`, `app check < view.js` | Runs the code on the server and says whether it works |
+| `app source APP`, `app update APP < view.js` | Reads and replaces the code; rows and rights stay |
+| `app errors APP` | What went wrong when people opened the app |
+| `app open APP` | The address to open it at |
+
+`app check` opens the app in a small stand-in for a web page, without your data.
+It answers `ok`, `broken` with the line of the mistake, `blank` when nothing is drawn, or `could not tell` when the app needs something only a real browser has.
+It is not a real browser: it finds code that does not run, not a screen that looks wrong.
+
+An app you open can still go wrong later.
+If you may edit the app, your browser then sends the error, with the place in the code, to the server that hosts the drive, and to nobody else.
+From people who may only view the app nothing is sent, because an error can contain something from their own drives.
+The server keeps the last 50 of each app for 30 days, without who ran into them.
+Only people and agents who may edit the app can read them.
+For a drive that no server hosts nothing is sent.
+
+An app you make this way has an identity of its own that may only change what is inside the app.
+The agent cannot give anyone else access, and never sees the key of the app.
+
 See [`planning/mcp-endpoint.md`](https://github.com/ontola/atomic-server/blob/develop/planning/mcp-endpoint.md) for how the endpoint works.

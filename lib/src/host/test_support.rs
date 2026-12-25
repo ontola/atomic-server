@@ -44,15 +44,35 @@ impl Device {
 
     /// A `ChatLog` page under `chat`, signed by the agent like the web app's.
     pub async fn add_page(&self, chat: &str, entries: &[(&str, Entry)]) {
+        self.put_page(chat, None, entries, true).await;
+    }
+
+    /// A page as it arrives from elsewhere: lines by other people too, about
+    /// `about` when it holds comments.
+    pub async fn receive_page(&self, parent: &str, about: Option<&str>, entries: &[(&str, Entry)]) {
+        self.put_page(parent, about, entries, false).await;
+    }
+
+    async fn put_page(
+        &self,
+        parent: &str,
+        about: Option<&str>,
+        entries: &[(&str, Entry)],
+        validate_rights: bool,
+    ) {
         let agent = self.store.get_default_agent().unwrap();
         let doc = AtomicLoroDoc::new();
         for (key, entry) in entries {
             doc.put_entry(key, entry).unwrap();
         }
         let is_a = Value::ResourceArray(vec![urls::CHAT_LOG.to_string().into()]);
-        let parent = Value::AtomicUrl(chat.into());
+        let parent = Value::AtomicUrl(parent.into());
         doc.set_property(urls::IS_A, &is_a).unwrap();
         doc.set_property(urls::PARENT, &parent).unwrap();
+        if let Some(about) = about {
+            doc.set_property(urls::ABOUT, &Value::AtomicUrl(about.into()))
+                .unwrap();
+        }
         let mut builder = CommitBuilder::new("placeholder".into());
         builder.set(urls::PARENT.into(), parent);
         builder.set_loro_update(doc.export_snapshot());
@@ -61,7 +81,7 @@ impl Device {
             .unwrap();
         let opts = CommitOpts {
             validate_signature: true,
-            validate_rights: true,
+            validate_rights,
             validate_for_agent: Some(agent.subject.to_string()),
             update_index: true,
             ..CommitOpts::no_validations_no_index()
@@ -180,5 +200,13 @@ impl Device {
             .await
             .unwrap();
         subject.to_string()
+    }
+}
+
+/// A clock in UTC.
+pub fn at(now: i64) -> super::tasks::Clock {
+    super::tasks::Clock {
+        now,
+        local_day: |ms| ms.div_euclid(86_400_000),
     }
 }

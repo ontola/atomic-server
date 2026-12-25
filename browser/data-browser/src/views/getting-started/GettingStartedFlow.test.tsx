@@ -15,6 +15,8 @@ import { Agent } from '@tomic/lib';
 import { buildTheme } from '../../styling';
 
 const state = vi.hoisted(() => ({
+  dockable: true,
+  setSideBarLocked: vi.fn(),
   portal: 'https://portal.example',
   hosted: false,
   unavailable: false,
@@ -34,6 +36,7 @@ const state = vi.hoisted(() => ({
   agent: { subject: 'did:ad:agent:test' } as { subject: string | undefined },
   agentName: 'Robin' as string | undefined,
   store: {
+    notifyError: vi.fn(),
     ensurePrivateDrive: vi.fn(async () => undefined),
     getServerUrl: () => 'https://node.example',
     getAgent: () => state.agent,
@@ -44,10 +47,14 @@ const state = vi.hoisted(() => ({
     // the imports, so it cannot say so by name.
     getResource: async (subject: string) => ({
       get: (prop: string) =>
-        subject === state.agent.subject &&
-        prop === 'https://atomicdata.dev/properties/name'
-          ? state.agentName
-          : undefined,
+        subject === 'did:ad:article' &&
+        prop === 'https://atomicdata.dev/properties/drive'
+          ? 'did:ad:shared'
+          : subject === state.agent.subject &&
+              prop === 'https://atomicdata.dev/properties/name'
+            ? state.agentName
+            : undefined,
+      getClasses: () => [],
     }),
   },
   restoreVault: vi.fn(),
@@ -74,6 +81,8 @@ vi.mock('@tomic/react', async original => ({
 }));
 vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({
+    sideBarDockable: state.dockable,
+    setSideBarLocked: state.setSideBarLocked,
     baseURL: 'https://node.example',
     setAgent: state.setAgent,
     setDrive: state.setDrive,
@@ -191,8 +200,21 @@ vi.mock('../../components/NewIdentitySection', () => ({
   },
 }));
 vi.mock('./ConnectDeviceStep', () => ({
-  ConnectDeviceStep: ({ onRetry }: { onRetry: () => void }) => (
-    <button onClick={onRetry}>Connect device</button>
+  ConnectDeviceStep: ({
+    onRetry,
+    onRestoring,
+    onConnected,
+  }: {
+    onRetry: () => void;
+    onRestoring: (running: boolean) => void;
+    onConnected: (drive: string) => void;
+  }) => (
+    <>
+      <button onClick={onRetry}>Connect device</button>
+      <button onClick={() => onRestoring(true)}>Restore starts</button>
+      <button onClick={() => onConnected('did:ad:home')}>Home arrives</button>
+      <button onClick={() => onConnected('did:ad:other')}>Other arrives</button>
+    </>
   ),
 }));
 vi.mock('../../components/Vault/LinkProviderPanel', () => ({
@@ -233,6 +255,7 @@ vi.mock('./chrome', () => ({
 import { GettingStartedFlow } from './GettingStartedFlow';
 import { promptForPasskey } from '../../helpers/passkeyPrompt';
 import { logoutManagedSession } from '../../helpers/managed';
+import { ensureVaultBackup } from '../../helpers/managed/vaultAutoBackup';
 
 const show = async (query = '') => {
   window.history.replaceState(null, '', `/app/welcome${query}`);
@@ -249,6 +272,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.portal = 'https://portal.example';
   state.hosted = false;
+  state.dockable = true;
   state.unavailable = false;
   state.startLocalIdentity.mockResolvedValue({
     agent: { subject: 'did:ad:agent:new' },
@@ -309,12 +333,25 @@ it('starts with a real local identity and lands on the Start here document of th
   expect(state.startWelcomeDrive).toHaveBeenCalledWith(
     state.store,
     'did:ad:newhome',
+    expect.arrayContaining([expect.objectContaining({ id: 'edit' })]),
   );
   expect(state.setDrive).toHaveBeenCalledWith('did:ad:welcome');
   expect(state.navigate).toHaveBeenCalledWith(
     '/app/show?subject=did:ad:welcomedoc',
   );
   expect(state.nudge).not.toHaveBeenCalled();
+});
+
+it('starts in the menu where the sidebar is a drawer', async () => {
+  state.dockable = false;
+  await show();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+  });
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/app/show?subject=did:ad:welcome',
+  );
+  expect(state.setSideBarLocked).toHaveBeenCalledWith(true);
 });
 
 it('opens the personal drive when the welcome drive cannot be made', async () => {
@@ -349,6 +386,16 @@ it('offers no Get started on a node that has an owner', async () => {
   await show();
   expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Sign in' })).toBeTruthy();
+});
+
+it('offers a link to an app to a newcomer, and returns there when started', async () => {
+  await show(`?return_to=${encodeURIComponent('/app/apps?app=learning')}`);
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+  });
+  expect(state.navigate).toHaveBeenCalledExactlyOnceWith(
+    '/app/apps?app=learning',
+  );
 });
 
 it('opens settings requests directly at unlock', async () => {
@@ -520,6 +567,30 @@ it('opens the identity made while signing up on the portal', async () => {
   expect(window.location.hash).toBe('');
 });
 
+it('does not hold signup on a first backup that hangs', async () => {
+  state.agent = { subject: undefined };
+  await show('?from_portal=true&email=new%40example.com');
+  vi.mocked(ensureVaultBackup).mockReturnValue(new Promise(() => {}));
+  vi.useFakeTimers();
+
+  try {
+    const done = vi.fn();
+    const { onAfterCreate } = state.identityProps as {
+      onAfterCreate: (drive: string) => Promise<void>;
+    };
+    void onAfterCreate('did:ad:newhome').then(done);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(ensureVaultBackup).toHaveBeenCalledWith(
+      state.store,
+      'did:ad:newhome',
+    );
+    expect(done).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('makes a new identity when the portal hands none over', async () => {
   state.agent = { subject: undefined };
   await show('?from_portal=true&email=new%40example.com');
@@ -533,8 +604,9 @@ it.each([true, false])(
     state.hasData = hasData;
     await show('?return_to=agent');
     await act(async () => {
-      fireEvent.change(screen.getByLabelText('Agent secret'), {
+      fireEvent.input(screen.getByLabelText('Agent secret'), {
         target: { value: 'test-secret' },
+        inputType: 'insertText',
       });
     });
     expect(state.navigate).toHaveBeenCalledWith(
@@ -554,8 +626,9 @@ it('keeps the drive a visitor signed in from open', async () => {
   state.drive = 'https://node.example/drive/public';
   await show('?return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).toHaveBeenCalledWith('/app/settings?section=account');
@@ -565,8 +638,9 @@ it('keeps the drive a visitor signed in from open', async () => {
 it('returns a drive link to that drive after secret sign-in', async () => {
   await show('?next=did%3Aad%3Ashared&return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).toHaveBeenCalledWith(
@@ -584,8 +658,9 @@ it('asks before leaving work behind, then brings it to the new home', async () =
   );
   await show('?next=did%3Aad%3Ashared');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(
@@ -608,12 +683,104 @@ it('asks before leaving work behind, then brings it to the new home', async () =
   );
 });
 
+it('opens the drive a linked resource lives in, not the resource as a drive', async () => {
+  await show('?next=did%3Aad%3Aarticle');
+  await act(async () => {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+      inputType: 'insertText',
+    });
+  });
+  expect(state.setDrive).toHaveBeenCalledWith('did:ad:shared');
+  expect(state.setDrive).not.toHaveBeenCalledWith('did:ad:article');
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/app/show?subject=did:ad:article',
+  );
+});
+
+const signInFromLink = async (query = '?next=did%3Aad%3Ashared') => {
+  await show(query);
+  await act(async () => {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
+      target: { value: 'test-secret' },
+      inputType: 'insertText',
+    });
+  });
+};
+
+it('opens the link while the personal drive is still being written', async () => {
+  const home = Promise.withResolvers<undefined>();
+  state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
+  await signInFromLink();
+  expect(state.navigate).toHaveBeenCalledWith(
+    '/app/show?subject=did:ad:shared',
+  );
+
+  await act(async () => home.resolve(undefined));
+  // The drive of a link can be somebody else's.
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+  expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledOnce();
+});
+
+it('backs up its own drive once the personal drive is written', async () => {
+  const home = Promise.withResolvers<undefined>();
+  state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
+  await signInFromLink('?step=signin');
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+
+  await act(async () => home.resolve(undefined));
+  expect(ensureVaultBackup).toHaveBeenCalledOnce();
+});
+
+it('backs nothing up when someone else signed in meanwhile', async () => {
+  const home = Promise.withResolvers<undefined>();
+  state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
+  await signInFromLink('?step=signin');
+  state.agent = { subject: 'did:ad:agent:other' };
+  await act(async () => home.resolve(undefined));
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+});
+
+it('stays on the opened link when the personal drive cannot be written', async () => {
+  const failure = new Error('save failed');
+  state.store.ensurePrivateDrive.mockRejectedValueOnce(failure);
+  await signInFromLink();
+  expect(state.navigate).toHaveBeenCalledOnce();
+  expect(screen.queryByText('Connect device')).toBeNull();
+  expect(state.store.notifyError).toHaveBeenCalledWith(
+    expect.objectContaining({ cause: failure }),
+  );
+});
+
+it('reports no failure about the personal drive that just opened', async () => {
+  state.store.notifyError.mockClear();
+  state.store.ensurePrivateDrive.mockRejectedValueOnce(new Error('offline'));
+  await signInFromLink('?step=signin');
+  expect(state.navigate).toHaveBeenCalledOnce();
+  expect(state.store.notifyError).not.toHaveBeenCalled();
+});
+
+it('waits for the personal drive before listing what was brought along', async () => {
+  state.prepareIdentitySwitch.mockResolvedValue('brought');
+  const home = Promise.withResolvers<undefined>();
+  state.store.ensurePrivateDrive.mockReturnValueOnce(home.promise);
+  await signInFromLink();
+  expect(state.applyBroughtAlong).not.toHaveBeenCalled();
+  expect(state.navigate).not.toHaveBeenCalled();
+
+  await act(async () => home.resolve(undefined));
+  expect(state.applyBroughtAlong).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledOnce();
+});
+
 it('keeps an unreadable foreign workspace on the recovery step', async () => {
   state.hasData = false;
   await show('?next=did%3Aad%3Aforeign');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).not.toHaveBeenCalled();
@@ -623,8 +790,9 @@ it('keeps an unreadable foreign workspace on the recovery step', async () => {
 it('ignores arbitrary return destinations', async () => {
   await show('?step=signin&return_to=https%3A%2F%2Fother.example');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
@@ -633,8 +801,9 @@ it('ignores arbitrary return destinations', async () => {
 it('resumes an invitation instead of settings after unlock', async () => {
   await show('?invite=invitation-token&return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.navigate).toHaveBeenCalledWith(
@@ -656,6 +825,16 @@ it('points to the device that holds the identity when the account has no backup'
   expect(state.navigate).not.toHaveBeenCalled();
 });
 
+it('says why when it could not look for a backup', async () => {
+  state.account = { email: 'new@example.com' };
+  state.agent = undefined as never;
+  state.recovery.mockRejectedValue(new Error('Too many requests'));
+  await show('?step=signin');
+
+  expect(await screen.findByText(/Too many requests/)).toBeTruthy();
+  expect(screen.queryByText(/has no identity on this device/)).toBeNull();
+});
+
 it('goes into the app when the account has no backup but this browser holds an identity', async () => {
   state.account = { email: 'new@example.com' };
   await show('?step=signin');
@@ -665,6 +844,70 @@ it('goes into the app when the account has no backup but this browser holds an i
       '/app/show?subject=did:ad:home',
     ),
   );
+});
+
+describe('a plain sign-in link in a browser that holds an identity', () => {
+  const backupOf = (agent: string) => ({
+    owner_email: 'new@example.com',
+    agent_subject: agent,
+    format_version: 2,
+  });
+
+  it('goes into the app when it is the account’s own, without the form', async () => {
+    state.account = { email: 'new@example.com' };
+    const backup = Promise.withResolvers<unknown>();
+    state.recovery.mockReturnValue(backup.promise);
+    await show('?step=signin&email=new%40example.com');
+    expect(screen.getByRole('status')).toBeTruthy();
+    expect(screen.queryByLabelText('Agent secret')).toBeNull();
+
+    await act(async () => backup.resolve(backupOf('did:ad:agent:test')));
+    expect(state.navigate).toHaveBeenCalledOnce();
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+    expect(screen.queryByLabelText('Agent secret')).toBeNull();
+  });
+
+  // Where the reconcile gate sends it: going back would bounce between them.
+  it('keeps the form when the account has another identity', async () => {
+    state.account = { email: 'new@example.com' };
+    state.recovery.mockResolvedValue(backupOf('did:ad:agent:account'));
+    await show('?step=signin');
+    expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the form without an account session', async () => {
+    await show('?step=signin');
+    expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+    expect(state.navigate).not.toHaveBeenCalled();
+  });
+
+  it.each(['invite=tok', 'next=did%3Aad%3Ashared', 'return_to=agent'])(
+    'leaves a link with %s to its own flow',
+    async query => {
+      state.account = { email: 'new@example.com' };
+      state.recovery.mockResolvedValue(backupOf('did:ad:agent:test'));
+      await show(`?step=signin&${query}`);
+      expect(await screen.findByLabelText('Agent secret')).toBeTruthy();
+      expect(state.navigate).not.toHaveBeenCalled();
+    },
+  );
+
+  it('shows the form when the account service never answers', async () => {
+    vi.useFakeTimers();
+
+    try {
+      state.recovery.mockReturnValue(new Promise(() => {}));
+      await show('?step=signin');
+      expect(screen.queryByLabelText('Agent secret')).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(8_000));
+      expect(screen.getByLabelText('Agent secret')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
 
 it('keeps the form for a drive link, even with an identity here', async () => {
@@ -695,8 +938,9 @@ async function signInOnDesktop() {
   state.connectHosted.mockResolvedValue(false);
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
 }
@@ -756,6 +1000,105 @@ it('resumes when a late desktop account answer arrives without a second secret',
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('leaves a restore in the recovery step alone when the account answers late', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.hasData = false;
+    const pending = Promise.withResolvers<string>();
+    state.accountReady.mockReturnValueOnce(pending.promise);
+    await signInOnDesktop();
+    await act(() => vi.advanceTimersByTimeAsync(8_000));
+    fireEvent.click(screen.getByText('Restore starts'));
+    await act(async () => pending.resolve('signed-in'));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+    expect(state.restoreVault).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('finishes signing in when the missing drive arrives in the recovery step', async () => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue({
+    status: 'failed',
+    error: new Error('Vault is temporarily unreachable'),
+  });
+  await signInOnDesktop();
+  expect(ensureVaultBackup).not.toHaveBeenCalled();
+  // `hasData` stays false: a slow server must not send the drive back here.
+  await act(async () => fireEvent.click(screen.getByText('Home arrives')));
+  expect(state.restoreVault).toHaveBeenCalledOnce();
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:home');
+  expect(state.store.ensurePrivateDrive).toHaveBeenCalledOnce();
+  expect(ensureVaultBackup).toHaveBeenCalledWith(state.store, 'did:ad:home');
+  expect(state.prepareIdentitySwitch).toHaveBeenCalledOnce();
+});
+
+it('opens another restored drive without looking for the home again', async () => {
+  state.hasData = false;
+  state.restoreVault.mockResolvedValue({
+    status: 'no-backup',
+    reason: 'drive is not backed up',
+    otherBackupAvailable: true,
+  });
+  await signInOnDesktop();
+  await act(async () => fireEvent.click(screen.getByText('Other arrives')));
+  expect(state.navigate).toHaveBeenCalledWith('/app/show?subject=did:ad:other');
+  expect(state.restoreVault).toHaveBeenCalledOnce();
+});
+
+describe('a slow Cloud Vault restore', () => {
+  type Report = (fraction: number) => void;
+  let report: Report;
+  let finish: (outcome: unknown) => void;
+
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    state.hasData = false;
+    state.restoreVault.mockImplementationOnce(
+      (_store, _drive, _deps, onProgress: Report) => {
+        report = onProgress;
+
+        return new Promise(resolve => {
+          finish = resolve;
+        });
+      },
+    );
+    await signInOnDesktop();
+  });
+  afterEach(() => void vi.useRealTimers());
+
+  it('shows its progress and is not cut off while it advances', async () => {
+    for (const fraction of [0.1, 0.2, 0.3]) {
+      await act(() => vi.advanceTimersByTimeAsync(44_000));
+      await act(async () => report(fraction));
+    }
+
+    await act(() => vi.advanceTimersByTimeAsync(170_000));
+    expect(screen.getByRole('progressbar').getAttribute('value')).toBe('30');
+    expect(screen.queryByText('Connect device')).toBeNull();
+
+    state.restoreListed.mockResolvedValueOnce([]);
+    state.hasData = true;
+    await act(async () => finish({ status: 'restored', outcome: {} }));
+    expect(state.navigate).toHaveBeenCalledWith(
+      '/app/show?subject=did:ad:home',
+    );
+  });
+
+  it('falls through when it never starts', async () => {
+    await act(() => vi.advanceTimersByTimeAsync(45_000));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+  });
+
+  it('falls through when it stalls', async () => {
+    await act(async () => report(0.5));
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    expect(screen.getByText('Connect device')).toBeTruthy();
+  });
 });
 
 it('waits for the account before checking Vault on an empty desktop', async () => {
@@ -844,8 +1187,9 @@ it('opens its own home without requiring another device', async () => {
   state.hasData = false;
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.store.ensurePrivateDrive).toHaveBeenCalledWith(
@@ -869,8 +1213,9 @@ it.each([
 
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
 
@@ -892,8 +1237,9 @@ it('brings the drives the restored home lists along before opening it', async ()
   });
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.restoreListed).toHaveBeenCalledWith(
@@ -907,8 +1253,9 @@ it('restores no listed drives when the home itself did not come back', async () 
   state.hasData = false;
   await show('?step=signin');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(state.restoreListed).not.toHaveBeenCalled();
@@ -922,8 +1269,9 @@ const pasteOtherAgentsSecret = async () => {
   });
   await show('?return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
 };
@@ -967,8 +1315,9 @@ it('signs in without asking when the secret is the account agent', async () => {
   });
   await show('?return_to=agent');
   await act(async () => {
-    fireEvent.change(screen.getByLabelText('Agent secret'), {
+    fireEvent.input(screen.getByLabelText('Agent secret'), {
       target: { value: 'test-secret' },
+      inputType: 'insertText',
     });
   });
   expect(logoutManagedSession).not.toHaveBeenCalled();

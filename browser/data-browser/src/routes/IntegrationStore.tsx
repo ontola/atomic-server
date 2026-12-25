@@ -2,8 +2,13 @@ import { usePluginClass } from '../chunks/PluginRuns/runScript';
 import { NewAutomation } from '../chunks/PluginRuns/NewAutomation';
 import { ConnectedIntegration } from '../chunks/PluginRuns/ConnectedIntegration';
 import {
-  AppGrid,
   AppAvatar,
+  AppCard,
+  AppGrid,
+  Muted,
+} from '../chunks/PluginRuns/AppCard';
+import {
+  CatalogAppCard,
   CatalogApps,
   offeredItem,
   visibleCatalogApps,
@@ -12,6 +17,7 @@ import {
   hasExperimentalEntries,
   serviceConnector,
   useIntegrationCatalog,
+  type CatalogEntry,
 } from '../chunks/PluginRuns/pluginCatalog';
 import { AddMarketplaceDialog } from '../chunks/PluginRuns/AddMarketplaceDialog';
 import { useMarketplaceUrls } from '@helpers/pluginCatalogUrl';
@@ -22,8 +28,9 @@ import { isOriginWithoutNode } from '@helpers/originNode';
 import { createRoute, redirect } from '@tanstack/react-router';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { styled } from 'styled-components';
-import { FaGear, FaPlug } from 'react-icons/fa6';
+import { FaArrowLeft, FaGear, FaPlug } from 'react-icons/fa6';
 import {
+  useCurrentAgent,
   useStore,
   core,
   server,
@@ -66,7 +73,9 @@ import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
 import { BUILD_APP_PROMPT } from '@components/AI/buildAppPrompt';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
+import { showWebAI } from '../embed/settings';
 import { constructOpenURL } from '../helpers/navigation';
+import { signInPath } from '../helpers/returnPath';
 
 const ProxyCatalogApps = lazy(() =>
   import('../chunks/PluginRuns/ProxyCatalogApps').then(module => ({
@@ -82,6 +91,12 @@ function validateAppsSearch(search: Record<string, unknown>) {
     app: typeof search.app === 'string' ? search.app : undefined,
     marketplace:
       typeof search.marketplace === 'string' ? search.marketplace : undefined,
+    // Experimental apps in view for this visit only, as the Get started task
+    // "Connect an app" opens the page. The setting is left as it is.
+    experimental:
+      search.experimental === true || search.experimental === 'true'
+        ? true
+        : undefined,
   };
 }
 
@@ -106,13 +121,96 @@ export const LegacyIntegrationsRoute = createRoute({
 });
 
 function IntegrationStore(): React.JSX.Element {
+  const { app, marketplace } = IntegrationStoreRoute.useSearch();
+  const marketplaceUrls = useMarketplaceUrls();
+  const { showApiPlugins } = useIntegrationVisibility();
+  const { entries, ready } = useIntegrationCatalog();
+  // A link to one app shows it whether or not experimental apps are listed.
+  const linked = visibleCatalogApps(entries, {
+    showExperimental: true,
+    showApi: showApiPlugins,
+  }).find(entry => offeredItem(entry).id === app);
+  const unknownMarketplace =
+    marketplace && !marketplaceUrls.includes(marketplace);
+
+  return (
+    <Main>
+      {unknownMarketplace && <AddMarketplaceDialog url={marketplace} />}
+      {app && (linked || !ready) ? (
+        // An earlier marketplace that still has to answer wins, so wait.
+        <LinkedApp entry={ready ? linked : undefined} />
+      ) : (
+        <AllApps missing={unknownMarketplace ? undefined : app} />
+      )}
+    </Main>
+  );
+}
+
+/** The page behind a link to one app: only that app. */
+function LinkedApp({
+  entry,
+}: {
+  /** Undefined while the catalog loads. */
+  entry: CatalogEntry | undefined;
+}): React.JSX.Element {
+  const { drive } = useSettings();
+  const [agent] = useCurrentAgent();
+  const navigate = useNavigateWithTransition();
+  const setSearch = IntegrationStoreRoute.useNavigate();
+
+  return (
+    <PanelPage
+      panel={Panel.Apps}
+      action={
+        <Button
+          subtle
+          onClick={() =>
+            void setSearch({
+              search: previous => ({ ...previous, app: undefined }),
+            })
+          }
+        >
+          <FaArrowLeft aria-hidden />
+          All apps
+        </Button>
+      }
+    >
+      {!entry ? (
+        <p role='status'>Loading app…</p>
+      ) : drive && agent ? (
+        <CatalogApps bare full entries={[entry]} drive={drive} />
+      ) : (
+        // Nobody to install it for yet. Starting takes no account, and comes
+        // back here.
+        <CatalogAppCard
+          full
+          entry={entry}
+          actions={
+            <Button onClick={() => navigate(signInPath(window.location))}>
+              Get started
+            </Button>
+          }
+        />
+      )}
+    </PanelPage>
+  );
+}
+
+function AllApps({
+  missing,
+}: {
+  /** The app a link asked for, that no marketplace has. */
+  missing: string | undefined;
+}): React.JSX.Element {
   const store = useStore();
   const { drive } = useSettings();
   // Opened from a workspace: new automations can belong to it.
-  const { workspace, app, marketplace } = IntegrationStoreRoute.useSearch();
-  const marketplaceUrls = useMarketplaceUrls();
-  const { showExperimentalPlugins, showApiPlugins, setVisibility } =
-    useIntegrationVisibility();
+  const { workspace, experimental } = IntegrationStoreRoute.useSearch();
+  const setSearch = IntegrationStoreRoute.useNavigate();
+  const visibility = useIntegrationVisibility();
+  const { showApiPlugins, setVisibility } = visibility;
+  const showExperimentalPlugins =
+    visibility.showExperimentalPlugins || !!experimental;
   const {
     entries: catalogEntries,
     ready: catalogReady,
@@ -179,7 +277,11 @@ function IntegrationStore(): React.JSX.Element {
   useEffect(() => {
     let active = true;
 
-    if (!drive || !driveHasServer(store, drive)) {
+    if (
+      !drive ||
+      (!store.isUnhostedDrive(drive) &&
+        isOriginWithoutNode(store.getServerUrl()))
+    ) {
       setInstallations([]);
 
       return;
@@ -210,11 +312,15 @@ function IntegrationStore(): React.JSX.Element {
     PendingInstallation & { entry: Listing }
   >();
   const serverUrl = store.getServerUrl();
+  // Community apps are Releases on this server, which only installs them in a
+  // drive it hosts. An origin with no node answers with the app's HTML.
+  const hasServer = drive
+    ? driveHasServer(store, drive)
+    : !isOriginWithoutNode(serverUrl);
   useEffect(() => {
     setCatalogError(undefined);
 
-    // An origin with no node answers `/plugin-catalog` with the app's HTML.
-    if (!showExperimentalPlugins || isOriginWithoutNode(serverUrl)) {
+    if (!showExperimentalPlugins || !hasServer) {
       setListings(showExperimentalPlugins ? [] : undefined);
 
       return;
@@ -232,7 +338,7 @@ function IntegrationStore(): React.JSX.Element {
       });
 
     return () => controller.abort();
-  }, [serverUrl, showExperimentalPlugins]);
+  }, [serverUrl, showExperimentalPlugins, hasServer]);
 
   const fetchRelease = async (id: string): Promise<PublishedRelease> => {
     const response = await fetch(
@@ -356,10 +462,7 @@ function IntegrationStore(): React.JSX.Element {
     !showServices;
 
   return (
-    <Main>
-      {marketplace && !marketplaceUrls.includes(marketplace) && (
-        <AddMarketplaceDialog url={marketplace} />
-      )}
+    <>
       <PanelPage
         panel={Panel.Apps}
         search={search}
@@ -373,13 +476,16 @@ function IntegrationStore(): React.JSX.Element {
           </Button>
         }
         create={
-          <PanelCreate onClick={() => askAI({ prompt: BUILD_APP_PROMPT })}>
-            Build with AI
-          </PanelCreate>
+          showWebAI() && (
+            <PanelCreate onClick={() => askAI({ prompt: BUILD_APP_PROMPT })}>
+              Build with AI
+            </PanelCreate>
+          )
         }
       >
         <Section aria-label='Discover apps'>
           <Column gap='1rem'>
+            {missing && <p role='status'>The app “{missing}” was not found.</p>}
             {error && <Card role='alert'>{error}</Card>}
             {catalogEntriesErrors.map(message => (
               <Card key={message} role='alert'>
@@ -397,9 +503,17 @@ function IntegrationStore(): React.JSX.Element {
               <CheckboxLabel>
                 <Checkbox
                   checked={showExperimentalPlugins}
-                  onChange={value =>
-                    setVisibility('show-experimental-plugins', value)
-                  }
+                  onChange={value => {
+                    setVisibility('show-experimental-plugins', value);
+                    if (!value && experimental)
+                      void setSearch({
+                        search: previous => ({
+                          ...previous,
+                          experimental: undefined,
+                        }),
+                        replace: true,
+                      });
+                  }}
                 />
                 Show experimental apps
               </CheckboxLabel>
@@ -416,9 +530,7 @@ function IntegrationStore(): React.JSX.Element {
                 />
               </Suspense>
             )}
-            {drive && (
-              <CatalogApps entries={apps} drive={drive} highlight={app} />
-            )}
+            {drive && <CatalogApps entries={apps} drive={drive} />}
             {visible.length > 0 && (
               <>
                 <h2>Community apps</h2>
@@ -429,61 +541,72 @@ function IntegrationStore(): React.JSX.Element {
                 </p>
                 <AppGrid>
                   {visible.map(entry => (
-                    <Card key={entry.subject} data-release={entry.releaseId}>
-                      <Column gap='1rem'>
-                        <Row justify='space-between' center>
-                          <AppAvatar aria-hidden>
-                            {entry.emoji || <FaPlug />}
-                          </AppAvatar>
-                          <Badge>Unverified</Badge>
-                        </Row>
-                        <div>
-                          <h3>{entry.name}</h3>
-                          <Description>{entry.description}</Description>
-                        </div>
+                    <AppCard
+                      key={entry.subject}
+                      data-release={entry.releaseId}
+                      icon={
+                        <AppAvatar aria-hidden>
+                          {entry.emoji || <FaPlug />}
+                        </AppAvatar>
+                      }
+                      status={<Muted>Unverified</Muted>}
+                      name={entry.name}
+                      description={entry.description}
+                      actions={
+                        <Button
+                          disabled={
+                            !drive ||
+                            (!!creating && creating !== entry.releaseId)
+                          }
+                          loading={
+                            creating === entry.releaseId
+                              ? 'Opening…'
+                              : undefined
+                          }
+                          onClick={() => !creating && openReview(entry)}
+                        >
+                          Open
+                        </Button>
+                      }
+                    >
+                      {entry.domains.length > 0 && (
                         <Row wrapItems gap='0.4rem'>
                           {entry.domains.map(domain => (
                             <Tag key={domain}>{domain}</Tag>
                           ))}
                         </Row>
-                        {entry.standards.length > 0 && (
-                          <details>
-                            <summary>Linked standards</summary>
-                            <ul>
-                              {entry.standards
-                                .filter(standard =>
-                                  /^https?:\/\//i.test(standard),
-                                )
-                                .map(standard => (
-                                  <li key={standard}>
-                                    <a
-                                      href={standard}
-                                      target='_blank'
-                                      rel='noreferrer'
-                                    >
-                                      {standard}
-                                    </a>
-                                  </li>
-                                ))}
-                            </ul>
-                          </details>
-                        )}
+                      )}
+                      {entry.standards.length > 0 && (
                         <details>
-                          <summary>Publisher and release</summary>
-                          <Identity>
-                            {entry.publisher}
-                            <br />
-                            {entry.release}
-                          </Identity>
+                          <summary>Linked standards</summary>
+                          <ul>
+                            {entry.standards
+                              .filter(standard =>
+                                /^https?:\/\//i.test(standard),
+                              )
+                              .map(standard => (
+                                <li key={standard}>
+                                  <a
+                                    href={standard}
+                                    target='_blank'
+                                    rel='noreferrer'
+                                  >
+                                    {standard}
+                                  </a>
+                                </li>
+                              ))}
+                          </ul>
                         </details>
-                        <Button
-                          disabled={!drive || creating !== undefined}
-                          onClick={() => openReview(entry)}
-                        >
-                          {creating === entry.releaseId ? 'Opening…' : 'Open'}
-                        </Button>
-                      </Column>
-                    </Card>
+                      )}
+                      <details>
+                        <summary>Publisher and release</summary>
+                        <Identity>
+                          {entry.publisher}
+                          <br />
+                          {entry.release}
+                        </Identity>
+                      </details>
+                    </AppCard>
                   ))}
                 </AppGrid>
               </>
@@ -556,7 +679,7 @@ function IntegrationStore(): React.JSX.Element {
             : undefined
         }
       />
-    </Main>
+    </>
   );
 }
 
@@ -580,19 +703,11 @@ const Section = styled.section`
     color: ${p => p.theme.colors.textLight};
   }
 `;
-const Badge = styled.span`
-  color: ${p => p.theme.colors.textLight};
-  font-size: 0.8rem;
-`;
 const Tag = styled.span`
   border: 1px solid ${p => p.theme.colors.bg2};
   padding: 0.2rem 0.5rem;
   border-radius: ${p => p.theme.radius};
   font-size: 0.85rem;
-`;
-const Description = styled.p`
-  color: ${p => p.theme.colors.textLight};
-  line-height: 1.5;
 `;
 const Identity = styled.p`
   overflow-wrap: anywhere;

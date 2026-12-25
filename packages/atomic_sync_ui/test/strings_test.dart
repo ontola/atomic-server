@@ -100,9 +100,9 @@ void main() {
   testWidgets('the panel is Dutch when the locale is Dutch', (tester) async {
     await openPanel(tester, const Locale('nl'));
     expect(find.text('Gebruiker'), findsOneWidget);
-    expect(find.text('Geheime sleutel kopiëren'), findsOneWidget);
+    expect(find.text('Secret kopiëren'), findsOneWidget);
     expect(find.text('Uitloggen'), findsOneWidget);
-    expect(find.text('Inloggen met een geheime sleutel'), findsOneWidget);
+    expect(find.text('Inloggen met een secret'), findsOneWidget);
     expect(find.text('Dit apparaat'), findsOneWidget);
     // The default guest name and drive read as Dutch; stored data is not
     // renamed.
@@ -124,6 +124,9 @@ void main() {
     expect(find.text('Sign out'), findsOneWidget);
     expect(find.text('Copy secret key'), findsOneWidget);
     expect(find.text('Me'), findsOneWidget);
+    // Nobody typed a name yet: a person, not an "M".
+    expect(find.byIcon(Icons.person), findsOneWidget);
+    expect(find.text('M'), findsNothing);
     expect(find.text("Me's Drive"), findsWidgets);
     expect(find.textContaining('orkspace'), findsNothing);
   });
@@ -157,6 +160,10 @@ void main() {
     expect(shownDriveName(tFor('nl'), 'Recepten'), 'Recepten');
     expect(shownAgentName(tFor('en'), 'Me'), 'Me');
     expect(shownAgentName(tFor('nl'), 'Me'), 'Ik');
+    expect(chosenAgentName('Me'), isNull);
+    expect(chosenAgentName(' '), isNull);
+    expect(chosenAgentName(null), isNull);
+    expect(chosenAgentName('Mees'), 'Mees');
   });
 
   test('every translation keeps its placeholders', () {

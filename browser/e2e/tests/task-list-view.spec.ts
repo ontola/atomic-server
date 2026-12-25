@@ -3,6 +3,7 @@ import {
   browserDay,
   createTableFromDialog,
   openTaskInput,
+  pickTaskSchedule,
   reloadReconnected,
   waitForSynced,
 } from './test-utils';
@@ -28,23 +29,26 @@ test.describe('Task list', () => {
     await page.getByTestId('tasks-open-page').click();
     const main = page.getByRole('main');
     const field = await openTaskInput(main);
-    const preset = main.getByRole('combobox', { name: 'Default due date' });
+    const picker = main
+      .locator('form')
+      .getByRole('button', { name: /^Due date/ });
     await field.fill('Schedule review');
-    await preset.selectOption('tomorrow');
+    await pickTaskSchedule(main, 'tomorrow');
     await field.press('Enter');
     const tomorrow = await browserDay(page, 1);
     const group = tomorrow.todayWeekday === 0 ? 'later' : 'thisWeek';
     await expect(main.getByTestId(`my-tasks-${group}`)).toContainText(
       'Schedule review',
     );
-    await preset.selectOption('today');
+    await pickTaskSchedule(main, 'today');
+    const today = await browserDay(page);
 
     for (const title of ['First draft', 'Send outline']) {
       await field.fill(title);
       await field.press('Enter');
       await expect(main.getByTestId('my-tasks-today')).toContainText(title);
       await expect(field).toHaveValue('');
-      await expect(preset).toHaveValue('today');
+      await expect(picker).toContainText(`Due ${today.short}`);
     }
 
     await addToGroup(page, group, 'Review draft');
@@ -57,11 +61,31 @@ test.describe('Task list', () => {
     await expect(review).toHaveCount(1);
     await expect(review).toContainText(`Due ${tomorrow.short}`);
     await openTaskInput(main);
-    await expect(preset).toHaveValue('today');
-    await preset.selectOption('none');
+    await expect(picker).toContainText(`Due ${today.short}`);
+    await pickTaskSchedule(main, 'clear');
     await field.fill('Ideas');
     await field.press('Enter');
     await expect(main.getByTestId('my-tasks-noDate')).toContainText('Ideas');
+
+    // The whole schedule is part of the new task: due now, and a week after
+    // it was done.
+    await field.fill('Water plants');
+    await pickTaskSchedule(main, 'repeat', 'repeat-weekly', 'repeat-last');
+    await expect(field).toBeFocused();
+    await field.press('Enter');
+    const plants = main
+      .getByTestId('my-tasks-today')
+      .getByRole('checkbox', { name: 'Done Water plants' });
+    await expect(plants).toBeVisible();
+    await expect(picker).toHaveText('');
+    await plants.click();
+    await main.getByRole('button', { name: /^Done\b/ }).click();
+    const again = await browserDay(page, 7);
+    await expect(
+      main.getByRole('button', {
+        name: /Change repeat schedule for Water plants/,
+      }),
+    ).toContainText(`Again on ${again.short}`);
   });
 
   test('a new saved list shares rows with its own board and leaves other views in place', async ({
@@ -179,9 +203,7 @@ test.describe('Task list', () => {
     await expect(list).not.toContainText('Install shelf');
     await list.getByRole('button', { name: 'New routine' }).click();
     const routine = list.getByRole('textbox', { name: 'New routine' });
-    await list
-      .getByRole('combobox', { name: 'Repeat' })
-      .selectOption('quarterly');
+    await pickTaskSchedule(list, 'repeat-quarterly', 'repeat-any');
     await routine.fill('Replace filter');
     await routine.press('Enter');
     await expect(
@@ -234,6 +256,23 @@ test.describe('Task list', () => {
     await openHistory.click();
     await history.getByRole('button', { name: 'Undo' }).first().click();
     await expect(list.getByRole('region', { name: 'Skipped' })).toHaveCount(0);
+
+    // Last week's check still counts when the interval starts from there.
+    const schedule = plants.getByRole('button', {
+      name: /Change repeat schedule for Water plants/,
+    });
+    await schedule.click();
+    await page.getByTestId('menu-item-repeat-monthly').click();
+    await page.getByTestId('menu-item-repeat-last').click();
+    await expect(
+      plants.getByRole('checkbox', { name: 'Reopen Water plants' }),
+    ).toBeChecked();
+    await expect(schedule).toContainText('Again on');
+    await schedule.click();
+    await page.getByTestId('menu-item-repeat-weekly').click();
+    await page.getByTestId('menu-item-repeat-any').click();
+    await expect(open).not.toBeChecked();
+    await expect(schedule).toContainText('Due');
     await plants.getByRole('button', { name: 'Start task timer' }).click();
     await waitForSynced(page);
     await expect(
@@ -280,9 +319,7 @@ test.describe('Task list', () => {
     const input = await openTaskInput(list);
     const today = await browserDay(page);
     const monday = await browserDay(page, 8 - (today.todayWeekday || 7));
-    await list
-      .getByRole('combobox', { name: 'Default due date' })
-      .selectOption('next-week');
+    await pickTaskSchedule(list, 'next-week');
     await input.fill('Team deadline');
     await input.press('Enter');
     const deadline = list

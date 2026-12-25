@@ -5,42 +5,37 @@ import {
   type Frequency,
   type Resource,
 } from '@tomic/react';
+import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { LuUserRoundPen } from 'react-icons/lu';
 import { openReassignDialog } from '../Assign/assignDialogState';
 import { setDueDate } from '../../helpers/tasks/commentTask';
-import { stopRepeating } from '../../helpers/tasks/done';
+import { setRepeat, stopRepeating } from '../../helpers/tasks/done';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
 import { RoutineCheckIns } from './RoutineCheckIns';
-import { TaskHistoryButton } from './TaskWork';
 import { TaskTimerButton } from './TaskTimerControl';
 
-interface TaskActionsProps {
+interface TaskDueProps {
   resource: Resource;
   me: string;
   title: string;
   today: string;
   done: boolean;
   canWrite: boolean;
-  canReassign?: boolean;
-  driveSubject?: string;
   due?: string;
   repeat?: Frequency;
 }
 
-export function TaskActions({
+/** How far a task is and when it is due, both of which open to change. */
+export function TaskDue({
   resource,
   me,
   title,
   today,
   done,
   canWrite,
-  canReassign = true,
-  driveSubject,
   due,
   repeat,
-}: TaskActionsProps) {
-  const { subject } = resource;
-
+}: TaskDueProps) {
   return (
     <>
       <RoutineCheckIns
@@ -59,6 +54,26 @@ export function TaskActions({
           repeat={repeat}
         />
       )}
+    </>
+  );
+}
+
+export function TaskActions({
+  resource,
+  me,
+  title,
+  done,
+  canWrite,
+  canReassign = true,
+  driveSubject,
+}: Pick<TaskDueProps, 'resource' | 'me' | 'title' | 'done' | 'canWrite'> & {
+  canReassign?: boolean;
+  driveSubject?: string;
+}) {
+  const { subject } = resource;
+
+  return (
+    <>
       {canWrite && canReassign && (
         <TaskAction
           type='button'
@@ -71,7 +86,6 @@ export function TaskActions({
         </TaskAction>
       )}
       {!done && <TaskTimerButton resource={resource} me={me} title={title} />}
-      <TaskHistoryButton title={title} resource={resource} />
     </>
   );
 }
@@ -82,32 +96,20 @@ export function TaskDeadline({
   today,
   due,
   repeat,
-}: Pick<TaskActionsProps, 'resource' | 'title' | 'today' | 'due' | 'repeat'>) {
+}: Pick<TaskDueProps, 'resource' | 'title' | 'today' | 'due' | 'repeat'>) {
   const store = useStore();
   const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
+  const { state, progress, again } = useTaskProgress(resource);
 
   return (
     <TaskSchedule
       repeat={repeat}
       repeatOn={repeatOn}
-      onRepeat={async (next, date) => {
+      last={state?.plan?.from && progress && { due: progress.due, again }}
+      onRepeat={async (next, date, from) => {
         try {
-          if (!next) return await stopRepeating(resource, store);
-
-          if (next !== repeat)
-            await resource.set(
-              taskSchema.properties.repeat,
-              [taskSchema.intervals[next]],
-              false,
-            );
-
-          if (date) {
-            await resource.set(taskSchema.properties.repeatOn, date, false);
-          } else if (resource.get(taskSchema.properties.repeatOn)) {
-            resource.remove(taskSchema.properties.repeatOn);
-          }
-
-          await resource.save();
+          if (next) await setRepeat(resource, next, date, from);
+          else await stopRepeating(resource, store);
         } catch (error) {
           store.notifyError(error as Error);
         }

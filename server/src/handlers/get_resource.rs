@@ -1,12 +1,13 @@
 use crate::{
     appstate::AppState,
-    content_types::get_accept,
     content_types::ContentType,
+    content_types::{accepts_nested_array, get_accept},
     errors::AtomicServerResult,
     helpers::{get_client_agent, try_extension},
 };
 use actix_web::{web, HttpResponse};
 use atomic_lib::db::ResolvedTarget;
+use atomic_lib::storelike::ResourceResponse;
 use simple_server_timing_header::Timer;
 
 /// Respond to a single resource.
@@ -78,7 +79,7 @@ pub async fn handle_get_resource(
         .fetch_resource_with_did_fallback(&resolved.subject, &origin, &for_agent)
         .await?;
 
-    if let atomic_lib::storelike::ResourceResponse::Redirect(target) = resource_response {
+    if let ResourceResponse::Redirect(target) = resource_response {
         return Ok(HttpResponse::SeeOther()
             .append_header(("Location", target))
             .finish());
@@ -94,6 +95,15 @@ pub async fn handle_get_resource(
         }
     }
 
+    // A query that asks for its members along with it gets them in the same
+    // answer: an array, the query itself last. Anything else keeps the
+    // single-object shape.
+    let mut members = match &resource_response {
+        ResourceResponse::ResourceWithReferenced(_, members) if accepts_nested_array(headers) => {
+            members.clone()
+        }
+        _ => Vec::new(),
+    };
     let mut resource = resource_response.to_single();
 
     if let Some(redirect) = resolved.alias_subject {
@@ -125,6 +135,10 @@ pub async fn handle_get_resource(
     let response_body = match content_type {
         ContentType::Json => resource.to_json(&store, Some(&origin)).await?,
         ContentType::JsonLd => resource.to_json_ld(&store, Some(&origin)).await?,
+        ContentType::JsonAd if !members.is_empty() => {
+            members.push(resource);
+            atomic_lib::Resource::vec_to_json_ad(&members, Some(&origin))?
+        }
         ContentType::JsonAd => resource.to_json_ad(Some(&origin))?,
         ContentType::Html => resource.to_json_ad(Some(&origin))?,
         ContentType::Turtle | ContentType::NTriples => {

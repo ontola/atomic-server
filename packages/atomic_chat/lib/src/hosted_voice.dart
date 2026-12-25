@@ -75,8 +75,7 @@ Future<HostedAvailability> accountVoiceAvailability(HostedAi? ai) async {
         'Your account does not include AI.');
   }
   if (!ai.consent) {
-    return const HostedAvailability.unavailable(
-        'Accept the included AI terms first.');
+    return const HostedAvailability.unavailable('Turn on AI in a chat first.');
   }
   Map<String, dynamic>? status;
   try {

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../bridge/api/error.dart' as bridge;
 import '../bridge/api/resources.dart' as bridge;
+import '../bridge/api/simple/drive.dart' as bridge_drive;
 
 /// The typed resource calls of the bridge (`rust/src/api/resources.rs`) as one
 /// interface: [AtomicStore] methods or the default store's functions.
@@ -23,6 +24,9 @@ abstract interface class BridgeResourceApi {
   Future<void> destroyResource(String subject);
   Future<bridge.StoreEvent> waitForStoreEvent(int timeoutMs);
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle);
+  Future<String> signCalendarFeed(
+      String feed, bridge.CalendarFeedSettings settings);
+  Future<String?> privateDriveSubject();
 }
 
 /// The default store: the one `openDb` opened, signing as the agent
@@ -73,6 +77,20 @@ class _DefaultStoreApi implements BridgeResourceApi {
   @override
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle) =>
       bridge.installOntologyBundle(bundle: bundle);
+
+  @override
+  Future<String> signCalendarFeed(
+          String feed, bridge.CalendarFeedSettings settings) =>
+      bridge.signCalendarFeed(feed: feed, settings: settings);
+
+  @override
+  Future<String?> privateDriveSubject() async {
+    try {
+      return await bridge_drive.privateDriveSubject();
+    } catch (_) {
+      return null; // Nobody is signed in.
+    }
+  }
 }
 
 /// One [bridge.AtomicStore] handle: its store, agent and drive.
@@ -124,6 +142,14 @@ class _HandleApi implements BridgeResourceApi {
   @override
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle) =>
       _store.installOntologyBundle(bundle: bundle);
+
+  @override
+  Future<String> signCalendarFeed(
+          String feed, bridge.CalendarFeedSettings settings) =>
+      _store.signCalendarFeed(feed: feed, settings: settings);
+
+  @override
+  Future<String?> privateDriveSubject() async => _store.privateDriveSubject();
 }
 
 /// The [StoreBackend] of `package:atomic_sync` over the Rust bridge: the
@@ -137,7 +163,13 @@ class _HandleApi implements BridgeResourceApi {
 /// final store = Store(backend: BridgeStoreBackend(handle), drive: driveSubject);
 /// ```
 class BridgeStoreBackend
-    implements StoreBackend, CommentsBackend, FilesBackend, ListsBackend {
+    implements
+        StoreBackend,
+        CommentsBackend,
+        FilesBackend,
+        ListsBackend,
+        PrivateDriveBackend,
+        ServerSearchBackend {
   /// A backend on [store], or on the default store when it is null.
   BridgeStoreBackend([bridge.AtomicStore? store])
       : _api = store == null ? const _DefaultStoreApi() : _HandleApi(store),
@@ -152,16 +184,16 @@ class BridgeStoreBackend
   /// The handle comments go through; the default store has none.
   final bridge.AtomicStore? _handle;
 
-  /// Comments and files need a handle.
-  bridge.AtomicStore get _comments =>
+  /// Comments, files and server search need a handle.
+  bridge.AtomicStore get _requireHandle =>
       _handle ??
       (throw const StoreException(
-          StoreErrorKind.invalid, 'Comments need an AtomicStore handle'));
+          StoreErrorKind.invalid, 'This needs an AtomicStore handle'));
 
   @override
   Future<String> uploadFile(
           String parent, String filename, String mimetype, Uint8List bytes) =>
-      _guard(() => _comments.uploadFile(
+      _guard(() => _requireHandle.uploadFile(
           parent: parent,
           filename: filename,
           mimetype: mimetype,
@@ -169,14 +201,14 @@ class BridgeStoreBackend
 
   @override
   Future<Uint8List?> readFile(String file) =>
-      _guard(() => _comments.readFile(file: file));
+      _guard(() => _requireHandle.readFile(file: file));
 
   @override
   Future<void> editList(String subject, String property,
           {Map<int, Object?> replace = const {},
           List<int> delete = const [],
           List<Object?> push = const []}) =>
-      _guard(() => _comments.editList(
+      _guard(() => _requireHandle.editList(
           subject: subject,
           property: property,
           replace: [
@@ -188,16 +220,17 @@ class BridgeStoreBackend
 
   @override
   Future<bool> undo(String subject) =>
-      _guard(() => _comments.undo(subject: subject));
+      _guard(() => _requireHandle.undo(subject: subject));
 
   @override
   Future<bool> redo(String subject) =>
-      _guard(() => _comments.redo(subject: subject));
+      _guard(() => _requireHandle.redo(subject: subject));
 
   @override
   Future<List<Comment>> readComments({String? about, String? drive}) =>
       _guard(() async {
-        final raw = await _comments.readComments(about: about, drive: drive);
+        final raw =
+            await _requireHandle.readComments(about: about, drive: drive);
         return [
           for (final c in jsonDecode(raw) as List)
             Comment.fromJson((c as Map).cast<String, dynamic>())
@@ -208,7 +241,7 @@ class BridgeStoreBackend
   Future<String> postComment(String about, String text,
           {String? drive, String? replyTo, String? anchor}) =>
       _guard(
-          () => _comments.postComment(
+          () => _requireHandle.postComment(
               about: about,
               drive: drive,
               text: text,
@@ -218,11 +251,11 @@ class BridgeStoreBackend
 
   @override
   Future<void> editComment(String id, String text) =>
-      _guard(() => _comments.editComment(id: id, text: text));
+      _guard(() => _requireHandle.editComment(id: id, text: text));
 
   @override
   Future<void> deleteComment(String id) =>
-      _guard(() => _comments.deleteComment(id: id));
+      _guard(() => _requireHandle.deleteComment(id: id));
 
   @override
   Future<ResourceSnapshot> getResource(String subject) => _guard(() async {
@@ -246,17 +279,25 @@ class BridgeStoreBackend
           {String? drive, String? isA, int limit = 20}) =>
       _guard(() async {
         final hits = await _api.searchResources(query, drive, limit, isA);
-        return [
-          for (final h in hits)
-            SearchResult(
-              subject: h.subject,
-              title: h.title,
-              className: h.className,
-              drive: h.drive,
-              score: h.score,
-            )
-        ];
+        return hits.map(_searchResult).toList();
       });
+
+  @override
+  Future<List<SearchResult>> searchServer(String query,
+          {String? drive, String? isA, int limit = 20}) =>
+      _guard(() async {
+        final hits = await _requireHandle.searchServer(
+            query: query, drive: drive, limit: limit, isA: isA);
+        return hits.map(_searchResult).toList();
+      });
+
+  static SearchResult _searchResult(bridge.SearchHit h) => SearchResult(
+        subject: h.subject,
+        title: h.title,
+        className: h.className,
+        drive: h.drive,
+        score: h.score,
+      );
 
   @override
   Future<List<String>> childSubjects(String parent, {int limit = 1000}) =>
@@ -264,6 +305,10 @@ class BridgeStoreBackend
 
   @override
   Future<String> createDrive(String name) => _guard(() => _api.newDrive(name));
+
+  @override
+  Future<String?> privateDriveSubject() =>
+      _guard(() => _api.privateDriveSubject());
 
   @override
   Future<ResourceEventKind> waitForEvent(String subject, Duration timeout) =>
@@ -286,6 +331,19 @@ class BridgeStoreBackend
             updated: done.updated,
             unchanged: done.unchanged);
       });
+
+  @override
+  Future<String> signCalendarFeed(String feed, CalendarFeedSettings settings) =>
+      _guard(
+          () => _api.signCalendarFeed(
+              feed,
+              bridge.CalendarFeedSettings(
+                  token: settings.token,
+                  sources: settings.sources,
+                  privateSources: settings.privateSources,
+                  classes: settings.classes,
+                  mapping: settings.mapping)),
+          feed);
 
   @override
   Future<StoreEvent> waitForStoreEvent(Duration timeout) => _guard(() async {

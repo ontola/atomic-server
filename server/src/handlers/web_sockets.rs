@@ -100,6 +100,7 @@ pub async fn web_socket_handler(
             peer_ip: crate::helpers::peer_ip(&req),
             index_status_subscribed: std::collections::HashSet::new(),
             sync_frames: Arc::default(),
+            subscription_turns: SubscriptionTurns::default(),
             paced: PacedFrames::default(),
         },
         &req,
@@ -166,6 +167,7 @@ pub struct WebSocketConnection {
     /// connection's reconcile frames still run one at a time, in the order
     /// they arrived. The lock queues its waiters first come, first served.
     sync_frames: Arc<tokio::sync::Mutex<atomic_lib::sync::schema::SchemaSent>>,
+    subscription_turns: SubscriptionTurns,
     /// Reconcile answers not yet handed to the socket writer. See
     /// [`PacedFrames`].
     paced: PacedFrames,
@@ -548,6 +550,8 @@ impl WebSocketConnection {
                 let tag = bin[0];
                 let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();
+                let subscription_turn = matches!(tag, ws_v2::tag::SUB | ws_v2::tag::UNSUB)
+                    .then(|| self.subscription_turns.start(&bin[1..]));
                 let started = timer.clone();
                 let span = timer.span();
                 // Instrumented inside, not around `run_frame`: off the worker
@@ -566,6 +570,9 @@ impl WebSocketConnection {
                         .await;
                         // The drive's schema goes ahead of the first answer to a
                         // SYNC on this connection, also when the hashes match.
+                        // It names every Property the drive uses, so only for
+                        // who reads all of it; others ask for a Property once a
+                        // resource they read uses it.
                         if bin_vec[0] == ws_v2::tag::SYNC
                             && out
                                 .frames
@@ -575,8 +582,14 @@ impl WebSocketConnection {
                             if let (Some(sent), Some(drive)) =
                                 (sent.as_mut(), ws_v2::sync_drive(&bin_vec[1..]))
                             {
-                                let schema = sent.offer(&store, drive, &caps).await;
-                                out.frames.splice(0..0, schema);
+                                if atomic_lib::sync::engine::agent_may_read_drive(
+                                    &store, drive, &agent,
+                                )
+                                .await
+                                {
+                                    let schema = sent.offer(&store, drive, &caps).await;
+                                    out.frames.splice(0..0, schema);
+                                }
                             }
                         }
                         out
@@ -592,6 +605,11 @@ impl WebSocketConnection {
                             for response in out.frames {
                                 ctx.binary(response);
                             }
+                        }
+                        if subscription_turn
+                            .is_some_and(|turn| !actor.subscription_turns.finish(turn))
+                        {
+                            return;
                         }
                         if let Some(subject) = out.subscribe {
                             actor
@@ -1127,7 +1145,11 @@ impl Handler<IndexStatusPush> for WebSocketConnection {
 fn runs_off_worker(tag: u8) -> bool {
     matches!(
         tag,
-        ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH | ws_v2::tag::GET | ws_v2::tag::GET_MANY
+        ws_v2::tag::SYNC
+            | ws_v2::tag::SYNC_PUSH
+            | ws_v2::tag::GET
+            | ws_v2::tag::GET_MANY
+            | ws_v2::tag::SUB
     )
 }
 
@@ -1136,6 +1158,32 @@ fn runs_off_worker(tag: u8) -> bool {
 /// A read never needs it, and must not wait behind another one.
 fn takes_sync_turn(tag: u8) -> bool {
     matches!(tag, ws_v2::tag::SYNC | ws_v2::tag::SYNC_PUSH)
+}
+
+/// Which `SUB` or `UNSUB` of a subject came last, while any is being answered.
+/// A `SUB` can take a drive walk, so the `UNSUB` that follows it may finish
+/// first; the late `SUB` must then not register.
+#[derive(Default)]
+struct SubscriptionTurns {
+    count: u64,
+    last: std::collections::HashMap<Vec<u8>, u64>,
+}
+
+impl SubscriptionTurns {
+    fn start(&mut self, subject: &[u8]) -> (Vec<u8>, u64) {
+        self.count += 1;
+        self.last.insert(subject.to_vec(), self.count);
+        (subject.to_vec(), self.count)
+    }
+
+    /// Whether this was still the last one for its subject.
+    fn finish(&mut self, (subject, turn): (Vec<u8>, u64)) -> bool {
+        let is_last = self.last.get(&subject) == Some(&turn);
+        if is_last {
+            self.last.remove(&subject);
+        }
+        is_last
+    }
 }
 
 /// Runs one engine-delegated frame: off the worker when [`runs_off_worker`],
@@ -1193,7 +1241,21 @@ mod tests {
         assert!(runs_off_worker(ws_v2::tag::GET_MANY));
         assert!(runs_off_worker(ws_v2::tag::SYNC));
         assert!(runs_off_worker(ws_v2::tag::SYNC_PUSH));
-        assert!(!runs_off_worker(ws_v2::tag::SUB));
+        // A SUB on a drive with an unreadable root walks that drive.
+        assert!(runs_off_worker(ws_v2::tag::SUB));
+        assert!(!runs_off_worker(ws_v2::tag::UNSUB));
+    }
+
+    #[test]
+    fn a_late_sub_does_not_undo_the_unsub_after_it() {
+        let mut turns = SubscriptionTurns::default();
+        let sub = turns.start(b"drive");
+        let unsub = turns.start(b"drive");
+        let other = turns.start(b"other");
+        assert!(turns.finish(unsub));
+        assert!(!turns.finish(sub));
+        assert!(turns.finish(other));
+        assert!(turns.last.is_empty());
     }
 
     /// A drive pull goes out a turn at a time, in order, each frame moved

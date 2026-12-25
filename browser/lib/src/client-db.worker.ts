@@ -6,6 +6,7 @@
  */
 
 import { openClientDb, isStorageBlockedDbError } from './client-db-open.js';
+import type { LocalSearchAnswer } from './search.js';
 import { wasmBinaryUrl } from './wasm-url.js';
 import { shellSigner, type ClientDbShellRun } from './shell-signer.js';
 import type {
@@ -123,6 +124,13 @@ export interface VaultPullPlan {
   anchor?: string | null;
 }
 
+/** The lane this database writes in one vault; see `lib/src/vault/lane.rs`. */
+export interface VaultLane {
+  lane: string;
+  /** The last segment of it that is recorded as stored, 0 for a new lane. */
+  segment: number;
+}
+
 /** What `init` is asked to open, and with what. */
 export interface ClientDbInitRequest {
   wasmUrl: string;
@@ -143,6 +151,13 @@ export interface ClientDbInitRequest {
    *  server hosts gets its pages from the server. */
   unhostedDrives?: string[];
 }
+
+/**
+ * For each item of a batch why it was not stored, or null when it was. Only
+ * given when the sender asked for it with `perItem`: a tab from before it
+ * exists would take the answer for a success, so there the batch fails.
+ */
+export type BatchErrors = (string | null)[];
 
 /**
  * THE method list of the worker RPC. Each entry is `[request fields, result]`.
@@ -167,8 +182,8 @@ export interface ClientDbRpc {
   ];
   /** Written in one transaction and made durable by one flush. */
   putResourcesWithSnapshots: [
-    { items: RpcReq<'putResourceWithSnapshot'>[] },
-    void,
+    { items: RpcReq<'putResourceWithSnapshot'>[]; perItem?: boolean },
+    BatchErrors,
   ];
   /** A resource written from its Loro snapshot alone: the WASM side derives the
    *  row and the indexes from the doc, in one transaction, and the outbox rows
@@ -186,7 +201,10 @@ export interface ClientDbRpc {
     void,
   ];
   /** Written in one transaction and made durable by one flush. */
-  putLoroSnapshots: [{ items: RpcReq<'putLoroSnapshot'>[] }, void];
+  putLoroSnapshots: [
+    { items: RpcReq<'putLoroSnapshot'>[]; perItem?: boolean },
+    BatchErrors,
+  ];
   outboxEntries: [{ agent: string }, string[] | null];
   outboxWrite: [{ durable: boolean } & ClientDbOutboxWrite, void];
   applyCommit: [{ commitJsonAd: string }, void];
@@ -200,8 +218,9 @@ export interface ClientDbRpc {
       parents?: string | string[];
       filters?: Record<string, string | number | string[]>;
       includeTrashed?: boolean;
+      withStatus?: boolean;
     },
-    string[] | null,
+    LocalSearchAnswer,
   ];
   allSubjects: [object, string[]];
   populate: [object, void];
@@ -229,7 +248,10 @@ export interface ClientDbRpc {
     { subject: string },
     { ontology: string; shortname: string; datatype: string } | null,
   ];
-  applyStateUpdates: [{ subjects: string[]; states: Uint8Array[] }, number];
+  applyStateUpdates: [
+    { subjects: string[]; states: Uint8Array[]; skipped?: number[] },
+    number,
+  ];
   getVersionVectorsForSubjects: [{ subjects: string[] }, unknown];
   indexPendingSearch: [{ limit: number }, number];
   createPeerSession: [
@@ -275,6 +297,10 @@ export interface ClientDbRpc {
       driveSubject?: string;
     },
     VaultImportSummary,
+  ];
+  vaultLane: [
+    { drivePseudonym: string; laneHeads: Record<string, number> },
+    VaultLane,
   ];
   vaultPullPlan: [
     {
@@ -366,6 +392,56 @@ function flushSnapshots(items: { outbox?: ClientDbOutboxWrite }[]): void {
   flushNow();
 }
 
+const putOne = {
+  putResourceWithSnapshot: (m: RpcReq<'putResourceWithSnapshot'>) =>
+    m.snapshot
+      ? db!.putResourceWithSnapshot(m.jsonAd, m.snapshot)
+      : db!.putResource(m.jsonAd),
+  putLoroSnapshot: (m: RpcReq<'putLoroSnapshot'>) =>
+    db!.putLoroSnapshot(
+      m.subject,
+      m.snapshot,
+      m.lastCommit ?? null,
+      m.replace ?? null,
+    ),
+};
+
+/**
+ * Store a batch with one flush. The database refuses a whole batch for one bad
+ * item, so then the items are stored one by one and only the bad ones fail.
+ * That happens here and not in the tab, so nothing sent later (a removal, a
+ * newer write) can get in between. Storing an item again is harmless, and its
+ * outbox rows were not written yet: those only follow a stored item.
+ */
+async function putBatch<T extends { outbox?: ClientDbOutboxWrite }>(
+  { items, perItem }: { items: T[]; perItem?: boolean },
+  putAll: () => Promise<void>,
+  put: (item: T) => Promise<void>,
+): Promise<BatchErrors> {
+  const errors: BatchErrors = items.map(() => null);
+
+  try {
+    await putAll();
+  } catch (batchError) {
+    // After a trap nothing works until the page replaced this worker.
+    if (!perItem || batchError instanceof WebAssembly.RuntimeError)
+      throw batchError;
+
+    for (const [i, item] of items.entries()) {
+      try {
+        await put(item);
+      } catch (e) {
+        if (e instanceof WebAssembly.RuntimeError) throw e;
+        errors[i] = errorMessage(e);
+      }
+    }
+  }
+
+  flushSnapshots(items.filter((_, i) => errors[i] === null));
+
+  return errors;
+}
+
 type Handlers = {
   [K in RpcType]: (req: RpcReq<K>) => RpcRes<K> | Promise<RpcRes<K>>;
 };
@@ -422,35 +498,35 @@ const handlers: Handlers = {
     dirty = true;
   },
   putResourceWithSnapshot: async m => {
-    if (m.snapshot) await db!.putResourceWithSnapshot(m.jsonAd, m.snapshot);
-    else await db!.putResource(m.jsonAd);
+    await putOne.putResourceWithSnapshot(m);
     flushSnapshots([m]);
   },
-  putResourcesWithSnapshots: async ({ items }) => {
-    await db!.putResourcesWithSnapshots(
-      items.map(item => item.jsonAd),
-      items.map(item => item.snapshot ?? null),
-    );
-    flushSnapshots(items);
-  },
+  putResourcesWithSnapshots: m =>
+    putBatch(
+      m,
+      () =>
+        db!.putResourcesWithSnapshots(
+          m.items.map(item => item.jsonAd),
+          m.items.map(item => item.snapshot ?? null),
+        ),
+      putOne.putResourceWithSnapshot,
+    ),
   putLoroSnapshot: async m => {
-    await db!.putLoroSnapshot(
-      m.subject,
-      m.snapshot,
-      m.lastCommit ?? null,
-      m.replace ?? null,
-    );
+    await putOne.putLoroSnapshot(m);
     flushSnapshots([m]);
   },
-  putLoroSnapshots: async ({ items }) => {
-    await db!.putLoroSnapshots(
-      items.map(item => item.subject),
-      items.map(item => item.snapshot),
-      items.map(item => item.lastCommit ?? null),
-      items.map(item => !!item.replace),
-    );
-    flushSnapshots(items);
-  },
+  putLoroSnapshots: m =>
+    putBatch(
+      m,
+      () =>
+        db!.putLoroSnapshots(
+          m.items.map(item => item.subject),
+          m.items.map(item => item.snapshot),
+          m.items.map(item => item.lastCommit ?? null),
+          m.items.map(item => !!item.replace),
+        ),
+      putOne.putLoroSnapshot,
+    ),
   outboxEntries: m => db!.outboxEntries(m.agent) as string[],
   outboxWrite: m => {
     writeOutbox(m);
@@ -494,6 +570,7 @@ const handlers: Handlers = {
       m.parents ?? null,
       m.filters ?? null,
       m.includeTrashed ?? null,
+      m.withStatus ?? null,
     ),
   allSubjects: () => db!.allSubjects(),
   populate: async () => {
@@ -580,6 +657,7 @@ const handlers: Handlers = {
 
     return summary;
   },
+  vaultLane: m => db!.vaultLane(m.drivePseudonym, m.laneHeads),
   vaultPullPlan: m =>
     db!.vaultPullPlan(
       m.drivePseudonym,
@@ -626,7 +704,12 @@ const handlers: Handlers = {
   // Search entries are about three quarters of a pulled resource's index
   // writes; they are added afterwards by `indexPendingSearch`.
   applyStateUpdates: async m => {
-    const applied = await db!.applyStateUpdates(m.subjects, m.states, true);
+    const applied = await db!.applyStateUpdates(
+      m.subjects,
+      m.states,
+      true,
+      m.skipped,
+    );
 
     dirty = true;
 
@@ -1086,13 +1169,36 @@ async function applyStates(first: ApplyStatesRequest): Promise<void> {
   }
 
   try {
-    await handleMessage({
+    const skipped: number[] = [];
+    const applied = await handleMessage({
       id: first.id,
       type: 'applyStateUpdates',
+      skipped,
       subjects: msgs.flatMap(m => m.subjects),
       states: msgs.flatMap(m => m.states),
     });
-    msgs.forEach(m => respond(m.id, { data: m.subjects.length }));
+
+    if (msgs.length === 1) {
+      respond(first.id, { data: applied });
+
+      return;
+    }
+
+    // The Rust writer lists skipped positions in input order. Do not
+    // attribute a parked or malformed update to a neighbouring request.
+    if (count - skipped.length !== applied) {
+      throw new Error('The database did not report which updates were skipped');
+    }
+
+    let offset = 0;
+    let cursor = 0;
+
+    for (const msg of msgs) {
+      const start = cursor;
+      offset += msg.subjects.length;
+      while (cursor < skipped.length && skipped[cursor]! < offset) cursor++;
+      respond(msg.id, { data: msg.subjects.length - (cursor - start) });
+    }
   } catch (error) {
     msgs.forEach(m => respond(m.id, { error }));
     reportTrap(error);
@@ -1125,6 +1231,17 @@ function scheduleBackground(): void {
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
   const msg = event.data;
+
+  // Validate each pair of arrays before combining requests. An unmatched
+  // subject would otherwise receive the next caller's document.
+  if (
+    msg.type === 'applyStateUpdates' &&
+    msg.subjects.length !== msg.states.length
+  ) {
+    respond(msg.id, { error: 'Expected one state per subject' });
+
+    return;
+  }
 
   if (
     msg.type === 'applyStateUpdates' ||

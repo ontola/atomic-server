@@ -5,7 +5,7 @@ import {
   isAtomicIdentifier,
 } from '@tomic/react';
 import { isOriginWithoutNode } from './originNode';
-import { stampedDrive } from './inviteHostDrive';
+import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
 
 /**
  * When the app is opened via a deep link to a resource (a `?subject=` on the
@@ -53,6 +53,18 @@ export async function adoptDriveFromDeepLink(store: Store): Promise<void> {
   const subject = new URLSearchParams(window.location.search).get('subject');
 
   if (!subject) {
+    return;
+  }
+
+  // The page itself can bring the resource along (`Store.parseMetaTags`).
+  const embedded = store.resources.get(store.normalizeSubject(subject));
+  const embeddedDrive = embedded?.isReady()
+    ? stampedDrive(embedded, subject)
+    : undefined;
+
+  if (embeddedDrive) {
+    store.setDrive(embeddedDrive);
+
     return;
   }
 

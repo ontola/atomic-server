@@ -9,6 +9,7 @@ import 'unimplemented_api.dart';
 const _t0 = 1700000000000;
 
 ChatRoomMessage _line(int i) => (
+      blocked: false,
       id: 'm$i',
       kind: ChatRoomKind.text,
       author: 'did:ad:agent:${i % 3}',
@@ -56,6 +57,7 @@ class _LongRoom extends UnimplementedApi {
   @override
   Future<void> sendChatRoomMessage(String subject, String text) async {
     log.add((
+      blocked: false,
       id: 'sent${log.length}',
       kind: ChatRoomKind.text,
       author: 'did:ad:agent:0',

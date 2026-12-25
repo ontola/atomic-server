@@ -88,6 +88,50 @@ abstract class AssistantApi {
   /// Marks [subject] done (or open again), as the web app's My tasks does.
   Future<void> setTaskDone(String subject, bool done) async {}
 
+  /// Adds a subtask named [title] at the end of the task [parent].
+  Future<void> addSubtask(String parent, String title) async {}
+
+  /// Moves the due date (`YYYY-MM-DD`, '' for none) of [subject] when it is
+  /// still [from]. False when nothing was written: someone else moved it.
+  Future<bool> snoozeTask(String subject,
+          {required String from, required String to}) async =>
+      false;
+
+  /// Leaves out the current period of a repeating task. [id] names this skip,
+  /// for [undoSkipTask]. False when nothing was written.
+  Future<bool> skipTask(String subject, String id) async => false;
+
+  Future<bool> undoSkipTask(String subject, String id) async => false;
+
+  /// The task timer: the newest interval of the person's Task time table,
+  /// running or paused; null when nothing was ever timed.
+  Future<TaskTimer?> taskTimer() async => null;
+
+  /// Starts (or resumes) the timer on [subject], which ends the running one.
+  /// Null when there is no Task time table yet: the web page's own Play makes
+  /// it on first use, so the caller opens the task there.
+  Future<TaskTimer?> startTaskTimer(String subject) async => null;
+
+  /// Ends the running interval.
+  Future<void> pauseTaskTimer() async {}
+
+  /// Whether the person has the practice tasks of the web's getting started
+  /// board. True on a host without them, so they are not offered there.
+  Future<bool> hasOnboardingBoard() async => true;
+
+  /// Marks the practice tasks done that the person has done by now; true when
+  /// that changed any.
+  Future<bool> syncOnboarding() async => false;
+
+  /// What other people shared with this person, as the web's Shared with me.
+  Future<List<RecentResource>> sharedWithMe() async => const [];
+
+  /// The ontologies of [drive], as the web's Ontologies panel lists them.
+  Future<List<RecentResource>> ontologies(String drive) async => const [];
+
+  /// The apps of [drive], made there and installed.
+  Future<List<RecentResource>> apps(String drive) async => const [];
+
   /// The person's conversations (DMs and group chats), newest message first.
   Future<List<ConversationRow>> conversations();
 
@@ -204,6 +248,16 @@ abstract class AssistantApi {
   Future<void> signUpForAi(String email) async =>
       throw UnsupportedError('This host cannot create an account');
 
+  /// Whether this host signs in to the account itself ([connectAccount]); the
+  /// AI notice then offers that instead of [signUpForAi].
+  bool get canConnectAccount => false;
+
+  /// Signs in to the account that has the AI, or creates one, on the host's
+  /// own page. Completes when the person is done there; the chat then looks
+  /// the AI up again. Throws when it failed.
+  Future<void> connectAccount(BuildContext context) async =>
+      throw UnsupportedError('This host cannot connect an account');
+
   /// Whether this host can send feedback ([sendFeedback]); the chat's "Report
   /// this chat" dialog then offers Send report, else only Copy.
   bool get canSendFeedback => false;
@@ -213,6 +267,21 @@ abstract class AssistantApi {
   Future<void> sendFeedback(
           {required String message, String? email, String source = 'app'}) =>
       throw UnsupportedError('AssistantApi.sendFeedback');
+
+  /// Whether this host keeps a list of blocked people ([blockPerson]).
+  bool get canBlock => false;
+
+  /// The people this person blocked, newest first.
+  Future<List<BlockedPerson>> blockedPeople() async => const [];
+
+  /// Blocks [agent] on every device of this person: their direct messages
+  /// leave [conversations], their messages come back marked `blocked` and
+  /// they are not in [notifications]. Only this person can see the list.
+  Future<void> blockPerson(String agent) =>
+      throw UnsupportedError('AssistantApi.blockPerson');
+
+  Future<void> unblockPerson(String agent) =>
+      throw UnsupportedError('AssistantApi.unblockPerson');
 
   /// Starts an AI chat named [name]; returns its subject.
   Future<String> newChat(String name);

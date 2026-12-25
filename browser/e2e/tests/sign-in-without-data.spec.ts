@@ -12,6 +12,11 @@ import {
 } from './test-utils';
 
 test.beforeEach(async ({ page }) => {
+  // These throwaway identities have no published home. Make that lookup
+  // deterministic even when the real relay is unreachable.
+  await page.route('https://dns.iroh.link/pkarr/**', route =>
+    route.fulfill({ status: 404 }),
+  );
   await installCommitWatcher(page);
 });
 
@@ -194,6 +199,23 @@ test('a restored session can initialize its missing private home from a direct l
     undefined,
     { optional: true },
   );
+  // With a new local database the server is asked first, over HTTP.
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
+    'The missing home is asked from the server before it is made.',
+    2,
+    new RegExp(`/(?:did|resource)\\?subject=${encodeURIComponent(home)}$`),
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'error',
+    new RegExp(`^${home} .*Resource not found`),
+    'The missing home is asked from the server before it is made.',
+    2,
+    undefined,
+    { optional: true },
+  );
   // Seed only a supported persisted identity record, never run sign-in or
   // create the home. This remains a missing-home test after sign-in is fixed.
   await page.goto(
@@ -272,6 +294,23 @@ test('Sync does not claim an unreadable drive is cached or on another device', a
     new RegExp(`/drive-usage\\?subject=${encodeURIComponent(missing)}$`),
     { optional: true },
   );
+  // With a new local database the server is asked first, over HTTP.
+  browserDiagnostics.expect(
+    'error',
+    /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
+    'The deliberately nonexistent drive is asked from the server over HTTP.',
+    2,
+    new RegExp(`/(?:did|resource)\\?subject=${encodeURIComponent(missing)}$`),
+    { optional: true },
+  );
+  browserDiagnostics.expect(
+    'error',
+    new RegExp(`^${missing} .*Resource not found`),
+    'The deliberately nonexistent drive is asked from the server over HTTP.',
+    2,
+    undefined,
+    { optional: true },
+  );
   await page.evaluate(drive => window.store.setDrive(drive), missing);
   await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
   await waitForClientDbReady(page);
@@ -285,9 +324,10 @@ test('Sync does not claim an unreadable drive is cached or on another device', a
       }, missing),
     )
     .toBe(true);
-  await expect
-    .soft(page.getByText('Cached locally · works offline', { exact: true }))
-    .toBeHidden();
+  await expect(
+    page.getByText('Local copy not confirmed', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Drive cached locally/)).toBeHidden();
   await expect
     .soft(page.getByText('Your data is on another device', { exact: true }))
     .toBeHidden();

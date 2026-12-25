@@ -3,7 +3,7 @@ import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { urls, useResource, useTitle } from '@tomic/react';
 import { PresenceAvatarMenu } from '../Presence/PresenceAvatarMenu';
-import { RoleSelect, roleLabel, type ShareRole } from './RoleSelect';
+import { RoleSelect, roleLabel, type AccessRole } from './RoleSelect';
 import type { DirectRight } from './useShareRights';
 import type { MergedRight } from '../../routes/Share/useRights';
 import { useClassLabel } from './useClassLabel';
@@ -17,10 +17,10 @@ interface PeopleWithAccessProps {
   inheritedRights: MergedRight[];
   currentAgent?: string;
   /** Effective role of the current agent on this resource */
-  currentRole?: ShareRole;
+  currentRole?: AccessRole;
   /** Shown under the current agent's name, e.g. their account email */
   currentAgentDetail?: string;
-  onSetRole?: (agent: string, role: ShareRole | 'remove') => Promise<void>;
+  onSetRole?: (agent: string, role: AccessRole | 'remove') => Promise<void>;
   /** The viewer's own pending email invites, kept in their private drive */
   invites?: PendingInvite[];
   onRemoveInvite?: (subject: string) => Promise<void>;
@@ -126,12 +126,12 @@ function PersonRoleSelect({
   onSetRole,
 }: {
   right: DirectRight;
-  onSetRole: (agent: string, role: ShareRole | 'remove') => Promise<void>;
+  onSetRole: (agent: string, role: AccessRole | 'remove') => Promise<void>;
 }): JSX.Element {
   const name = useShareAgentName(right.agentSubject);
   const [busy, setBusy] = useState(false);
 
-  const handleChange = async (role: ShareRole | 'remove') => {
+  const handleChange = async (role: AccessRole | 'remove') => {
     setBusy(true);
 
     try {
@@ -144,7 +144,7 @@ function PersonRoleSelect({
   };
 
   return (
-    <RoleSelect
+    <RoleSelect<AccessRole>
       value={right.role}
       allowRemove
       disabled={busy}
@@ -224,15 +224,15 @@ function InheritedGroup({
           <PersonRow
             key={right.agentSubject}
             agentSubject={right.agentSubject}
-            control={
-              <StaticRole>
-                {roleLabel(right.write ? 'write' : 'read')}
-              </StaticRole>
-            }
+            control={<StaticRole>{roleLabel(inheritedRole(right))}</StaticRole>}
           />
         ))}
     </>
   );
+}
+
+function inheritedRole(right: MergedRight): AccessRole {
+  return right.write ? 'write' : right.append ? 'append' : 'read';
 }
 
 /** Rights set on parents, per parent, leaving out people already listed. */
@@ -248,7 +248,7 @@ function groupInherited(
       right.agentSubject === urls.instances.publicAgent ||
       shown.has(right.agentSubject) ||
       seen.has(right.agentSubject) ||
-      !(right.read || right.write)
+      !(right.read || right.append || right.write)
     ) {
       continue;
     }
@@ -267,7 +267,7 @@ export function effectiveRole(
   rights: DirectRight[],
   inherited: MergedRight[],
   canWrite: boolean,
-): ShareRole | undefined {
+): AccessRole | undefined {
   if (!agent) return undefined;
   if (canWrite) return 'write';
 
@@ -278,6 +278,7 @@ export function effectiveRole(
   const parent = inherited.filter(r => r.agentSubject === agent);
 
   if (parent.some(r => r.write)) return 'write';
+  if (parent.some(r => r.append)) return 'append';
   if (parent.some(r => r.read)) return 'read';
 
   return undefined;

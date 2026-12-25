@@ -49,22 +49,9 @@
   );
   overflow: hidden;
 }
-.atomic-service-primary {
-  background: var(--service-accent, var(--color-main, #204ce4));
-  color: white;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  padding: 7px 12px;
-  font: inherit;
-  cursor: pointer;
-}
-.atomic-service-primary:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
 
-/* AccountSignIn. Styled completely here, so the portal's global button and
-   input rules and the app's unstyled defaults end up looking the same. */
+/* AccountSignIn. Styled completely here, so every host's defaults end
+   up looking the same. */
 .atomic-signin {
   container: atomic-signin / inline-size;
   display: grid;
@@ -124,9 +111,14 @@
   padding-inline: 8px;
   gap: 8px;
 }
-/* Three names side by side need about 330px; narrower, one per line. */
+/* Four options: two lines of two, not four squeezed names. */
+.atomic-signin-row:has(> :nth-child(4)) > * {
+  flex-basis: calc(50% - 4px);
+}
+/* Three names side by side need about 330px; narrower, one per line. Two by
+   two still fits there. */
 @container atomic-signin (max-width: 330px) {
-  .atomic-signin-row {
+  .atomic-signin-row:not(:has(> :nth-child(4))) {
     flex-direction: column;
   }
 }

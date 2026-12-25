@@ -24,12 +24,15 @@
  */
 import { test, expect, type Page } from './fixtures';
 import { randomUUID } from 'node:crypto';
+import { configureManagedPortal } from './managed-test-utils';
 import {
   FRONTEND_URL,
   editableTitle,
+  expectPkarrLookupMiss,
   newResource,
   sidebarResourceLink,
   timestamp,
+  waitForSynced,
 } from './test-utils';
 
 const PORTAL_URL =
@@ -93,6 +96,7 @@ async function signUpAndGetMagicLink(email: string): Promise<string> {
 }
 
 async function openMagicLink(page: Page, email: string): Promise<void> {
+  await configureManagedPortal(page, PORTAL_URL);
   await page.goto(await signUpAndGetMagicLink(email));
   // The portal waits for an explicit click before consuming a one-use link.
   await page.getByRole('button', { name: 'Sign in with this link' }).click();
@@ -290,6 +294,7 @@ test.describe('Cloud Vault backup and restore', () => {
   test('a device with no local data restores the workspace from the vault', async ({
     page,
     browser,
+    browserDiagnostics,
   }) => {
     test.slow();
 
@@ -297,40 +302,45 @@ test.describe('Cloud Vault backup and restore', () => {
     await openMagicLink(page, email);
     const { recoveryCode, driveUrl } = await completeOnboarding(page);
 
-    // Cut this device off from the node BEFORE making the canary.
-    //
-    // Without this the test proves nothing. A drive created through the portal
-    // is assigned to a managed node, so a wiped device that signs back in
-    // re-syncs the whole drive from the server — the canary reappears whether
-    // or not the vault works, and a restore that silently did nothing still
-    // passes. Making the canary somewhere the node can never see it is what
-    // makes "it came back" mean "it came back from the vault".
-    await page.evaluate(() => {
+    // Keep the marker off the server so that only Vault can restore it.
+    // Portal onboarding may already have created a local workspace.
+    await waitForSynced(page);
+    await page.evaluate(async () => {
       const store = window.store;
       const drive = store.getDrive();
       if (!drive) throw new Error('Onboarding did not select a drive');
-      store.registerUnhostedDrive(drive);
-      store.getDefaultWebSocket()?.close();
+      if (!store.isUnhostedDrive(drive)) await store.makeDriveLocal(drive);
+      if (!store.isUnhostedDrive(drive))
+        throw new Error('Drive is still hosted');
     });
 
+    // Establish a snapshot that predates the marker. Signing in restores the
+    // latest changes, whereas explicitly selecting this snapshot undoes them.
+    await openSync(page);
+    await expect
+      .poll(() => confirmedObjects(page), { timeout: 60_000 })
+      .toBeGreaterThan(0);
+    const beforeEdit = await confirmedObjects(page);
     const canary = `Vault canary ${timestamp()}`;
     await newResource('folder', page);
-    // Two edits rather than one, so the pack carries a history and not just a
-    // single state. What comes back is checked in Rust
-    // (`a_restore_keeps_edit_history`) — see the note further down.
+    // The Rust test a_restore_keeps_edit_history checks both versions.
     await renameLocally(page, `${canary} draft`);
     await renameLocally(page, canary);
+    const marker = await page.locator('main[about]').getAttribute('about');
+    if (!marker) throw new Error('Missing local folder ID');
 
     await openSync(page);
     await expect(vaultPanel(page)).toHaveAttribute('data-vault-state', 'on', {
       timeout: 90_000,
     });
-    // The canary was made after onboarding's first backup, so back up again to
-    // get it into the vault.
-    await page.getByTestId('vault-backup-now').click();
+    // Wait for this upload to finish even if onboarding already uploaded a pack.
+    const backupNow = page.getByTestId('vault-backup-now');
+    await backupNow.click();
+    await expect(backupNow).toBeEnabled({ timeout: 90_000 });
+    await expect(page.getByTestId('vault-error')).toBeHidden();
     await expect
       .poll(() => confirmedObjects(page), { timeout: 90_000 })
-      .toBeGreaterThan(0);
+      .toBeGreaterThan(beforeEdit);
 
     // A brand-new context, not a cleared one: no OPFS, no IndexedDB, no
     // cookies, no service worker. Clearing storage by hand keeps missing
@@ -343,6 +353,11 @@ test.describe('Cloud Vault backup and restore', () => {
 
     try {
       const fresh = await wiped.newPage();
+      // This device has no published host to discover for the local drive.
+      expectPkarrLookupMiss(browserDiagnostics);
+      await fresh.route('https://dns.iroh.link/pkarr/**', route =>
+        route.fulfill({ status: 404 }),
+      );
 
       // A returning account lands on the portal dashboard rather than
       // onboarding, so reach the app the way the dashboard's own drive link
@@ -363,31 +378,44 @@ test.describe('Cloud Vault backup and restore', () => {
         .fill(recoveryCode, { timeout: 30_000 });
       await fresh.getByRole('button', { name: 'Continue' }).click();
 
-      // The server still knows the original drive, so sign-in opens it.
-      // Only Vault knows the canary created in unhosted mode above.
+      // Sign-in opens the original drive. Only Vault can supply the marker.
       await fresh.waitForURL(/\/app\/show\?subject=/, { timeout: 90_000 });
       const restored = sidebarResourceLink(fresh, canary);
-      await expect(restored).toBeHidden();
+      await expect(restored).toBeVisible({ timeout: 60_000 });
       await openSync(fresh);
-      await expect(fresh.getByTestId('vault-restore')).toBeEnabled({
+      await expect(restored).toBeVisible({ timeout: 30_000 });
+      expect(
+        await fresh.evaluate(async subject => {
+          const store = window.store;
+          const drive = store.getDrive();
+          const db = store.getClientDb();
+          if (!drive || !db || !store.isUnhostedDrive(drive)) return false;
+
+          return !!(await db.getResource(subject));
+        }, marker),
+      ).toBe(true);
+      await expect(vaultPanel(fresh)).toHaveAttribute('data-vault-state', 'on');
+      await expect(fresh.getByTestId('vault-error')).toBeHidden();
+
+      // Select the oldest snapshot if the service has made several.
+      // Rolling back must move the newer folder to Trash without deleting it.
+      await expect(fresh.getByTestId('vault-backup-now')).toBeEnabled({
         timeout: 30_000,
       });
-      await fresh.getByTestId('vault-restore').click();
-      await expect(restored).toBeVisible({ timeout: 90_000 });
-
-      // Edit history is NOT asserted here, deliberately. The format carries it
-      // — `lib/src/vault/sync.rs::a_restore_keeps_edit_history` proves a
-      // restored resource has every version it had — but reading it back
-      // through the history view after a restore fails roughly one run in six
-      // even with a 60s poll, on the right URL, with the count stuck at zero.
-      // That is an open bug in what the browser holds after a restore, not a
-      // slow page (see CLOUD_VAULT_ARCHITECTURE.md). Asserting it here would
-      // add a one-in-six failure that says "vault broken" when the vault is
-      // fine, which is how a suite gets ignored.
-
-      // And the vault agrees it is on for this drive, from a device that had
-      // to learn that from the control plane rather than from local state.
-      await openSync(fresh);
+      await fresh.getByTestId('vault-more-options').click();
+      await fresh.getByTestId('menu-item-vault-restore').click();
+      const confirmation = fresh.getByRole('dialog').filter({
+        has: fresh.getByTestId('vault-restore-warning'),
+      });
+      await expect(confirmation).toBeVisible();
+      const snapshots = confirmation.getByRole('radio');
+      if (await snapshots.count()) await snapshots.last().check();
+      await Promise.all([
+        fresh.waitForEvent('load', { timeout: 60_000 }),
+        confirmation
+          .getByRole('button', { name: 'Restore', exact: true })
+          .click(),
+      ]);
       await expect(vaultPanel(fresh)).toHaveAttribute(
         'data-vault-state',
         'on',
@@ -396,6 +424,19 @@ test.describe('Cloud Vault backup and restore', () => {
         },
       );
       await expect(fresh.getByTestId('vault-error')).toBeHidden();
+      await expect(restored).toBeHidden();
+      await expect
+        .poll(() =>
+          fresh.evaluate(async subject => {
+            const db = window.store.getClientDb();
+            const row = await db?.getResource(subject);
+            if (!row) return false;
+            const resource = JSON.parse(row);
+
+            return !!resource['https://atomicdata.dev/properties/trashedFrom'];
+          }, marker),
+        )
+        .toBe(true);
     } finally {
       await wiped.close();
     }

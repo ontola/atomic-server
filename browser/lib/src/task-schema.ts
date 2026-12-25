@@ -1,4 +1,5 @@
 import type { Resource } from './resource.js';
+import { canonicalizeScheme } from './subject.js';
 
 /** Experimental task vocabulary v1. Embedded in AtomicServer defaults. */
 const base = 'https://atomicdata.dev/task/v1/';
@@ -29,6 +30,11 @@ export const taskSchema = {
     repeat: `${base}repeat`,
     repeatOn: `${base}repeat-on`,
     routineLog: `${base}routine-log`,
+    /**
+     * People invited by email who are assigned once they accept, as a JSON
+     * array. It never holds an address or the invite itself.
+     */
+    invited: `${base}invited`,
     activityKey: `${base}activity-key`,
   },
   intervals: {
@@ -55,11 +61,43 @@ export const frequencies = [
 ] as const;
 export type Frequency = (typeof frequencies)[number];
 
+export const monthsIn = { monthly: 1, quarterly: 3, yearly: 12 } as const;
+
 /** How often a task repeats, from its `repeat` tag. */
 export function frequency(repeat: unknown): Frequency | undefined {
   const [tag] = [repeat].flat();
 
   return frequencies.find(item => taskSchema.intervals[item] === tag);
+}
+
+/** Whether a row with these class columns is a task. The shared columns, not
+ * the name of its class or table, identify the role. */
+export function isTaskRow(columns: readonly string[], status: unknown) {
+  const props = taskSchema.properties;
+
+  return (
+    columns.includes(props.status) ||
+    columns.includes(props.repeat) ||
+    Object.values(taskSchema.tags).some(tag => [status].flat().includes(tag))
+  );
+}
+
+/** Whether a child of a task is a subtask: it has the class of the task's own
+ * row. The tasks of its comments, chat logs and files are children too, but of
+ * another class or of none. `columns` are those of the shared class. */
+export function isSubtask(
+  types: readonly string[],
+  parentTypes: readonly string[],
+  columns: readonly string[],
+  parentStatus: unknown,
+) {
+  const [row] = parentTypes;
+
+  return (
+    !!row &&
+    types.some(type => canonicalizeScheme(type) === canonicalizeScheme(row)) &&
+    isTaskRow(columns, parentStatus)
+  );
 }
 
 /** The local day of a date, as `YYYY-MM-DD`. */
@@ -93,6 +131,22 @@ export function periodEnd(repeat: Frequency, day: string): string {
   return localDateKey(date);
 }
 
+/** The next deadline of a task that repeats an interval after the last time it
+ * was done on `day`. A 31st is clamped to the end of a shorter month. */
+export function dueAfter(repeat: Frequency, day: string): string {
+  const date = new Date(day + 'T12:00:00');
+
+  if (repeat === 'daily' || repeat === 'weekly') {
+    date.setDate(date.getDate() + (repeat === 'daily' ? 1 : 7));
+  } else {
+    const dayOfMonth = date.getDate();
+    date.setMonth(date.getMonth() + monthsIn[repeat] + 1, 0);
+    date.setDate(Math.min(dayOfMonth, date.getDate()));
+  }
+
+  return localDateKey(date);
+}
+
 /**
  * Whether a resource is done. A task status decides when there is one, so a
  * reopened task is open even if a stale `completed-at` survived (an old
@@ -100,13 +154,15 @@ export function periodEnd(repeat: Frequency, day: string): string {
  * resource is done when it has `completed-at`.
  *
  * A repeating task is only done in the period it was checked in: pass its
- * `repeat` value too, or it counts as done forever after the first check.
+ * `repeat` value too, or it counts as done forever after the first check. With
+ * `from: 'last'` that period is the interval after the check.
  */
 export function isResourceDone(
   completedAt: unknown,
   status: unknown,
   repeat?: unknown,
   today = localDateKey(new Date()),
+  from?: 'last',
 ): boolean {
   const statuses = [status].flat().filter(s => s !== undefined && s !== null);
   const done =
@@ -116,11 +172,12 @@ export function isResourceDone(
   const rule = frequency(repeat);
   if (!done || !rule) return done;
 
-  return (
-    typeof completedAt === 'number' &&
-    periodEnd(rule, localDateKey(new Date(completedAt))) ===
-      periodEnd(rule, today)
-  );
+  if (typeof completedAt !== 'number') return false;
+  const day = localDateKey(new Date(completedAt));
+
+  return from === 'last'
+    ? today < dueAfter(rule, day)
+    : periodEnd(rule, day) === periodEnd(rule, today);
 }
 
 export type TaskWorkflow = {

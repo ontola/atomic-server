@@ -1,21 +1,26 @@
 import { LoroDoc } from 'loro-crdt';
 import {
+  canonicalizeScheme,
   core,
   dataBrowser,
   enableLoro,
+  isAgentSubject,
   isPropertySubject,
   type Resource,
   type Store,
 } from '@tomic/react';
 import {
+  mergeImportedIntoStore,
   readVaultSnapshot,
   restoreDrive,
-  restoreDriveBlobs,
+  restoreDriveFiles,
   type BlobRestoreOutcome,
   type RestoreOutcome,
   type ScratchVaultDb,
   type VaultCapableDb,
+  type VaultKeyOps,
 } from './vault';
+import { storeReleases } from './vaultReleases';
 
 type Json = unknown;
 
@@ -165,6 +170,11 @@ export function snapshotFileHashes(states: Iterable<Uint8Array>): string[] {
   return [...hashes];
 }
 
+/** The package hashes of plugin Releases, given as JSON. */
+function releasePackages(releases: Iterable<string>): string[] {
+  return [...releases].flatMap(json => JSON.parse(json).package ?? []);
+}
+
 export type SnapshotRestoreOutcome = RestoreOutcome & {
   /** Resources whose state was rewritten to the snapshot's. */
   reverted: number;
@@ -189,11 +199,11 @@ export async function restoreDriveToSnapshot({
   db,
   drive,
   drivePseudonym,
-  devicePubkey,
   driveKey,
   keyEpoch,
   snapshotId,
   openScratchDb,
+  sealReleases,
   listDriveSubjects,
   onProgress,
 }: {
@@ -201,29 +211,49 @@ export async function restoreDriveToSnapshot({
   db: VaultCapableDb;
   drive: string;
   drivePseudonym: string;
-  devicePubkey: string;
   driveKey: Uint8Array;
   keyEpoch: number;
   snapshotId: string;
   openScratchDb: () => Promise<ScratchVaultDb>;
+  /** Without it, plugin Releases are not brought back. */
+  sealReleases?: VaultKeyOps['vaultSealReleases'];
   listDriveSubjects: (drive: string) => Promise<string[]>;
   /** 0 to 1 over reading the snapshot and applying it. */
   onProgress?: (fraction: number) => void;
 }): Promise<SnapshotRestoreOutcome> {
   await enableLoro();
 
-  const { state, sealed } = await readVaultSnapshot({
+  drive = pureId(drive);
+  const { state, leftOut, releases, sealed } = await readVaultSnapshot({
+    driveSubject: drive,
     drivePseudonym,
     snapshotId,
     driveKey,
     keyEpoch,
-    devicePubkey,
     openScratchDb,
     onProgress: (done, total) => onProgress?.(0.2 * (total ? done / total : 1)),
   });
-  const current = (await listDriveSubjects(drive)).map(pureId);
+  // Checkpoints carry the profiles named in the drive's access rules.
+  // They have no parent and can be shared by other drives. A rollback must
+  // never revert a profile, trash it, or expect it in the drive's child index.
+  const snapshots = new Map<string, Uint8Array>();
+
+  for (const [subject, bytes] of state) {
+    const id = pureId(subject);
+    if (!isAgentSubject(id)) snapshots.set(id, bytes);
+  }
+
+  if (!snapshots.has(drive)) {
+    throw new Error('This snapshot does not contain the selected drive.');
+  }
+
+  // The snapshot had these, so they are not new, but its copy of them belongs
+  // to another drive: leave them as they are.
+  const untouched = new Set([...leftOut].map(pureId));
+  const current = (await listDriveSubjects(drive))
+    .map(pureId)
+    .filter(id => !isAgentSubject(id) && !untouched.has(id));
   const currentSet = new Set(current);
-  const snapshots = new Map([...state].map(([k, bytes]) => [pureId(k), bytes]));
   const wanted = [...snapshots.keys()];
   const wantedSet = new Set(wanted);
   const missing = wanted.filter(subject => !currentSet.has(subject));
@@ -240,12 +270,17 @@ export async function restoreDriveToSnapshot({
   if (missing.length > 0) {
     const imported = await restoreDrive({
       db,
+      driveSubject: drive,
       drivePseudonym,
-      devicePubkey,
+      // Not as this device's lane: to that, the snapshot is older than what
+      // was permanently deleted since, and would lose to it.
+      ownLane: false,
       driveKey,
       keyEpoch,
       source: async () => sealed,
     });
+
+    await mergeImportedIntoStore(store, imported);
 
     if (imported.packsRead !== 1 || imported.objectsUnreadable > 0) {
       throw new Error('Some snapshot items are still missing after import.');
@@ -259,6 +294,11 @@ export async function restoreDriveToSnapshot({
 
     outcome.packsRead = imported.packsRead;
     outcome.resourcesRestored += missing.length;
+  }
+
+  // An Installation rolled back to an older Release needs that one here again.
+  if (releases.size > 0 && sealReleases) {
+    await storeReleases(db, releases, sealReleases);
   }
 
   const failures: string[] = [];
@@ -295,11 +335,12 @@ export async function restoreDriveToSnapshot({
 
     for (const subject of added) {
       try {
+        const parent = (await store.getResource(subject)).get(
+          core.properties.parent,
+        );
         parents.set(
           subject,
-          (await store.getResource(subject)).get(core.properties.parent) as
-            | string
-            | undefined,
+          typeof parent === 'string' ? pureId(parent) : undefined,
         );
       } catch (e) {
         failures.push(`${subject}: ${(e as Error).message}`);
@@ -310,7 +351,11 @@ export async function restoreDriveToSnapshot({
       for (const subject of newTopLevelSubjects(current, wantedSet, s =>
         parents.get(s),
       )) {
-        if (subject === trashFolder || isPropertySubject(subject)) continue;
+        if (
+          (trashFolder && subject === pureId(trashFolder)) ||
+          isPropertySubject(subject)
+        )
+          continue;
 
         try {
           if (await store.trash(subject, drive)) outcome.tombstonesApplied++;
@@ -324,13 +369,16 @@ export async function restoreDriveToSnapshot({
   // The snapshot's resources name its files; their bytes come from the vault.
   // Done before reporting failures so a partial restore still brings back the
   // files it can.
-  outcome.blobs = await restoreDriveBlobs({
+  outcome.blobs = await restoreDriveFiles({
     db,
     driveSubject: drive,
     drivePseudonym,
     driveKey,
     keyEpoch,
-    hashes: snapshotFileHashes(snapshots.values()),
+    hashes: [
+      ...snapshotFileHashes(snapshots.values()),
+      ...releasePackages(releases.values()),
+    ],
   });
 
   onProgress?.(1);
@@ -344,9 +392,9 @@ export async function restoreDriveToSnapshot({
   return outcome;
 }
 
-/** `pure_id()` of a subject: without the query the database may append. */
+/** Match the local drive index across legacy IDs and view URLs. */
 function pureId(subject: string): string {
-  return subject.split('?')[0];
+  return canonicalizeScheme(subject.split(/[?#]/)[0]);
 }
 
 /**
@@ -370,17 +418,11 @@ async function revertResource(
 
   resource.sealPendingEdits();
 
-  // Rehearsed first by `revertDocToSnapshot`; marking dirty afterwards keeps a
-  // refused revert from leaving an unsaved edit behind.
-  const probe = new LoroDoc();
+  const { changed, imported } = revertDocToSnapshot(doc, snapshot);
 
-  probe.import(snapshot);
-
-  if (sameState(doc, probe)) return false;
+  if (!changed) return false;
 
   resource.markDirty();
-
-  const { imported } = revertDocToSnapshot(doc, snapshot);
 
   // Ops that arrived by import are not ours to sign; send the whole doc, which
   // the server accepts idempotently.

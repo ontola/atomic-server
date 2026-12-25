@@ -43,6 +43,21 @@ fn rows(text: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
+/// A drive of its own: not inside another, as `create --class drive` makes it.
+async fn new_drive(db: &Db, owner: &Agent, name: &str) -> String {
+    let mut drive = Resource::new_instance(urls::DRIVE, db).await.unwrap();
+    drive
+        .set(urls::NAME.into(), Value::String(name.into()), db)
+        .await
+        .unwrap();
+    let commit = drive.sign_genesis_pending(owner, db).await.unwrap();
+    DbBackend::new(db, owner.subject.as_str(), ORIGIN)
+        .post_commit(&commit, "the drive")
+        .await
+        .unwrap();
+    commit.subject.to_string()
+}
+
 /// A drive owned by `owner` with a folder `Plans` holding three folders, and
 /// `reader` given read on the drive.
 async fn world(name: &str) -> World {
@@ -52,17 +67,7 @@ async fn world(name: &str) -> World {
     let reader = Agent::new(Some("reader")).unwrap();
     let stranger = Agent::new(Some("stranger")).unwrap();
 
-    let mut drive = Resource::new_instance(urls::DRIVE, &db).await.unwrap();
-    drive
-        .set(urls::NAME.into(), Value::String("Work".into()), &db)
-        .await
-        .unwrap();
-    let commit = drive.sign_genesis_pending(&owner, &db).await.unwrap();
-    let subject = commit.subject.to_string();
-    DbBackend::new(&db, owner.subject.as_str(), ORIGIN)
-        .post_commit(&commit, "the drive")
-        .await
-        .unwrap();
+    let subject = new_drive(&db, &owner, "Work").await;
 
     let world = World {
         db,
@@ -176,7 +181,7 @@ query --class folder --where name=Gamma | wc -l | tr -d ' '",
     assert!(ok(&w, &w.owner, "query --help")
         .await
         .starts_with("query --class CLASS"));
-    assert!(ok(&w, &w.owner, "help").await.contains("ls [SUBJECT]"));
+    assert!(ok(&w, &w.owner, "help").await.contains("ls [-l] [SUBJECT]"));
 }
 
 #[tokio::test]
@@ -470,7 +475,8 @@ async fn log_lists_every_edit_with_what_it_changed() {
 }
 
 /// The check-ins of a repeating task are kept, in whatever version it is put
-/// back: also in one from before its first check-in.
+/// back: also in one from before its first check-in. So are its open
+/// invitations: an accepted one must not come back.
 #[tokio::test]
 async fn revert_keeps_the_check_ins_of_a_routine() {
     const LOG: &str = urls::ROUTINE_LOG;
@@ -493,7 +499,10 @@ async fn revert_keeps_the_check_ins_of_a_routine() {
         let ::loro::LoroValue::Map(properties) = root["properties"].clone() else {
             panic!()
         };
-        properties[LOG].clone()
+        (
+            properties[LOG].clone(),
+            properties.get(urls::TASK_INVITED).cloned(),
+        )
     };
     for (at, name) in [(1_797_940_800_000_i64, "Wash up"), (1_797_940_900_000, "x")] {
         let mut resource = backend.fetch(&task).await.unwrap();
@@ -509,6 +518,16 @@ async fn revert_keeps_the_check_ins_of_a_routine() {
         resource
             .set_unsafe(urls::NAME.into(), Value::String(name.into()))
             .unwrap();
+        if name == "x" {
+            resource
+                .set_unsafe(
+                    urls::TASK_INVITED.into(),
+                    Value::Json(
+                        serde_json::json!([{"id": "ab", "by": "atomic:agent:jo", "at": at}]),
+                    ),
+                )
+                .unwrap();
+        }
         let commit = resource
             .sign_pending(&w.owner, &w.db)
             .await
@@ -518,7 +537,8 @@ async fn revert_keeps_the_check_ins_of_a_routine() {
     }
 
     let log = stored().await;
-    assert_eq!(log.as_list().unwrap().len(), 2);
+    assert_eq!(log.0.as_list().unwrap().len(), 2);
+    assert!(log.1.is_some());
     let versions = rows(&ok(&w, &w.owner, &format!("log {task}")).await);
     for name in ["Wash up", "Dishes"] {
         let version = versions
@@ -839,5 +859,527 @@ async fn a_short_ref_in_a_script_is_the_subject_it_stands_for() {
     assert_eq!(
         ok(&world, &world.owner, &expanded).await,
         format!("Work\na#{short}\n")
+    );
+}
+
+/// Makes a class with this shortname in an ontology with this name; returns
+/// the class.
+async fn class_in(world: &World, drive: &str, ontology: &str, shortname: &str) -> String {
+    ok(
+        world,
+        &world.owner,
+        &format!(
+            "o=$(create --class ontology --parent {drive} shortname={} description=x 'name={ontology}' | jq -r '.[\"@id\"]')
+create --class class --parent $o shortname={shortname} description=x | jq -r '.[\"@id\"]'",
+            ontology.to_lowercase()
+        ),
+    )
+    .await
+    .trim()
+    .to_string()
+}
+
+/// Every place that takes a class name finds the class that a search of the
+/// drive finds, also one the query index files under another drive.
+#[tokio::test]
+async fn a_class_name_finds_the_class_a_search_shows() {
+    use super::resolve_class;
+    use crate::Storelike;
+    let w = world("verbs_class_names").await;
+    let task = class_in(&w, &w.drive, "Work", "task").await;
+
+    // Its `drive` says it lives elsewhere, as after an import.
+    let mut stale = w.db.get_resource(&task.as_str().into()).await.unwrap();
+    stale
+        .set(
+            urls::DRIVE_PROP.into(),
+            Value::AtomicUrl("atomic:another-drive".into()),
+            &w.db,
+        )
+        .await
+        .unwrap();
+    w.db.add_resource_opts(&stale, false, true, true)
+        .await
+        .unwrap();
+    assert!(
+        !ok(&w, &w.owner, "query --class class")
+            .await
+            .contains(&task),
+        "the query index files it elsewhere"
+    );
+    let made = ok(
+        &w,
+        &w.owner,
+        "create --class task name=One && query --class Task",
+    )
+    .await;
+    assert!(made.contains("One"), "{made}");
+
+    // Two of them: the error tells them apart.
+    let other = class_in(&w, &w.drive, "Home", "task").await;
+    ok(
+        &w,
+        &w.owner,
+        &format!("create --class table name=Chores classtype={other}"),
+    )
+    .await;
+    let failed = sh(&w, &w.owner, true, "query --class task").await;
+    assert_ne!(failed.exit_code, 0);
+    for part in [
+        "2 classes are called 'task'",
+        &format!("{task} in the ontology 'Work'"),
+        &format!("{other} in the ontology 'Home', used by the table 'Chores'"),
+    ] {
+        assert!(failed.stderr.contains(part), "{part}: {}", failed.stderr);
+    }
+
+    // A class in another drive of the same connection is pointed at, and one
+    // the agent may not read is not mentioned.
+    let second = new_drive(&w.db, &w.owner, "Second").await;
+    let recipe = class_in(&w, &second, "Food", "recipe").await;
+    let backend = |agent: &Agent| {
+        DbBackend::new(&w.db, agent.subject.as_str(), ORIGIN)
+            .with_drives(vec![w.drive.clone(), second.clone()])
+    };
+    let error = resolve_class(&backend(&w.owner), &w.drive, "recipe")
+        .await
+        .unwrap_err()
+        .to_string();
+    for part in ["'Second'", &second, &recipe] {
+        assert!(error.contains(part), "{part}: {error}");
+    }
+    let error = resolve_class(&backend(&w.stranger), &w.drive, "recipe")
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(!error.contains(&recipe), "{error}");
+}
+
+/// The connection an assistant gets: its own agent, acting for `person`, in
+/// `drives`, printing short refs.
+async fn connected(
+    world: &World,
+    agent: &Agent,
+    person: &Agent,
+    drives: &[&str],
+    script: &str,
+) -> ShellResult {
+    let backend = DbBackend::new(&world.db, agent.subject.as_str(), ORIGIN)
+        .with_drive(drives.first().map(|d| d.to_string()))
+        .with_drives(drives.iter().map(|d| d.to_string()).collect())
+        .with_person(person.subject.as_str())
+        .with_signer(agent.clone())
+        .with_short_ids();
+    Shell::new(ShellHost { backend }, Limits::default())
+        .with_variable("DRIVE", drives.first().copied().unwrap_or_default())
+        .run(script)
+        .await
+}
+
+/// A world with a second drive that only the owner may read, a table of tasks
+/// in the first one, and profiles for the agents.
+async fn world_with_tasks(name: &str) -> (World, String, String) {
+    use crate::Storelike;
+    let w = world(name).await;
+    for (agent, name) in [
+        (&w.owner, "Anna de Vries"),
+        (&w.reader, "Bram Smit"),
+        (&w.stranger, "Carla Moon"),
+    ] {
+        let mut profile = agent.to_resource().unwrap();
+        profile
+            .set_unsafe(urls::NAME.into(), Value::String(name.into()))
+            .unwrap();
+        w.db.add_resource_opts(&profile, false, true, true)
+            .await
+            .unwrap();
+    }
+    ok(
+        &w,
+        &w.owner,
+        &format!("share {} --write {}", w.drive, w.reader.subject),
+    )
+    .await;
+    let class = class_in(&w, &w.drive, "Work", "task").await;
+    ok(
+        &w,
+        &w.owner,
+        &format!(
+            "set {class} 'recommends=[\"{}\",\"https://atomicdata.dev/task/v1/status\",\"https://atomicdata.dev/task/v1/assignees\",\"https://atomicdata.dev/task/v1/due-date\",\"https://atomicdata.dev/task/v1/repeat\"]'",
+            urls::NAME
+        ),
+    )
+    .await;
+    let table = ok(
+        &w,
+        &w.owner,
+        &format!(
+            "create --class table --json '{{\"name\":\"Chores\",\"classtype\":\"{class}\",\"{}\":{{\"https://atomicdata.dev/task/v1/status\":[\"https://atomicdata.dev/task/v1/todo\"]}}}}' | jq -r '.[\"@id\"]'",
+            super::ROW_DEFAULTS
+        ),
+    )
+    .await
+    .trim()
+    .to_string();
+    (w, class, table)
+}
+
+#[tokio::test]
+async fn a_row_of_a_table_needs_no_class_and_takes_people_by_name() {
+    let (w, class, table) = world_with_tasks("verbs_rows").await;
+
+    let row = ok(
+        &w,
+        &w.owner,
+        &format!("id=$(create --parent {table} name=Sweep assignees=bram due-date=2026-03-01 | jq -r '.[\"@id\"]'); cat $id"),
+    )
+    .await;
+    let row = &rows(&row)[0];
+    assert_eq!(row["is-a"][0], class.as_str(), "{row}");
+    assert_eq!(row["status"][0], "https://atomicdata.dev/task/v1/todo");
+    assert_eq!(row["assignees"][0], w.reader.subject.to_string());
+    assert!(row["created-at"].is_i64(), "{row}");
+
+    // What is given wins over the default, also when it is nothing.
+    let status = ok(
+        &w,
+        &w.owner,
+        &format!(
+            "for json in '{{\"name\":\"a\",\"status\":\"done\"}}' '{{\"name\":\"b\",\"status\":null}}'; do
+  cat $(create --parent {table} --json \"$json\" | jq -r '.[\"@id\"]') | jq -c '[.name, .status]'
+done"
+        ),
+    )
+    .await;
+    assert_eq!(
+        status,
+        "[\"a\",[\"https://atomicdata.dev/task/v1/done\"]]\n[\"b\",null]\n"
+    );
+
+    // Someone without access, and a parent that is no table.
+    for (script, parts) in [
+        (
+            format!("create --parent {table} name=x assignees=Carla"),
+            vec!["Nobody called 'Carla'", "Anna de Vries", "Bram Smit"],
+        ),
+        (
+            "create --parent $DRIVE name=x".to_string(),
+            vec!["--class", "not a table"],
+        ),
+    ] {
+        let failed = sh(&w, &w.owner, true, &script).await;
+        assert_ne!(failed.exit_code, 0, "{script}");
+        for part in parts {
+            assert!(failed.stderr.contains(part), "{part}: {}", failed.stderr);
+        }
+        assert!(!failed.stderr.contains("Carla Moon"), "{}", failed.stderr);
+    }
+
+    // Two people with one name: both are listed.
+    use crate::Storelike;
+    let mut profile = w.reader.to_resource().unwrap();
+    profile
+        .set_unsafe(urls::NAME.into(), Value::String("Anna Smit".into()))
+        .unwrap();
+    w.db.add_resource_opts(&profile, false, true, true)
+        .await
+        .unwrap();
+    let failed = sh(
+        &w,
+        &w.owner,
+        true,
+        &format!("create --parent {table} name=x assignees=Anna"),
+    )
+    .await;
+    for part in ["2 people", "Anna de Vries", "Anna Smit"] {
+        assert!(failed.stderr.contains(part), "{part}: {}", failed.stderr);
+    }
+}
+
+#[tokio::test]
+async fn tasks_are_listed_over_drives_and_ticked_off() {
+    let (w, _class, table) = world_with_tasks("verbs_tasks").await;
+    let private = new_drive(&w.db, &w.owner, "Private").await;
+    ok(
+        &w,
+        &w.owner,
+        &format!(
+            "create --parent {table} name=Sweep assignees=Anna due-date=2026-03-02 >/dev/null
+create --parent {table} name=Mop assignees=Bram due-date=2026-03-01 >/dev/null
+create --parent {table} name=Dust >/dev/null
+create --parent {table} --json '{{\"name\":\"Water\",\"assignees\":\"Anna\",\"status\":null,\"repeat\":[\"https://atomicdata.dev/task/v1/daily\"]}}' >/dev/null
+create --parent {private} --class folder name=Secret 'https://atomicdata.dev/task/v1/assignees={}' >/dev/null",
+            w.owner.subject
+        ),
+    )
+    .await;
+    let both = [w.drive.as_str(), private.as_str()];
+    let names = |text: &str| {
+        rows(text)
+            .iter()
+            .map(|row| row["name"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+
+    let all = connected(&w, &w.owner, &w.owner, &both, "tasks").await;
+    assert_eq!(all.exit_code, 0, "{}", all.stderr);
+    // By due date, undated last. Those two are made in the same second, which
+    // is all a resource outside a table says of its creation.
+    let mut listed = names(&all.stdout);
+    listed[3..].sort();
+    assert_eq!(listed, ["Mop", "Sweep", "Water", "Dust", "Secret"]);
+    let mop = &rows(&all.stdout)[0];
+    assert_eq!(mop["status"], "Todo");
+    assert_eq!(mop["assignees"][0], "Bram Smit");
+    assert_eq!(mop["due"], "2026-03-01");
+    assert_eq!(mop["table"], "Chores");
+    assert_eq!(mop["drive"], "Work");
+    assert!(mop.get("done").is_none(), "{mop}");
+
+    // The reader, acting for the owner: hers, but not what it cannot read.
+    for (args, expected) in [
+        ("--mine", vec!["Sweep", "Water"]),
+        ("--assignee Bram", vec!["Mop"]),
+        ("--assignee 'anna de vries' --due 2026-03-02", vec!["Sweep"]),
+        ("--status todo", vec!["Mop", "Sweep", "Dust"]),
+        ("--table chores --limit 1", vec!["Mop"]),
+        ("--drive Work --open --due 2026-03-01", vec!["Mop"]),
+        ("--done", vec![]),
+    ] {
+        let ran = connected(&w, &w.reader, &w.owner, &both, &format!("tasks {args}")).await;
+        assert_eq!(ran.exit_code, 0, "{args}: {}", ran.stderr);
+        assert_eq!(names(&ran.stdout), expected, "{args}");
+    }
+    let all = connected(
+        &w,
+        &w.reader,
+        &w.owner,
+        &both,
+        "tasks; tasks --drive Private",
+    )
+    .await;
+    assert!(!all.output.contains("Secret"), "{}", all.output);
+    let nothing = connected(&w, &w.stranger, &w.owner, &both, "tasks; tasks --mine").await;
+    assert_eq!(nothing.stdout, "", "{}", nothing.output);
+    for (args, part) in [
+        ("--status later", "The statuses here: Todo"),
+        ("--due soon", "YYYY-MM-DD"),
+        ("--assignee Zed", "Nobody called 'Zed'"),
+        ("--table nope", "No table 'nope'"),
+    ] {
+        let ran = connected(&w, &w.reader, &w.owner, &both, &format!("tasks {args}")).await;
+        assert_ne!(ran.exit_code, 0, "{args}");
+        assert!(ran.stderr.contains(part), "{args}: {}", ran.stderr);
+    }
+
+    // finish and reopen, by the short ref of the listing, signed as the reader.
+    let ran = connected(
+        &w,
+        &w.reader,
+        &w.owner,
+        &both,
+        "tasks --mine | jq -r '.[\"@id\"]' | xargs finish | jq -c '[.name, .done]'
+tasks --mine --open
+tasks --done | jq -c '[.name, .status, .done]'",
+    )
+    .await;
+    assert_eq!(ran.exit_code, 0, "{}", ran.stderr);
+    assert_eq!(
+        ran.stdout,
+        "[\"Sweep\",true]\n[\"Water\",true]\n[\"Sweep\",\"Done\",true]\n[\"Water\",\"Done\",true]\n"
+    );
+    // The repeating one was checked in, for today only, by the agent itself.
+    let water = ok(
+        &w,
+        &w.owner,
+        "id=$(query --class task --where name=Water | jq -r '.[\"@id\"]'); cat $id; log $id | head -1",
+    )
+    .await;
+    let water = rows(&water);
+    assert!(water[0].get("status").is_none(), "{}", water[0]);
+    assert!(water[0]["completed-at"].is_i64(), "{}", water[0]);
+    assert_eq!(water[1]["signer"], w.reader.subject.to_string());
+
+    let ran = connected(
+        &w,
+        &w.reader,
+        &w.owner,
+        &both,
+        "id=$(tasks --done | jq -r 'select(.name == \"Sweep\") | .[\"@id\"]'); reopen $id >/dev/null; tasks --mine --open | jq -r .name; reopen $id",
+    )
+    .await;
+    assert_eq!(ran.exit_code, 0, "{}", ran.stderr);
+    assert!(ran.stdout.starts_with("Sweep\n"), "{}", ran.stdout);
+    assert!(ran.stderr.contains("already open"), "{}", ran.stderr);
+
+    // Not a task, and no right to change it.
+    let ran = connected(&w, &w.owner, &w.owner, &both, "finish $DRIVE").await;
+    assert!(ran.stderr.contains("is not a task"), "{}", ran.stderr);
+    let mop = ok(
+        &w,
+        &w.owner,
+        "query --class task --where name=Mop | jq -r '.[\"@id\"]'",
+    )
+    .await;
+    let ran = connected(
+        &w,
+        &w.stranger,
+        &w.owner,
+        &both,
+        &format!("finish {}", mop.trim()),
+    )
+    .await;
+    assert!(ran.stderr.contains("may not read"), "{}", ran.stderr);
+}
+
+#[tokio::test]
+async fn subtasks_are_counted_and_a_table_may_have_its_own_status() {
+    let (w, class, table) = world_with_tasks("verbs_subtasks").await;
+    let made = ok(
+        &w,
+        &w.owner,
+        &format!(
+            "p=$(create --parent {table} name=Move | jq -r '.[\"@id\"]')
+create --class {class} --parent $p name=Pack completed-at=2026-01-01 >/dev/null
+create --class {class} --parent $p name=Carry assignees=Bram >/dev/null
+o=$(create --class ontology shortname=board description=x name=Board | jq -r '.[\"@id\"]')
+for tag in later now shipped; do create --class tag --parent $o shortname=$tag name=$tag | jq -r '.[\"@id\"]'; done",
+        ),
+    )
+    .await;
+    let tags: Vec<&str> = made.lines().collect();
+    let list = rows(&ok(&w, &w.owner, "tasks").await);
+    assert_eq!(list.len(), 2, "{list:?}");
+    let of = |name: &str| list.iter().find(|row| row["name"] == name).unwrap();
+    assert_eq!(of("Move")["subtasks"], "1/2");
+    assert_eq!(of("Carry")["subtaskOf"], of("Move")["@id"]);
+    assert_eq!(of("Carry")["table"], "Chores");
+
+    // Done moves a row to the option its table says means done.
+    let ran = ok(
+        &w,
+        &w.owner,
+        &format!(
+            "p=$(create --class property --parent $DRIVE shortname=stage description=x datatype=https://atomicdata.dev/datatypes/resourceArray | jq -r '.[\"@id\"]')
+v=https://atomicdata.dev/task/v1
+set {table} $v/status-property=$p $v/todo-status={} $v/doing-status={} $v/done-status={} >/dev/null
+r=$(create --parent {table} --json \"{{\\\"name\\\":\\\"Ship\\\",\\\"status\\\":null,\\\"$p\\\":[\\\"{}\\\"]}}\" | jq -r '.[\"@id\"]')
+tasks --status now | jq -r .name
+finish $r >/dev/null
+tasks --done | jq -c '[.name, .status]'",
+            tags[0], tags[1], tags[2], tags[1]
+        ),
+    )
+    .await;
+    assert_eq!(ran, "Ship\n[\"Ship\",\"shipped\"]\n");
+}
+
+#[tokio::test]
+async fn ls_puts_views_last_and_can_say_more() {
+    let (w, _, table) = world_with_tasks("verbs_ls").await;
+    ok(
+        &w,
+        &w.owner,
+        &format!(
+            "create --class https://atomicdata.dev/classes/View --parent {table} name=Board view-kind=table >/dev/null || exit 1
+create --parent {table} name=Sweep >/dev/null; create --parent {table} name=Wash >/dev/null"
+        ),
+    )
+    .await;
+    let names = ok(&w, &w.owner, &format!("ls {table} | jq -r .name")).await;
+    assert_eq!(names, "Sweep\nWash\nBoard\n");
+
+    let long = rows(&ok(&w, &w.owner, "ls -l").await);
+    let of = |name: &str| {
+        let found = long.iter().find(|row| row["name"] == name);
+        found.unwrap_or_else(|| panic!("no {name} in {long:?}"))
+    };
+    assert_eq!(of("Chores")["items"], 3);
+    assert_eq!(of("Plans")["items"], 3);
+    let modified = of("Chores")["modified"].as_str().unwrap();
+    assert!(
+        modified.starts_with("20") && modified.contains('T'),
+        "{modified}"
+    );
+    let short = rows(&ok(&w, &w.owner, "ls").await);
+    assert!(short[0].get("modified").is_none() && short[0].get("items").is_none());
+}
+
+/// A listing prints the start of each subject, and that works wherever a
+/// subject does: unquoted, from a file, through a pipe and in a value.
+#[tokio::test]
+async fn a_printed_ref_works_everywhere_and_is_never_stored() {
+    let w = world("verbs_refs").await;
+    let drives = [w.drive.as_str()];
+    let me = |script: &'static str| connected(&w, &w.owner, &w.owner, &drives, script);
+
+    let ran = me("ls | jq -r '.[\"@id\"]'; ls --full-ids | jq -r '.[\"@id\"]'").await;
+    let ids: Vec<&str> = ran.stdout.lines().collect();
+    assert_eq!(ids[0].len(), "atomic:".len() + 10, "{ids:?}");
+    assert!(ids[1].starts_with(ids[0]) && ids[1].len() > 80, "{ids:?}");
+
+    let ran = me("id=$(ls | jq -r '.[\"@id\"]')
+ls $id | jq -r .name
+echo $id > /tmp/id; cat $(cat /tmp/id) | jq -r .name
+ls $id | jq -r '.[\"@id\"]' | xargs cat | jq -r .name
+search Alpha --parent $id | jq -r '.[\"@id\"] | length'
+query --class folder --parent $id --where name=Beta | jq -r '.[\"@id\"] | length'
+new=$(create --class folder --parent $id name=Delta description=\"next to $id\" | jq -r '.[\"@id\"]')
+echo $new | wc -c
+echo \"{\\\"name\\\":\\\"Echo\\\",\\\"parent\\\":\\\"$new\\\"}\" | create --class folder --json - >/dev/null
+ls $new | jq -r .name
+set $new parent=$id > /dev/null
+cat $new | jq -r '.parent, .description, .[\"@id\"]'")
+    .await;
+    assert_eq!(ran.exit_code, 0, "{}", ran.stderr);
+    let whole = ids[1];
+    let lines: Vec<&str> = ran.stdout.lines().collect();
+    assert_eq!(
+        lines[..11],
+        ["Alpha", "Beta", "Gamma", "Plans", "Alpha", "Beta", "Gamma", "17", "17", "18", "Echo"]
+    );
+    assert_eq!(lines[11], whole, "a stored link is whole");
+    assert_eq!(lines[12], format!("next to {whole}"));
+    assert!(lines[13].len() > 80, "cat prints whole subjects");
+
+    // Unknown, and there but not readable: the same answer, and no write.
+    let hidden = ids[0].to_string();
+    let unknown = "atomic:AAAAAAAAAA";
+    let errors = [(&w.owner, unknown), (&w.stranger, hidden.as_str())].map(|(agent, id)| {
+        let (w, id) = (&w, id.to_string());
+        async move {
+            let ran = connected(w, agent, agent, &[w.drive.as_str()], &format!("cat {id}")).await;
+            assert_ne!(ran.exit_code, 0);
+            ran.stderr.replace(&id, "REF")
+        }
+    });
+    let [first, second] = errors;
+    let first = first.await;
+    assert!(first.contains("REF was not found"), "{first}");
+    assert_eq!(first, second.await);
+    let ran =
+        me("create --class folder name=Bad description=atomic:AAAAAAAAAA; ls | jq -r .name").await;
+    assert_eq!(ran.stdout, "Plans\n", "{}", ran.output);
+
+    // More than one resource: say which.
+    use crate::Storelike;
+    let mut twin = w.db.get_resource(&whole.into()).await.unwrap();
+    let other = format!("{}x{}", &whole[..20], &whole[21..]);
+    twin.set_subject(other.clone());
+    w.db.add_resource_opts(&twin, false, true, true)
+        .await
+        .unwrap();
+    let ran = connected(
+        &w,
+        &w.owner,
+        &w.owner,
+        &[w.drive.as_str()],
+        &format!("cat {hidden}"),
+    )
+    .await;
+    assert!(
+        ran.stderr.contains("is the start of 2 subjects") && ran.stderr.contains(&other),
+        "{}",
+        ran.stderr
     );
 }

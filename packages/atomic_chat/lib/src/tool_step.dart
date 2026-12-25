@@ -57,6 +57,8 @@ String toolLabel(ToolPart p, {Map<String, String> titles = const {}}) {
       return running ? 'Reading a file' : 'Read a file';
     case 'web_search_exa':
       return running ? 'Searching online' : 'Searched online';
+    case 'web_fetch_exa':
+      return running ? 'Reading a web page' : 'Read a web page';
     case 'edit_atomic_resource':
     case 'edit_document_resource':
       return running ? 'Editing a resource' : 'Edited a resource';
@@ -105,6 +107,17 @@ String? _createdName(Object? input) {
   return null;
 }
 
+/// How a host shows a step of its own tools ([ChatScreen.toolLook]): what it
+/// does, in words for the state it is in (running, done or failed).
+class ToolLook {
+  final String label;
+
+  /// The tool's usual icon when null.
+  final IconData? icon;
+
+  const ToolLook(this.label, {this.icon});
+}
+
 IconData _toolIcon(String name) => switch (name) {
       'semantic_search' || 'find_schema' => Icons.search,
       'sh' => Icons.terminal,
@@ -112,7 +125,7 @@ IconData _toolIcon(String name) => switch (name) {
       'get_atomic_resource' ||
       'read_file_resource' =>
         Icons.visibility_outlined,
-      'web_search_exa' => Icons.public,
+      'web_search_exa' || 'web_fetch_exa' => Icons.public,
       'edit_atomic_resource' || 'edit_document_resource' => Icons.edit_outlined,
       'get_schema' ||
       'read_skill' ||
@@ -162,7 +175,10 @@ class ToolStepRow extends StatefulWidget {
   final ToolPart part;
   final Map<String, String> titles;
 
-  const ToolStepRow(this.part, {super.key, this.titles = const {}});
+  /// The host's own words and icon for it, if any.
+  final ToolLook? look;
+
+  const ToolStepRow(this.part, {super.key, this.titles = const {}, this.look});
 
   @override
   State<ToolStepRow> createState() => _ToolStepRowState();
@@ -177,7 +193,8 @@ class _ToolStepRowState extends State<ToolStepRow> {
     final p = widget.part;
     final running = p.state.running;
     final failed = p.state == ToolState.outputError;
-    final label = toolLabel(p, titles: widget.titles);
+    final look = widget.look;
+    final label = look?.label ?? toolLabel(p, titles: widget.titles);
     final small = ChatTextStyles.of(context).status;
     final Widget status = running
         ? SizedBox(
@@ -210,7 +227,7 @@ class _ToolStepRowState extends State<ToolStepRow> {
               children: [
                 Row(
                   children: [
-                    Icon(_toolIcon(p.toolName),
+                    Icon(look?.icon ?? _toolIcon(p.toolName),
                         size: 15, color: c.textSecondary),
                     const SizedBox(width: 8),
                     Flexible(

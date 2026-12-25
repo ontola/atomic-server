@@ -8,11 +8,15 @@
  * `{method:'welcomeResult', callId, ok, payload}` where `payload` is the JSON
  * `{drive, landing}` on success, or the error text.
  *
+ * The practice tasks are in the drive's document, as on the web. AI is always
+ * among them: the app has its own.
+ *
  * Everything is written through this page's store to the app's Rust store, so
  * the new drive is a drive of the identity the app made a moment before.
  */
 import type { Store } from '@tomic/react';
 import { startWelcomeDrive } from '../helpers/startWelcomeDrive';
+import type { OnboardingTask } from '../helpers/tasks/onboardingBoard';
 import { adoptDriveOf } from './embedStore';
 
 export interface WelcomeDeps {
@@ -23,10 +27,20 @@ export interface WelcomeDeps {
   flush: () => Promise<void>;
   post: (message: string) => void;
   build?: typeof startWelcomeDrive;
+  tasks?: () => Promise<OnboardingTask[]>;
 }
 
+const welcomeTasks = async () =>
+  (await import('./onboardingCall')).practiceTasks(true, true);
+
 export async function welcomeCall(
-  { store, flush, post, build = startWelcomeDrive }: WelcomeDeps,
+  {
+    store,
+    flush,
+    post,
+    build = startWelcomeDrive,
+    tasks = welcomeTasks,
+  }: WelcomeDeps,
   callId: number,
   personalDrive: string,
 ): Promise<void> {
@@ -39,8 +53,7 @@ export async function welcomeCall(
     await store.getResource(personalDrive);
     await adoptDriveOf(store, personalDrive);
 
-    const result = await build(store, personalDrive);
-
+    const result = await build(store, personalDrive, await tasks());
     await flush();
     payload = JSON.stringify(result);
   } catch (e) {

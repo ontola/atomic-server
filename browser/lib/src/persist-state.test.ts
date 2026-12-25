@@ -27,6 +27,47 @@ describe('Store.persistState', () => {
     ({ kind: 'loro', snapshot, lastCommit }) as const;
   const snapshot = new Uint8Array([1, 2, 3]);
 
+  it.each([true, false])(
+    'keeps merge and replace separate for identical bytes (exact %s)',
+    async exact => {
+      const store = new Store();
+      const { db, put, settleAll } = fakeDb();
+      const writes = [false, true, true, false].map(replace =>
+        store.persistState(
+          db,
+          'atomic:x',
+          { ...row(snapshot), replace },
+          { exact },
+        ),
+      );
+      expect(put).toHaveBeenCalledTimes(4);
+      expect(put).toHaveBeenNthCalledWith(
+        2,
+        'atomic:x',
+        snapshot,
+        undefined,
+        undefined,
+        true,
+      );
+      await settleAll();
+      await Promise.all(writes);
+    },
+  );
+
+  it('retries a replacement after a failed flush', async () => {
+    const store = new Store();
+    const { db, put, settleAll } = fakeDb();
+    put.mockRejectedValueOnce(new Error('flush failed'));
+    const replace = { ...row(snapshot), replace: true };
+    await expect(store.persistState(db, 'atomic:x', replace)).rejects.toThrow(
+      'flush failed',
+    );
+    const retry = store.persistState(db, 'atomic:x', replace);
+    await settleAll();
+    await retry;
+    expect(put).toHaveBeenCalledTimes(2);
+  });
+
   it('writes an unchanged state once', async () => {
     const store = new Store();
     const { db, put, settleAll } = fakeDb();

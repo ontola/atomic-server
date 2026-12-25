@@ -66,18 +66,7 @@ impl World {
         for a in [&anna, &bert] {
             store.add_resource(&a.to_resource().unwrap()).await.unwrap();
         }
-        let anna_drive = create_as(
-            &store,
-            &anna,
-            urls::DRIVE,
-            None,
-            "Anna's drive",
-            vec![
-                (urls::WRITE, agents(&[&anna])),
-                (urls::READ, agents(&[&anna])),
-            ],
-        )
-        .await;
+        let anna_drive = store.ensure_private_drive_for(&anna).await.unwrap();
         let inbox = create_as(
             &store,
             &anna,
@@ -2031,4 +2020,351 @@ async fn a_mention_in_an_item_whose_task_comes_later_skips_only_the_assignee() {
         "{d:?}"
     );
     assert_eq!(d[1].body, "Bert: @Anna and @Carol");
+}
+
+/// Bert makes a drive with an Inbox that mails and pushes to him and follows
+/// the council, then gives the drive to `to`. Returns the drive and the Inbox.
+async fn given_away(w: &World, to: &Agent) -> (String, String) {
+    let drive = create_as(
+        &w.store,
+        &w.bert,
+        urls::DRIVE,
+        None,
+        "For you",
+        vec![
+            (urls::WRITE, agents(&[&w.bert])),
+            (urls::READ, agents(&[&w.bert])),
+        ],
+    )
+    .await;
+    let inbox = create_as(
+        &w.store,
+        &w.bert,
+        INBOX_CLASS,
+        Some(&drive),
+        "Inbox",
+        vec![(NOTIFY_EMAIL, Value::String("bert@example.test".into()))],
+    )
+    .await;
+    push_as(w, &w.bert, &inbox, "https://push.example.test/up/bert").await;
+    let follow = vec![
+        (urls::ABOUT, Value::AtomicUrl(w.council.as_str().into())),
+        (FOLLOW_LEVEL, Value::String("everything".into())),
+    ];
+    create_as(&w.store, &w.bert, FOLLOW, Some(&inbox), "Follow", follow).await;
+    edit_as(&w.store, &w.bert, &drive, urls::READ, agents(&[to])).await;
+    edit_as(&w.store, &w.bert, &drive, urls::WRITE, agents(&[to])).await;
+    (drive, inbox)
+}
+
+/// `agent` names `drive` as their private drive.
+async fn name_drive(w: &World, agent: &Agent, drive: &str) {
+    let named = Value::AtomicUrl(drive.into());
+    let profile = agent.subject.as_str();
+    edit_as(&w.store, agent, profile, urls::PRIVATE_DRIVE, named).await;
+}
+
+/// A drive Anna made herself and her agent names, as older accounts have.
+async fn older_drive(w: &World) -> String {
+    let own = vec![
+        (urls::WRITE, agents(&[&w.anna])),
+        (urls::READ, agents(&[&w.anna])),
+    ];
+    let drive = create_as(&w.store, &w.anna, urls::DRIVE, None, "Older", own).await;
+    name_drive(w, &w.anna, &drive).await;
+    drive
+}
+
+async fn push_as(w: &World, by: &Agent, inbox: &str, endpoint: &str) {
+    let props = vec![(PUSH_ENDPOINT, Value::String(endpoint.into()))];
+    create_as(&w.store, by, PUSH_REGISTRATION, Some(inbox), "Phone", props).await;
+}
+
+#[tokio::test]
+async fn an_inbox_from_someone_else_fills_and_sends_nothing_out() {
+    let w = World::new().await;
+    let carl = person(&w.store, "Carl").await;
+    let team = team(&w, &[&w.anna, &carl]).await;
+    given_away(&w, &carl).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let row = create_as(&w.store, &w.anna, MEETING, Some(&team), "Secret", vec![]).await;
+    edit_as(&w.store, &w.anna, &row, ASSIGNEES, agents(&[&carl])).await;
+    let told: Vec<_> = n.tick(later()).await.unwrap();
+    assert!(told.iter().any(|d| d.kind == "assigned"), "{told:?}");
+    for d in &told {
+        assert_eq!(d.email, None, "{d:?}");
+        assert!(d.push_endpoints.is_empty(), "{d:?}");
+    }
+
+    // Carl's app keeps his address in his private drive.
+    let home = w.store.ensure_private_drive_for(&carl).await.unwrap();
+    let mail = vec![(NOTIFY_EMAIL, Value::String("carl@example.test".into()))];
+    let inbox = create_as(&w.store, &carl, INBOX_CLASS, Some(&home), "Inbox", mail).await;
+    push_as(&w, &carl, &inbox, "https://push.example.test/up/carl").await;
+    let owner = n.owners().await.remove(&pure(&inbox)).unwrap();
+    assert_eq!(owner.prefs.email.as_deref(), Some("carl@example.test"));
+    assert_eq!(
+        owner.prefs.push_endpoints,
+        vec!["https://push.example.test/up/carl".to_string()]
+    );
+}
+
+/// Writes `props` on `subject` the way a peer's sync does: without a commit.
+async fn sync_as(w: &World, by: &Agent, drive: &str, subject: &str, props: &[(&str, Value)]) {
+    use crate::sync::{engine, protocol};
+    let pure = Subject::from(subject).pure_id();
+    let doc = w
+        .store
+        .get_resource(&Subject::from(subject))
+        .await
+        .unwrap()
+        .build_state_doc()
+        .unwrap();
+    for (p, v) in props {
+        doc.set_property(p, v).unwrap();
+    }
+    let bytes = doc.export_snapshot();
+    for frame in protocol::encode_sync_push_chunks(drive, &[(pure.as_str(), &bytes[..])]) {
+        let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+        let taken = engine::import_sync_push(&push, &w.store, &ForAgent::from(by), false).await;
+        assert_eq!(taken.ok().map(|t| t.0), Some(1));
+    }
+}
+
+/// An Inbox and a device that were folders first, in a drive two people
+/// wrote, which is not a private drive once it has one writer.
+#[tokio::test]
+async fn only_the_private_drive_sends_out() {
+    for (made_by_anna, synced) in [(false, true), (false, false), (true, false)] {
+        let w = World::new().await;
+        let maker = if made_by_anna { &w.anna } else { &w.bert };
+        let both = vec![
+            (urls::WRITE, agents(&[&w.anna, &w.bert])),
+            (urls::READ, agents(&[&w.anna, &w.bert])),
+        ];
+        let drive = create_as(&w.store, maker, urls::DRIVE, None, "Ours", both).await;
+        let inbox = create_as(&w.store, &w.anna, urls::FOLDER, Some(&drive), "A", vec![]).await;
+        let device = create_as(&w.store, &w.anna, urls::FOLDER, Some(&inbox), "B", vec![]).await;
+        let class = |c: &str| (urls::IS_A, Value::ResourceArray(vec![c.into()]));
+        let text = |s: &str| Value::String(s.into());
+        for (subject, props) in [
+            (
+                &inbox,
+                [
+                    class(INBOX_CLASS),
+                    (NOTIFY_EMAIL, text("bert@example.test")),
+                ],
+            ),
+            (
+                &device,
+                [
+                    class(PUSH_REGISTRATION),
+                    (PUSH_ENDPOINT, text("https://push.example.test/up/bert")),
+                ],
+            ),
+        ] {
+            if synced {
+                sync_as(&w, &w.bert, &drive, subject, &props).await;
+            } else {
+                for (p, v) in props.into_iter().rev() {
+                    edit_as(&w.store, &w.bert, subject, p, v).await;
+                }
+                edit_as(&w.store, &w.anna, subject, urls::NAME, text("Old papers")).await;
+            }
+        }
+        edit_as(&w.store, &w.bert, &drive, urls::READ, agents(&[&w.anna])).await;
+        edit_as(&w.store, &w.bert, &drive, urls::WRITE, agents(&[&w.anna])).await;
+        let owners = w.notifier().owners().await;
+        let given = &owners[&pure(&inbox)];
+        let row = w
+            .store
+            .get_resource(&Subject::from(inbox.as_str()))
+            .await
+            .unwrap();
+        assert!(w.notifier().set_by(&row, &w.anna.subject.to_string()).await);
+        assert_eq!(given.agent, w.anna.subject.to_string());
+        assert_eq!(given.prefs.email, None, "{made_by_anna} {synced}");
+        assert!(given.prefs.push_endpoints.is_empty());
+        assert_eq!(given.drive, InboxDrive::Other);
+        assert_eq!(owners[&pure(&w.inbox)].drive, InboxDrive::Derived);
+    }
+}
+
+#[tokio::test]
+async fn an_own_inbox_goes_before_one_that_was_given() {
+    let w = World::new().await;
+    let dirk = Agent::new(Some("Dirk")).unwrap();
+    w.store
+        .add_resource(&dirk.to_resource().unwrap())
+        .await
+        .unwrap();
+    // Several, since a map has no order.
+    for _ in 0..4 {
+        given_away(&w, &w.anna).await;
+        given_away(&w, &dirk).await;
+    }
+    let team = team(&w, &[&w.anna, &w.bert, &dirk]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let row = create_as(&w.store, &w.bert, MEETING, Some(&team), "Plan", vec![]).await;
+    edit_as(&w.store, &w.bert, &row, ASSIGNEES, agents(&[&w.anna])).await;
+    let told = n.tick(later()).await.unwrap();
+    let [told] = told.as_slice() else {
+        panic!("{told:?}");
+    };
+    assert_eq!(told.email.as_deref(), Some("anna@example.test"));
+    assert_eq!(w.inbox_items().await.len(), 1);
+
+    // Dirk has a private drive without an Inbox: he gets one there.
+    let own = vec![
+        (urls::WRITE, agents(&[&dirk])),
+        (urls::READ, agents(&[&dirk])),
+    ];
+    let private = create_as(&w.store, &dirk, urls::DRIVE, None, "Dirk", own).await;
+    edit_as(
+        &w.store,
+        &dirk,
+        dirk.subject.as_str(),
+        urls::PRIVATE_DRIVE,
+        Value::AtomicUrl(private.as_str().into()),
+    )
+    .await;
+    let row = create_as(&w.store, &w.bert, MEETING, Some(&team), "Next", vec![]).await;
+    edit_as(&w.store, &w.bert, &row, ASSIGNEES, agents(&[&dirk])).await;
+    let told = n.tick(later() + 60_000).await.unwrap();
+    assert_eq!(told.len(), 1, "{told:?}");
+    let drive = w.store.get_resource(&Subject::from(private)).await.unwrap();
+    let inbox = subjects(&drive, INBOX);
+    let owners = n.owners().await;
+    assert_eq!(owners[&pure(&inbox[0])].drive, InboxDrive::Named);
+    let written = w
+        .store
+        .get_resource(&Subject::from(told[0].notification.clone()))
+        .await
+        .unwrap();
+    assert_eq!(
+        text(&written, urls::PARENT).map(|p| pure(&p)),
+        Some(pure(&inbox[0]))
+    );
+}
+
+#[tokio::test]
+async fn addresses_in_an_inbox_the_server_made_keep_working() {
+    let w = World::new().await;
+    let drive = older_drive(&w).await;
+    let inbox = ensure_inbox(&w.store, &drive).await.unwrap();
+    let mail = |a: &str| Value::String(a.into());
+    let server = w.store.get_default_agent().unwrap();
+    edit_as(&w.store, &server, &inbox, NOTIFY_EMAIL, mail("a@x.test")).await;
+    let n = w.notifier();
+    let email = |owners: HashMap<String, Owner>| owners[&pure(&inbox)].prefs.email.clone();
+    assert_eq!(email(n.owners().await).as_deref(), Some("a@x.test"));
+    edit_as(&w.store, &w.anna, &inbox, NOTIFY_EMAIL, mail("b@x.test")).await;
+    assert_eq!(email(n.owners().await).as_deref(), Some("b@x.test"));
+
+    // A device somebody else registered is not Anna's.
+    push_as(&w, &w.bert, &inbox, "https://push.example.test/up/bert").await;
+    let owners = n.owners().await;
+    assert!(owners[&pure(&inbox)].prefs.push_endpoints.is_empty());
+
+    // As a synced copy has it: no commits kept, the creation says who.
+    let anna = &w.inbox;
+    let prefix = Subject::from(anna.clone()).pure_id();
+    for row in w.store.kv.scan_prefix(Tree::Envelopes, prefix.as_bytes()) {
+        w.store.kv.remove(Tree::Envelopes, &row.unwrap().0).unwrap();
+    }
+    let owners = n.owners().await;
+    assert_eq!(
+        owners[&pure(anna)].prefs.email.as_deref(),
+        Some("anna@example.test")
+    );
+}
+
+#[tokio::test]
+async fn the_derived_private_drive_goes_before_an_older_one() {
+    let w = World::new().await;
+    let older = older_drive(&w).await;
+    // Several, since the lowest id wins between equals.
+    for _ in 0..8 {
+        let mail = vec![(NOTIFY_EMAIL, Value::String("older@example.test".into()))];
+        create_as(&w.store, &w.anna, INBOX_CLASS, Some(&older), "Inbox", mail).await;
+    }
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let n = w.notifier();
+    n.tick(crate::utils::now()).await.unwrap();
+    let row = create_as(&w.store, &w.bert, MEETING, Some(&team), "Plan", vec![]).await;
+    edit_as(&w.store, &w.bert, &row, ASSIGNEES, agents(&[&w.anna])).await;
+    let told = n.tick(later()).await.unwrap();
+    let [told] = told.as_slice() else {
+        panic!("{told:?}");
+    };
+    assert_eq!(told.email.as_deref(), Some("anna@example.test"));
+    assert_eq!(w.inbox_items().await.len(), 1);
+}
+
+/// What an Inbox says about how to reach its owner, without the address.
+async fn set_preferences(w: &World, by: &Agent, inbox: &str) {
+    let text = |s: &str| Value::String(s.into());
+    let muted = Value::Json(serde_json::json!(["comment"]));
+    for (p, v) in [
+        (EMAIL_FREQUENCY, text("daily")),
+        (NOTIFY_LANGUAGE, text("nl")),
+        (MUTED_KINDS, muted),
+    ] {
+        edit_as(&w.store, by, inbox, p, v).await;
+    }
+}
+
+#[tokio::test]
+async fn the_inbox_of_the_named_drive_keeps_its_preferences() {
+    let w = World::new().await;
+    let n = w.notifier();
+    let kept = |owner: &Owner| {
+        assert_eq!(owner.prefs.email_frequency, Frequency::Daily);
+        assert_eq!(owner.prefs.language, "nl");
+        assert_eq!(owner.prefs.muted_kinds, vec!["comment".to_string()]);
+    };
+
+    // Her own older drive: private, so its address counts.
+    let older = older_drive(&w).await;
+    let inbox = ensure_inbox(&w.store, &older).await.unwrap();
+    let mail = Value::String("older@example.test".into());
+    edit_as(&w.store, &w.anna, &inbox, NOTIFY_EMAIL, mail).await;
+    set_preferences(&w, &w.anna, &inbox).await;
+    let owner = n.private_owner(w.anna.subject.as_str()).await.unwrap();
+    assert_eq!(owner.inbox, pure(&inbox));
+    assert_eq!(owner.drive, InboxDrive::Named);
+    assert_eq!(owner.prefs.email.as_deref(), Some("older@example.test"));
+    kept(&owner);
+
+    // A drive somebody else made: it fills, and its address does not count.
+    let dirk = person(&w.store, "Dirk").await;
+    let (drive, inbox) = given_away(&w, &dirk).await;
+    let link = Value::AtomicUrl(inbox.as_str().into());
+    edit_as(&w.store, &dirk, &drive, INBOX, link).await;
+    set_preferences(&w, &dirk, &inbox).await;
+    name_drive(&w, &dirk, &drive).await;
+    let owner = n.private_owner(dirk.subject.as_str()).await.unwrap();
+    assert_eq!(owner.inbox, pure(&inbox));
+    assert_eq!(owner.drive, InboxDrive::Other);
+    assert_eq!(owner.prefs.email, None);
+    kept(&owner);
+}
+
+#[tokio::test]
+async fn a_known_owner_keeps_their_devices() {
+    let w = World::new().await;
+    older_drive(&w).await;
+    push_as(&w, &w.anna, &w.inbox, "https://push.example.test/up/anna").await;
+    let n = w.notifier();
+    let anna = w.anna.subject.to_string();
+    let mut owners = HashMap::from([(
+        anna.clone(),
+        n.owners().await.remove(&pure(&w.inbox)).unwrap(),
+    )]);
+    let owner = n.owner_for(&anna, &mut owners).await.unwrap();
+    assert_eq!(owner.inbox, pure(&w.inbox));
+    assert_eq!(owner.prefs.push_endpoints.len(), 1);
+    assert_eq!(owners[&anna].prefs.push_endpoints.len(), 1);
 }

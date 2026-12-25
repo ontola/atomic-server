@@ -278,6 +278,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "tracing-android",
  "tracing-subscriber",
@@ -286,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "atomic_lib"
-version = "0.42.2"
+version = "0.42.3"
 dependencies = [
  "anyhow",
  "argon2",
@@ -310,6 +311,7 @@ dependencies = [
  "loro",
  "miniz_oxide",
  "pkarr",
+ "quick_cache",
  "rand 0.8.8",
  "redb",
  "regex",
@@ -332,6 +334,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "webpki-roots",
+ "windows-registry",
  "x-wing",
  "x25519-dalek",
 ]
@@ -1170,9 +1173,9 @@ dependencies = [
 
 [[package]]
 name = "evalexpr"
-version = "13.1.0"
+version = "11.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25929004897f2bbab309121a60400d36992f6d911d09baa6c172f6cc55706601"
+checksum = "b6aff27af350e7b53e82aac3e5ab6389abd8f280640ac034508dff0608c4c7e5"
 
 [[package]]
 name = "fastrand"

@@ -69,8 +69,24 @@ Fuzzy:
 3. Longer tokens: trigram candidates, then
    `min_prefix_levenshtein(q, term) ≤ 1`.
 
-Not in this engine: distance 2, stemming, phrase positions, Lucene query
-language. Table `contains` still planned via this index.
+Query syntax (`lib/src/search/syntax.rs`): `"words in a row"`, `-word`,
+`-"some words"` and `OR` between alternatives. Quoted and left-out words match
+as spelled, without typos or prefixes. The index stores no word positions:
+words in a row are checked in the stored text, best hits first, until there are
+enough. Only documents with all those words in one field are read, and at most
+`MAX_PHRASE_READS` per query; past that, a document that needs a read is not
+returned, and the search is reported as incomplete (`QueryTimings::incomplete`,
+`onIncomplete` in `Store.search`, a line on the search page). `/search` reports
+it only to an agent that may read every one of the given `parents`: the reads
+are counted before any rights check. An unclosed quote is ignored, so typing one is harmless.
+
+Inside longer words: a token of 5+ letters also matches terms of 12+ that
+contain it (Dutch `begroting` finds `meerjarenbegroting`), through the trigram
+rows that exist for long terms anyway, at most 1000 terms per token and ranked
+last. Shorter compounds are not found by their last part.
+
+Not in this engine: distance 2, stemming, phrase positions, brackets, Lucene
+query language. Table `contains` still planned via this index.
 
 ## Upgrade
 

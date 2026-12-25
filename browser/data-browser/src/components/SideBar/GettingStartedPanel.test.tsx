@@ -6,9 +6,7 @@ import { OnboardingTasks, practiceTasks } from './GettingStartedPanel';
 const store = {};
 const here = { subject: 'drive' };
 let writers = ['me'];
-let hidden: string[] = [];
 let welcome: string | undefined;
-const fresh = new WeakMap<object, { drive: string; table: string }>();
 
 vi.mock('@tomic/react', () => ({
   core: { properties: { write: 'write' } },
@@ -26,9 +24,6 @@ vi.mock('@components/AI/AISettingsContext', () => ({
   useAISettings: () => ({ enableAI: true }),
 }));
 vi.mock('@hooks/useIsPrivateDrive', () => ({ useIsPrivateDrive: () => false }));
-vi.mock('@hooks/useLocalStorage', () => ({
-  useLocalStorage: () => [hidden, vi.fn()],
-}));
 vi.mock('@hooks/useOnboardingProgress', () => ({
   onboardingKeys: { welcomeDrive: () => 'welcome' },
   useEditedWelcomeDocument: () => false,
@@ -37,14 +32,10 @@ vi.mock('@hooks/useUserSetting', () => ({
   userSettingProps: {},
   useUserSetting: () => [welcome],
 }));
-vi.mock('@helpers/startWelcomeDrive', () => ({
-  get newWelcomeDrive() {
-    return fresh;
-  },
-}));
 vi.mock('@helpers/tasks/onboardingBoard', () => ({}));
+let accountService: string | undefined;
 vi.mock('@helpers/managed/cloudSync', () => ({
-  getAccountServiceUrl: () => undefined,
+  getAccountServiceUrl: () => accountService,
 }));
 let native = false;
 vi.mock('@helpers/tauri', () => ({ isRunningInTauri: () => native }));
@@ -54,37 +45,44 @@ it('never renders a second panel, link or progress list in the sidebar', () => {
   expect(render()).toBe('');
   welcome = here.subject;
   expect(render()).toBe('');
-  fresh.set(store, { drive: here.subject, table: 'tasks' });
-  expect(render()).toBe('');
-  hidden = ['gettingstarted'];
-  expect(render()).toBe('');
   writers = ['another owner'];
   expect(render()).toBe('');
 });
 
-it('leads with personal setup and creation, leaving the task controls for last', () => {
+it('leads with something to try, then personal setup, and the task controls last', () => {
   const steps = practiceTasks(true, true);
-  expect(steps.slice(0, 4).map(step => step.id)).toEqual([
+  expect(steps.slice(0, 3).map(step => step.id)).toEqual([
+    'edit',
     'profile',
     'name',
-    'edit',
-    'create',
   ]);
+  const first = steps.filter(step => !step.more);
+  expect(first.length).toBeLessThanOrEqual(7);
+  // One list after the other, in the document as in My tasks.
+  expect(steps.slice(0, first.length)).toEqual(first);
   expect(steps.slice(-2).map(step => step.id)).toEqual(['timer', 'finish']);
   expect(steps.at(-2)?.description).toContain('Pause');
   expect(steps.at(-1)?.description).toContain('circle');
   expect(steps.every(step => step.title && step.description)).toBe(true);
   expect(new Set(steps.map(step => step.id)).size).toBe(steps.length);
   expect(steps.map(step => step.id)).toEqual(
-    expect.arrayContaining([
-      'create',
-      'name',
-      'invite',
-      'ai',
-      'app',
-      'desktop',
-    ]),
+    expect.arrayContaining(['name', 'invite', 'ai', 'app', 'desktop']),
   );
+});
+
+it('asks to register before inviting, only where there is an account service', () => {
+  const ids = () => practiceTasks(true, true).map(step => step.id);
+  expect(ids()).not.toContain('save');
+  accountService = 'https://accounts.example';
+
+  try {
+    expect(ids().indexOf('save')).toBe(ids().indexOf('invite') - 1);
+    expect(practiceTasks(false, true).map(step => step.id)).not.toContain(
+      'save',
+    );
+  } finally {
+    accountService = undefined;
+  }
 });
 
 it('never asks people to share or rename their private drive or use unavailable tools', () => {
@@ -94,6 +92,7 @@ it('never asks people to share or rename their private drive or use unavailable 
     'table',
     'form',
     'message',
+    'connect',
     'desktop',
     'timer',
     'finish',

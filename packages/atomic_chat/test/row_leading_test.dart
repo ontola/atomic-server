@@ -284,7 +284,7 @@ void main() {
       expect(inRow('Carol', find.text('C')), findsOneWidget);
       expect(rowOf('Bob').shape, RowShape.circle);
       // A group: its own icon, no initial.
-      expect(inRow('Bob, Carol', find.byIcon(Icons.groups_outlined)), findsOneWidget);
+      expect(inRow('Bob, Carol', find.byIcon(ClassIcons.people)), findsOneWidget);
       // Resources.
       expect(inRow('Plain doc', find.byIcon(ClassIcons.document)), findsOneWidget);
       expect(inRow('Fox doc', find.text('🦊')), findsOneWidget);
@@ -304,7 +304,7 @@ void main() {
       for (final t in ['Bob', 'Carol', 'Bob, Carol', 'Plain doc', 'Fox doc', 'Pic doc', 'Dora wrote']) {
         final lead = tester.getRect(inRow(t, find.byType(RowLeading)));
         expect(lead.size, Size.square(SidebarMetrics.touch.iconSlot), reason: t);
-        expect(lead.left, SidebarMetrics.touch.hPad, reason: t);
+        expect(lead.left, SidebarMetrics.touch.titleX(1, icon: false), reason: t);
         xs.add(tester.getRect(find.text(t).first).left);
       }
       expect(xs.length, 1, reason: 'text starts at one x: $xs');

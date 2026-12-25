@@ -3,12 +3,13 @@
 //! per row.
 
 use super::{
+    blocked::BlockList,
     own_profile::own_profile,
     profiles::{same_agent, short_agent, AgentProfiles},
     recents::{ActivityKind, RecentsIndex},
     rows::{
-        emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, with_icon,
-        DriveCache, AI_CHAT,
+        emoji_of, first_class, name_of, picture_fields, resource_row, row_resource, title_of,
+        with_icon, DriveCache, AI_CHAT,
     },
     LocalWritePusher,
 };
@@ -201,8 +202,9 @@ pub async fn agent_name(store: &Db, profiles: &AgentProfiles, agent: &str) -> Op
 /// What other agents changed lately in the person's drives, newest first, by
 /// whom; `drive` keeps one drive's. This device's own agent's changes are
 /// left out (they are in Recents), in any spelling of its subject, and so are
-/// changes nobody can be named for (see [`super::recents`]). Read from the
-/// recents index, which the store's change events keep.
+/// changes nobody can be named for (see [`super::recents`]) or by someone this
+/// person blocked. Read from the recents index, which the store's change
+/// events keep.
 pub async fn list_activity(
     store: &Db,
     recents: &RecentsIndex,
@@ -214,14 +216,14 @@ pub async fn list_activity(
 }
 
 /// The feed's entries in paging order (newest first, ties by subject): those
-/// after `before` (an entry's `(at, subject)`), at most `limit`.
+/// after `before` (an entry's `(at, subject)`), at most `limit`, without those
+/// by an agent that is `hidden`.
 fn activity_entries(
     recents: &RecentsIndex,
-    own: Option<&str>,
+    hidden: &impl Fn(&str) -> bool,
     drive: Option<&str>,
     before: Option<(i64, &str)>,
     limit: usize,
-    include_own: bool,
     unattributed: bool,
 ) -> Vec<super::recents::Activity> {
     let mut entries: Vec<_> = recents
@@ -231,7 +233,7 @@ fn activity_entries(
             let Some(actor) = a.actor.as_deref() else {
                 return unattributed;
             };
-            if !include_own && own.is_some_and(|own| same_agent(own, actor)) {
+            if hidden(actor) {
                 return false;
             }
             drive.is_none_or(|d| drive_key(&a.drive) == d)
@@ -290,27 +292,16 @@ async fn list_activity_rows(
         .get_default_agent()
         .ok()
         .map(|a| a.subject.to_string());
+    let blocked = BlockList::read(store).await;
+    let hidden = |actor: &str| {
+        blocked.contains(actor)
+            || (!include_own && own.as_deref().is_some_and(|own| same_agent(own, actor)))
+    };
     let drive = drive.map(drive_key);
     // The window this page covers, with the entries nobody is named for yet.
-    let window = activity_entries(
-        recents,
-        own.as_deref(),
-        drive.as_deref(),
-        before,
-        limit,
-        include_own,
-        true,
-    );
+    let window = activity_entries(recents, &hidden, drive.as_deref(), before, limit, true);
     refine_with_server(recents, profiles, window).await;
-    let entries = activity_entries(
-        recents,
-        own.as_deref(),
-        drive.as_deref(),
-        before,
-        limit,
-        include_own,
-        false,
-    );
+    let entries = activity_entries(recents, &hidden, drive.as_deref(), before, limit, false);
 
     let mut names: HashMap<String, Option<String>> = Default::default();
     for a in &entries {
@@ -452,6 +443,8 @@ pub async fn forget_drive(
     // Older clients saved their list on the Agent. A device can have both
     // lists, and may have opened a drive before its private drive arrived.
     let agent = store.get_default_agent()?;
+    let one_at_a_time = crate::db::bring_along::lock_drive_lists().await;
+    let mut changed = Vec::new();
     for owner in [Subject::from(home.as_str()), agent.subject] {
         if !store.has_resource_locally(&owner.pure_id()) {
             continue;
@@ -466,8 +459,12 @@ pub async fn forget_drive(
             continue;
         }
         resource.set_unsafe(urls::DRIVES.into(), Value::ResourceArray(kept))?;
-        let response = node.save_locally(&mut resource).await?;
-        pusher.push(&response).await;
+        changed.push(node.save_locally(&mut resource).await?);
+    }
+    store.change_waiting_drives(&home, |w| w.retain(|d| drive_key(d) != target))?;
+    drop(one_at_a_time);
+    for response in &changed {
+        pusher.push(response).await;
     }
     store.retain_opened_drives(|d| drive_key(d) != target)
 }
@@ -499,13 +496,14 @@ pub async fn list_recent_resources(
 
 /// What the web sidebar leaves out of a drive's child list: the standard
 /// folders a drive points at (default ontology, Comments, AI Chats, Inbox,
-/// Trash), AI chats (the AI sidebar reaches them) and a private
+/// Trash, Contacts), AI chats (the AI sidebar reaches them) and a private
 /// note about an agent. `browser/data-browser/src/hooks/useVisibleDriveChildren.ts`.
-fn hidden_from_children(parent: &Resource) -> std::collections::HashSet<String> {
+pub(super) fn hidden_from_children(parent: &Resource) -> std::collections::HashSet<String> {
     [
         urls::DEFAULT_ONTOLOGY,
         urls::COMMENTS_FOLDER,
         urls::TRASH_FOLDER,
+        urls::CONTACTS_TABLE,
         AI_CHATS_FOLDER,
         super::notifications::INBOX,
     ]
@@ -514,6 +512,15 @@ fn hidden_from_children(parent: &Resource) -> std::collections::HashSet<String> 
     .filter(|s| !s.is_empty())
     .map(|s| crate::identifiers::canonicalize_scheme(&s))
     .collect()
+}
+
+/// Is it an invite (a Contact with `invitedTo`) right under a drive, so not
+/// filed in the Contacts table? One in a folder, or a Contact made by hand, is
+/// listed. `isInviteContact` in the web app's `hiddenFromChildLists.ts`.
+pub(super) fn is_loose_invite(parent: &Resource, child: &Resource) -> bool {
+    child.has_class(urls::CONTACT)
+        && child.get(urls::INVITED_TO).is_ok()
+        && parent.has_class(urls::DRIVE)
 }
 
 /// `ai.properties.aiChatsFolder` (`browser/lib/src/ontologies/ai.ts`).
@@ -575,7 +582,11 @@ pub async fn list_children(store: &Db, parent: &str, limit: usize) -> AtomicResu
         let Some(resource) = row_resource(store, &Subject::from(subject.as_str())).await else {
             continue;
         };
-        if resource.has_class(AI_CHAT) {
+        if resource.has_class(AI_CHAT)
+            || parent_resource
+                .as_ref()
+                .is_some_and(|p| is_loose_invite(p, &resource))
+        {
             continue;
         }
         let about = resource
@@ -583,6 +594,13 @@ pub async fn list_children(store: &Db, parent: &str, limit: usize) -> AtomicResu
             .map(|v| v.to_string())
             .unwrap_or_default();
         if resource.has_class(urls::PLAIN_TEXT) && about.starts_with("did:ad:agent:") {
+            continue;
+        }
+        // The task of a checklist item or comment, shown there (`isItemTask`).
+        if !about.is_empty()
+            && resource.get_subjects(urls::IS_A).is_empty()
+            && resource.get(super::tasks::ASSIGNEES).is_ok()
+        {
             continue;
         }
         let mut row = resource_row(store, &subject, &resource, ("expandable", json!(false))).await;
@@ -627,13 +645,96 @@ pub async fn private_drive_list_one(store: &Db, property: &str) -> AtomicResult<
 /// `[{subject, title, class_name, opened_at, emoji?}]` (`opened_at` is always
 /// 0). Favorites that are gone or unreadable are left out.
 pub async fn list_favorites(store: &Db, limit: usize) -> AtomicResult<Vec<Json>> {
-    let mut out = Vec::new();
     // The web app appends, so the last one listed is the newest.
-    for subject in private_drive_list(store, super::rows::FAVORITES)
+    let newest_first = private_drive_list(store, super::rows::FAVORITES)
         .await?
         .into_iter()
-        .rev()
+        .rev();
+    Ok(held_rows(store, newest_first, limit).await)
+}
+
+/// What others shared with this person (`sharedWithMe` on the private drive,
+/// the web app's Shared with me), newest first, as [`list_favorites`] rows.
+pub async fn list_shared_with_me(store: &Db, limit: usize) -> AtomicResult<Vec<Json>> {
+    let newest_first = private_drive_list(store, urls::SHARED_WITH_ME)
+        .await?
+        .into_iter()
+        .rev();
+    Ok(held_rows(store, newest_first, limit).await)
+}
+
+/// The most rows of the Ontologies and Apps lists.
+const DRIVE_LIST_LIMIT: usize = 100;
+
+/// The ontologies in `drive`, as the web app's Ontologies panel finds them
+/// (`useOntologies`), as [`list_favorites`] rows.
+pub async fn list_ontologies(store: &Db, drive: &str) -> AtomicResult<Vec<Json>> {
+    let opts = crate::client::search::SearchOpts {
+        limit: Some(DRIVE_LIST_LIMIT as u32),
+        parents: Some(vec![drive.to_string()]),
+        filter_pairs: Some(vec![(urls::IS_A.to_string(), urls::ONTOLOGY.to_string())]),
+        ..Default::default()
+    };
+    let found = crate::search::query(store, "", &opts)?;
+    let subjects = found.into_iter().map(|h| h.subject.to_string());
+    Ok(held_rows(store, subjects, DRIVE_LIST_LIMIT).await)
+}
+
+/// The apps of `drive`, as the web app's Apps panel lists them: the drive's
+/// own apps (`useDriveApps`), then the installed ones (`useInstallations`), as
+/// [`list_favorites`] rows.
+pub async fn list_apps(store: &Db, drive: &str) -> AtomicResult<Vec<Json>> {
+    let mut subjects: Vec<String> = Vec::new();
+    let app_class = drive_app_class(store, drive).await;
+    for class in app_class
+        .iter()
+        .map(String::as_str)
+        .chain([urls::INSTALLATION])
     {
+        let mut query = crate::storelike::Query::new_class(class);
+        query.drive = Some(Subject::from(drive));
+        query.limit = Some(DRIVE_LIST_LIMIT);
+        query.include_nested = false;
+        query.exclude_trashed = true;
+        for subject in store.query(&query).await?.subjects {
+            let subject = subject.to_string();
+            if !subjects.contains(&subject) {
+                subjects.push(subject);
+            }
+        }
+    }
+    let limit = subjects.len();
+    Ok(held_rows(store, subjects, limit).await)
+}
+
+/// The class of the drive's own apps: the one with shortname `app` in its
+/// default ontology. `None` for most drives, which have no apps of their own.
+pub(super) async fn drive_app_class(store: &Db, drive: &str) -> Option<String> {
+    let drive = row_resource(store, &Subject::from(drive)).await?;
+    let ontology = drive.get(urls::DEFAULT_ONTOLOGY).ok()?.to_string();
+    let ontology = row_resource(store, &Subject::from(ontology.as_str())).await?;
+    for class in ontology.get_subjects(urls::CLASSES) {
+        let Some(resource) = row_resource(store, &Subject::from(class.as_str())).await else {
+            continue;
+        };
+        if resource
+            .get(urls::SHORTNAME)
+            .is_ok_and(|s| s.to_string() == "app")
+        {
+            return Some(class);
+        }
+    }
+    None
+}
+
+/// Rows of the `subjects` this device holds, at most `limit`.
+async fn held_rows(
+    store: &Db,
+    subjects: impl IntoIterator<Item = String>,
+    limit: usize,
+) -> Vec<Json> {
+    let mut out = Vec::new();
+    for subject in subjects {
         if out.len() >= limit {
             break;
         }
@@ -642,7 +743,7 @@ pub async fn list_favorites(store: &Db, limit: usize) -> AtomicResult<Vec<Json>>
         };
         out.push(resource_row(store, &subject, &resource, ("opened_at", json!(0))).await);
     }
-    Ok(out)
+    out
 }
 
 /// Full-text search (type-ahead on the last word) across every drive of the
@@ -787,14 +888,55 @@ pub fn search_classes(
         hits
     };
 
-    // Local propvals only, and each parent / class is looked up once per
-    // query: a search never waits on the network and never decodes a Loro doc.
+    let wanted = fetch + OFTEN_OPENED.len() * 5;
+    let hits = hits
+        .into_iter()
+        .take(wanted)
+        .map(|hit| (hit.subject, hit.score));
+    let mut out = hit_rows(store, query, hits);
+    if !scoped {
+        // Stable: within each group the search's own order stays.
+        out.sort_by_key(|row| row["drive"].as_str().is_none_or(str::is_empty));
+    }
+    // The strong boost: a name hit on a drive, chat or contact comes first,
+    // the exact name before a prefix before a substring. Stable, and the key
+    // is internal: it is not part of the row.
+    out.sort_by_key(|row| row["boost"].as_u64().unwrap_or(u64::MAX));
+    drop_boost(&mut out);
+    out.truncate(limit);
+    Ok(out)
+}
+
+/// The rows of `subjects`, found by a search elsewhere, in the order given.
+/// Shaped like those of [`search`], without a score. A subject this store does
+/// not hold is left out.
+pub fn rows_of_subjects(store: &Db, subjects: &[String]) -> Vec<Json> {
+    let hits = subjects.iter().map(|s| {
+        let subject = Subject::from_raw(s, store.get_base_domain().as_deref());
+        (subject, 0.0)
+    });
+    let mut out = hit_rows(store, "", hits);
+    drop_boost(&mut out);
+    out
+}
+
+fn drop_boost(rows: &mut [Json]) {
+    for row in rows {
+        if let Some(row) = row.as_object_mut() {
+            row.remove("boost");
+        }
+    }
+}
+
+/// Local propvals only, and each parent / class is looked up once per query:
+/// this never waits on the network and never decodes a Loro doc. `boost` is
+/// for ordering only.
+fn hit_rows(store: &Db, query: &str, hits: impl Iterator<Item = (Subject, f32)>) -> Vec<Json> {
     let mut drives = DriveCache::default();
     let mut classes: HashMap<String, String> = Default::default();
     let mut out = Vec::new();
-    let wanted = fetch + OFTEN_OPENED.len() * 5;
-    for hit in hits.into_iter().take(wanted) {
-        let Ok(resource) = store.get_resource_shallow(&hit.subject) else {
+    for (subject, score) in hits {
+        let Ok(resource) = store.get_resource_shallow(&subject) else {
             continue;
         };
         let class = first_class(&resource);
@@ -810,7 +952,7 @@ pub fn search_classes(
                 name
             }
         };
-        let title = name_of(&resource);
+        let title = title_of(&resource);
         let boost = OFTEN_OPENED
             .contains(&class_url.as_str())
             .then(|| name_match_rank(&title, query))
@@ -818,32 +960,18 @@ pub fn search_classes(
         out.push(with_icon(
             store,
             json!({
-                "subject": hit.subject.to_string(),
+                "subject": subject.to_string(),
                 "title": title,
                 "boost": boost,
                 "class_name": class_name,
                 "class_url": class_url,
-                "score": hit.score,
+                "score": score,
                 "drive": drives.of(store, &resource),
             }),
             &resource,
         ));
     }
-    if !scoped {
-        // Stable: within each group the search's own order stays.
-        out.sort_by_key(|row| row["drive"].as_str().is_none_or(str::is_empty));
-    }
-    // The strong boost: a name hit on a drive, chat or contact comes first,
-    // the exact name before a prefix before a substring. Stable, and the key
-    // is internal: it is not part of the row.
-    out.sort_by_key(|row| row["boost"].as_u64().unwrap_or(u64::MAX));
-    for row in &mut out {
-        if let Some(row) = row.as_object_mut() {
-            row.remove("boost");
-        }
-    }
-    out.truncate(limit);
-    Ok(out)
+    out
 }
 
 /// Read the search trees once so the first keystroke does not find them
@@ -953,6 +1081,7 @@ mod tests {
 
     #[tokio::test]
     async fn children_follow_the_sidebar_order_and_skip_what_it_hides() {
+        const EMAIL: &str = "https://atomicdata.dev/properties/email";
         let d = Device::new().await;
         let make = |name: &'static str, class: &'static str| {
             let d = &d;
@@ -968,6 +1097,37 @@ mod tests {
         let third = make("Mango third", urls::CHATROOM).await;
         let chat = d.new_chat("A chat").await;
         let meeting = make("Standup", MEETING).await;
+        let contacts = make("Contacts", urls::TABLE).await;
+        let add_contact = |parent: String, invited: bool| {
+            let d = &d;
+            async move {
+                let name = "marit@example.com";
+                let mut props = vec![(EMAIL, crate::Value::String(name.into()))];
+                if invited {
+                    let target = crate::Value::AtomicUrl(d.drive.as_str().into());
+                    props.push((urls::INVITED_TO, target));
+                }
+                d.store
+                    .create_resource(urls::CONTACT, &parent, name, Some(props))
+                    .await
+                    .unwrap()
+            }
+        };
+        let loose = add_contact(d.drive.clone(), true).await;
+        let by_hand = add_contact(d.drive.clone(), false).await;
+        let filed = add_contact(first.clone(), true).await;
+        let mut drive = d
+            .store
+            .get_resource(&d.drive.as_str().into())
+            .await
+            .unwrap();
+        drive
+            .set_unsafe(
+                urls::CONTACTS_TABLE.into(),
+                crate::Value::AtomicUrl(contacts.as_str().into()),
+            )
+            .unwrap();
+        drive.save_locally(&d.store).await.unwrap();
         // The user drags the third one to the top.
         let mut r = d.store.get_resource(&third.as_str().into()).await.unwrap();
         r.set_unsafe(urls::SORT_ORDER.into(), crate::Value::Float(1.0))
@@ -982,6 +1142,11 @@ mod tests {
         assert!(at(&first) < at(&second), "{order:?}");
         assert!(!order.contains(&chat.as_str()), "AI chats are hidden");
         assert!(order.contains(&meeting.as_str()), "meetings are listed");
+        assert!(!order.contains(&contacts.as_str()), "opens from the menu");
+        assert!(!order.contains(&loose.as_str()), "an invite not filed yet");
+        assert!(order.contains(&by_hand.as_str()), "a Contact made by hand");
+        let folder = list_children(&d.store, &first, 50).await.unwrap();
+        assert_eq!(folder["children"][0]["subject"], filed.as_str());
         assert_eq!(find(rows, &third)["expandable"], false);
         assert_eq!(find(rows, &first)["expandable"], true);
         assert_eq!(find(rows, &first)["title"], "Zebra first");
@@ -1549,6 +1714,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_feed_leaves_out_what_a_blocked_person_did() {
+        let d = Device::new().await;
+        let agents = ["Bob", "Carol"].map(|n| {
+            let agent = crate::agents::Agent::new(Some(n)).unwrap();
+            agent.subject.to_string()
+        });
+        for (i, actor) in agents.iter().enumerate() {
+            d.recents.record_for_test(super::super::recents::Activity {
+                subject: format!("https://example.test/{i}"),
+                drive: d.drive.clone(),
+                kind: ActivityKind::Created,
+                at: 1_000,
+                actor: Some(actor.clone()),
+                name: String::new(),
+                class_name: "Folder".into(),
+                class_url: String::new(),
+                checked: true,
+            });
+        }
+        super::super::blocked::block_person(&d.node, &NoPush, &agents[0], 1)
+            .await
+            .unwrap();
+        let none = AgentProfiles::none();
+        let rows = list_activity(&d.store, &d.recents, &none, None, 50).await;
+        let actors: Vec<_> = rows.iter().map(|r| r.actor_subject.as_str()).collect();
+        assert_eq!(actors, [agents[1].as_str()]);
+    }
+
+    #[tokio::test]
     async fn an_unreachable_server_leaves_the_local_feed() {
         let d = Device::new().await;
         let folder = d
@@ -1915,5 +2109,122 @@ mod tests {
                 store.get_resource_shallow_call_count() / reps,
             );
         }
+    }
+
+    #[tokio::test]
+    async fn shared_with_me_is_listed_newest_first_without_what_is_gone() {
+        let d = Device::new().await;
+        let home = d.store.ensure_private_drive().await.unwrap();
+        let mut shared = Vec::new();
+        for name in ["Older", "Newer"] {
+            shared.push(
+                d.store
+                    .create_resource(urls::FOLDER, &d.drive, name, None)
+                    .await
+                    .unwrap(),
+            );
+        }
+        let mut drive = d.store.get_resource(&home.as_str().into()).await.unwrap();
+        drive
+            .set_unsafe(
+                urls::SHARED_WITH_ME.into(),
+                crate::Value::ResourceArray(vec![
+                    shared[0].as_str().into(),
+                    "did:ad:notonthisdevice".into(),
+                    shared[1].as_str().into(),
+                ]),
+            )
+            .unwrap();
+        d.node.save_locally(&mut drive).await.unwrap();
+
+        let list = list_shared_with_me(&d.store, 10).await.unwrap();
+        let titles: Vec<_> = list.iter().map(|r| r["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, vec!["Newer", "Older"]);
+        assert_eq!(list[0]["class_url"], urls::FOLDER);
+        assert_eq!(list_shared_with_me(&d.store, 1).await.unwrap().len(), 1);
+    }
+
+    /// Two drives, each with an ontology whose `app` class has one app, and
+    /// an installation in the first.
+    #[tokio::test]
+    async fn ontologies_and_apps_are_those_of_the_drive() {
+        use crate::Value;
+        let d = Device::new().await;
+        let mut made = Vec::new();
+        for name in ["One", "Two"] {
+            let drive = d.store.create_drive(name).await.unwrap();
+            let ontology = d
+                .store
+                .create_resource(
+                    urls::ONTOLOGY,
+                    &drive,
+                    &format!("{name} terms"),
+                    Some(vec![
+                        (urls::SHORTNAME, Value::Slug("terms".into())),
+                        (urls::DESCRIPTION, Value::Markdown("Terms".into())),
+                    ]),
+                )
+                .await
+                .unwrap();
+            let mut classes = Vec::new();
+            for shortname in ["note", "app"] {
+                let props = vec![(urls::SHORTNAME, Value::Slug(shortname.into()))];
+                classes.push(
+                    d.store
+                        .create_resource(urls::CLASS, &ontology, shortname, Some(props))
+                        .await
+                        .unwrap(),
+                );
+            }
+            let app = d
+                .store
+                .create_resource(&classes[1], &drive, &format!("{name} app"), None)
+                .await
+                .unwrap();
+            for (subject, property, value) in [
+                (
+                    &ontology,
+                    urls::CLASSES,
+                    Value::ResourceArray(classes.iter().map(|c| c.as_str().into()).collect()),
+                ),
+                (
+                    &drive,
+                    urls::DEFAULT_ONTOLOGY,
+                    Value::AtomicUrl(ontology.as_str().into()),
+                ),
+            ] {
+                let mut r = d
+                    .store
+                    .get_resource(&subject.as_str().into())
+                    .await
+                    .unwrap();
+                r.set_unsafe(property.into(), value).unwrap();
+                d.node.save_locally(&mut r).await.unwrap();
+            }
+            made.push((drive, ontology, app));
+        }
+        let (drive, ontology, app) = made[0].clone();
+        let installed = d
+            .store
+            .create_resource(urls::INSTALLATION, &drive, "Calendar", None)
+            .await
+            .unwrap();
+
+        let subjects = |rows: Vec<Json>| -> Vec<String> {
+            rows.iter()
+                .map(|r| r["subject"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let ontologies = list_ontologies(&d.store, &drive).await.unwrap();
+        assert_eq!(subjects(ontologies), vec![ontology]);
+        let apps = list_apps(&d.store, &drive).await.unwrap();
+        assert_eq!(apps[0]["title"], "One app");
+        assert_eq!(subjects(apps), vec![app, installed]);
+        // A drive without an ontology has no apps.
+        assert!(list_apps(&d.store, &d.drive).await.unwrap().is_empty());
+        assert!(list_ontologies(&d.store, &d.drive)
+            .await
+            .unwrap()
+            .is_empty());
     }
 }

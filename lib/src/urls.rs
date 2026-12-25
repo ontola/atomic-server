@@ -27,6 +27,7 @@ pub const ONTOLOGY: &str = "https://atomicdata.dev/class/ontology";
 pub const ENDPOINT_RESPONSE: &str =
     "https://atomicdata.dev/ontology/server/class/endpoint-response";
 pub const TABLE: &str = "https://atomicdata.dev/classes/Table";
+pub const CONTACT: &str = "https://atomicdata.dev/classes/Contact";
 pub const PLUGIN: &str = "https://atomicdata.dev/classes/Plugin";
 pub const RELEASE: &str = "https://atomicdata.dev/classes/Release";
 pub const INSTALLATION: &str = "https://atomicdata.dev/classes/Installation";
@@ -132,6 +133,9 @@ pub const CONVERSATION_KEYS: &str = "https://atomicdata.dev/properties/conversat
 pub const SEALED: &str = "https://atomicdata.dev/properties/sealed";
 /// On a private drive: the Conversations its owner is in.
 pub const CONVERSATIONS: &str = "https://atomicdata.dev/properties/conversations";
+/// On a private drive: who its owner has blocked, each item sealed for the
+/// owner alone. See `host::blocked`.
+pub const BLOCKED_AGENTS: &str = "https://atomicdata.dev/properties/blockedAgents";
 pub const AVAILABLE_DOMAINS: &str = "https://atomicdata.dev/properties/availableDomains";
 /// Identifies a version in a resource's Loro history. See [crate::history].
 pub const VERSION_ID: &str = "https://atomicdata.dev/properties/versionId";
@@ -197,6 +201,7 @@ pub const SEARCH_LIMIT: &str = "https://atomicdata.dev/properties/search/limit";
 pub const SEARCH_PROPERTY: &str = "https://atomicdata.dev/properties/search/property";
 pub const SETUP_RESET: &str = "https://atomicdata.dev/properties/setup/reset";
 pub const SEARCH_CHUNKS: &str = "https://atomicdata.dev/properties/search/chunks";
+pub const SEARCH_INCOMPLETE: &str = "https://atomicdata.dev/properties/search/incomplete";
 pub const URL: &str = "https://atomicdata.dev/property/url";
 pub const IMAGE_URL: &str = "https://atomicdata.dev/properties/imageUrl";
 // ... for Hierarchy / Drive
@@ -246,6 +251,10 @@ pub const REPLY_TO: &str = "https://atomicdata.dev/properties/replyTo";
 pub const COMMENTS_FOLDER: &str = "https://atomicdata.dev/properties/commentsFolder";
 pub const TRASH_FOLDER: &str = "https://atomicdata.dev/properties/trashFolder";
 pub const TRASHED_FROM: &str = "https://atomicdata.dev/properties/trashedFrom";
+/// The Table with a person's Contacts, on their private drive.
+pub const CONTACTS_TABLE: &str = "https://atomicdata.dev/properties/contactsTable";
+/// On a Contact made by an invite: what the person was invited to.
+pub const INVITED_TO: &str = "https://atomicdata.dev/properties/invitedTo";
 pub const MEETINGS_FOLDER: &str = "https://atomicdata.dev/properties/meetingsFolder";
 pub const FOLLOW_SESSIONS_CHATROOM: &str =
     "https://atomicdata.dev/properties/followSessionsChatroom";
@@ -386,3 +395,5 @@ pub const TASK_COMPLETED_AT: &str = "https://atomicdata.dev/task/v1/completed-at
 pub const TASK_REPEAT: &str = "https://atomicdata.dev/task/v1/repeat";
 /// Who checked in or skipped a period of a repeating task.
 pub const ROUTINE_LOG: &str = "https://atomicdata.dev/task/v1/routine-log";
+/// Who is assigned to a task once they accept their emailed invitation.
+pub const TASK_INVITED: &str = "https://atomicdata.dev/task/v1/invited";

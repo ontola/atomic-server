@@ -3,15 +3,17 @@ import {
   AI_BUILD_SUGGESTIONS,
   isUntouchedSuggestion,
   matchesCreationSearch,
-  CREATION_TABLE_TEMPLATES,
+  creationTableTemplates,
 } from './creationCatalog';
-import { FaAtom } from 'react-icons/fa6';
+import { LuAtom } from 'react-icons/lu';
 import { getIconForClass } from '../../helpers/iconMap';
-import { TABLE_TEMPLATES } from '@tomic/table-page/TablePage/tableTemplates';
+import { tableTemplates } from '@tomic/table-page/TablePage/tableTemplates';
 import { creationAssistantAsk } from './creationAssistant';
 it('offers every configured table template and searches multiple words across its content', () => {
-  expect(CREATION_TABLE_TEMPLATES.map(t => t.id)).toEqual(
-    TABLE_TEMPLATES.filter(t => t.spec).map(t => t.id),
+  expect(creationTableTemplates().map(t => t.id)).toEqual(
+    tableTemplates()
+      .filter(t => t.spec)
+      .map(t => t.id),
   );
   expect(
     matchesCreationSearch('  KANBAN issue ', 'Issue Tracker', 'A kanban board'),
@@ -42,20 +44,20 @@ it('suggests four assistant-built starters, each left unfinished', () => {
 
   // A seed ending mid-sentence is the whole point: the user finishes it.
   for (const item of AI_BUILD_SUGGESTIONS) {
-    expect(item.seed.endsWith(' ')).toBe(true);
-    expect(item.seed.trim().split(' ').length).toBeGreaterThan(2);
+    expect(item.seed().endsWith(' ')).toBe(true);
+    expect(item.seed().trim().split(' ').length).toBeGreaterThan(2);
     // Each one wears its class's icon, so it has to name a class.
     expect(item.subject ?? item.shortname).toBeTruthy();
     expect(getIconForClass(item.subject, undefined, item.shortname)).not.toBe(
-      FaAtom,
+      LuAtom,
     );
   }
 });
 it("offers suggestions until there is something of the user's own to lose", () => {
   expect(isUntouchedSuggestion('')).toBe(true);
-  expect(isUntouchedSuggestion(AI_BUILD_SUGGESTIONS[0].seed)).toBe(true);
+  expect(isUntouchedSuggestion(AI_BUILD_SUGGESTIONS[0].seed())).toBe(true);
   expect(
-    isUntouchedSuggestion(AI_BUILD_SUGGESTIONS[0].seed + 'tracks my plants'),
+    isUntouchedSuggestion(AI_BUILD_SUGGESTIONS[0].seed() + 'tracks my plants'),
   ).toBe(false);
   expect(isUntouchedSuggestion('A CRM for my sales team')).toBe(false);
 });

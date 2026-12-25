@@ -55,6 +55,13 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
 - Owner rule: the server only delivers to an Inbox in a drive that exactly one
   agent reads and writes. The destination and every parent or drive granting access must also be private to that agent. So the private drive has to live on (sync to) the
   server; that is the "only Inboxes this server hosts" decision below.
+  Mail and push go only to addresses in a private drive: the one derived from
+  the agent's key, or an older one they made that their Agent's `personalDrive`
+  names. With an Inbox in both, the derived one is used (`InboxDrive`).
+- Dart: `Inbox.open` (`packages/atomic_sync`) opens the Inbox of the derived
+  drive when the store holds it, else that of the drive the app passes. It
+  never copies an address from another Inbox; `Inbox.addressElsewhere` lets
+  the app ask the person to enter it again.
 - Not yet: auto-follows, the client listening to the Inbox instead of
   recording, access and meeting kinds, server Inbox `append` right (the
   server writes as itself, locally).

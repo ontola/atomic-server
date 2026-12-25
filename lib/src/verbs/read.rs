@@ -17,7 +17,25 @@ pub async fn collection_members<B: Backend>(
     params: &[(&str, String)],
     what: &str,
 ) -> AtomicResult<Vec<Value>> {
-    let collection = cx.b.query(params, what).await?;
+    collect(cx.b, params, what, || halt(cx)).await
+}
+
+/// [`collection_members`] for a short list, without a caller's budget.
+pub(super) async fn members<B: Backend + ?Sized>(
+    b: &B,
+    params: &[(&str, String)],
+    what: &str,
+) -> AtomicResult<Vec<Value>> {
+    collect(b, params, what, || Ok(())).await
+}
+
+async fn collect<B: Backend + ?Sized>(
+    b: &B,
+    params: &[(&str, String)],
+    what: &str,
+    halt: impl Fn() -> AtomicResult<()>,
+) -> AtomicResult<Vec<Value>> {
+    let collection = b.query(params, what).await?;
     let mut members = Vec::new();
     let listed = collection
         .get(urls::COLLECTION_MEMBERS)
@@ -25,11 +43,11 @@ pub async fn collection_members<B: Backend>(
         .cloned()
         .unwrap_or_default();
     for member in listed {
-        halt(cx)?;
+        halt()?;
         match member {
             // A member the server did not nest: fetch it.
             Value::String(subject) => {
-                if let Ok(resource) = cx.b.get_json(&subject).await {
+                if let Ok(resource) = b.get_json(&subject).await {
                     members.push(resource);
                 }
             }
@@ -123,10 +141,28 @@ pub async fn add_class(row: &mut Value, resource: &Value, store: &impl Storelike
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LsOpts {
+    pub limit: usize,
+    /// Also when each changed last and how many children it has.
+    pub long: bool,
+    pub full_ids: bool,
+}
+
+/// When a resource changed last, from the Loro state it came with: the time
+/// in the header of that state, so the history itself is not read.
+fn modified(resource: &Value) -> Option<String> {
+    use base64::Engine;
+    let state = base64::engine::general_purpose::STANDARD
+        .decode(resource[urls::LORO_UPDATE].as_str()?)
+        .ok()?;
+    crate::loro::last_change_ms(&state).map(super::iso_time)
+}
+
 pub async fn ls<B: Backend>(
     cx: Cx<'_, B>,
     subject: Option<String>,
-    limit: usize,
+    opts: LsOpts,
     format: Format,
 ) -> AtomicResult<()> {
     let parent = match subject {
@@ -140,7 +176,7 @@ pub async fn ls<B: Backend>(
         ("property", urls::PARENT.to_string()),
         ("value", parent.clone()),
         ("include_nested", "true".to_string()),
-        ("page_size", limit.to_string()),
+        ("page_size", opts.limit.to_string()),
     ];
     if let Some(drive) = drive {
         params.push(("drive", drive));
@@ -150,21 +186,36 @@ pub async fn ls<B: Backend>(
     let mut rows = Vec::new();
     for member in &members {
         halt(cx)?;
-        rows.push(json!({
+        let mut row = json!({
             "@id": member.get("@id").cloned().unwrap_or(Value::Null),
             "name": display_name(member, cx.b.store()).await,
             "class": class_names(member, cx.b.store()).await,
-        }));
+        });
+        if opts.long {
+            if let Some(modified) = modified(member) {
+                row["modified"] = json!(modified);
+            }
+            if let Some(items) = cx.b.items(&id_of(member)).await {
+                row["items"] = items;
+            }
+        }
+        if !opts.full_ids {
+            super::refs::shorten(cx.b, &mut row).await;
+        }
+        let is_view = member[urls::IS_A]
+            .as_array()
+            .is_some_and(|classes| classes.iter().any(|class| class == VIEW));
+        let name = row["name"].as_str().unwrap_or_default().to_lowercase();
+        rows.push((is_view, name, row));
     }
-    rows.sort_by_key(|row| {
-        row["name"]
-            .as_str()
-            .map(str::to_lowercase)
-            .unwrap_or_default()
-    });
+    // A table's views are its children too, but its rows are what it holds.
+    rows.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+    let rows: Vec<Value> = rows.into_iter().map(|(_, _, row)| row).collect();
     emit(cx.io, &rows, format, false, listing_line);
     Ok(())
 }
+
+const VIEW: &str = "https://atomicdata.dev/classes/View";
 
 /// A `{@id, name, class}` row of `ls` or `search`, for a person.
 pub fn listing_line(row: &Value) -> String {
@@ -261,6 +312,7 @@ pub struct QueryOpts {
     pub desc: bool,
     pub limit: usize,
     pub full_urls: bool,
+    pub full_ids: bool,
 }
 
 pub async fn query<B: Backend>(cx: Cx<'_, B>, opts: QueryOpts, format: Format) -> AtomicResult<()> {
@@ -270,7 +322,7 @@ pub async fn query<B: Backend>(cx: Cx<'_, B>, opts: QueryOpts, format: Format) -
         _ => None,
     };
     let drive = drive_or_default(cx, opts.drive.clone().or(drive))?;
-    let class = resolve_class(cx, &drive, &opts.class).await?;
+    let class = resolve_class(cx.b, &drive, &opts.class).await?;
     let example = example_of(&class)?;
 
     let mut filters = Vec::new();
@@ -278,7 +330,8 @@ pub async fn query<B: Backend>(cx: Cx<'_, B>, opts: QueryOpts, format: Format) -
         let (property, operator, value) = parse_condition(condition)?;
         let property = resolve_property(cx, Some(&drive), &example, &property).await?;
         // A tag by its name, as `set` takes it.
-        let value = super::write::by_name(cx, &json!(value), &property).await?;
+        let near = [opts.parent.clone().unwrap_or_else(|| drive.clone())];
+        let value = super::write::by_name(cx.b, &json!(value), &property, &near).await?;
         let mut filter = json!({"property": property.subject, "value": value});
         if let Some(op) = operator {
             filter["operator"] = json!(op);
@@ -312,6 +365,9 @@ pub async fn query<B: Backend>(cx: Cx<'_, B>, opts: QueryOpts, format: Format) -
         let mut row = keyed_by_shortname(member, cx.b.store(), opts.full_urls).await;
         if !opts.full_urls {
             add_class(&mut row, member, cx.b.store()).await;
+        }
+        if !opts.full_ids {
+            super::refs::shorten(cx.b, &mut row).await;
         }
         rows.push(row);
     }
@@ -349,46 +405,74 @@ pub fn parse_condition(condition: &str) -> AtomicResult<(String, Option<&'static
     Ok((property.trim().to_string(), operator, value.to_string()))
 }
 
-/// A class URL from a URL, a bookmark, a built-in class or a class in the drive.
-pub async fn resolve_class<B: Backend>(
-    cx: Cx<'_, B>,
-    drive: &str,
-    name: &str,
-) -> AtomicResult<String> {
+/// The class a name stands for: a URL, a bookmark, one of the common built-in
+/// classes, a class defined in the drive (by shortname or name), else any
+/// built-in class. The one place where a class name is looked up, so that
+/// `query`, `create` and the typed tools agree with what `find_schema` shows.
+pub async fn resolve_class<B: Backend>(b: &B, drive: &str, name: &str) -> AtomicResult<String> {
     if name.contains(':') {
         return Ok(name.to_string());
     }
-    if let Some(url) = cx.b.bookmark(name) {
+    if let Some(url) = b.bookmark(name) {
         return Ok(url);
     }
-    let p = cx.b.prefix();
-    let wanted = name.to_lowercase();
-    let mut known: Vec<(String, String)> = cx.b.known_terms(urls::CLASS);
-    // A built-in alias the MCP tools also understand.
-    if wanted == "document" {
-        return Ok(urls::DOCUMENT_V2.to_string());
+    if let Some(url) = common_class(name) {
+        return Ok(url.to_string());
     }
-    if let Some((_, url)) = known.iter().find(|(s, _)| s.to_lowercase() == wanted) {
-        return Ok(url.clone());
-    }
-    // Classes defined in the drive, by shortname or name.
-    let params = [
-        ("property", urls::IS_A.to_string()),
-        ("value", urls::CLASS.to_string()),
-        ("include_nested", "true".to_string()),
-        ("page_size", "500".to_string()),
-        ("drive", drive.to_string()),
-    ];
-    for class in collection_members(cx, &params, "the classes in the drive").await? {
-        let subject = class["@id"].as_str().unwrap_or_default().to_string();
-        for property in [urls::SHORTNAME, urls::NAME] {
-            if let Some(found) = class.get(property).and_then(Value::as_str) {
-                if found.to_lowercase() == wanted {
-                    return Ok(subject);
-                }
-                known.push((found.to_string(), subject.clone()));
+    let p = b.prefix();
+    let wanted = name.trim().to_lowercase();
+    let mut known: Vec<(String, String)> = b.known_terms(urls::CLASS);
+    let built_in = known
+        .iter()
+        .find(|(s, _)| s.to_lowercase() == wanted)
+        .map(|(_, url)| url.clone());
+    let defined = match (b.classes(drive).await, &built_in) {
+        (Ok(classes), _) => classes,
+        (Err(_), Some(url)) => return Ok(url.clone()),
+        (Err(e), None) => return Err(e),
+    };
+    match named(&defined, &wanted).as_slice() {
+        [] => {}
+        [one] => return Ok(id_of(one)),
+        many => {
+            let mut lines = Vec::new();
+            for class in many {
+                lines.push(format!(
+                    "\n  {} {}",
+                    id_of(class),
+                    where_used(b, drive, class).await
+                ));
             }
+            return Err(format!(
+                "{} classes are called '{name}'. Pass the subject of the one you mean:{}",
+                many.len(),
+                lines.concat()
+            )
+            .into());
         }
+    }
+    if let Some(url) = built_in {
+        return Ok(url);
+    }
+    for other in b.drives().into_iter().filter(|other| other != drive) {
+        let Ok(classes) = b.classes(&other).await else {
+            continue;
+        };
+        if let Some(class) = named(&classes, &wanted).first() {
+            let label = match b.get_json(&other).await {
+                Ok(drive) => display_name(&drive, b.store()).await,
+                Err(_) => Value::Null,
+            };
+            return Err(format!(
+                "No class '{name}' in this drive ({drive}). The drive '{}' ({other}) has one: work in that drive ({p}query --drive {other}), or pass the class by its subject, {}.",
+                label.as_str().unwrap_or("?"),
+                id_of(class)
+            )
+            .into());
+        }
+    }
+    for class in &defined {
+        known.extend(labels(class).map(|label| (label.to_string(), id_of(class))));
     }
     let hint = match did_you_mean(name, known.iter().map(|(s, _)| s.as_str())) {
         Some(close) => format!(" Did you mean '{close}'?"),
@@ -398,6 +482,64 @@ pub async fn resolve_class<B: Backend>(
         "No class '{name}'.{hint} List the classes in the drive with: {p}query --class class"
     )
     .into())
+}
+
+/// The names models and people use for the most common built-in classes.
+/// These win over a class of the same name in a drive.
+pub fn common_class(name: &str) -> Option<&'static str> {
+    Some(match name.trim().to_lowercase().as_str() {
+        "file" => urls::FILE,
+        "folder" => urls::FOLDER,
+        "document" | "document-v2" => urls::DOCUMENT_V2,
+        "class" => urls::CLASS,
+        "property" => urls::PROPERTY,
+        "table" => urls::TABLE,
+        _ => return None,
+    })
+}
+
+fn id_of(resource: &Value) -> String {
+    resource["@id"].as_str().unwrap_or_default().to_string()
+}
+
+/// A term's shortname and its name.
+fn labels(term: &Value) -> impl Iterator<Item = &str> {
+    [urls::SHORTNAME, urls::NAME]
+        .into_iter()
+        .filter_map(|property| term.get(property).and_then(Value::as_str))
+}
+
+fn named<'a>(classes: &'a [Value], wanted: &str) -> Vec<&'a Value> {
+    classes
+        .iter()
+        .filter(|class| labels(class).any(|label| label.to_lowercase() == wanted))
+        .collect()
+}
+
+/// What tells one of several classes with the same name apart: its ontology
+/// and the tables that hold its rows.
+async fn where_used<B: Backend>(b: &B, drive: &str, class: &Value) -> String {
+    let mut found = Vec::new();
+    if let Some(parent) = class.get(urls::PARENT).and_then(Value::as_str) {
+        if let Ok(ontology) = b.get_json(parent).await {
+            if let Some(name) = display_name(&ontology, b.store()).await.as_str() {
+                found.push(format!("in the ontology '{name}'"));
+            }
+        }
+    }
+    let params = [
+        ("property", urls::CLASSTYPE_PROP.to_string()),
+        ("value", id_of(class)),
+        ("include_nested", "true".to_string()),
+        ("page_size", "5".to_string()),
+        ("drive", drive.to_string()),
+    ];
+    for table in members(b, &params, "the tables").await.unwrap_or_default() {
+        if let Some(name) = display_name(&table, b.store()).await.as_str() {
+            found.push(format!("used by the table '{name}'"));
+        }
+    }
+    found.join(", ")
 }
 
 /// A resource of `class`, to resolve property shortnames against.
@@ -500,6 +642,7 @@ pub struct SearchArgs {
     pub parent: Option<String>,
     pub drive: Option<String>,
     pub limit: usize,
+    pub full_ids: bool,
 }
 
 pub async fn search<B: Backend>(
@@ -515,11 +658,15 @@ pub async fn search<B: Backend>(
     let mut rows = Vec::new();
     for resource in &hits {
         halt(cx)?;
-        rows.push(json!({
+        let mut row = json!({
             "@id": resource.get("@id").cloned().unwrap_or(Value::Null),
             "name": display_name(resource, cx.b.store()).await,
             "class": class_names(resource, cx.b.store()).await,
-        }));
+        });
+        if !args.full_ids {
+            super::refs::shorten(cx.b, &mut row).await;
+        }
+        rows.push(row);
     }
     if rows.is_empty() && format == Format::Pretty {
         note!(cx, "Nothing found for {:?}.", args.query);

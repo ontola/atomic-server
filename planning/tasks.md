@@ -49,6 +49,48 @@ project-management module.
   notification. A desktop node's default agent can also sign as a person.
   The My tasks smoke test checks a handoff between two accounts, from
   cancelling the picker through opening the notification and reading it.
+- **The Assign / Reassign window** (2026-12-24): up to six people to choose
+  from are simply listed, recent ones first, without a search field or
+  headings, and the first of them has focus so a phone does not open its
+  keyboard. More than six get the search field, with five suggestions. The
+  count leaves out who is assigned already and, for Reassign, yourself. "Invite
+  someone else" at the end opens a field in the same window for an email
+  address or Atomic ID (`Assign/InviteElsewhere.tsx`). With nobody to choose
+  from that field is there at once. The layout is picked once the drive and its
+  members' profiles have loaded or failed, because an app identity among them
+  is not listed (`pickerView`).
+- **Assign by email address** (2026-12-24): a whole address in that field, or
+  in the search field when there is one, leads to a step that says who, what
+  they can open and what not (`Assign/InviteByEmail.tsx`). Choosing the address
+  sends nothing. With an atomic.place session the app mails the invite,
+  otherwise it gives the link to send yourself. It never says whether an
+  address has an account. In the search field people are listed first, but Enter
+  on a whole address only picks someone whose name contains it: search is fuzzy
+  and a pick assigns at once.
+  - Access is as small as the drive allows (`useInviteTarget`): a server
+    drive shares only the task (write, one use, 30 days). A drive no server
+    hosts can only be shared whole, so the step warns about that. Your
+    personal drive is never offered as a whole. Comments and checklist items
+    are not offered either: share their page first. That includes the task
+    resource an assigned one already has (`about` the page, without a class),
+    since sharing only that assigns something whose page they cannot open.
+  - `task/v1/invited` (JSON: `{ id, by, at, expires?, contact?, replaces? }[]`)
+    marks an open invite. `id` is a hash of the token's signature, so anyone
+    who reads the task can neither join with it nor see who was invited. The
+    address is a Contact in the inviter's private drive, which only the
+    inviter's app opens. It is a row of that drive's Contacts table (More >
+    Contacts, `helpers/contactsTable.ts`). For a task in that same drive no address is stored,
+    because people the drive is shared with could read it, so the inviter also
+    sees just "Invited". The property is not copied with a task, not restored
+    from an old version and not merged from a fork.
+  - Someone who may read only the task cannot read its table, so completing
+    it sets `task/v1/status` and `completed-at` but cannot move it in a table
+    with its own status columns (`loadTaskWorkflow`).
+  - Accepting claims it in one edit (`claimTaskInvite`): the entry goes, the
+    person joins `assignees`, and for Reassign the inviter leaves. A server
+    invite reads its task fresh. A joined peer drive looks the task up in the
+    local database, also when it arrives after the join screen has closed
+    (`watchInvitedTasks`).
 - **Any resource is assignable** (2026-12-11): "Assign…", "Assign to me" and
   "Mark done" / "Reopen" are resource actions (context menu, Cmd+J), for any
   class you may write except conversations and properties. The picker is the
@@ -61,6 +103,27 @@ project-management module.
   (old client, concurrent edit) never hides a reopened task. The server never
   stamps. `setDone` (My tasks,
   Mark done) sets it and moves a task status along (Done, Todo on reopen).
+- **Repeating** (2026-12-24): `task/v1/repeat` is the interval; how it counts
+  is in the active `plan` event of `task/v1/routine-log`. Without `from` a
+  check counts for its calendar period (a week is Monday to Sunday). With
+  `from: 'last'` ("A week after the last time") the next deadline is the local
+  day of the latest check or skip plus the interval, clamped to the end of a
+  shorter month; until then the task is closed. The latest entry is looked for
+  across plans, so switching a task that was just done keeps it done. Never
+  done: due on the day the plan started. Missed intervals do not pile up,
+  doing it early (from Check-ins) starts the interval again, and unchecking
+  undoes the checks of the last day only. The goal is always one check, shared
+  or per person, and `repeat-on` does not apply. No new property: older clients
+  ignore `from` and show a calendar task. Same rules in
+  `browser/lib/src/task-routines.ts` and `lib/src/host/tasks/routines.rs`.
+  The Repeat column shows the interval only.
+- **New task schedule** (2026-12-24): the new task form, the + beside a group
+  and the Routines form use the picker of existing tasks (`DraftSchedule` on
+  `TaskSchedule`). `scheduleValues` in `@tomic/lib` puts the date or the repeat
+  and its plan event in the first save. Today, Tomorrow and Next week are
+  remembered per agent; a specific date or a repeat is for one task. With
+  nothing chosen the table's own default applies, which the picker does not
+  show.
 - **"Assigned to me"**: the filter marker `did:ad:agent:me` (`ME_VALUE`; a bare
   `me` on `task/v1/assignees` from older views) on an Agent column is resolved to
   the viewer when the query is compiled (`splitFilters`), so a view is per
@@ -132,6 +195,33 @@ project-management module.
   toegewezen in {doc}"). Chosen over a task per item inside the document's
   Loro state, which My tasks, the picker, Mark done and the notifier could
   not see.
+- **Subtasks** (2026-12-24): an ordinary resource, `parent` the task and
+  `isA` the task's own row class (`isSubtask` in `@tomic/lib`, `shares_class`
+  in `host::tasks`), so no new property or class. It starts with only a name:
+  none of the table's defaults. Other children of a task (comment tasks, chat
+  logs, files) don't have that class. A table asks for rows whose parent is
+  the table, so a subtask is never a row or card. Order is `sortOrder`, then
+  the creation date.
+  - One level: a subtask's page offers no "Add subtask".
+  - Ticking them all does not close the task, and closing the task writes
+    nothing to them. An open subtask of a closed (or this period skipped) task
+    is left out of My tasks altogether, also of Done and All: it is no work
+    and it isn't done. Reopening the task brings it back.
+  - Under a repeating task a tick counts for the round it was made in
+    (`tickedThisRound`, `ticked_this_round`): from the start of the period or
+    the last check-in that counts, whichever is later. While the task is done
+    the previous boundary applies, so the ticks of that round stay visible.
+    Under `from: 'last'` a round starts on the day the task opened again, or
+    after the previous time when it was done before that day; a skip counts as
+    a time. A tick made while it was still closed belongs to the round before.
+    With a goal per person, each person's own times count.
+    Nothing is written to reset, and ticking a stale one stamps it again.
+    A subtask with a repeat of its own follows its own schedule.
+  - A goal each person meets on their own offers none. Ones that were there
+    before the goal became personal stay visible.
+  - `useSubtasks` is one local query per task on a drive this device holds,
+    and never asks a server for an unhosted drive. On a drive that is not
+    synced here it can cost one server request per listed task.
 - **New task** (Cmd+K, More menu): the drive's table whose class has
   `task/v1/status` (preferring one with Assignees), else a new "Project
   tasks" table; adds the Assignees column when the class is writable.
@@ -179,25 +269,59 @@ project-management module.
 - "This week" is Monday to Sunday.
 - The drive name in a My tasks row comes from the row's `drive` property
   (`driveOfSubject` per row looped).
+- An emailed assignment: an invite link cannot be revoked. Cancel only stops
+  it from assigning the task; the link gives access until it expires. Someone
+  who already had access is assigned without using up the one use. On a drive
+  no server hosts anyone with the link can join, the first one to open it gets
+  the task, and two who claim it while apart are both assigned. When its task
+  arrives more than 3 seconds after joining, the drive opens instead of the
+  task. The Contact stays in the inviter's drive after acceptance, as with the
+  Share dialog. The Assignees column of a table does not show open invites.
 - `docs-screenshots/setup.ts` still writes the legacy `assignee`.
 - `pnpm clean-translations` fails parsing
   `chunks/PluginRuns/syncablePlatform.test.ts` (also on `develop`); move it
   aside while settling.
+
+## For agents
+
+The agent shell has `tasks`, `finish` and `reopen` on `host::tasks`; see "Tasks"
+in [`agent-shell.md`](./agent-shell.md). `host/tasks/list.rs` lists tasks over
+several drives for one reader, whoever they are assigned to; `my_tasks` stays
+the list of one person.
 
 ## Follow-ups
 
 - [x] Playwright coverage for My tasks and New task in `my-tasks.spec.ts`.
 - [ ] Due-date reminders (`due` kind).
 - [ ] Assignment notifications for drives no server hosts.
-- [x] Flutter: My tasks (2026-12-15). A Home section (`HomeSection.tasks`,
-  after Notifications) lists the open tasks from `atomic_lib::host::tasks`
-  (`my_tasks`: the same `assignees` lookup per agent spelling, limit 1000,
-  done ones left out, by due date then age), with status, where it is and a
-  check that marks it done (`set_done`, the web's `setDone`). Due dates show
-  as "Overdue", "Today" or a short date; the section has no group headings.
-  Like Messages and Favorites the panel is left out while empty; the Home
-  menu still opens its page with the empty text.
-- [ ] Flutter: assignee picker.
+- [x] Flutter: My tasks (2026-12-15, brought level with the web sidebar
+  2026-12-22). The Home section (`HomeSection.tasks`, after Notifications)
+  works as the web's TasksPanel: the timed task pinned on top with its clock,
+  then at most three open tasks from `atomic_lib::host::tasks` (`my_tasks`),
+  each with a check that marks it done and a play/pause button. Folded, the
+  heading keeps the running clock and its pause. The panel stays when nothing
+  is assigned. Its title and "Show all" open the web page `/app/my-tasks`
+  (`scope=all`, as the panel lists every drive), and a task opens in the web
+  view with the task passed along, for the task bar; there is no native full
+  list or due date label any more. Play without a Task time table opens the
+  task's page, whose own Play makes the table.
+- [x] Flutter: subtasks (2026-12-24). The count is in the task's detail line
+  (`taskDetails`), after the project, with the web's icon to keep it apart from
+  a routine's own `1/2`. It unfolds them in place (`SubtaskUnfold`, a 44 px
+  target over the row), to tick, reopen, open or add one. A third button would
+  leave about 20 characters of a title at 360 px. Only a desktop sidebar, which
+  has no detail line, has a chevron. A swipe puts off the task, not from one of
+  its subtasks; a subtask assigned to you is a row of its own and is snoozed or
+  skipped by itself.
+  A goal each person meets on their own refuses a new one (`add_subtask`), but
+  the rows don't tell, so the field still shows there.
+- [x] Watch: subtasks (2026-12-24). The count is in the list row, and the task's
+  screen has them between the title and the buttons, to tick or reopen
+  (`reopen` in `host::tasks`, also offline). Not in the tile, and none can be
+  added. See `flutter/wear/README.md`. Not tried on a real watch yet.
+- [x] Flutter: reassigning from the home's task rows, with the web's
+  Reassign dialog on the transparent page of the resource menu
+  (`showResourceMenu(reassign: true)`, `EmbedMenu`). No native people picker.
 - [ ] My tasks for drives not yet stored on this device (#2472).
 
 ## Personal task timers
@@ -222,16 +346,26 @@ timers from other devices show time only. Pause, completion and switching
 stop the previous link before writing to the time log. A viewer needs
 access to both the task and the edited item to see a link in Task activity.
 
-New accounts use the Tasks board in the Welcome drive for practice. Its
-assigned rows are also the rows in My tasks. Automatic progress stops if the
-drive is shared. Existing accounts can opt into a personal practice board.
-The document lesson opens the original welcome document and completes on a
-local body edit. The timer and completion lessons open the board. Lessons
-about features such as sharing open a hint at the relevant control.
+New accounts practice in the Welcome drive's document, "Start here". Each
+practice task is an assigned checklist item of it, so it is in My tasks too,
+and pressing its words opens what it is about. The document has the local ID
+`atomic.welcome.tasks.v1`; in accounts from before that, a Tasks table in the
+Welcome drive has it, which keeps working. Automatic progress stops if the
+drive or document is shared. Existing accounts can opt into a personal practice
+board. The document lesson completes on a local edit of the text; checking an
+item is not one. The timer, completion and installation lessons are done in the
+task bar above the document (or board). On a phone, Get started opens the menu
+first.
+
+The Flutter app has the web page make the same tasks: with the Welcome drive
+(`embed/welcomeCall.ts`), or for an existing account on request
+(`atomicEmbed.startOnboarding()`). `lib/src/host/onboarding.rs` checks off what
+happened in the app; the document lesson is checked off by the page
+(`embed/EditLesson.tsx`). Not automatic there: `save` and `desktop`.
 
 The current timer is the newest row of that table: running while it has no
-end. Every device reads it from the synced table, and Flutter can do the same
-later. Starting a task first ends the open interval, so there is at most one.
+end. Every device reads it from the synced table; the Flutter home does so
+through `AssistantApi.taskTimer`, `startTaskTimer` and `pauseTaskTimer`. Starting a task first ends the open interval, so there is at most one.
 Two devices that start at the same moment can still each close the old
 interval and open one; the rows can be corrected in the table. There are no
 per-tick writes, invoices or team permissions for time logs.

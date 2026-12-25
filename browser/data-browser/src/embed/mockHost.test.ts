@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { decodeB64, encodeB64, LoroLoader } from '@tomic/lib';
+import { core, decodeB64, encodeB64, LoroLoader } from '@tomic/lib';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as Loro from 'loro-crdt';
@@ -51,6 +51,7 @@ describe('the memory host (?host=memory)', () => {
 
     expect(json['@id']).toBe(SUBJECT);
     expect(json[NAME]).toBe('Proposal');
+    expect(json[core.properties.write]).toEqual([await host.call('agent', [])]);
   });
 
   it('keeps the Loro updates of commits for the next page', async () => {

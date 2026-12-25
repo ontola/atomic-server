@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
 import 'identity_handback.dart';
+
+part 'vault_backup.dart';
 
 /// The portal mails no more sign-in links to new addresses without a bot
 /// check, which only its own page can show. A [StateError] with the portal's
@@ -85,6 +88,18 @@ class AtomicAccountClient {
     _cookie = null;
   }
 
+  /// An agent as the portal names it. An older secret spells its agent as a
+  /// page of a server (`https://atomicdata.dev/agents/<key>`), which the portal
+  /// takes for one without an account.
+  static String _agentName(String subject) {
+    final key = RegExp(r'^https?://[^/]+/agents/([A-Za-z0-9+/_-]{43}=?)$')
+        .firstMatch(subject)
+        ?.group(1);
+    return key == null
+        ? subject
+        : 'atomic:agent:${key.replaceAll('+', '-').replaceAll('/', '_')}';
+  }
+
   /// Sign in with the Atomic agent, as the web app does: the portal issues a
   /// challenge, [sign] signs `"<challenge> <timestamp>"` with the agent key,
   /// and the portal answers 204 with a session cookie. Returns false when the
@@ -93,7 +108,8 @@ class AtomicAccountClient {
   Future<bool> signInWithAgent(
       String agentSubject, Future<String> Function(String message) sign) async {
     final issued = await _request('POST', 'auth/agent/challenge',
-        authenticated: false, body: {'agent_subject': agentSubject});
+        authenticated: false,
+        body: {'agent_subject': _agentName(agentSubject)});
     if (issued.statusCode != 200) return false;
     final challenge = _decode(issued.body);
     if (challenge is! Map ||
@@ -169,7 +185,8 @@ class AtomicAccountClient {
   Future<String?> signUpWithAgent(String email, String agentSubject,
       Future<String> Function(String message) sign) async {
     final issued = await _request('POST', 'auth/agent/challenge',
-        authenticated: false, body: {'agent_subject': agentSubject});
+        authenticated: false,
+        body: {'agent_subject': _agentName(agentSubject)});
     final challenge = _decode(issued.body);
     if (issued.statusCode != 200 ||
         challenge is! Map ||
@@ -721,6 +738,34 @@ class AtomicAccountClient {
   Future<List<Map<String, dynamic>>> enrollments() =>
       _list('sync-enrollments', 'enrollments');
 
+  /// Asks the portal to mail [address], the account's own address, a link that
+  /// confirms deleting the account. Nothing is deleted until the person
+  /// confirms on the page behind it. Throws [AtomicAccountDeletionError].
+  ///
+  /// The portal takes this from a [sessionCookie] only: it refuses the bearer
+  /// token of a linked device (403).
+  Future<void> requestAccountDeletion(String address) async {
+    if (!linked) {
+      throw const AtomicAccountDeletionError(AtomicAccountDeletionFailure.signedOut);
+    }
+    final http.Response response;
+    try {
+      response = await _request('DELETE', 'account',
+          body: {'confirm_email': address.trim()});
+    } catch (_) {
+      throw const AtomicAccountDeletionError(AtomicAccountDeletionFailure.offline);
+    }
+    final status = response.statusCode;
+    if (status >= 200 && status < 300) return;
+    throw AtomicAccountDeletionError(switch (status) {
+      400 => AtomicAccountDeletionFailure.wrongAddress,
+      401 => AtomicAccountDeletionFailure.signedOut,
+      403 => AtomicAccountDeletionFailure.browserOnly,
+      409 => AtomicAccountDeletionFailure.inProgress,
+      _ => AtomicAccountDeletionFailure.server,
+    });
+  }
+
   /// Pure authenticated decryption, compatible with the browser's WebCrypto
   /// envelope-v2. AES-GCM stores the 16-byte tag after the ciphertext.
   static Future<String> openAssistedEnvelope(Map<String, dynamic> envelope,
@@ -760,6 +805,29 @@ class AtomicVoiceError implements Exception {
 
   @override
   String toString() => 'AtomicVoiceError($failure)';
+}
+
+/// Why the mail that confirms deleting an account was not sent.
+enum AtomicAccountDeletionFailure {
+  /// A deletion was confirmed before and is still running.
+  inProgress,
+
+  /// The portal no longer takes the session.
+  signedOut,
+
+  /// The portal does not take this from this app's kind of session.
+  browserOnly,
+  wrongAddress,
+  offline,
+  server,
+}
+
+class AtomicAccountDeletionError implements Exception {
+  const AtomicAccountDeletionError(this.failure);
+  final AtomicAccountDeletionFailure failure;
+
+  @override
+  String toString() => 'AtomicAccountDeletionError($failure)';
 }
 
 enum AtomicLinkProgress { pending, approved, expired }

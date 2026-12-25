@@ -407,11 +407,11 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       : activeModel.provider === AIProvider.Ollama
         ? `Can't reach Ollama${ollamaUrl ? ` at ${ollamaUrl}` : ''}. Make sure it's running, or switch to a cloud model — you can keep typing in the meantime.`
         : activeModel.provider === AIProvider.OpenRouter && accountServiceHost
-          ? `Sign in to ${accountServiceHost} to use included AI, or add an OpenRouter API key or a local Ollama model — you can keep typing in the meantime.`
+          ? `Sign in to ${accountServiceHost} to use the included AI, or set up a model of your own. You can keep typing in the meantime.`
           : activeModel.provider === AIProvider.OpenRouter && hostedBuild
             ? "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
             : activeModel.provider === AIProvider.OpenRouter
-              ? 'No OpenRouter API key is set. Add one or switch to a local Ollama model — you can keep typing in the meantime.'
+              ? 'The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime.'
               : 'No AI model provider is available. Set one up to send — you can keep typing in the meantime.';
 
   const creditPurchaseUrl =

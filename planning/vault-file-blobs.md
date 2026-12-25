@@ -48,10 +48,19 @@ end-to-end encryption as the rest of the vault.
   `restoreDriveToSnapshot` (the snapshot picker) run `restoreDriveBlobs`; the
   snapshot path wants the snapshot's own files (read from `internalId` in its
   resources), not the drive's current ones. Outcomes are reported as restored /
-  present / missing / unreadable.
+  present / missing / unreadable. The desktop app also runs it by itself for the
+  files it lacks (`fetchMissingFiles`).
+- A drive opens once its documents are in; the files follow
+  (`filesInBackground`, `followRestoredFiles`), small ones four at a time. The
+  first backup pass after an interruption goes on with them. Everything that
+  fetches files (a restore, a snapshot, `fetchMissingFiles`, "Recover from Cloud
+  Vault" in `vaultFileRepair.ts`) goes through one queue per database
+  (`restoreDriveFiles`), so no file is fetched twice, and the Sync page calls
+  none missing while they come in. A backup meanwhile only skips the files that
+  are not here yet; it tells the vault nothing about them.
 - A small localStorage cache (plain hash to keyed id, per drive) saves reading
-  every file on each pass just to learn an id the vault already holds. Pure
-  speed: a missing or wrong entry only means the file is read.
+  every file on each pass just to learn an id the vault already holds, and
+  downloading a stored file only to learn it is one this device has.
 - VaultPanel and the docs say files are included, encrypted on the device like
   everything else, and counted toward this backup's storage.
 
@@ -76,8 +85,8 @@ history only.
    whole file sits in WASM memory while it is uploaded or restored (restore also
    holds its chunks in JS). A ranged read in the blob store would remove that.
 3. A restore from a downloaded backup file does not carry files.
-4. Restore opens every stored file once to learn its plain hash, including files
-   deleted since. A per-vault index of keyed id to plain hash, sealed in a
+4. Restore opens stored files to learn their plain hash until it has all it
+   wants, including files deleted since, unless this device knows the hash. A per-vault index of keyed id to plain hash, sealed in a
    checkpoint, would avoid that.
 5. Server GC: the control plane's `blob_gc.rs` assumes it owns its bucket
    prefix. Vault objects live under `vault/`, so keep them out of its scope.

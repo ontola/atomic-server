@@ -4,8 +4,10 @@ import { useSettings } from '../helpers/AppSettings';
 import {
   discoverPeerDrives,
   resumePeerLinks,
+  savedPeerLinks,
   stopPeerLinks,
 } from '../helpers/browserPeerSync';
+import { watchInvitedTasks } from '../helpers/tasks/inviteTask';
 
 /** A tab hidden this long leaves the room, so it stops taking up a slot. */
 const IDLE_LEAVE_MS = 2 * 60 * 1000;
@@ -57,6 +59,14 @@ export function BrowserPeerWatcher() {
       stopPeerLinks(store);
     };
   }, [store, agent]);
+
+  useEffect(
+    () =>
+      watchInvitedTasks(store, () =>
+        savedPeerLinks(store).flatMap(link => link.invitation ?? []),
+      ),
+    [store],
+  );
 
   return null;
 }

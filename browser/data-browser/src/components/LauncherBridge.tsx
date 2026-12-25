@@ -8,6 +8,7 @@ import { get } from 'idb-keyval';
 import { AGENT_FALLBACK_KEY, AGENT_IDB_KEY } from '../helpers/agentStorage';
 import { serverURLStorage } from '../helpers/serverURLStorage';
 import toast from 'react-hot-toast';
+import { closeOverlay } from './overlayState';
 
 // The native Option/Alt+A panel loads launcher.html. useLauncherRequest
 // connects it to the main window's palette. The /app/launcher route remains
@@ -67,6 +68,8 @@ export function LauncherOpenListener(): JSX.Element | null {
       // Only in-app paths: this event is dispatched by the shell, but a path is
       // still a navigation target.
       if (typeof path === 'string' && path.startsWith('/app')) {
+        // A search left open in this window would cover where it lands.
+        closeOverlay();
         navigate(path);
       }
     };
@@ -79,7 +82,8 @@ export function LauncherOpenListener(): JSX.Element | null {
   return null;
 }
 
-/** Main window: runs the app-menu item the launcher picked, by id. */
+/** Main window: runs the app-menu item the launcher or the tray picked, by
+ * id, against its current drive. */
 export function LauncherRunListener(): JSX.Element | null {
   const items = usePaletteItems();
 
@@ -91,6 +95,7 @@ export function LauncherRunListener(): JSX.Element | null {
       // The launcher offers what the palette offers on some page; the main
       // window may be on another, or the item may be gone. Say so.
       if (item) {
+        closeOverlay();
         item.onClick();
       } else {
         toast.error('This action is not available on the current page.');

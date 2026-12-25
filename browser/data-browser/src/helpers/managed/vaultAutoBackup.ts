@@ -5,7 +5,7 @@ import {
   isNotFound,
   pageRequestSignal,
   type Store,
-  isLoopbackHost,
+  type Resource,
 } from '@tomic/lib';
 import {
   VaultSessionEndedError,
@@ -19,13 +19,15 @@ import {
   pullDrive,
   recoverDriveKey,
   restoreDrive,
+  restoreDriveFiles,
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
-  vaultLaneId,
+  setVaultBackupProblem,
   VaultObjectTooLargeError,
   withVaultLock,
   type BackupOutcome,
+  type BlobRestoreOutcome,
   type DriveKeyHandle,
   type RestoreOutcome,
   type VaultCapableDb,
@@ -34,20 +36,25 @@ import {
   type VaultLockHold,
 } from './vault';
 import { loadVaultKeyOps } from './vaultKeyOps';
-import { getOrCreateDeviceId } from './devices';
+import { fetchPinnedReleases } from './vaultReleases';
 import {
   getManagedAccount,
   onManagedLogout,
   onManagedSessionChanged,
 } from './session';
 import { evaluateIdentityReconciliation } from './reconcile';
+import {
+  incompleteRestoreMessage,
+  reportIncompleteRestore,
+} from './incompleteRestore';
 import { nodeVault } from './nodeVault';
-import { isRunningInTauri } from '../tauri';
+import { getLocalServerOrigin, isRunningInTauri } from '../tauri';
 import { isHostedDistribution } from '../managedServer';
 import { getManagedApiBase } from './api';
 import { canHoldProviderCookie } from './providerCookie';
 import {
   deviceHasDriveData,
+  embeddedNodeHasDrive,
   keepUnhostedRestoreLocal,
   reopenRestoredDrive,
 } from '../driveData';
@@ -99,8 +106,6 @@ export type VaultAutoBackupDeps = {
   /** Enrollment must wait until the local identity matches the portal account. */
   identityMatches?: (agentSubject: string) => Promise<boolean>;
   loadKeys: () => Promise<VaultKeyOps & { proofMessage: Uint8Array }>;
-  /** The lane this device writes to, or null when it has no identity yet. */
-  laneId: () => Promise<string | null>;
   /**
    * The local store the drive lives in, once it is attached — or null when
    * this build has none. Async because the ClientDb attaches a few hundred ms
@@ -125,8 +130,12 @@ export type VaultAutoBackupDeps = {
   getVaultState: typeof getVaultState;
   recoverDriveKey: typeof recoverDriveKey;
   restoreDrive: typeof restoreDrive;
+  /** Whether the app's own node holds the drive. Asked in the desktop app. */
+  nodeHasDrive?: (store: Store, driveSubject: string) => Promise<boolean>;
+  /** Fetch file bytes this device lacks; see {@link fetchMissingFiles}. */
+  restoreFiles?: typeof restoreDriveFiles;
   /** Whether the user switched backup off for this drive on purpose. */
-  optedOut: (driveSubject: string) => boolean;
+  optedOut: (driveSubject: string, agent?: string) => boolean;
   /**
    * Replace the store's copy of a drive the restore just wrote locally (see
    * `reopenRestoredDrive`). Optional so tests without a database can skip it.
@@ -136,60 +145,121 @@ export type VaultAutoBackupDeps = {
 
 const OPT_OUT_KEY = 'atomic.vault.optOut';
 
-/**
- * Drives whose owner turned Cloud Vault off by hand.
- *
- * The control plane cannot tell us: a disabled enrollment is simply absent from
- * the list, exactly like one that never existed, and re-enrolling is how the
- * server implements "enable". So the choice is remembered here — per browser,
- * which is the scope the choice was made in. Without this, every sign-in would
- * switch back on the thing the user just switched off.
- */
-function readOptOuts(): Set<string> {
-  try {
-    const raw = localStorage.getItem(OPT_OUT_KEY);
+// A disabled enrollment is also enforced by the service. This local choice
+// controls uploads from this installation (including self-hosted web apps).
+function vaultKey(drive: string, agent?: string): string {
+  const subject = canonicalizeScheme(drive);
 
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  return agent ? JSON.stringify([canonicalizeScheme(agent), subject]) : subject;
+}
+
+let sessionChoices: Set<string> | undefined;
+
+function readOptOuts(): Set<string> {
+  if (sessionChoices) return sessionChoices;
+
+  try {
+    const stored: string[] = JSON.parse(
+      localStorage.getItem(OPT_OUT_KEY) ?? '[]',
+    );
+
+    // Keep older drive-wide opt-outs, including the previous DID spelling.
+    return new Set(
+      stored.map(key =>
+        key.startsWith('in:')
+          ? 'in:' + canonicalizeScheme(key.slice(3))
+          : canonicalizeScheme(key),
+      ),
+    );
   } catch {
     return new Set();
   }
 }
 
-/**
- * Also records the other half: an `in:<drive>` entry is a click on "turn on
- * backup", which off the service's own site is what switches backup on.
- */
-export function setVaultOptOut(driveSubject: string, optedOut: boolean): void {
+export function setVaultOptOut(
+  driveSubject: string,
+  optedOut: boolean,
+  agent?: string,
+): void {
   const drives = readOptOuts();
+  const key = vaultKey(driveSubject, agent);
 
-  drives[optedOut ? 'add' : 'delete'](driveSubject);
-  drives[optedOut ? 'delete' : 'add'](`in:${driveSubject}`);
-
-  if (optedOut && backedUp.delete(driveSubject))
-    notifyVaultChanged(driveSubject);
+  drives[optedOut ? 'add' : 'delete'](key);
+  drives[optedOut ? 'delete' : 'add'](`in:${key}`);
 
   try {
     localStorage.setItem(OPT_OUT_KEY, JSON.stringify([...drives]));
+    sessionChoices = undefined;
   } catch {
-    // Storage disabled: the choice lasts the session, which is all we can do.
+    sessionChoices = drives;
   }
+
+  // Re-enabling a deleted vault creates a new key.
+  enrolled.delete(key);
+
+  if (optedOut) {
+    backedUp.delete(canonicalizeScheme(driveSubject));
+    setVaultBackupProblem(driveSubject, undefined);
+  }
+
+  notifyVaultChanged(driveSubject);
+}
+
+export function isVaultOptedOut(driveSubject: string, agent?: string): boolean {
+  const drives = readOptOuts();
+  const key = vaultKey(driveSubject, agent);
+
+  if (drives.has(key)) return true;
+  if (drives.has(`in:${key}`)) return false;
+  // An opt-in from v0.41.5 or v0.41.6 (`in:<drive>`) names no identity, so it
+  // counts only once `resumeVaultBackup` finds the enrollment it made.
+  if (drives.has(canonicalizeScheme(driveSubject))) return true;
+
+  return !canHoldProviderCookie(getManagedApiBase()) && !isHostedDistribution();
 }
 
 /**
- * Whether automatic backup stays away from `driveSubject`: switched off on
- * purpose, or not yet switched on by hand. Only the service's own site (the
- * cookie origin) and the hosted app start it after sign-in; a self-hosted
- * node sends data to the service only after that click.
+ * Confirms a choice to turn backup on that an older version stored without the
+ * agent (`in:<drive>`): it is this account's if the account has an active
+ * enrollment for the drive. Records it for this agent.
+ *
+ * Never lifts an opt-out. Until atomic-saas#378 is live, another device can
+ * create an enrollment without a click, so an active one does not show that
+ * the person turned backup on again.
  */
-export function isVaultOptedOut(driveSubject: string): boolean {
-  const drives = readOptOuts();
-  const automatic =
-    canHoldProviderCookie(getManagedApiBase()) || isHostedDistribution();
+async function resumeVaultBackup(
+  driveSubject: string,
+  agent: string,
+  deps: VaultAutoBackupDeps,
+): Promise<boolean> {
+  const drive = canonicalizeScheme(driveSubject);
 
-  return (
-    drives.has(driveSubject) ||
-    (!automatic && !drives.has(`in:${driveSubject}`))
-  );
+  const olderOptIn = () => {
+    const drives = readOptOuts();
+
+    return (
+      drives.has(`in:${drive}`) &&
+      !drives.has(drive) &&
+      !drives.has(vaultKey(drive, agent))
+    );
+  };
+
+  if (
+    !olderOptIn() ||
+    !(await deps.hasAccount()) ||
+    (deps.identityMatches && !(await deps.identityMatches(agent))) ||
+    !(await deps.listVaultDrives()).some(
+      ({ drive_subject, status }) =>
+        status === 'active' && canonicalizeScheme(drive_subject) === drive,
+    ) ||
+    // Turned off while the service was answering.
+    !olderOptIn()
+  )
+    return false;
+
+  setVaultOptOut(driveSubject, false, agent);
+
+  return true;
 }
 
 const defaultDeps: VaultAutoBackupDeps = {
@@ -200,11 +270,6 @@ const defaultDeps: VaultAutoBackupDeps = {
   accountEmail: async fresh =>
     (await getManagedAccount({ fresh }).catch(() => null))?.email ?? null,
   loadKeys: loadVaultKeyOps,
-  laneId: async () => {
-    const deviceId = getOrCreateDeviceId();
-
-    return deviceId ? vaultLaneId(deviceId) : null;
-  },
   // Same choice `useDriveVault` makes: the desktop and Android apps keep the
   // drive in their embedded node and have no ClientDb.
   db: async store => {
@@ -222,6 +287,8 @@ const defaultDeps: VaultAutoBackupDeps = {
   getVaultState,
   recoverDriveKey,
   restoreDrive,
+  restoreFiles: restoreDriveFiles,
+  nodeHasDrive: embeddedNodeHasDrive,
   optedOut: isVaultOptedOut,
   reopenDrive: reopenRestoredDrive,
 };
@@ -250,13 +317,79 @@ const backedUp = new Set<string>();
 
 /** Whether this session confirmed a Cloud Vault copy of `driveSubject`. */
 export function isBackedUpInVault(driveSubject: string): boolean {
-  return backedUp.has(driveSubject);
+  return backedUp.has(canonicalizeScheme(driveSubject));
 }
 
-/** Only in tests. */
 export function forgetEnrolledVaults(): void {
+  ensuring.clear();
   enrolled.clear();
   backedUp.clear();
+  fileSearches.clear();
+}
+
+const FILE_SEARCH_RETRY_MS = 10 * 60_000;
+
+/** Per drive, when to look for missing files again. */
+const fileSearches = new Map<string, { running: boolean; at: number }>();
+
+/**
+ * A pull brings File resources, not their bytes. The desktop app fetches
+ * those here: once per session, and after a pull that brought changes. Any app
+ * also goes on here with the files of a restore that was cut short because its
+ * tab closed or the network went ({@link followRestoredFiles}). While
+ * a file is missing it looks again later: a device uploads a file after the
+ * history that names it.
+ *
+ * Nobody waits for it, and it runs outside the drive's lock: files can take
+ * long to arrive, and backups go on meanwhile.
+ */
+function fetchMissingFiles(
+  key: string,
+  driveSubject: string,
+  broughtChanges: boolean,
+  restoreFiles: () => ReturnType<typeof restoreDriveFiles>,
+): void {
+  const search = fileSearches.get(key) ?? { running: false, at: 0 };
+  fileSearches.set(key, search);
+
+  if (broughtChanges) search.at = 0;
+  if (search.running || Date.now() < search.at) return;
+
+  search.running = true;
+  // A pull that brings changes meanwhile resets this.
+  search.at = Infinity;
+
+  void restoreFiles()
+    .then(
+      // One that cannot be read stays that way; do not download it again.
+      found => !found?.missing,
+      error => {
+        console.warn('[cloud-vault] fetching files failed', error);
+
+        return false;
+      },
+    )
+    .then(complete => {
+      search.running = false;
+
+      if (!complete && search.at === Infinity)
+        search.at = Date.now() + FILE_SEARCH_RETRY_MS;
+      notifyVaultChanged(driveSubject);
+    });
+}
+
+/**
+ * Whether files of this drive are coming in by themselves in this tab. A screen
+ * does not call them missing meanwhile; {@link onVaultChanged} tells it when
+ * that is over.
+ */
+export function isFetchingVaultFiles(
+  driveSubject: string,
+  agentSubject?: string,
+): boolean {
+  const key = vaultKey(driveSubject, agentSubject);
+
+  return fetchingFiles.has(key) || !!fileSearches.get(key)?.running;
 }
 
 export type EnsureVaultOutcome =
@@ -296,7 +429,8 @@ export function ensureVaultBackup(
   // Sign-in and the boot watcher both ask for the same drive within the same
   // second. `runVaultBackup` already shares an in-flight pass, but enrolling
   // and unwrapping the key twice is still two round trips for nothing.
-  const existing = ensuring.get(driveSubject);
+  const key = vaultKey(driveSubject, store.getAgent()?.subject);
+  const existing = ensuring.get(key);
 
   if (existing) return existing;
 
@@ -316,9 +450,9 @@ export function ensureVaultBackup(
       return outcome;
     })
     .finally(() => {
-      ensuring.delete(driveSubject);
+      if (ensuring.get(key) === pass) ensuring.delete(key);
     });
-  ensuring.set(driveSubject, pass);
+  ensuring.set(key, pass);
 
   return pass;
 }
@@ -350,6 +484,17 @@ export function onVaultChanged(listener: VaultChangeListener): () => void {
 
 function notifyVaultChanged(driveSubject: string): void {
   for (const listener of vaultChangeListeners) listener(driveSubject);
+}
+
+/** Tell those screens that a pass went through, automatic or by hand. */
+export function noteVaultBackup(
+  driveSubject: string,
+  outcome: BackupOutcome,
+): void {
+  if (outcome.status === 'backed-up')
+    backedUp.add(canonicalizeScheme(driveSubject));
+
+  notifyVaultChanged(driveSubject);
 }
 
 /**
@@ -397,7 +542,16 @@ async function ensureVaultBackupOnce(
 
   if (!agent?.subject) return { status: 'skipped', reason: 'not signed in' };
 
-  if (deps.optedOut(driveSubject)) {
+  // Not after every edit: the periodic pass is soon enough to ask the service.
+  if (
+    deps.optedOut(driveSubject, agent.subject) &&
+    !(
+      pull &&
+      (await resumeVaultBackup(driveSubject, agent.subject, deps).catch(
+        () => false,
+      ))
+    )
+  ) {
     return { status: 'skipped', reason: 'backup switched off for this drive' };
   }
 
@@ -421,13 +575,23 @@ async function ensureVaultBackupOnce(
     signal.throwIfAborted();
     const db = await deps.db(store);
     signal.throwIfAborted();
-    const lane = await deps.laneId();
 
-    if (!db || !lane) {
-      return { status: 'skipped', reason: 'no local database or device id' };
+    if (!db) return { status: 'skipped', reason: 'no local database' };
+
+    // A drive on a server can have a vault too. Its data is not in this app's
+    // node, and a pull would copy all of it to this computer.
+    if (
+      isRunningInTauri() &&
+      deps.nodeHasDrive &&
+      !(await deps.nodeHasDrive(store, driveSubject))
+    ) {
+      return { status: 'skipped', reason: 'this device does not hold it' };
     }
 
-    let known = enrolled.get(driveSubject);
+    signal.throwIfAborted();
+
+    const cacheKey = vaultKey(driveSubject, agent.subject);
+    let known = enrolled.get(cacheKey);
 
     // Display metadata is shared with SaaS; read it from the local drive.
     const metadata = await driveDisplayMetadata(store, driveSubject);
@@ -449,7 +613,7 @@ async function ensureVaultBackupOnce(
       if (deps.canEnroll && !(await deps.canEnroll(driveSubject, signal))) {
         return {
           status: 'skipped',
-          reason: 'drive backup belongs to another account',
+          reason: 'automatic backup is not allowed for this drive',
         };
       }
 
@@ -480,7 +644,9 @@ async function ensureVaultBackupOnce(
         keyEpoch,
         metadata: metadataKey,
       };
-      enrolled.set(driveSubject, known);
+      enrolled.set(cacheKey, known);
+      if (typeof enrollment.last_backup_at === 'number')
+        backedUp.add(canonicalizeScheme(driveSubject));
     }
 
     if (store.getAgent()?.subject !== agent.subject) {
@@ -492,6 +658,7 @@ async function ensureVaultBackupOnce(
 
     signal.throwIfAborted();
     let held = known;
+    let broughtChanges = false;
     const agentSubject = agent.subject;
 
     // Still the account and identity this pass started for, or stop.
@@ -499,6 +666,7 @@ async function ensureVaultBackupOnce(
       signal.throwIfAborted();
 
       if (
+        store.getAgent()?.subject !== agentSubject ||
         !(await deps.hasAccount()) ||
         (accountEmail &&
           deps.accountEmail &&
@@ -521,7 +689,7 @@ async function ensureVaultBackupOnce(
         agentSecret: await agentVaultProof(agent, keys.proofMessage),
       });
       held = { drivePseudonym: held.drivePseudonym, ...fresh };
-      enrolled.set(driveSubject, held);
+      enrolled.set(cacheKey, held);
 
       return fresh;
     };
@@ -532,10 +700,10 @@ async function ensureVaultBackupOnce(
         db,
         driveSubject,
         drivePseudonym: held.drivePseudonym,
-        devicePubkey: lane,
         driveKey: held.driveKey,
         driveKeyEpoch: held.keyEpoch,
         beforeNetworkWrite: assertSameAccount,
+        beforeExport: pass => fetchPinnedReleases(store, driveSubject, pass),
         refreshDriveKey,
         ...(lock ? { lock, state } : {}),
       });
@@ -553,7 +721,6 @@ async function ensureVaultBackupOnce(
           db,
           driveSubject,
           drivePseudonym: held.drivePseudonym,
-          devicePubkey: lane,
           driveKey: held.driveKey,
           driveKeyEpoch: held.keyEpoch,
           refreshDriveKey,
@@ -566,6 +733,7 @@ async function ensureVaultBackupOnce(
         // has open are older; merge them now, so the tab shows what came in
         // and its next save builds on it. (The database itself merges a
         // snapshot that is behind it, so nothing is lost if a tab misses this.)
+        broughtChanges = pulled.changedSubjects.length > 0;
         await mergeImportedIntoStore(store, pulled);
 
         if (pulled.status === 'partial') {
@@ -597,7 +765,37 @@ async function ensureVaultBackupOnce(
 
       signal.throwIfAborted();
 
-      return backUp(lock, state);
+      try {
+        return await backUp(lock, state);
+      } finally {
+        // Also when the backup failed: a vault that is full still has files
+        // for this device.
+        const cutShort = readPendingFiles().has(cacheKey);
+
+        if (
+          deps.restoreFiles &&
+          (isRunningInTauri() || cutShort) &&
+          !fetchingFiles.has(cacheKey) &&
+          !signal.aborted
+        ) {
+          const { restoreFiles } = deps;
+          const { drivePseudonym, driveKey, keyEpoch } = held;
+          fetchMissingFiles(cacheKey, driveSubject, broughtChanges, () => {
+            const files = restoreFiles({
+              db,
+              driveSubject,
+              drivePseudonym,
+              driveKey,
+              keyEpoch,
+              beforeImport: assertSameAccount,
+            });
+            if (cutShort)
+              followRestoredFiles(driveSubject, agentSubject, files);
+
+            return files;
+          });
+        }
+      }
     };
 
     const outcome = await (!pull || !deps.pullDrive
@@ -606,15 +804,14 @@ async function ensureVaultBackupOnce(
         ? deps.withVaultLock(held.drivePseudonym, signal, pullThenBackUp)
         : pullThenBackUp());
     signal.throwIfAborted();
-    backedUp.add(driveSubject);
-    notifyVaultChanged(driveSubject);
+    noteVaultBackup(driveSubject, outcome);
     clearVaultFull(store, driveSubject);
 
     return outcome;
   } catch (error) {
     // A stale key or enrollment must not be reused after a failure; the next
     // attempt re-derives both from the control plane.
-    enrolled.delete(driveSubject);
+    enrolled.delete(vaultKey(driveSubject, agent.subject));
 
     if (
       signal.aborted ||
@@ -639,6 +836,11 @@ async function ensureVaultBackupOnce(
 
       return { status: 'too-large', error };
     }
+
+    // The screens that show this drive's backup re-read on this too: what they
+    // show may date from before it was enrolled, or the service answered.
+    setVaultBackupProblem(driveSubject, { kind: 'failed' });
+    notifyVaultChanged(driveSubject);
 
     if (/quota exceeded/i.test(String((error as Error)?.message))) {
       announceVaultFull(store, driveSubject);
@@ -729,6 +931,69 @@ export type VaultRestoreOutcome =
   | { status: 'no-backup'; reason: string; otherBackupAvailable?: boolean }
   | { status: 'failed'; error: Error };
 
+const PENDING_FILES_KEY = 'atomic.vault.pendingFiles';
+
+/** Restores of this tab that are still fetching files. */
+const fetchingFiles = new Set<string>();
+
+function readPendingFiles(): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(PENDING_FILES_KEY) ?? '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function setFilesPending(key: string, pending: boolean): void {
+  try {
+    const keys = readPendingFiles();
+    if (pending) keys.add(key);
+    else keys.delete(key);
+    localStorage.setItem(PENDING_FILES_KEY, JSON.stringify([...keys]));
+  } catch {
+    // Storage unavailable: a restore cut short is not picked up again.
+  }
+}
+
+/**
+ * Look after the files of a drive that opened before they were here
+ * (`outcome.files`). Remembers on this device that they are on their way, so
+ * the next backup pass that pulls goes on with them when the tab closed or the
+ * network went, and says at the end when some could not be restored.
+ *
+ * A backup made meanwhile is safe: a file this device lacks is only counted as
+ * missing there, and nothing ever tells the vault to drop one.
+ */
+export function followRestoredFiles(
+  driveSubject: string,
+  agentSubject: string | undefined,
+  files: Promise<BlobRestoreOutcome | undefined> | undefined,
+): void {
+  const key = vaultKey(driveSubject, agentSubject);
+  // Two callers of one restore wait for the same files.
+  if (!files || fetchingFiles.has(key)) return;
+
+  setFilesPending(key, true);
+  fetchingFiles.add(key);
+
+  void files
+    .then(
+      blobs => {
+        setFilesPending(key, false);
+        if (blobs?.missing || blobs?.unreadable)
+          reportIncompleteRestore('files');
+      },
+      error => {
+        if (!(error instanceof VaultSessionEndedError))
+          console.warn('[cloud-vault] restoring files was cut short', error);
+      },
+    )
+    .finally(() => {
+      fetchingFiles.delete(key);
+      notifyVaultChanged(driveSubject);
+    });
+}
+
 /**
  * Bring `driveSubject` back from its vault, if there is one to bring.
  *
@@ -736,11 +1001,20 @@ export type VaultRestoreOutcome =
  * broken — no session, no enrollment, an enrollment with nothing confirmed in
  * it — so a caller can fall through to its other routes without showing an
  * error for a device that simply has nothing to restore.
+ *
+ * Resolves once the documents are in. The files follow in the background, see
+ * {@link followRestoredFiles}. Calling it again while it runs joins the running
+ * restore, see `restoreDrive`.
  */
 export async function restoreFromVault(
   store: Store,
   driveSubject: string,
   deps: VaultAutoBackupDeps = defaultDeps,
+  /**
+   * How much of the backup is downloaded, 0 to 1. Called again with the same
+   * number when the documents go in, so a caller can tell slow from stuck.
+   */
+  onProgress?: (fraction: number) => void,
 ): Promise<VaultRestoreOutcome> {
   const agent = store.getAgent();
   const agentSubject = agent?.subject;
@@ -752,6 +1026,7 @@ export async function restoreFromVault(
   // while this document is still the live one. The catch reads it.
   const pageSignal = pageRequestSignal();
   let finishTransfer: (() => void) | undefined;
+  let files: RestoreOutcome['files'];
   let sessionEnded = false;
   // The account this restore runs for, once known. `undefined` until then.
   let account: string | null | undefined;
@@ -841,16 +1116,6 @@ export async function restoreFromVault(
     if (!db)
       throw new Error('No local database is available for Cloud Vault restore');
 
-    // This device's lane. A restore records which other lanes it imported, so a
-    // checkpoint published from here later can claim coverage for them — the
-    // only route by which a lane belonging to a device that is gone for good
-    // ever becomes prunable.
-    const lane = await deps.laneId();
-
-    if (!lane) {
-      throw new Error('This device has no identity yet');
-    }
-
     const keys = await deps.loadKeys();
     const { driveKey, keyEpoch } = await deps.recoverDriveKey({
       keys,
@@ -858,15 +1123,26 @@ export async function restoreFromVault(
       agentSecret: await agentVaultProof(agent, keys.proofMessage),
     });
     await assertCurrentSession();
+    let downloaded = 0;
     const outcome = await deps.restoreDrive({
       db,
       driveSubject,
       drivePseudonym: enrollment.drive_pseudonym,
-      devicePubkey: lane,
       driveKey,
       keyEpoch,
-      beforeImport: assertCurrentSession,
+      onProgress: (done, total) => {
+        downloaded = total === 0 ? 1 : done / total;
+        onProgress?.(downloaded);
+      },
+      beforeImport: () => {
+        // The files use this check too, after the documents are in.
+        if (!files) onProgress?.(downloaded);
+
+        return assertCurrentSession();
+      },
+      filesInBackground: true,
     });
+    files = outcome.files;
     await assertCurrentSession();
 
     if (outcome.resourcesRestored === 0) {
@@ -887,28 +1163,23 @@ export async function restoreFromVault(
     await mergeImportedIntoStore(store, outcome);
 
     await assertCurrentSession();
+    followRestoredFiles(driveSubject, agentSubject, files);
 
-    if (
-      outcome.objectsUnreadable ||
-      outcome.blobs?.missing ||
-      outcome.blobs?.unreadable
-    ) {
+    if (outcome.objectsUnreadable) {
       return {
         status: 'partial',
-        error: new Error(
-          'Cloud Vault could only restore part of this workspace. Some history or files could not be opened.',
-        ),
+        error: new Error(incompleteRestoreMessage('history')),
       };
     }
 
     // The device now holds the drive and the key; later edits here should go
     // back up without a second enrollment round trip.
-    enrolled.set(driveSubject, {
+    enrolled.set(vaultKey(driveSubject, agentSubject), {
       drivePseudonym: enrollment.drive_pseudonym,
       driveKey,
       keyEpoch,
     });
-    backedUp.add(driveSubject);
+    backedUp.add(canonicalizeScheme(driveSubject));
     notifyVaultChanged(driveSubject);
 
     return { status: 'restored', outcome };
@@ -930,8 +1201,14 @@ export async function restoreFromVault(
     };
   } finally {
     finishTransfer?.();
-    unsubscribe();
-    unsubscribeLogout();
+
+    // The files are fetched under the same session check.
+    void Promise.resolve(files)
+      .catch(() => undefined)
+      .then(() => {
+        unsubscribe();
+        unsubscribeLogout();
+      });
   }
 }
 
@@ -1056,10 +1333,20 @@ export async function restoreListedDrives(
 }
 
 /** Local Tauri data lives in its embedded node, not the browser's unhosted registry. */
-export function isEmbeddedVaultDrive(store: Store): boolean {
+export function isEmbeddedVaultDrive(
+  store: Store,
+  drive = store.getDrive(),
+): boolean {
   if (!isRunningInTauri()) return false;
+  const active = store.getDrive();
+  const url =
+    (drive && store.getKnownDriveServer(drive)) ||
+    (!drive ||
+    (active && canonicalizeScheme(active) === canonicalizeScheme(drive))
+      ? store.getServerUrl()
+      : undefined);
 
-  return isLoopbackHost(new URL(store.getServerUrl()).hostname);
+  return !!url && new URL(url).origin === getLocalServerOrigin();
 }
 
 /**
@@ -1091,7 +1378,8 @@ export function watchForVaultBackups(
   let deadline: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   let generation = 0;
-  const pending = new Set<string>();
+  // A drive switch can replace the active node before the timer fires.
+  const pending = new Map<string, { drive: string; embedded: boolean }>();
   // Whether the next pass also fetches other devices' changes. Set at mount
   // and by `resume` (online, visible, the periodic pass), not by an edit.
   let pullNext = true;
@@ -1103,7 +1391,7 @@ export function watchForVaultBackups(
     clearTimeout(timer);
     clearTimeout(deadline);
     timer = deadline = undefined;
-    const drives = [...pending];
+    const drives = [...pending.values()];
     pending.clear();
     const pull = pullNext;
     const identity = store.getAgent()?.subject;
@@ -1119,13 +1407,14 @@ export function watchForVaultBackups(
     void (async () => {
       // Avoid enrollment discovery requests when signed out. Failures keep
       // work queued so a reconnect or periodic retry can finish it later.
-      const retry = (drive: string) => {
+      const retry = (item: (typeof drives)[number]) => {
         if (
           !stopped &&
           passGeneration === generation &&
           store.getAgent()?.subject === identity
         ) {
-          pending.add(drive);
+          const key = canonicalizeScheme(item.drive);
+          if (!pending.has(key)) pending.set(key, item);
           // The pull did not happen either.
           pullNext ||= pull;
         }
@@ -1144,10 +1433,10 @@ export function watchForVaultBackups(
         if (!(await deps.hasAccount())) return;
 
         const remote = drives.filter(
-          drive =>
+          ({ drive, embedded }) =>
             !store.isUnhostedDrive(drive) &&
-            !enrolled.has(drive) &&
-            !isEmbeddedVaultDrive(store),
+            !enrolled.has(vaultKey(drive, identity)) &&
+            !embedded,
         );
         // Discovery is only needed for drives whose enrollment is unknown.
         // Keep those queued on failure and let independent backups proceed.
@@ -1159,18 +1448,19 @@ export function watchForVaultBackups(
             })
           : [];
 
-        for (const drive of drives) {
+        for (const item of drives) {
+          const { drive } = item;
           if (
             stopped ||
             passGeneration !== generation ||
             store.getAgent()?.subject !== identity
           )
             return;
-          if (remote.includes(drive) && !findVaultEnrollment(existing, drive))
+          if (remote.includes(item) && !findVaultEnrollment(existing, drive))
             continue;
           const outcome = await ensureVaultBackup(store, drive, deps, { pull });
           if (outcome.status === 'failed' || outcome.status === 'skipped')
-            retry(drive);
+            retry(item);
         }
       } catch {
         // Discovery can fail offline; the next bounded retry rechecks it.
@@ -1179,10 +1469,13 @@ export function watchForVaultBackups(
     })();
   };
 
-  const schedule = () => {
-    const drive = store.getDrive();
+  const schedule = (drive = store.getDrive()) => {
     if (!drive || stopped) return;
-    pending.add(drive);
+    const key = canonicalizeScheme(drive);
+    pending.set(key, {
+      drive: pending.get(key)?.drive ?? drive,
+      embedded: isEmbeddedVaultDrive(store, drive),
+    });
     clearTimeout(timer);
     timer = setTimeout(flush, idleMs);
     deadline ??= setTimeout(flush, maxWaitMs);
@@ -1214,7 +1507,7 @@ export function watchForVaultBackups(
   const reset = () => {
     generation++;
     pullNext = true;
-    enrolled.clear();
+    forgetEnrolledVaults();
     pending.clear();
     clearTimeout(timer);
     clearTimeout(deadline);
@@ -1222,10 +1515,21 @@ export function watchForVaultBackups(
     schedule();
   };
 
+  const scheduleResource = (resource: Resource) => {
+    const drive = resource.get('https://atomicdata.dev/properties/drive');
+    schedule(
+      typeof drive === 'string' && drive
+        ? drive
+        : store.driveOfSubject(resource.subject),
+    );
+  };
+
   const unsubscribe = [
-    store.on(StoreEvents.ResourceSaved, schedule),
-    store.on(StoreEvents.ResourceRemoved, schedule),
-    store.on(StoreEvents.ResourceManuallyCreated, schedule),
+    store.on(StoreEvents.ResourceSaved, scheduleResource),
+    store.on(StoreEvents.ResourceRemoved, (subject, drive) =>
+      schedule(drive ?? store.driveOfSubject(subject)),
+    ),
+    store.on(StoreEvents.ResourceManuallyCreated, scheduleResource),
     store.on(StoreEvents.DriveChanged, schedule),
     store.on(StoreEvents.AgentChanged, reset),
     onManagedLogout(reset),

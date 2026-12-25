@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { FaCalendarDays, FaXmark } from 'react-icons/fa6';
-import { styled } from 'styled-components';
+import { css, styled } from 'styled-components';
 import { formatDueDate } from '../helpers/tasks/myTasks';
 
 interface DueDateChipProps {
+  /** The date a repeating task opens again, not a deadline. */
+  again?: boolean;
   /** `YYYY-MM-DD`, or undefined for no date. */
   value: string | undefined;
   /** Undefined clears the date. Leave out to only show it. */
@@ -22,6 +24,7 @@ interface DueDateChipProps {
 export function DueDateChip({
   value,
   onChange,
+  again,
   subtleWhenEmpty = false,
 }: DueDateChipProps): React.JSX.Element | null {
   const [editing, setEditing] = useState(false);
@@ -45,7 +48,7 @@ export function DueDateChip({
     return value ? (
       <Chip as='span' data-testid='due-date-chip'>
         <FaCalendarDays aria-hidden />
-        Due {formatDueDate(value)}
+        <DueLabel date={formatDueDate(value)} again={again} />
       </Chip>
     ) : null;
   }
@@ -114,6 +117,28 @@ export function DueDateChip({
     </Group>
   );
 }
+
+export function DueLabel({ date, again }: { date: string; again?: boolean }) {
+  return again ? <>Again on {date}</> : <Due data-date={date}>Due {date}</Due>;
+}
+
+const Due = styled.span``;
+
+/** Shows a due date without the word, where the line has no room for it. The
+ * text itself stays, for screen readers and because its order is translated. */
+export const shortDueLabel = css`
+  ${Due} {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0;
+
+    &::after {
+      content: attr(data-date);
+      content: attr(data-date) / '';
+      font-size: 0.8rem;
+    }
+  }
+`;
 
 const Group = styled.span`
   display: inline-flex;

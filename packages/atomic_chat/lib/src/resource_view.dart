@@ -1,8 +1,8 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText;
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, Perf;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AppColorsExt, AtomicSpinner, ErrorText, Perf, tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -20,10 +20,22 @@ import 'live_meeting_banner.dart';
 import 'meeting_lead.dart';
 import 'models.dart';
 import 'native_views.dart';
+import 'onboarding.dart';
 import 'page_swipe.dart';
+import 'people_actions.dart';
 import 'presence_facepile.dart';
 import 'resource_chrome.dart';
 import 'warm_resource_web_view.dart';
+
+/// The route of a web page that lists [drive]'s things (My tasks, Apps,
+/// Ontologies, Shared with me). The page keeps no drive of its own, so every
+/// such route names it here.
+String panelPagePath(String page, String drive,
+        [Map<String, String> query = const {}]) =>
+    Uri(path: '/app/$page', queryParameters: {
+      ...query,
+      if (drive.isNotEmpty) 'drive': drive,
+    }).toString();
 
 /// A resource as the web app draws it, without the web app around it: the
 /// bundled renderer (`assets/embed`) in a web view, reading from this device's
@@ -43,6 +55,13 @@ class ResourceView extends StatefulWidget {
   /// page's own ask to open it natively is declined (a meeting's notes,
   /// opened from its native screen).
   final bool webPage;
+
+  /// The assignment (its own subject) [subject] is opened for: the page shows
+  /// that task's bar above the resource.
+  final String? task;
+
+  /// Opened to share it: the page's Share dialog shows over it.
+  final bool share;
 
   /// Where the bundled page comes from. A test swaps it for one that fails
   /// fast instead of starting a real server.
@@ -71,6 +90,15 @@ class ResourceView extends StatefulWidget {
   @visibleForTesting
   static Duration revealCold = const Duration(seconds: 8);
 
+  /// The same for a page of the app's own ([path]), which is always loaded
+  /// from the start and shows a spinner meanwhile.
+  static const revealPath = Duration(seconds: 20);
+
+  /// How long a transparent page ([menuAnchor]) may show nothing: it lies
+  /// over the screen below and takes its taps.
+  @visibleForTesting
+  static Duration menuCap = const Duration(seconds: 10);
+
   /// The placeholder's fade when the page shows the resource.
   static const revealFade = Duration(milliseconds: 90);
 
@@ -83,6 +111,9 @@ class ResourceView extends StatefulWidget {
   /// [showResourceMenu]).
   final Rect? menuAnchor;
 
+  /// With [menuAnchor]: the web app's Reassign dialog instead of the menu.
+  final bool reassign;
+
   const ResourceView({
     super.key,
     required this.api,
@@ -91,8 +122,11 @@ class ResourceView extends StatefulWidget {
     this.title = '',
     this.path,
     this.webPage = false,
+    this.task,
+    this.share = false,
     this.call,
     this.menuAnchor,
+    this.reassign = false,
   });
 
   @override
@@ -178,8 +212,8 @@ class _ResourceViewState extends State<ResourceView>
 
   /// Whether the web view is shown. Until then a [ResourceSkeleton] in the
   /// page's colours covers it (the resource's title where the page's header
-  /// will be), never a black box or a spinner: a page that was told to open
-  /// a resource first shows the last one, or its own loading state.
+  /// will be), never a black box: a page that was told to open a
+  /// resource first shows the last one, or its own loading state.
   bool _revealed = true;
 
   /// The placeholder is gone (faded out).
@@ -191,8 +225,10 @@ class _ResourceViewState extends State<ResourceView>
 
   /// What the app knows of the resource before the page has read it, for the
   /// page's breadcrumb (`setCrumbHint` in `BreadCrumbs.tsx`): the row's title
-  /// and the drive it was tapped in.
+  /// and the drive it was tapped in; and the task it is opened for.
   Map<String, String> get _crumbHint => {
+        if (widget.task case final task?) 'task': task,
+        if (widget.share) 'share': 'true',
         if (widget.title.isNotEmpty) 'title': widget.title,
         if (widget.drive.isNotEmpty && widget.subject != widget.drive) ...{
           'parent': widget.drive,
@@ -201,6 +237,9 @@ class _ResourceViewState extends State<ResourceView>
         },
       };
   Timer? _revealCap;
+
+  /// Closes a transparent page that never shows its menu or dialog.
+  Timer? _menuCap;
 
   @override
   void initState() {
@@ -213,12 +252,21 @@ class _ResourceViewState extends State<ResourceView>
     AppSidebarIcons.show.addListener(_tellSidebarIcons);
     _changes = widget.api.resourceChanges?.listen(_tellChanged);
     widget.api.storeChanges?.addListener(_storeChanged);
-    // A resource page in a real web view starts covered; a page of the app's
-    // own (settings) and a test's page do not.
-    if (widget.path == null && !_menuOnly) {
+    // A page in a real web view starts covered; a test's page does not.
+    if (!_menuOnly) {
       _revealed = false;
       _skeletonGone = false;
-      _revealCap = Timer(ResourceView.revealCold, _reveal);
+      _revealCap = Timer(
+          widget.path == null
+              ? ResourceView.revealCold
+              : ResourceView.revealPath,
+          _reveal);
+    }
+    if (_menuOnly) {
+      _menuCap = Timer(ResourceView.menuCap, () {
+        debugPrint('[embed] the menu did not show, closing it');
+        _menuFailed();
+      });
     }
     _start();
     // The route is known once this is in the tree.
@@ -265,6 +313,7 @@ class _ResourceViewState extends State<ResourceView>
           if (_menuOnly)
             'path': '/app/show?subject=${Uri.encodeComponent(widget.subject)}'
                 '&menu=$_menuId&x=${_menuPoint().dx}&y=${_menuPoint().dy}'
+                '${widget.reassign ? '&reassign=true' : ''}'
           else if (widget.path != null)
             'path': widget.path!
           else ...{
@@ -285,8 +334,17 @@ class _ResourceViewState extends State<ResourceView>
       }
     } catch (e) {
       if (mounted) setState(() => _error = e);
+      if (_menuOnly) return _menuFailed();
       _reveal();
     }
+  }
+
+  /// The menu or dialog cannot show: says so, as its page is transparent.
+  Future<void> _menuFailed() async {
+    if (!mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(tOf(context)('Could not open this'))));
+    await _leave();
   }
 
   /// Watches the page until its `main` shows [ResourceView.subject] with
@@ -296,6 +354,7 @@ class _ResourceViewState extends State<ResourceView>
   void _watchReveal() {
     if (_revealed || _revealWatched) return;
     _revealWatched = true;
+    if (widget.path case final path?) return _watchPath(path);
     final subject = jsonEncode(widget.subject);
     final title = jsonEncode(widget.title);
     // Shown once the page's main is the resource's and has its content: no
@@ -317,6 +376,24 @@ class _ResourceViewState extends State<ResourceView>
             'else{done();return}'
             'if(Date.now()-t>1500){why="cap, "+why;done();return}'
             'setTimeout(c,16)}c()})()')
+        .catchError((_) {}));
+  }
+
+  /// The same for a page of the app's own: until it shows anything, and one
+  /// that starts making something ([practiceNewPath]) until its dialog
+  /// or the new resource is up.
+  /// After 5 s whatever the page does show is better than the spinner.
+  void _watchPath(String path) {
+    final dialog = Uri.parse(path).queryParameters.containsKey('create');
+    unawaited(_page
+        ?.runJavaScript('(function(){var t=Date.now();function c(){'
+            'var m=document.querySelector("main");'
+            'if(document.querySelector("dialog[open],main[about]")||'
+            '(!$dialog&&m&&m.innerText.trim())||'
+            '(Date.now()-t>5000&&document.body.innerText.trim())){'
+            '${_post('{method:"revealed",ms:Date.now()-t}')};return}'
+            'if(Date.now()-t<${ResourceView.revealPath.inMilliseconds})'
+            'setTimeout(c,32)}c()})()')
         .catchError((_) {}));
   }
 
@@ -365,8 +442,13 @@ class _ResourceViewState extends State<ResourceView>
       // What the spare rendered ahead is read from the store again: it may
       // have changed while the page was hidden.
       final ahead = WarmResourceWebView.shownAhead[page];
-      final reload =
-          ahead == null ? '' : 'e.changed&&e.changed([${jsonEncode(ahead)}]);';
+      final stale = {
+        if (ahead != null) ahead,
+        ...?WarmResourceWebView.missedChanges[page],
+      };
+      final reload = stale.isEmpty
+          ? ''
+          : 'e.changed&&e.changed(${jsonEncode(stale.toList())});';
       // `open` replaces the page's blank first entry, so back leaves the
       // resource; an older bundle only has `show`.
       final hint = jsonEncode(_crumbHint);
@@ -397,10 +479,17 @@ class _ResourceViewState extends State<ResourceView>
       await Future<void>.delayed(const Duration(milliseconds: 120));
       if (!mounted || !_menuOnly) return;
       final at = _menuPoint();
+      // This page lies under the status bar; its dialogs stay below that.
+      unawaited(page.runJavaScript(
+          _safeAreaTop('${MediaQuery.paddingOf(context).top}px')));
       unawaited(page.runJavaScript('window.atomicEmbed.showMenu('
-          '${jsonEncode(widget.subject)},{x:${at.dx},y:${at.dy}})'));
+          '${jsonEncode(widget.subject)},{x:${at.dx},y:${at.dy}}'
+          '${widget.reassign ? ',true' : ''})'));
     });
   }
+
+  static String _safeAreaTop(String value) =>
+      'document.documentElement.style.setProperty("--safe-area-top","$value")';
 
   bool _warm = false;
   int _traced = 0;
@@ -811,6 +900,7 @@ class _ResourceViewState extends State<ResourceView>
   @override
   void dispose() {
     _revealCap?.cancel();
+    _menuCap?.cancel();
     unawaited(_changes?.cancel());
     widget.api.storeChanges?.removeListener(_storeChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -904,11 +994,16 @@ class _ResourceViewState extends State<ResourceView>
       return;
     }
     if (request['method'] == 'menuState') {
-      // The page's menu and its dialogs are done, or an action went to a page.
+      // The page's menu shows, it and its dialogs are done, or an action went
+      // to a page.
+      _menuCap?.cancel();
+      if (request['state'] == 'open') return;
       if (request['state'] == 'closed') {
         unawaited(_leave());
       } else if (_menuOnly) {
         setState(() => _menuOnly = false);
+        // As a page it is laid out inside the system bars.
+        unawaited(_page?.runJavaScript(_safeAreaTop('0px')));
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
             _registerMenu();
@@ -963,6 +1058,14 @@ class _ResourceViewState extends State<ResourceView>
     }
     if (method == 'askAssistant') {
       await _answerAskAssistant(id, request['args']);
+      return;
+    }
+    if (_peopleMethods.contains(method)) {
+      await _answerPeople(id, method, request['args']);
+      return;
+    }
+    if (method == 'openPractice') {
+      await _answerOpenPractice(id, request['args']);
       return;
     }
     if (method == 'joinCall') {
@@ -1192,6 +1295,83 @@ class _ResourceViewState extends State<ResourceView>
     }
   }
 
+  static const _peopleMethods = {
+    'blockedPeople',
+    'blockPerson',
+    'unblockPerson',
+    'reportComment',
+  };
+
+  /// Who the person blocked, and the actions in the menu of someone else's
+  /// comment, with the app's own dialogs: `blockedPeople()` answers their
+  /// agents, `blockPerson(agent, name)` and `unblockPerson(agent)` whether it
+  /// was done, `reportComment(agent, name, where, id, text)` true once the
+  /// report dialog is open.
+  Future<void> _answerPeople(int id, String method, Object? args) async {
+    String arg(int i) =>
+        args is List && args.length > i && args[i] is String ? args[i] : '';
+    final api = widget.api;
+    final person =
+        ReportedPerson(subject: arg(0), name: arg(1), where: arg(2));
+    String reply;
+    try {
+      Object answer = false;
+      if (method == 'blockedPeople') {
+        answer = await blockedAgents(api);
+      } else if (mounted && person.subject.isNotEmpty) {
+        switch (method) {
+          case 'blockPerson':
+            answer = await confirmAndBlock(context, api: api, person: person);
+          case 'unblockPerson':
+            await api.unblockPerson(person.subject);
+            answer = true;
+          case 'reportComment':
+            unawaited(showContentReport(context,
+                api: api, person: person, message: (id: arg(3), text: arg(4))));
+            answer = true;
+        }
+      }
+      reply = 'true,${jsonEncode(jsonEncode(answer))}';
+    } catch (e) {
+      reply = 'false,${jsonEncode('$e')}';
+    }
+    try {
+      await _page?.runJavaScript('window.__atomicReply($id,$reply)');
+    } catch (e) {
+      debugPrint('[embed] reply to $method not delivered: $e');
+    }
+  }
+
+  /// A practice task was tapped in the page (`openPractice(step, task,
+  /// drive)`): what it teaches is the app's own. False when it has no place
+  /// for it, and the page shows the task itself.
+  Future<void> _answerOpenPractice(int id, Object? args) async {
+    var handled = false;
+    if (mounted && args is List && args.length >= 3) {
+      final left = openPracticeStep(
+        widget.api,
+        ShellScope.maybeOf(context),
+        step: '${args[0]}',
+        task: '${args[1]}',
+        drive: '${args[2]}'.isEmpty ? widget.drive : '${args[2]}',
+        push: (page) =>
+            Navigator.of(context).push(SlideBackRoute<void>(builder: (_) => page)),
+      );
+      if (left != null) {
+        handled = true;
+        // The list under it shows what was done there.
+        unawaited(left.then((_) => widget.api.syncOnboarding()).then<void>((_) {},
+            onError: (Object e) => debugPrint('[embed] practice step: $e')));
+      }
+    }
+    try {
+      await _page?.runJavaScript('window.__atomicReply($id,true,'
+          '${jsonEncode(jsonEncode(handled))})');
+    } catch (e) {
+      debugPrint('[embed] reply to openPractice not delivered: $e');
+    }
+  }
+
   /// The page asks for the call of a meeting (`joinCall(meeting)`). The call
   /// is not this page's: it is the shell's ([ShellController.call], a web
   /// view of its own shown as a floating tile), so it goes on when this page
@@ -1251,7 +1431,13 @@ class _ResourceViewState extends State<ResourceView>
         },
         child: Material(
           type: MaterialType.transparency,
-          child: page != null && _inTree ? page.build() : const SizedBox(),
+          // No Scaffold here, so make room for the keyboard: the search field
+          // and the buttons of the page's dialogs stay above it.
+          child: Padding(
+            padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(context).bottom),
+            child: page != null && _inTree ? page.build() : const SizedBox(),
+          ),
         ),
       );
     }
@@ -1309,7 +1495,8 @@ class _ResourceViewState extends State<ResourceView>
                                   setState(() => _skeletonGone = true);
                                 }
                               },
-                              child: const ResourceSkeleton(),
+                              child: ResourceSkeleton(
+                                  spinner: widget.path != null),
                             ),
                           ),
                         // The resource's menu, in the header's top right corner.
@@ -1368,7 +1555,10 @@ final Map<String, String> knownDriveNames = {};
 /// the titles the app passed ([_ResourceViewState._crumbHint]), and from then
 /// on this covers only the part under it.
 class ResourceSkeleton extends StatelessWidget {
-  const ResourceSkeleton({super.key});
+  /// For a page that takes longer than a resource's to load.
+  final bool spinner;
+
+  const ResourceSkeleton({super.key, this.spinner = false});
 
   static const headerHeight = kEmbedNavBarHeight;
 
@@ -1378,6 +1568,17 @@ class ResourceSkeleton extends StatelessWidget {
         color: Theme.of(context).brightness == Brightness.dark
             ? Colors.black
             : Colors.white,
+        child: spinner
+            // Not for a page that is there at once.
+            ? TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 600),
+                curve: const Interval(0.6, 1),
+                builder: (_, opacity, child) =>
+                    Opacity(opacity: opacity, child: child),
+                child: const Center(child: AtomicSpinner()),
+              )
+            : null,
       );
 }
 
@@ -1401,18 +1602,24 @@ Future<String?> driveOfResource(AssistantApi api, String subject) async {
 /// own menu (same items, order and behaviour as on a web page; one source of
 /// truth), on a transparent page that closes with the menu and the dialogs of
 /// its actions. An action that opens a page of its own turns the overlay into
-/// that page.
+/// that page. With [reassign] it is the web app's Reassign dialog for a task,
+/// without the menu.
 Future<void> showResourceMenu(
   BuildContext context, {
   required AssistantApi api,
   required String drive,
   required String subject,
-  required Rect anchor,
+  Rect anchor = Rect.zero,
+  bool reassign = false,
 }) =>
     Navigator.of(context).push(PageRouteBuilder<void>(
       opaque: false,
       transitionDuration: Duration.zero,
       reverseTransitionDuration: Duration.zero,
       pageBuilder: (_, __, ___) => ResourceView(
-          api: api, drive: drive, subject: subject, menuAnchor: anchor),
+          api: api,
+          drive: drive,
+          subject: subject,
+          menuAnchor: anchor,
+          reassign: reassign),
     ));

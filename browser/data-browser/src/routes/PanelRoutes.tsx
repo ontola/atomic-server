@@ -1,5 +1,6 @@
 import { createRoute } from '@tanstack/react-router';
 import { core, urls } from '@tomic/react';
+import { useEffect } from 'react';
 import { useAISettings } from '../components/AI/AISettingsContext';
 import { useAISidebar } from '../components/AI/AISidebarContext';
 import { Dialog, useDialog } from '../components/Dialog';
@@ -26,7 +27,6 @@ import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { usePrivateDriveList } from '../hooks/usePrivateDriveList';
 import { NewMessageDialogBody } from '../views/Conversation/NewMessageDialog';
-import { UiHint } from '../components/UiHint';
 import { useChatMatchesFor } from './Search/useChatMatches';
 import { pathNames, paths } from './paths';
 import { appRoute } from './RootRoutes';
@@ -136,6 +136,16 @@ function AIChatsPage() {
 function MessagesPage() {
   const conversations = useConversations();
   const [dialog, show, close, visible] = useDialog();
+  const compose = MessagesRoute.useSearch({ select: search => search.new });
+  const navigate = MessagesRoute.useNavigate();
+
+  // A link can ask for a new message. Used once, so going back or reloading
+  // does not open it again.
+  useEffect(() => {
+    if (!compose) return;
+    show();
+    void navigate({ search: {}, replace: true });
+  }, [compose, show, navigate]);
 
   return (
     <>
@@ -143,11 +153,7 @@ function MessagesPage() {
         panel={Panel.Messages}
         subjects={conversations}
         empty='No messages yet.'
-        create={
-          <UiHint target='new-message'>
-            <PanelCreate onClick={() => show()}>New message</PanelCreate>
-          </UiHint>
-        }
+        create={<PanelCreate onClick={() => show()}>New message</PanelCreate>}
       />
       <Dialog {...dialog} width='30rem'>
         {visible && <NewMessageDialogBody onDone={close} />}
@@ -173,6 +179,8 @@ const getParentRoute = () => appRoute;
 export const MessagesRoute = createRoute({
   getParentRoute,
   path: pathNames.messages,
+  validateSearch: (search: Record<string, unknown>): { new?: true } =>
+    search.new === true || search.new === 'true' ? { new: true } : {},
   component: MessagesPage,
 });
 export const AIChatsRoute = createRoute({

@@ -16,10 +16,12 @@ import {
   StoreContext,
   core,
   dataBrowser,
+  server,
   type DataBrowser,
   type Property,
   type Store,
 } from '@tomic/react';
+import type { ResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import { testStore } from '../../../lib/src/test-store.js';
 import { buildTheme, ThemeProvider } from '../../test/providers.js';
 import { TableResource } from './TableResource.js';
@@ -105,9 +107,13 @@ afterEach(() => {
 async function setup(
   activeView?: string,
   initial: Partial<ReturnType<typeof useTableData>> = {},
+  open?: { drive: string; resources: Resource[] },
+  hostOverrides?: Omit<Partial<ResourceUIHost>, 'settings'>,
 ) {
   const { store, posted } = await testStore({ connect: false });
   stores.push(store);
+  if (open) store.setDrive(open.drive);
+  for (const resource of open?.resources ?? []) store.addResource(resource);
   const tableClass = await store.newResource({
     isA: core.classes.class,
     noParent: true,
@@ -216,20 +222,23 @@ async function setup(
     hideColumn: noop,
     showColumn: noop,
     columnsLoading: false,
+    columnsState: 'ready',
+    retryColumns: async () => undefined,
     schemaLoading: false,
     ...initial,
   };
   const ui = () => (
     <StoreContext value={store}>
-      <ThemeProvider theme={buildTheme()}>
+      <ThemeProvider theme={buildTheme()} hostOverrides={hostOverrides}>
         <TableResource resource={table} embedded />
       </ThemeProvider>
     </StoreContext>
   );
   const { rerender } = render(ui());
-  const subject = query.current.schemaLoading
-    ? undefined
-    : (await screen.findByTestId('row-subject-0')).textContent!;
+  const subject =
+    query.current.schemaLoading || query.current.appView
+      ? undefined
+      : (await screen.findByTestId('row-subject-0')).textContent!;
   const row = store.getResourceLoading(subject ?? table.subject);
 
   return {
@@ -348,6 +357,58 @@ it.each(['filter', 'sort'])(
   },
 );
 
+it('gives a new row the filter value once it has content, unless that was typed', async () => {
+  const COLOR = 'https://example.com/properties/color';
+  const color: Property = {
+    subject: COLOR,
+    datatype: Datatype.STRING,
+    shortname: 'color',
+    description: '',
+  };
+  const { store, row, change } = await setup(undefined, {
+    columns: [properties[0], color].map(property => ({
+      key: property.subject,
+      property,
+    })),
+    allColumns: [properties[0], color],
+  });
+
+  const filterOn = (value: string) =>
+    change({
+      filters: [{ property: COLOR, operator: 'eq', value }],
+      queryFilters: [{ property: COLOR, value }],
+    });
+
+  const draft = async (previous: Resource) => {
+    await waitFor(() =>
+      expect(screen.getByTestId('row-subject-0').textContent).not.toBe(
+        previous.subject,
+      ),
+    );
+
+    return store.getResourceLoading(
+      screen.getByTestId('row-subject-0').textContent!,
+    );
+  };
+
+  filterOn('red');
+  const first = await draft(row);
+  expect(first.get(COLOR)).toBeUndefined();
+  const input = edit(2);
+  fireEvent.change(input, { target: { value: 'r1' } });
+  await waitFor(() => expect(first.get(COLOR)).toBe('red'));
+  expect(first.new).toBe(true);
+  expect(document.activeElement).toBe(input);
+
+  filterOn('blue');
+  const second = await draft(first);
+  fireEvent.change(edit(3), { target: { value: 'green' } });
+  await waitFor(() =>
+    expect(second.get(dataBrowser.properties.sortOrder)).toBeDefined(),
+  );
+  expect(second.get(COLOR)).toBe('green');
+});
+
 it('shows one loader while the schema loads, then the grid without waiting for rows', async () => {
   // It used to draw the grid with no columns, an empty entry row and a
   // "Loading" row, under view tabs named "...".
@@ -382,4 +443,65 @@ it('shows the table anyway when the schema never finishes loading', async () => 
   } finally {
     vi.useRealTimers();
   }
+});
+
+it("runs an app tab in the app's own drive, not in the open one", async () => {
+  const HOME = 'atomic:app-home';
+  const app = 'atomic:tab-app';
+  const drives: string[] = [];
+
+  const hydrated = (subject: string, property: string, value: unknown) => {
+    const made = new Resource(subject);
+    made.applyHydratedValues([[property, value as never]]);
+
+    return made;
+  };
+
+  await setup(
+    'https://example.com/views/app',
+    { appView: app },
+    {
+      drive: 'atomic:open-drive',
+      resources: [
+        hydrated(HOME, core.properties.isA, [server.classes.drive]),
+        hydrated(app, core.properties.parent, HOME),
+      ],
+    },
+    {
+      AppFrame: props => {
+        if ('app' in props) drives.push(props.drive);
+
+        return <p>the app</p>;
+      },
+    },
+  );
+
+  await screen.findByText('the app');
+  expect(new Set(drives)).toEqual(new Set([HOME]));
+});
+
+it('says what is going on instead of drawing a grid without columns', async () => {
+  // Seen in the phone app: only the row numbers, on a grey page.
+  const retryColumns = vi.fn(async () => undefined);
+  const { change } = await setup(undefined, { schemaLoading: true });
+  const { columns, allColumns } = query.current!;
+
+  change({ schemaLoading: false, columnsState: 'loading' });
+  expect(screen.getByRole('grid')).toBeTruthy();
+
+  change({ columns: [], allColumns: [] });
+  expect(screen.queryByRole('grid')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain('Loading columns');
+
+  change({ columnsState: 'failed', retryColumns });
+  expect(screen.queryByRole('grid')).toBeNull();
+  expect(screen.getByRole('status').textContent).toContain(
+    'could not be loaded',
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(retryColumns).toHaveBeenCalledOnce();
+
+  change({ columns, allColumns, columnsState: 'ready' });
+  expect(await screen.findByRole('grid')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
 });

@@ -2,6 +2,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useSearch } from '@tanstack/react-router';
 import {
+  Client,
   contacts,
   core,
   dataBrowser,
@@ -17,11 +18,20 @@ import {
   useResource,
   useResources,
   useString,
+  readConnectionSubjects,
+  readInstalledCatalogApps,
 } from '@tomic/react';
 import {
   WELCOME_PART_COUNT,
+  WELCOME_WITH_TABLE_PART_COUNT,
   welcomeDriveTitle,
 } from '../chunks/Templates/welcome';
+import type { LoroEventBatch } from 'loro-crdt';
+import { WELCOME_TASKS_ID } from '@tomic/table-page/TablePage/newTask';
+import {
+  ITEM_ID_ATTR,
+  ITEM_TASK_ATTR,
+} from '@tomic/resource-ui/chunks/RTE/assignableTaskItem';
 import { useVisibleDriveChildren } from './useVisibleDriveChildren';
 import { canonicalizeScheme } from '@tomic/lib';
 import { useAISettings } from '@components/AI/AISettingsContext';
@@ -31,6 +41,7 @@ import { pendingInviteQuery } from '../helpers/pendingInvites';
 import { usePrivateDrive } from './usePrivateDrive';
 import { usePrivateDriveSync } from './usePrivateDriveSync';
 import { useDriveApps } from '@chunks/AppPage/useDriveApps';
+import { useInstallations } from '../views/Drive/useInstallations';
 import { useConversations } from '@helpers/conversations/useConversations';
 import { userSettingProps, useUserSetting } from './useUserSetting';
 import {
@@ -59,6 +70,7 @@ export type OnboardingStepId =
   | 'form'
   | 'app'
   | 'message'
+  | 'connect'
   | InstallDevice;
 
 /** What a step is waiting for before its button can do anything. */
@@ -122,6 +134,8 @@ export interface OnboardingInput {
   hasApp?: boolean;
   /** The agent is in at least one conversation. */
   hasConversation?: boolean;
+  /** The drive has an app from the catalog, or an installed or connected one. */
+  hasConnectedApp?: boolean;
   device?: InstallDevice;
   installed?: boolean;
 }
@@ -166,6 +180,7 @@ export function deriveAdvancedSteps(input: OnboardingInput): OnboardingStep[] {
       needs: input.aiAvailable ? undefined : 'ai-source',
     },
     { id: 'message', done: !!input.hasConversation },
+    { id: 'connect', done: !!input.hasConnectedApp },
     // A mobile install cannot finish a desktop assignment (or vice versa).
     { id: input.device ?? 'desktop', done: !!input.installed },
   ];
@@ -209,43 +224,97 @@ function useOnlyOnThisDevice(drive: string): boolean {
   );
 }
 
-/** Listen from the first render, even while the practice rows are being
- * created. After a reload the assignment itself points at the document.
- * Only the editor's local body transactions count, never title changes,
- * initial layout or remote updates. */
-export function useEditedWelcomeDocument(landing?: string, task?: string) {
+/**
+ * For "Connect an app": the drive has an Installation (a packaged app, or the
+ * one behind a connected service), or one of its apps came from the catalog.
+ * The catalog is only asked about while the drive has apps at all.
+ */
+function useHasConnectedApp(
+  drive: string,
+  appCount: number,
+  watch: boolean,
+): boolean {
+  const store = useStore();
+  const installations = useInstallations(drive);
+  const [fromCatalog, setFromCatalog] = useState(false);
+
+  useEffect(() => {
+    // Only boards with a "Connect an app" row need this, so other drives
+    // with apps don't read their installed catalog apps on every load.
+    if (!watch || !appCount) return;
+    let current = true;
+
+    readInstalledCatalogApps(store, drive, property =>
+      readConnectionSubjects(store, drive, property),
+    ).then(
+      found => current && setFromCatalog(found.length > 0),
+      () => undefined,
+    );
+
+    return () => {
+      current = false;
+    };
+  }, [store, drive, appCount, watch]);
+
+  return installations.length > 0 || (appCount > 0 && fromCatalog);
+}
+
+/** What a checklist item keeps besides its text. */
+const ITEM_ATTRS = new Set(['checked', ITEM_ID_ATTR, ITEM_TASK_ATTR]);
+
+/** Whether a change of a document's body is one of its text. Checking an item
+ * off, here or because its task was finished elsewhere, is not. */
+export function isTextEdit(batch: LoroEventBatch): boolean {
+  return batch.events.some(
+    ({ diff }) =>
+      diff.type !== 'map' ||
+      Object.keys(diff.updated).some(key => !ITEM_ATTRS.has(key)),
+  );
+}
+
+/** Whether the document of the task `edit` was edited here. Only the
+ * editor's local body transactions count, never title changes, checked
+ * items, initial layout or remote updates. The Welcome document says itself
+ * what it is, so an edit before its tasks are looked up counts too. */
+export function useEditedWelcomeDocument(task?: string) {
   const row = useResource(task);
   const [about] = useString(row, dataBrowser.properties.about);
-  const subject = landing ?? about;
   // Don't fetch a document just to follow progress in the sidebar.
   const current = useSearch({
     strict: false,
     select: search => search.subject,
   });
   const resource = useResource(
-    subject && same(subject, current) ? subject : undefined,
+    current && Client.isValidSubject(current) ? current : undefined,
   );
+  const [localId] = useString(resource, core.properties.localId);
+  const subject = about ?? (localId === WELCOME_TASKS_ID ? current : undefined);
   const doc = useLoroDoc(resource);
   const [edited, setEdited] = useState<string>();
 
   useEffect(() => {
-    if (!doc || !subject || subject === edited || !same(subject, current))
+    if (!doc || !subject || same(subject, edited) || !same(subject, current))
       return;
 
     return doc.getMap('doc').subscribe(event => {
-      if (event.by === 'local' && event.origin === 'loroSyncPlugin')
+      if (
+        event.by === 'local' &&
+        event.origin === 'loroSyncPlugin' &&
+        isTextEdit(event)
+      )
         setEdited(subject);
     });
   }, [doc, subject, current, edited]);
 
-  return !!subject && subject === edited;
+  return !!subject && same(subject, edited);
 }
 
 export function useOnboardingProgress(
   drive: string,
   driveName?: string,
-  practiceTable?: string,
+  practice?: { table: string; inDocument: boolean },
   editedDocument = false,
+  watchConnect = false,
 ) {
   const [agent] = useCurrentAgent();
   const profile = useResource(agent?.subject ?? unknownSubject);
@@ -273,8 +342,14 @@ export function useOnboardingProgress(
   const isWelcome = same(drive, welcomeDrive);
   const children = isWelcome
     ? subjects
-    : subjects.filter(subject => !same(subject, practiceTable));
-  const templateChildCount = isWelcome ? WELCOME_PART_COUNT : 0;
+    : subjects.filter(subject => !same(subject, practice?.table));
+  // Before the tasks were in its document it also came with a Tasks table.
+  const welcomeTable = isWelcome && !practice?.inDocument;
+  const templateChildCount = welcomeTable
+    ? WELCOME_WITH_TABLE_PART_COUNT
+    : isWelcome
+      ? WELCOME_PART_COUNT
+      : 0;
   // Already loaded by the children query above, so this adds no requests.
   const childResources = useResources(children);
   const childClasses = [...childResources.values()]
@@ -304,7 +379,7 @@ export function useOnboardingProgress(
   // The query the Share dialog's pending list uses. A query on the property
   // alone (any target) returns nothing in the browser, so this asks for the
   // panel's own drive, which is the drive the step is about.
-  const { collection, invalidateCollection } = useCollection(
+  const { collection, ready, invalidateCollection } = useCollection(
     pendingInviteQuery(privateDrive, drive),
     { pageSize: 100 },
   );
@@ -323,7 +398,7 @@ export function useOnboardingProgress(
       }),
     [store, drive, invalidateCollection],
   );
-  const inviteMembers = useCollectionPage(collection, 0);
+  const inviteMembers = useCollectionPage(ready ? collection : undefined, 0);
   const inviteContacts = useResources(privateDrive ? inviteMembers : []);
   const inviteSent = hasInviteForDrives(
     [...inviteContacts.values()].map(r => {
@@ -350,15 +425,17 @@ export function useOnboardingProgress(
   };
   // Practice tasks are independent, so an app may be created before an invite.
   const { apps } = useDriveApps(drive);
+  const hasConnectedApp = useHasConnectedApp(drive, apps.length, watchConnect);
   const input: OnboardingInput = {
     ...basics,
     // The Welcome template's Tasks table is not the person's own.
     tableCount: childClasses.filter(c => c.includes(dataBrowser.classes.table))
       .length,
-    templateTableCount: isWelcome ? 1 : 0,
+    templateTableCount: welcomeTable ? 1 : 0,
     hasForm: childClasses.some(c => c.includes(forms.classes.form)),
     hasApp: apps.length > 0,
     hasConversation: conversations.length > 0,
+    hasConnectedApp,
     device: currentDevice(),
     installed,
   };

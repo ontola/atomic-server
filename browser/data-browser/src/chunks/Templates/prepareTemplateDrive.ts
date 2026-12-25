@@ -5,27 +5,26 @@ import { localAgentIsDisposable } from '../../helpers/managed/reconcile';
 import { getManagedAccount } from '../../helpers/managed/session';
 import { readManagedAccountBinding } from '../../helpers/managed/binding';
 import { prepareDriveSharing } from '../../helpers/managed/prepareDriveSharing';
-import { isOriginWithoutNode } from '../../helpers/originNode';
 import { sameOrigin } from '../../helpers/serverUrl';
+import { isRunningInTauri } from '../../helpers/tauri';
 
 /**
- * Prepare for adding a new drive, and say whether it must stay on this device.
+ * Make the personal drive writable before a new drive is listed in it. Where
+ * the new drive itself goes is decided in `helpers/newDrivePlaces.ts`.
  *
- * Only a managed node (which admits enrolled drives only) or an origin without
- * a node cannot host it. An open node, such as the desktop app's embedded one,
- * does, even when the build names an account service: the drive syncs. For a
- * browser-only drive the home index is made writable locally first.
+ * Only a managed node needs this: it admits enrolled drives only, so a personal
+ * drive that is not enrolled is kept on this device. Not in the desktop app,
+ * which routes the personal drive to its own node (`desktopDrive.ts`).
  */
-export async function prepareTemplateDrive(store: Store): Promise<boolean> {
+export async function prepareTemplateDrive(store: Store): Promise<void> {
+  if (isRunningInTauri()) return;
   const serverUrl = store.getServerUrl();
-  const info = await fetchManagedInfo(serverUrl);
-  const stayLocal = info.managed || isOriginWithoutNode(serverUrl);
-  if (!info.managed) return stayLocal;
+  if (!(await fetchManagedInfo(serverUrl)).managed) return;
 
   const agent = store.getAgent();
-  if (!agent) return stayLocal; // createDrive reports the missing identity.
+  if (!agent) return; // createDrive reports the missing identity.
   const home = await agent.privateDriveSubject();
-  if (store.isUnhostedDrive(home)) return stayLocal;
+  if (store.isUnhostedDrive(home)) return;
 
   // A guest (started with Get started, before any sign-in) has no account,
   // so nothing can be hosted for it, and asking the control plane only fails
@@ -45,7 +44,7 @@ export async function prepareTemplateDrive(store: Store): Promise<boolean> {
   ) {
     store.registerUnhostedDrive(home);
 
-    return stayLocal;
+    return;
   }
 
   const enrollments = await getManagedEnrollments(true);
@@ -56,7 +55,7 @@ export async function prepareTemplateDrive(store: Store): Promise<boolean> {
       (!enrollment.http_origin ||
         sameOrigin(enrollment.http_origin, serverUrl)),
   );
-  if (enrolledHereOrUnknown) return stayLocal;
+  if (enrolledHereOrUnknown) return;
 
   const enrolledElsewhere = enrollments.some(
     enrollment =>
@@ -68,6 +67,4 @@ export async function prepareTemplateDrive(store: Store): Promise<boolean> {
     );
 
   await prepareDriveSharing(store, home, enrollments);
-
-  return stayLocal;
 }

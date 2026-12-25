@@ -1,8 +1,16 @@
-import { type Resource, useArray, core, urls } from '@tomic/react';
+import {
+  APPEND_RIGHT,
+  type Resource,
+  useArray,
+  core,
+  urls,
+} from '@tomic/react';
 import { useMemo } from 'react';
 
 export interface MergedRight {
   read: boolean;
+  /** Can create children. Only set where that is looked up. */
+  append?: boolean;
   write: boolean;
   agentSubject: string;
   setIn: string;
@@ -34,6 +42,9 @@ export function useRights(
     valueOpts,
   );
 
+  // Not shown as a column, but kept in step: it must not outlive the others.
+  const [appenders, setAppenders] = useArray(resource, APPEND_RIGHT, valueOpts);
+
   const rights: MergedRight[] = useMemo(() => {
     const read = new Set(readers);
     const write = new Set(writers);
@@ -55,6 +66,10 @@ export function useRights(
       agents = Array.from(new Set([...agents, agent]));
     } else {
       agents = agents.filter(s => s !== agent);
+
+      if (appenders.includes(agent)) {
+        setAppenders(appenders.filter(s => s !== agent));
+      }
     }
 
     if (write) {

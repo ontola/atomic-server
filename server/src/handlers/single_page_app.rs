@@ -16,15 +16,21 @@ pub async fn single_page(
     let store = appstate.store.clone_with_url(origin.clone());
     let template = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/index.html"));
     let csp_nonce = generate_nonce().map_err(|_e| "Failed to generate nonce")?;
-    let subject = format!("{}/{}", origin, path);
-    let meta_tags: MetaTags = if let Ok(resource_response) = store
-        .get_resource_extended(&subject.clone().into(), true, &ForAgent::Public)
-        .await
-    {
-        MetaTags::from_resource_response(resource_response, &origin)
+    let subject = if path.as_str() == "app/show" {
+        shown_subject(&store, req.query_string())
     } else {
-        MetaTags::default()
+        Some(format!("{}/{}", origin, path).into())
     };
+    let resource_response = match &subject {
+        Some(subject) => store
+            .get_resource_extended(subject, true, &ForAgent::Public)
+            .await
+            .ok(),
+        None => None,
+    };
+    let meta_tags = resource_response
+        .map(|response| MetaTags::from_resource_response(response, &origin))
+        .unwrap_or_default();
 
     // A vanity host is itself the entry point for the Drive bound to it. The
     // JSON endpoint already resolves `/` through the host -> Drive mapping,
@@ -85,6 +91,27 @@ pub async fn single_page(
         .body(body);
 
     Ok(resp)
+}
+
+/// The resource that `/app/show?subject=…` opens, which is how the app links to
+/// everything with an Atomic identifier.
+///
+/// Only one that this server stores: the lookup must never go to another host
+/// or the DHT on a visitor's behalf. An http(s) subject is none of these, and a
+/// blob is a file rather than a page. The caller reads it as a public visitor,
+/// so a private resource looks the same as one that does not exist.
+///
+/// Spelled `atomic:` whatever the link says, the key the client stores it under.
+fn shown_subject(store: &atomic_lib::Db, query: &str) -> Option<atomic_lib::Subject> {
+    let (_, raw) =
+        url::form_urlencoded::parse(query.as_bytes()).find(|(key, _)| key == "subject")?;
+    if !atomic_lib::identifiers::is_atomic_identifier(&raw) {
+        return None;
+    }
+    let subject = atomic_lib::Subject::from_raw(&raw, None);
+    let subject = atomic_lib::Subject::from_raw(&subject.pure_id(), None);
+
+    (!subject.is_blob_did() && store.has_stored_resource(&subject)).then_some(subject)
 }
 
 /// The app's Content-Security-Policy.
@@ -180,6 +207,10 @@ use atomic_lib::urls;
 use atomic_lib::Resource;
 use atomic_lib::Storelike;
 
+/// A resource whose JSON is larger is left out of the page. It carries the whole
+/// edit history, and everything else on the page waits behind it.
+const MAX_INITIAL_JSON: usize = 256 * 1024;
+
 /* HTML tags for social media and link previews. Also includes JSON-AD body of the requested resource, if publicly available. */
 struct MetaTags {
     description: String,
@@ -197,7 +228,10 @@ impl MetaTags {
 
                 // Turns the resource into JSON-AD and base64 encodes it.
                 // TODO: also fetch the parents for extra fast first renders!
-                let json = rr.to_json_ad(Some(origin)).ok();
+                let json = rr
+                    .to_json_ad(Some(origin))
+                    .ok()
+                    .filter(|json| json.len() <= MAX_INITIAL_JSON);
 
                 tags.json = json;
 
@@ -232,7 +266,10 @@ impl MetaTags {
             "/default_social_preview.jpg".to_string()
         };
         // TODO: also fetch the parents for extra fast first renders!
-        let json = r.to_json_ad(Some(origin)).ok();
+        let json = r
+            .to_json_ad(Some(origin))
+            .ok()
+            .filter(|json| json.len() <= MAX_INITIAL_JSON);
         Self {
             description,
             title,

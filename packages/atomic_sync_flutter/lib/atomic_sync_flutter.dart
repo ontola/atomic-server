@@ -9,8 +9,13 @@ export 'src/account_session.dart' show SecureAccountSessionStore;
 export 'src/agent_secrets.dart'
     show AgentSecretStore, SecureAgentSecrets, MemoryAgentSecrets;
 export 'src/atomic_flutter.dart' show AtomicFlutter, AtomicNode, AtomicParts;
+export 'src/app_streams.dart' show AppStreams;
+export 'src/log.dart' show AtomicLog;
+export 'src/shared_vault.dart' show SharedVault;
+export 'bridge/api/app_stream.dart' show AppStream;
+export 'bridge/api/shared_vault.dart' show SharedVaultInfo, SharedVaultReport;
 export 'src/drives.dart' show Drives, DriveInfo, BridgeDrives, drivesFromBridge;
-export 'src/identity.dart' show Identity, Profile, SignIn, BridgeIdentity;
+export 'src/identity.dart' show Identity, DeviceAccount, Profile, SignIn, BridgeIdentity;
 export 'src/pairing.dart' show PairingCode;
 export 'src/peers.dart'
     show
@@ -38,6 +43,7 @@ export 'src/sharing.dart'
         Access,
         InviteSigner,
         InviteAcceptor,
+        InviteAcceptorVia,
         AcceptedInvite,
         InviteLink;
 export 'src/init_native.dart' if (dart.library.js_interop) 'src/init_web.dart'
@@ -51,3 +57,15 @@ export 'src/bridge_store_backend.dart'
         storeExceptionFromBridge,
         valueFromBridge,
         valueToBridge;
+export 'src/vault_backup.dart'
+    show
+        VaultBackup,
+        VaultBackupException,
+        VaultBackupState,
+        VaultBackupStatus,
+        VaultBackupTiming,
+        VaultNode,
+        VaultRequests,
+        VaultRestorable,
+        VaultRestored;
+export 'src/vault_backup_rows.dart' show VaultBackupRows, vaultBackupLines;

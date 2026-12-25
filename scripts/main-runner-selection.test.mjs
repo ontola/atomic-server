@@ -10,8 +10,8 @@ const workflow = readFileSync(
   'utf8',
 );
 const pick = workflow.match(/^  pick:\n([\s\S]*?)(?=^  \S)/m)?.[1];
-function stepShell(id) {
-  const step = pick?.split(`      - id: ${id}\n`)[1]?.split(/^      - /m)[0];
+function stepShell(id, job = pick) {
+  const step = job?.split(`      - id: ${id}\n`)[1]?.split(/^      - /m)[0];
   const body = step?.match(/^        run: \|\n((?:          .*\n|\n)*)/m)?.[1];
   assert.ok(
     body,
@@ -25,6 +25,76 @@ function stepShell(id) {
 
 const shell = stepShell('pick');
 const e2eShell = stepShell('e2e');
+
+const downstream = workflow.match(/^  downstream-saas:\n([\s\S]*?)(?=^  \S)/m)?.[1];
+
+test('the private checkout requires a trusted group and an internal event', () => {
+  assert.match(downstream, /group: \$\{\{ vars\.CI_DOWNSTREAM_RUNNER_GROUP \|\| 'mac-linux' \}\}/);
+  assert.match(downstream, /needs\.pick\.outputs\.host == 'mancave'/);
+  assert.match(downstream, /github\.event_name == 'push' \|\| github\.event_name == 'workflow_dispatch'/);
+  assert.equal(downstream.match(/persist-credentials: false/g)?.length, 2);
+});
+
+test('only matching downstream builds share a Cargo cache', () => {
+  const script = stepShell('cargo-cache', downstream);
+  const home = mkdtempSync(join(tmpdir(), 'atomic downstream-'));
+  const output = join(home, 'env');
+  function select(overrides = {}) {
+    const result = spawnSync('bash', ['-c', [
+      'rustc() { echo "$COMPILER"; }',
+      ': > "$GITHUB_ENV"',
+      script,
+    ].join('\n')], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        HOME: home,
+        RUNNER_TEMP: home,
+        RUNNER_ENVIRONMENT: 'self-hosted',
+        RUNNER_NAME: 'worker-1',
+        GITHUB_REPOSITORY_ID: '123',
+        GITHUB_RUN_ATTEMPT: '1',
+        GITHUB_ENV: output,
+        COMPILER: 'rustc 1.98.1',
+        ...overrides,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const [target, build] = readFileSync(output, 'utf8').trim().split('\n');
+    assert.ok(target.startsWith('CARGO_TARGET_DIR='));
+    const dir = target.slice('CARGO_TARGET_DIR='.length);
+    assert.equal(build, `CARGO_BUILD_BUILD_DIR=${dir}`);
+    return dir;
+  }
+  try {
+    const first = select();
+    assert.ok(first.startsWith(join(home, '.cache', 'atomic-downstream') + '/'));
+    assert.equal(select(), first);
+    assert.notEqual(select({ COMPILER: 'rustc 1.99.0' }), first);
+    assert.notEqual(select({ RUNNER_NAME: 'worker-2' }), first);
+    assert.notEqual(select({ GITHUB_REPOSITORY_ID: '124' }), first);
+    for (const fresh of [
+      { GITHUB_RUN_ATTEMPT: '2' },
+      { RUNNER_ENVIRONMENT: 'github-hosted' },
+    ]) {
+      const dir = select(fresh);
+      assert.notEqual(dir, first);
+      assert.notEqual(select(fresh), dir);
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('the develop image stays off the self-hosted CI pool', () => {
+  const image = readFileSync(
+    new URL('../.github/workflows/publish-develop-image.yml', import.meta.url),
+    'utf8',
+  );
+  const publish = image.split('\n  publish:\n')[1];
+  assert.match(publish, /^    runs-on: ubuntu-latest$/m);
+  assert.match(publish, /steps\.recheck\.outputs\.current == 'true'/);
+});
 
 for (const [name, event, input, override, expected] of [
   ['push retains the default self-hosted lane', 'push', 'false', '', 'mancave'],

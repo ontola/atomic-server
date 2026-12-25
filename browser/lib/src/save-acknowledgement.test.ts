@@ -217,6 +217,38 @@ describe('explicit save acknowledgement', () => {
     store.setServerConnected(false);
   });
 
+  it('names a refused file and what to do about it, not its id', async () => {
+    const { store } = await testStore();
+    const drive = await store.newResource({
+      isA: 'https://atomicdata.dev/classes/Drive',
+      noParent: true,
+      propVals: { 'https://atomicdata.dev/properties/name': 'holiday.mp4' },
+    });
+    const errors: string[] = [];
+    store.on(StoreEvents.Error, e => errors.push(e.message));
+    const notify = (status: number) =>
+      (
+        store as unknown as {
+          notifyBlockedSync(subject: string, message: string): void;
+        }
+      ).notifyBlockedSync(
+        drive.subject,
+        `Uploading the file to the server failed (HTTP ${status}). It stays on this device.`,
+      );
+
+    notify(413);
+    notify(415);
+
+    expect(errors[0]).toBe(
+      '"holiday.mp4" is too large for this server. It stays on this device. Remove it or add a smaller version.',
+    );
+    expect(errors[1]).toContain('"holiday.mp4" could not be sent');
+    expect(errors[1]).toContain('Sync page');
+    expect(errors.join()).not.toContain(drive.subject);
+    expect(errors.join()).not.toContain('access');
+    store.setServerConnected(false);
+  });
+
   it('names the date of an old blocked entry, not of a fresh one', async () => {
     const { store } = await testStore();
     const refusal =

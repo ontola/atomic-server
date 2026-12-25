@@ -1,4 +1,3 @@
-import { frequency, routineDue } from '@tomic/lib';
 import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
 import {
@@ -21,11 +20,11 @@ import {
   useCanWrite,
   useResource,
   useString,
-  useValue,
   useTitle,
 } from '@tomic/react';
 import {
   IssueRow,
+  NARROW_TASK_ROW,
   TASK_COMPLETION_MS,
 } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
@@ -47,15 +46,19 @@ import { useAssignedTasks } from './useAssignedTasks';
 import { DriveLoadNotice } from '../Drives/DriveLoadNotice';
 import { useTaskLink } from './useTaskLink';
 
-import { DueDateChip } from '../DueDateChip';
+import { DueDateChip, shortDueLabel } from '../DueDateChip';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { SubtaskCount } from '@tomic/resource-ui/components/SubtaskCount';
+import { Subtasks } from './Subtasks';
 import { TaskGroupCreate } from './TaskGroupCreate';
 import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
-import { TaskActions } from './TaskActions';
+import { TaskActions, TaskDue } from './TaskActions';
+import { TaskHistoryButton } from './TaskWork';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
 import { useTaskTimer } from './TaskTimerControl';
 import { useToday } from '@tomic/ui/hooks/useToday';
+import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 
 function groupTitle(group: DueGroup | 'done' | 'skipped'): string {
   switch (group) {
@@ -126,10 +129,10 @@ export function MyTasksList({
     else onChange({ ...filters, status: next });
   };
 
-  const create =
+  const create: CreateTask | undefined =
     canCreate && drive && newTask
-      ? async (name: string, due?: string | null) => {
-          if (!(await newTask(name, due))) return false;
+      ? async (name, schedule) => {
+          if (!(await newTask(name, schedule))) return false;
           // The user can already be typing the next title while this saves.
           if (search.input.current?.value === search.value) search.change('');
           if (filters.status === 'done')
@@ -147,7 +150,7 @@ export function MyTasksList({
     setAdding(true);
 
     try {
-      await create(title, defaultDue);
+      await create(title, { due: defaultDue });
     } finally {
       setAdding(false);
     }
@@ -215,6 +218,9 @@ export function MyTasksList({
         changeStatus={changeStatus}
         week={week}
         onShowWeek={() => setWeek(true)}
+        onShowAllDrives={
+          all ? undefined : () => onChange({ ...filters, scope: 'all' })
+        }
         all={all}
         search={search}
         onCreate={create}
@@ -234,6 +240,7 @@ interface TaskListProps {
   changeStatus: (status: TaskFilters['status']) => void;
   week?: boolean;
   onShowWeek?: () => void;
+  onShowAllDrives?: () => void;
   all?: boolean;
   search?: Pick<PanelSearch, 'term' | 'clear'>;
   onCreate?: CreateTask;
@@ -258,6 +265,7 @@ export function TaskList({
   changeStatus,
   week,
   onShowWeek,
+  onShowAllDrives,
   all = false,
   search,
   onCreate,
@@ -431,6 +439,11 @@ export function TaskList({
                   </p>
                 )
               )}
+              {onShowAllDrives && (
+                <Button subtle onClick={onShowAllDrives}>
+                  View all drives
+                </Button>
+              )}
             </PanelEmpty>
           )}
           {!empty &&
@@ -446,7 +459,7 @@ export function TaskList({
                         group={group}
                         today={today}
                         placeholder={placeholder}
-                        onCreate={(name, due) => onCreate(name, due ?? null)}
+                        onCreate={onCreate}
                       />
                     )}
                   </GroupHeader>
@@ -508,13 +521,14 @@ function MyTaskRow({
   assignedDrive?: string;
 }): React.JSX.Element {
   const resource = useResource(subject);
+  const [unfolded, setUnfolded] = useState(false);
   const canWrite = useCanWrite(resource) && !table?.readOnly;
   const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
     useTaskLink(resource);
   // Stamped on every row the drive holds; the parent chain is not loaded.
   const [stamp] = useString(resource, TASK_DRIVE);
   const driveSubject = stamp || assignedDrive;
-  const { toggle, saving, notice } = useTaskCompletion(
+  const { toggle, notice } = useTaskCompletion(
     resource,
     done,
     canWrite,
@@ -527,12 +541,9 @@ function MyTaskRow({
   );
   const [driveTitle] = useTitle(drive);
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
-  const [rule] = useValue(resource, taskSchema.properties.repeat);
-  const repeat = frequency(rule);
-  const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
-  const due = repeat
-    ? routineDue(repeat, today, repeatOn)
-    : dueDateKey(dueValue);
+  const { state, progress, again } = useTaskProgress(resource);
+  const plan = state?.plan;
+  const due = progress ? progress.due : dueDateKey(dueValue);
   // A row straight in the drive names that drive once.
   const source = table
     ? undefined
@@ -550,13 +561,17 @@ function MyTaskRow({
     showDrive && driveSubject
       ? driveDisplayName(drive.error ? undefined : driveTitle, driveSubject)
       : undefined;
+  const frequencyText =
+    plan && (table || !canWrite) && frequencyLabel(plan.rule, plan.from);
+  const hasSource =
+    comment || docItem || showSource || driveName || frequencyText;
 
-  return (
+  const row = (
     <IssueRow
       subject={subject}
       model={model}
       numberProp={undefined}
-      readOnly={!canWrite || saving}
+      readOnly={!canWrite}
       onToggleClosed={(_, value) => toggle(value)}
       taskDone={done}
       completing={completing}
@@ -583,50 +598,141 @@ function MyTaskRow({
       meta={
         <>
           {table && <TaskAssignees resource={resource} label='Assignees' />}
-          {comment && <span>Comment</span>}
-          {docItem && <span>Document</span>}
-
-          {showSource && (
-            <SourceLink subject={source} clean>
-              {sourceTitle}
-            </SourceLink>
+          {hasSource && (
+            <Source>
+              {comment && <Kind>Comment</Kind>}
+              {docItem && <Kind>Document</Kind>}
+              {(comment || docItem) && showSource && ' '}
+              {showSource && (
+                <SourceLink subject={source} clean>
+                  {sourceTitle}
+                </SourceLink>
+              )}
+              {showSource && driveName && <span aria-hidden> · </span>}
+              {driveName && driveSubject && (
+                <SourceLink subject={driveSubject} clean>
+                  {driveName}
+                </SourceLink>
+              )}
+              {frequencyText && <span> {frequencyText}</span>}
+            </Source>
           )}
-          {showSource && driveName && <span aria-hidden>·</span>}
-          {driveName && driveSubject && (
-            <SourceLink subject={driveSubject} clean>
-              {driveName}
-            </SourceLink>
+          {!canWrite && (!done || again) && due && (
+            <DueDateChip value={due} again={again} />
           )}
-
-          {repeat && (table || !canWrite) && (
-            <span>{frequencyLabel(repeat)}</span>
-          )}
-          {!canWrite && !done && due && <DueDateChip value={due} />}
-          {notice}
         </>
+      }
+      notice={notice}
+      details={
+        <DueDetails>
+          <SubtaskCount
+            resource={resource}
+            expanded={unfolded}
+            onToggle={() => setUnfolded(!unfolded)}
+          />
+          {me && (
+            <TaskDue
+              resource={resource}
+              me={me}
+              title={title}
+              today={today}
+              done={done}
+              canWrite={canWrite}
+              due={due}
+              repeat={plan?.rule}
+            />
+          )}
+        </DueDetails>
       }
       actions={
         me && (
-          <TaskActions
-            canReassign={
-              !table ||
-              isAssignedTo(resource.get(taskSchema.properties.assignees), me)
-            }
-            resource={resource}
-            me={me}
-            title={title}
-            today={today}
-            done={done}
-            canWrite={canWrite}
-            driveSubject={driveSubject}
-            due={due}
-            repeat={repeat}
-          />
+          <>
+            <TaskActions
+              canReassign={
+                !table ||
+                isAssignedTo(resource.get(taskSchema.properties.assignees), me)
+              }
+              resource={resource}
+              me={me}
+              title={title}
+              done={done}
+              canWrite={canWrite}
+              driveSubject={driveSubject}
+            />
+            <WideOnly>
+              <TaskHistoryButton title={title} resource={resource} />
+            </WideOnly>
+          </>
         )
       }
     />
   );
+
+  return (
+    <>
+      {row}
+      {unfolded && (
+        <Unfolded>
+          <Subtasks resource={resource} readOnly={table?.readOnly} />
+        </Unfolded>
+      )}
+    </>
+  );
 }
+
+/** Under the title of the row it belongs to. */
+const Unfolded = styled.li`
+  padding-inline: 2.4rem 0.9rem;
+`;
+
+/** Everything about where the task lives, cut off as one text when narrow. */
+const Source = styled.span`
+  display: contents;
+
+  ${NARROW_TASK_ROW} {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+`;
+
+const Kind = styled.span`
+  ${NARROW_TASK_ROW} {
+    &:not(:last-child)::after {
+      content: ' ·';
+    }
+  }
+`;
+
+/** On a phone, check-ins show only as a count. The task's own page has the
+ * button, also without a goal to count, and its linked edits. */
+const DueDetails = styled.span`
+  display: contents;
+
+  ${NARROW_TASK_ROW} {
+    ${shortDueLabel}
+
+    /* It has no padding here to make up for. */
+    [data-testid='subtask-count'] {
+      margin-inline-start: 0;
+    }
+
+    [data-check-ins='none'],
+    [data-check-ins] svg {
+      display: none;
+    }
+  }
+`;
+
+const WideOnly = styled.span`
+  display: contents;
+
+  ${NARROW_TASK_ROW} {
+    display: none;
+  }
+`;
 
 const SourceLink = styled(AtomicLink)`
   color: inherit;
@@ -695,8 +801,8 @@ const Scope = styled.div`
   padding: 3px;
   border-radius: ${p => p.theme.radius};
 
-  @container (max-width: 22rem) {
-    width: 100%;
+  ${NARROW_TASK_ROW} {
+    padding: 0;
   }
 `;
 
@@ -707,6 +813,20 @@ const ScopeButton = styled(ButtonClean)`
   font-weight: 600;
   color: ${p => p.theme.colors.textLight};
   border-radius: calc(${p => p.theme.radius} - 2px);
+
+  ${NARROW_TASK_ROW} {
+    position: relative;
+    height: 2rem;
+    padding: 0 0.5rem;
+    font-size: 0.8125rem;
+
+    /* As tall as a finger. */
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -0.25rem 0;
+    }
+  }
 
   &:hover,
   &[aria-pressed='true'] {
@@ -728,6 +848,10 @@ const GroupHeader = styled.div`
   gap: 0.35rem;
   align-items: center;
   margin-bottom: 0.5rem;
+
+  ${NARROW_TASK_ROW} {
+    margin-bottom: -0.25rem;
+  }
 `;
 
 const GroupTitle = styled.h2`

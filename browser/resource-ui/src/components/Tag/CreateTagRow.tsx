@@ -1,21 +1,13 @@
-import {
-  Resource,
-  core,
-  dataBrowser,
-  isAtomicIdentifier,
-  useStore,
-} from '@tomic/react';
+import { Resource, useStore } from '@tomic/react';
 import { useState, useCallback } from 'react';
 import { FaPlus } from 'react-icons/fa6';
-import { randomItem } from '../../helpers/randomItem.js';
-import { stringToSlug } from '../../helpers/stringToSlug.js';
 import { Button } from '@tomic/ui/components/Button';
 import { Row } from '@tomic/ui/components/Row';
 import {
   InputWrapper,
   InputStyled,
 } from '@tomic/ui/components/forms/InputStyles';
-import { tagColours } from './tagColours.js';
+import { createTag } from './createTag.js';
 import { EmojiInput } from '../forms/EmojiInput.js';
 
 interface CreateTagRowProps {
@@ -30,31 +22,7 @@ export function CreateTagRow({ parent, onNewTag }: CreateTagRowProps) {
   const [resetKey, setResetKey] = useState<number>(0);
 
   const createNewTag = useCallback(async () => {
-    // When the parent is a DID, subjects are derived from the genesis commit
-    // signature and must not have a path appended. Only pre-compute a path-based
-    // subject for HTTP parents.
-    const subject = isAtomicIdentifier(parent)
-      ? undefined
-      : await store.buildUniqueSubjectFromParts(['tag', tagName], parent);
-
-    const tag = await store.newResource({
-      subject,
-      parent,
-      isA: dataBrowser.classes.tag,
-      propVals: {
-        // `shortname` is the slug the Tag class requires; `name` keeps the
-        // text as typed, since labels like "Strongly agree — daily" do not
-        // survive slugification. `useTitle` prefers `name`, so tags render
-        // as written.
-        [core.properties.shortname]: stringToSlug(tagName),
-        [core.properties.name]: tagName,
-        [dataBrowser.properties.color]: randomItem(tagColours),
-      },
-    });
-
-    if (emoji) {
-      await tag.set(dataBrowser.properties.emoji, emoji);
-    }
+    const tag = await createTag(store, parent, tagName, emoji);
 
     onNewTag(tag);
     setTagName('');

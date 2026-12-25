@@ -143,4 +143,51 @@ void main() {
       expect(await AtomicSession.activeServer(), 'http://localhost:9883');
     });
   });
+
+  group('the old name of the atomic.place node', () {
+    const old = 'https://node1.atomicserver.eu';
+    const name = 'https://node1.atomic.place';
+
+    test('what a phone has saved is read by the new name, once', () async {
+      SharedPreferences.setMockInitialValues({
+        'atomic_server_url': '$old/',
+        'atomic_server_chosen': true,
+        'atomic_known_servers': ['https://atomicdata.dev', old, name],
+      });
+      expect(await AtomicSession.activeServer(), name);
+      expect(await AtomicSession.serverChosen(), isTrue);
+      expect(
+          await AtomicSession.knownServers(), ['https://atomicdata.dev', name]);
+    });
+
+    test('is saved by the new name, and next to it only once', () async {
+      await AtomicSession.addKnownServer('node1.atomicserver.eu');
+      await AtomicSession.addKnownServer(name);
+      await AtomicSession.save(serverUrl: old, secret: 'abc');
+      await AtomicSession.setActiveServer(old, chosen: true);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('atomic_server_url'), name);
+      expect(prefs.getStringList('atomic_known_servers'), [name]);
+    });
+
+    test('removing it by either name removes it', () async {
+      for (final by in [old, name]) {
+        SharedPreferences.setMockInitialValues({
+          'atomic_server_url': old,
+          'atomic_known_servers': [old, name],
+        });
+        await AtomicSession.removeKnownServer(by);
+        expect(await AtomicSession.knownServers(), isEmpty);
+        expect(await AtomicSession.activeServer(), isNull);
+      }
+    });
+
+    test('no other server of that domain is renamed', () async {
+      await AtomicSession.addKnownServer('node2.atomicserver.eu');
+      await AtomicSession.addKnownServer('http://node1.atomicserver.eu');
+      expect(await AtomicSession.knownServers(),
+          ['https://node2.atomicserver.eu', 'http://node1.atomicserver.eu']);
+    });
+  });
 }

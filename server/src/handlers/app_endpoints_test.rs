@@ -144,7 +144,7 @@ fn signed(path: &str, appstate: &AppState) -> TestRequest {
 }
 
 /// Signs as someone other than this node's own agent — a collaborator.
-fn signed_as(path: &str, appstate: &AppState, agent: &Agent) -> TestRequest {
+pub(crate) fn signed_as(path: &str, appstate: &AppState, agent: &Agent) -> TestRequest {
     let origin = appstate.config.get_origin();
     let url = format!("{origin}{path}");
     let headers =
@@ -209,7 +209,7 @@ fn create_payload(fixture: &Fixture, app: &str, name: &str) -> String {
     )
 }
 
-pub(super) fn body_of(response: ServiceResponse) -> String {
+pub(crate) fn body_of(response: ServiceResponse) -> String {
     let bytes = response
         .into_body()
         .try_into_bytes()
@@ -334,6 +334,111 @@ async fn a_view_is_served_only_to_something_holding_a_token() {
         body_of(served).contains("export function view"),
         "the source should come from the resource, not the filesystem",
     );
+}
+
+/// The token comes with the hash of the code, and admits only that code: when
+/// it changes before the frame loads, the frame says so and runs nothing.
+#[actix_rt::test]
+async fn a_token_serves_only_the_code_it_was_minted_for() {
+    let (fixture, _app) = app_fixture("app_token_code").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let (token, hash) = mint(&service, &fixture, &fixture.plugin).await;
+    let served = serve_js(&service, &fixture, &fixture.plugin, &token).await;
+    assert_eq!(hash, blake3::hash(served.as_bytes()).to_hex().to_string());
+
+    let db = &fixture.appstate.store;
+    let mut script = db
+        .get_resource(&fixture.plugin.as_str().into())
+        .await
+        .unwrap();
+    let changed = "export function view({ root }) { root.textContent = 'changed'; }";
+    script
+        .set(
+            fixture.terms.property("plugin-source").unwrap().into(),
+            Value::String(changed.into()),
+            db,
+        )
+        .await
+        .unwrap();
+    script.save(db).await.unwrap();
+
+    let refused = serve_js(&service, &fixture, &fixture.plugin, &token).await;
+    assert!(!refused.contains("'changed'"), "{refused}");
+    assert!(refused.contains("This app was just changed. Reload to open it."));
+
+    let (token, now) = mint(&service, &fixture, &fixture.plugin).await;
+    assert_ne!(now, hash);
+    assert_eq!(
+        serve_js(&service, &fixture, &fixture.plugin, &token).await,
+        changed
+    );
+}
+
+/// A plugin without code gets no token, with the reason its frame gave.
+#[actix_rt::test]
+async fn a_plugin_without_code_gets_no_token() {
+    let (fixture, app) = app_fixture("app_token_no_code").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let body = serde_json::json!({ "drive": fixture.drive, "plugin": app });
+    let refused = post_json(&service, &fixture, "/plugin-view-token", body).await;
+    assert_eq!(refused.status(), 400);
+    assert!(body_of(refused).contains("This plugin has no source"));
+}
+
+/// A view token for `plugin`, and the hash of the code it is for.
+async fn mint(
+    service: &impl actix_web::dev::Service<
+        actix_http::Request,
+        Response = ServiceResponse,
+        Error = actix_web::Error,
+    >,
+    fixture: &Fixture,
+    plugin: &str,
+) -> (String, String) {
+    let body = serde_json::json!({ "drive": fixture.drive, "plugin": plugin });
+    let minted = post_json(service, fixture, "/plugin-view-token", body).await;
+    assert_eq!(minted.status(), 200);
+    let minted: serde_json::Value = serde_json::from_str(&body_of(minted)).expect("json");
+    let text = |key: &str| minted[key].as_str().expect(key).to_string();
+
+    (text("token"), text("codeHash"))
+}
+
+/// What the frame of `plugin` gets as its module.
+async fn serve_js(
+    service: &impl actix_web::dev::Service<
+        actix_http::Request,
+        Response = ServiceResponse,
+        Error = actix_web::Error,
+    >,
+    fixture: &Fixture,
+    plugin: &str,
+    token: &str,
+) -> String {
+    let served = test::call_service(
+        service,
+        TestRequest::with_uri(&format!(
+            "/plugin-ui?drive={}&plugin={}&token={token}&format=js",
+            urlencoding::encode(&fixture.drive),
+            urlencoding::encode(plugin),
+        ))
+        .to_request(),
+    )
+    .await;
+    assert_eq!(served.status(), 200);
+
+    body_of(served)
 }
 
 #[actix_rt::test]
@@ -1253,6 +1358,60 @@ async fn plugin_routes_bind_the_body_with_v2() {
     assert_eq!(garbled.status(), 400);
 }
 
+/// The server answers 404 for a named app or plugin that it does not hold.
+#[actix_rt::test]
+async fn a_named_resource_on_another_host_is_never_requested() {
+    let (fixture, _app) = app_fixture("never_requested").await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    // The address guard would refuse this one with another error, so a 404
+    // means that no fetch was attempted.
+    let elsewhere = "http://127.0.0.1:1/app";
+
+    let drive = &fixture.drive;
+    for (path, body) in [
+        (
+            "/plugin-schedule",
+            format!(r#"{{"drive":{drive:?},"plugin":{elsewhere:?},"intervalSeconds":null}}"#),
+        ),
+        (
+            "/plugin-run",
+            format!(r#"{{"drive":{drive:?},"plugin":{elsewhere:?},"source":"","input":""}}"#),
+        ),
+        (
+            "/app-write",
+            format!(r#"{{"drive":{drive:?},"app":{elsewhere:?},"op":"create","propVals":{{}}}}"#),
+        ),
+        (
+            "/plugin-view-token",
+            format!(r#"{{"drive":{drive:?},"plugin":{elsewhere:?}}}"#),
+        ),
+        (
+            "/app-document-markdown",
+            format!(r#"{{"subject":{elsewhere:?}}}"#),
+        ),
+        (
+            "/app-background",
+            format!(r#"{{"drive":{drive:?},"app":{elsewhere:?},"op":"state"}}"#),
+        ),
+    ] {
+        let response = test::call_service(
+            &service,
+            TestRequest::with_uri(path)
+                .method(actix_web::http::Method::POST)
+                .insert_header(("Content-Type", "application/json"))
+                .set_payload(body)
+                .to_request(),
+        )
+        .await;
+        assert_eq!(response.status(), 404, "{path}: {}", body_of(response));
+    }
+}
+
 /// Publishes a package with a `ui.js` view (and, `with_wasm`, a server
 /// module) and installs it in the fixture's drive. Returns the Installation.
 async fn install_view_package(fixture: &Fixture, with_wasm: bool) -> String {
@@ -1588,34 +1747,10 @@ async fn assert_installation_view_served(fixture: &Fixture, installation: &str) 
             .configure(crate::routes::config_routes),
     )
     .await;
-    let minted = test::call_service(
-        &service,
-        signed("/plugin-view-token", &fixture.appstate)
-            .method(actix_web::http::Method::POST)
-            .insert_header(("Content-Type", "application/json"))
-            .set_payload(format!(
-                r#"{{"drive":{:?},"plugin":{:?}}}"#,
-                fixture.drive, installation,
-            ))
-            .to_request(),
-    )
-    .await;
-    assert_eq!(minted.status(), 200);
-    let token: serde_json::Value = serde_json::from_str(&body_of(minted)).expect("json");
-    let token = token["token"].as_str().expect("a token").to_string();
-
-    let served = test::call_service(
-        &service,
-        TestRequest::with_uri(&format!(
-            "/plugin-ui?drive={}&plugin={}&token={token}&format=js",
-            urlencoding::encode(&fixture.drive),
-            urlencoding::encode(installation),
-        ))
-        .to_request(),
-    )
-    .await;
-    assert_eq!(served.status(), 200);
-    assert!(body_of(served).contains("'packaged'"));
+    let (token, hash) = mint(&service, fixture, installation).await;
+    let served = serve_js(&service, fixture, installation, &token).await;
+    assert!(served.contains("'packaged'"));
+    assert_eq!(hash, blake3::hash(served.as_bytes()).to_hex().to_string());
 
     // The frame writes as the Installation's own agent, which activation gave it.
     assert!(db

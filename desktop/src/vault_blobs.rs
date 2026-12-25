@@ -203,7 +203,7 @@ pub(crate) async fn vault_blob_restore(
       .map_err(|error| error.to_string())?;
     let (status, hash) = match outcome {
       BlobGroupOutcome::Restored(hash) => ("restored", Some(hash)),
-      BlobGroupOutcome::Unreferenced => ("unreferenced", None),
+      BlobGroupOutcome::Unreferenced(hash) => ("unreferenced", Some(hash)),
       BlobGroupOutcome::Unreadable => ("unreadable", None),
     };
     Ok(BlobRestoreResult { status, hash })

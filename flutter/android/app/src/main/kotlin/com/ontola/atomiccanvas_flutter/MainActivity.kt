@@ -3,13 +3,15 @@ package com.ontola.atomiccanvas_flutter
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Color
 import android.net.ConnectivityManager
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Bundle
 import androidx.core.view.WindowCompat
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.eyedeadevelopment.fluttertts.FlutterTtsPlugin
@@ -19,21 +21,45 @@ class MainActivity: FlutterActivity() {
     private val CHANNEL = "app.atomicdata.app/deeplink"
     private val NETWORK_CHANNEL = "app.atomicdata.app/network"
     private var dartListening = false
-    private var watchTasks: WatchTasks? = null
     private var initialLink: String? = null
     private var channel: MethodChannel? = null
     private var networkChannel: MethodChannel? = null
     private var multicastLock: WifiManager.MulticastLock? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
+    /**
+     * What Dart asks on the startup channel (lib/atomic/startup_timings.dart):
+     * when this cold start began (epoch ms), or false when it is not one.
+     */
+    private var coldStart: Any = false
+
+    companion object {
+        /** An activity was already made in this process: a warm start. */
+        private var started = false
+
+        /**
+         * A process this old was not started for this activity, but earlier,
+         * by the background sync task.
+         */
+        private const val COLD_START_MAX_MS = 5000L
+    }
+
+    private fun noteStart() {
+        val age = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()
+        if (!started && age <= COLD_START_MAX_MS) coldStart = System.currentTimeMillis() - age
+        started = true
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before the engine, which runs `main`.
+        noteStart()
         super.onCreate(savedInstanceState)
         styleNavigationBar()
     }
 
     /**
-     * The bar until Flutter's first frame: black with light buttons in dark
-     * mode, white with dark ones in light mode. From then on Flutter owns it
+     * The bar until Flutter's first frame: the launch screen's background, with
+     * light buttons in dark mode and dark ones in light mode. From then on Flutter owns it
      * (main.dart), following the app's own theme, which can differ from the
      * system's. Do not restyle it here on a configuration change: that set
      * light buttons on the light bar whenever the phone was dark and the app
@@ -42,16 +68,22 @@ class MainActivity: FlutterActivity() {
     private fun styleNavigationBar() {
         val dark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
-        window.navigationBarColor = if (dark) Color.BLACK else Color.WHITE
+        window.navigationBarColor = getColor(R.color.launch_background)
         if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
         WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = !dark
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        watchTasks = WatchTasks(this, flutterEngine.dartExecutor.binaryMessenger)
         holdBackTts(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.atomicdata.app/startup")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "coldStart") result.success(coldStart) else result.notImplemented()
+            }
         networkChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, NETWORK_CHANNEL)
+        networkChannel?.setMethodCallHandler { call, result ->
+            if (call.method == "isMetered") result.success(isMetered()) else result.notImplemented()
+        }
         dartListening = false
         channel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL)
         channel?.setMethodCallHandler { call, result ->
@@ -93,7 +125,8 @@ class MainActivity: FlutterActivity() {
      * While the app is in front, Iroh's endpoint runs: hold a MulticastLock so
      * its mDNS (local network discovery) receives the other devices' answers
      * (Android drops multicast to apps without one), and tell Dart when the
-     * network changes, so the device search looks again at once.
+     * network changes, so the device search looks again at once and files that
+     * wait for wifi (lib/atomic/network_meter.dart) go.
      */
     override fun onStart() {
         super.onStart()
@@ -116,6 +149,16 @@ class MainActivity: FlutterActivity() {
                     notifyNetworkChanged()
                 }
                 override fun onLost(network: Network) = notifyNetworkChanged()
+
+                // Comes after onAvailable, and when the person marks a wifi
+                // network as metered.
+                private var metered: Boolean? = null
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    val now = !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    val before = metered
+                    metered = now
+                    if (before != null && before != now) notifyNetworkChanged()
+                }
             }
             cm.registerDefaultNetworkCallback(callback)
             networkCallback = callback
@@ -137,14 +180,15 @@ class MainActivity: FlutterActivity() {
         super.onStop()
     }
 
-    private fun notifyNetworkChanged() {
-        runOnUiThread { networkChannel?.invokeMethod("changed", null) }
+    /** Mobile data, a hotspot or a network marked as metered; also when unknown. */
+    private fun isMetered(): Boolean = try {
+        (getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager).isActiveNetworkMetered
+    } catch (e: Exception) {
+        true
     }
 
-    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        watchTasks?.stop()
-        watchTasks = null
-        super.cleanUpFlutterEngine(flutterEngine)
+    private fun notifyNetworkChanged() {
+        runOnUiThread { networkChannel?.invokeMethod("changed", null) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -156,8 +200,9 @@ class MainActivity: FlutterActivity() {
         if (intent.action == Intent.ACTION_VIEW) {
             val uri = intent.data?.toString()
             if (uri != null && (
-                    uri.startsWith("did:ad:node:") ||
-                    uri.startsWith("atomic:node:") ||
+                    // A device to pair with, or a task that the watch opens here.
+                    uri.startsWith("did:ad:") ||
+                    uri.startsWith("atomic:") && !uri.startsWith("atomic://") ||
                     // The mailed sign-in App Link; Dart checks the host again.
                     uri.startsWith("https://atomic.place/signin")
                 )) {

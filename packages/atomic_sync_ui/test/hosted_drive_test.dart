@@ -41,11 +41,13 @@ void main() {
       );
     });
 
-    test('without a match, only an account hosted on one node answers', () {
+    test('a single node is only a hint when no drive was supplied', () {
       final one = [enrollment('did:ad:a'), enrollment('did:ad:b')];
+      expect(hostedDriveOrigin(one, drive: 'did:ad:other'), isNull);
       expect(
-        hostedDriveOrigin(one, drive: 'did:ad:other'),
-        'https://node1.atomic.place',
+        hostedDriveOrigin([...one, enrollment('did:ad:local', resources: 0)],
+            drive: 'atomic:local'),
+        isNull,
       );
       expect(hostedDriveOrigin(one), 'https://node1.atomic.place');
 
@@ -149,6 +151,37 @@ void main() {
         ),
         isFalse,
       );
+    });
+  });
+
+  group('driveHostingOf', () {
+    test('hosted, also while the drive has no data there yet', () {
+      final hosting = driveHostingOf([
+        {...enrollment('did:ad:a'), 'resource_count': 0},
+      ], 'atomic:a');
+      expect(hosting.state, DriveHostingState.hosted);
+      expect(hosting.server, 'https://node1.atomic.place');
+    });
+
+    test('not hosted: no row for this drive, or one that is off', () {
+      for (final rows in [
+        <Map<String, dynamic>>[],
+        [enrollment('did:ad:b')],
+        [
+          {...enrollment('did:ad:a'), 'status': 'Disabled'}
+        ],
+      ]) {
+        expect(driveHostingOf(rows, 'did:ad:a').state,
+            DriveHostingState.notHosted);
+      }
+    });
+
+    test('a place that has no address yet is unknown', () {
+      expect(
+          driveHostingOf([
+            {...enrollment('did:ad:a'), 'http_origin': null}
+          ], 'did:ad:a').state,
+          DriveHostingState.unknown);
     });
   });
 

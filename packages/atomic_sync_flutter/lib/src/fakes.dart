@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:atomic_sync/atomic_sync.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show parsePastedSecret;
 
 import 'atomic_flutter.dart' show AtomicParts;
-import 'identity.dart' show driveAfterSignIn;
+import 'agent_secrets.dart' show ArchivedAgents, MemoryAgentSecrets;
+import 'identity.dart' show KeptAccounts, driveAfterSignIn;
 import 'sharing.dart';
 import 'src_exports.dart';
 
@@ -65,7 +68,20 @@ class FakePeers implements Peers {
   String deviceName;
 
   @override
-  Future<String> start() async => _nodeId ??= _startId;
+  Future<String> start() async {
+    running = true;
+    return _nodeId ??= _startId;
+  }
+
+  /// Whether [start] ran since the last [stop].
+  bool running = false;
+
+  @override
+  Future<void> stop() async {
+    running = false;
+    _live.clear();
+    _changed.add(null);
+  }
 
   @override
   String? get nodeId => _nodeId;
@@ -326,14 +342,19 @@ class FakeDrives implements Drives {
   }
 }
 
-/// [Identity] in memory.
-class FakeIdentity implements Identity {
+/// [Identity] in memory. Its secrets look like real ones, so the accounts kept
+/// on the device work as in the app; [signIn] accepts those and the ones in
+/// [known].
+class FakeIdentity with KeptAccounts implements Identity {
   FakeIdentity(this._store, {String? secret}) : _secret = secret;
 
   final Store _store;
   String? _secret;
   final Map<String, Profile> _profiles = {};
   final _profileChanges = StreamController<Profile>.broadcast();
+
+  @override
+  final ArchivedAgents archive = ArchivedAgents(MemoryAgentSecrets(), 'fake');
 
   /// Secrets that [signIn] accepts, with the drive each names and whether it
   /// is on this device.
@@ -350,13 +371,20 @@ class FakeIdentity implements Identity {
 
   @override
   String? get subject =>
-      _secret == null ? null : 'did:ad:agent:${_secret!.hashCode}';
+      _secret == null ? null : _subjectOf(_secret!);
+
+  static String _subjectOf(String secret) =>
+      parsePastedSecret(secret)?.subject ?? 'did:ad:agent:${secret.hashCode}';
 
   @override
   Future<({String secret, String agentSubject, String drive})> create(
       String name) async {
     final drive = await _store.backend.createDrive('$name private');
-    _secret = 'fake-secret-${++_n}-$name';
+    _secret = base64Encode(utf8.encode(jsonEncode({
+      'privateKey': base64Encode(List.filled(32, ++_n)),
+      'subject': 'did:ad:agent:fake-$_n',
+    })));
+    known[_secret!] = (drive: drive, needsSync: false);
     _store.drive = drive;
     _profiles[_secret!] = Profile(subject: subject!, name: name);
     _profileChanges.add(_profiles[_secret!]!);
@@ -374,6 +402,7 @@ class FakeIdentity implements Identity {
     final brought = different ? List<String>.of(work) : <String>[];
     if (different) work = [];
     final before = _store.drive;
+    if (different) await archive.add(previous);
     _secret = secret;
     final drive = driveAfterSignIn(
         before: before, signedInDrive: entry.drive, broughtAlong: brought);
@@ -387,7 +416,16 @@ class FakeIdentity implements Identity {
   }
 
   @override
-  Future<void> signOut() async => _secret = null;
+  Future<void> leave() async {
+    _secret = null;
+    _store.drive = null;
+  }
+
+  @override
+  Future<String> nameOf(String subject) async => _profiles.entries
+      .firstWhere((e) => _subjectOf(e.key) == subject)
+      .value
+      .name;
 
   @override
   Future<Profile> profile() async {

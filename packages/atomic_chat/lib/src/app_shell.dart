@@ -264,6 +264,11 @@ class ShellController extends ChangeNotifier {
   /// owns. It pops with `true` when the person signed out there.
   final WidgetBuilder? profile;
 
+  /// Opens the editor of the person's own profile through `push`, which
+  /// completes when it is left; null when the host app has none.
+  final Future<void> Function(Future<void> Function(Widget page) push)?
+      editProfile;
+
   /// The web page kept loaded for the next resource (see
   /// [WarmResourceWebView]); null where there is none.
   WarmResourceWebView? warm;
@@ -334,8 +339,18 @@ class ShellController extends ChangeNotifier {
     }
   }
 
-  ShellController({String drive = '', this.profile})
-      : drive = ValueNotifier(drive);
+  ShellController({String drive = '', this.api, this.profile, this.editProfile})
+      : drive = ValueNotifier(drive) {
+    // The page left was one of the drive before.
+    this.drive.addListener(() {
+      if (_reopen == null) return;
+      _reopen = null;
+      _changed();
+    });
+  }
+
+  /// For the search page the menu button brings back.
+  final AssistantApi? api;
 
   /// What search last knew (drives and recently opened), so it can paint the
   /// list on its first frame and refresh behind it.
@@ -501,6 +516,93 @@ class ShellController extends ChangeNotifier {
     await openPage<void>(ShellPage.newResource, builder);
   }
 
+  /// Opens the page the menu button left again; null when there is none.
+  VoidCallback? _reopen;
+
+  /// The menu button was tapped on a page, and nothing was opened since:
+  /// [toggleMenu] goes back to that page.
+  bool get canReopen => _reopen != null;
+
+  /// What to show instead of a page as it was built, for a page that became
+  /// something else since (a new chat that exists now).
+  final Map<Route<dynamic>, Widget> _reopenAs = {};
+
+  /// From now on [route] is shown again as [page] ([toggleMenu]).
+  void reopenAs(Route<dynamic> route, Widget page) {
+    if (_stack.contains(route)) _reopenAs[route] = page;
+  }
+
+  /// The menu button: from a page to the menu (the home), and from the menu
+  /// back to the page it was tapped on.
+  void toggleMenu() {
+    if (!atHome || driveSwitcher.value) {
+      final reopen = _reopenTop();
+      goHome();
+      // Closing the drive list over the menu leaves no page: the one from
+      // before stays.
+      _reopen = reopen ?? _reopen;
+      _changed();
+      return;
+    }
+    final reopen = _reopen;
+    _reopen = null;
+    reopen?.call();
+  }
+
+  /// How to open the topmost page again that can be; null when none can.
+  VoidCallback? _reopenTop() {
+    for (final route in pages.reversed) {
+      final kind = kindOf(route);
+      if (kind == ShellPage.profile) {
+        // Its opener waits for a sign-out there.
+        final user = onUser;
+        if (user != null) return user;
+      }
+      if (ShellPage.isSearch(kind)) {
+        final api = this.api;
+        if (api == null) continue;
+        final was = search;
+        return () => open<void>(
+            kind!,
+            (settings) => SearchScreen.route(
+                drive: drive.value,
+                api: api,
+                scopeDrive: was.scope,
+                kind: was.kind,
+                initialQuery: was.query,
+                settings: settings));
+      }
+      if (route is! SlideBackRoute) continue;
+      var page = _reopenAs[route];
+      if (page == null) {
+        // A chat written in, before it exists: no longer the new chat.
+        final name = route.settings.name;
+        if (kind == null && name != null) continue;
+        page = route.page;
+      }
+      if (page == null) continue;
+      if (page is ResourceView && page.share) {
+        // The dialog was for once.
+        page = ResourceView(
+            api: page.api,
+            drive: page.drive,
+            subject: page.subject,
+            title: page.title,
+            task: page.task);
+      }
+      final shown = page;
+      final subject = _details[route];
+      return () => kind == null
+          ? openDetail<void>((_) => shown, subject: subject)
+          : openPage<void>(kind, (_) => shown);
+    }
+    return null;
+  }
+
+  /// The resource to start with, marked in the menu on a phone until
+  /// something is opened (the first run's "Start here").
+  final ValueNotifier<String?> startWith = ValueNotifier(null);
+
   /// Back to the first page.
   void goHome() {
     driveSwitcher.value = false;
@@ -530,6 +632,10 @@ class ShellController extends ChangeNotifier {
 
   void _pushed(Route<dynamic> route) {
     _stack.add(route);
+    if (!atHome) {
+      _reopen = null;
+      startWith.value = null;
+    }
     _setTop(route);
   }
 
@@ -538,6 +644,7 @@ class ShellController extends ChangeNotifier {
     _kinds.remove(route);
     _menus.remove(route);
     _reselect.remove(route);
+    _reopenAs.remove(route);
     _onLeave.remove(route)?.call();
     if (_details.remove(route) != null) _changed();
   }
@@ -592,6 +699,7 @@ class ShellController extends ChangeNotifier {
     drive.dispose();
     identity.dispose();
     list.dispose();
+    startWith.dispose();
     activity.dispose();
     searching.dispose();
     listCollapsed.dispose();
@@ -703,8 +811,13 @@ class AppShell extends StatefulWidget {
   /// The user's page the Profile button opens (see [ShellController.profile]).
   final WidgetBuilder? profile;
 
-  /// A resource to open on top of the home once the shell is up (the
-  /// first run lands on its Welcome document). Back leaves it for the home.
+  /// See [ShellController.editProfile].
+  final Future<void> Function(Future<void> Function(Widget page) push)?
+      editProfile;
+
+  /// The resource to start with, once the shell is up (the first run's "Start
+  /// here" document). On a phone the menu shows, with its row marked, so that
+  /// the person has seen where things are; next to the menu it is opened.
   final ({String subject, String title})? landOn;
 
   const AppShell({
@@ -713,6 +826,7 @@ class AppShell extends StatefulWidget {
     required this.drive,
     required this.home,
     this.profile,
+    this.editProfile,
     this.warmPool,
     this.landOn,
   });
@@ -722,8 +836,11 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
-  late final ShellController _shell =
-      ShellController(drive: widget.drive, profile: widget.profile);
+  late final ShellController _shell = ShellController(
+      drive: widget.drive,
+      api: widget.api,
+      profile: widget.profile,
+      editProfile: widget.editProfile);
   late final _TopObserver _observer = _TopObserver(_shell);
   late final MeetingCall _call = MeetingCall(
       call: widget.api.embedCall, server: () => ResourceView.serverFactory());
@@ -814,6 +931,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     if (landOn != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
+        if (!_shell.split) {
+          _shell.startWith.value = landOn.subject;
+          return;
+        }
         widget.api.noteOpened(widget.drive, landOn.subject);
         unawaited(_shell.openDetail<void>(
           (_) => openResourceView(
@@ -959,24 +1080,34 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
         // Android back pops the pages first and leaves the app on the home.
         child: Stack(fit: StackFit.expand, children: [
-          NavigatorPopHandler(
-            onPopWithResult: (_) {
-              // Back closes an open New (or Search) list before a page.
-              if (HoldFan.dismissOpenMenu()) return;
-              _shell.navigatorKey.currentState?.maybePop();
-            },
-            child: layout == ShellLayout.split
-                // The bar is under the list pane only (see _SplitPanes).
-                ? pages
-                : Column(children: [
-                    // The bar stays laid out at full height; the keyboard
-                    // covers it and the pages get the keyboard minus the
-                    // bar's height.
-                    Expanded(
-                        child: _PagesInset(
-                            barHeight: _barHeight, child: pages)),
-                    _bar,
-                  ]),
+          // Under the full-screen call the pages are out of sight, so the
+          // keyboard and a screen reader skip them too.
+          ListenableBuilder(
+            listenable: _call,
+            builder: (context, child) => ExcludeFocus(
+              excluding: _call.expanded,
+              child:
+                  ExcludeSemantics(excluding: _call.expanded, child: child!),
+            ),
+            child: NavigatorPopHandler(
+              onPopWithResult: (_) {
+                // Back closes an open New (or Search) list before a page.
+                if (HoldFan.dismissOpenMenu()) return;
+                _shell.navigatorKey.currentState?.maybePop();
+              },
+              child: layout == ShellLayout.split
+                  // The bar is under the list pane only (see _SplitPanes).
+                  ? pages
+                  : Column(children: [
+                      // The bar stays laid out at full height; the keyboard
+                      // covers it and the pages get the keyboard minus the
+                      // bar's height.
+                      Expanded(
+                          child: _PagesInset(
+                              barHeight: _barHeight, child: pages)),
+                      _bar,
+                    ]),
+            ),
           ),
           // The call floats over every page and survives their being
           // replaced.
@@ -1335,6 +1466,7 @@ class _SplitPanesState extends State<_SplitPanes>
                 _PaneHandle(
                   at: shown,
                   dragging: dragging != null,
+                  width: full,
                   collapsed: shell.listCollapsed.value,
                   onTap: _toggle,
                   onDragStart: () => _dragStart(full, room),
@@ -1378,6 +1510,9 @@ class _PaneHandle extends StatefulWidget {
   /// Where the divider is (the list pane's width now).
   final double at;
 
+  /// The list pane's width when it is open.
+  final double width;
+
   /// The divider is being dragged.
   final bool dragging;
   final bool collapsed;
@@ -1388,6 +1523,7 @@ class _PaneHandle extends StatefulWidget {
 
   const _PaneHandle({
     required this.at,
+    required this.width,
     required this.dragging,
     required this.collapsed,
     required this.onTap,
@@ -1563,11 +1699,14 @@ class _PaneHandleState extends State<_PaneHandle> {
                 onHorizontalDragCancel: () => onDragEnd(0),
               ),
             ),
-          // Folded: a button at the bottom left, where the bar was, opens it.
+          // Folded: a button where the bar's menu button was opens it.
           if (collapsed && !desktop)
             Positioned(
-              left: 8 + MediaQuery.paddingOf(context).left,
-              bottom: 8 + MediaQuery.viewPaddingOf(context).bottom,
+              left: AppBottomBar.menuCenter(widget.width) -
+                  kMinInteractiveDimension / 2 +
+                  MediaQuery.paddingOf(context).left,
+              bottom: (AppBottomBar.rowHeight - kMinInteractiveDimension) / 2 +
+                  MediaQuery.viewPaddingOf(context).bottom,
               child: Material(
                 color: c.barSurface,
                 elevation: 2,

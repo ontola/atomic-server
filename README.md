@@ -19,7 +19,27 @@ It comes in three propositions:
 - **[All-in-One Workspace](https://docs.atomicdata.dev/all-in-one-workspace)**: documents, tables, chat, meetings, canvas, websites, AI and apps, with one permission model.
 - **[Atomic Sync](https://docs.atomicdata.dev/atomic-sync/building-on-the-sync-engine)**: the backend that lives inside your app. Build on the same Loro CRDT store, identity, permissions and sync protocol, in JavaScript, Rust or Flutter.
 
-This repo includes:
+![A board of tasks in atomic.place, with a column per status and cards that show the due date and estimate](docs/src/assets/app/kanban.png)
+
+| Documents | Tables | Group chat |
+| --- | --- | --- |
+| ![A document with a quarterly plan, open next to the sidebar of the drive](docs/src/assets/app/documents.png) | ![The same tasks as a table, with columns for status, due date and estimate, and totals per status](docs/src/assets/app/tables.png) | ![A team chat room where four people discuss a launch](docs/src/assets/app/chat.png) |
+
+The [documentation](https://docs.atomicdata.dev/all-in-one-workspace) shows the rest, such as meetings, canvas, forms and AI chat.
+
+## Try it
+
+- **In your browser:** open [app.atomic.place](https://app.atomic.place/app/welcome) and press _Get started_. You don't need an account: what you make is stored in your browser.
+- **On your computer:** [download the app](https://atomic.place/app) for macOS, Windows or Linux. The Android and iOS apps are still being tested.
+- **On your own server:** run the command below and open `http://localhost`. The [installation guide](https://docs.atomicdata.dev/atomicserver/installation) covers binaries, HTTPS and updates.
+
+```sh
+docker run -p 80:80 -v atomic-storage:/atomic-storage ghcr.io/ontola/atomic-server
+```
+
+_Status: alpha. [Breaking changes](CHANGELOG.md) are expected until 1.0._
+
+## What is in this repo
 
 - **atomic.place**, the workspace in the [browser](/browser/data-browser), on [desktop](/desktop)
   and on mobile.
@@ -32,8 +52,6 @@ This repo includes:
 - [`atomic_lib`](lib/README.md) Rust library.
 - [`atomic-cli`](cli/README.md) terminal client.
 - [`flutter`](/flutter) a Dart / Flutter client (with the Atomic demo app)
-
-_Status: alpha. [Breaking changes](CHANGELOG.md) are expected until 1.0._
 
 ## Features
 
@@ -66,6 +84,34 @@ _Status: alpha. [Breaking changes](CHANGELOG.md) are expected until 1.0._
 - 📚  **Libraries** for JavaScript, React, Svelte, Rust and Dart / Flutter.
 
 https://github.com/user-attachments/assets/32e82de5-11ca-4c2e-8c25-b293d79f6023
+
+## Alternatives
+
+Several good products overlap with this one, and some of them will suit you better.
+This is what we found in their own documentation in December 2026. If something is wrong or out of date, please open an issue.
+
+| Product | Choose it when | How atomic.place differs |
+| --- | --- | --- |
+| [Notion](https://www.notion.com) | You want a mature, polished workspace and don't mind that it is a cloud service. | Everything you open is stored on your device first, also in the browser. Notion works offline in its desktop and mobile apps, for [pages you or Notion downloaded](https://www.notion.com/help/use-pages-offline). You can also run the atomic.place server yourself. |
+| [Anytype](https://anytype.io) | You want your whole workspace to be [end-to-end encrypted](https://github.com/anyproto/anytype-ts#readme), so that no server can read it. | A server that hosts your drive can read that drive (see below). Our code is MIT licensed, while the Anytype apps have a [source-available licence](https://github.com/anyproto/anytype-ts/blob/main/LICENSE.md) with limits on commercial use. |
+| [AppFlowy](https://appflowy.com) | You want an open source app that looks and works a lot like Notion. | Our server is open source too, without a limit on users. The current AppFlowy server is [closed source](https://github.com/AppFlowy-IO/AppFlowy-Cloud#readme), and hosting it yourself is free for one user and three guests. |
+| [AFFiNE](https://affine.pro) | You want documents and a whiteboard that flow into each other. | We add tables with a strict schema, chat, apps and an API on the same data. AFFiNE is mostly MIT licensed, but its server code has [its own licence](https://github.com/toeverything/AFFiNE/blob/canary/LICENSE). |
+| [Obsidian](https://obsidian.md) | You write notes mainly for yourself and want them as [plain Markdown files](https://obsidian.md/help/data-storage) in a folder. | Several people can type in the same document at once, which [Obsidian doesn't support yet](https://obsidian.md/help/sync/collaborate). We store data in a database and not as Markdown files. |
+| [NocoDB](https://nocodb.com) | You already have a [MySQL or PostgreSQL database](https://nocodb.com/docs/product-docs/data-sources/connect-to-data-source) and want a spreadsheet view on top of it. | We bring our own database and can't sit on top of an existing one. Tables work offline and live next to your documents and chat. |
+
+If you are building an app and compare us as a backend:
+
+| Product | Choose it when | How Atomic Sync differs |
+| --- | --- | --- |
+| [Supabase](https://supabase.com/docs/guides/self-hosting) | You want PostgreSQL and SQL queries, with a large ecosystem around it. | The data lives in your app and syncs. There is no SQL. |
+| [PocketBase](https://pocketbase.io/docs/) | You want a small backend in one file, with SQLite and a simple REST API. | We also ship as one binary, but the client keeps a full copy, works offline and merges edits. |
+| [Jazz](https://jazz.tools/docs) | You write TypeScript and want a relational database with live queries inside your own backend. | We also have Rust and Flutter libraries, a shared data format, and a finished workspace on the same data. |
+
+**When atomic.place is not the right choice:**
+
+- You need software that has been stable for years. We are in alpha, and updates can break things.
+- You want a server that can't read your data. Whoever runs an AtomicServer can read the drives it hosts. A drive that isn't on a server stays on your own devices, and its optional Cloud Vault backup is encrypted with your key. [Read who can see what.](https://docs.atomicdata.dev/personal-data-store#where-your-data-lives)
+- You need heavy analysis on large datasets. A SQL database or a data warehouse is made for that.
 
 ## Documentation
 

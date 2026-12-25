@@ -2,15 +2,20 @@ import {
   isResourceDone,
   changeRoutineGoal,
   currentRoutine,
+  defaultGoal,
+  readRoutine,
   recordRoutineAction,
+  recordSchedule,
   reopenRoutine,
   localDateKey,
+  type Frequency,
   type RoutineAction,
   type RoutineGoal,
   type TaskWorkflow,
 } from '@tomic/lib';
 import { taskSchema, type Resource, type Store } from '@tomic/react';
 import { applyTaskCompletion } from '@tomic/table-page/TablePage/taskCompletion';
+import { isTaskDone, loadedRowClass } from './subtasks';
 import { loadTaskWorkflow } from './workflow';
 
 async function projectCompletion(
@@ -120,8 +125,46 @@ export async function setDone(
   }
 
   const workflow = await loadTaskWorkflow(store, resource, options?.drive);
+  const { completedAt } = taskSchema.properties;
+  const ticked = done && resource.get(completedAt) !== undefined;
+  if (ticked) await loadedRowClass(store, resource);
   options?.onReady?.();
+  // The tick of a subtask from an earlier round of its repeating parent is
+  // still on it. It is open now, so this one needs its own time.
+  if (ticked && !isTaskDone(store, resource))
+    await resource.set(completedAt, Date.now(), false);
   await projectCompletion(resource, done, workflow);
+  await resource.save();
+}
+
+/** Sets how a task repeats, and saves: every calendar period, with an optional
+ * day in it, or an interval after the last time it was done. Switching between
+ * the two starts a new plan that counts one check. */
+export async function setRepeat(
+  resource: Resource,
+  rule: Frequency,
+  date?: string,
+  from?: 'last',
+): Promise<void> {
+  const { repeat, repeatOn } = taskSchema.properties;
+  const previous = resource.get(repeat);
+  const next = [taskSchema.intervals[rule]];
+  const { plan } = readRoutine(resource);
+
+  if (plan?.from !== from) {
+    const personal = !!plan?.personal;
+    recordSchedule(resource, previous, next, {
+      ...defaultGoal,
+      personal,
+      from,
+    });
+    await resource.set(repeat, next, false, undefined, false);
+  } else if (plan?.rule !== rule) {
+    await resource.set(repeat, next, false);
+  }
+
+  if (date) await resource.set(repeatOn, date, false);
+  else if (resource.get(repeatOn)) resource.remove(repeatOn);
   await resource.save();
 }
 
@@ -138,6 +181,8 @@ export async function stopRepeating(
     resource.get(completedAt),
     resource.get(status),
     resource.get(repeat),
+    undefined,
+    readRoutine(resource).plan?.from,
   );
   resource.remove(repeat);
 

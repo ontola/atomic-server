@@ -116,6 +116,8 @@ function retryAfterMsOf(response: Response, message: string): number {
   return busyRetryAfterMs(message, ErrorCode.BUSY) ?? DEFAULT_BUSY_RETRY_MS;
 }
 
+const HAS_BLOB_TIMEOUT_MS = 15_000;
+
 /** Statuses that say "not now" rather than "no": a timeout, too early, too
  *  many requests, or a gateway that could not reach the server. */
 const TRANSIENT_COMMIT_STATUSES: ReadonlySet<number> = new Set([
@@ -323,7 +325,11 @@ export class Client {
     try {
       Client.tryValidSubject(subject);
       let requestHeaders: HeadersObject = {
-        Accept: JSON_AD_MIME,
+        // The server answers with an array, the members and then the query,
+        // only when asked in so many words: other clients expect one object.
+        Accept: subject.includes('include_nested=true')
+          ? `${JSON_AD_MIME};nested=array`
+          : JSON_AD_MIME,
       };
 
       if (method === 'POST' && !bodyReq) {
@@ -517,6 +523,54 @@ export class Client {
     createdResources.forEach(r => (r.loading = false));
 
     return { resource, createdResources };
+  }
+
+  /** Whether `origin` stores the file with this BLAKE3 hash. Asks for the
+   *  headers only, so a large file costs no more than a small one. */
+  public async hasBlob(origin: string, hash: string): Promise<boolean> {
+    const response = await this.fetch(`${origin}/download/files/${hash}`, {
+      method: 'HEAD',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(HAS_BLOB_TIMEOUT_MS),
+    });
+
+    if (!response.ok && response.status !== 404)
+      throw new AtomicError(
+        `Checking a file on the server failed (HTTP ${response.status}).`,
+        ErrorType.Server,
+      );
+
+    return response.ok;
+  }
+
+  /** Upload a file. The server checks the bytes against the hash, so success
+   *  means it has them. A refusal is marked as one, like that of a commit. */
+  public async putBlob(
+    origin: string,
+    hash: string,
+    bytes: Uint8Array,
+  ): Promise<void> {
+    const response = await this.fetch(`${origin}/blob/${hash}`, {
+      method: 'PUT',
+      // Cast: TS lib.dom marks Uint8Array<SharedArrayBuffer> incompatible with
+      // BodyInit/BlobPart; at runtime our bytes are ArrayBuffer-backed.
+      body: bytes as unknown as BodyInit,
+      headers: { 'Content-Type': 'application/octet-stream' },
+    });
+    if (response.ok) return;
+
+    const { status } = response;
+    const answer = new AtomicError(await response.text(), ErrorType.Server);
+    const error = new AtomicError(
+      `Uploading the file to the server failed (HTTP ${status}). ` +
+        `It stays on this device.`,
+      ErrorType.Server,
+    );
+    error.status = status;
+    if (status === 429 || status === 503)
+      error.retryAfterMs = retryAfterMsOf(response, answer.message);
+    else error.refusal = isCommitRefusalResponse(status, answer);
+    throw error;
   }
 
   /** Posts a Commit to some endpoint. Returns the Commit created by the server. */

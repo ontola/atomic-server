@@ -1,7 +1,15 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { expect, it } from 'vitest';
-import { core, dataBrowser, server, type NativeChannel } from '@tomic/react';
+import { expect, it, vi } from 'vitest';
+import {
+  core,
+  dataBrowser,
+  enableLoro,
+  encodeB64,
+  server,
+  Store,
+  type NativeChannel,
+} from '@tomic/react';
 import { fetchPluginList } from '../components/CustomViewProvider';
 import { hasBasicInstanceHandler } from '../components/forms/NewForm/useNewResourceUI';
 import {
@@ -10,6 +18,8 @@ import {
   createEmbedStore,
   registerEmbedActions,
 } from './embedStore';
+
+vi.mock('loro-crdt/web', () => import('loro-crdt/nodejs'));
 
 const AGENT = 'atomic:agent:pZyZYvKoOcwczHXJoYvYctgrHXn2pZ7qfeWMyoUfQ_8';
 const DRIVE = 'atomic:50cViRzEn58gVUYWYypS4CRIFwx4AvFVtNjxLMCc5tg4p0DLZmnD2YV';
@@ -142,7 +152,7 @@ it('follows the drive of what it shows, so a table can ask for its rows', async 
 it('reads a changed resource the page does not hold yet', async () => {
   const applied: string[] = [];
   const store = {
-    resources: new Map<string, unknown>([['held', {}]]),
+    resources: new Map<string, { error?: Error }>([['held', {}]]),
     applyIncoming: (change: { subject: string }) => {
       applied.push(change.subject);
 
@@ -162,4 +172,33 @@ it('reads a changed resource the page does not hold yet', async () => {
   const many = Array.from({ length: 100 }, (_, i) => `n${i}`);
   await applyHostChanges(store, db, ['held', ...many]);
   expect(applied).toEqual(['held']);
+});
+
+// A table opened while its drive was still syncing asked for its row class
+// before the app had it. The class came in later, but nothing named it, so the
+// table stayed without columns, also when it was opened again in this page.
+it('asks again for what the app did not have, whatever it says changed', async () => {
+  const LATE = `${DRIVE}-late`;
+  await enableLoro();
+  const { channel } = host();
+  const { store, db } = await createEmbedStore(channel);
+  expect((await store.getResource(LATE)).error).toBeDefined();
+
+  const source = new Store({ serverUrl: 'https://example.com' });
+  const late = await source.newResource({
+    subject: LATE,
+    noParent: true,
+    propVals: { [core.properties.name]: 'Chore' },
+  });
+  const snapshot = encodeB64(late.getLoroDoc()!.export({ mode: 'snapshot' }));
+  const call = channel.call;
+  channel.call = async (method, args) =>
+    method === 'getLoroSnapshot' && args[0] === LATE
+      ? snapshot
+      : call(method, args);
+
+  await applyHostChanges(store, db, [DRIVE]);
+  const found = store.getResourceLoading(LATE);
+  expect(found.error).toBeUndefined();
+  expect(found.get(core.properties.name)).toBe('Chore');
 });

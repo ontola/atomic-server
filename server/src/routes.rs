@@ -104,6 +104,9 @@ fn node_id_from_did(node_did: &str) -> Result<&str, &'static str> {
 /// an unauthenticated caller could otherwise point it at a hostile peer that
 /// answers with overwrites and removals for every drive the node owns, and get
 /// that peer recorded as a known, auto-reconnecting device.
+///
+/// With `"automatic": true` the app picked the node, not a person: it syncs,
+/// but is not paired for the drive.
 async fn iroh_sync_handler(
     body: web::Json<serde_json::Value>,
     appstate: web::Data<crate::appstate::AppState>,
@@ -166,27 +169,33 @@ async fn iroh_sync_handler(
         }
     }
 
-    Ok(
-        match atomic_lib::sync::peer::sync_drive_with_peer_outcome(node_id, drive, &appstate.store)
-            .await
-        {
-            Ok(outcome) => actix_web::HttpResponse::Ok().json(serde_json::json!({
-            "count": outcome.count,
-            // Both directions. Reporting only `count` (what we pulled) made a
-            // pass that pushed 49 resources and pulled 1 read as
-            // "Synced 1 resource" — the user cannot tell a working sync from a
-            // stalled one if the number only describes half of it.
-            "pushed": outcome.pushed,
-            // `peerName` is the remote's self-reported `HELLO` label.
-            // Older peers that don't speak HELLO yet send `null`; the UI
-            // falls back to a truncated Node DID in that case.
-                "peerName": outcome.peer_name,
-                "status": "ok",
-            })),
-            Err(e) => actix_web::HttpResponse::InternalServerError()
-                .json(serde_json::json!({"error": e.to_string()})),
-        },
-    )
+    use atomic_lib::sync::peer;
+    let automatic = body.get("automatic").and_then(|v| v.as_bool()) == Some(true);
+    let result = match peer::endpoint().filter(|_| automatic) {
+        Some(endpoint) => {
+            let store = &appstate.store;
+            peer::sync_drive_with_peer_automatically(&endpoint, node_id, drive, store, false).await
+        }
+        None => peer::sync_drive_with_peer_outcome(node_id, drive, &appstate.store).await,
+    };
+
+    Ok(match result {
+        Ok(outcome) => actix_web::HttpResponse::Ok().json(serde_json::json!({
+        "count": outcome.count,
+        // Both directions. Reporting only `count` (what we pulled) made a
+        // pass that pushed 49 resources and pulled 1 read as
+        // "Synced 1 resource" — the user cannot tell a working sync from a
+        // stalled one if the number only describes half of it.
+        "pushed": outcome.pushed,
+        // `peerName` is the remote's self-reported `HELLO` label.
+        // Older peers that don't speak HELLO yet send `null`; the UI
+        // falls back to a truncated Node DID in that case.
+            "peerName": outcome.peer_name,
+            "status": "ok",
+        })),
+        Err(e) => actix_web::HttpResponse::InternalServerError()
+            .json(serde_json::json!({"error": e.to_string()})),
+    })
 }
 
 /// The hosted MCP endpoint and its OAuth authorization server. See
@@ -263,6 +272,11 @@ fn configure_wasm_plugin_routes(app: &mut actix_web::web::ServiceConfig) {
         );
         plain_routes!(app;
             post "/plugin-view-token" => handlers::plugin_ui::handle_mint_view_token,
+        );
+        app.service(
+            web::resource("/app-errors")
+                .app_data(web::PayloadConfig::new(handlers::app_errors::BODY_LIMIT))
+                .route(web::post().to(handlers::app_errors::report)),
         );
         app.service(web::resource("/plugin-list").to(handlers::plugin_ui::handle_plugin_list));
         json_routes!(app;
@@ -420,6 +434,11 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
     .service(web::resource("/iroh-sync").route(web::post().to(iroh_sync_handler)))
     .configure(configure_mcp_routes)
     .service(web::resource("/export").to(handlers::export::handle_export))
+    .service(
+        web::resource("/calendar/{feed}/{token}.ics")
+            .route(web::get().to(handlers::calendar_feed::handle_calendar_feed))
+            .route(web::head().to(handlers::calendar_feed::handle_calendar_feed)),
+    )
     .configure(configure_wasm_plugin_routes)
     .service(
         web::resource("/app-agent")

@@ -1,4 +1,5 @@
 // @wc-ignore-file
+import { isEmbedded } from '../embedMode';
 import { isRunningInTauri } from '../tauri';
 
 export type InstallDevice = 'desktop' | 'mobile';
@@ -18,6 +19,7 @@ export function currentDevice(): InstallDevice {
 export function runningInstalled(): boolean {
   return (
     isRunningInTauri() ||
+    isEmbedded() ||
     (typeof window !== 'undefined' &&
       (window.matchMedia?.('(display-mode: standalone)').matches ||
         ('standalone' in navigator && navigator.standalone === true)))
@@ -28,6 +30,8 @@ export function runningInstalled(): boolean {
 export function installTarget(): InstallDevice {
   const device = currentDevice();
   if (!runningInstalled()) return device;
+  // The Flutter app's page: the app is there already, on any device.
+  if (isEmbedded()) return 'desktop';
 
   return device === 'mobile' ? 'desktop' : 'mobile';
 }

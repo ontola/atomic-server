@@ -75,6 +75,7 @@ export function suggestPeople(
   members: string[],
   history: string[],
   excluded: string[],
+  limit = 5,
 ) {
   const eligible = members.filter(s => !includesAgent(excluded, s));
   const recent: string[] = [];
@@ -82,13 +83,13 @@ export function suggestPeople(
   for (const subject of history) {
     const member = eligible.find(s => sameAgent(s, subject));
     if (member && !recent.includes(member)) recent.push(member);
-    if (recent.length === 5) break;
+    if (recent.length === limit) break;
   }
 
   return {
     recent,
     others: eligible
       .filter(s => !recent.includes(s))
-      .slice(0, 5 - recent.length),
+      .slice(0, limit - recent.length),
   };
 }

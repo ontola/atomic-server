@@ -66,11 +66,15 @@ static COUNTS: [AtomicU32; 6] = [
 
 #[derive(Default)]
 struct Outcome {
+    /// Outlives a later success: that a sync worked says nothing about the
+    /// edits it could not send.
+    undelivered: Option<String>,
     last_error: Option<String>,
     last_ok_ms: Option<i64>,
 }
 
 static OUTCOME: Mutex<Outcome> = Mutex::new(Outcome {
+    undelivered: None,
     last_error: None,
     last_ok_ms: None,
 });
@@ -109,6 +113,14 @@ pub fn record_ok() {
     }
 }
 
+/// Why queued edits can't be sent (`Outbox::undelivered`), until the next call.
+/// Shown before any other error.
+pub fn set_undelivered(why: Option<String>) {
+    if let Ok(mut o) = OUTCOME.lock() {
+        o.undelivered = why;
+    }
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -138,7 +150,7 @@ pub fn snapshot() -> Status {
         }
     }
     if let Ok(o) = OUTCOME.lock() {
-        status.last_error = o.last_error.clone();
+        status.last_error = o.undelivered.clone().or_else(|| o.last_error.clone());
         status.last_ok_ms = o.last_ok_ms;
     }
     status
@@ -188,5 +200,14 @@ mod tests {
         let s = snapshot();
         assert_eq!(s.last_error, None);
         assert!(s.last_ok_ms.is_some());
+
+        set_undelivered(Some("1 change is waiting".into()));
+        record_ok();
+        assert_eq!(
+            snapshot().last_error.as_deref(),
+            Some("1 change is waiting")
+        );
+        set_undelivered(None);
+        assert_eq!(snapshot().last_error, None);
     }
 }

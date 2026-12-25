@@ -79,6 +79,12 @@ class _RowsApi extends UnimplementedApi {
   }
 }
 
+class _ChangingApi extends UnimplementedApi {
+  final changes = StreamController<List<String>>.broadcast(sync: true);
+  @override
+  Stream<List<String>>? get resourceChanges => changes.stream;
+}
+
 void main() {
   final pages = <FakeWarmPage>[];
   late WarmResourceWebView pool;
@@ -111,6 +117,36 @@ void main() {
     expect(pages, hasLength(1));
     expect(pool.hasSpare, isTrue);
     expect(pool.isReady, isFalse);
+  });
+
+  test('a spare remembers what changed while it waited, the newest ones',
+      () async {
+    final api = _ChangingApi();
+    pool = WarmResourceWebView(
+        api: api,
+        rewarmDelay: const Duration(seconds: 5),
+        builder: (onMessage) async {
+          final p = FakeWarmPage(onMessage);
+          pages.add(p);
+          return p;
+        })
+      ..warmUp();
+    await pumpEventQueue();
+    pages.single.becomeReady();
+    await pumpEventQueue();
+    api.changes
+      ..add(['a', 'b'])
+      ..add([for (var i = 0; i < WarmResourceWebView.maxMissed - 1; i++) '$i'])
+      ..add(['0']);
+    final page = pool.take()!;
+    // After it is taken its own view hears the changes.
+    api.changes.add(['later']);
+    final missed = WarmResourceWebView.missedChanges[page]!;
+    expect(missed, hasLength(WarmResourceWebView.maxMissed));
+    expect(missed, isNot(contains('a')));
+    expect(missed, isNot(contains('later')));
+    expect(missed, contains('b'));
+    expect(missed.last, '0');
   });
 
   test('a spare that is not ready is not taken', () async {
@@ -648,6 +684,31 @@ void main() {
 
       expect(taken.released, isTrue);
       expect(pool.attached, isNull);
+    });
+
+    testWidgets(
+        'a menu-only page ends above the keyboard, and its dialogs '
+        'start below the status bar', (tester) async {
+      tester.view
+        ..devicePixelRatio = 1
+        ..physicalSize = const Size(360, 740)
+        ..padding = const FakeViewPadding(top: 24);
+      addTearDown(tester.view.reset);
+      await openWithSpare(tester,
+          menuAnchor: const Rect.fromLTWH(10, 10, 20, 20));
+      await tester.pump(const Duration(milliseconds: 200));
+      final page = find.ancestor(
+          of: find.text('warm page'), matching: find.byType(Center));
+      expect(tester.getRect(page), const Rect.fromLTWH(0, 0, 360, 740));
+      expect(
+          pages.first.scripts
+              .any((s) => s.contains('"--safe-area-top","24.0px"')),
+          isTrue);
+
+      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await tester.pump();
+      expect(tester.getRect(page), const Rect.fromLTWH(0, 0, 360, 440));
+      await closeAll(tester);
     });
 
     testWidgets('a menu-only page is not reused', (tester) async {

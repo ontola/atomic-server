@@ -16,6 +16,8 @@ export 'package:atomic_sync_ui/atomic_sync_ui.dart'
 // The seam to the host's store, and what goes through it.
 export 'src/assistant_api.dart';
 export 'src/feedback_dialog.dart';
+export 'src/people_actions.dart';
+export 'src/blocked_people_screen.dart';
 export 'src/models.dart';
 export 'src/my_tasks.dart';
 export 'src/chat_parts.dart';
@@ -25,6 +27,7 @@ export 'src/ai_usage.dart';
 export 'src/hosted_ai.dart';
 export 'src/ai_tools.dart';
 export 'src/web_tool_bridge.dart';
+export 'src/onboarding.dart';
 export 'src/welcome_drive.dart';
 
 // The shell: pages above a bottom bar that never moves.

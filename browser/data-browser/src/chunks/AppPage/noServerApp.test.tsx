@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import { createElement, useEffect } from 'react';
-import { act, render } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
@@ -138,12 +138,17 @@ it('says an app has no identity when the host holds no key for it', async () => 
 });
 
 it('renders a sandboxed srcdoc frame for an app, with no allow-same-origin', async () => {
-  const { refused } = await noServerPage(
+  const { refused, container } = await noServerPage(
     createElement(AppFrame, { app: 'urn:app', drive: 'urn:drive' }),
   );
 
-  await act(async () => {});
-  const frame = document.querySelector('iframe');
+  // Nothing here says whose app it is, so it opens after a click.
+  const open = await screen.findByRole('button', { name: 'Open app' });
+  expect(container.querySelector('iframe')).toBeNull();
+  await act(async () => {
+    fireEvent.click(open);
+  });
+  const frame = container.querySelector('iframe');
 
   expect(frame).not.toBeNull();
   expect(frame!.getAttribute('sandbox')).not.toContain('allow-same-origin');

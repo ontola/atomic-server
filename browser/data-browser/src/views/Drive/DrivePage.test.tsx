@@ -13,16 +13,26 @@ const state = vi.hoisted(() => ({
   settings: { drive: 'did:ad:settings-drive', setDrive: vi.fn() },
   syncingDrives: [] as string[],
   children: [] as string[],
+  connected: true,
+  synced: true,
+  canWrite: false,
   store: {
     getResourceAncestry: vi.fn(),
     uploadFiles: vi.fn(),
+    hasServer: true,
+    getServerUrl: () => 'http://localhost:9883',
+    isUnhostedDrive: () => false,
+    isLiveSyncedDrive: () => true,
+    hasCompletedDriveSyncFor: (): boolean => state.synced,
+    normalizeSubject: (s: string) => s,
+    outbox: { getEntry: () => undefined },
   },
 }));
 
 vi.mock('@tomic/react', () => ({
   Datatype: { MARKDOWN: 'markdown' },
   core: { properties: { description: 'description' } },
-  useCanWrite: () => false,
+  useCanWrite: () => state.canWrite,
   useStore: () => state.store,
 }));
 
@@ -52,7 +62,8 @@ vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
 }));
 vi.mock('@components/SideBar/syncStatus', () => ({
   useSyncStatus: () => ({
-    serverConnected: true,
+    serverConnected: state.connected,
+    drive: 'did:ad:viewed-drive',
     syncingDrives: state.syncingDrives,
   }),
 }));
@@ -74,7 +85,7 @@ vi.mock('@hooks/useDriveHostingStates', () => ({
   useDriveHostingStates: () => ({
     state: (subject: string) => ({
       kind: 'local',
-      label: 'Local',
+      label: 'On this device',
       hint: `Hint for ${subject}.`,
     }),
   }),
@@ -100,7 +111,7 @@ vi.mock('react-icons/fa6', () => ({
 vi.mock('@tomic/ui/components/Dialog/useDialog', () => ({
   useDialog: () => [{}, vi.fn(), vi.fn(), false],
 }));
-vi.mock('./EmptyDriveStart', () => ({ EmptyDriveStart: () => <div /> }));
+vi.mock('./EmptyDriveStart', () => ({ default: () => <div>Starters</div> }));
 vi.mock('@tomic/ui/components/IconButton/IconButton', () => ({
   IconButton: ({ children }: { children?: React.ReactNode }) => (
     <button>{children}</button>
@@ -153,6 +164,43 @@ it('defers empty content only for the drive syncing and keeps loaded items visib
   state.syncingDrives = [];
 });
 
+it('waits for a server that does not answer instead of calling the drive empty', async () => {
+  state.connected = false;
+  state.synced = false;
+  state.canWrite = true;
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const show = () =>
+    act(async () => {
+      root.render(
+        <ThemeProvider theme={theme}>
+          <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+        </ThemeProvider>,
+      );
+      await new Promise(resolve => setTimeout(resolve, 500));
+    });
+
+  await show();
+  expect(host.textContent).toContain('Waiting for the server.');
+  expect(host.textContent).not.toContain('Starters');
+
+  // Connected, but its first sync has not started: still no verdict.
+  state.connected = true;
+  await show();
+  expect(host.textContent).toContain('Loading…');
+  expect(host.textContent).not.toContain('Starters');
+
+  state.synced = true;
+  await show();
+  // The starters are loaded lazily.
+  await vi.waitFor(async () => {
+    await act(async () => undefined);
+    expect(host.textContent).toContain('Starters');
+  });
+  await act(async () => root.unmount());
+  state.canWrite = false;
+});
+
 describe('drive root file drops', () => {
   it.each([1, 2])(
     'uploads %i dropped file(s) beneath the displayed drive, not the settings drive',
@@ -195,7 +243,7 @@ it('shows where the drive is hosted next to its title, explained on hover', () =
   );
 
   expect(html).toMatch(
-    /<h1>Drive title<\/h1><span title="Hint for did:ad:viewed-drive\."[^>]*>.*Local<\/span>/,
+    /<h1>Drive title<\/h1><span title="Hint for did:ad:viewed-drive\."[^>]*>.*On this device<\/span>/,
   );
 });
 
