@@ -2374,6 +2374,8 @@ re-creation clears the remembered deletion.
 
 `lib/src/vault/multi_device_tests.rs` covers the plugin Releases a drive's Installations pin (#3017): restored from the node's release cache with their package, shipped once by a delta, and refused when they do not hash to their id. A browser backup first fetches them from the drive's server: `helpers/managed/vaultReleases.test.ts` (routes, hashes, refusals, never failing the backup), `a_fetched_release_is_checked_and_then_backed_up` and `wasm/tests/vault.rs` (taking one in), and `vault-mocked.spec.ts` (a plugin installed on a real node ends up in the stored backup). `helpers/managed/vaultRestore.test.ts` covers the snapshot picker bringing them back. Not covered: a private Release the person may not read.
 
+A folder moved to another drive keeps its contents: `lib/src/vault/multi_device_tests.rs` moves one with a signed commit, restores the new drive on an empty device, checks the `drive`, plain and sorted queries of both drives, and that later pulls and backups settle (`a_folder_moved_from_another_drive_is_restored_with_its_contents`, `pulls_go_on_after_restoring_a_folder_moved_from_another_drive`). What a device holds in another drive is left alone (`a_restore_leaves_what_is_held_in_another_drive`). The peer sync side is `the_contents_of_a_moved_folder_sync_to_a_device_without_the_old_drive` in `sync/engine.rs`. Not covered: the lists on the device that made the move, which show the contents in the old drive until their next edit.
+
 The unit tests in `lib/src/vault/used_property_tests.rs` cover checkpoint and delta restore, private ontologies, and forwarding cached definitions from a peer or a different Vault.
 
 ### Cloud Vault restore of tables, JSON values and Installations

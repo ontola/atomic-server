@@ -2565,28 +2565,26 @@ pub(crate) fn pure_value(store: &Db, resource: &crate::Resource, property: &str)
 }
 
 /// Whether a resource whose `drive` stamp is not `drive` is in it after all.
-/// Older clients stamped a resource with its parent instead of its drive when
-/// the parent was not loaded yet. What was made below it took over that stamp,
-/// and the resource itself may have been moved out of that parent since. So
-/// both have to lead to `drive`: its own parents, and the item the stamp names.
-pub(crate) fn stamped_in_drive<'a>(
+/// The stamp can be behind: a folder above the resource moved to this drive, or
+/// an older client stamped it with its parent instead of its drive. So its
+/// parents decide, when every one of them up to `drive` is known. A resource
+/// stamped with itself is a drive of its own.
+pub(crate) fn parents_in_drive<'a>(
     store: &Db,
     resource: &crate::Resource,
     drive: &str,
     staged: impl Fn(&str) -> Option<Cow<'a, crate::Resource>>,
 ) -> Chain {
-    let mut leads = Chain::InDrive;
-    for property in [crate::urls::PARENT, crate::urls::DRIVE_PROP] {
-        let Some(start) = pure_value(store, resource, property) else {
-            return Chain::Elsewhere;
-        };
-        match chain_to_drive(store, start, drive, &staged) {
-            Chain::InDrive => {}
-            Chain::Elsewhere => return Chain::Elsewhere,
-            missing => leads = missing,
-        }
+    let own = store.normalize_subject(resource.get_subject()).pure_id();
+    if resource.get_drive().is_some()
+        && pure_value(store, resource, crate::urls::DRIVE_PROP).is_none_or(|stamp| stamp == own)
+    {
+        return Chain::Elsewhere;
     }
-    leads
+    match pure_value(store, resource, crate::urls::PARENT) {
+        Some(parent) => chain_to_drive(store, parent, drive, &staged),
+        None => Chain::Elsewhere,
+    }
 }
 
 /// Merge and materialize once. A delayed entry keeps this result until its
@@ -2858,8 +2856,8 @@ pub async fn import_sync_push(
             // A staged row is subsequently authoritative for its children. Its
             // explicit drive stamp must agree with the drive we admitted. One
             // that was stored already may be behind (a folder above it moved
-            // here); the check above went by the parents. A new stamp may also
-            // name an item in the drive, see [`stamped_in_drive`].
+            // here); the check above went by the parents. The same can be true
+            // of one that is new here, see [`parents_in_drive`].
             let drive_stamp = |r: &crate::Resource| {
                 r.get(crate::urls::DRIVE_PROP)
                     .ok()
@@ -2873,7 +2871,7 @@ pub async fn import_sync_push(
                     let row = staged_by_subject.get(key);
                     row.map(|&i| Cow::Borrowed(&staged[i].0))
                 };
-                match stamped_in_drive(store, &resource, &admitted_drive, staged_row) {
+                match parents_in_drive(store, &resource, &admitted_drive, staged_row) {
                     Chain::InDrive => {}
                     // It may still come later in this frame.
                     Chain::Missing(item)
@@ -4208,30 +4206,110 @@ mod bootstrap_and_sub_tests {
         source.add_resource(&root).await.unwrap();
 
         let sink = Db::init_temp("folder_stamp_exchange_sink").await.unwrap();
-        let mut reader = ForAgent::from(&bob);
-        let mut answers = Vec::new();
-        for _ in 0..2 {
-            let held = collect_drive_subjects(&sink, &drive.as_str().into()).await;
-            let ask = encode_dense_sync(&drive, &build_drive_vvs(&sink, &held), None);
-            let frames = handle_frame(&ask, &source, &mut reader).await;
-            answers.push(frames[0][0]);
-            for frame in frames.iter().filter(|f| f[0] == tag::SYNC_PUSH) {
-                let push = protocol::decode_sync_push(&frame[1..]).unwrap();
-                import_sync_push(&push, &sink, &ForAgent::from(&alice), false)
-                    .await
-                    .unwrap();
-            }
-        }
+        let answers = sync_twice(&source, &sink, &drive, &alice, ForAgent::from(&bob)).await;
         assert_eq!(answers, [tag::SYNC_DIFF, tag::SYNC_OK]);
         for subject in &subjects {
             assert!(sink.get_resource(&subject.as_str().into()).await.is_ok());
         }
     }
 
-    /// Only an item in the drive of the push may stand in the stamp, and only
-    /// of a resource that is in that drive itself.
+    /// `sink` asks `source` for `drive` as `reader` and takes what comes back
+    /// as `sender`, two times. Returns the first answer to each.
+    async fn sync_twice(
+        source: &Db,
+        sink: &Db,
+        drive: &str,
+        sender: &crate::agents::Agent,
+        mut reader: ForAgent,
+    ) -> Vec<u8> {
+        let mut answers = Vec::new();
+        for _ in 0..2 {
+            let held = collect_drive_subjects(sink, &drive.into()).await;
+            let ask = encode_dense_sync(drive, &build_drive_vvs(sink, &held), None);
+            let frames = handle_frame(&ask, source, &mut reader).await;
+            answers.push(frames[0][0]);
+            for frame in frames.iter().filter(|f| f[0] == tag::SYNC_PUSH) {
+                let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+                import_sync_push(&push, sink, &ForAgent::from(sender), false)
+                    .await
+                    .unwrap();
+            }
+        }
+        answers
+    }
+
+    /// Moving a folder to another drive writes the folder alone: what is in it
+    /// keeps the stamp of the old drive. A device that gets the new drive takes
+    /// all of it, whichever part is read first, and files it under the new drive.
     #[tokio::test]
-    async fn items_stamped_with_anything_else_are_skipped() {
+    async fn the_contents_of_a_moved_folder_sync_to_a_device_without_the_old_drive() {
+        use crate::urls;
+        let source = Db::init_temp("moved_folder_push").await.unwrap();
+        let (alice, old) = source.setup("Alice").await.unwrap();
+        let new = source.create_drive("New").await.unwrap();
+        let mut made = vec![old.clone()];
+        for name in ["folder", "child", "grandchild"] {
+            let parent = made.last().unwrap();
+            let subject = source
+                .create_resource(urls::FOLDER, parent, name, None)
+                .await
+                .unwrap();
+            made.push(subject);
+        }
+        let [_, folder, child, grandchild] = [0, 1, 2, 3].map(|i| made[i].as_str());
+        let mut moved = source.get_resource(&folder.into()).await.unwrap();
+        moved
+            .set_unsafe(
+                urls::PARENT.into(),
+                crate::Value::AtomicUrl(new.as_str().into()),
+            )
+            .unwrap();
+        moved.save_locally(&source).await.unwrap();
+
+        let filed = |store: Db, drive: String| async move {
+            let query = crate::storelike::Query::new_prop_val(urls::DRIVE_PROP, &drive);
+            let found = store.query(&query).await.unwrap().subjects;
+            [folder, child, grandchild].map(|s| found.iter().any(|f| f.pure_id() == s))
+        };
+        let below_first = [grandchild, child, folder, &new];
+        let above_first = [&new, folder, child, grandchild];
+        for (i, order) in [below_first, above_first].into_iter().enumerate() {
+            let sink = Db::init_temp(&format!("moved_folder_push_{i}"))
+                .await
+                .unwrap();
+            let push = push_of(&source, &new, &order).await;
+            // Again: what is stored now is recognized as the same.
+            for _ in 0..2 {
+                let (count, _) = import_sync_push(&push, &sink, &ForAgent::from(&alice), false)
+                    .await
+                    .unwrap();
+                assert_eq!(count, 4);
+                assert_eq!(filed(sink.clone(), new.clone()).await, [true; 3]);
+                assert_eq!(filed(sink.clone(), old.clone()).await, [false; 3]);
+            }
+        }
+
+        // The whole exchange settles, and later live updates keep it filed.
+        let sink = Db::init_temp("moved_folder_exchange").await.unwrap();
+        let answers = sync_twice(&source, &sink, &new, &alice, ForAgent::from(&alice)).await;
+        assert_eq!(answers, [tag::SYNC_DIFF, tag::SYNC_OK]);
+        let mut renamed = source.get_resource(&child.into()).await.unwrap();
+        renamed.set_name("renamed").unwrap();
+        let state = renamed.build_state_doc().unwrap().export_snapshot();
+        crate::sync::ws_apply::apply_state_update(&sink, child, &state)
+            .await
+            .unwrap();
+        let stored = sink.get_resource(&child.into()).await.unwrap();
+        assert_eq!(stored.get(urls::NAME).unwrap().to_string(), "renamed");
+        assert_eq!(filed(sink.clone(), new.clone()).await, [true; 3]);
+        assert_eq!(filed(sink.clone(), old.clone()).await, [false; 3]);
+    }
+
+    /// Whatever the stamp says, a resource is taken when all its parents up to
+    /// the drive of the push are known, with no other drive among them. It is
+    /// filed under that drive, not under the one in its stamp.
+    #[tokio::test]
+    async fn items_stamped_with_anything_else_go_by_their_parents() {
         let source = Db::init_temp("folder_stamp_refused").await.unwrap();
         let (alice, drive) = source.setup("Alice").await.unwrap();
         let [ontology, class, item, moved, moved_tag] =
@@ -4257,32 +4335,40 @@ mod bootstrap_and_sub_tests {
 
         let known = [&*drive, &ontology, &class, &moved];
         let no_ontology = [&*drive, &moved];
-        let cases: [(&str, &str, &str, &[&str]); 13] = [
-            ("another drive", &item, &other, &known),
-            ("an unknown id", &item, "atomic:unknown", &known),
-            ("itself", &item, &item, &known),
-            ("a folder in another drive", &item, &foreign, &known),
-            ("an item below that", &item, &foreign_child, &known),
+        let cases: [(&str, &str, &str, &[&str], bool); 13] = [
+            ("another drive", &item, &other, &known, true),
+            ("an unknown id", &item, "atomic:unknown", &known, true),
+            ("a folder in another drive", &item, &foreign, &known, true),
+            ("an item below that", &item, &foreign_child, &known, true),
+            ("on a moved class", &moved_tag, &foreign_child, &known, true),
+            ("a nested drive", &item, &nested, &known, true),
+            ("an item in a nested drive", &item, &in_nested, &known, true),
+            ("a missing item", &moved_tag, &ontology, &no_ontology, true),
+            ("itself", &item, &item, &known, false),
+            ("parents elsewhere", &foreign_child, &foreign, &known, false),
             (
-                "the same, on a moved class",
-                &moved_tag,
-                &foreign_child,
-                &known,
-            ),
-            ("a chain to another drive", &foreign_child, &foreign, &known),
-            (
-                "an item here, chain elsewhere",
+                "the same, item here",
                 &foreign_child,
                 &ontology,
                 &known,
+                false,
             ),
-            ("a nested drive", &item, &nested, &known),
-            ("an item in a nested drive", &item, &in_nested, &known),
-            ("a drive above it", &in_nested, &nested, &[&*drive, &nested]),
-            ("a missing parent", &item, &ontology, &[&*drive, &ontology]),
-            ("a missing item", &moved_tag, &ontology, &no_ontology),
+            (
+                "a drive above it",
+                &in_nested,
+                &nested,
+                &[&*drive, &nested],
+                false,
+            ),
+            (
+                "a missing parent",
+                &item,
+                &ontology,
+                &[&*drive, &ontology],
+                false,
+            ),
         ];
-        for (i, (case, subject, stamp, held)) in cases.into_iter().enumerate() {
+        for (i, (case, subject, stamp, held, taken)) in cases.into_iter().enumerate() {
             let row = source.get_resource(&subject.into()).await.unwrap();
             let own = row.get(crate::urls::DRIVE_PROP).unwrap().to_string();
             restamp(&source, subject, stamp).await;
@@ -4305,8 +4391,19 @@ mod bootstrap_and_sub_tests {
                 }
                 let push = push_of(&source, &drive, &[subject]).await;
                 let (count, _) = import_sync_push(&push, &sink, &from, false).await.unwrap();
-                assert_eq!(count, 0, "{case}");
-                assert_no_snapshot(&sink, subject);
+                assert_eq!(count, usize::from(taken), "{case}");
+                if !taken {
+                    assert_no_snapshot(&sink, subject);
+                    continue;
+                }
+                let stamped = |drive: &str| {
+                    crate::storelike::Query::new_prop_val(crate::urls::DRIVE_PROP, drive)
+                };
+                for (listed_in, is_listed) in [(&*drive, true), (stamp, false)] {
+                    let found = sink.query(&stamped(listed_in)).await.unwrap();
+                    let listed = found.subjects.iter().any(|s| s.pure_id() == subject);
+                    assert_eq!(listed, is_listed, "{case}");
+                }
             }
             restamp(&source, subject, &own).await;
         }

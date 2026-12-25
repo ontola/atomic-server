@@ -53,7 +53,7 @@ impl BrowserPeerSession {
                 crate::identifiers::canonicalize_scheme(&value.to_string()) == drive
             })
             || matches!(
-                engine::stamped_in_drive(db, resource, &drive, |_| None),
+                engine::parents_in_drive(db, resource, &drive, |_| None),
                 engine::Chain::InDrive
             )
     }
@@ -98,7 +98,7 @@ impl BrowserPeerSession {
         let left_to_import = in_push
             && existing.is_none()
             && matches!(
-                engine::stamped_in_drive(
+                engine::parents_in_drive(
                     db,
                     &resource,
                     &crate::identifiers::canonicalize_scheme(&self.drive),
@@ -532,16 +532,36 @@ mod tests {
         );
         assert!(!session.closed);
     }
-    /// Items stamped with an item in the drive, as older clients made them,
-    /// are sent and taken, whatever order they are in and without ending the
+    /// Items in the drive with another stamp, as older clients made them and as
+    /// moving a folder leaves them, are sent and taken, whatever order they are in and without ending the
     /// session. One that belongs to another drive is still not.
     #[tokio::test]
-    async fn exchanges_items_stamped_with_an_item_in_the_drive() {
+    async fn exchanges_items_with_another_stamp() {
         let (source, alice, drive, mut sending) = fixture().await;
         authenticate(&source, &alice, &mut sending).await;
         let mut asked = engine::stamped_with_ontology(&source, &drive)
             .await
             .to_vec();
+        // And what is in a folder that was moved here from another drive.
+        let other = source.create_drive("Other").await.unwrap();
+        let make = |parent: String| {
+            let source = &source;
+            async move {
+                let class = crate::urls::FOLDER;
+                let made = source.create_resource(class, &parent, "Item", None).await;
+                made.unwrap()
+            }
+        };
+        let moved = make(other).await;
+        asked.extend([moved.clone(), make(moved.clone()).await]);
+        let mut folder = source.get_resource(&moved.into()).await.unwrap();
+        folder
+            .set_unsafe(
+                crate::urls::PARENT.into(),
+                crate::Value::AtomicUrl(drive.as_str().into()),
+            )
+            .unwrap();
+        folder.save_locally(&source).await.unwrap();
         asked.push(drive.clone());
         asked.reverse();
         asked.rotate_left(1);
