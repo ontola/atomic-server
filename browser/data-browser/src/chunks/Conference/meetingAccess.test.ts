@@ -1,6 +1,15 @@
 // @wc-ignore-file
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Agent, JSCryptoProvider, type Store } from '@tomic/lib';
+import {
+  Agent,
+  AtomicError,
+  core,
+  dataBrowser,
+  ErrorType,
+  JSCryptoProvider,
+  server,
+  Store,
+} from '@tomic/lib';
 
 const mocks = vi.hoisted(() => ({ managedFetch: vi.fn() }));
 
@@ -14,6 +23,7 @@ import { nameMeeting } from './meetingAccess';
 
 const MEETING = 'did:ad:meeting';
 const DRIVE = 'did:ad:drive';
+const DRIVE_PROPERTY = 'https://atomicdata.dev/properties/drive';
 const NODE = 'https://node1.example.com';
 
 const json = (body: unknown, status = 200) =>
@@ -26,16 +36,20 @@ describe('nameMeeting', () => {
   let node: () => Response;
   const fetched = vi.fn();
 
+  const load = (subject: string, props: Record<string, unknown>) =>
+    store.hydrateResourceFromJsonAd(
+      subject,
+      JSON.stringify({ '@id': subject, ...props }),
+    );
+
   beforeEach(async () => {
     const { privateKey, publicKey } = await Agent.generateKeyPair();
     const agent = new Agent(
       new JSCryptoProvider(privateKey),
       `did:ad:agent:${publicKey}`,
     );
-    store = {
-      driveOfSubject: () => DRIVE,
-      getAgent: () => agent,
-    } as unknown as Store;
+    store = new Store({ agent, noServer: true });
+    load(MEETING, { [DRIVE_PROPERTY]: DRIVE });
     host = () => json({ http_origin: NODE });
     node = () => json({ statement: '{"a":1}', signature: 'sig', node: 'n' });
     mocks.managedFetch.mockImplementation(async () => json({ nonce: 'n-1' }));
@@ -102,5 +116,46 @@ describe('nameMeeting', () => {
     expect(await reason()).toBe('later');
     mocks.managedFetch.mockResolvedValueOnce(json({}, 401));
     expect(await reason()).toBe('account');
+  });
+
+  // The store then names the meeting itself as its drive, and nobody hosts
+  // that. It must not pass for a drive without a server.
+  it.each([
+    ['refused', new AtomicError('no', ErrorType.Unauthorized)],
+    ['later', new Error('offline')],
+  ])('never takes a meeting that did not load for one', async (reason, e) => {
+    host = () => json(null, 204);
+    const lost = 'did:ad:lost';
+    const resource = store.getResourceLoading(lost, { newResource: true });
+    resource.loading = false;
+    resource.setError(e);
+    vi.spyOn(store, 'getResource').mockResolvedValue(resource);
+
+    await expect(nameMeeting(store, lost, 'read')).rejects.toMatchObject({
+      reason,
+    });
+    expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it('follows the parents of a meeting that does not name its drive', async () => {
+    host = () => json(null, 204);
+    const child = 'did:ad:child';
+    load(child, { [core.properties.parent]: 'did:ad:folder' });
+    load('did:ad:folder', { [core.properties.parent]: 'did:ad:top' });
+    load('did:ad:top', { [core.properties.isA]: [dataBrowser.classes.folder] });
+
+    // The last one is not a drive.
+    const asked = nameMeeting(store, child, 'read');
+    await expect(asked).rejects.toMatchObject({ reason: 'later' });
+    expect(fetched).not.toHaveBeenCalled();
+
+    load('did:ad:folder2', { [core.properties.parent]: 'did:ad:home' });
+    load('did:ad:home', { [core.properties.isA]: [server.classes.drive] });
+    await expect(
+      nameMeeting(store, 'did:ad:folder2', 'read'),
+    ).resolves.toHaveProperty('room');
+    expect(fetched.mock.calls[0][0].searchParams.get('drive')).toContain(
+      'home',
+    );
   });
 });

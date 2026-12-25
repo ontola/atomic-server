@@ -210,8 +210,8 @@ export default function ConferenceRoom({
         await keep({ ...running.recording, endedAt: Date.now() });
         setRunning(undefined);
       } else {
-        const started = await startRecording(
-          await nameMeeting(store, subject, 'write'),
+        const started = await startRecording(() =>
+          nameMeeting(store, subject, 'write'),
         );
         setRunning(started);
         // Kept right away: the file exists even if this tab closes.

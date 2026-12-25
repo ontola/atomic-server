@@ -30,6 +30,7 @@ import {
   getManagedEnrollments,
   type ManagedEnrollmentSummary,
 } from './enrollmentApi';
+import { mergeDriveCopy } from './mergeDriveCopy';
 import {
   getManagedAccount,
   onManagedLogout,
@@ -48,6 +49,13 @@ const FAILED_READ_MS = 5_000;
 // A plain HTTP request has no time limit of its own.
 const HOLDER_DEADLINE_MS = 10_000;
 const ACCOUNT_DEADLINE_MS = 6_500;
+// How often a host or account that did not answer is asked again.
+const RETRY_MS = 2_000;
+const MAX_RETRY_MS = 60_000;
+// The copy of a drive on this device is merged with its host when the drive
+// opens there. Not again for every visit, and a refusal is not asked forever.
+const MERGE_AGAIN_MS = 10 * 60_000;
+const MERGE_RETRIES_MS = [30_000, 2 * 60_000, 10 * 60_000];
 
 function nodeOrigin(value: unknown, api: string): string | undefined {
   if (typeof value !== 'string') return;
@@ -78,30 +86,23 @@ function nodeOrigin(value: unknown, api: string): string | undefined {
   }
 }
 
-// A team member need not own the subscription. The public directory only
-// returns an origin; the node authenticates reads with the current agent.
-// The web sign-in uses it too (`reconcile.ts`).
-export async function sharedHost(api: string, drive: string) {
-  try {
-    return (await lookUpHost(api, drive))?.origin;
-  } catch (e) {
-    if (e instanceof HostLookupError) return;
+const HOST_LOOKUP_MS = 1_800;
 
-    throw e;
-  }
-}
-
-/** The directory answered, but not whether a Cloud Server hosts the drive. */
-class HostLookupError extends Error {}
-
-/** The Cloud Server that hosts `drive`, without `origin` when the directory
- *  names one we cannot use; `null` when none does. Throws when that cannot be
- *  found out. */
+/**
+ * The Cloud Server that hosts `drive`, without `origin` when the directory
+ * names one we cannot use; `null` when none does. Throws when that cannot be
+ * found out: what to do then is up to the caller.
+ *
+ * A team member need not own the subscription. The public directory only
+ * returns an origin; the node authenticates reads with the current agent.
+ * The web sign-in uses it too (`reconcile.ts`), and so do calls.
+ */
 export async function lookUpHost(
   api: string,
   drive: string,
+  deadlineMs = HOST_LOOKUP_MS,
 ): Promise<{ origin?: string } | null> {
-  const signal = AbortSignal.timeout(1800);
+  const signal = AbortSignal.timeout(deadlineMs);
 
   for (const id of [drive, schemeAlias(drive)]) {
     if (!id) break;
@@ -113,10 +114,7 @@ export async function lookUpHost(
       signal,
     });
     if (response.status === 204) continue;
-
-    if (!response.ok) {
-      throw new HostLookupError(`drives/host: HTTP ${response.status}`);
-    }
+    if (!response.ok) throw new Error('Could not look up the drive’s host.');
 
     return { origin: nodeOrigin((await response.json()).http_origin, api) };
   }
@@ -125,13 +123,41 @@ export async function lookUpHost(
 }
 
 const DRIVE_SERVERS_KEY = 'desktopDriveServers';
+const DRIVE_HOSTS_KEY = 'desktopDriveHosts';
 
-function savedDriveServers(): Record<string, string> {
+function readRecord<T>(storageKey: string): Record<string, T> {
   try {
-    return JSON.parse(localStorage.getItem(DRIVE_SERVERS_KEY) ?? '{}') ?? {};
+    return JSON.parse(localStorage.getItem(storageKey) ?? '{}') ?? {};
   } catch {
     return {};
   }
+}
+
+function writeRecord(storageKey: string, record: Record<string, unknown>) {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(record));
+  } catch {
+    // The drive then opens through the usual routing after a restart.
+  }
+}
+
+const savedDriveServers = () => readRecord<string>(DRIVE_SERVERS_KEY);
+
+/** Where a drive is hosted, and who said so: the account's own list, the public
+ *  directory, or the drive's genesis. The account cannot end the last one. */
+type DriveHost = { origin: string; by: 'placement' | 'directory' | 'genesis' };
+
+/** The hosts found for `agent` with the account service at `api`, by drive. */
+const savedHosts = (scope: string) =>
+  readRecord<Record<string, DriveHost>>(DRIVE_HOSTS_KEY)[scope] ?? {};
+
+function saveHosts(scope: string, hosts: Record<string, DriveHost>) {
+  const { [scope]: _previous, ...others } =
+    readRecord<Record<string, DriveHost>>(DRIVE_HOSTS_KEY);
+  writeRecord(
+    DRIVE_HOSTS_KEY,
+    Object.keys(hosts).length ? { ...others, [scope]: hosts } : others,
+  );
 }
 
 /** The person put this drive on `origin` when they made it. Without `origin`
@@ -142,18 +168,20 @@ function saveDriveServer(drive: string, origin?: string) {
   if (servers[key] === origin) return;
   if (origin) servers[key] = origin;
   else delete servers[key];
-
-  try {
-    localStorage.setItem(DRIVE_SERVERS_KEY, JSON.stringify(servers));
-  } catch {
-    // The drive then opens through the usual routing after a restart.
-  }
+  writeRecord(DRIVE_SERVERS_KEY, servers);
 }
+
+/** The server gave no answer about the drive, as opposed to not having it. */
+const isSilence = (error?: Error) =>
+  !!error && !isNotFound(error) && !isUnauthorized(error);
 
 type Route = {
   drive: string;
   origin?: string;
   pending?: Promise<void>;
+  signingIn?: boolean;
+  /** Its host can still turn up, also after `pending`. */
+  looking?: boolean;
   missingPage?: { subject: string; error: Error };
 };
 
@@ -167,12 +195,16 @@ function desktopRouter(store: Store) {
       }
     | undefined;
   let active: Route | undefined;
+  // A reset makes answers that were asked for before it worthless.
+  let session = 0;
   const shared = new Map<string, { origin: string; at: number }>();
   const located = new Map<
     string,
     { server: string; known?: string; at: number }
   >();
   const locating = new Map<string, Promise<string>>();
+  // Drives whose copy here was merged with their host, or is about to be.
+  const merged = new Map<string, { origin: string; at: number }>();
   let accountRead:
     | { scope: string; at: number; servers: ReturnType<typeof readPlacements> }
     | undefined;
@@ -195,6 +227,56 @@ function desktopRouter(store: Store) {
     return (e.status === 'Active' || e.status === 'Error') &&
       e.resource_count !== 0
       ? nodeOrigin(e.http_origin, api)
+      : undefined;
+  }
+
+  const currentApi = () => (hasManagedApi() ? getManagedApiBase() : '');
+
+  const hostScope = () =>
+    JSON.stringify([
+      canonicalizeScheme(store.getAgent()?.subject ?? ''),
+      currentApi(),
+    ]);
+
+  function savedHost(key: string): DriveHost | undefined {
+    const saved = savedHosts(hostScope())[key];
+
+    return saved && nodeOrigin(saved.origin, currentApi()) === saved.origin
+      ? saved
+      : undefined;
+  }
+
+  function saveHost(key: string, found?: DriveHost) {
+    const { [key]: _previous, ...hosts } = savedHosts(hostScope());
+    saveHosts(hostScope(), found ? { ...hosts, [key]: found } : hosts);
+  }
+
+  /** The account's own list, for this session and the next start. */
+  function learn(
+    agent: string,
+    api: string,
+    servers: ManagedEnrollmentSummary[],
+  ) {
+    placements = { agent, api, at: Date.now(), servers };
+    const hosts = { ...savedHosts(hostScope()) };
+
+    for (const e of servers) {
+      if (typeof e?.drive_subject !== 'string') continue;
+      const key = canonicalizeScheme(e.drive_subject);
+      const origin = host(e, api);
+      if (origin) hosts[key] = { origin, by: 'placement' };
+      else delete hosts[key];
+    }
+
+    saveHosts(hostScope(), hosts);
+  }
+
+  /** The account's list, when it was read moments ago. */
+  function freshPlacements(agent: string, api: string) {
+    return placements?.agent === agent &&
+      placements.api === api &&
+      Date.now() - placements.at < FRESH_MS
+      ? placements.servers
       : undefined;
   }
 
@@ -228,7 +310,7 @@ function desktopRouter(store: Store) {
 
     if (!isPrivate(key)) return remembered;
 
-    const api = hasManagedApi() ? getManagedApiBase() : '';
+    const api = currentApi();
     const personal =
       placements?.agent === agent.subject && placements?.api === api
         ? placement(placements.servers, key)
@@ -240,9 +322,14 @@ function desktopRouter(store: Store) {
   /** Empty when signed out. Rejects when the account could not be read. */
   async function readPlacements(agent: string, api: string) {
     if (!(await getManagedAccount())) return [];
+    const asked = session;
     const servers = await getManagedEnrollments(true);
-    if (store.getAgent()?.subject === agent && getManagedApiBase() === api)
-      placements = { agent, api, at: Date.now(), servers };
+    if (
+      asked === session &&
+      store.getAgent()?.subject === agent &&
+      getManagedApiBase() === api
+    )
+      learn(agent, api, servers);
 
     return servers;
   }
@@ -251,15 +338,13 @@ function desktopRouter(store: Store) {
    * of drives. Rejects when the account could not be read. */
   async function enrolledHost(key: string) {
     const agent = store.getAgent()?.subject;
-    const api = hasManagedApi() ? getManagedApiBase() : '';
+    const api = currentApi();
     if (!agent || !api) return;
 
-    if (
-      placements?.agent === agent &&
-      placements.api === api &&
-      Date.now() - placements.at < FRESH_MS
-    ) {
-      const known = placement(placements.servers, key);
+    const fresh = freshPlacements(agent, api);
+
+    if (fresh) {
+      const known = placement(fresh, key);
 
       return known && host(known, api);
     }
@@ -378,9 +463,7 @@ function desktopRouter(store: Store) {
     const silent = (origin?: string) => {
       const error = origin && asked.get(origin);
 
-      return error && !isNotFound(error) && !isUnauthorized(error)
-        ? error
-        : undefined;
+      return error && isSilence(error) ? error : undefined;
     };
 
     if (!found) {
@@ -460,12 +543,34 @@ function desktopRouter(store: Store) {
     return search;
   }
 
-  function reset() {
+  function forgetSession() {
+    session++;
     placements = undefined;
     accountRead = undefined;
     located.clear();
     locating.clear();
     shared.clear();
+    merged.clear();
+  }
+
+  /** Another account session answers for the drives now. The open drive stays
+   * open, so look for its host again instead of leaving it on this device. */
+  function sessionChanged() {
+    const drive = active?.drive;
+    if (!drive || (active?.signingIn && active.pending)) return reset();
+    forgetSession();
+    active = undefined;
+    select(drive);
+    notify();
+  }
+
+  function loggedOut() {
+    saveHosts(hostScope(), {});
+    reset();
+  }
+
+  function reset() {
+    forgetSession();
     if (active?.origin && store.getServerUrl() === active.origin)
       store.setServerUrl(home());
     active = undefined;
@@ -475,7 +580,7 @@ function desktopRouter(store: Store) {
   function select(drive: string, signingIn = false) {
     const previous = active;
     if (!signingIn && previous?.drive === drive) return;
-    const route: Route = { drive };
+    const route: Route = { drive, signingIn };
     active = route;
     if (drive && Client.isBareHttpOrigin(drive)) return;
     const agent = store.getAgent();
@@ -510,7 +615,7 @@ function desktopRouter(store: Store) {
       return;
     }
 
-    const api = hasManagedApi() ? getManagedApiBase() : '';
+    const api = currentApi();
     const agentSubject = agent.subject;
     const key = canonicalizeScheme(drive);
     const remembered = shared.get(key);
@@ -525,10 +630,11 @@ function desktopRouter(store: Store) {
       active === route &&
       store.getAgent() === agent &&
       !store.isUnhostedDrive(drive) &&
+      !savedDriveServers()[key] &&
       (!api || getManagedApiBase() === api) &&
       !serverURLStorage.chosenOverEmbeddedNode();
 
-    const connect = (origin: string) => {
+    const connect = (origin: string, by?: DriveHost['by']) => {
       if (!current()) return;
       shared.set(key, { origin, at: Date.now() });
       route.origin = origin;
@@ -565,23 +671,77 @@ function desktopRouter(store: Store) {
           root => {
             // It has the drive, so My tasks need not ask that again. A root
             // that was here before may be another server's.
-            if (setLoading && root.isReady() && !root.error && current())
-              located.set(key, {
-                server: origin,
-                known: store.getKnownDriveServer(drive),
-                at: Date.now(),
-              });
+            if (!setLoading || !root.isReady() || root.error || !current())
+              return;
+            located.set(key, {
+              server: origin,
+              known: store.getKnownDriveServer(drive),
+              at: Date.now(),
+            });
+            // Only the account's own list may move a personal drive (`learn`).
+            if (
+              by &&
+              by !== 'placement' &&
+              !isPrivate(key) &&
+              nodeOrigin(origin, api) === origin
+            )
+              saveHost(key, { origin, by });
           },
           () => undefined,
         );
     };
 
-    const cached =
-      placements?.agent === agent.subject &&
-      placements.api === api &&
-      Date.now() - placements.at < FRESH_MS
-        ? placements.servers
-        : undefined;
+    /** The window left the copy on this device for the host. Edits made on
+     * that copy were accepted here and are in no queue any more, so without
+     * this they would be on this device only, and out of sight. */
+    async function mergeCopy() {
+      const origin = route.origin;
+      if (!agent || !origin || !current() || origin === home()) return;
+      // Any host may name itself for a drive. A personal one only goes to the
+      // host that the person's own account names.
+      const own = savedHost(key);
+
+      if (own?.by !== 'placement' || own.origin !== origin) {
+        const personal = await agent
+          .privateDriveSubject()
+          .catch(() => undefined);
+        if (!personal || canonicalizeScheme(personal) === key || !current())
+          return;
+      }
+
+      const last = merged.get(key);
+      if (last?.origin === origin && Date.now() - last.at < MERGE_AGAIN_MS)
+        return;
+      const merge = { origin, at: Date.now() };
+      merged.set(key, merge);
+
+      for (const wait of [...MERGE_RETRIES_MS, undefined]) {
+        try {
+          // An open server takes in a drive that it does not have.
+          await readRootAt(origin, drive);
+          // Another agent or account session, or back on the copy.
+          if (merged.get(key) !== merge) return;
+          await mergeDriveCopy(drive, origin, agent);
+
+          return;
+        } catch (error) {
+          console.warn(
+            `Could not merge the copy of ${drive} on this device with ${origin}`,
+            error,
+          );
+        }
+
+        if (wait === undefined) break;
+        await new Promise(resolve => setTimeout(resolve, wait));
+        if (!current() || route.origin !== origin || merged.get(key) !== merge)
+          break;
+      }
+
+      // The next time the drive opens there it is tried again.
+      if (merged.get(key) === merge) merged.delete(key);
+    }
+
+    const cached = freshPlacements(agentSubject, api);
     const known = cached && placement(cached, key);
     const origin = known
       ? host(known, api)
@@ -596,11 +756,104 @@ function desktopRouter(store: Store) {
           route.pending = undefined;
           if (active === route) notify();
         });
+      void read?.then(mergeCopy);
+
+      return;
+    }
+
+    const rootError = (at: string) =>
+      readRootAt(at, drive).then(() => undefined, asError);
+
+    const goHome = () => {
+      shared.delete(key);
+      merged.delete(key);
+      route.origin = undefined;
+      if (store.getKnownDriveServer(drive)) store.setDriveServer(drive, home());
+      if (store.getServerUrl() !== home()) store.setServerUrl(home());
+      notify();
+      if (!cachedDrive())
+        void store
+          .fetchResourceFromServer(drive, {
+            noWebSocket: true,
+            setLoading: true,
+          })
+          .catch(() => undefined);
+    };
+
+    /** Back to the host of last time, without waiting for the account. The
+     * edits of the drive only go there once it answers. */
+    async function resume(saved: DriveHost) {
+      route.origin = saved.origin;
+      if (store.getServerUrl() !== saved.origin)
+        store.setServerUrl(saved.origin);
+      const error = await rootError(saved.origin);
+      if (!current()) return;
+      if (!error || isUnauthorized(error)) return connect(saved.origin);
+      if (isNotFound(error)) saveHost(key);
+      goHome();
+    }
+
+    // The account could not be read, which says nothing about the drive.
+    let unread = false;
+
+    /** Keeps asking while the drive is open, until the account has answered
+     * and the drive is on its host. `first` is a search already under way. */
+    async function follow(first?: ReturnType<typeof discover>) {
+      route.looking = true;
+      let search = first;
+
+      for (
+        let wait = RETRY_MS;
+        current();
+        wait = Math.min(wait * 2, MAX_RETRY_MS)
+      ) {
+        const found = await (search ?? discover()).catch(() => undefined);
+        search = undefined;
+        if (!current()) return;
+        let silent = false;
+
+        if (found === null) {
+          saveHost(key);
+          if (route.origin) goHome();
+        } else if (found && found.origin !== route.origin) {
+          // It may be the host that did not answer before: look first.
+          const error = await rootError(found.origin);
+          if (!current()) return;
+          silent = isSilence(error);
+          if (isNotFound(error)) saveHost(key);
+          else if (!silent) await connect(found.origin, found.by);
+        }
+
+        if (!unread && !silent) break;
+        await new Promise(resolve => setTimeout(resolve, wait));
+      }
+
+      route.looking = false;
+      // Only now that the account had its say: it may name another host than
+      // the one of last time, or none.
+      void mergeCopy();
+    }
+
+    const settle = (search: Promise<void>, then?: () => Promise<void>) => {
+      route.pending = search.finally(() => {
+        route.pending = undefined;
+        if (active === route) notify();
+      });
+      if (then) void route.pending.then(then);
+      notify();
+    };
+
+    const saved = signingIn ? undefined : savedHost(key);
+
+    if (saved) {
+      route.looking = true;
+      settle(resume(saved), follow);
 
       return;
     }
 
     local();
+    merged.delete(key);
     // A cached root from a previous cloud visit says nothing about whether
     // this device has the drive. Re-resolve expired routes before using it.
     const availableLocally = () => !remembered && cachedDrive();
@@ -635,28 +888,52 @@ function desktopRouter(store: Store) {
       return isNotFound(result.error);
     }
 
-    const missingHome =
-      !remembered &&
-      agent.privateDrive &&
-      canonicalizeScheme(agent.privateDrive) === key
-        ? personalHomeMissing().catch(() => false)
-        : undefined;
+    let missingHome: Promise<boolean> | undefined;
 
-    async function discover() {
+    /** The drive's host. Null when the account says that it has none,
+     * undefined when nothing was found. */
+    async function discover(): Promise<DriveHost | null | undefined> {
+      const last = signingIn ? undefined : savedHost(key);
+      if (!last && !remembered && isPrivate(key))
+        missingHome ??= personalHomeMissing().catch(() => false);
+
+      unread = false;
+
+      const unreadable = () => {
+        unread = true;
+      };
+
+      const fresh = freshPlacements(agentSubject, api);
       const account =
-        api && (cached || (await getManagedAccount().catch(() => null)));
+        api && (fresh || (await getManagedAccount().catch(unreadable)));
       if (!current()) return;
 
       if (account) {
         const servers =
-          cached ?? (await getManagedEnrollments(true).catch(() => undefined));
+          fresh ?? (await getManagedEnrollments(true).catch(unreadable));
         if (!current()) return;
 
         if (servers) {
-          if (!cached)
-            placements = { agent: agentSubject, api, at: Date.now(), servers };
+          if (!fresh) learn(agentSubject, api, servers);
           const owned = placement(servers, key);
-          if (owned) return host(owned, api);
+          const placed = owned && host(owned, api);
+          if (owned) return placed ? { origin: placed, by: 'placement' } : null;
+        }
+      }
+
+      if (last) {
+        if (!account || unread || last.by === 'genesis') return last;
+        // The account hosted it and no longer lists it. Another member may.
+        if (isPrivate(key)) return null;
+
+        try {
+          const moved = (await lookUpHost(api, drive))?.origin;
+
+          return moved ? { origin: moved, by: 'directory' } : null;
+        } catch {
+          unread = true;
+
+          return last;
         }
       }
 
@@ -669,8 +946,9 @@ function desktopRouter(store: Store) {
       // even if the device has not acquired an account session yet. The
       // directory is public. Reads on the returned node are still signed.
       if (account || (signingIn && api)) {
-        const memberHost = await sharedHost(api, drive).catch(() => undefined);
-        if (memberHost && !availableLocally()) return memberHost;
+        const memberHost = await lookUpHost(api, drive).catch(() => null);
+        if (memberHost?.origin && !availableLocally())
+          return { origin: memberHost.origin, by: 'directory' };
       }
 
       // Before Vault recovery, only a managed Cloud Server placement
@@ -685,20 +963,20 @@ function desktopRouter(store: Store) {
 
       const verified = await verifiedDriveOrigin(drive, home());
 
-      return availableLocally() ? undefined : verified;
+      return verified && !availableLocally()
+        ? { origin: verified, by: 'genesis' }
+        : undefined;
     }
 
-    route.pending = withDeadline(discover(), 6500, undefined)
-      .then(found => {
-        if (!found || !current()) return;
-
-        return connect(found);
-      })
-      .finally(() => {
-        route.pending = undefined;
-        if (active === route) notify();
-      });
-    notify();
+    // The page only waits this long. `follow` takes an answer that is later.
+    const search = discover();
+    route.looking = !signingIn;
+    settle(
+      withDeadline(search, ACCOUNT_DEADLINE_MS, undefined).then(found =>
+        found ? connect(found.origin, found.by) : undefined,
+      ),
+      signingIn ? mergeCopy : () => follow(search),
+    );
   }
 
   return {
@@ -708,6 +986,7 @@ function desktopRouter(store: Store) {
     /** Only a drive away from this app's usual server needs remembering. */
     rememberServer(drive: string, origin: string) {
       saveDriveServer(drive, origin === home() ? undefined : origin);
+      saveHost(canonicalizeScheme(drive));
     },
     async connectForSignIn(drive: string) {
       if (
@@ -734,6 +1013,8 @@ function desktopRouter(store: Store) {
       return true;
     },
     reset,
+    sessionChanged,
+    loggedOut,
     route: (drive: string) => (active?.drive === drive ? active : undefined),
     subscribe(fn: () => void) {
       listeners.add(fn);
@@ -744,7 +1025,7 @@ function desktopRouter(store: Store) {
     },
     remember(agent: string, servers: ManagedEnrollmentSummary[]) {
       const api = getManagedApiBase();
-      placements = { agent, api, at: Date.now(), servers };
+      learn(agent, api, servers);
 
       // The account hosts it now, so where it was made no longer counts.
       for (const e of servers)
@@ -797,7 +1078,7 @@ export function watchMissingDesktopPage(
 ) {
   const route = desktopDriveRoute(store, drive);
   if (
-    !route?.pending ||
+    !(route?.pending || route?.looking) ||
     route.origin ||
     !isAtomicIdentifier(subject) ||
     canonicalizeScheme(subject) === canonicalizeScheme(drive)
@@ -871,8 +1152,8 @@ export function installDesktopDriveRouting(store: Store) {
   const cleanup = [
     store.on(StoreEvents.DriveChanged, router.select),
     store.on(StoreEvents.AgentChanged, router.reset),
-    onManagedLogout(router.reset),
-    onManagedSessionChanged(router.reset),
+    onManagedLogout(router.loggedOut),
+    onManagedSessionChanged(router.sessionChanged),
   ];
 
   return () => {

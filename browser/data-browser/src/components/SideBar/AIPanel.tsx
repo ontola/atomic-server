@@ -78,6 +78,9 @@ function ChatLink({ subject }: { subject: string }) {
     | undefined;
   const { openChat } = useAISidebar();
 
+  // The full page says that it could not be loaded, and offers to retry.
+  if (resource.error) return null;
+
   return (
     <SideBarMenuItemLink
       subject={subject}

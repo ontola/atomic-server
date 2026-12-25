@@ -6710,6 +6710,10 @@ export class Store {
     }
   }
 
+  /** @internal The query whose rows are being put in the store right now. Its
+   * list is about to show them in order, so they are no news to it. */
+  public queryBeingApplied: string | undefined;
+
   private async _fetchResourceFromServerImpl<
     C extends OptionalClass = UnknownClass,
   >(
@@ -6886,29 +6890,37 @@ export class Store {
         });
 
       const primarySubject = this.normalizeSubject(resource.subject);
-      createdResources.forEach(r => {
-        const nested = this.normalizeSubject(r.subject);
+      const outer = this.queryBeingApplied;
+      this.queryBeingApplied = subject;
 
-        // A nested resource without its Loro history is left out. Stored, or
-        // edited, its document would be rebuilt under a peer id of our own,
-        // unrelated to the server's. Its own read brings the history.
-        if (
-          isAtomicIdentifier(nested) &&
-          !isCommitSubject(nested) &&
-          !r.receivedLoroSnapshot()
-        ) {
-          return;
-        }
+      try {
+        createdResources.forEach(r => {
+          const nested = this.normalizeSubject(r.subject);
 
-        if (nested !== primarySubject) {
-          this.applyIncoming({
-            subject: r.subject,
-            resource: r,
-            source: 'http-fetch',
-            replaceLoroDocsFromRemote: !!opts.forceOverride,
-          });
-        }
-      });
+          // A nested resource without its Loro history is left out. Stored, or
+          // edited, its document would be rebuilt under a peer id of our own,
+          // unrelated to the server's. Its own read brings the history.
+          if (
+            isAtomicIdentifier(nested) &&
+            !isCommitSubject(nested) &&
+            !r.receivedLoroSnapshot()
+          ) {
+            return;
+          }
+
+          if (nested !== primarySubject) {
+            this.applyIncoming({
+              subject: r.subject,
+              resource: r,
+              source: 'http-fetch',
+              replaceLoroDocsFromRemote: !!opts.forceOverride,
+            });
+          }
+        });
+      } finally {
+        this.queryBeingApplied = outer;
+      }
+
       if (opts.transient) return resource as Resource<C>;
     }
 

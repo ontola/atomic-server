@@ -3,8 +3,8 @@ import { joinRoom } from 'trystero/nostr';
 import { hasManagedApi, managedFetch } from '../../helpers/managed/api';
 import {
   CallRefused,
-  refusalOf,
   roomId,
+  sendNamed,
   type MeetingName,
 } from './meetingAccess';
 
@@ -65,22 +65,21 @@ export type LivekitTokenSource = (
 
 /** The managed saas mints the token for the signed-in account. */
 async function managedToken(
-  meeting: MeetingName,
+  nameMeeting: () => Promise<MeetingName>,
   name: string,
 ): Promise<LivekitGrant> {
-  const hosted = 'access' in meeting;
-  const res = await managedFetch('/meetings/livekit-token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ...meeting, name }),
-    signal: AbortSignal.timeout(hosted ? ACCESS_TIMEOUT_MS : TOKEN_TIMEOUT_MS),
-  });
+  const res = await sendNamed(nameMeeting, meeting =>
+    managedFetch('/meetings/livekit-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...meeting, name }),
+      signal: AbortSignal.timeout(
+        'access' in meeting ? ACCESS_TIMEOUT_MS : TOKEN_TIMEOUT_MS,
+      ),
+    }),
+  );
 
-  if (!res.ok) {
-    if (hosted) throw new CallRefused(refusalOf(res.status));
-
-    throw new Error(`livekit-token: HTTP ${res.status}`);
-  }
+  if (!res.ok) throw new Error(`livekit-token: HTTP ${res.status}`);
 
   const { url, token } = (await res.json()) as LivekitGrant;
 
@@ -131,7 +130,7 @@ export const joinLivekit: Transport = async ctx => {
   const grant = ctx.livekitToken
     ? await ctx.livekitToken(roomId(ctx.subject), name)
     : await managedToken(
-        (await ctx.nameMeeting?.()) ?? { room: roomId(ctx.subject) },
+        ctx.nameMeeting ?? (async () => ({ room: roomId(ctx.subject) })),
         name,
       );
 
@@ -215,12 +214,22 @@ export async function joinCall(
 ): Promise<() => void> {
   if (ctx.livekitToken || managed()) {
     // Outside the `try`: when this fails there is no call.
-    const meeting = ctx.livekitToken ? undefined : await ctx.nameMeeting?.();
+    const { nameMeeting } = ctx;
+    const meeting = ctx.livekitToken ? undefined : await nameMeeting?.();
+    let first = meeting;
 
     try {
       return await transports.livekit({
         ...ctx,
-        nameMeeting: meeting && (async () => meeting),
+        // The name we have, and a new one for every time after that.
+        nameMeeting:
+          nameMeeting &&
+          (async () => {
+            const known = first;
+            first = undefined;
+
+            return known ?? nameMeeting();
+          }),
       });
     } catch (err) {
       if (meeting && 'access' in meeting) {

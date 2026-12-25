@@ -244,6 +244,8 @@ describe('routing in a store with several drives', () => {
     ).toEqual([
       [cloud, true],
       [cloud, true],
+      // The task did not come along with the list.
+      [cloud, true],
     ]);
     // Reading elsewhere does not move the drive's edits.
     expect(store.routeOf(A)).toEqual({ at: 'server', url: own });

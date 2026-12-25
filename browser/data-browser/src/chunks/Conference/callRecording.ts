@@ -1,6 +1,6 @@
 // @wc-ignore-file
 import { managedFetch } from '../../helpers/managed/api';
-import type { MeetingName } from './meetingAccess';
+import { sendNamed, type MeetingName } from './meetingAccess';
 
 /** One recording of a Meeting's call, as kept in `meetingRecordings`. */
 export type MeetingRecording = {
@@ -18,13 +18,14 @@ export interface RunningRecording {
   recording: MeetingRecording;
 }
 
-async function post(path: string, body: unknown): Promise<unknown> {
-  const res = await managedFetch(path, {
+const post = (path: string, body: unknown): Promise<Response> =>
+  managedFetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
 
+async function answerOf(path: string, res: Response): Promise<unknown> {
   if (!res.ok) {
     throw new Error(`${path}: HTTP ${res.status}`);
   }
@@ -32,12 +33,14 @@ async function post(path: string, body: unknown): Promise<unknown> {
   return res.json();
 }
 
-/** Starts recording the LiveKit room of [meeting]. */
+/** Starts recording the LiveKit room of the meeting that [name] names. */
 export async function startRecording(
-  meeting: MeetingName,
+  name: () => Promise<MeetingName>,
   now = Date.now(),
 ): Promise<RunningRecording> {
-  const json = (await post('/meetings/recording/start', meeting)) as {
+  const path = '/meetings/recording/start';
+  const res = await sendNamed(name, meeting => post(path, meeting));
+  const json = (await answerOf(path, res)) as {
     egressId: string;
     mediaUrl: string;
     transcriptUrl?: string;
@@ -55,7 +58,8 @@ export async function startRecording(
 
 /** Stops a recording this account started. */
 export async function stopRecording(egressId: string): Promise<void> {
-  await post('/meetings/recording/stop', { egressId });
+  const path = '/meetings/recording/stop';
+  await answerOf(path, await post(path, { egressId }));
 }
 
 /** The Meeting's recordings with [recording] added (or replaced, by URL). */

@@ -187,6 +187,28 @@ describe('joinCall transport selection', () => {
       nameMeeting: vi.fn(async () => ({ access })),
     });
 
+    const coded = (error_code: string) =>
+      new Response(JSON.stringify({ error_code }), { status: 403 });
+
+    it('asks for a new statement when this one is too old, once', async () => {
+      mocks.managedFetch
+        .mockReset()
+        .mockResolvedValueOnce(coded('meeting_access_invalid'))
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ url: 'wss://lk', token: 't' })),
+        );
+      const c = hosted();
+      (await run(c))();
+      expect(c.nameMeeting).toHaveBeenCalledTimes(2);
+      expect(c.onTransport).toHaveBeenCalledWith('livekit');
+
+      mocks.managedFetch
+        .mockReset()
+        .mockImplementation(async () => coded('meeting_access_invalid'));
+      await expect(run(hosted())).rejects.toMatchObject({ reason: 'later' });
+      expect(mocks.managedFetch).toHaveBeenCalledTimes(2);
+    });
+
     it('sends the statement, asked for once', async () => {
       mocks.managedFetch.mockResolvedValue(
         new Response(JSON.stringify({ url: 'wss://lk', token: 't' })),
@@ -202,8 +224,11 @@ describe('joinCall transport selection', () => {
     });
 
     it.each([
-      ['refused', () => new Response('', { status: 403 })],
+      ['refused', () => coded('meeting_right_required')],
+      ['later', () => coded('meeting_not_hosted')],
+      ['later', () => new Response('', { status: 403 })],
       ['later', () => new Response('', { status: 503 })],
+      ['account', () => new Response('', { status: 401 })],
     ])('never goes peer-to-peer: %s', async (reason, answer) => {
       mocks.managedFetch.mockResolvedValue(answer());
       const c = hosted();

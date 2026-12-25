@@ -9,12 +9,16 @@
 
 use atomic_lib::{
     agents::ForAgent,
-    sync::replicate::{replicate_drive_to_remote, ReplicateAuth},
-    Db, Storelike,
+    client::ws::{WsClient, WsMessage},
+    sync::{
+        replicate::{merge_drive_with_host, replicate_drive_to_remote, ReplicateAuth},
+        tombstones,
+    },
+    urls, Db, Storelike,
 };
 use atomic_server_lib as atomic_server;
 
-use crate::common::{start_server, wait_for_server};
+use crate::common::{start_server, start_server_with_store, wait_for_server};
 
 /// A self-hosted node: its own store, its own agent, one private drive with a
 /// child resource in it.
@@ -260,4 +264,169 @@ async fn a_fresh_client_reads_a_replicated_resource_after_the_source_is_gone() {
         body.contains("Something only Alice can read"),
         "the target must serve the resource's actual content, not an empty shell: {body}"
     );
+}
+
+async fn name(db: &Db, subject: &str) -> Option<String> {
+    let resource = db.get_resource(&subject.into()).await.ok()?;
+    resource.get(urls::NAME).ok().map(|v| v.to_string())
+}
+
+/// Change one property as `db`'s own agent.
+async fn set(db: &Db, subject: &str, property: &str, value: &str) {
+    let mut resource = db.get_resource(&subject.into()).await.unwrap();
+    resource.ensure_materialized().unwrap();
+    resource
+        .set_unsafe(property.into(), atomic_lib::Value::String(value.into()))
+        .unwrap();
+    resource.save_locally(db).await.unwrap();
+}
+
+/// The request that the desktop app sends to its embedded node.
+async fn ask_to_merge(node: u16, host: u16, drive: &str, agent: &atomic_lib::agents::Agent) {
+    let url = format!("http://localhost:{node}/replicate-drive");
+    let mut request = reqwest::Client::new()
+        .post(&url)
+        .header("Accept", "application/json")
+        .json(&serde_json::json!({
+            "drive": drive,
+            "target": format!("http://localhost:{host}"),
+            "merge": true,
+        }));
+    for (key, value) in atomic_lib::client::get_authentication_headers(&url, agent).unwrap() {
+        request = request.header(key, value);
+    }
+    let response = request.send().await.unwrap();
+    let status = response.status();
+    let body = response.text().await.unwrap();
+    assert!(status.is_success(), "{status} {body}");
+}
+
+/// The desktop app was on its own copy of a hosted drive for a while: the copy
+/// has a table that the host lacks, the host has newer items, and one item was
+/// changed on both. Merging keeps all of it on both sides, also what one of
+/// them wrongly has down as deleted, and an open window on the host is told.
+#[tokio::test]
+async fn merging_a_copy_with_its_host_loses_nothing_on_either_side() {
+    let (port, host) = start_server_with_store("replicate_merge", &[]);
+    wait_for_server(port).await;
+    let ws_url = format!("ws://localhost:{port}/ws");
+
+    // The host runs as an agent of its own, without rights on the drive. The
+    // embedded node runs as Alice, who signed in on that computer.
+    let (copy_port, copy) = start_server_with_store("replicate_merge_copy", &[]);
+    wait_for_server(copy_port).await;
+    let (alice, drive) = copy.setup("Alice").await.unwrap();
+    let item = |db: &Db, label: &str| {
+        let (db, drive, label) = (db.clone(), drive.clone(), label.to_string());
+        async move {
+            db.create_resource(urls::FOLDER, &drive, &label, None)
+                .await
+                .unwrap()
+        }
+    };
+    let both = item(&copy, "Changed on both").await;
+    let marked_there = item(&copy, "Marked as deleted on the host").await;
+    let marked_here = item(&copy, "Marked as deleted in the copy").await;
+    merge_drive_with_host(&copy, &drive, &ws_url, alice.clone())
+        .await
+        .expect("the first upload");
+    let node = host.get_default_agent().unwrap();
+    assert_ne!(node.subject, alice.subject);
+
+    let chores = item(&copy, "Household chores").await;
+    let chore = copy
+        .create_resource(urls::FOLDER, &chores, "Dishes", None)
+        .await
+        .unwrap();
+    set(&copy, &both, urls::DESCRIPTION, "Changed in the copy").await;
+
+    // Alice's work in another window, straight on the host.
+    host.set_default_agent(alice.clone());
+    let newer = item(&host, "Newer item").await;
+    set(&host, &both, urls::NAME, "Renamed on the host").await;
+    host.set_default_agent(node);
+
+    // Marks without a signature, for things that are still there.
+    tombstones::record_tombstone(&host, &marked_there);
+    tombstones::record_tombstone(&copy, &marked_here);
+
+    let window = WsClient::connect(&ws_url).await.unwrap();
+    window.authenticate(&alice).await.unwrap();
+    window.subscribe_drive(&drive).await.unwrap();
+    let mut updates = window.subscribe();
+    window.send_keepalive().await.unwrap();
+    while !matches!(updates.recv().await.unwrap(), WsMessage::Keepalive) {}
+
+    // In the older spelling, which the window may use as well.
+    let spelled = atomic_lib::identifiers::to_legacy_scheme(&drive);
+    ask_to_merge(copy_port, port, &spelled, &alice).await;
+    assert!(
+        copy.get_all_replication_targets().unwrap().is_empty(),
+        "nothing is kept to push to this host at every start"
+    );
+
+    for (db, side) in [(&host, "the host"), (&copy, "the copy")] {
+        for (subject, expected) in [
+            (&chores, "Household chores"),
+            (&chore, "Dishes"),
+            (&newer, "Newer item"),
+            (&both, "Renamed on the host"),
+            (&marked_there, "Marked as deleted on the host"),
+            (&marked_here, "Marked as deleted in the copy"),
+        ] {
+            assert_eq!(
+                name(db, subject).await.as_deref(),
+                Some(expected),
+                "{expected} on {side}"
+            );
+        }
+        let changed = db.get_resource(&both.as_str().into()).await.unwrap();
+        assert_eq!(
+            changed.get(urls::DESCRIPTION).unwrap().to_string(),
+            "Changed in the copy",
+            "on {side}"
+        );
+    }
+
+    let told = async {
+        loop {
+            if let WsMessage::Update { subject, .. } = updates.recv().await.unwrap() {
+                if atomic_lib::identifiers::canonicalize_scheme(&subject) == chores {
+                    break;
+                }
+            }
+        }
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), told)
+        .await
+        .expect("a window on the host hears about the table without a reload");
+
+    // Nothing left to exchange.
+    let again = merge_drive_with_host(&copy, &drive, &ws_url, alice)
+        .await
+        .unwrap();
+    assert_eq!((again.pushed, again.pulled), (0, 0), "{again:?}");
+}
+
+/// The host decides who may write: a copy of somebody without rights there
+/// changes nothing.
+#[tokio::test]
+async fn merging_as_someone_without_rights_on_the_host_changes_nothing() {
+    let (port, host) = start_server_with_store("replicate_merge_rights", &[]);
+    wait_for_server(port).await;
+    let ws_url = format!("ws://localhost:{port}/ws");
+    let (copy, alice, drive, _child) = source_node("merge_rights").await;
+    merge_drive_with_host(&copy, &drive, &ws_url, alice)
+        .await
+        .unwrap();
+    let extra = copy
+        .create_resource(urls::FOLDER, &drive, "Extra", None)
+        .await
+        .unwrap();
+
+    let mallory = copy.create_agent(Some("Mallory")).await.unwrap();
+    let refused = merge_drive_with_host(&copy, &drive, &ws_url, mallory).await;
+
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(name(&host, &extra).await, None);
 }
