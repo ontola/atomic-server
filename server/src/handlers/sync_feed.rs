@@ -172,7 +172,11 @@ pub async fn handle_feed(
     // The numbering belongs to this server's log. A cursor past its head
     // comes from another log (a restored backup, another server): reading on
     // would skip everything up to that number in silence.
-    if after > appstate.store.feed_head(&subject) {
+    let head = match appstate.store.feed_head(&subject) {
+        Ok(head) => head,
+        Err(e) => return Ok(unavailable(&e)),
+    };
+    if after > head {
         return Ok(problem(
             400,
             "Invalid cursor",
@@ -222,7 +226,10 @@ pub async fn handle_snapshot(
         Err(response) => return Ok(*response),
     };
     let subject = feed.get_subject().to_string();
-    let head = appstate.store.feed_head(&subject);
+    let head = match appstate.store.feed_head(&subject) {
+        Ok(head) => head,
+        Err(e) => return Ok(unavailable(&e)),
+    };
     let after = match params.cursor.as_deref() {
         None | Some("") => None,
         Some(cursor) => match decode(cursor, "entry:") {

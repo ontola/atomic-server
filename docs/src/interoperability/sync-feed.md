@@ -51,8 +51,19 @@ feed; keep drafts elsewhere and add the entry when it is final.
 
 A `redact` removes the entry's earlier rows from the log, but the entry
 resource itself keeps its own edit history for whoever may read it. To remove
-the content entirely, destroy the entry after writing the `redact`; that adds
-no row.
+content entirely, keep this order:
+
+1. Write a `redact` record on the entry while it is still in the feed.
+2. Then destroy the entry. That adds no row.
+
+The other way round does not work. An entry destroyed first can no longer be
+redacted, and one moved to the Trash first must be restored to its feed
+before the `redact`; in both cases the earlier rows stay in the log until
+then. A `redact` cleans up only the feed the entry is in now, not a feed it
+was in before.
+
+A tool that makes a feed public should warn about the history above, or start
+the feed afresh.
 
 ## Reading
 

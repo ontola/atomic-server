@@ -188,8 +188,11 @@ impl Db {
     }
 
     /// The feed `resource` is published in now: its parent, while it is a
-    /// feed entry with a record and that parent is a feed. An entry in the
-    /// Trash or any other folder is in no feed.
+    /// feed entry with a record and that parent is not something other than
+    /// a feed. An entry in the Trash or any other folder is in no feed. A
+    /// parent that is not stored yet counts as its feed: a sync push stores a
+    /// feed and its entries in one batch. A log under something that turns
+    /// out not to be a feed is never served.
     async fn current_feed(
         &self,
         resource: &Resource,
@@ -199,12 +202,13 @@ impl Db {
             return None;
         }
         let parent = resource.get(urls::PARENT).ok()?.to_string();
-        let parent_resource = self
+        if let Ok(parent_resource) = self
             .get_resource(&crate::Subject::from(parent.as_str()))
             .await
-            .ok()?;
-        if !has_class(&parent_resource, urls::FEED) {
-            return None;
+        {
+            if !has_class(&parent_resource, urls::FEED) {
+                return None;
+            }
         }
         Some((pure(&parent), record_of(resource)?))
     }
@@ -253,23 +257,24 @@ impl Db {
         changes
     }
 
-    fn entry_state(&self, feed: &str, entry: &str) -> Option<EntryState> {
-        let bytes = self
-            .kv
-            .get(Tree::PluginMeta, &state_key(feed, entry))
-            .ok()
-            .flatten()?;
-        serde_json::from_slice(&bytes).ok()
+    /// A row that does not read is an error: on the write path, forgetting
+    /// an entry's earlier rows or numbering from 1 again would lose them.
+    fn entry_state(&self, feed: &str, entry: &str) -> AtomicResult<Option<EntryState>> {
+        match self.kv.get(Tree::PluginMeta, &state_key(feed, entry))? {
+            Some(bytes) => Ok(Some(serde_json::from_slice(&bytes)?)),
+            None => Ok(None),
+        }
     }
 
     /// The highest sequence number of a feed's log (0 when empty).
-    pub fn feed_head(&self, feed: &str) -> u64 {
-        self.kv
-            .get(Tree::PluginMeta, &head_key(&pure(feed)))
-            .ok()
-            .flatten()
-            .and_then(|b| String::from_utf8(b).ok()?.parse().ok())
-            .unwrap_or(0)
+    pub fn feed_head(&self, feed: &str) -> AtomicResult<u64> {
+        match self.kv.get(Tree::PluginMeta, &head_key(&pure(feed)))? {
+            Some(bytes) => Ok(String::from_utf8(bytes)
+                .map_err(|e| e.to_string())?
+                .parse()
+                .map_err(|e: std::num::ParseIntError| e.to_string())?),
+            None => Ok(0),
+        }
     }
 
     /// Appends the row `change` makes, in `transaction`. `last` holds the
@@ -296,7 +301,7 @@ impl Db {
             key: published_key(&entry),
             val: record.as_ref().map(|_| feed.clone().into_bytes()),
         });
-        let previous = self.entry_state(&feed, &entry);
+        let previous = self.entry_state(&feed, &entry)?;
         let mut row = match record {
             Some(record) => record,
             None => match &previous {
@@ -316,7 +321,7 @@ impl Db {
         let seq_key = format!("feed:{feed}");
         let seq = match last.get(&seq_key) {
             Some(seq) => *seq,
-            None => self.feed_head(&feed),
+            None => self.feed_head(&feed)?,
         } + 1;
         last.insert(seq_key, seq);
 
@@ -373,7 +378,7 @@ impl Db {
     /// consumer cannot tell a short page from the end of the feed.
     pub fn feed_page(&self, feed: &str, after: u64, limit: usize) -> AtomicResult<FeedPage> {
         let feed = pure(feed);
-        let head = self.feed_head(&feed);
+        let head = self.feed_head(&feed)?;
         let prefix = format!("{LOG_PREFIX}{feed}/");
         let mut records: Vec<Json> = Vec::new();
         if let Some(first) = after.checked_add(1) {
@@ -659,7 +664,7 @@ mod tests {
         make_feed(&store, feed).await;
         let a = entry(&store, feed, "did:ad:offa", upsert("a", "One"));
         store.add_resource(&a).await.unwrap();
-        assert_eq!(store.feed_head(feed), 0);
+        assert_eq!(store.feed_head(feed).unwrap(), 0);
     }
 
     #[tokio::test]
@@ -714,7 +719,7 @@ mod tests {
             .await
             .unwrap();
         let trash_folder = pure(&trashed.get(urls::PARENT).unwrap().to_string());
-        assert_eq!(store.feed_head(&trash_folder), 0);
+        assert_eq!(store.feed_head(&trash_folder).unwrap(), 0);
 
         crate::trash::restore(&store, &subject, &drive)
             .await
@@ -734,7 +739,37 @@ mod tests {
             .await
             .unwrap();
         gone.destroy(&store).await.unwrap();
-        assert_eq!(store.feed_head(&feed), 4);
+        assert_eq!(store.feed_head(&feed).unwrap(), 4);
+    }
+
+    #[tokio::test]
+    async fn a_feed_pushed_with_its_entries_in_one_batch_logs_them() {
+        let store = Db::init_temp("feed_log_batch").await.unwrap();
+        store.set_serves_feeds(true);
+        let feed_subject = "did:ad:feedbatch";
+        let mut feed = Resource::new(feed_subject.into());
+        feed.set_unsafe(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::FEED.into()]),
+        )
+        .unwrap();
+        feed.set_unsafe(urls::NAME.into(), Value::String("Feed".into()))
+            .unwrap();
+        let a = entry(&store, feed_subject, "did:ad:batcha", upsert("a", "One"));
+        let b = entry(&store, feed_subject, "did:ad:batchb", upsert("b", "Two"));
+        store
+            .persist_replicated_resources(vec![(feed, None), (a, None), (b, None)])
+            .await
+            .unwrap();
+        assert_eq!(store.feed_head(feed_subject).unwrap(), 2);
+        assert_eq!(
+            store
+                .feed_snapshot(feed_subject, None, 10)
+                .unwrap()
+                .records
+                .len(),
+            2
+        );
     }
 
     impl FeedPage {
