@@ -52,12 +52,11 @@ export const AgentConfigItem: React.FC<AgentConfigItemProps> = ({
 
   const theme = useTheme();
   const { defaultAgentId, setDefaultAgentId } = useAIAgentConfig();
-  const { isProviderAvailable, defaultChatModel } = useAISettings();
+  const { isProviderAvailable, effectiveModel } = useAISettings();
 
   const isDefault = defaultAgentId === agent.id;
-  const providerDisabled = agent.model
-    ? !isProviderAvailable(agent.model.provider)
-    : !isProviderAvailable(defaultChatModel.provider);
+  const model = effectiveModel(agent.model);
+  const providerDisabled = !isProviderAvailable(model.provider);
 
   const contextItems: DropdownItem[] = [
     {
@@ -132,7 +131,7 @@ export const AgentConfigItem: React.FC<AgentConfigItemProps> = ({
               )}
             </Row>
             <AgentDescription>
-              {agent.model ? agent.model.id : 'Default model'}
+              {agent.model ? model.id : 'Default model'}
             </AgentDescription>
           </Column>
           <span style={{ flex: 1 }} />

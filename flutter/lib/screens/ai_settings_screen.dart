@@ -283,7 +283,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
               shared.SyncRow(
                 key: const Key('ai-mode-included'),
                 icon: Icons.auto_awesome_outlined,
-                title: 'Included AI',
+                title: 'atomic.place (included)',
                 subtitle: credits == null && !_loading
                     ? 'Your atomic.place account (not linked)'
                     : 'Your atomic.place account, paid with its credits',

@@ -65,7 +65,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     this.options = options;
   }
 
-  /** Use the configured personal provider when present, otherwise SaaS credits. */
+  /** Use the person's own provider when they chose one, otherwise SaaS credits. */
   public async runLiveTask(
     messages: AtomicUIMessage[],
     abortSignal: AbortSignal,
@@ -74,9 +74,11 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
       trimToLastSummary(messages),
     );
     const result = await generateText({
-      model: this.options.openRouterAPIKey
-        ? this.getModel(this.options.model)
-        : hostedVoiceModel(),
+      model:
+        this.options.openRouterAPIKey ||
+        this.options.model.provider === AIProvider.Ollama
+          ? this.getModel(this.options.model)
+          : hostedVoiceModel(),
       messages: await modelMessagesWithToolRecovery(prepared),
       system: `${await this._prepareSystemPrompt(this.options.selectedAgent.systemPrompt)}\nYou are handling a delegated request from a live voice conversation. Use the latest user request and its corrections. Perform only requested actions. Return a brief factual result suitable for speech, including whether actions actually succeeded.`,
       tools: this.options.tools,
