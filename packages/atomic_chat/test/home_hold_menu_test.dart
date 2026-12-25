@@ -26,7 +26,7 @@ ShellController _controller(WidgetTester tester) =>
 
 Future<TestGesture> _holdHome(WidgetTester tester) async {
   final gesture = await tester.startGesture(tester.getCenter(
-      find.byWidgetPredicate((w) => w is HoldFan && w.tooltip == 'Home')));
+      find.byWidgetPredicate((w) => w is HoldFan<HomeSection>)));
   await tester.pump(const Duration(milliseconds: 400));
   await tester.pump(const Duration(milliseconds: 200));
   return gesture;
@@ -55,7 +55,7 @@ void main() {
     final entries = _controller(tester).homeSections.value;
     expect([for (final e in entries) e.section], HomeSection.values);
     expect({for (final e in entries) if (e.hidden) e.section},
-        {HomeSection.drives, HomeSection.notifications});
+        HomeLayout.fresh.hidden);
     expect(entries.firstWhere((e) => e.section == HomeSection.drives).count, 2);
     expect(
         entries.firstWhere((e) => e.section == HomeSection.favorites).count, 1);
@@ -86,9 +86,11 @@ void main() {
     expect(entries.length, HomeSection.values.length);
     final drives = entries.firstWhere((e) => e.section == HomeSection.drives);
     expect(drives.hidden, isTrue);
-    expect(entries.where((e) => e.hidden).length, 1);
+    // Sections the saved layout does not name start as on a new device.
+    expect({for (final e in entries) if (e.hidden) e.section},
+        HomeLayout.fresh.hidden);
     final gesture = await _holdHome(tester);
-    expect(find.text('hidden'), findsOneWidget);
+    expect(find.text('hidden'), findsWidgets);
     await gesture.up();
     await tester.pumpAndSettle();
   });
@@ -176,14 +178,14 @@ void main() {
         lessThanOrEqualTo(420));
   });
 
-  testWidgets('a tap on Home goes home', (tester) async {
+  testWidgets('a tap on Menu goes home', (tester) async {
     await tester.pumpWidget(_shell(api));
     await tester.pumpAndSettle();
     _controller(tester).openPage<void>(
         ShellPage.settings, (_) => const Scaffold(body: Text('a page')));
     await tester.pump(const Duration(milliseconds: 600));
     expect(_controller(tester).atHome, isFalse);
-    await tester.tap(find.byTooltip('Home'));
+    await tester.tap(find.byTooltip('Menu'));
     await tester.pumpAndSettle();
     expect(_controller(tester).atHome, isTrue);
     expect(find.text('Starred doc'), findsOneWidget);

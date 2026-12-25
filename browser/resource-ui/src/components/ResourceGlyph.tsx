@@ -12,7 +12,7 @@ import {
   type Resource,
 } from '@tomic/react';
 import type { IconType } from 'react-icons';
-import { FaAtom } from 'react-icons/fa6';
+import { LuAtom } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { getIconForClass } from '../helpers/iconMap.js';
 import { useTaskDone } from '../hooks/useTaskDone.js';
@@ -73,7 +73,7 @@ export function ResourceGlyph({
   const Icon =
     fallbackIcon ?? getIconForClass(isA[0], undefined, classShortname);
 
-  if (!fallbackIcon && Icon === FaAtom) {
+  if (!fallbackIcon && Icon === LuAtom) {
     return (
       <RowGlyph
         resource={resource}
@@ -116,7 +116,7 @@ function RowGlyph({
     return <TaskStateIcon done={done} className={className} />;
   }
 
-  return <FaAtom className={className} />;
+  return <LuAtom className={className} />;
 }
 
 interface GlyphImageProps {

@@ -29,7 +29,7 @@ test.describe('onboarding', signInJourney, () => {
 
     // Wait for the profile step (after identity is created)
     await expect(
-      page.getByRole('heading', { name: 'How your colleagues see you' }),
+      page.getByRole('heading', { name: 'How others see you' }),
     ).toBeVisible({ timeout: 10000 });
 
     // Set a profile name — a private home drive is created automatically
@@ -43,8 +43,7 @@ test.describe('onboarding', signInJourney, () => {
       timeout: 5000,
     });
 
-    // Secret step — the secret includes the drive URL. Headed "This is your
-    // account" since the passkey-first rework: on a self-hosted server there
+    // Secret step — the secret includes the drive URL. On a self-hosted server there
     // is no passkey-wrapped backup to fall back on, so the secret is still
     // shown here and this remains the step that hands it over.
     // Behind the drive creation above, which is several signed commits before
@@ -54,7 +53,7 @@ test.describe('onboarding', signInJourney, () => {
     // attempts. 30s is what the other write-then-read-back waits in this suite
     // carry; anything near it is a hang rather than slowness.
     await expect(
-      page.getByRole('heading', { name: 'This is your account' }),
+      page.getByRole('heading', { name: 'Save your secret' }),
     ).toBeVisible({ timeout: 30000 });
 
     // Get the secret from the code block BEFORE signing out

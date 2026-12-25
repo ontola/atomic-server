@@ -16,7 +16,6 @@ import { Button } from '@tomic/ui/components/Button';
 import { useSettings } from '@helpers/AppSettings';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
-import { useLocalStorage } from '@hooks/useLocalStorage';
 import {
   onboardingKeys,
   useEditedWelcomeDocument,
@@ -24,7 +23,7 @@ import {
 } from '@hooks/useOnboardingProgress';
 import { useUserSetting, userSettingProps } from '@hooks/useUserSetting';
 import { getAccountServiceUrl } from '@helpers/managed/cloudSync';
-import { newWelcomeDrive } from '@helpers/startWelcomeDrive';
+import { showAppAI } from '../../embed/settings';
 import { installTarget } from '@helpers/tasks/installation';
 import {
   findOnboardingBoard,
@@ -33,102 +32,105 @@ import {
   syncOnboardingBoard,
   type OnboardingBoard,
   type OnboardingTask,
-  type WelcomeTable,
 } from '@helpers/tasks/onboardingBoard';
 
-/** Stored in the current language, just like the Welcome document. */
+/** Stored in the current language, just like the Welcome document. In a new
+ * account (`workspace`) that document lists them, the first steps apart from
+ * those marked `more`. */
 export function practiceTasks(
   workspace: boolean,
   ai: boolean,
 ): OnboardingTask[] {
-  const tasks: OnboardingTask[] = [
-    {
-      id: 'profile',
-      title: 'Set your name',
-      description:
-        'Open your profile, enter the name others will see and press Enter.',
-    },
-  ];
+  const tasks: OnboardingTask[] = [];
+  const more: OnboardingTask[] = [];
+
+  // First something to try, then what asks you to fill something in.
+  if (workspace)
+    tasks.push({
+      id: 'edit',
+      title: 'Edit this document',
+      description: 'Type a sentence or select some text and make it bold.',
+    });
+
+  tasks.push({
+    id: 'profile',
+    title: 'Set your name',
+    description: 'Enter the name others will see and press Enter.',
+  });
 
   if (workspace)
-    tasks.push(
-      {
-        id: 'name',
-        title: 'Name your drive',
-        description:
-          'Open your welcome drive from the top of the sidebar. Click the title, type a new name and press Enter.',
-      },
-      {
-        id: 'edit',
-        title: 'Edit the document',
-        description: 'Type a sentence or select some text and make it bold.',
-      },
-      {
-        id: 'create',
-        title: 'Make something',
-        description:
-          'Choose New in the sidebar and add something of your choice to your welcome drive.',
-      },
-      {
-        id: 'invite',
-        title: 'Invite someone',
-        description:
-          'If you want to collaborate, open your welcome drive and choose Share. Check who can read the drive before sending an invitation. You can also check off this task to skip it.',
-      },
-    );
+    tasks.push({
+      id: 'name',
+      title: 'Name your drive',
+      description: 'Type a new name for this drive and press Enter.',
+    });
 
+  // Before inviting: an email invitation needs an account.
   if (workspace && getAccountServiceUrl())
     tasks.push({
       id: 'save',
       title: 'Register with email',
       description:
-        'Open Sync & devices in Settings to link your email address.',
+        'Register to keep a backup of your work and open it on your other devices.',
     });
 
-  tasks.push(
+  if (workspace)
+    tasks.push({
+      id: 'invite',
+      title: 'Invite someone',
+      description:
+        'Send an invitation or copy an invite link to work on this drive together. Working alone? Check off this task to skip it.',
+    });
+
+  more.push(
     {
       id: 'table',
       title: 'Make a table',
       description:
-        'Choose New, then Table. Try a template or add your own columns. Switch to a board view to arrange rows by status.',
+        'Pick a template or start with an empty table and add your own columns.',
     },
     {
       id: 'form',
       title: 'Make a form',
-      description:
-        'Choose New, then Form. Add a question and preview the form before you share it.',
+      description: 'Add a question and preview the form before you share it.',
     },
     {
       id: 'message',
       title: 'Send a message',
       description:
-        'Open Messages in the sidebar. Choose the plus button, pick a person and send a message.',
+        'Pick someone who joined your drive and send them a message. Nobody here yet? Invite someone first.',
     },
   );
 
   if (ai)
-    tasks.push(
+    more.push(
       {
         id: 'ai',
         title: 'Talk to the AI',
-        description:
-          'Open AI and ask it to suggest a checklist for your next project.',
+        description: 'Ask it to suggest a checklist for your next project.',
       },
       {
         id: 'app',
         title: 'Build an app with AI',
         description:
-          'Start a new AI chat and describe the app you want. Try asking for a dashboard for one of your tables.',
+          'Describe the app you want in a new AI chat. Try asking for a dashboard for one of your tables.',
       },
     );
 
-  tasks.push(
+  more.push({
+    id: 'connect',
+    title: 'Connect an app',
+    description:
+      'Install an app from the catalog, or connect a service you already use. In New, search for one by name.',
+  });
+
+  more.push(
     installTarget() === 'mobile'
       ? {
           id: 'mobile',
           title: 'Add Atomic to your home screen',
           description:
-            'Open Atomic in your mobile browser. Choose Add to Home Screen from the Share menu or Install app from the browser menu. Open Atomic from the new icon.',
+            'Choose Add to Home Screen from the Share menu of your browser, or Install app from its menu. Then open Atomic from the new icon.',
         }
       : {
           id: 'desktop',
@@ -140,25 +142,25 @@ export function practiceTasks(
       id: 'timer',
       title: 'Track time on this task',
       description:
-        'Open My tasks and press Play beside this task. Pause the timer to finish the task. You can review your private time log in My tasks.',
+        'Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks.',
     },
     {
       id: 'finish',
       title: 'Check off this task',
       description:
-        'Click the circle to the left of the title in My tasks. Find the task again under Done to reopen it.',
+        'Click the circle to the left of the title. You find the task again under Done in My tasks.',
     },
   );
 
-  return tasks;
+  return [...tasks, ...more.map(task => ({ ...task, more: true }))];
 }
 
-/** No onboarding UI here. Only a just-created Welcome drive may request an
- * automatic install. Returning users can opt in from their own My tasks. */
+/** No onboarding UI here: it checks off what was done. A new account gets its
+ * tasks with its Welcome drive (`startWelcomeDrive`); returning users can opt
+ * in from their own My tasks. */
 export function OnboardingTasks() {
   const { drive } = useSettings();
   const [agent] = useCurrentAgent();
-  const store = useStore();
   const resource = useResource(drive);
   const [writers] = useArray(resource, core.properties.write);
   const [readers] = useArray(resource, core.properties.read);
@@ -169,12 +171,6 @@ export function OnboardingTasks() {
     onboardingKeys.welcomeDrive(agent?.subject),
     undefined,
   );
-  const [hidden] = useLocalStorage<string[]>(
-    'atomic.sidebar-hidden-panels',
-    [],
-  );
-  const fresh = newWelcomeDrive.get(store);
-  const welcomeTable = fresh?.drive === drive ? fresh : undefined;
 
   if (!agent?.subject || !canEdit || !drive) return null;
   const me = canonicalizeScheme(agent.subject);
@@ -183,9 +179,8 @@ export function OnboardingTasks() {
   if (
     !home &&
     (writers?.[0] !== agent.subject ||
-      (!welcomeTable &&
-        (!welcome ||
-          canonicalizeScheme(welcome) !== canonicalizeScheme(drive))))
+      !welcome ||
+      canonicalizeScheme(welcome) !== canonicalizeScheme(drive))
   )
     return null;
 
@@ -195,11 +190,6 @@ export function OnboardingTasks() {
       drive={resource}
       me={agent.subject}
       home={home}
-      seedTable={
-        !home && !hidden.includes('gettingstarted') && !hidden.includes('tasks')
-          ? welcomeTable
-          : undefined
-      }
     />
   );
 }
@@ -208,50 +198,26 @@ function WatchBoard({
   drive,
   me,
   home,
-  seedTable,
 }: {
   drive: Resource;
   me: string;
   home: boolean;
-  seedTable?: WelcomeTable;
 }) {
   const store = useStore();
-  const { enableAI } = useAISettings();
   const [board, setBoard] = useState<OnboardingBoard>();
-  const edited = useEditedWelcomeDocument(
-    seedTable?.document,
-    board?.rows.edit,
-  );
-  const [, setOpen] = useLocalStorage('tasksPanelHeight.open', false);
+  const edited = useEditedWelcomeDocument(board?.rows.edit);
 
   useEffect(() => {
     let cancelled = false;
 
-    const load = async (table?: WelcomeTable) => {
-      const current = table
-        ? await installOnboardingBoard(
-            store,
-            me,
-            'Getting started',
-            practiceTasks(true, enableAI),
-            table,
-          )
-        : await findOnboardingBoard(store, me);
-      if (cancelled) return;
-
-      if (table) {
-        newWelcomeDrive.delete(store);
-        setOpen(true);
-      }
-
-      setBoard(current);
+    const load = async () => {
+      const current = await findOnboardingBoard(store, me);
+      if (!cancelled) setBoard(current);
     };
 
-    void load(seedTable).catch(error => {
+    void load().catch(() => {
       // On an existing account no onboarding is expected, and a private
       // drive that became shared must never participate.
-      if (seedTable && !cancelled)
-        console.warn('Could not add practice tasks', error);
     });
     const off = store.on(StoreEvents.ResourceManuallyCreated, resource => {
       if (resource.get(core.properties.localId) === ONBOARDING_BOARD_ID)
@@ -264,7 +230,7 @@ function WatchBoard({
       cancelled = true;
       off();
     };
-  }, [store, me, seedTable, drive.subject, enableAI, setOpen]);
+  }, [store, me, drive.subject]);
 
   // A private drive already has the practice table. Its contents cannot
   // count as progress on a task about the separate Welcome drive.
@@ -289,8 +255,9 @@ function Progress({
   const { steps, advancedSteps } = useOnboardingProgress(
     drive.subject,
     name,
-    board.table,
+    board,
     edited,
+    !!board.rows.connect,
   );
   const completed = [...steps, ...advancedSteps].filter(
     step => step.done && board.rows[step.id],
@@ -320,7 +287,7 @@ export function StartOnboardingButton() {
 
 function StartButton({ me }: { me: string }) {
   const store = useStore();
-  const { enableAI } = useAISettings();
+  const { enableAI, needsAccountForAI } = useAISettings();
   const [available, setAvailable] = useState(false);
   const [pending, setPending] = useState(false);
 
@@ -349,7 +316,7 @@ function StartButton({ me }: { me: string }) {
         store,
         me,
         'Getting started',
-        practiceTasks(false, enableAI),
+        practiceTasks(false, showAppAI(enableAI) || needsAccountForAI),
       );
       setAvailable(false);
       await store.notifyResourceManuallyCreated(

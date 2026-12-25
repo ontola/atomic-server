@@ -16,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -29,11 +30,9 @@ import java.util.concurrent.TimeUnit
 class TaskTileTest {
     private val service = Robolectric.buildService(TaskTile::class.java).create().get()
     private var click = ""
-    private val calls = mutableListOf<String>()
-    private val a = "a".repeat(32)
-    private val b = "b".repeat(32)
+    private val calls = mutableListOf<String?>()
 
-    private fun render(name: String, result: Result<Snapshot>, width: Int = 192, tap: String = ""): FrameLayout {
+    private fun render(name: String, result: Result<Snapshot?>, width: Int = 192, tap: String = ""): FrameLayout {
         val root = FrameLayout(service)
         val px = (width * service.resources.displayMetrics.density).toInt()
         val spec = View.MeasureSpec.makeMeasureSpec(px, View.MeasureSpec.EXACTLY)
@@ -75,11 +74,15 @@ class TaskTileTest {
 
     private fun labels(root: View) = children(root).filterIsInstance<TextView>().map { it.text.toString() }
 
-    private val list = Snapshot(3, listOf(
-        Item(a, "Plantjes water geven", LocalDate.now().toString()),
-        Item(b, "Vaatwasser uitruimen", ""),
-        Item("c".repeat(32), "Vitamines", ""),
-    ))
+    private val plants = Item("a", "Plantjes water geven", LocalDate.now().toString())
+    private val dishes = Item("b", "Vaatwasser uitruimen", "")
+    private val vitamins = Item("c", "Vitamines", "")
+    private val list = Snapshot(3, listOf(plants, dishes, vitamins), "me")
+
+    private fun tap(button: View) {
+        assertTrue(button.performClick())
+        shadowOf(Looper.getMainLooper()).idle()
+    }
 
     @Test fun onlyTheLeftBoxesCheckTheVisibleTasks() {
         for (size in listOf(160, 170, 192, 220)) {
@@ -88,24 +91,65 @@ class TaskTileTest {
             assertTrue(labels(root).any { it.contains("Vaatwasser") })
             assertFalse(labels(root).contains("Vitamines"))
             assertTrue(labels(root).contains("Alle taken"))
-            val buttons = children(root).filter { it.isClickable }
-            assertEquals(7, buttons.size)
+            // The + has its own test.
+            val buttons = children(root).filter { it.isClickable } - plus(root).toSet()
+            assertEquals(6, buttons.size)
             val density = service.resources.displayMetrics.density
-            listOf(a, b).forEachIndexed { index, token ->
-                val box = buttons[index * 2 + 1]
+            listOf(plants, dishes).forEachIndexed { index, item ->
+                val box = buttons[index * 2]
                 assertTrue(box.width >= 48 * density && box.height >= 48 * density)
                 val point = IntArray(2)
                 box.getLocationOnScreen(point)
                 assertTrue(point[0] + box.width < root.width / 2)
-                assertTrue(box.performClick())
-                shadowOf(Looper.getMainLooper()).idle()
-                assertEquals("done/$token/0", click)
+                tap(box)
+                assertEquals("done/${item.key("me")}/0", click)
             }
-            assertTrue(buttons.first().performClick())
-            shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("list", click)
         }
-        assertEquals(List(4) { "list" }, calls)
+        assertEquals(List(4) { null }, calls)
+    }
+
+    private fun plus(root: View) = children(root).filter { it.isClickable && it.contentDescription == "Nieuwe taak" }
+
+    @Test fun thePlusIsThereWhereItIsBigEnough() {
+        val one = Snapshot(1, listOf(plants), "me")
+        val none = Snapshot(0, emptyList(), "me")
+        for ((snapshot, name, from) in listOf(
+            Triple(list, "", 200), Triple(one, "-een", 160), Triple(none, "-klaar", 160))) {
+            for (size in listOf(160, 170, 192, 200, 220)) {
+                val root = render("Tegel-plus$name-$size", Result.success(snapshot), size)
+                val buttons = plus(root)
+                if (size < from) {
+                    // Two tasks on a small screen: in the list of the app.
+                    assertTrue(buttons.isEmpty())
+                    continue
+                }
+                val density = service.resources.displayMetrics.density
+                val button = buttons.single()
+                assertTrue(button.width >= 48 * density && button.height >= 48 * density)
+                tap(button)
+                val opened = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+                assertEquals(TasksActivity::class.java.name, opened.component?.className)
+                assertTrue(opened.getBooleanExtra(TasksActivity.ADD, false))
+            }
+        }
+        // Nobody would receive it.
+        assertTrue(plus(render("Geen-lijst", Result.success(null))).isEmpty())
+        assertTrue(plus(render("Mislukt", Result.failure(Exception()))).isEmpty())
+    }
+
+    @Test fun aNewTaskThatWaitsIsNotAllCaughtUp() {
+        val new = Snapshot(1, emptyList(), "me", 1, added = listOf(Added("me", "1", "Melk", 1)))
+        val root = render("Tegel-wacht", Result.success(new))
+        assertTrue(labels(root).containsAll(listOf("1 open", "1 wacht op je telefoon")))
+        assertFalse(labels(root).contains("Alles klaar"))
+    }
+
+    @Test fun aTitleOpensItsOwnTask() {
+        val root = render("Tegel", Result.success(list))
+        tap(children(root).filter { it.isClickable }[3])
+        val opened = shadowOf(RuntimeEnvironment.getApplication()).nextStartedActivity
+        assertEquals(TaskActivity::class.java.name, opened.component?.className)
+        assertEquals("b", opened.getStringExtra(TaskActivity.ID))
     }
 
     @Test fun tilePickerPreviewDutch() {
@@ -115,73 +159,82 @@ class TaskTileTest {
     @Test @Config(qualifiers = "en-rUS-round-xhdpi")
     fun tilePickerPreviewEnglish() {
         render("preview-en", Result.success(Snapshot(3, listOf(
-            Item(a, "Water the plants", ""),
-            Item(b, "Unload the dishwasher", "")
+            Item("a", "Water the plants", LocalDate.now().toString()),
+            Item("b", "Unload the dishwasher", ""),
+            Item("c", "Vitamins", "")
         ))), 200)
     }
 
-    @Test fun pageArrowsReadWithoutCheckingAndTheLastTaskUsesItsOwnHandle() {
+    @Test fun pageArrowsReadWithoutCheckingAndTheLastTaskUsesItsOwnKey() {
         val first = render("First", Result.success(list))
-        fun tap(button: View) {
-            assertTrue(button.performClick())
-            shadowOf(Looper.getMainLooper()).idle()
-        }
         tap(children(first).last { it.isClickable })
         assertEquals("page/2", click)
         val second = render("Second", Result.success(list), tap = click)
         assertTrue(labels(second).contains("Vitamines"))
         assertFalse(labels(second).any { it.contains("Plantjes") })
         val buttons = children(second).filter { it.isClickable }
-        tap(buttons[3])
+        tap(buttons[2])
         assertEquals("page/0", click)
-        tap(buttons[1])
-        val token = "c".repeat(32)
-        assertEquals("done/$token/2", click)
+        tap(buttons[0])
+        val key = vitamins.key("me")
+        assertEquals("done/$key/2", click)
         val done = render("LastRemoved", Result.success(Snapshot(2, list.items.take(2))), tap = click)
         assertTrue(labels(done).any { it.contains("Plantjes") })
-        assertEquals(listOf("list", "list", token), calls)
+        assertEquals(listOf(null, null, key), calls)
     }
 
-    @Test fun pagingAcrossPhoneBatchesAndBackAfterTheLastTask() {
-        val tasks = List(25) { Item(it.toString(16).padStart(32, '0'), "Task $it", "") }
-        val first = Snapshot(25, tasks.take(24), next = "list/24")
-        val next = Snapshot(25, tasks.drop(24), previous = "list/0")
-        val before = render("Page12", Result.success(first), tap = "page/22")
-        assertTrue(labels(before).contains("Task 23"))
-        val after = render("Page13", Result.success(next), tap = "page/24")
-        assertTrue(labels(after).contains("Task 24"))
-        val token = tasks.last().action
-        val done = render("Page12Again", Result.success(first.copy(count = 24)), tap = "done/$token/24")
-        assertTrue(labels(done).contains("Task 23"))
-        assertEquals(listOf("list", "list/24", token), calls)
+    @Test fun pagingStopsAtTheTasksThatFitOnTheWatch() {
+        val tasks = List(200) { Item("$it", "Task $it", "") }
+        val end = render("Laatste", Result.success(Snapshot(250, tasks)), tap = "page/400")
+        assertTrue(labels(end).contains("250 open"))
+        assertTrue(labels(end).contains("Task 199"))
     }
 
-    @Test fun aCheckUsesTheSelectedTokenOnceThenRendersTheReply() {
-        val updated = Snapshot(2, listOf(list.items.first(), list.items.last()))
-        val root = render("Afgevinkt", Result.success(updated), tap = "done/$b")
-        assertEquals(listOf(b), calls)
+    @Test fun aCheckUsesTheSelectedKeyOnceThenRendersTheResult() {
+        val key = dishes.key("me")
+        val updated = Snapshot(2, listOf(plants, vitamins), checked = true)
+        val root = render("Afgevinkt", Result.success(updated), tap = "done/$key/0")
+        assertEquals(listOf(key), calls)
         assertTrue(labels(root).contains("✓  2 open"))
         assertTrue(labels(root).contains("Vitamines"))
         assertFalse(labels(root).any { it.contains("Vaatwasser") })
+        // An old tile: the row is gone, so nothing was saved.
+        val old = render("Verlopen", Result.success(updated.copy(checked = false)), tap = "done/$key/0")
+        assertTrue(labels(old).contains("2 open"))
     }
 
-    @Test fun emptyAndDisconnectedAreDistinct() {
+    @Test fun aRoutineShowsItsProgressEvenWithALongTitle() {
+        for (size in listOf(160, 192)) {
+            val root = render("Voortgang-$size", Result.success(Snapshot(2, listOf(
+                Item("a", "Twee keer per week naar de sportschool", "", "1/2"),
+                Item("b", "Water drinken", "", "0.25/1 L")
+            ))), size)
+            val shown = children(root).filterIsInstance<TextView>()
+            for (progress in listOf("1/2", "0.25/1 L")) {
+                val label = shown.single { it.text.toString() == progress }
+                assertTrue(label.height > 0)
+                assertEquals(0, label.layout.getEllipsisCount(0))
+            }
+        }
+    }
+
+    /** The app shows the same line, see TasksActivityTest. */
+    @Test fun theDueDateIsUnderTheTitle() {
+        val today = LocalDate.now()
+        val root = render("Datum", Result.success(Snapshot(2, listOf(
+            Item("a", "Sporten", today.toString(), "1/2"),
+            Item("b", "Vaatwasser uitruimen", today.plusDays(1).toString())
+        ))))
+        assertTrue(labels(root).containsAll(listOf("Sporten", "1/2 · Vandaag", "Vaatwasser uitruimen", "Morgen")))
+    }
+
+    @Test fun emptyNoListAndFailureAreDistinct() {
         val empty = render("Klaar", Result.success(Snapshot(0, emptyList())))
         assertTrue(labels(empty).contains("Alles klaar"))
-        val offline = render("Offline", Result.failure(Exception("no phone")), 170)
-        assertTrue(labels(offline).any { it.contains(service.getString(R.string.phone_app_name)) })
-        assertTrue(labels(offline).contains("Vernieuwen"))
-        assertTrue(children(offline).first { it.isClickable }.performClick())
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("list", click)
-    }
-
-    @Test fun aMissingReplyAndAnExpiredCheckNeverRetryTheWrite() {
-        val lost = render("Onbekend", Result.failure(Exception()), tap = "done/$a")
-        assertTrue(labels(lost).contains(service.getString(R.string.unknown)))
-        val stale = render("Verlopen", Result.failure(StaleAction()), tap = "done/$b")
-        assertTrue(labels(stale).contains(service.getString(R.string.stale)))
-        service.load(192, "done/list/24") { calls.add(it); list }
-        assertEquals(listOf(a, b, "list"), calls)
+        val none = render("Geen-lijst", Result.success(null), 170)
+        assertEquals(listOf(service.getString(R.string.connect, service.getString(R.string.phone_app_name)), "Alle taken"), labels(none))
+        val failed = render("Mislukt", Result.failure(Exception()), tap = "done/${plants.key("me")}/0")
+        assertTrue(labels(failed).contains(service.getString(R.string.failed)))
+        assertTrue(labels(failed).contains("Alle taken"))
     }
 }

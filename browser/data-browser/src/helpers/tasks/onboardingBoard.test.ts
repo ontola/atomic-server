@@ -11,6 +11,7 @@ import { buildTableFromSpec } from '@tomic/table-page/TablePage/createTableFromS
 import {
   findOnboardingBoard,
   installOnboardingBoard,
+  installWelcomeTasks,
   onboardingTaskId,
   syncOnboardingBoard,
 } from './onboardingBoard';
@@ -38,7 +39,7 @@ const steps = [
 function fake(subject: string, values: Record<string, unknown> = {}) {
   return {
     subject,
-    hasClasses: () => true,
+    hasClasses: (_: string) => true,
     canWrite: async () => [true],
     getSubjects: (prop: string) => values[prop] ?? [],
     get: (prop: string) => values[prop],
@@ -70,6 +71,7 @@ function world() {
     columns: {},
     tags: {},
     rowSubjects: [],
+    views: {},
   });
   const store = {
     getDrive: () => 'shared',
@@ -169,55 +171,101 @@ it('does not seed on lookup or install into an account that became shared', asyn
   expect(store.newResource).not.toHaveBeenCalled();
 });
 
-it('uses only the supplied Welcome table and stops progress after sharing it', async () => {
+const EDIT = {
+  id: 'edit',
+  title: 'Bewerk dit document',
+  description: 'Typ iets.',
+} as const;
+
+/** A Welcome drive as `startWelcomeDrive` makes it, with its document. */
+async function welcomeWorld() {
+  const made = world();
+  const { store, resources, drive } = made;
+  const welcome = fake('welcome', { [core.properties.write]: [me] });
+  const document = fake('document', { [parent]: welcome.subject });
+  document.hasClasses = (cls: string) => cls === dataBrowser.classes.documentV2;
+  resources.set(welcome.subject, welcome).set(document.subject, document);
+  await drive.set(preferencesSchema.properties.welcomeDrive, welcome.subject);
+  vi.spyOn(CollectionBuilder.prototype, 'build').mockImplementation(
+    () =>
+      [...resources.values()]
+        .filter(r => r.get(parent) === document.subject)
+        .map(r => r.subject) as never,
+  );
+  const write = vi.fn(async () => {});
+  const install = () =>
+    installWelcomeTasks(
+      store,
+      me,
+      { drive: welcome.subject, document: document.subject },
+      [EDIT, ...steps],
+      write,
+    );
+
+  return { ...made, welcome, document, write, install };
+}
+
+it('puts the tasks of a new account in its Welcome document, and never fills one back in', async () => {
+  const { store, resources, document, write, install, welcome } =
+    await welcomeWorld();
+  await install();
+  expect(buildTableFromSpec).not.toHaveBeenCalled();
+  expect(document.get(localId)).toBe('atomic.welcome.tasks.v1');
+  const board = (await findOnboardingBoard(store, me))!;
+  expect(board).toMatchObject({ table: document.subject, inDocument: true });
+  expect(write).toHaveBeenCalledExactlyOnceWith(document, board.rows);
+  // A document task like any other, that says which step it is.
+  const timer = resources.get(board.rows.timer!)!;
+  expect(timer.get(parent)).toBe(document.subject);
+  expect(timer.get(dataBrowser.properties.about)).toBe(document.subject);
+  expect(timer.get(localId)).toBe('atomic.onboarding.v1:timer');
+  expect(timer.get(assignees)).toEqual([me]);
+
+  resources.delete(board.rows.finish!);
+  await syncOnboardingBoard(store, me, board, [
+    { id: 'timer', done: true },
+    { id: 'finish', done: true },
+  ]);
+  expect(timer.get(completedAt)).toBeTypeOf('number');
+  expect((await findOnboardingBoard(store, me))!.rows.finish).toBeUndefined();
+
+  // Shared: nothing is written there any more.
+  await welcome.set(read, ['someone else']);
+  await syncOnboardingBoard(store, me, board, [{ id: 'edit', done: true }]);
+  expect(resources.get(board.rows.edit!)!.get(completedAt)).toBeUndefined();
+});
+
+it('refuses to add tasks when another person has access', async () => {
+  const { store, welcome, document, write, install } = await welcomeWorld();
+  await welcome.set(core.properties.write, [me, 'another writer']);
+  await expect(install()).rejects.toThrow('no longer private');
+  expect(store.newResource).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+  expect(document.save).not.toHaveBeenCalled();
+});
+
+it('keeps the Tasks table of an older Welcome drive working', async () => {
   const { store, table, resources, drive } = world();
   const welcome = fake('welcome', { [core.properties.write]: [me] });
   resources.set(welcome.subject, welcome);
   await drive.set(preferencesSchema.properties.welcomeDrive, welcome.subject);
   await table.set(parent, welcome.subject);
-  const welcomeSteps = [
-    ...steps,
-    { id: 'edit', title: 'Bewerk het document', description: 'Typ iets.' },
-  ] as const;
-  const install = () =>
-    installOnboardingBoard(store, me, 'Tasks', welcomeSteps, {
-      drive: welcome.subject,
-      table: table.subject,
-      document: 'original-document',
-    });
-  const board = await install();
-  expect(board.table).toBe(table.subject);
-  expect(await install()).toEqual(board);
-  expect(buildTableFromSpec).not.toHaveBeenCalled();
-  expect(store.newResource).toHaveBeenCalledTimes(welcomeSteps.length);
-  expect(
-    resources.get(board.rows.edit!)!.get(dataBrowser.properties.about),
-  ).toBe('original-document');
-  const timer = resources.get(board.rows.timer!)!;
-  expect(timer.get(parent)).toBe(table.subject);
-  expect(timer.get(localId)).toBe('atomic.onboarding.v1:timer');
-  await welcome.set(read, ['someone else']);
-  await syncOnboardingBoard(store, me, board, [{ id: 'timer', done: true }]);
-  expect(timer.get(completedAt)).toBeUndefined();
-});
-
-it('refuses to seed a drive when another person has access', async () => {
-  const { store, table, resources, drive } = world();
-  const welcome = fake('welcome', {
-    [core.properties.write]: [me, 'another writer'],
+  await table.set(localId, 'atomic.welcome.tasks.v1');
+  table.hasClasses = (cls: string) => cls === dataBrowser.classes.table;
+  const row = fake('old', {
+    [parent]: table.subject,
+    [localId]: 'atomic.onboarding.v1:timer',
+    [assignees]: [me],
   });
-  resources.set(welcome.subject, welcome);
-  await drive.set(preferencesSchema.properties.welcomeDrive, welcome.subject);
-  await table.set(parent, welcome.subject);
-  await expect(
-    installOnboardingBoard(store, me, 'Tasks', steps, {
-      drive: welcome.subject,
-      table: table.subject,
-      document: 'original-document',
-    }),
-  ).rejects.toThrow('no longer private');
-  expect(store.newResource).not.toHaveBeenCalled();
-  expect(table.save).not.toHaveBeenCalled();
+  resources.set(row.subject, row);
+  const board = (await findOnboardingBoard(store, me))!;
+  expect(board).toEqual({
+    table: table.subject,
+    rows: { timer: row.subject },
+    inDocument: false,
+  });
+  await syncOnboardingBoard(store, me, board, [{ id: 'timer', done: true }]);
+  expect(row.get(completedAt)).toBeTypeOf('number');
 });
 
 it('resumes interrupted setup without duplicating an existing task', async () => {

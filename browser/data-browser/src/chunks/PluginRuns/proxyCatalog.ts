@@ -36,8 +36,9 @@ export type ProxyCatalogState =
 /**
  * React-side discovery, always tied to the current proxy setting.
  * An unavailable proxy is an explicit error, never an empty catalog.
+ * Nothing is fetched while `enabled` is false; the state stays `loading`.
  */
-export function useProxyCatalog(): ProxyCatalogState {
+export function useProxyCatalog(enabled = true): ProxyCatalogState {
   const origin = useIntegrationProxy();
   const [state, setState] = useState<ProxyCatalogState>({
     status: 'loading',
@@ -45,6 +46,7 @@ export function useProxyCatalog(): ProxyCatalogState {
   });
 
   useEffect(() => {
+    if (!enabled) return;
     let current = true;
     setState({ status: 'loading', origin });
 
@@ -62,7 +64,7 @@ export function useProxyCatalog(): ProxyCatalogState {
     return () => {
       current = false;
     };
-  }, [origin]);
+  }, [origin, enabled]);
 
   return state.origin === origin ? state : { status: 'loading', origin };
 }

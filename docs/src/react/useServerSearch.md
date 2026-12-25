@@ -3,6 +3,16 @@
 AtomicServer has a very powerful full-text search feature and Atomic React makes it super easy to use.
 The `useServerSearch` hook takes a search query and optionally additional filters and returns a list of results.
 
+All words in the query must match. Someone who searches can also type:
+
+- `"heating network"` for these words, spelled like this and in a row
+- `-draft` or `-"old version"` to leave something out
+- `budget OR costs` when one of them is enough
+
+A word of five letters or more is also found inside longer words, such as `begroting` in `meerjarenbegroting`. Put it in quotes to leave those out.
+
+Quoted words that occur in very many documents may not turn up every match, because only the best few hundred candidates are checked. `incomplete` is then `true`. Adding another word helps.
+
 Here we build a component that renders a search input and shows a list of results as you type.
 
 ```jsx
@@ -65,3 +75,4 @@ Returns an object with the following fields:
 - `results: string[]` - An array with the subjects of resources that match the search query.
 - `loading: boolean` - Whether the search is still loading.
 - `error: Error | undefined` - If an error occurred during the search, it will be stored here.
+- `incomplete: boolean` - Matches may be missing, because too many resources contain the words to check them all. A server only reports this when `parents` is set and the current agent may read all of them.

@@ -715,6 +715,11 @@ async fn prefix_scans_match_exhaustive_postings() {
         ("one", "Avocado avocado avow café", "Avocado abcdefghijklm"),
         ("two", "Avocado abcdefghijklmno", "Avow avo abcxefghijklm"),
         ("three", "Avacado avo caféine", "Avocado avocado"),
+        (
+            "four",
+            "Winteravocadotaart xabcdefghijklmno",
+            "winteravocado",
+        ),
     ] {
         let r = plain(
             &store,
@@ -757,7 +762,8 @@ async fn prefix_scans_match_exhaustive_postings() {
             if fields.contains(&field)
                 && (term.starts_with(q)
                     || edits.iter().any(|e| term.starts_with(e.as_str()))
-                    || (len > 12 && min_prefix_levenshtein(q, term) <= 1))
+                    || (len > 12 && min_prefix_levenshtein(q, term) <= 1)
+                    || (len >= 5 && term.chars().count() >= 12 && term.contains(q)))
             {
                 expected
                     .entry((field, term.to_owned()))
@@ -860,6 +866,32 @@ async fn trigrams_cover_long_terms_only() {
 
     let hits = query(&store, "internationalizaton", &opts_parents(&drive)).unwrap();
     assert_eq!(subjects(&hits), vec!["atomic:fts-tri-long".to_string()]);
+}
+
+/// A part of a compound finds the whole word, after the word itself, and a
+/// quoted or left-out word still means only that word.
+#[tokio::test]
+#[timeout(120000)]
+async fn a_part_of_a_compound_finds_it() {
+    let (store, drive) = setup_store("compound").await;
+    for (id, name, description) in [
+        ("long", "Meerjarenbegroting", ""),
+        ("exact", "Begroting", ""),
+        ("body", "Notitie", "Over de programmabegrotingen"),
+        ("other", "Jaarverslag", ""),
+    ] {
+        let r = plain(&store, &drive, &format!("atomic:{id}"), name, description);
+        apply_index(&store, &r).await;
+    }
+    let find = |q: &str| subjects(&query(&store, q, &opts_parents(&drive)).unwrap());
+    assert_eq!(
+        find("begroting"),
+        ["atomic:exact", "atomic:long", "atomic:body"]
+    );
+    assert_eq!(find("\"begroting\""), ["atomic:exact"]);
+    assert_eq!(find("begroting -begroting"), ["atomic:long", "atomic:body"]);
+    // Too short to look for inside other words.
+    assert!(find("groo").is_empty());
 }
 
 /// Removing a resource's text drops every posting and the document row.
@@ -967,7 +999,17 @@ async fn bench_short_query_scoped_to_one_drive() {
     super::index_resources(&store, &resources, 500).unwrap();
     println!("indexed {} docs in {:?}", resources.len(), t.elapsed());
 
-    for (label, q) in [("1-char", "b"), ("3-char", "bud"), ("full", "budget")] {
+    for (label, q) in [
+        ("1-char", "b"),
+        ("3-char", "bud"),
+        ("full", "budget"),
+        ("in long words", "ation"),
+        ("two words", "budget item"),
+        ("quoted", "\"budget item\""),
+        ("quoted, rare", "\"item budget\""),
+        ("left out", "budget -item"),
+        ("either", "budget OR board"),
+    ] {
         let opts = SearchOpts {
             parents: Some(vec![drives[0].clone()]),
             limit: Some(30),
@@ -980,6 +1022,119 @@ async fn bench_short_query_scoped_to_one_drive() {
             n = query(&store, q, &opts).unwrap().len();
         }
         println!("BENCH q={q:?} ({label}) hits={n} avg={:?}", t.elapsed() / 3);
+    }
+}
+
+/// Timing probe for words in a row, which are checked in the stored text: two
+/// drives of documents whose bodies are only in their Loro snapshots. Run with
+/// `BENCH_DOCS=2000 cargo test -p atomic_lib --features db-redb --lib --release -- --ignored --nocapture bench_words_in_a_row`.
+#[tokio::test]
+#[ignore]
+async fn bench_words_in_a_row_in_document_bodies() {
+    let (store, _drive) = setup_store("bench_bodies").await;
+    let drives = ["atomic:bench-bodies-0", "atomic:bench-bodies-1"];
+    let per_drive: usize = std::env::var("BENCH_DOCS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2_000);
+    let (mut n_words, mut n_bytes) = (0, 0);
+    for (d, drive) in drives.iter().enumerate() {
+        for i in 0..per_drive {
+            let doc = crate::loro::AtomicLoroDoc::new();
+            for (property, value) in [
+                (urls::NAME, Value::String(format!("Item {i}"))),
+                (
+                    urls::IS_A,
+                    Value::ResourceArray(vec![urls::DOCUMENT_V2.into()]),
+                ),
+                (urls::PARENT, Value::AtomicUrl((*drive).into())),
+                (urls::DRIVE_PROP, Value::AtomicUrl((*drive).into())),
+            ] {
+                doc.set_property(property, &value).unwrap();
+            }
+            let pm = doc.doc().get_map("doc");
+            pm.insert("nodeName", "doc").unwrap();
+            let blocks = pm
+                .insert_container("children", loro::LoroList::new())
+                .unwrap();
+            // 5 to 50 paragraphs of 60 words.
+            let paragraphs = 5 + (i * 7) % 46;
+            for p in 0..paragraphs {
+                let mut text: Vec<String> = (0..60)
+                    .map(|w| format!("word{}", (i * 31 + p * 97 + w * w * 13) % 3000))
+                    .collect();
+                if p == paragraphs / 2 {
+                    text[10] = "network of heating".into();
+                    text[20] = "annual review".into();
+                    if i % 100 == 0 {
+                        text[30] = "version is old".into();
+                    }
+                }
+                n_words += text.len();
+                let block = blocks.insert_container(p, loro::LoroMap::new()).unwrap();
+                block.insert("nodeName", "paragraph").unwrap();
+                block
+                    .insert_container("children", loro::LoroList::new())
+                    .unwrap()
+                    .insert_container(0, loro::LoroText::new())
+                    .unwrap()
+                    .insert(0, &text.join(" "))
+                    .unwrap();
+            }
+            doc.commit();
+            let snapshot = doc.export_snapshot();
+            n_bytes += snapshot.len();
+            crate::sync::ws_apply::apply_state_update(
+                &store,
+                &format!("atomic:bench-body-{d}-{i}"),
+                &snapshot,
+            )
+            .await
+            .unwrap();
+        }
+    }
+    let n_docs = drives.len() * per_drive;
+    println!(
+        "{n_docs} documents, on average {} words and a snapshot of {} bytes",
+        n_words / n_docs,
+        n_bytes / n_docs
+    );
+    let row = store
+        .get_resource_shallow(&"atomic:bench-body-0-0".into())
+        .unwrap();
+    assert_eq!(body_text(&row), "", "the body must not be in the row");
+
+    // `annual review` is in a row in every body and nowhere else, so its rows
+    // only come out right when the bodies are decoded.
+    let filter = Some((urls::IS_A, urls::DOCUMENT_V2));
+    for (label, q, filter, n_parents, expected) in [
+        ("no quotes", "heating network", None, 1, 30),
+        ("in a row everywhere", "\"annual review\"", None, 1, 30),
+        ("in a row nowhere", "\"heating network\"", None, 1, 0),
+        ("left out, rare", "heating -\"old version\"", None, 1, 30),
+        ("left out, all", "heating -\"annual review\"", None, 1, 0),
+        ("list", "-\"heating network\"", filter, 1, 30),
+        ("list, rare", "-\"old version\"", filter, 1, 30),
+        ("list, all", "-\"annual review\"", filter, 1, 0),
+        ("list, 2 parents", "-\"heating network\"", filter, 2, 30),
+    ] {
+        let opts = SearchOpts {
+            parents: Some(drives[..n_parents].iter().map(|d| d.to_string()).collect()),
+            filter_pairs: filter.map(|(p, v)| vec![(p.to_string(), v.to_string())]),
+            limit: Some(30),
+            ..Default::default()
+        };
+        assert_eq!(query(&store, q, &opts).unwrap().len(), expected, "{label}");
+        store.reset_fetch_counters();
+        let t = std::time::Instant::now();
+        for _ in 0..3 {
+            query(&store, q, &opts).unwrap();
+        }
+        println!(
+            "BENCH q={q:?} ({label}) hits={expected} rows read={} avg={:?}",
+            store.get_resource_shallow_call_count() / 3,
+            t.elapsed() / 3
+        );
     }
 }
 
@@ -1320,4 +1475,246 @@ async fn class_picker_finds_row_classes_and_lists_them_in_parent_order() {
 
     let hits = subjects(&query(&store, "", &opts(&["https://atomicdata.dev", &other])).unwrap());
     assert!(hits[0].starts_with("https://atomicdata.dev/"), "{hits:?}");
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn quotes_exclusions_and_alternatives() {
+    let (store, drive) = setup_store("syntax").await;
+    let with_text = |name: &'static str, text: &'static str| {
+        let extra = vec![(urls::DESCRIPTION, Value::Markdown(text.into()))];
+        note_with(&store, &drive, name, extra)
+    };
+    let network = with_text("Plan", "The heating network, in the village").await;
+    let reversed = with_text("Plan two", "A network for heating").await;
+    let budget = with_text("Budgets", "Costs of the village").await;
+    let find = |q: &str| {
+        let mut found = subjects(&query(&store, q, &opts_parents(&drive)).unwrap());
+        found.sort();
+        found
+    };
+    let set = |ids: &[&String]| {
+        let mut ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+        ids.sort();
+        ids
+    };
+
+    assert_eq!(find("heating network"), set(&[&network, &reversed]));
+    assert_eq!(find("\"heating network\""), set(&[&network]));
+    // Across punctuation, not across fields.
+    assert_eq!(find("\"network in the\""), set(&[&network]));
+    assert!(find("\"plan the\"").is_empty());
+    // Quoted is as spelled: no typos, no longer words.
+    assert_eq!(find("budget"), set(&[&budget]));
+    assert!(find("\"budget\"").is_empty());
+
+    assert_eq!(find("village -heating"), set(&[&budget]));
+    assert_eq!(find("plan -\"heating network\""), set(&[&reversed]));
+    // Leaving out is exact too: `-budget` keeps `budgets`.
+    assert_eq!(find("village -budget"), set(&[&network, &budget]));
+
+    assert_eq!(find("budgets OR two"), set(&[&budget, &reversed]));
+    // One alternative fails on its quotes, the other still counts.
+    assert_eq!(
+        find("\"network heating\" OR village"),
+        set(&[&network, &budget])
+    );
+    assert_eq!(find("plan OR heating").len(), 2, "each document once");
+
+    // Only something to leave out: nothing to look for, unless a filter lists.
+    assert!(find("-heating").is_empty());
+    let folders = |q: &str| {
+        let opts = opts_filter(&drive, urls::IS_A, urls::FOLDER);
+        let found = subjects(&query(&store, q, &opts).unwrap());
+        [&network, &reversed, &budget].map(|id| found.contains(id))
+    };
+    assert_eq!(folders("-heating"), [false, false, true]);
+    assert_eq!(folders("-\"heating network\""), [false, true, true]);
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn quoted_words_are_found_in_a_documents_body() {
+    let (store, drive) = setup_store("syntax_body").await;
+    let id = note(&store, &drive, "Letter").await;
+    let doc = crate::loro::AtomicLoroDoc::from_snapshot(
+        &store.get_loro_snapshot(&id.as_str().into()).unwrap(),
+    )
+    .unwrap();
+    doc.doc()
+        .get_text("documentContent")
+        .insert(0, "xylophone lessons for all")
+        .unwrap();
+    doc.doc().commit();
+    crate::sync::ws_apply::apply_state_update(&store, &id, &doc.export_snapshot())
+        .await
+        .unwrap();
+    let find = |q: &str| subjects(&query(&store, q, &opts_parents(&drive)).unwrap());
+    assert_eq!(find("xylophone lessons"), vec![id.clone()]);
+    assert_eq!(find("\"xylophone lessons\""), vec![id.clone()]);
+    assert!(find("\"lessons xylophone\"").is_empty());
+
+    super::rebuild_search_index(&store).unwrap();
+    assert_eq!(
+        find("xylophone"),
+        vec![id.clone()],
+        "a rebuild keeps the body"
+    );
+
+    super::rebuild_search_index_later(&store, "test").unwrap();
+    while super::index_pending(&store, 50).await.unwrap() > 0 {}
+    assert_eq!(find("xylophone"), vec![id], "so does one in the background");
+}
+
+async fn add_text(store: &Db, drive: &str, subject: &str, name: &str, text: &str) {
+    let mut resource = plain(store, drive, subject, name, text);
+    resource
+        .set_unsafe(
+            urls::IS_A.into(),
+            Value::ResourceArray(vec![urls::FOLDER.into()]),
+        )
+        .unwrap();
+    store.add_resource(&resource).await.unwrap();
+}
+
+/// The hits of `q`, and how many resources it read more than `like` does: the
+/// same search without words in a row, so without the reads of scope and trash.
+fn extra_reads(store: &Db, q: &str, like: &str, opts: &SearchOpts) -> (Vec<String>, usize) {
+    let run = |q: &str| {
+        store.reset_fetch_counters();
+        let hits = subjects(&query(store, q, opts).unwrap());
+        (hits, store.get_resource_shallow_call_count())
+    };
+    let (_, usual) = run(like);
+    let (hits, reads) = run(q);
+    (hits, reads.saturating_sub(usual))
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn one_query_reads_a_bounded_number_of_texts() {
+    let (store, drive) = setup_store("phrase_cap").await;
+    let max = super::MAX_PHRASE_READS;
+    let incomplete = |q: &str, opts: &SearchOpts| {
+        let (_, timings) = super::query_timed(&store, q, opts).unwrap();
+        timings.incomplete
+    };
+    for i in 0..max + 10 {
+        let subject = format!("atomic:cap-{i:04}");
+        add_text(&store, &drive, &subject, "Item", "heating network").await;
+    }
+    // Longer, so these score lower and come last. The first would do, but
+    // only its text can tell.
+    let unread = "network for heating, and a good many other words";
+    let no_read = "heating, and a good many other words besides that";
+    add_text(&store, &drive, "atomic:cap-x", "Item", unread).await;
+    add_text(&store, &drive, "atomic:cap-y", "Item", no_read).await;
+
+    let opts = opts_parents(&drive);
+    let nowhere = "\"network heating\"";
+    let (hits, reads) = extra_reads(&store, nowhere, "network heating", &opts);
+    assert!(hits.is_empty(), "{hits:?}");
+    assert_eq!(reads, max);
+    assert!(incomplete(nowhere, &opts));
+    assert!(!incomplete("network heating", &opts), "needs no reads");
+    assert!(
+        !incomplete("\"heating network\"", &opts),
+        "a full page before the reads run out"
+    );
+
+    let left_out = "heating -\"heating network\"";
+    let (hits, reads) = extra_reads(&store, left_out, "heating", &opts);
+    assert_eq!(hits, ["atomic:cap-y"]);
+    assert_eq!(reads, max);
+    assert!(incomplete(left_out, &opts));
+
+    let mut opts = opts_filter(&drive, urls::IS_A, urls::FOLDER);
+    opts.limit = Some(1000);
+    let (hits, reads) = extra_reads(&store, "-\"heating network\"", "", &opts);
+    assert!(hits.contains(&"atomic:cap-y".to_string()), "{hits:?}");
+    assert!(!hits.contains(&"atomic:cap-x".to_string()), "{hits:?}");
+    assert_eq!(reads, max);
+    assert!(incomplete("-\"heating network\"", &opts));
+    assert!(!incomplete("", &opts));
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn spending_the_last_read_is_not_incomplete() {
+    let (store, drive) = setup_store("phrase_exact").await;
+    for i in 0..super::MAX_PHRASE_READS {
+        let subject = format!("atomic:exact-{i:04}");
+        add_text(&store, &drive, &subject, "Item", "heating network").await;
+    }
+    let incomplete = || {
+        let opts = opts_parents(&drive);
+        let (hits, timings) = super::query_timed(&store, "\"network heating\"", &opts).unwrap();
+        assert!(hits.is_empty());
+        timings.incomplete
+    };
+    assert!(!incomplete());
+    add_text(&store, &drive, "atomic:one-more", "Item", "heating network").await;
+    assert!(incomplete());
+}
+
+#[tokio::test]
+#[timeout(120000)]
+async fn only_texts_that_can_hold_the_left_out_words_are_read() {
+    let (store, drive) = setup_store("phrase_reads").await;
+    let other = "atomic:other-drive";
+    for (subject, name, text) in [
+        ("atomic:a-in-a-row", "Budget", "the old version"),
+        ("atomic:a-apart", "Budget", "this version is old"),
+        ("atomic:a-one-word", "Budget", "the old one"),
+        ("atomic:a-two-fields", "Budget old", "version two"),
+    ] {
+        add_text(&store, &drive, subject, name, text).await;
+    }
+    let q = "budget -\"old version\"";
+    let (mut hits, reads) = extra_reads(&store, q, "budget", &opts_parents(&drive));
+    hits.sort();
+    let kept = ["atomic:a-apart", "atomic:a-one-word", "atomic:a-two-fields"];
+    assert_eq!(hits, kept);
+    assert_eq!(reads, 2);
+
+    // A list stops at its limit, and does not read what is out of scope.
+    for i in 0..20 {
+        let subject = format!("atomic:0-{i:02}");
+        add_text(&store, other, &subject, "Item", "version of old").await;
+        let subject = format!("atomic:b-{i:02}");
+        add_text(&store, &drive, &subject, "Item", "version of old").await;
+    }
+    let mut opts = opts_filter(&drive, urls::IS_A, urls::FOLDER);
+    opts.limit = Some(5);
+    let q = "-\"old version\"";
+    let (hits, reads) = extra_reads(&store, q, "", &opts);
+    assert_eq!(hits[..3], kept);
+    assert_eq!(hits[3..], ["atomic:b-00", "atomic:b-01"]);
+    assert_eq!(reads, 4);
+
+    // Several parents: still in their order, and only the first ones are read.
+    opts.parents = Some(vec![drive.clone(), other.into()]);
+    opts.limit = Some(25);
+    let (hits, reads) = extra_reads(&store, q, "", &opts);
+    assert_eq!(hits[..3], kept);
+    assert_eq!(hits[3], "atomic:b-00");
+    assert_eq!(hits[22], "atomic:b-19");
+    assert_eq!(hits[23..], ["atomic:0-00", "atomic:0-01"]);
+    assert_eq!(reads, 24);
+}
+
+/// A resource removed after it was filed is not looked up, which would ask its
+/// server for it while the batch holds its locks.
+#[tokio::test]
+async fn index_pending_drops_the_marker_of_a_removed_resource() {
+    let (store, _) = setup_store("pending_removed").await;
+    while super::index_pending(&store, 50).await.unwrap() > 0 {}
+    let mut transaction = super::Transaction::new();
+    transaction.push(super::pending_marker("https://example.invalid/gone"));
+    store.apply_transaction(&mut transaction).unwrap();
+
+    store.reset_fetch_counters();
+    assert_eq!(super::index_pending(&store, 50).await.unwrap(), 1);
+    assert_eq!(store.get_resource_call_count(), 0);
+    assert_eq!(super::index_pending(&store, 50).await.unwrap(), 0);
 }

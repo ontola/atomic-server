@@ -49,6 +49,43 @@ void main() {
     }
   });
 
+  test('a checkbox: a square setting, a round task, in the app colours', () {
+    const selected = {WidgetState.selected};
+    const disabled = {WidgetState.disabled};
+    BorderSide? side(CheckboxThemeData t, Set<WidgetState> s) =>
+        (t.side! as WidgetStateBorderSide).resolve(s);
+    // Without the AppColors extension the brightness decides.
+    for (final (base, c, check) in [
+      (ThemeData(extensions: const [AppColors.light]), AppColors.light, Colors.white),
+      (ThemeData(), AppColors.light, Colors.white),
+      (ThemeData(brightness: Brightness.dark), AppColors.dark, Colors.black),
+    ]) {
+      final app = withCalmInteraction(base, ink: c.textPrimary);
+      final setting = app.checkboxTheme;
+      final task = atomicCheckboxTheme(app, task: true);
+      expect(setting.shape,
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)));
+      expect(task.shape, const CircleBorder());
+      for (final (t, on) in [(setting, c.main), (task, c.success)]) {
+        expect(t.fillColor!.resolve(selected), on);
+        expect(t.fillColor!.resolve({}), Colors.transparent);
+        expect(t.fillColor!.resolve({WidgetState.hovered}),
+            on.withValues(alpha: 0.2));
+        expect(t.fillColor!.resolve({...selected, ...disabled}),
+            on.withValues(alpha: 0.5));
+        expect(t.checkColor!.resolve(selected), check);
+        expect(side(t, {}), BorderSide(color: c.textSecondary, width: 1.5));
+        expect(side(t, disabled)!.color, c.textSecondary.withValues(alpha: 0.5));
+        // No second border around a checked box.
+        expect(side(t, selected), BorderSide.none);
+        for (final s in [<WidgetState>{}, selected]) {
+          expect(side(t, {...s, WidgetState.focused})!.color, c.main);
+        }
+        expect(t.mouseCursor!.resolve({}), SystemMouseCursors.click);
+      }
+    }
+  });
+
   testWidgets('buttons point on hover, disabled ones do not', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: theme(),

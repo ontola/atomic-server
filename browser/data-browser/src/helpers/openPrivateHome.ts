@@ -1,4 +1,3 @@
-import toast from 'react-hot-toast';
 import { core, type Store } from '@tomic/lib';
 import { desktopDriveRoute } from './managed/desktopDrive';
 import { deviceHasDriveData } from './driveData';
@@ -56,8 +55,6 @@ async function prepare(
   const outcome =
     recovery ??
     (await withDeadline(restoreFromVault(store, subject), 8_000, undefined));
-  if (outcome?.status === 'partial' && !recovery)
-    toast.error(outcome.error.message);
   if (await deviceHasDriveData(store, subject)) return 'existing';
 
   // A slow or unreadable backup may still contain this drive. Leave recovery

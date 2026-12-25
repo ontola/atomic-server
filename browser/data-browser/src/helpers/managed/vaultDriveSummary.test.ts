@@ -36,9 +36,14 @@ describe('isBackedUp', () => {
     backed_up_by: null,
   };
 
-  it('counts an enabled, active backup only', () => {
-    expect(isBackedUp({ ...on, suspended: false })).toBe(true);
-    expect(isBackedUp({ ...on, suspended: true })).toBe(false);
+  it('requires an active vault and a confirmed upload', () => {
+    expect(isBackedUp({ ...on, suspended: false })).toBe(false);
+    expect(isBackedUp({ ...on, suspended: false, last_backup_at: 1 })).toBe(
+      true,
+    );
+    expect(isBackedUp({ ...on, suspended: true, last_backup_at: 1 })).toBe(
+      false,
+    );
     expect(isBackedUp({ enabled: false })).toBe(false);
   });
 });

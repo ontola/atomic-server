@@ -12,7 +12,11 @@ import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
 import { restoredDrive } from './helpers/homeDrive';
 import { embeddedNodeFetch } from './helpers/embeddedNodeFetch';
-import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
+import {
+  getAppServerUrl,
+  getLocalServerOrigin,
+  isRunningInTauri,
+} from './helpers/tauri';
 import {
   isOriginWithoutNode,
   originMayLackNode,
@@ -50,9 +54,7 @@ import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
  *   server (e.g. `http://localhost:9883`). This is the only "dev edge case" —
  *   no hardcoded vite port lives in the app anymore.
  */
-const defaultServerUrl = isRunningInTauri()
-  ? getLocalServerOrigin()
-  : (import.meta.env.VITE_ATOMIC_SERVER_URL ?? window.location.origin);
+const defaultServerUrl = getAppServerUrl();
 
 // `?server=` on the entry URL (set by drive links once the app is served
 // from a fixed shared origin instead of the hosting node's own domain — see
@@ -157,6 +159,10 @@ const store = new Store({
   requireOnlineWrites: isRunningInTauri(),
 });
 
+// The server puts the opened resource in the page when anyone may read it.
+// First, so the drive can be adopted from it below without a request.
+const fromPage = store.parseMetaTags();
+
 if (isRunningInTauri()) {
   store.injectFetch(embeddedNodeFetch(getLocalServerOrigin()));
   const stop = installDesktopDriveRouting(store);
@@ -171,11 +177,11 @@ const storedDrive = driveStorage.get();
 // `setDrive` will not follow a foreign origin. See `restoredDrive`.
 const initialDrive = restoredDrive(storedDrive);
 
-if (initialDrive !== (storedDrive ?? '')) driveStorage.set(initialDrive);
-
 if (initialDrive) {
   if (isRunningInTauri()) await prepareDesktopDrive(store, initialDrive);
   store.setDrive(initialDrive);
+} else if (storedDrive) {
+  driveStorage.set('');
 }
 
 // On an origin with no node, a signed-in device with no drive of its own
@@ -196,7 +202,6 @@ if (
   try {
     const home = await initalAgent.privateDriveSubject();
     store.registerUnhostedDrive(home);
-    driveStorage.set(home);
     store.setDrive(home);
   } catch (e) {
     // A key that signs non-deterministically and no cached subject: the
@@ -213,7 +218,7 @@ import { adoptDriveFromDeepLink } from './helpers/adoptDriveFromDeepLink';
 if (!locked) adoptDriveFromDeepLink(store);
 
 import { bootstrap } from './bootstrap';
-bootstrap(store);
+const bundledSubjects = bootstrap(store);
 
 // Initialize the WASM ClientDb in a background worker.
 // Non-blocking — the app works without it.
@@ -224,6 +229,7 @@ import { isClientDbEnabled } from './helpers/clientDbMode';
 
 if (isClientDbEnabled()) {
   initClientDb(store, {
+    bundledSubjects,
     // Dev drive makes an identity straight away, and that identity gets its
     // own database: opening the anonymous one first only to close it again
     // cost a second worker and WebAssembly start.
@@ -240,7 +246,9 @@ if (isClientDbEnabled()) {
   if (!locked && home) store.getResourceLoading(home);
 }
 
-store.parseMetaTags();
+// What the page brought along was read as a visitor, and may be older than an
+// edit this device still has to send.
+for (const subject of fromPage) void store.revalidate(subject);
 
 declare global {
   interface Window {
@@ -262,6 +270,10 @@ saveBeforeLeaving(store);
 import { startAppKeyRecovery } from './chunks/AppPage/appKeyHandover';
 const stopAppKeyRecovery = startAppKeyRecovery(store);
 if (import.meta.hot) import.meta.hot.dispose(stopAppKeyRecovery);
+
+import { rememberSavedAppCode } from './chunks/AppPage/openedApps';
+const stopRememberingAppCode = rememberSavedAppCode(store);
+if (import.meta.hot) import.meta.hot.dispose(stopRememberingAppCode);
 
 // Make the Store available globally for debugging
 window.store = store;

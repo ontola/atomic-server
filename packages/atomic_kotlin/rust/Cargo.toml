@@ -1,0 +1,39 @@
+[package]
+name = "atomic_kotlin"
+version = "0.1.0"
+edition = "2021"
+description = "Atomic Data for Kotlin (Android, Wear OS, JVM) over UniFFI: a local atomic_lib node with signed commits and peer-to-peer sync over Iroh."
+license = "MIT"
+publish = false
+
+[lib]
+# `lib` so an app's own Rust crate can depend on this one and expose its own
+# API next to it from one native library (see README, "Your own Rust code").
+# `cdylib` for apps that only need this API.
+crate-type = ["lib", "cdylib", "staticlib"]
+
+[dependencies]
+atomic_lib = { path = "../../../lib", default-features = false, features = ["db-redb", "iroh"] }
+uniffi = { version = "0.33", features = ["tokio"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "uniffi-bindgen.rs"
+required-features = ["uniffi/cli"]
+
+# This crate is outside the root workspace, so the root's profiles do not apply.
+# Without debuginfo the Android libraries stay small and an Android CI build
+# fits on a standard runner.
+[profile.dev]
+debug = 0
+
+[profile.release]
+strip = true
+lto = "fat"
+codegen-units = 1

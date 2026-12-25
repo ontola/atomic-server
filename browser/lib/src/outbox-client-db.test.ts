@@ -4,9 +4,13 @@ import { Agent } from './agent.js';
 import type { ClientDbOutboxWrite, ClientDbWorker } from './client-db.js';
 import type { Commit } from './commit.js';
 import { JSCryptoProvider } from './CryptoProvider.js';
+import { AtomicError } from './error.js';
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { server } from './ontologies/server.js';
+import { createLocalFirstApp, describeApp } from './plugin-app.js';
+import { ensureSchema, type SchemaStore } from './plugin-schema.js';
+import { pluginSchema } from './plugin-log.js';
 import { Store } from './store.js';
 
 afterEach(() => {
@@ -282,6 +286,51 @@ describe('the outbox in the client database', () => {
     ).toBe(true);
     reloaded.store.setServerConnected(false);
   });
+
+  it.each(['connected', 'offline', 'server changed', 'agent changed'])(
+    'waits for the server without browser storage support (%s)',
+    async state => {
+      const agent = await newAgent();
+      const db = new FakeClientDb();
+      db.isOpen = false;
+      db.isReady = false;
+      db.unsupportedEnvironment = true;
+      db.waitForInit = db.whenOpen = async () => false;
+      const { store, posted } = await tab(agent, db, false);
+      const resource = await store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+      });
+
+      vi.useFakeTimers();
+      const outcome = resource.saveWithReceipt().catch(error => error);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(posted).toHaveLength(0);
+      if (state === 'server changed')
+        store.setServerUrl('https://other.example.com', { connect: false });
+      if (state === 'agent changed') store.setAgent(undefined);
+      if (state === 'offline') await vi.advanceTimersByTimeAsync(5_000);
+      else store.setServerConnected(true);
+      await vi.advanceTimersByTimeAsync(1);
+
+      if (state === 'connected') {
+        expect(await outcome).toEqual({
+          status: 'persisted',
+          boundary: 'server-accepted',
+        });
+        expect(posted).toHaveLength(1);
+      } else {
+        expect(await outcome).toBeInstanceOf(Error);
+        expect(posted).toHaveLength(0);
+        expect(store.outbox.hasPending(resource.subject)).toBe(
+          state === 'offline',
+        );
+      }
+
+      expect(db.putCalls).toHaveLength(0);
+      store.setServerConnected(false);
+    },
+  );
 
   it('settles a checkpoint on permanent open failure and never sends it', async () => {
     const agent = await newAgent();
@@ -785,6 +834,153 @@ describe('local-first saves', () => {
       child.subject,
     ]);
     store.setServerConnected(false);
+  });
+
+  it('delivers a class before what is made of it, though it is deeper', async () => {
+    const { store, posted, postCommitSpy } = await durableTab();
+    const release = holdPosts(postCommitSpy);
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save({ localFirst: true });
+    const ontology = await store.newResource({
+      parent: drive.subject,
+      isA: core.classes.ontology,
+    });
+    const klass = await store.newResource({
+      parent: ontology.subject,
+      isA: core.classes.class,
+    });
+    const instance = await store.newResource({
+      parent: drive.subject,
+      isA: klass.subject,
+    });
+    await instance.save({ localFirst: true });
+    await ontology.save({ localFirst: true });
+    await klass.save({ localFirst: true });
+    expect(posted).toHaveLength(0);
+
+    release();
+    await vi.waitFor(() =>
+      expect(store.outbox.hasPending(instance.subject)).toBe(false),
+    );
+    expect(posted.map(commit => commit.subject)).toEqual([
+      drive.subject,
+      ontology.subject,
+      klass.subject,
+      instance.subject,
+    ]);
+    store.setServerConnected(false);
+  });
+
+  describe('of a new app', () => {
+    /** A drive the server has, and an app made on it. */
+    async function installed(refuse?: (commit: Commit) => boolean) {
+      const opened = await durableTab();
+      const { store, posted, postCommitSpy } = opened;
+      vi.spyOn(store, 'savedChildren').mockResolvedValue([]);
+      const drive = await store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+        propVals: { [core.properties.write]: [opened.agent.subject!] },
+      });
+      const ontology = await store.newResource({
+        parent: drive.subject,
+        isA: core.classes.ontology,
+      });
+      await drive.set(
+        server.properties.defaultOntology,
+        ontology.subject,
+        false,
+      );
+      await drive.save();
+      await ontology.save();
+      // As after the first app on the drive.
+      await ensureSchema(
+        store as unknown as SchemaStore,
+        drive.subject,
+        pluginSchema(),
+      );
+      posted.length = 0;
+
+      const release = holdPosts(postCommitSpy);
+
+      if (refuse) {
+        const accept = postCommitSpy.getMockImplementation()!;
+        postCommitSpy.mockImplementation(async (commit: Commit) => {
+          const result = await accept(commit);
+          if (!refuse(commit)) return result;
+          throw Object.assign(new AtomicError('Over quota'), { refusal: true });
+        });
+      }
+
+      const app = await createLocalFirstApp(store as unknown as SchemaStore, {
+        drive: drive.subject,
+        name: 'Pets',
+        source: 'export function view() {}',
+      });
+
+      return { ...opened, drive, app, release };
+    }
+
+    it('can be opened before the server has any of it, and gets a key only after', async () => {
+      const { store, db, posted, drive, app, release, agent } =
+        await installed();
+      expect(posted).toEqual([]);
+
+      const reads = async (from: Store) =>
+        describeApp(from as unknown as SchemaStore, drive.subject, app.app);
+      const complete = {
+        name: 'Pets',
+        source: 'export function view() {}',
+        entrypoint: app.entrypoint,
+        data: app.data,
+        rowClass: app.rowClass,
+      };
+      expect(await reads(store)).toMatchObject(complete);
+      // The tab may close now: all of it is stored and queued.
+      const reloaded = await tab(agent, db, false);
+      expect(await reads(reloaded.store)).toMatchObject(complete);
+      for (const part of [app.app, app.entrypoint, app.data, app.rowClass])
+        expect(reloaded.store.outbox.hasPending(part)).toBe(true);
+
+      const delivering = app.deliver();
+      release();
+      const key = await delivering;
+
+      const at = (subject: string) =>
+        posted.findIndex(commit => commit.subject === subject);
+      // What each part needs to exist is there before it.
+      expect(at(app.app)).toBeGreaterThan(-1);
+      for (const part of [app.ontology, app.entrypoint, app.data])
+        expect(at(part)).toBeGreaterThan(at(app.app));
+      expect(at(app.rowClass)).toBeGreaterThan(at(app.ontology));
+      // Its pointers came with it, so the second commit is the grant.
+      expect(posted.filter(c => c.subject === app.app)).toHaveLength(2);
+      expect(posted.at(-1)!.subject).toBe(app.app);
+      expect(at(key.agent)).toBeGreaterThan(at(app.rowClass));
+      expect(
+        (await store.getResource(app.app)).get(core.properties.write),
+      ).toEqual([key.agent]);
+      store.setServerConnected(false);
+    });
+
+    it('says why when the server refuses it, and makes no key', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      let refused = '';
+      const { store, posted, app, release } = await installed(
+        commit => commit.subject === refused,
+      );
+      refused = app.app;
+      const delivering = app.deliver();
+      release();
+      await expect(delivering).rejects.toThrow('Over quota');
+      expect(posted.some(c => c.subject.startsWith('atomic:agent:'))).toBe(
+        false,
+      );
+      store.setServerConnected(false);
+    });
   });
 
   it('waits for the server when the database is not durable', async () => {

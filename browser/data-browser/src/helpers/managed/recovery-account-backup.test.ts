@@ -237,6 +237,20 @@ describe('getUnlockableRecoverySecret', () => {
     expect((await getUnlockableRecoverySecret())?.owner_email).toBe(EMAIL);
   });
 
+  it('says why instead of "no backup" when the server refuses to say', async () => {
+    fakeService({ getStatus: 429 });
+    withCache([backupOf('b@example.com', 'did:ad:agent:b')]);
+    await expect(getUnlockableRecoverySecret()).rejects.toThrow(
+      'Too many requests',
+    );
+    await expect(getUnlockableRecoverySecret('did:ad:agent:a')).rejects.toThrow(
+      'Too many requests',
+    );
+
+    withCache([backupOf(EMAIL, 'did:ad:agent:a')]);
+    expect((await getUnlockableRecoverySecret())?.owner_email).toBe(EMAIL);
+  });
+
   it('without a session returns the cached backup as before', async () => {
     vi.mocked(getManagedAccount).mockResolvedValue(null);
     withCache([backupOf('b@example.com', 'did:ad:agent:b')]);

@@ -156,6 +156,131 @@ it('forwards only adjacent writes together, before the next read', async () => {
   ]);
 });
 
+it('sends the writes made during a flush together, and never after a later read', async () => {
+  const tab = await openTab();
+  const worker = workers[0];
+  const start = worker.messages.length;
+  const sent = () => worker.messages.slice(start).map(message => message.type);
+  worker.heldType = 'putLoroSnapshot';
+  const snapshot = new Uint8Array([5, 6]);
+  const first = tab.putLoroSnapshot('a', snapshot);
+  await vi.advanceTimersByTimeAsync(0);
+  const second = tab.putLoroSnapshot('b', snapshot);
+  await vi.advanceTimersByTimeAsync(1);
+  const third = tab.putLoroSnapshot('c', snapshot);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(sent()).toEqual(['putLoroSnapshot']);
+
+  const { id } = worker.messages[start];
+  worker.onmessage?.({ data: { id, type: 'result' } });
+  await vi.advanceTimersByTimeAsync(10);
+  await Promise.all([first, second, third]);
+  expect(sent()).toEqual(['putLoroSnapshot', 'putLoroSnapshots']);
+
+  void tab.putLoroSnapshot('d', snapshot).catch(() => undefined);
+  await vi.advanceTimersByTimeAsync(0);
+  void tab.putLoroSnapshot('e', snapshot).catch(() => undefined);
+  void tab.getResource('e');
+  await vi.advanceTimersByTimeAsync(10);
+  expect(sent().slice(2)).toEqual([
+    'putLoroSnapshot',
+    'putLoroSnapshot',
+    'getResource',
+  ]);
+});
+
+it('does not hold writes in a page that is hidden or leaving', async () => {
+  const page = new EventTarget() as EventTarget & { visibilityState: string };
+  page.visibilityState = 'visible';
+  vi.stubGlobal('document', page);
+  const win = new EventTarget();
+  vi.stubGlobal('addEventListener', win.addEventListener.bind(win));
+  vi.stubGlobal('removeEventListener', win.removeEventListener.bind(win));
+
+  const tab = await openTab();
+  const worker = workers[0];
+  const start = worker.messages.length;
+  const sent = () => worker.messages.length - start;
+  worker.heldType = 'putLoroSnapshot';
+
+  const put = async (subject: string) => {
+    void tab.putLoroSnapshot(subject, new Uint8Array([1])).catch(() => {});
+    await vi.advanceTimersByTimeAsync(0);
+  };
+
+  await put('a');
+  await put('b');
+  expect(sent()).toBe(1);
+
+  // Hidden: what waited goes at once, and nothing waits while it stays so.
+  page.visibilityState = 'hidden';
+  page.dispatchEvent(new Event('visibilitychange'));
+  expect(sent()).toBe(2);
+  await put('c');
+  expect(sent()).toBe(3);
+
+  page.visibilityState = 'visible';
+  page.dispatchEvent(new Event('visibilitychange'));
+  await put('d');
+  expect(sent()).toBe(3);
+
+  // Leaving, which not every browser announces as hidden first.
+  win.dispatchEvent(new Event('pagehide'));
+  expect(sent()).toBe(4);
+  await put('e');
+  expect(sent()).toBe(5);
+
+  // Back from the back/forward cache.
+  win.dispatchEvent(new Event('pageshow'));
+  await put('f');
+  expect(sent()).toBe(5);
+
+  const removed = vi.spyOn(page, 'removeEventListener');
+  const stopped = vi.fn();
+  vi.stubGlobal('removeEventListener', stopped);
+  tab.destroy();
+  expect(removed).toHaveBeenCalledWith(
+    'visibilitychange',
+    expect.any(Function),
+  );
+  expect(stopped.mock.calls.map(([type]) => type)).toEqual([
+    'pagehide',
+    'pageshow',
+  ]);
+});
+
+it('fails only the write the database refused, in this tab and in a follower', async () => {
+  const leader = await openTab();
+  const follower = await openTab();
+  const worker = workers[0];
+  worker.heldType = 'putLoroSnapshots';
+
+  for (const tab of [leader, follower]) {
+    const start = worker.messages.length;
+    const results = Promise.allSettled(
+      ['a', 'bad', 'c'].map(subject =>
+        tab.putLoroSnapshot(subject, new Uint8Array([1])),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(5);
+    const batch = worker.messages[start];
+    expect(batch).toMatchObject({ type: 'putLoroSnapshots', perItem: true });
+    worker.onmessage?.({
+      data: {
+        id: batch.id,
+        type: 'ok',
+        data: [null, 'does not import', null],
+      },
+    });
+    await vi.advanceTimersByTimeAsync(5);
+    expect(await results).toEqual([
+      { status: 'fulfilled', value: undefined },
+      { status: 'rejected', reason: new Error('does not import') },
+      { status: 'fulfilled', value: undefined },
+    ]);
+  }
+});
+
 it('rejects every queued write when the batch flush fails', async () => {
   const tab = await openTab();
   const worker = workers[0];
@@ -396,6 +521,33 @@ it('caps retries when successive leaders close during the same file operation', 
   expect(
     workers[2].messages.some(message => message.type === 'blake3Hash'),
   ).toBe(false);
+});
+
+it('does not steal its own lock while opening the database after a handoff', async () => {
+  const leader = await openTab();
+  const follower = await openTab();
+  const request = vi.spyOn(navigator.locks, 'request');
+
+  // The old tab stops answering, then closes while the ping is in flight.
+  // The follower wins its queued lock, but opening OPFS takes longer than
+  // both the ping and a point read. Neither timeout should steal that lock.
+  [...channels][0].close();
+  const flush = follower.flush();
+  const read = expect(
+    follower.getResourceWithSnapshot('did:ad:a'),
+  ).rejects.toThrow('timed out');
+  await vi.advanceTimersByTimeAsync(1_500);
+  heldNewWorkers = 'init';
+  leader.destroy();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await read;
+
+  const worker = workers[1];
+  expect(worker.messages[0].type).toBe('init');
+  worker.onmessage?.({ data: { id: worker.messages[0].id, type: 'result' } });
+  await vi.advanceTimersByTimeAsync(10);
+  await expect(flush).resolves.toBeUndefined();
+  expect(request).not.toHaveBeenCalled();
 });
 
 it('takes the database over from a leader that holds the lock but answers nothing', async () => {

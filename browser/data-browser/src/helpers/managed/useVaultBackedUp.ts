@@ -1,3 +1,4 @@
+import { canonicalizeScheme } from '@tomic/lib';
 import { useEffect, useState } from 'react';
 import {
   getVaultBackupProblem,
@@ -29,23 +30,32 @@ export function useVaultBackedUp(
   useEffect(() => {
     if (!drive || !enabled) return;
 
-    let cancelled = false;
-
-    const set = (backedUp: Answer) => {
-      if (!cancelled) setKnown({ drive, backedUp });
-    };
+    const key = canonicalizeScheme(drive);
+    let latest: object | undefined;
 
     // Without a session nothing is backed up, and asking the control plane
     // would be a 401 (a console error) for a guest.
     const refresh = () => {
+      const request = {};
+      latest = request;
+
+      const set = (backedUp: Answer) => {
+        if (request === latest) setKnown({ drive, backedUp });
+      };
+
       hasManagedSession()
         .then(signedIn =>
           signedIn ? getVaultDriveSummary(drive).then(isBackedUp) : false,
         )
         // Enrolled says the vault is on, not that anything is in it.
-        .then(
-          backedUp => backedUp && !getVaultBackupProblem(drive)?.nothingStored,
-        )
+        .then(backedUp => {
+          const problem = getVaultBackupProblem(drive);
+
+          return (
+            backedUp &&
+            !(problem?.kind === 'too-large' && problem.nothingStored)
+          );
+        })
         .then(set)
         .catch(() => set(null));
     };
@@ -53,15 +63,15 @@ export function useVaultBackedUp(
     refresh();
 
     const off = onVaultChanged(changed => {
-      if (changed === drive) refresh();
+      if (canonicalizeScheme(changed) === key) refresh();
     });
     const offSession = onManagedSessionChanged(refresh);
     const offProblem = onVaultBackupProblemChanged(changed => {
-      if (changed === drive) refresh();
+      if (canonicalizeScheme(changed) === key) refresh();
     });
 
     return () => {
-      cancelled = true;
+      latest = undefined;
       off();
       offSession();
       offProblem();

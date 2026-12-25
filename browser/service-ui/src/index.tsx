@@ -3,7 +3,7 @@ import type { HTMLAttributes } from 'react';
 export const CLOUD_VAULT = 'Cloud Vault';
 export const CLOUD_SERVER = 'Cloud Server';
 export const CLOUD_VAULT_DESCRIPTION =
-  'Keep an encrypted copy of this workspace in AtomicServer.eu. It is sealed on this device, so we store it without being able to read it.';
+  'Keep an encrypted backup of this drive. Your devices encrypt the data before uploading it, so we cannot read it.';
 export const CLOUD_SERVER_DESCRIPTION =
   'A hosted workspace on AtomicServer.eu: shareable links, search across everything, API access, and no waiting on another device to be awake. Unlike Cloud Vault, our servers process what you put here.';
 export const CLOUD_SERVER_PLAN_DESCRIPTION =

@@ -4,7 +4,9 @@ Existing Atomic buttons, inputs, layout helpers, scrolling/resizing utilities
 and overlays, extracted without changing their behavior. The Data Browser's
 former module paths re-export these implementations; they do not maintain copies.
 
-Provide the existing structural theme with styled-components' `ThemeProvider`.
+Provide a theme with styled-components' `ThemeProvider`: `buildTheme` from
+`@tomic/ui/buildTheme` makes the Atomic one. `@tomic/ui/globalStyles` has that
+theme as CSS variables and the base element styles, for a host's global style.
 The package does not augment a consumer's global `DefaultTheme` or depend on
 Atomic resources, stores or routing.
 

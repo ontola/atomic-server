@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { Resource, type Version } from './resource.js';
 import { Store } from './store.js';
 import { Agent } from './agent.js';
-import { taskSchema } from './task-schema.js';
+import { isSubtask, taskSchema } from './task-schema.js';
 import {
   changeRoutineGoal,
   currentRoutine,
@@ -10,12 +10,18 @@ import {
   readRoutine,
   recordRoutineAction,
   recordRoutineStatus,
+  recordSchedule,
+  reopenRoutine,
   routineDue,
   routineEvents,
   routineProgress,
   routineState,
   periodStart,
+  subtaskIsDone,
   taskIsDone,
+  tickedThisRound,
+  type RoutineEvent,
+  type RoutinePlan,
 } from './task-routines.js';
 
 const { repeat, status, routineLog } = taskSchema.properties;
@@ -286,6 +292,202 @@ describe('routine check-ins', () => {
     expect(readRoutine(a).entries).toHaveLength(0);
   });
 
+  describe('an interval after the last time', () => {
+    const { repeatOn, completedAt } = taskSchema.properties;
+    const last = {
+      target: 1,
+      unit: '',
+      personal: false,
+      from: 'last',
+    } as const;
+    const calendar = { ...last, from: undefined };
+    const at = (day: string, time = '12:00') =>
+      new Date(`${day}T${time}:00`).getTime();
+    const go = (day: string, time?: string) => vi.setSystemTime(at(day, time));
+    const switchTo = (r: Resource, goal: typeof last | typeof calendar) =>
+      recordSchedule(r, r.get(repeat), r.get(repeat), goal);
+
+    /** Weekly after the last time, from Friday 25 December 2026. */
+    async function plants(personal = false) {
+      go('2026-12-25');
+      const r = row();
+      await r.set(repeat, [weekly], false);
+      switchTo(r, { ...last, personal } as typeof last);
+
+      return r;
+    }
+
+    const on = (r: Resource, day: string, agent = jo) => {
+      const { done, skipped, due } = currentRoutine(r, day, agent)!;
+
+      return [done ? 'done' : skipped ? 'skipped' : 'open', due];
+    };
+
+    const check = (r: Resource, agent = jo) =>
+      recordRoutineAction(r, agent, { kind: 'check', amount: 1 });
+
+    it('done on Sunday is not open on Monday, but a week later', async () => {
+      const r = await plants();
+      expect(on(r, '2026-12-25')).toEqual(['open', '2026-12-25']);
+      expect(on(r, '2026-12-27')).toEqual(['open', '2026-12-25']);
+      go('2026-12-27', '23:59');
+      check(r);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-03']);
+      expect(on(r, '2027-01-02')).toEqual(['done', '2027-01-03']);
+      expect(on(r, '2027-01-03')).toEqual(['open', '2027-01-03']);
+      expect(on(r, '2027-02-03')).toEqual(['open', '2027-01-03']);
+      // Late: missed weeks do not pile up.
+      go('2027-01-20', '00:01');
+      check(r);
+      expect(on(r, '2027-01-20')).toEqual(['done', '2027-01-27']);
+    });
+
+    it('can be done early, only on purpose, and keeps an earlier entry in its place', async () => {
+      const r = await plants();
+      go('2026-12-27');
+      check(r);
+      go('2026-12-30');
+      check(r);
+      recordRoutineStatus(r, jo, true);
+      expect(readRoutine(r).entries).toHaveLength(1);
+      const again = { kind: 'check', amount: 1, again: true } as const;
+      recordRoutineAction(r, lee, again);
+      expect(on(r, '2026-12-30')).toEqual(['done', '2027-01-06']);
+      recordRoutineAction(r, jo, { ...again, at: at('2026-12-26') });
+      expect(readRoutine(r).entries).toHaveLength(3);
+      expect(on(r, '2026-12-30')).toEqual(['done', '2027-01-06']);
+    });
+
+    it('can start from a time before the task repeated', async () => {
+      const r = await plants();
+      const before = {
+        kind: 'check',
+        amount: 1,
+        at: at('2026-12-22'),
+      } as const;
+      recordRoutineAction(r, jo, before);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2026-12-29']);
+      switchTo(r, calendar);
+      expect(() => recordRoutineAction(r, jo, before)).toThrow('schedule');
+    });
+
+    it('a skip moves it an interval on, and a check still counts', async () => {
+      const r = await plants();
+      recordRoutineAction(r, jo, { kind: 'skip' });
+      recordRoutineAction(r, jo, { kind: 'skip' });
+      expect(readRoutine(r).entries).toHaveLength(1);
+      expect(on(r, '2026-12-31')).toEqual(['skipped', '2027-01-01']);
+      expect(on(r, '2027-01-01')).toEqual(['open', '2027-01-01']);
+      go('2026-12-28');
+      check(r);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-04']);
+    });
+
+    it('unchecking undoes every check of the last day and none before', async () => {
+      const r = await plants();
+      check(r);
+      go('2026-12-28', '09:00');
+      const again = { kind: 'check', amount: 1, again: true } as const;
+      recordRoutineAction(r, jo, again);
+      go('2026-12-28', '10:00');
+      recordRoutineAction(r, lee, again);
+      reopenRoutine(r, jo);
+      expect(readRoutine(r).entries.map(e => e.at)).toEqual([at('2026-12-25')]);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-01']);
+      reopenRoutine(r, jo);
+      expect(on(r, '2026-12-28')).toEqual(['open', '2026-12-25']);
+    });
+
+    it('counts per person when it is personal', async () => {
+      const r = await plants(true);
+      check(r, lee);
+      expect(on(r, '2026-12-28', lee)).toEqual(['done', '2027-01-01']);
+      expect(on(r, '2026-12-28', jo)).toEqual(['open', '2026-12-25']);
+      reopenRoutine(r, jo);
+      expect(readRoutine(r).entries).toHaveLength(1);
+      changeRoutineGoal(r, { target: 1, unit: '', personal: false });
+      expect(readRoutine(r).plan).toMatchObject({ ...last, personal: false });
+      expect(on(r, '2026-12-28', jo)).toEqual(['done', '2027-01-01']);
+      expect(() =>
+        changeRoutineGoal(r, { target: 2, unit: '', personal: false }),
+      ).toThrow('Invalid');
+    });
+
+    it('a task just done stays done when it switches, and can be unchecked', async () => {
+      go('2026-12-22');
+      const r = row();
+      await r.set(repeat, [weekly], false);
+      await r.set(repeatOn, '2026-12-27', false);
+      go('2026-12-27');
+      await r.set(status, [taskSchema.tags.Done], false);
+      switchTo(r, last);
+      expect(r.get(repeatOn)).toBeUndefined();
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-03']);
+      const { events } = readRoutine(r);
+      switchTo(r, last);
+      expect(readRoutine(r).events).toHaveLength(events.length);
+      // A day in the week, from an older client, does not apply.
+      await r.set(repeatOn, '2026-12-23', false);
+      expect(on(r, '2026-12-28')).toEqual(['done', '2027-01-03']);
+      expect(readRoutine(r).events).toHaveLength(events.length);
+      reopenRoutine(r, jo);
+      expect(on(r, '2026-12-28')).toEqual(['open', '2026-12-27']);
+    });
+
+    it('switches back to a plain calendar plan', async () => {
+      const r = await plants();
+      check(r);
+      switchTo(r, calendar);
+      expect(readRoutine(r).plan).not.toHaveProperty('from');
+      expect(on(r, '2026-12-25')).toEqual(['open', '2026-12-27']);
+      check(r);
+      expect(on(r, '2026-12-27')).toEqual(['done', '2026-12-27']);
+      expect(on(r, '2026-12-28')).toEqual(['open', '2027-01-03']);
+    });
+
+    it('keeps counting from the last time when only the interval changes', async () => {
+      const r = await plants();
+      check(r);
+      await r.set(repeat, [taskSchema.intervals.monthly], false);
+      expect(on(r, '2027-01-24')).toEqual(['done', '2027-01-25']);
+      await r.set(repeat, [daily], false);
+      expect(readRoutine(r).plan).not.toHaveProperty('from');
+    });
+
+    it('stays done when it stops repeating within the interval', async () => {
+      const r = await plants();
+      go('2026-12-27');
+      await r.set(status, [taskSchema.tags.Done], false);
+      go('2026-12-28');
+      await r.set(status, [taskSchema.tags.Done], false);
+      expect(r.get(completedAt)).toBe(at('2026-12-27'));
+      r.remove(repeat);
+      expect(r.get(status)).toEqual([taskSchema.tags.Done]);
+      expect(r.get(completedAt)).toBe(at('2026-12-27'));
+    });
+
+    it('restores the kind of an earlier version', async () => {
+      const r = await plants();
+      vi.spyOn(r, 'save').mockResolvedValue(undefined as never);
+      const version = {
+        propvals: new Map(Object.entries(structuredClone(r.getPropVals()))),
+      } as unknown as Version;
+      switchTo(r, calendar);
+      await r.setVersion(version);
+      expect(readRoutine(r).plan?.from).toBe('last');
+    });
+
+    it.each([{ from: 'first' }, { from: null }, { target: 2 }, { unit: 'L' }])(
+      'ignores a plan with %o',
+      async changes => {
+        const r = await plants();
+        const { plan } = readRoutine(r);
+        r.pushListItem(routineLog, { ...plan, id: 'bad', ...changes } as never);
+        expect(readRoutine(r).plan).toEqual(plan);
+      },
+    );
+  });
+
   describe('restoring a version', () => {
     const { repeatOn, completedAt } = taskSchema.properties;
     const DESCRIPTION = 'https://atomicdata.dev/properties/description';
@@ -396,5 +598,158 @@ describe('routine check-ins', () => {
       expect(r.get(completedAt)).toBe(now);
       expect(r.get(routineLog)).toBeUndefined();
     });
+  });
+});
+
+describe('subtasks', () => {
+  // Hours into the week of Monday 21 December 2026.
+  const hour = (h: number) => new Date(2026, 11, 21, h).getTime();
+
+  const key = (at: number) => {
+    const date = new Date(at);
+
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+
+  const [tue, wed, thu, fri] = [36, 60, 84, 108];
+  const nextMonday = 180;
+  const week = 168;
+  const entry = (kind: 'check' | 'skip', h: number) => ({
+    kind,
+    id: `c${h}`,
+    plan: 'p',
+    agent: jo,
+    at: hour(h),
+    recordedAt: hour(h),
+    amount: kind === 'check' ? 1 : 0,
+  });
+
+  function counted(
+    goal: Partial<RoutinePlan>,
+    entries: RoutineEvent[],
+    undone: readonly number[],
+    tick: number,
+    at: number,
+    agent = jo,
+  ) {
+    const log: RoutineEvent[] = [
+      {
+        kind: 'plan',
+        id: 'p',
+        at: hour(-200),
+        rule: 'weekly',
+        ...defaultGoal,
+        ...goal,
+      },
+      ...entries,
+      ...undone.map(h => ({
+        kind: 'undo' as const,
+        id: `u${h}`,
+        agent: jo,
+        at: hour(h + 1),
+        entry: `c${h}`,
+      })),
+    ];
+    const day = key(hour(at));
+    const state = routineState('weekly', log, undefined, undefined);
+    const plan = state.plan!;
+    const progress = routineProgress(state.entries, plan, day, agent);
+
+    return tickedThisRound(hour(tick), { plan, ...progress }, day);
+  }
+
+  // The same cases as `a_subtask_tick_counts_for_one_round_of_its_parent` in
+  // lib/src/host/tasks.rs.
+  it.each([
+    // name, target, personal, checks, undone, tick, now, counts
+    ['this week', 1, false, [], [], tue, wed, true],
+    ['last week', 1, false, [], [], -12, wed, false],
+    ['while done', 1, false, [wed], [], tue, thu, true],
+    ['after done', 1, false, [wed], [], thu, fri, true],
+    ['next week', 1, false, [wed], [], tue, nextMonday, false],
+    ['first of two', 2, false, [wed], [], tue, thu, false],
+    ['second of two', 2, false, [wed], [], thu, fri, true],
+    ['both done', 2, false, [wed, fri], [], thu, fri + 1, true],
+    ['round before', 2, false, [wed, fri], [], tue, fri + 1, false],
+    ['undone', 2, false, [wed], [wed], tue, thu, true],
+    ['checked twice', 1, false, [wed, wed + 1], [], tue, thu, true],
+    ['personal', 2, true, [wed], [], tue, thu, true],
+  ] as const)(
+    'a tick counts for one round of its parent: %s',
+    (_, target, personal, checks, undone, tick, at, counts) => {
+      const entries = checks.map(h => entry('check', h));
+      expect(counted({ target, personal }, entries, undone, tick, at)).toBe(
+        counts,
+      );
+    },
+  );
+
+  it.each([
+    // name, checks, skips, undone, tick, now, counts
+    ['never done', [], [], [], -300, wed, true],
+    ['while done', [wed], [], [], tue, nextMonday, true],
+    ['after done', [wed], [], [], thu, nextMonday, true],
+    ['open again', [wed], [], [], tue, 216, false],
+    ['after done, open again', [wed], [], [], thu, 216, false],
+    ['new round', [wed], [], [], 216, fri + week, true],
+    ['overdue', [wed], [], [], thu + week, thu + 5 * week, true],
+    ['overdue, not ticked', [wed], [], [], tue, thu + 5 * week, false],
+    ['done late', [wed, 500], [], [], thu + week, 501, true],
+    ['done late, round before', [wed, 500], [], [], thu, 501, false],
+    ['done early', [wed, fri], [], [], thu, fri + 1, true],
+    ['done early, round before', [wed, fri], [], [], tue, fri + 1, false],
+    ['checked twice', [wed, wed + 1], [], [], tue, thu, true],
+    ['undone', [wed], [], [wed], tue, thu, true],
+    ['second undone', [wed, 280], [], [280], thu + week, 282, true],
+    ['second undone, round before', [wed, 280], [], [280], tue, 282, false],
+    ['skipped', [], [wed], [], tue, thu, true],
+    ['skipped, open again', [], [wed], [], tue, 216, false],
+    ['done after a skip', [280], [wed], [], thu, 281, false],
+  ] as const)(
+    'a tick counts for one round of an interval after the last time: %s',
+    (_, checks, skips, undone, tick, at, counts) => {
+      const entries = [
+        ...checks.map(h => entry('check', h)),
+        ...skips.map(h => entry('skip', h)),
+      ];
+      expect(counted({ from: 'last' }, entries, undone, tick, at)).toBe(counts);
+    },
+  );
+
+  it('a personal interval has a round of its own for each person', () => {
+    const goal = { from: 'last', personal: true } as const;
+    const checks = [entry('check', wed)];
+    expect(counted(goal, checks, [], tue, 216)).toBe(false);
+    expect(counted(goal, checks, [], tue, 216, lee)).toBe(true);
+  });
+
+  it('needs a time under a repeating parent, and none under any other', async () => {
+    const parent = row();
+    await parent.set(repeat, [weekly], false);
+    const subtask = row();
+    await subtask.set(status, [taskSchema.tags.Done], false);
+    subtask.remove(taskSchema.properties.completedAt);
+    expect(subtaskIsDone(subtask, undefined, today)).toBe(true);
+    expect(
+      subtaskIsDone(subtask, currentRoutine(parent, today, jo), today),
+    ).toBe(false);
+    expect(
+      tickedThisRound(undefined, currentRoutine(parent, today)!, today),
+    ).toBe(false);
+  });
+
+  it('are the children with the class of the task row', () => {
+    const columns = [status];
+    expect(isSubtask(['atomic:row'], ['did:ad:row'], columns, undefined)).toBe(
+      true,
+    );
+    // A comment's task, a chat log, a page in a page.
+    expect(isSubtask([], ['atomic:row'], columns, undefined)).toBe(false);
+    expect(isSubtask(['atomic:log'], ['atomic:row'], columns, undefined)).toBe(
+      false,
+    );
+    expect(isSubtask(['atomic:page'], ['atomic:page'], [], undefined)).toBe(
+      false,
+    );
   });
 });

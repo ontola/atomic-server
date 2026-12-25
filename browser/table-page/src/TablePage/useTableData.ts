@@ -18,7 +18,7 @@ import { effectiveViewDerivedColumns } from './Timer/timerProperties.js';
 import type { DerivedColumnSpec } from './derivedColumns.js';
 import { useTableView, UseTableViewResult } from './useTableView.js';
 import { toAggregation } from './tableAggregates.js';
-import { getTableDrive } from './tableDrive.js';
+import { loadedOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 import { compileViewPredicates } from './viewQuery.js';
 import { quantizedNow } from './tableFiltering.js';
 
@@ -114,6 +114,7 @@ export function useTableData(
     derivedSpecs,
     quantizedNow(),
     agent?.subject,
+    columnState.allColumns,
   );
   const queryValue =
     predicates.classReady && !predicates.hasUnresolved ? resource.subject : '';
@@ -138,7 +139,7 @@ export function useTableData(
     sort_desc: sorting.sortDesc,
     // The table's own drive, not the active one: a deep link can open a table
     // from another drive, and the local index is keyed by drive.
-    drive: getTableDrive(store, resource),
+    drive: loadedOwningDrive(store, resource),
   };
 
   const { collection, ready, invalidateCollection, mapAll } = useCollection(

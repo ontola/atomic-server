@@ -24,7 +24,8 @@ import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { styled } from 'styled-components';
 import { useDialog } from '@tomic/ui/components/Dialog/useDialog';
 import { FaGear } from 'react-icons/fa6';
-import { useEffect, useState, type JSX } from 'react';
+import { useStaysTrue } from '@hooks/useStaysTrue';
+import { lazy, Suspense, useEffect, useState, type JSX } from 'react';
 import { useVectorIndexStatus } from '@hooks/useVectorIndexStatus';
 import { useSavedDrives } from '@hooks/useSavedDrives';
 import { useDriveHistory } from '@hooks/useDriveHistory';
@@ -33,7 +34,6 @@ import { VectorIndexingIndicator } from '@components/VectorIndexingIndicator';
 import { ValueFormAddButton } from '@components/forms/ValueForm/ValueFormAddButton';
 import { FileDropZone } from '@components/forms/FileDropzone/FileDropzone';
 import { DriveSettingsDialog } from './DriveSettingsDialog';
-import { EmptyDriveStart } from './EmptyDriveStart';
 import {
   ActivityFeed,
   DrivePeople,
@@ -41,6 +41,9 @@ import {
   ResourceList,
   SectionTitle,
 } from './DriveHome';
+
+// Brings the starters and the source of their apps with it.
+const EmptyDriveStart = lazy(() => import('./EmptyDriveStart'));
 
 /** A View for Drives, which function similar to a homepage or dashboard. */
 function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
@@ -54,9 +57,11 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const vectorIndexing = useVectorIndexStatus();
 
   const canEdit = useCanWrite(resource);
-  const { syncing } = useDriveActivity(resource.subject);
-  const waiting = (loading || syncing) && subResources.length === 0;
-  const empty = useSettledEmpty(!waiting && subResources.length === 0);
+  const { syncing, unreachable, fetching } = useDriveActivity(resource.subject);
+  const waiting = (loading || fetching) && subResources.length === 0;
+  // The child list is built in steps, so it reads empty for a beat while a full
+  // drive is still loading; the empty-drive start must not flash up then.
+  const empty = useStaysTrue(!waiting && subResources.length === 0, 400);
   // A starter being added: the drive has its first resource, not all of them.
   const [filling, setFilling] = useState(false);
   const showStart = canEdit && (filling || empty);
@@ -136,10 +141,20 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
               </Actions>
             </Header>
 
-            {waiting && !filling && <DriveLoading syncing={syncing} />}
+            {waiting && !filling && (
+              <DriveLoading
+                syncing={syncing}
+                unreachable={unreachable && !loading}
+              />
+            )}
 
             {showStart && (
-              <EmptyDriveStart drive={resource.subject} onActive={setFilling} />
+              <Suspense fallback={null}>
+                <EmptyDriveStart
+                  drive={resource.subject}
+                  onActive={setFilling}
+                />
+              </Suspense>
             )}
 
             <ValueFormAddButton
@@ -191,29 +206,6 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
       />
     </>
   );
-}
-
-/**
- * Whether the drive has stayed empty for a moment. The child list is built in
- * steps, so it reads empty for a beat while a full drive is still loading;
- * the empty-drive start must not flash up then.
- */
-function useSettledEmpty(empty: boolean): boolean {
-  const [settled, setSettled] = useState(false);
-
-  useEffect(() => {
-    if (!empty) {
-      setSettled(false);
-
-      return;
-    }
-
-    const timer = setTimeout(() => setSettled(true), 400);
-
-    return () => clearTimeout(timer);
-  }, [empty]);
-
-  return empty && settled;
 }
 
 export default DrivePage;

@@ -17,3 +17,14 @@ describe('index.html agent preread', () => {
     expect(html).toContain(`'${name}'`);
   });
 });
+
+// It starts the download of the local database's WebAssembly only when a
+// database was filled before; initClientDb.ts writes the key it looks for.
+it('index.html looks for the key initClientDb.ts writes', () => {
+  const prefix = 'atomic.client-db.';
+  const read = (file: string) => readFileSync(resolve(__dirname, file), 'utf8');
+  expect(read('../../index.html')).toContain(`key.indexOf('${prefix}') === 0`);
+  expect(read('./initClientDb.ts')).toMatch(
+    new RegExp(`['\`]${prefix.replaceAll('.', '\\.')}`),
+  );
+});

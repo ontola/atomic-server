@@ -18,6 +18,7 @@ export const contacts = {
     invitedTo: 'https://atomicdata.dev/properties/invitedTo',
     invitedRole: 'https://atomicdata.dev/properties/invitedRole',
     invitedAt: 'https://atomicdata.dev/properties/invitedAt',
+    contactsTable: 'https://atomicdata.dev/properties/contactsTable',
   },
   __classDefs: {
     ['https://atomicdata.dev/classes/Contact']: [
@@ -54,6 +55,7 @@ declare module '../index.js' {
     [contacts.properties.invitedTo]: string;
     [contacts.properties.invitedRole]: string;
     [contacts.properties.invitedAt]: number;
+    [contacts.properties.contactsTable]: string;
   }
 
   interface PropSubjectToNameMapping {
@@ -61,5 +63,6 @@ declare module '../index.js' {
     [contacts.properties.invitedTo]: 'invitedTo';
     [contacts.properties.invitedRole]: 'invitedRole';
     [contacts.properties.invitedAt]: 'invitedAt';
+    [contacts.properties.contactsTable]: 'contactsTable';
   }
 }

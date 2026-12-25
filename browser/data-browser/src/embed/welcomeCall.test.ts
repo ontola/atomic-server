@@ -1,6 +1,11 @@
 // @wc-ignore-file
 import { describe, expect, it, vi } from 'vitest';
+import type { OnboardingTask } from '../helpers/tasks/onboardingBoard';
 import { welcomeCall, type WelcomeDeps } from './welcomeCall';
+
+const TASKS: OnboardingTask[] = [
+  { id: 'edit', title: 'Edit', description: '' },
+];
 
 function deps(build: WelcomeDeps['build']) {
   const posted: Record<string, unknown>[] = [];
@@ -25,6 +30,7 @@ function deps(build: WelcomeDeps['build']) {
       flush: async () => void calls.push('flush'),
       post: (m: string) => posted.push(JSON.parse(m)),
       build,
+      tasks: async () => TASKS,
     } satisfies WelcomeDeps,
   };
 }
@@ -39,7 +45,7 @@ describe('welcomeCall', () => {
 
     await welcomeCall(t.deps, 7, 'did:ad:personal');
 
-    expect(build).toHaveBeenCalledWith(t.store, 'did:ad:personal');
+    expect(build).toHaveBeenCalledWith(t.store, 'did:ad:personal', TASKS);
     // Read the personal drive first, flush after building.
     expect(t.calls[0]).toBe('get did:ad:personal');
     expect(t.calls.at(-1)).toBe('flush');

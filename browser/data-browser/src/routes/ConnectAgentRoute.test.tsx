@@ -13,18 +13,30 @@ import { buildTheme, ThemeProvider } from '../../../resource-ui/test/providers';
 
 const navigate = vi.hoisted(() => vi.fn());
 const grantAgent = vi.hoisted(() => vi.fn());
+const rememberConnectedApp = vi.hoisted(() => vi.fn());
+const GrantError = vi.hoisted(
+  () =>
+    class extends Error {
+      granted = ['did:ad:first'];
+      failed = [{ subject: 'did:ad:drive', error: new Error('refused') }];
+    },
+);
 const settings = vi.hoisted(() => ({
   agent: { subject: 'did:ad:agent:me' } as { subject: string } | undefined,
   drive: 'did:ad:drive' as string | undefined,
 }));
 
 vi.mock('@tomic/react', () => ({
-  GrantAgentError: class extends Error {},
+  GrantAgentError: GrantError,
   agentSubjectFromPublicKey: (key: string) => ({
     subject: `did:ad:agent:${key}`,
   }),
   grantAgent,
-  useStore: () => ({ getServerUrl: () => 'http://localhost' }),
+  isNotEnrolledError: () => false,
+  useStore: () => ({
+    getServerUrl: () => 'http://localhost',
+    getResource: async () => ({ title: 'My drive' }),
+  }),
 }));
 vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => settings,
@@ -33,7 +45,7 @@ vi.mock('../hooks/useNavigateWithTransition', () => ({
   useNavigateWithTransition: () => navigate,
 }));
 vi.mock('../helpers/connectedApps', () => ({
-  rememberConnectedApp: () => Promise.resolve(),
+  rememberConnectedApp,
 }));
 vi.mock('../helpers/navigation', () => ({
   constructOpenURL: (subject: string) => `/app/show?subject=${subject}`,
@@ -61,6 +73,7 @@ afterEach(cleanup);
 
 beforeEach(() => {
   navigate.mockReset();
+  rememberConnectedApp.mockReset().mockResolvedValue(undefined);
   grantAgent.mockReset().mockResolvedValue(undefined);
   settings.drive = 'did:ad:drive';
   vi.spyOn(ConnectAgentRoute, 'useSearch').mockReturnValue({
@@ -101,4 +114,17 @@ it('goes to the app home when no drive is open', async () => {
 
   fireEvent.click(screen.getByRole('button', { name: 'Open Atomic' }));
   expect(navigate).toHaveBeenCalledWith('/');
+});
+
+it('lists the app when only some of the drives could be shared', async () => {
+  grantAgent.mockRejectedValue(new GrantError());
+  await allow();
+
+  expect(screen.queryByRole('heading', { name: 'Connected' })).toBeNull();
+  expect(rememberConnectedApp).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    'did:ad:drive',
+    'did:ad:agent:appkey',
+    ['did:ad:first'],
+  );
 });

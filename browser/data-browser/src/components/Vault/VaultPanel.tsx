@@ -1,12 +1,17 @@
 import { useRef, useState } from 'react';
 import { styled } from 'styled-components';
 import {
-  FaRotateLeft,
+  FaChartPie,
+  FaChevronDown,
   FaCloudArrowUp,
-  FaDownload,
-  FaFileImport,
+  FaFileArrowDown,
+  FaFileArrowUp,
+  FaRotateLeft,
+  FaTrash,
 } from 'react-icons/fa6';
 import { Button } from '@tomic/ui/components/Button';
+import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
+import { DIVIDER, DropdownMenu, type DropdownItem } from '../Dropdown';
 import { ServiceRow, type ServiceStanding } from '../Cloud/ServiceRow';
 import { UsageMeter } from '../Cloud/UsageMeter';
 import { VaultStorage } from './VaultStorage';
@@ -38,15 +43,15 @@ export function VaultPanel({
   vault,
   onRestored,
   included = false,
-  mergeOnly = false,
+  canRollBack = true,
 }: {
   vault: UseVaultBackup;
   /** Called after a successful restore, so the host can refresh its view. */
   onRestored?: () => void;
   /** Cloud Server is on, so the vault is part of it rather than the plan. */
   included?: boolean;
-  /** A native node merges the latest state. Point-in-time rollback needs the browser database. */
-  mergeOnly?: boolean;
+  /** Restoring an earlier version needs the browser database. */
+  canRollBack?: boolean;
 }) {
   const {
     status,
@@ -57,6 +62,7 @@ export function VaultPanel({
   } = vault;
   const [storageOpen, setStorageOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [savingFile, setSavingFile] = useState(false);
   const [snapshots, setSnapshots] = useState<VaultSnapshotUsage[] | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   // What Cloud Vault is: the same sentence in every state. Declared in here,
@@ -116,8 +122,6 @@ export function VaultPanel({
   async function handleRestoreClick() {
     if (status.state !== 'on') return;
 
-    if (mergeOnly) return handleRestore();
-
     const listed = await getVaultUsage(status.enrollment.drive_pseudonym)
       .then(usage => usage.snapshots ?? [])
       .catch(() => []);
@@ -129,11 +133,32 @@ export function VaultPanel({
 
   async function handleDownload() {
     setNotice(null);
+    setSavingFile(true);
     const outcome = await vault.downloadBackup();
+    setSavingFile(false);
 
-    if (outcome === 'saved') setNotice('Backup saved to this device.');
+    if (outcome === 'saved') setNotice('The backup file is saved.');
 
     if (outcome === 'empty') setNotice('Nothing is backed up yet.');
+  }
+
+  async function handleRepair() {
+    setNotice(null);
+    const outcome = await vault.repairFiles();
+
+    if (!outcome) return;
+
+    const parts = [
+      outcome.recovered > 0 &&
+        plural(outcome.recovered, ['# file recovered', '# files recovered']),
+      outcome.missing > 0 &&
+        plural(outcome.missing, [
+          '# file could not be recovered',
+          '# files could not be recovered',
+        ]),
+    ].filter(Boolean);
+
+    if (parts.length > 0) setNotice(`${parts.join(', ')}.`);
   }
 
   async function handleFile(file: File | undefined) {
@@ -184,21 +209,31 @@ export function VaultPanel({
         data-vault-state='other'
         kind='vault'
         title='Cloud Vault'
-        standing='included'
         tagline={tagline}
         status={{
-          tone: status.suspended ? 'waiting' : 'ok',
+          tone:
+            status.suspended || status.lastBackupAt === null ? 'waiting' : 'ok',
           text: (
             <span data-testid='vault-managed-elsewhere'>
-              {status.backedUpBy
-                ? `This drive is backed up by ${status.backedUpBy}. Only that account can change it.`
-                : 'This drive is backed up by another account. Only that account can change it.'}
+              {status.suspended
+                ? 'Cloud Vault backups of this drive are paused.'
+                : status.lastBackupAt === null
+                  ? 'Another account enabled Vault. Waiting for the first backup.'
+                  : status.backedUpBy
+                    ? `This drive is backed up by ${status.backedUpBy}. Only that account can change it.`
+                    : 'This drive is backed up by another account. Only that account can change it.'}
             </span>
           ),
         }}
       />
     );
   }
+
+  const failed = backupProblem?.kind === 'failed' && (
+    <span data-testid='vault-failed'>
+      The last backup attempt failed. It will be retried automatically.
+    </span>
+  );
 
   if (status.state === 'off') {
     return (
@@ -214,7 +249,11 @@ export function VaultPanel({
           'Free with an account',
         ]}
         status={
-          error ? { tone: 'error', text: <ErrorText>{error}</ErrorText> } : null
+          error
+            ? { tone: 'error', text: <ErrorText>{error}</ErrorText> }
+            : failed
+              ? { tone: 'error', text: failed }
+              : null
         }
         actions={
           <Button
@@ -234,12 +273,23 @@ export function VaultPanel({
 
   // The status line is the state: when it last went up. How much is stored
   // is the meter line, in the same place as Cloud Server's.
-  const summary =
+  const summaryText =
     details.confirmed_objects === 0
       ? `Nothing backed up to ${PRODUCT_NAME} yet`
       : enrollment.last_backup_at
         ? `Backed up ${formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'}`
         : `Backed up to ${PRODUCT_NAME}`;
+  // The object count is an attribute as well as prose: a test asserting that a
+  // second backup stored something should read the number, not parse a sentence.
+  const summary = (
+    <span
+      data-testid='vault-summary'
+      data-vault-objects={details.confirmed_objects}
+      data-vault-bytes={enrollment.used_bytes}
+    >
+      {summaryText}
+    </span>
+  );
   const objects = plural(details.confirmed_objects, ['# object', '# objects']);
 
   // Included in Cloud Server, the vault's allowance is part of that plan, whose
@@ -247,15 +297,76 @@ export function VaultPanel({
   // Close to full it comes back, so a near-full vault is never hidden.
   // The vault is on and this drive does not fit in it. Said in the place of
   // "Backed up …", which would be false, or true of an older copy only.
-  const tooLarge = backupProblem
-    ? backupProblem.nothingStored
-      ? `This drive is not backed up. It needs ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
-      : `New changes are not being backed up. They need ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
-    : null;
+  const tooLarge =
+    backupProblem?.kind === 'too-large'
+      ? backupProblem.nothingStored
+        ? `This drive is not backed up. It needs ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
+        : `New changes are not being backed up. They need ${formatBytes(backupProblem.bytes)}, and Cloud Vault stores at most ${formatBytes(backupProblem.limitBytes)} in one backup.`
+      : null;
 
   const quota = enrollment.quota_bytes > 0 ? enrollment.quota_bytes : null;
   const nearlyFull = quota !== null && enrollment.used_bytes >= quota * 0.9;
   const showQuota = !included || nearlyFull;
+  const empty = details.confirmed_objects === 0;
+
+  // Only "Back up now" is a button of its own. The rest is rarely needed, and
+  // each label says what happens to the drive, the backup or the file.
+  const options: DropdownItem[] = [
+    ...(canRollBack
+      ? [
+          {
+            id: 'vault-restore',
+            label: 'Restore an earlier version…',
+            helper: 'Puts this drive back to how it was at an earlier moment.',
+            icon: <FaRotateLeft />,
+            onClick: () => void handleRestoreClick(),
+            disabled: busy || empty,
+          },
+        ]
+      : []),
+    {
+      id: 'vault-download',
+      label: 'Save backup as a file…',
+      helper:
+        'Saves one encrypted file on this device, as an extra copy. Only you can open it.',
+      icon: <FaFileArrowDown />,
+      onClick: () => void handleDownload(),
+      disabled: busy || empty,
+    },
+    {
+      id: 'vault-restore-file',
+      label: 'Restore from a backup file…',
+      helper: 'Brings back what is in a backup file you saved earlier.',
+      icon: <FaFileArrowUp />,
+      onClick: () => fileInput.current?.click(),
+      disabled: busy,
+    },
+    {
+      id: 'vault-manage-storage',
+      label: 'Manage storage…',
+      helper: 'Shows what uses space in the backup, and frees it.',
+      icon: <FaChartPie />,
+      onClick: () => setStorageOpen(true),
+      disabled: busy,
+    },
+    DIVIDER,
+    {
+      id: 'vault-disable',
+      label: 'Turn off and delete backups…',
+      icon: <FaTrash />,
+      danger: true,
+      onClick: () => {
+        if (
+          window.confirm(
+            'Turn off Cloud Vault and permanently delete all cloud backups of this drive? You will lose access to these backups immediately. This cannot be undone.',
+          )
+        ) {
+          void vault.disable();
+        }
+      },
+      disabled: busy,
+    },
+  ];
 
   return (
     <>
@@ -274,7 +385,8 @@ export function VaultPanel({
                   tone: 'busy',
                   text: (
                     <span data-testid='vault-restore-progress'>
-                      Restoring… {Math.round(restoreProgress * 100)}%
+                      {savingFile ? 'Saving the backup file…' : 'Restoring…'}{' '}
+                      {Math.round(restoreProgress * 100)}%
                     </span>
                   ),
                 }
@@ -300,24 +412,19 @@ export function VaultPanel({
                         </span>
                       ),
                     }
-                  : {
-                      tone: 'ok',
-                      text: (
-                        // The object count is an attribute as well as prose: a
-                        // test asserting that a second backup stored something
-                        // should read the number, not parse a sentence.
-                        <span
-                          data-testid='vault-summary'
-                          data-vault-objects={details.confirmed_objects}
-                          data-vault-bytes={enrollment.used_bytes}
-                        >
-                          {summary}
-                        </span>
-                      ),
-                    }
+                  : failed
+                    ? { tone: 'error', text: failed }
+                    : {
+                        tone: details.confirmed_objects ? 'ok' : 'waiting',
+                        text: summary,
+                      }
         }
         details={
           <>
+            {/* A failure does not take away what is stored already. */}
+            {(error || (failed && !suspended)) && (
+              <IncludedNote>{summary}</IncludedNote>
+            )}
             <UsageMeter
               data-testid='vault-usage'
               usedBytes={enrollment.used_bytes}
@@ -334,6 +441,22 @@ export function VaultPanel({
               <IncludedNote data-testid='vault-included-note'>
                 This backup is part of your Cloud Server plan.
               </IncludedNote>
+            )}
+            {vault.missingFiles > 0 && (
+              <MissingFiles data-testid='vault-missing-files'>
+                {plural(vault.missingFiles, [
+                  'The contents of # file are missing on this device.',
+                  'The contents of # files are missing on this device.',
+                ])}
+                <Button
+                  data-testid='vault-repair-files'
+                  subtle
+                  onClick={() => void handleRepair()}
+                  disabled={busy}
+                >
+                  Recover from Cloud Vault
+                </Button>
+              </MissingFiles>
             )}
             {notice && (
               <IncludedNote data-testid='vault-notice'>{notice}</IncludedNote>
@@ -367,31 +490,11 @@ export function VaultPanel({
               <FaCloudArrowUp />{' '}
               <span>{busy ? 'Working…' : 'Back up now'}</span>
             </Button>
-            <Button
-              data-testid='vault-restore'
-              subtle
-              onClick={() => void handleRestoreClick()}
-              disabled={busy}
-            >
-              <FaRotateLeft />{' '}
-              <span>{mergeOnly ? 'Merge latest backup' : 'Restore'}</span>
-            </Button>
-            <Button
-              data-testid='vault-download'
-              subtle
-              onClick={handleDownload}
-              disabled={busy || details.confirmed_objects === 0}
-            >
-              <FaDownload /> <span>Download backup</span>
-            </Button>
-            <Button
-              data-testid='vault-restore-file'
-              subtle
-              onClick={() => fileInput.current?.click()}
-              disabled={busy}
-            >
-              <FaFileImport /> <span>Restore from file</span>
-            </Button>
+            <DropdownMenu
+              items={options}
+              Trigger={MoreOptionsTrigger}
+              searchable={false}
+            />
             <HiddenInput
               ref={fileInput}
               data-testid='vault-file-input'
@@ -407,26 +510,33 @@ export function VaultPanel({
                 void handleFile(file);
               }}
             />
-            <Button
-              data-testid='vault-manage-storage'
-              subtle
-              onClick={() => setStorageOpen(true)}
-              disabled={busy}
-            >
-              Manage storage
-            </Button>
-            <Button
-              data-testid='vault-disable'
-              subtle
-              onClick={vault.disable}
-              disabled={busy}
-            >
-              Turn off
-            </Button>
           </>
         }
       />
     </>
+  );
+}
+
+function MoreOptionsTrigger({
+  onClick,
+  menuId,
+  isActive,
+  ref,
+  id,
+}: DropdownTriggerProps) {
+  return (
+    <Button
+      subtle
+      id={id}
+      ref={ref}
+      data-testid='vault-more-options'
+      aria-controls={menuId}
+      aria-expanded={isActive}
+      aria-haspopup='menu'
+      onClick={onClick}
+    >
+      <span>More options</span> <FaChevronDown />
+    </Button>
   );
 }
 
@@ -436,6 +546,14 @@ const HiddenInput = styled.input`
 
 const IncludedNote = styled.span`
   color: ${p => p.theme.colors.textLight};
+  font-size: 0.85em;
+`;
+
+const MissingFiles = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${p => p.theme.size(2)};
   font-size: 0.85em;
 `;
 

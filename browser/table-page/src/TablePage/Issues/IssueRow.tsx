@@ -2,10 +2,11 @@ import { resourceTheme } from '@tomic/resource-ui/theme';
 import { commits, useResource, useTitle } from '@tomic/react';
 import { css, keyframes, styled } from 'styled-components';
 import { type JSX, type ReactNode } from 'react';
-import { LuMessageCircle, LuUndo2 } from 'react-icons/lu';
+import { LuMessageCircle } from 'react-icons/lu';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { TaskStateIcon } from '@tomic/resource-ui/components/TaskStateIcon';
 import { Button } from '@tomic/ui/components/Button';
+import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { Tag } from '@tomic/resource-ui/components/Tag/index';
 import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
@@ -20,7 +21,11 @@ import {
 
 export const TASK_COMPLETION_MS = 420;
 
-// Task titles wrap and on narrow screens the actions take a second line.
+/** A task row in a phone-sized list: the title, then one line of details, with
+ * the actions beside both. */
+export const NARROW_TASK_ROW = '@container (max-width: 28rem)';
+
+// Task titles wrap, so rows differ in height.
 // Measure only the row leaving the list so the rows below slide into place.
 function measureExit(row: HTMLLIElement | null) {
   if (row) row.style.setProperty('--task-height', `${row.offsetHeight}px`);
@@ -36,7 +41,12 @@ interface IssueRowProps {
   onToggleClosed: (subject: string, closed: boolean) => void | Promise<void>;
   /** Shown under the title, e.g. the task's project and drive. */
   meta?: ReactNode;
-  /** Right-aligned task controls, including the due date. */
+  /** A message below the row's details, such as a failed save. */
+  notice?: ReactNode;
+  /** Counts, such as progress, then the due date. Beside the actions, but in a narrow row at the end
+   * of the details line, where they stay whole and only `meta` shrinks. */
+  details?: ReactNode;
+  /** Right-aligned task controls. */
   actions?: ReactNode;
   /** My tasks also accepts completed-at without a status column. */
   taskDone?: boolean;
@@ -64,6 +74,8 @@ export function IssueRow({
   readOnly,
   onToggleClosed,
   meta,
+  notice,
+  details,
   actions,
   taskDone,
   completing = false,
@@ -107,8 +119,8 @@ export function IssueRow({
       ) : (
         <StateIcon done={closed} issue />
       )}
-      <Body>
-        <TitleLine>
+      <Body $task={isTask}>
+        <TitleLine $task={isTask}>
           <TitleLink
             subject={linkPath ? undefined : (linkTo ?? subject)}
             about={linkTo ?? subject}
@@ -121,13 +133,17 @@ export function IssueRow({
             <Tag key={tag} subject={tag} />
           ))}
         </TitleLine>
-        <Meta>
+        <Meta $task={isTask}>
           {shownNumber !== undefined && <span>#{shownNumber}</span>}
           {meta ?? (opened && <span>opened {opened}</span>)}
         </Meta>
+        {notice && <NoticeLine>{notice}</NoticeLine>}
       </Body>
       <Side $task={isTask}>
-        <CommentCount subject={subject} />
+        <Details $task={isTask}>
+          <CommentCount subject={subject} />
+          {details}
+        </Details>
         {actions}
         {!isTask && !readOnly && (
           <ToggleButton
@@ -187,7 +203,7 @@ const ToggleButton = styled(Button)`
 `;
 
 const exitTask = keyframes`
-  0%, 60% { opacity: 1; height: var(--task-height, auto); padding-block: 0.55rem; }
+  0%, 60% { opacity: 1; height: var(--task-height, auto); padding-block: var(--task-padding, 0.55rem); }
   90% { opacity: 0; }
   100% { opacity: 0; height: 0; padding-block: 0; }
 `;
@@ -204,10 +220,24 @@ const Row = styled.li<{ $task: boolean }>`
     css`
       display: grid;
       grid-template-columns: auto minmax(0, 1fr) auto;
-      row-gap: 0.25rem;
 
-      @container (max-width: 24rem) {
-        grid-template-columns: auto minmax(0, 1fr);
+      /* Checkbox, meta, details, the space left, then one column per action.
+         The row bleeds into the page's margin, so that the checkbox lines up
+         with the headings. */
+      ${NARROW_TASK_ROW} {
+        --task-padding: 0.4rem;
+        grid-template-columns:
+          auto minmax(0, auto) auto minmax(0, 1fr)
+          auto auto;
+        gap: 0;
+        padding: var(--task-padding) 0.75rem;
+        border-top: none;
+        isolation: isolate;
+        overflow-x: clip;
+
+        && {
+          margin-inline: -0.75rem;
+        }
       }
     `}
 
@@ -245,30 +275,13 @@ export function TaskCheckbox({
 }) {
   return (
     <TaskToggle>
-      <input
-        type='checkbox'
+      <Checkbox
+        task
         checked={closed}
         disabled={readOnly || completing}
         aria-label={closed ? `Reopen ${title}` : `Done ${title}`}
-        onChange={event => onChange(event.target.checked)}
+        onChange={onChange}
       />
-      <span aria-hidden>
-        <TaskStateIcon done={closed} />
-        {closed && !completing ? (
-          <LuUndo2 />
-        ) : (
-          <svg viewBox='0 0 20 20' fill='none'>
-            <path
-              d='M5.5 10 8.5 13 14.5 7'
-              pathLength='1'
-              stroke='currentColor'
-              strokeWidth='2.2'
-              strokeLinecap='round'
-              strokeLinejoin='round'
-            />
-          </svg>
-        )}
-      </span>
     </TaskToggle>
   );
 }
@@ -279,121 +292,33 @@ const checkPop = keyframes`
   100% { transform: scale(1); }
 `;
 
-const drawCheck = keyframes`
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
-`;
-
-/* The native checkbox receives clicks and keyboard focus. The shared icon
-   sits on top of it without shrinking the hit target to the SVG. */
+/* The label is the hit target; the negative margin keeps it out of the row's
+   layout. */
 const TaskToggle = styled.label`
   display: grid;
   place-items: center;
+  flex-shrink: 0;
+  width: 2.5rem;
+  height: 2.5rem;
   margin: -0.5rem;
-  --check-color: ${p => {
-    const { colors } = resourceTheme(p.theme);
+  cursor: pointer;
 
-    return colors.success ?? colors.main;
-  }};
-
-  input {
-    grid-area: 1 / 1;
-    appearance: none;
-    border: 0;
-    background: transparent;
-    margin: 0;
-    width: 2.5rem;
-    height: 2.5rem;
-    border-radius: 50%;
-    cursor: pointer;
+  ${Row} > & {
+    ${NARROW_TASK_ROW} {
+      grid-area: 1 / 1;
+      margin-inline: -0.6875rem 0;
+    }
   }
 
-  input:disabled {
+  &:has(:disabled) {
     cursor: default;
   }
 
-  input:focus-visible {
-    outline: 2px solid ${p => resourceTheme(p.theme).colors.main};
-    outline-offset: -2px;
-  }
+  ${Row}[data-completing] & > input {
+    opacity: 1;
 
-  > span {
-    grid-area: 1 / 1;
-    pointer-events: none;
-    display: grid;
-    place-items: center;
-    font-size: 1.15em;
-    border-radius: 50%;
-    color: var(--check-color);
-  }
-
-  > span > * {
-    grid-area: 1 / 1;
-  }
-
-  > span > svg {
-    width: 1em;
-    height: 1em;
-    opacity: 0;
-  }
-
-  @media (hover: hover) {
-    input:enabled:hover + span {
-      background: color-mix(in srgb, currentColor 9%, transparent);
-      box-shadow: 0 0 0 0.3em color-mix(in srgb, currentColor 9%, transparent);
-      [role='img'] {
-        color: inherit;
-      }
-      > svg {
-        opacity: 0.75;
-      }
-    }
-
-    /* A failed check must still look open under the pointer. */
-    ${Row}:has([role='alert']) & input:enabled:not(:checked):hover + span > svg {
-      opacity: 0;
-    }
-
-    input:enabled:checked:hover + span {
-      color: ${p => resourceTheme(p.theme).colors.main};
-      [role='img'] {
-        opacity: 0;
-      }
-      > svg {
-        opacity: 1;
-      }
-    }
-  }
-
-  ${Row}[data-completing] & > span {
-    background: var(--check-color);
-    color: ${p => resourceTheme(p.theme).colors.bg};
-    [role='img'] {
-      opacity: 0;
-    }
-    > svg {
-      opacity: 1;
-    }
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    > span {
-      transition: transform 120ms ease-out;
-    }
-    @media (hover: hover) {
-      input:enabled:hover + span {
-        transform: scale(1.1);
-      }
-    }
-    input:enabled:active + span {
-      transform: scale(0.9);
-    }
-    ${Row}[data-completing] & > span {
+    @media (prefers-reduced-motion: no-preference) {
       animation: ${checkPop} 245ms ease-out both;
-      > svg path {
-        stroke-dasharray: 1;
-        animation: ${drawCheck} 150ms 35ms ease-out both;
-      }
     }
   }
 `;
@@ -403,19 +328,54 @@ const StateIcon = styled(TaskStateIcon)`
   font-size: 1.05em;
 `;
 
-const Body = styled.div`
+const Body = styled.div<{ $task: boolean }>`
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.15rem;
+
+  ${p =>
+    p.$task &&
+    css`
+      ${NARROW_TASK_ROW} {
+        display: contents;
+      }
+    `}
 `;
 
-const TitleLine = styled.div`
+const TitleLine = styled.div<{ $task: boolean }>`
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 0.4rem;
+
+  ${p =>
+    p.$task &&
+    css`
+      ${NARROW_TASK_ROW} {
+        grid-area: 1 / 2 / auto / 5;
+        flex-wrap: nowrap;
+        align-items: flex-start;
+
+        & > a {
+          display: -webkit-box;
+          overflow: hidden;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+          /* Above the hit area of the controls on the line below. */
+          position: relative;
+          z-index: 1;
+        }
+
+        & > :not(a) {
+          flex-shrink: 0;
+          font-size: 0.75rem;
+          line-height: 1.25rem;
+          padding-block: 0;
+        }
+      }
+    `}
 `;
 
 const TitleLink = styled(AtomicLink)`
@@ -435,7 +395,7 @@ const TitleLink = styled(AtomicLink)`
   }
 `;
 
-const Meta = styled.div`
+const Meta = styled.div<{ $task: boolean }>`
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -443,6 +403,31 @@ const Meta = styled.div`
   overflow-wrap: anywhere;
   font-size: 0.8em;
   color: ${p => resourceTheme(p.theme).colors.textLight};
+
+  ${p =>
+    p.$task &&
+    css`
+      ${NARROW_TASK_ROW} {
+        grid-area: 2 / 2;
+        flex-wrap: nowrap;
+        min-width: 0;
+        overflow: hidden;
+        line-height: 1.25rem;
+        padding-inline-end: 0.5rem;
+
+        &:empty {
+          display: none;
+        }
+      }
+    `}
+`;
+
+const NoticeLine = styled.div`
+  font-size: 0.8em;
+
+  ${NARROW_TASK_ROW} {
+    grid-area: 3 / 2 / auto / -1;
+  }
 `;
 
 const Side = styled.div<{ $task: boolean }>`
@@ -460,13 +445,70 @@ const Side = styled.div<{ $task: boolean }>`
       min-width: 0;
       gap: 0.25rem;
 
-      @container (max-width: 24rem) {
-        grid-column: 1 / -1;
-        gap: 0.125rem;
-      }
+      ${NARROW_TASK_ROW} {
+        display: contents;
 
-      &:empty {
-        display: none;
+        /* The actions, centered beside both lines. */
+        & > button {
+          grid-row: 1 / 3;
+          align-self: center;
+          min-width: 2.5rem;
+          min-height: 2.5rem;
+        }
+
+        & > button:last-of-type {
+          margin-inline-end: -0.75rem;
+        }
+
+        /* A clock takes no more room than it needs: without the second icon
+           in front of it, and its button in line with those of other rows. */
+        & > button:has(time) {
+          padding-inline: 0 0.75rem;
+
+          & > svg:first-child {
+            display: none;
+          }
+        }
+      }
+    `}
+`;
+
+const Details = styled.div<{ $task: boolean }>`
+  display: contents;
+
+  ${p =>
+    p.$task &&
+    css`
+      ${NARROW_TASK_ROW} {
+        grid-area: 2 / 3;
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        height: 1.25rem;
+        font-size: 0.8em;
+        white-space: nowrap;
+
+        /* As tall as a finger, without making the line taller. */
+        & button {
+          position: relative;
+          gap: 0.25rem;
+          height: 1.25rem;
+          min-width: 0;
+          min-height: 0;
+          padding: 0;
+          font-size: inherit;
+
+          svg {
+            font-size: 0.9rem;
+          }
+
+          &::after {
+            content: '';
+            position: absolute;
+            inset: -0.625rem 0 -0.625rem auto;
+            width: max(100%, 2.5rem);
+          }
+        }
       }
     `}
 `;

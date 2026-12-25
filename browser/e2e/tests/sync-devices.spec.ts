@@ -133,7 +133,9 @@ test.describe('sync page devices', () => {
     // secret, so only the apps offer it.
     await expect(dialog.locator('[data-test="secret-sign-in"]')).toHaveCount(0);
     const browserTab = page.context().waitForEvent('page');
-    await dialog.getByRole('button', { name: 'Google', exact: true }).click();
+    await dialog
+      .getByRole('button', { name: `Sign in with 127.0.0.1:${port}` })
+      .click();
     await (await browserTab).close();
     await expect(dialog.getByTestId('link-user-code')).toContainText(
       'ABCD-EFGH',

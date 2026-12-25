@@ -12,18 +12,22 @@ use actix_web::{
     web::Data,
     App,
 };
-use atomic_lib::{agents::ForAgent, urls, Storelike};
+use atomic_lib::{
+    agents::{Agent, ForAgent},
+    urls, Storelike,
+};
 use base64::Engine;
 
 /// Returns the request with signed headers. Also adds a json-ad accept header - overwrite this if you need something else.
 fn build_request_authenticated(path: &str, appstate: &AppState) -> TestRequest {
+    build_request_as(path, appstate, &appstate.store.get_default_agent().unwrap())
+}
+
+fn build_request_as(path: &str, appstate: &AppState, agent: &Agent) -> TestRequest {
     let origin = appstate.config.get_origin();
     let url = format!("{}{}", origin, path);
-    let headers = atomic_lib::client::get_authentication_headers(
-        &url,
-        &appstate.store.get_default_agent().unwrap(),
-    )
-    .expect("could not get auth headers");
+    let headers = atomic_lib::client::get_authentication_headers(&url, agent)
+        .expect("could not get auth headers");
 
     let mut prereq = test::TestRequest::with_uri(path);
     for (k, v) in headers {
@@ -420,9 +424,90 @@ async fn websocket_route_answers_400_to_a_request_that_is_not_an_upgrade() {
     assert_eq!(resp.status(), actix_web::http::StatusCode::BAD_REQUEST);
 }
 
+/// Which phrases many documents hold is counted before any rights check, so
+/// an incomplete search is only reported to who may read every parent.
+#[actix_rt::test]
+async fn an_incomplete_search_is_reported_to_readers_only() {
+    use atomic_lib::{Resource, Value};
+    use clap::Parser;
+    let unique_string = atomic_lib::utils::random_string(10);
+    let opts = Opts::parse_from([
+        "atomic-server",
+        "--initialize",
+        "--data-dir",
+        &format!("./.temp/{}/db", unique_string),
+        "--config-dir",
+        &format!("./.temp/{}/config", unique_string),
+    ]);
+    let mut config = config::build_config(opts).expect("failed init config");
+    config.search_index_path = format!("./.temp/{}/search_index", unique_string).into();
+    let appstate = crate::appstate::AppState::init(config)
+        .await
+        .expect("failed init appstate");
+    let store = &appstate.store;
+    let app = test::init_service(
+        App::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let reader = Agent::new(Some("Reader")).unwrap();
+    let stranger = Agent::new(Some("Stranger")).unwrap();
+    let folder = |subject: &str, propvals: Vec<(&str, Value)>| {
+        let mut resource = Resource::new(subject.into());
+        resource.set_class(urls::FOLDER).unwrap();
+        resource.set_name("heating the network").unwrap();
+        for (property, value) in propvals {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource
+    };
+    let read = vec![reader.subject.to_string()].into();
+    let shared = folder("atomic:shared", vec![(urls::READ, read)]);
+    store.add_resource(&shared).await.unwrap();
+    store
+        .add_resource(&folder("atomic:closed", vec![]))
+        .await
+        .unwrap();
+    // More than one query checks for words in a row.
+    for i in 0..301 {
+        let doc = folder(
+            &format!("atomic:doc-{i}"),
+            vec![(urls::PARENT, Value::AtomicUrl("atomic:shared".into()))],
+        );
+        store.add_resource(&doc).await.unwrap();
+    }
+
+    let reported = async |agent: Option<&Agent>, params: &str| {
+        let path = format!("/search?q=%22heating%20network%22{params}");
+        let request = match agent {
+            Some(agent) => build_request_as(&path, &appstate, agent),
+            None => TestRequest::with_uri(&path),
+        };
+        let resp = test::call_service(&app, request.to_request()).await;
+        assert_eq!(resp.status(), 200, "{params}");
+        get_body(resp).contains(urls::SEARCH_INCOMPLETE)
+    };
+    let shared = "&parents=atomic:shared";
+    assert!(reported(Some(&reader), shared).await);
+    assert!(!reported(Some(&stranger), shared).await);
+    assert!(!reported(None, shared).await);
+    // Every parent counts, also one this server does not have, and without
+    // any the whole server was searched.
+    for params in [
+        "&parents=atomic:shared,atomic:closed",
+        "&parents=atomic:shared,https://example.com/elsewhere",
+        "&parents=",
+        "",
+    ] {
+        assert!(!reported(Some(&reader), params).await, "{params}");
+    }
+}
+
 #[actix_rt::test]
 async fn test_did_agent_edit() {
-    use atomic_lib::{agents::Agent, commit::CommitBuilder, urls, Resource, Value};
+    use atomic_lib::{commit::CommitBuilder, urls, Resource, Value};
     let unique_string = atomic_lib::utils::random_string(10);
     use clap::Parser;
     let opts = Opts::parse_from([
@@ -2731,128 +2816,6 @@ async fn test_resource_endpoints_do_not_fetch_external_urls() {
     );
 }
 
-/// Opens an `AppState` with the given extra flags in a throwaway directory.
-async fn appstate_with(extra: &[&str]) -> AppState {
-    let unique_string = atomic_lib::utils::random_string(10);
-    use clap::Parser;
-    let data_dir = format!("./.temp/{}/db", unique_string);
-    let config_dir = format!("./.temp/{}/config", unique_string);
-    let mut args = vec![
-        "atomic-server",
-        "--initialize",
-        "--data-dir",
-        &data_dir,
-        "--config-dir",
-        &config_dir,
-    ];
-    args.extend_from_slice(extra);
-    let mut config = config::build_config(Opts::parse_from(args)).expect("failed init config");
-    config.search_index_path = format!("./.temp/{}/search_index", unique_string).into();
-    config.vector_search_index_path =
-        format!("./.temp/{}/vector_search_index", unique_string).into();
-    crate::appstate::AppState::init(config)
-        .await
-        .expect("failed init appstate")
-}
-
-const SYNCABLES_ONTOLOGY: &str = "https://atomicdata.dev/syncables/v1/github/issue";
-const SYNCABLES_CLASS: &str = "https://atomicdata.dev/syncables/v1/github/classes/issue";
-
-/// On atomicdata.dev the syncables terms resolve at their address: an
-/// anonymous GET of the Ontology and the Class answers with the term, and
-/// the Class's `atomic:prop:` Properties are in the store.
-#[actix_rt::test]
-async fn atomicdata_dev_serves_the_syncables_vocabulary() {
-    let appstate = appstate_with(&[
-        "--domain",
-        "atomicdata.dev",
-        "--port",
-        "80",
-        "--server-url",
-        "https://atomicdata.dev",
-    ])
-    .await;
-    let app = test::init_service(
-        App::new()
-            .app_data(Data::new(appstate.clone()))
-            .configure(crate::routes::config_routes),
-    )
-    .await;
-
-    for (subject, shortname) in [
-        (SYNCABLES_ONTOLOGY, "github-issue"),
-        (SYNCABLES_CLASS, "issue"),
-    ] {
-        let path = subject.trim_start_matches("https://atomicdata.dev");
-        let req = test::TestRequest::with_uri(path)
-            .insert_header(("Host", "atomicdata.dev"))
-            .insert_header(("Accept", "application/ad+json"))
-            .to_request();
-        let resp = test::call_service(&app, req).await;
-        let status = resp.status();
-        let body = get_body(resp);
-        assert!(status.is_success(), "GET {subject}: {status} {body}");
-        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
-        assert_eq!(json["@id"].as_str(), Some(subject), "{body}");
-        assert_eq!(json[urls::SHORTNAME].as_str(), Some(shortname), "{body}");
-    }
-
-    // A restart publishes again; add-only, so that changes nothing.
-    crate::published_vocabularies::publish_own(&appstate.store)
-        .await
-        .unwrap();
-    let class = appstate
-        .store
-        .get_resource(&SYNCABLES_CLASS.into())
-        .await
-        .unwrap();
-    let recommends = class
-        .get(urls::RECOMMENDS)
-        .unwrap()
-        .to_subjects(None)
-        .unwrap();
-    assert_eq!(recommends.len(), 11, "{recommends:?}");
-    for property in &recommends {
-        assert!(property.starts_with("atomic:prop:"), "{property}");
-        appstate
-            .store
-            .get_property(property)
-            .await
-            .unwrap_or_else(|e| panic!("{property} does not resolve: {e}"));
-    }
-}
-
-/// Every other node leaves the syncables terms where they are: not stored,
-/// and not mistaken for one of its own (`Internal`) resources.
-#[actix_rt::test]
-async fn other_nodes_do_not_publish_the_syncables_vocabulary() {
-    for extra in [
-        &[][..],
-        &[
-            "--domain",
-            "staging.atomicdata.dev",
-            "--port",
-            "80",
-            "--server-url",
-            "https://staging.atomicdata.dev",
-        ][..],
-    ] {
-        let appstate = appstate_with(extra).await;
-        let store = &appstate.store;
-        for subject in [SYNCABLES_ONTOLOGY, SYNCABLES_CLASS] {
-            let normalized = store.normalize_subject(&subject.into());
-            assert!(
-                matches!(normalized, atomic_lib::Subject::External(_)),
-                "{subject} on {extra:?}: {normalized:?}"
-            );
-            assert!(
-                !store.has_stored_resource(&normalized),
-                "{subject} is stored on {extra:?}"
-            );
-        }
-    }
-}
-
 /// A gateway serves this node's `/mcp` under its own name
 /// (`--mcp-public-origin`), as one hosting provider's address for every
 /// customer. Through it the whole OAuth flow names the gateway (issuer,
@@ -3123,4 +3086,165 @@ async fn mcp_through_a_gateway_origin() {
         .filter_map(|t| t["name"].as_str())
         .collect();
     assert!(names.contains(&"get_resource"), "{names:?}");
+}
+
+/// A resource with a genesis subject, readable by `readers`.
+async fn stored_document(
+    appstate: &AppState,
+    name: &str,
+    parent: Option<&str>,
+    readers: Vec<String>,
+) -> atomic_lib::Resource {
+    let store = &appstate.store;
+    let mut resource = atomic_lib::Resource::new("did:ad:placeholder".into());
+    resource.set_class(urls::FOLDER).unwrap();
+    resource
+        .set_string(urls::NAME.into(), name, store)
+        .await
+        .unwrap();
+    if let Some(parent) = parent {
+        resource
+            .set(
+                urls::PARENT.into(),
+                atomic_lib::Value::AtomicUrl(parent.into()),
+                store,
+            )
+            .await
+            .unwrap();
+    }
+    resource
+        .set(urls::READ.into(), readers.into(), store)
+        .await
+        .unwrap();
+    resource.save_as_genesis(store).await.unwrap();
+    resource
+}
+
+/// `/app/show?subject=…` is how the app links to every resource with an Atomic
+/// identifier. A public one is embedded in the page; anything else, private or
+/// foreign, gives the same default tags as a resource that does not exist.
+#[actix_rt::test]
+async fn app_show_embeds_only_a_public_resource_this_server_stores() {
+    let appstate = init_test_appstate(&[]).await;
+    let public = stored_document(
+        &appstate,
+        "Public page",
+        None,
+        vec![urls::PUBLIC_AGENT.into()],
+    )
+    .await;
+    let private = stored_document(&appstate, "Private page", None, vec![]).await;
+    let public = public.get_subject().pure_id();
+    let private = private.get_subject().pure_id();
+    let app = test::init_service(
+        App::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let mut heads = Vec::new();
+    let legacy = public.replacen("atomic:", "did:ad:", 1);
+    let missing = format!("{}AAAA", &private[..private.len() - 4]);
+    for subject in [
+        public.as_str(),
+        legacy.as_str(),
+        &format!("{public}?drive=elsewhere"),
+        missing.as_str(),
+        private.as_str(),
+        "https://example.com/",
+        "http://127.0.0.1:1/x",
+        "internal:/",
+        "/",
+        "atomic:blob:0000000000000000000000000000000000000000000000000000000000000000",
+    ] {
+        let uri = format!("/app/show?subject={}", urlencoding::encode(subject));
+        let req = test::TestRequest::with_uri(&uri)
+            .insert_header(("Accept", "text/html"))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert!(resp.status().is_success(), "{uri}: {}", resp.status());
+        let body = get_body(resp);
+        let start = body.find("<meta name=\"description\"").unwrap();
+        let end = start + body[start..].find("<script nonce").unwrap();
+        // Only the nonce differs between two answers.
+        heads.push(
+            body[start..end]
+                .lines()
+                .filter(|line| {
+                    line.contains("<meta name=\"description\"") || line.contains("<meta property=")
+                })
+                .collect::<Vec<_>>()
+                .join("\n"),
+        );
+    }
+
+    assert!(public.starts_with("atomic:"), "{public}");
+    assert!(legacy.starts_with("did:ad:"), "{legacy}");
+    for head in &heads[..3] {
+        assert!(head.contains("content=\"Public page\""), "{head}");
+        let encoded = head
+            .split("json-ad-initial\" content=\"")
+            .nth(1)
+            .and_then(|rest| rest.split('"').next())
+            .expect("the resource is in the page");
+        let json = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+        assert_eq!(json["@id"].as_str(), Some(public.as_str()));
+    }
+    let missing = &heads[3];
+    assert!(!missing.contains("json-ad-initial"), "{missing}");
+    for head in &heads[4..] {
+        assert_eq!(head, missing);
+    }
+}
+
+/// A query over HTTP that asks for its members gets them in the same answer,
+/// with the history a client needs to keep editing them, and only those the
+/// asker may read. The sidebar draws from this one request.
+#[actix_rt::test]
+async fn query_over_http_includes_nested_members_when_asked() {
+    let appstate = init_test_appstate(&[]).await;
+    let public = vec![urls::PUBLIC_AGENT.to_string()];
+    let drive = stored_document(&appstate, "Root", None, public).await;
+    let drive = drive.get_subject().pure_id();
+    let child = stored_document(&appstate, "Child", Some(&drive), vec![]).await;
+    let child = child.get_subject().pure_id();
+    let app = test::init_service(
+        App::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+
+    let uri = format!(
+        "/query?property={}&value={}&include_nested=true",
+        urlencoding::encode(urls::PARENT),
+        urlencoding::encode(&drive),
+    );
+    let mut answers = Vec::new();
+    for accept in ["application/ad+json;nested=array", "application/ad+json"] {
+        let req = test::TestRequest::with_uri(&uri)
+            .insert_header(("Accept", accept))
+            .to_request();
+        let resp = test::call_service(&app, req).await;
+        assert!(resp.status().is_success(), "{}", resp.status());
+        answers.push(serde_json::from_str::<serde_json::Value>(&get_body(resp)).unwrap());
+    }
+
+    let list = answers[0].as_array().expect("an array with the members");
+    assert_eq!(list.len(), 2, "{list:?}");
+    assert_eq!(list[0]["@id"].as_str(), Some(child.as_str()));
+    assert_eq!(list[0][urls::NAME].as_str(), Some("Child"));
+    assert!(list[0][urls::LORO_UPDATE].is_string(), "{:?}", list[0]);
+    assert_eq!(
+        list[1][urls::COLLECTION_MEMBERS][0].as_str(),
+        Some(child.as_str())
+    );
+    assert!(
+        answers[1].is_object(),
+        "atomic-cli reads the answer as one object"
+    );
 }

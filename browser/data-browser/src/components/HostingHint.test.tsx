@@ -99,3 +99,11 @@ it('explains a local peer limit when there is no hosting service', async () => {
   );
   expect(screen.queryByRole('link')).toBeNull();
 });
+
+it('still tells what invited people can expect without an offer', async () => {
+  state.service = null;
+  await show('did:ad:d', 'invited-people');
+
+  expect(screen.getByRole('note').textContent).toContain('People you invite');
+  expect(screen.queryByRole('link')).toBeNull();
+});

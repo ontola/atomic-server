@@ -12,15 +12,16 @@ use atomic_lib::{
     storelike::{Query, QueryResult, Storelike},
     vault::dek::DriveVaultKey,
     vault::keys::{argon2id_derive_key, Argon2Params},
+    vault::lane::begin_lane,
     vault::parts::{parse_part_key, ObjectSplit},
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        export_vault_segment_split, import_vault_batch_into, merge_into_stored, plan_pull,
-        read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
-        stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy, HistoryKeep,
-        SegmentKind, BLOB_SEAL_OVERHEAD,
+        drive_releases, export_vault_segment_split, import_vault_batch_into, merge_into_stored,
+        plan_pull, read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
+        seal_releases, stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy,
+        HistoryKeep, SegmentKind, BLOB_SEAL_OVERHEAD,
     },
     Db, Resource, Subject, Value,
 };
@@ -783,7 +784,9 @@ impl ClientDb {
 
     /// Local KV full-text search. `parents` is a string, a string array, or null.
     /// `filters` is a `{ property: string | string[] }` object, or null.
-    /// Returns an array of subject URLs, ranked.
+    /// Returns an array of subject URLs, ranked. `with_status` asks for
+    /// `{ subjects, incomplete }` instead, `incomplete` meaning that matches
+    /// may be missing. A tab of an older version still expects the array.
     pub fn search(
         &self,
         query: String,
@@ -791,7 +794,14 @@ impl ClientDb {
         parents: JsValue,
         filters: JsValue,
         include_trashed: Option<bool>,
+        with_status: Option<bool>,
     ) -> Result<JsValue, JsError> {
+        #[derive(serde::Serialize)]
+        struct WithStatus {
+            subjects: Vec<String>,
+            incomplete: bool,
+        }
+
         let parents: Option<Vec<String>> = if parents.is_null() || parents.is_undefined() {
             None
         } else if let Some(s) = parents.as_string() {
@@ -806,9 +816,18 @@ impl ClientDb {
             include_trashed: include_trashed.unwrap_or(false),
             ..Default::default()
         };
-        let hits = self.node.search(&query, &opts).map_err(to_js_err)?;
+        let (hits, timings) =
+            atomic_lib::search::query_timed(self.db(), &query, &opts).map_err(to_js_err)?;
         let subjects: Vec<String> = hits.into_iter().map(|h| h.subject.to_string()).collect();
-        serde_wasm_bindgen::to_value(&subjects).map_err(|e| JsError::new(&e.to_string()))
+        let answer = if with_status.unwrap_or(false) {
+            serde_wasm_bindgen::to_value(&WithStatus {
+                subjects,
+                incomplete: timings.incomplete,
+            })
+        } else {
+            serde_wasm_bindgen::to_value(&subjects)
+        };
+        answer.map_err(|e| JsError::new(&e.to_string()))
     }
 
     /// The absolute origin this database's subjects are addressed by in the
@@ -875,7 +894,11 @@ impl ClientDb {
         subjects: Vec<String>,
         states: js_sys::Array,
         defer_search: bool,
+        skipped: Option<js_sys::Array>,
     ) -> Result<u32, JsError> {
+        if subjects.len() != states.length() as usize {
+            return Err(JsError::new("Expected one state per subject"));
+        }
         let items: Vec<(String, Vec<u8>)> = subjects
             .into_iter()
             .enumerate()
@@ -887,10 +910,19 @@ impl ClientDb {
             })
             .collect();
 
-        let applied =
-            atomic_lib::sync::ws_apply::apply_state_updates(self.db(), &items, defer_search)
-                .await
-                .map_err(to_js_err)?;
+        let missing = atomic_lib::sync::ws_apply::apply_state_updates_skipped(
+            self.db(),
+            &items,
+            defer_search,
+        )
+        .await
+        .map_err(to_js_err)?;
+        let applied = items.len() - missing.len();
+        if let Some(skipped) = skipped {
+            for index in missing {
+                skipped.push(&JsValue::from(index as u32));
+            }
+        }
 
         Ok(applied as u32)
     }
@@ -1677,6 +1709,14 @@ struct VaultImportResult {
     replaced_subjects: Vec<String>,
 }
 
+/// What `vaultLane` decided.
+#[derive(Serialize)]
+struct VaultLane {
+    lane: String,
+    /// The last segment of it this store saw confirmed. The next is one up.
+    segment: u32,
+}
+
 /// What `vaultPullPlan` decided.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -1725,6 +1765,21 @@ pub fn vault_wrap_key(drive_key: &[u8], agent_secret: &[u8]) -> Result<String, J
         .map_err(to_js_err)?
         .to_json()
         .map_err(to_js_err)
+}
+
+/// Seal plugin Releases (a `Map` of release id to JSON) as one vault object
+/// that a `ClientDb` takes in with `vaultImport`, which checks each against its
+/// id. For Releases a browser fetched from the drive's server: use a throwaway
+/// key and pseudonym, the object is never uploaded.
+#[wasm_bindgen(js_name = "vaultSealReleases")]
+pub fn vault_seal_releases(
+    key_bytes: &[u8],
+    key_epoch: u32,
+    releases: JsValue,
+) -> Result<Vec<u8>, JsError> {
+    let releases = serde_wasm_bindgen::from_value(releases).map_err(to_js_err)?;
+
+    seal_releases(&drive_key(key_bytes, key_epoch)?, releases).map_err(to_js_err)
 }
 
 /// Recover a drive vault key from its wrapped form.
@@ -2078,6 +2133,26 @@ impl ClientDb {
         self.export_parts.borrow_mut().remove(object_key);
     }
 
+    /// The lane to pull, export and import under, for the vault as
+    /// `GET /state` just described it: `lane_heads` is its `{lane: newest
+    /// segment}` map. Ask before every pass, under the drive's lock and with
+    /// heads read after the last import. See `begin_lane` in
+    /// `lib/src/vault/lane.rs`.
+    #[wasm_bindgen(js_name = "vaultLane")]
+    pub fn vault_lane(
+        &self,
+        drive_pseudonym: &str,
+        lane_heads: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let heads = serde_wasm_bindgen::from_value(lane_heads).map_err(to_js_err)?;
+        let own = begin_lane(self.db(), drive_pseudonym, &heads).map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&VaultLane {
+            lane: own.lane,
+            segment: own.segment,
+        })
+        .map_err(to_js_err)
+    }
+
     /// Record that a sealed segment is durably in the vault.
     ///
     /// Sealing and storing are separate steps here: `vaultExport` produces
@@ -2114,6 +2189,10 @@ impl ClientDb {
     /// `outOfScope`; pass it whenever the caller knows the drive, for a pull
     /// (`vaultPullPlan`'s objects) as much as for a restore. Without it (older
     /// callers) every entry is applied.
+    ///
+    /// An empty `device_pubkey` reads the objects without this device's lane:
+    /// for going back to a snapshot, which has to win over what was deleted
+    /// here since. With the lane, such a deletion wins, as it does in a pull.
     #[wasm_bindgen(js_name = "vaultImport")]
     pub async fn vault_import(
         &self,
@@ -2146,7 +2225,7 @@ impl ClientDb {
             &key,
             &staging,
             &drive_prefix(drive_pseudonym),
-            Some((drive_pseudonym, device_pubkey)),
+            Some((drive_pseudonym, device_pubkey)).filter(|(_, lane)| !lane.is_empty()),
             drive.as_ref(),
         )
         .await
@@ -2238,6 +2317,18 @@ impl ClientDb {
         let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
 
         drive_file_hashes(self.db(), &subject).await
+    }
+
+    /// The plugin Releases the drive's Installations pin and this store holds,
+    /// as a `Map` of release id to JSON. See `vaultSealReleases`.
+    #[wasm_bindgen(js_name = "vaultReleases")]
+    pub async fn vault_releases(&self, drive_subject: &str) -> Result<JsValue, JsError> {
+        let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
+        let releases = drive_releases(self.db(), &subject)
+            .await
+            .map_err(to_js_err)?;
+
+        serde_wasm_bindgen::to_value(&releases).map_err(to_js_err)
     }
 
     /// Whether this device already holds the bytes for a hash.
@@ -2363,9 +2454,9 @@ impl ClientDb {
                 status: "restored",
                 hash: Some(hash),
             },
-            BlobGroupOutcome::Unreferenced => VaultBlobRestoreResult {
+            BlobGroupOutcome::Unreferenced(hash) => VaultBlobRestoreResult {
                 status: "unreferenced",
-                hash: None,
+                hash: Some(hash),
             },
             BlobGroupOutcome::Unreadable => VaultBlobRestoreResult {
                 status: "unreadable",

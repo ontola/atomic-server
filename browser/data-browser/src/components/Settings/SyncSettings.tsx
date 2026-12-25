@@ -8,7 +8,11 @@ import {
 } from '../../helpers/knownPeers';
 import { syncPeer } from '../../helpers/pairing';
 import { resumePeerLinks } from '../../helpers/browserPeerSync';
-import { syncSummary, showSavedServer } from '../../helpers/syncPresentation';
+import {
+  syncSummary,
+  showSavedServer,
+  localStorageLabel,
+} from '../../helpers/syncPresentation';
 import {
   cloudServerSalesUrl,
   driveBillingUrl,
@@ -30,6 +34,7 @@ import {
   usePeerLinkStatus,
 } from '../../components/BrowserPeerPanel';
 import { parseConnectedPeers } from '../../helpers/browserPeerSync';
+import { useSyncStatus } from '../SideBar/syncStatus';
 import { HostingHint } from '../../components/HostingHint';
 import { HostingPaymentRequiredError } from '../../helpers/managed/enrollment';
 import { DiscoverWorkspace } from '../../views/getting-started/DiscoverWorkspace';
@@ -56,7 +61,6 @@ import {
   truncateUrl,
   Datatype,
   isAtomicIdentifier,
-  nodeId as parseNodeId,
   nodeSubject,
   core,
   server as serverOntology,
@@ -92,7 +96,10 @@ import {
 } from '../../components/Cloud/ServiceRow';
 import { CloudServerDetails } from '../../components/Cloud/CloudServerDetails';
 import { SyncProblemBanner } from '../../components/SyncProblemBanner';
-import { describeSyncProblem } from '../../helpers/syncProblem';
+import {
+  describeChangesElsewhere,
+  describeSyncProblem,
+} from '../../helpers/syncProblem';
 import {
   isErrorReportingEnabled,
   reportSyncProblem,
@@ -131,7 +138,10 @@ import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/index';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { formatTimeAgo } from '@tomic/resource-ui/helpers/formatTimeAgo';
 import { getLocalServerOrigin, isRunningInTauri } from '../../helpers/tauri';
-import { deviceHasDriveData } from '../../helpers/driveData';
+import {
+  deviceHasDriveData,
+  embeddedNodeHasDrive,
+} from '../../helpers/driveData';
 import {
   ConnectDevice,
   focusConnectDevice,
@@ -146,6 +156,7 @@ import {
   isClientDbEnabled,
   setClientDbEnabled,
 } from '../../helpers/clientDbMode';
+import { rememberDesktopDriveServer } from '../../helpers/managed/desktopDrive';
 import { PRODUCT_NAME } from '../../helpers/managed/product';
 import {
   enableCloudSyncForDrive,
@@ -160,12 +171,7 @@ import { useConnectDeviceProps } from '../../hooks/useConnectDeviceProps';
 import { useAccountAddress } from '../SideBar/useAccountAddress';
 import { pickAccountAddress } from '../SideBar/accountRowName';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
-
-function nodeDidToRaw(nodeDid: string): string | undefined {
-  const raw = parseNodeId(nodeDid)?.split(':')[0];
-
-  return raw && /^[0-9a-f]{64}$/i.test(raw) ? raw.toLowerCase() : undefined;
-}
+import { nodeDidToRaw } from '../../helpers/serverOntology';
 
 function rawToNodeDid(raw: string): string {
   return nodeSubject(raw);
@@ -295,6 +301,12 @@ export function ServerCard({
     isSelectedServer && !!status.drive && store.isUnhostedDrive(status.drive);
   const isActive =
     isSelectedServer && !!status.drive && store.isLiveSyncedDrive(status.drive);
+  const route =
+    isSelectedServer && status.drive ? store.routeOf(status.drive) : undefined;
+  // In use, but the drive waits for another server, perhaps a dead one. The
+  // person can still give the drive to this one.
+  const driveElsewhere =
+    route?.at === 'server' && !sameOrigin(route.url, server);
   // A managed node that does not host this drive refuses every push. Syncing
   // can never finish, so say why instead of "Connecting…", and let the person
   // turn sync off even though the server will not answer.
@@ -441,7 +453,7 @@ export function ServerCard({
                 : { tone: 'unknown', label: 'Not connected' }
       }
       controls={
-        isSelectedServer ? (
+        isSelectedServer && !driveElsewhere ? (
           status.serverConnected ? (
             // Without a working local store (embedded node or ready OPFS
             // cache), the server is the only data source — disconnecting
@@ -513,8 +525,7 @@ export function ServerCard({
       {unhostedOnProvider && (
         <>
           <ConnMeta>
-            This drive syncs between your devices. It is not stored on this
-            server.
+            This server does not report active hosting for this drive.
           </ConnMeta>
           <HostingHint
             reason='no-always-on-device'
@@ -702,9 +713,7 @@ function sameInfo(prev: ManagedInfo, next: ManagedInfo): ManagedInfo {
  *  page's `?drive=`: the drive this section shows. */
 export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   const store = useStore();
-  const [status, setStatus] = useState<StoreSyncStatus>(() =>
-    store.getSyncStatus(),
-  );
+  const status = useSyncStatus();
   const desktopRoute = useDesktopDriveRoute(status.drive ?? '');
   const [commitLog, setCommitLog] = useState<CommitLogEntry[]>(() =>
     store.getCommitLog(),
@@ -741,7 +750,8 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     setKnownServers(serverURLStorage.getKnownServers());
   }, [baseURL]);
 
-  const [localNodeId, setLocalNodeId] = useState<string | null>(null);
+  const [embeddedInfo, setEmbeddedInfo] =
+    useState<ManagedInfo>(EMPTY_NODE_INFO);
   const [syncRetrying, setSyncRetrying] = useState(false);
   const [peerSyncing, setPeerSyncing] = useState(false);
   const [peerSyncResult, setPeerSyncResult] = useState<string | null>(null);
@@ -778,12 +788,15 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   // FOSS data-browser knows about "being managed" — self-hosted servers report
   // `managed:false` and no portal link is shown; anything plan/billing-specific
   // lives behind the link, on the operator's portal.
-  const [managedInfo, setManagedInfo] = useState<ManagedInfo>(EMPTY_NODE_INFO);
+  const [reportedInfo, setManagedInfo] = useState<ManagedInfo>(EMPTY_NODE_INFO);
   // Which server `managedInfo` was actually read from; `EMPTY_NODE_INFO` is
   // also what an unanswered poll looks like.
   const [managedInfoServer, setManagedInfoServer] = useState<string | null>(
     null,
   );
+
+  const managedInfo =
+    managedInfoServer === status.serverUrl ? reportedInfo : EMPTY_NODE_INFO;
 
   // Cloud Vault. Assembling its prerequisites (wasm key ops, this install's
   // lane id, the signing agent) lives in the hook, which the wiped-device
@@ -1096,7 +1109,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       !serverUrl ||
       !agent ||
       cloudBusy ||
-      store.isUnhostedDrive(drive)
+      !store.isLiveSyncedDrive(drive)
     ) {
       setNodeUsageState(null);
 
@@ -1153,23 +1166,30 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     };
   }, [managedInfo.portalUrl, status.drive]);
 
+  // The desktop app can be looking at a remote server. In that case the
+  // paired devices still belong to the embedded node, so poll it separately.
+  const localOrigin = getLocalServerOrigin();
+  const localInfo =
+    localOrigin === status.serverUrl ? managedInfo : embeddedInfo;
+  const localNodeId = localInfo.nodeId
+    ? nodeDidToRaw(localInfo.nodeId)
+    : undefined;
+
   useEffect(() => {
-    // Absolute origin, not a bare path: inside the Tauri webview a bare
-    // `/server` resolves against `tauri.localhost` (the bundled assets), not
-    // the embedded atomic-server — so the node identity (and the whole pairing
-    // UI it gates) would never load on desktop/mobile.
-    fetchManagedInfo(getLocalServerOrigin())
-      .then(info => {
-        if (!info.nodeId) return;
+    if (!isRunningInTauri() || localOrigin === status.serverUrl) return;
+    let cancelled = false;
+    const poll = () =>
+      fetchManagedInfo(localOrigin).then(info => {
+        if (!cancelled) setEmbeddedInfo(prev => sameInfo(prev, info));
+      });
+    void poll();
+    const timer = setInterval(poll, 5000);
 
-        const raw = nodeDidToRaw(info.nodeId);
-
-        if (!raw) return;
-
-        setLocalNodeId(raw);
-      })
-      .catch(() => {});
-  }, []);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [status.serverUrl, localOrigin]);
 
   // Does the active drive already have a Cloud Server enrollment? Drives the
   // Cloud Server CTA below. Skips entirely when no control plane is
@@ -1199,28 +1219,22 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     };
   }, [status.drive, status.serverUrl, managedInfo, managedAccount]);
 
-  useEffect(() => {
-    const refresh = () => setStatus(store.getSyncStatus());
-    const unsubConnection = store.on(StoreEvents.ConnectionChanged, refresh);
-    const unsubSync = store.on(StoreEvents.SyncStatusChanged, next =>
-      setStatus(next),
-    );
-    const unsubCommitLog = store.on(StoreEvents.CommitLogChanged, next =>
-      setCommitLog(next),
-    );
-    const unsubDrive = store.on(StoreEvents.DriveChanged, refresh);
-    const unsubServer = store.on(StoreEvents.ServerURLChanged, refresh);
+  useEffect(
+    () => store.on(StoreEvents.CommitLogChanged, next => setCommitLog(next)),
+    [store],
+  );
 
-    return () => {
-      unsubConnection();
-      unsubSync();
-      unsubCommitLog();
-      unsubDrive();
-      unsubServer();
-    };
-  }, [store]);
-
-  const nodes = deriveNodeStatuses(status);
+  const nodes = deriveNodeStatuses(
+    status,
+    !!status.drive &&
+      store.outbox
+        .pending()
+        .some(
+          entry =>
+            store.driveOfSubject(entry.subject) ===
+            store.driveOfSubject(status.drive!),
+        ),
+  );
 
   // Whose code to show. Inside the Tauri shell this app is itself a node, so
   // it shows its own. A browser tab is not a node and never will be — but the
@@ -1236,21 +1250,55 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   // option to start syncing it.
   const unhostedDrive = !!status.drive && store.isUnhostedDrive(status.drive);
   const hasPairedDevice = useHasPairedDevice(status.drive ?? undefined);
-  // Whether this device holds a usable copy of the data on its own: the
-  // embedded node (Tauri) or an enabled AND actually-running OPFS cache.
-  // `clientDbOn` alone isn't enough — the toggle only takes effect after a
-  // reload, and the worker can park in server-only mode (lock contention,
-  // insecure context), in which case the server is still the only source.
   const hasWorkingLocalStore =
     isNode || (clientDbOn && status.clientDbReady && !status.clientDbError);
+
+  // A read from the Store may come from the connected server or memory.
+  // Check the persistent database itself before reporting a local copy.
+  const [localRoot, setLocalRoot] = useState<ScopedDriveValue<boolean> | null>(
+    null,
+  );
+  const localPresent = hasWorkingLocalStore
+    ? currentDriveValue(localRoot, status.drive, status.serverUrl)
+    : false;
+  useEffect(() => {
+    const drive = status.drive;
+    const serverUrl = status.serverUrl;
+    if (!drive || !hasWorkingLocalStore || desktopRoute === 'checking') return;
+    let cancelled = false;
+    const read = isNode
+      ? embeddedNodeHasDrive(store, drive)
+      : store
+          .getClientDb()
+          ?.getResource(store.normalizeSubject(drive))
+          .then(Boolean);
+    void Promise.resolve(read)
+      .catch(() => false)
+      .then(value => {
+        if (!cancelled)
+          setLocalRoot({ drive, server: serverUrl, value: !!value });
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    status.drive,
+    status.serverUrl,
+    status.lastDriveSync?.timestamp,
+    hasWorkingLocalStore,
+    isNode,
+    store,
+    desktopRoute,
+  ]);
+
   const serverHostname = status.serverUrl
     ? new URL(status.serverUrl).hostname
     : undefined;
   const embeddedActive =
     isNode &&
     desktopRoute !== 'remote' &&
-    !!serverHostname &&
-    isLoopbackHost(serverHostname);
+    sameOrigin(status.serverUrl, localOrigin);
   // Show a server connection card whenever the active server isn't this
   // device's own embedded one (browser: always; Tauri: only a real remote) —
   // and is a server at all. The hosted build's shared origin is not (see
@@ -1371,14 +1419,33 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       ? serverLabel(accountPortalUrl)
       : undefined;
 
+  // Turned on is not yet backed up, and a paused backup still exists.
+  const backedUp =
+    vault.status.state === 'on'
+      ? vault.status.details.confirmed_objects > 0
+      : vault.status.state === 'other'
+        ? vault.status.lastBackupAt !== null
+        : vault.status.state === 'off'
+          ? false
+          : undefined;
+
   function summaryLine(): string {
     return syncSummary({
       missing: driveMissing,
-      local: hasWorkingLocalStore,
+      local: localPresent === true,
+      // A drive made local keeps a copy on the node it came from.
+      onlyHere:
+        unhostedDrive &&
+        !hasPairedDevice &&
+        !browserPeers &&
+        isOriginWithoutNode(store.getServerUrl()),
+      backedUp: unhostedDrive ? backedUp : undefined,
       serverSync: showServerConn,
       hosting: cloudEnrolled,
-      managed: hostedBuild,
-      vaultOn: vault.status.state === 'on' || vault.status.state === 'other',
+      managed: managedInfo.managed,
+      vaultOn:
+        vault.status.state === 'on' &&
+        vault.status.enrollment.status === 'active',
       desktopVaultHost,
     });
   }
@@ -1665,12 +1732,17 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
    * `store.setServerUrl`, which reopens the WebSocket — the connection card
    * then reflects the new server's status. */
   function switchToServer(server: string) {
-    if (server === baseURL) {
-      return;
-    }
-
     try {
-      setServer(server);
+      if (server !== baseURL) setServer(server);
+
+      if (status.drive && !store.isUnhostedDrive(status.drive)) {
+        store.setDriveServer(status.drive, server);
+        rememberDesktopDriveServer(store, status.drive, server);
+      }
+
+      // The open connection has not synced this drive yet.
+      if (server === baseURL)
+        store.reconnect().catch(e => store.notifyError(e));
     } catch (e) {
       store.notifyError(e as Error);
     }
@@ -1983,10 +2055,23 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     }),
     entries: store.outbox.pending(),
     serverName: serverLabel(status.serverUrl ?? ''),
-    driveOf: (subject: string) => store.driveOfSubject(subject),
+    heldRoute: (subject: string) => store.heldRoute(subject),
+    driveOf: (subject: string) => {
+      const drive = store.driveOfSubject(subject);
+
+      // Itself, for a document this device cannot read.
+      return drive === subject && !store.resources.has(subject)
+        ? store.outbox.getEntry(subject)?.drive
+        : drive;
+    },
+    driveTitle: (drive: string) => {
+      const resource = store.resources.get(drive);
+
+      return resource?.isReady() ? resource.title : undefined;
+    },
   };
   const syncProblem = unhostedDrive
-    ? null
+    ? describeChangesElsewhere(syncProblemInput)
     : describeSyncProblem(syncProblemInput);
   const syncProblemKey = syncProblem?.key;
   const syncProblemOurs = syncProblem?.cause === 'ours';
@@ -2040,6 +2125,10 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     if (syncRetrying) return;
 
     setSyncRetrying(true);
+
+    // The person says these changes belong on the server in use.
+    if (syncProblemKey === 'no-server' && status.drive)
+      store.setDriveServer(status.drive, status.serverUrl);
 
     // A parked change is only sent again after a fresh signal. Reconnecting
     // repeats the drive handshake, which also retries a refused sync.
@@ -2166,7 +2255,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       <ServiceRows>
         <VaultPanel
           vault={vault}
-          mergeOnly={isNode}
+          canRollBack={!isNode}
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />
@@ -2220,6 +2309,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
               store.outbox.discard(subject);
             }
           }}
+          onSwitchServer={switchToServer}
         />
       )}
 
@@ -2272,7 +2362,8 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       {unhostedDrive &&
         !driveMissing &&
         !showCloudBackup &&
-        !hasPairedDevice && (
+        !hasPairedDevice &&
+        !browserPeers && (
           <LocalDriveNotice>
             {/* Nothing is synced yet, which is the whole point of the notice,
                 so the glyph stays neutral. The button carries the invitation. */}
@@ -2280,10 +2371,11 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
               <FaCloudArrowUp />
             </CardIcon>
             <ConnBody>
-              <ConnTitle>Only on this device</ConnTitle>
+              <ConnTitle>Server sync is off</ConnTitle>
               {/* The one place the sentence is the warning: let it wrap. */}
               <ConnSub style={{ whiteSpace: 'normal' }}>
-                Not backed up, and no other device has it yet.
+                Connect a server to sync this drive. You can also pair another
+                device.
               </ConnSub>
               <ConnActions>
                 <Button
@@ -2314,22 +2406,20 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           icon={<FaLaptop />}
           title='This device'
           footer={<BrowserPeerPanel drive={status.drive ?? undefined} />}
-          subtitle={
-            driveMissing
-              ? 'Local copy unavailable'
-              : isNode
-                ? status.lastDriveSync
-                  ? `${status.lastDriveSync.count.toLocaleString()} resources · stored locally`
-                  : 'Embedded server · stored locally'
-                : clientDbOn
-                  ? 'Cached locally · works offline'
-                  : 'Server-only · no local cache'
-          }
+          subtitle={localStorageLabel({
+            desktop: isNode,
+            enabled: clientDbOn,
+            ready: status.clientDbReady,
+            failed: !!status.clientDbError,
+            present: localPresent,
+          })}
           nodeId={isNode && localNodeId ? localNodeId : undefined}
         />
 
-        {unhostedDrive && connectionCount > 0 && (
-          <ConnNote>These sync your other drives — not this drive.</ConnNote>
+        {(pairedPeers.length > 0 || serverPeers.length > 0) && (
+          <ConnNote>
+            A connected device may not have everything in this drive.
+          </ConnNote>
         )}
 
         {/* About *other* devices specifically. This device and any cloud
@@ -2340,7 +2430,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           connectionCount === 0 &&
           connectionServers.length === 0 && (
             <EmptyConnections>
-              <p>No other devices yet — your data is safe on this one.</p>
+              <p>No other devices connected.</p>
               <p>
                 {isNode
                   ? 'Pair another device to sync directly, or connect an always-on one to reach your data from anywhere.'
@@ -2400,7 +2490,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
             }
             facts={[
               browserPeers.relayed > 0 && `${browserPeers.relayed} relayed`,
-              'Peer-to-peer',
+              'Peer-to-peer for this drive',
             ]}
           />
         )}
@@ -2413,8 +2503,9 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
               link that was live and exchanging data. The server knows whether
               the peer is connected right now and when it last synced. */}
         {pairedPeers.map(peer => {
-          const reported = serverPeers.find(
-            p => nodeDidToRaw(p.nodeId) === nodeDidToRaw(peer.nodeId),
+          const peerId = nodeDidToRaw(peer.nodeId);
+          const reported = localInfo.peers?.find(
+            p => !!peerId && nodeDidToRaw(p.nodeId) === peerId,
           );
           const lastSynced = reported?.lastSeen ?? peer.lastSync;
 
@@ -2436,7 +2527,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
                   {peerSyncing ? 'Syncing…' : 'Sync now'}
                 </NodeAction>
               }
-              subtitle='Paired device'
+              subtitle='Paired device · activity across all drives'
               facts={[
                 lastSynced
                   ? `Synced ${formatTimeAgo(new Date(lastSynced)) ?? 'just now'}`
@@ -2538,15 +2629,16 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           <DevRow>
             <DetailLabel>WebSocket debug</DetailLabel>
             <DetailValue>
-              <DebugToggle
-                type='checkbox'
-                checked={wsDebug}
-                onChange={e => {
-                  setWsDebug(e.target.checked);
-                  store.setWebSocketDebug(e.target.checked);
-                }}
-              />
-              <span>{wsDebug ? 'Logging to console' : 'Off'}</span>
+              <Checkbox.Label>
+                <Checkbox
+                  checked={wsDebug}
+                  onChange={checked => {
+                    setWsDebug(checked);
+                    store.setWebSocketDebug(checked);
+                  }}
+                />
+                <span>{wsDebug ? 'Logging to console' : 'Off'}</span>
+              </Checkbox.Label>
             </DetailValue>
           </DevRow>
         </DevGrid>
@@ -2669,10 +2761,9 @@ function LocalDbControl({
   return (
     <LocalDbStack>
       <LocalDbRow>
-        <DebugToggle
-          type='checkbox'
+        <Checkbox
           checked={enabled}
-          onChange={e => onToggle(e.target.checked)}
+          onChange={onToggle}
           aria-label='Enable local WASM DB'
         />
         <StatusDot $state={state} aria-hidden />
@@ -3049,6 +3140,7 @@ const WorkspaceSyncControl = styled.div`
 
 const ConnTopRow = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
@@ -3417,11 +3509,6 @@ const ErrorText = styled.div`
   font-size: 0.9rem;
 `;
 
-const DebugToggle = styled.input`
-  margin-right: 0.5rem;
-  cursor: pointer;
-`;
-
 // These are spans (not divs) so they render legally inside <DetailValue>,
 // which is itself a <span>. Using flex on a span still works fine.
 const LocalDbStack = styled.span`
@@ -3434,7 +3521,7 @@ const LocalDbStack = styled.span`
 const LocalDbRow = styled.span`
   display: flex;
   align-items: center;
-  gap: 0.1rem;
+  gap: 0.5rem;
 `;
 
 const LocalDbLabel = styled.span`

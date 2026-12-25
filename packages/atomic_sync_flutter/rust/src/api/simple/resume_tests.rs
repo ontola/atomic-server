@@ -4,7 +4,7 @@
 //! its own, with no server, so it never touches the default store the other
 //! tests share.
 
-use super::sync::{drives_to_fetch, resume_session_on, same_drive};
+use super::sync::{drives_to_fetch, resume_origin, resume_session_on, same_drive};
 use crate::api::resources::AtomicStore;
 use atomic_lib::genesis::GenesisCert;
 use atomic_lib::Storelike;
@@ -184,6 +184,30 @@ async fn a_localhost_server_is_skipped() {
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
 
+/// The saved server is the last one connected. A drive with a server of its own
+/// resumes there.
+#[tokio::test]
+async fn a_drive_resumes_on_its_own_server() {
+    let device = open("own-server").await;
+    let first = device.setup("Alice".into()).await.unwrap().drive;
+    let second = device.db.create_drive("Second").await.unwrap();
+    let saved = "https://saved.example";
+    atomic_lib::sync::outbox::Outbox::confirm_server(
+        &device.db,
+        &first,
+        "https://own.example",
+        false,
+    )
+    .await
+    .unwrap();
+
+    device.db.set_active_drive(&first).unwrap();
+    assert_eq!(resume_origin(&device.db, saved), "https://own.example");
+    assert_eq!(resume_origin(&device.db, ""), "https://own.example");
+    device.db.set_active_drive(&second).unwrap();
+    assert_eq!(resume_origin(&device.db, saved), saved);
+}
+
 /// What is not a secret is refused, and changes nothing.
 #[tokio::test]
 async fn a_wrong_secret_is_refused() {
@@ -274,4 +298,29 @@ async fn a_personal_drive_that_is_here_or_in_use_is_not_fetched() {
         .unwrap();
     let here = drives_to_fetch(&phone.db, &other).await.unwrap();
     assert!(!here.iter().any(|d| same_drive(d, &made.drive)), "{here:?}");
+}
+
+/// A drive of which only a part arrived is asked for again, and so is the
+/// private drive while the one here was made on this device.
+#[tokio::test]
+async fn a_drive_that_is_only_partly_here_is_fetched_again() {
+    use atomic_lib::sync::first_transfer;
+    let phone = open("partly-here").await;
+    let made = phone.setup("Alice".into()).await.unwrap();
+    let listed = phone.new_drive("Listed".into()).await.unwrap();
+    let wanted = async |db: &atomic_lib::Db, drive: &str| {
+        let drives = drives_to_fetch(db, "").await.unwrap();
+        drives.iter().any(|d| same_drive(d, drive))
+    };
+    for drive in [&listed, &made.drive] {
+        assert!(!wanted(&phone.db, drive).await);
+        first_transfer::started(&phone.db, drive).unwrap();
+        assert!(wanted(&phone.db, drive).await, "{drive}");
+    }
+
+    let tablet = open("made-here").await;
+    resume_session_on(&tablet.db, "", &made.agent_secret, None).await.unwrap();
+    tablet.db.ensure_private_drive().await.unwrap();
+    assert!(tablet.db.has_resource_locally(&made.drive));
+    assert!(wanted(&tablet.db, &made.drive).await);
 }

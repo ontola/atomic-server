@@ -31,17 +31,20 @@ const MoreTrigger = buildDefaultTrigger(<FaEllipsis />, 'More actions');
  * The message's "more" menu: "Assign…" and "Assign to me", the same actions a
  * resource has. `target` is what gets assigned: a comment's entry id (its task
  * resource is made on the first assignment) or an old Message resource.
- * Only someone who may change the message can assign it.
+ * Only someone who may change the message can assign it. `personItems` come
+ * after those (report the comment, block its author).
  */
 export function CommentTaskMenu({
   target,
   task,
   canAssign,
+  personItems,
 }: {
   target: string;
   /** The resource holding the assignees, once there is one. */
   task: string | undefined;
   canAssign: boolean;
+  personItems: DropdownItem[];
 }): React.JSX.Element | null {
   const store = useStore();
   const [agent] = useCurrentAgent();
@@ -50,7 +53,9 @@ export function CommentTaskMenu({
   const [assignees] = useArray(taskResource, taskSchema.properties.assignees);
   const mine = !!me && !!task && includesAgent(assignees, me);
 
-  const items = useMemo((): DropdownItem[] => {
+  const assignItems = useMemo((): DropdownItem[] => {
+    if (!canAssign) return [];
+
     const assignMe = async () => {
       if (!me) return;
 
@@ -87,9 +92,10 @@ export function CommentTaskMenu({
             },
           ]),
     ];
-  }, [store, target, me, mine]);
+  }, [store, target, me, mine, canAssign]);
+  const items = [...assignItems, ...personItems];
 
-  if (!canAssign) return null;
+  if (items.length === 0) return null;
 
   return <DropdownMenu items={items} Trigger={MoreTrigger} />;
 }
@@ -110,11 +116,7 @@ export function CommentTaskLine({
   const [dueValue] = useString(resource, taskSchema.properties.dueDate);
   const due = dueDateKey(dueValue);
   const done = useTaskDone(resource);
-  const { toggle, saving, notice } = useTaskCompletion(
-    resource,
-    done,
-    canWrite,
-  );
+  const { toggle, notice } = useTaskCompletion(resource, done, canWrite);
 
   if (assignees.length === 0) return null;
 
@@ -129,8 +131,9 @@ export function CommentTaskLine({
   return (
     <TaskLine data-testid='comment-task' data-done={done || undefined}>
       <Checkbox
+        task
         checked={done}
-        disabled={!canWrite || saving}
+        disabled={!canWrite}
         aria-label='Done'
         title={done ? 'Done. Press to reopen.' : 'Mark done'}
         onChange={checked => void toggle(checked)}
@@ -163,10 +166,6 @@ const TaskLine = styled.div`
   margin-top: 0.25rem;
   font-size: 0.8rem;
   color: ${p => p.theme.colors.textLight};
-
-  input[type='checkbox']:checked::before {
-    background-color: ${p => p.theme.colors.success};
-  }
 
   /* "Add date" only while the message is pointed at or in focus. */
   & [data-empty] {

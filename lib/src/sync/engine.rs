@@ -12,6 +12,7 @@
 //! `browser/lib/src/ws-v2.ts`.
 
 use crate::db::trees::Tree;
+use crate::hierarchy::ParentDrive;
 use crate::loro::AtomicLoroDoc;
 use crate::{Db, Storelike};
 
@@ -229,8 +230,8 @@ impl WireScheme {
 /// how a hub registers the connection for commit fan-out — the engine owns
 /// the `SUB`/`UNSUB` tags (parse + `check_read`) but has no actor mailbox,
 /// so the server's WebSocket handler is the one that `do_send`s to the
-/// commit monitor. A peer stream that is not a hub ignores them; Iroh live
-/// mode does not speak `SUB`.
+/// commit monitor. Iroh live mode uses these commands to update the drives
+/// followed on a particular link.
 #[derive(Debug, Default, Clone)]
 pub struct HandleOutput {
     pub frames: Vec<Vec<u8>>,
@@ -453,7 +454,7 @@ pub(super) async fn handle_request(
             protocol::error_code::UNKNOWN,
             &format!("Invalid {name} frame"),
         )],
-        Request::Raw(tag::SUB, payload) => return handle_sub(payload, store, agent).await,
+        Request::Raw(tag::SUB, payload) => return handle_sub(payload, store, agent, wire).await,
         Request::Raw(tag::UNSUB, payload) => return handle_unsub(payload),
         Request::Raw(tag::AUTH, payload) => {
             handle_auth_frame(
@@ -753,7 +754,15 @@ pub(crate) async fn missing_blob_request(
 /// `SUB <subject>`: parse, `check_read`, and tell the transport to register.
 /// The wire refusal matches `refuse_subscription` in the server so a client
 /// cannot tell the engine path from the monitor's defence-in-depth re-check.
-async fn handle_sub(payload: &[u8], store: &Db, agent: &crate::agents::ForAgent) -> HandleOutput {
+///
+/// A drive whose root the agent cannot read is granted when it can read
+/// something in it: the hub then checks each change before sending it.
+async fn handle_sub(
+    payload: &[u8],
+    store: &Db,
+    agent: &crate::agents::ForAgent,
+    wire: WireScheme,
+) -> HandleOutput {
     let Ok(subject_str) = std::str::from_utf8(payload) else {
         return HandleOutput {
             frames: vec![protocol::encode_error(
@@ -773,6 +782,22 @@ async fn handle_sub(payload: &[u8], store: &Db, agent: &crate::agents::ForAgent)
     }
 
     if let Err(reason) = readable_subject(store, subject_str, agent).await {
+        // Asked in the version current clients probe with, so that the probe
+        // that follows finds this walk in the cache.
+        let partly = match store.get_resource_shallow(&subject) {
+            Ok(resource) if is_drive(&resource) => {
+                probe_drive_hash(store, subject_str, agent, wire, 2)
+                    .await
+                    .is_ok()
+            }
+            _ => false,
+        };
+        if partly {
+            return HandleOutput {
+                subscribe: Some(subject_str.to_string()),
+                ..HandleOutput::default()
+            };
+        }
         return HandleOutput {
             frames: vec![protocol::encode_error(
                 0,
@@ -790,6 +815,19 @@ async fn handle_sub(payload: &[u8], store: &Db, agent: &crate::agents::ForAgent)
     }
 }
 
+/// Whether `resource` is a drive, going by its class.
+pub fn is_drive(resource: &crate::Resource) -> bool {
+    resource
+        .get(crate::urls::IS_A)
+        .ok()
+        .and_then(|classes| classes.to_subjects(None).ok())
+        .is_some_and(|classes| classes.iter().any(|c| c == crate::urls::DRIVE))
+}
+
+/// The reason in every refused read. The same for what is not here and what
+/// may not be read: which of the two it is, is itself not for the agent.
+const NOT_READABLE: &str = "not readable";
+
 /// The resource a subscription names, when `agent` may read it. The `Err` is
 /// the reason put on the wire after "<what> refused for <subject>: ". An
 /// absent subject and an unreadable one give the same reason, so a refusal
@@ -806,10 +844,10 @@ pub async fn readable_subject(
     let resource = store
         .get_resource(&subject)
         .await
-        .map_err(|_| "not readable".to_string())?;
+        .map_err(|_| NOT_READABLE.to_string())?;
     crate::hierarchy::check_read(store, &resource, agent)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|_| NOT_READABLE.to_string())?;
     Ok(resource)
 }
 
@@ -1159,6 +1197,36 @@ async fn apply_peer_commit(store: &Db, commit_json: &str) -> crate::errors::Atom
     ingest_commit_json(store, commit_json, &CommitIngestOpts::peer()).await
 }
 
+/// Every resource whose `property` is `value`, whoever may read it.
+fn reference_query(property: &str, value: crate::Subject) -> crate::storelike::Query {
+    crate::storelike::Query {
+        property: Some(property.into()),
+        value: Some(crate::Value::AtomicUrl(value)),
+        filters: Vec::new(),
+        limit: None,
+        start_val: None,
+        end_val: None,
+        offset: 0,
+        sort_by: None,
+        sort_desc: false,
+        include_external: true,
+        exclude_trashed: false,
+        include_nested: false,
+        // Sudo: sync needs to enumerate every subject the
+        // drive actually contains. Per-agent ACL filtering
+        // happens later in `handle_sync_vv` (`check_read` on
+        // each subject before push/pull). Scoping the index
+        // walk by `for_agent` here would also re-trigger the
+        // count-drift fix path for unauthorized rows, which
+        // is the wrong layer.
+        for_agent: crate::agents::ForAgent::Sudo,
+        aggregation: None,
+        expression_filters: Vec::new(),
+        drive: None,
+        count_limit: None,
+    }
+}
+
 /// Collects all resource subjects belonging to a drive: the drive, everything
 /// hanging under it through `parent` (any depth), and, for an HTTP-URL drive,
 /// every subject nested under the drive's URL path. Returns pure_id() strings
@@ -1199,6 +1267,26 @@ pub async fn collect_drive_subjects(
         }
     }
 
+    // Someone who may read only part of a drive never gets its root, and may
+    // hold a folder without the folder it sits in. The parents that would lead
+    // there are not here, so go by the drive each resource is stamped with.
+    let origin = store.get_base_domain();
+    if store.get_resource_shallow(&drive_subject).is_err() {
+        for value in parent_index_spellings(&drive_str, origin.as_deref()) {
+            if let Ok(stamped) = store
+                .query(&reference_query(crate::urls::DRIVE_PROP, value))
+                .await
+            {
+                for subject in stamped.subjects {
+                    let subject = store.normalize_subject(&subject).pure_id();
+                    if result.insert(subject.clone()) {
+                        queue.push(subject);
+                    }
+                }
+            }
+        }
+    }
+
     // BFS through the parent-index. Querying `property=parent value=current`
     // hits the same index used by `useChildren` / `/query` and returns only
     // the subjects that actually point at `current` — no full-store scan, no
@@ -1208,35 +1296,9 @@ pub async fn collect_drive_subjects(
     // `collect_drive_subjects_scales_with_target_drive_only` regression test
     // in `sync/tests.rs`. `result` doubles as the visited set, so a parent
     // cycle ends the walk instead of looping.
-    let origin = store.get_base_domain();
     while let Some(current) = queue.pop() {
         for value in parent_index_spellings(&current, origin.as_deref()) {
-            let q = crate::storelike::Query {
-                property: Some(crate::urls::PARENT.into()),
-                value: Some(crate::Value::AtomicUrl(value)),
-                filters: Vec::new(),
-                limit: None,
-                start_val: None,
-                end_val: None,
-                offset: 0,
-                sort_by: None,
-                sort_desc: false,
-                include_external: true,
-                exclude_trashed: false,
-                include_nested: false,
-                // Sudo: sync needs to enumerate every subject the
-                // drive actually contains. Per-agent ACL filtering
-                // happens later in `handle_sync_vv` (`check_read` on
-                // each subject before push/pull). Scoping the index
-                // walk by `for_agent` here would also re-trigger the
-                // count-drift fix path for unauthorized rows, which
-                // is the wrong layer.
-                for_agent: crate::agents::ForAgent::Sudo,
-                aggregation: None,
-                expression_filters: Vec::new(),
-                drive: None,
-                count_limit: None,
-            };
+            let q = reference_query(crate::urls::PARENT, value);
 
             if let Ok(qr) = store.query(&q).await {
                 for child in qr.subjects {
@@ -1463,10 +1525,10 @@ fn drive_vectors<'a>(
 /// and what `RBSR_ITEMS` returns.
 pub type DriveItem = (String, std::collections::BTreeMap<String, i32>);
 
-/// The drive's inventory as `agent` may see them: the drive resource itself
-/// must be readable (else `Err`, the caller refuses with
-/// `UNAUTHORIZED_READ`), and every subject the agent cannot `check_read` is
-/// left out. This is the gate the full `SYNC` path has always applied per
+/// The drive's inventory as `agent` may see it: every subject the agent cannot
+/// `check_read` is left out. The drive root may be one of those. When nothing
+/// is left it is an `Err`, the same as for a drive that is not here, and the
+/// caller refuses with `UNAUTHORIZED_READ`. This is the gate the full `SYNC` path has always applied per
 /// subject; the hash-first probe and the `RBSR_ITEMS` inventory frame
 /// used to skip it, which let an anonymous socket enumerate every subject
 /// and version vector of any drive it could name.
@@ -1480,8 +1542,11 @@ pub async fn drive_items_for(
     drive: &str,
     agent: &crate::agents::ForAgent,
 ) -> Result<Vec<DriveItem>, String> {
-    Ok(drive_items_walk(store, drive, agent)
-        .await?
+    let walk = drive_items_walk(store, drive, agent).await?;
+    if walk.refused {
+        return Err(NOT_READABLE.to_string());
+    }
+    Ok(walk
         .walked
         .into_iter()
         .filter(|w| w.readable)
@@ -1522,8 +1587,60 @@ struct DriveWalk {
     subjects: std::collections::HashSet<String>,
     /// Subjects outside it that a read decision consults: the drive root's
     /// ancestors, and the `drive` stamp of each walked resource
-    /// (`hierarchy::check_rights` tries that drive's grants first).
+    /// (`hierarchy::check_rights` asks that drive when a parent is missing).
     externals: std::collections::HashSet<String>,
+    /// The agent can read neither the root nor anything under it.
+    refused: bool,
+}
+
+/// Whether `agent` may be sent `resource` in a sync of its drive. For an agent
+/// who reads the whole drive that is `check_read`. For one who does not, the
+/// stricter [`crate::hierarchy::check_granted_read`], over a memo of `rights`:
+/// most of the walk then ends in a refusal, which costs a climb to the root.
+async fn may_sync(
+    store: &Db,
+    resource: &crate::Resource,
+    agent: &crate::agents::ForAgent,
+    root_readable: bool,
+    rights: &std::sync::Mutex<crate::hierarchy::RightsCache>,
+) -> bool {
+    if root_readable {
+        crate::hierarchy::check_read(store, resource, agent)
+            .await
+            .is_ok()
+    } else {
+        crate::hierarchy::check_granted_read(store, resource, agent, rights).await
+    }
+}
+
+/// Fill in what `agent` may read of `rows`. Returns the drive stamps seen.
+async fn fill_access(
+    store: &Db,
+    rows: &mut [WalkedSubject],
+    agent: &crate::agents::ForAgent,
+    root_readable: bool,
+) -> std::collections::HashSet<String> {
+    let mut stamps = std::collections::HashSet::new();
+    let rights = Default::default();
+    let origin = store.get_base_domain();
+    for row in rows {
+        let subject = crate::Subject::from_raw(&row.subject, origin.as_deref());
+        // Rights and the blob are in the row itself; whoever reads only part
+        // of the drive has most of the walk refused, so skip its documents.
+        let resource = if root_readable {
+            store.get_resource(&subject).await
+        } else {
+            store.get_resource_shallow(&subject)
+        };
+        if let Ok(r) = resource {
+            if let Ok(stamp) = r.get(crate::urls::DRIVE_PROP) {
+                stamps.insert(crate::Subject::from(stamp.to_string()).pure_id());
+            }
+            row.readable = may_sync(store, &r, agent, root_readable, &rights).await;
+            row.blob = r.blob_hash();
+        }
+    }
+    stamps
 }
 
 async fn drive_items_walk(
@@ -1535,10 +1652,10 @@ async fn drive_items_walk(
     let drive_resource = store
         .get_resource(&drive_subject)
         .await
-        .map_err(|_| "not readable".to_string())?;
-    crate::hierarchy::check_read(store, &drive_resource, agent)
+        .map_err(|_| NOT_READABLE.to_string())?;
+    let root_readable = crate::hierarchy::check_read(store, &drive_resource, agent)
         .await
-        .map_err(|e| e.to_string())?;
+        .is_ok();
 
     let drive_subjects = collect_drive_subjects(store, &drive_subject).await;
 
@@ -1559,19 +1676,10 @@ async fn drive_items_walk(
     }
 
     let mut walked = drive_rows(store, &drive_subjects);
-    let origin = store.get_base_domain();
-    for row in &mut walked {
-        let subject = crate::Subject::from_raw(&row.subject, origin.as_deref());
-        if let Ok(r) = store.get_resource(&subject).await {
-            if let Ok(stamp) = r.get(crate::urls::DRIVE_PROP) {
-                externals.insert(crate::Subject::from(stamp.to_string()).pure_id());
-            }
-            row.readable = crate::hierarchy::check_read(store, &r, agent).await.is_ok();
-            row.blob = r.blob_hash();
-        }
-    }
+    externals.extend(fill_access(store, &mut walked, agent, root_readable).await);
     externals.retain(|e| !drive_subjects.contains(e));
     Ok(DriveWalk {
+        refused: !root_readable && !walked.iter().any(|w| w.readable),
         walked,
         subjects: drive_subjects,
         externals,
@@ -1695,6 +1803,9 @@ async fn probe_drive_hash(
             .probe_cache()
             .lookup(store.write_log(), key, |s| parent_pure_id(store, s));
         if let Some((hash, subjects)) = cached {
+            if hash.is_empty() {
+                return Err(NOT_READABLE.to_string());
+            }
             return Ok(ProbeAnswer {
                 hash,
                 cached: true,
@@ -1704,11 +1815,17 @@ async fn probe_drive_hash(
     }
 
     let walk = drive_items_walk(store, drive, agent).await?;
-    let hash = hash_walk(
-        walk.walked.iter().filter(|w| w.readable),
-        wire,
-        hash_version,
-    );
+    // A refusal is cached too, as an empty hash: it took the same walk.
+    let refused = walk.refused;
+    let hash = if refused {
+        String::new()
+    } else {
+        hash_walk(
+            walk.walked.iter().filter(|w| w.readable),
+            wire,
+            hash_version,
+        )
+    };
     let subjects = walk.subjects.len();
     if let Some(key) = key {
         store.probe_cache().store(
@@ -1719,6 +1836,9 @@ async fn probe_drive_hash(
             walk.externals,
             std::sync::Arc::new(walk.walked),
         );
+    }
+    if refused {
+        return Err(NOT_READABLE.to_string());
     }
     Ok(ProbeAnswer {
         hash,
@@ -1858,17 +1978,35 @@ pub async fn handle_sync_vv_reconcile(
         _ => None,
     };
     let from_cache = cached.is_some();
+    // Someone who reads only part of the drive. Nothing in the answer, the
+    // hash comparison included, may then depend on the rest of it. (A peer we
+    // dialed is judged per subject below, as before: it holds the drive for us.)
+    let partial = !trust_owned
+        && match store.get_resource_shallow(&drive_subject) {
+            Ok(root) => crate::hierarchy::check_read(store, &root, agent)
+                .await
+                .is_err(),
+            Err(_) => false,
+        };
+    // Whether the rows already say what is readable.
+    let access_known = from_cache || partial;
     let walked = match cached {
         Some(walked) => walked,
         None => {
             // A filtered reconcile skips the parent walk altogether.
-            let rows = match &subjects {
+            let mut rows = match &subjects {
                 Some(set) => drive_rows(store, set),
                 None => drive_rows(store, &collect_drive_subjects(store, &drive_subject).await),
             };
+            if partial {
+                fill_access(store, &mut rows, agent, false).await;
+            }
             std::sync::Arc::new(rows)
         }
     };
+    if partial && subjects.is_none() && !walked.iter().any(|w| w.readable) {
+        return vec![drive_not_held_error(drive, wire)];
+    }
 
     // Nothing of the drive was found here. When the peer has nothing of it
     // either, the two empty sides hash (and diff) equal, and answering
@@ -1879,7 +2017,13 @@ pub async fn handle_sync_vv_reconcile(
     let not_held_here =
         subjects.is_none() && walked.is_empty() && !drive_held_here(store, drive).await;
 
-    if !drive_hash.is_empty() && hash_walk(walked.iter(), wire, hash_version) == drive_hash {
+    if !drive_hash.is_empty()
+        && hash_walk(
+            walked.iter().filter(|w| w.readable || !access_known),
+            wire,
+            hash_version,
+        ) == drive_hash
+    {
         if not_held_here {
             return vec![drive_not_held_error(drive, wire)];
         }
@@ -1932,7 +2076,7 @@ pub async fn handle_sync_vv_reconcile(
         // Consume even unreadable matches. Otherwise a private row could be
         // mistaken for a new subject that only the client holds.
         let client_vv = client_vvs.remove(subject);
-        let (blob, resource) = if from_cache {
+        let (blob, resource) = if access_known {
             if !row.readable {
                 continue;
             }
@@ -1990,6 +2134,12 @@ pub async fn handle_sync_vv_reconcile(
     }
 
     // Client-only subjects follow the shared ones in sorted order.
+    // To a partial reader, whether one of them is private, destroyed or was
+    // never here is not said: a tombstone does not keep who could read what it
+    // replaced. Nor is it asked for: who cannot read the root cannot write it.
+    if partial {
+        client_vvs.clear();
+    }
     let mut remaining: Vec<_> = client_vvs.into_keys().collect();
     remaining.sort_unstable();
     for subject in remaining {
@@ -2148,8 +2298,8 @@ pub fn sync_push_chunks_for_wire(
 /// agent, not ours, yet is faithfully relaying updates to a drive WE own. Gating
 /// on the transport peer's identity would reject every such update (this is why
 /// a phone stops receiving a browser's edits once its drive already exists on
-/// the server). So when we initiated the connection, we also accept updates to
-/// drives our own agent may write — the drive owner acting as the authority over
+/// the server). So for a device that somebody asked us to dial for the drive, we
+/// also accept updates to drives our own agent may write — the drive owner acting as the authority over
 /// their own replica. We never relax this for connections dialed *into* us: a
 /// stranger who dials us does not get to write our drives just because we own
 /// them.
@@ -2214,7 +2364,11 @@ impl std::fmt::Display for SyncPushRejected {
 /// here. Used to gate what a bulk reconcile hands out about a drive's
 /// destroyed subjects (the signed destroy envelope names the signer and
 /// when they acted), since the destroyed resource itself is gone.
-async fn agent_may_read_drive(store: &Db, drive: &str, agent: &crate::agents::ForAgent) -> bool {
+pub async fn agent_may_read_drive(
+    store: &Db,
+    drive: &str,
+    agent: &crate::agents::ForAgent,
+) -> bool {
     let drive_subject = crate::Subject::from_raw(drive, store.get_base_domain().as_deref());
     match store.get_resource(&drive_subject).await {
         Ok(resource) => crate::hierarchy::check_read(store, &resource, agent)
@@ -2294,7 +2448,7 @@ pub(crate) fn admit_unknown_drive(
 
 /// Whether `subject` is stored here with a drive other than `drive`, so
 /// `import_sync_push` would skip it. Uses the same rule as the import: the
-/// explicit drive stamp, else the drive of the parent chain. A resource without
+/// drive of the parent chain, else the explicit drive stamp. A resource without
 /// either (or one only re-parented) is left to be pulled.
 async fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     let base = store.get_base_domain();
@@ -2304,37 +2458,52 @@ async fn held_in_another_drive(store: &Db, subject: &str, drive: &str) -> bool {
     else {
         return false;
     };
-    let stored = if let Ok(d) = resource.get(crate::urls::DRIVE_PROP) {
-        d.to_string()
-    } else if let Ok(parent) = resource.get(crate::urls::PARENT) {
-        let parent = crate::Subject::from(parent.to_string());
-        crate::hierarchy::drive_of_parent(store, &parent, None)
-            .await
-            .or_last()
-            .unwrap_or_else(|| resource.get_subject().to_string())
-    } else {
-        resource.get_subject().to_string()
-    };
+    let none_staged = std::collections::HashMap::new();
+    let stored = drive_of_stored(store, &resource, drive, &none_staged).await;
     normalize(&stored) != normalize(drive)
 }
 
-/// The drive of `parent`, or its furthest known ancestor when the drive is
-/// unknown; `None` when `parent` itself is not here. Every staged resource has
-/// already been scoped to the admitted drive, so the walk ends at one.
-async fn staged_parent_drive(
+/// The drive of `parent`. Every staged resource has already been scoped to the
+/// admitted drive, so the walk ends at one.
+async fn staged_drive_walk(
     store: &Db,
     parent: &crate::Subject,
     admitted_drive: &str,
     by_subject: &std::collections::HashMap<&str, usize>,
-) -> Option<String> {
+) -> ParentDrive {
     let staged = |key: &str| {
         by_subject
             .contains_key(key)
             .then(|| admitted_drive.to_owned())
     };
-    crate::hierarchy::drive_of_parent(store, parent, Some(&staged))
-        .await
-        .or_last()
+    crate::hierarchy::drive_of_parent(store, parent, Some(&staged)).await
+}
+
+/// The drive a resource held here is in: the one its parents lead to, else its
+/// own stamp, else its furthest known ancestor. The stamp comes second because
+/// it is left as it was when a folder above the resource moved.
+async fn drive_of_stored(
+    store: &Db,
+    resource: &crate::Resource,
+    admitted_drive: &str,
+    by_subject: &std::collections::HashMap<&str, usize>,
+) -> String {
+    let own = resource.get_subject();
+    let stamp = resource.get_drive();
+    let Ok(parent) = resource.get(crate::urls::PARENT) else {
+        return stamp.as_ref().unwrap_or(own).to_string();
+    };
+    if stamp.as_ref() == Some(own) {
+        return own.to_string();
+    }
+    let parent = crate::Subject::from(parent.to_string());
+    match staged_drive_walk(store, &parent, admitted_drive, by_subject).await {
+        ParentDrive::Found(drive) => drive,
+        ParentDrive::Unknown { last } => stamp
+            .map(|drive| drive.to_string())
+            .or(last)
+            .unwrap_or_else(|| own.to_string()),
+    }
 }
 
 /// Merge and materialize once. A delayed entry keeps this result until its
@@ -2386,10 +2555,48 @@ fn prepare_sync_entry(
     Some((resource, snapshot))
 }
 
+/// Whether state a peer sent without a commit may be stored under `subject`,
+/// for the kinds of id that say themselves what may be stored there. It is the
+/// rule a commit is held to:
+///
+/// - a Property or Lens id is the hash of fields of the resource, which must
+///   be the fields it carries. A stored one keeps them.
+/// - a commit id names a signed commit, which is only recorded by applying it.
+/// - an Agent id holds a public key. One that names a key always resolves (as
+///   its own root, see `Db::get_resource`), so only a malformed one is new.
+///
+/// Other kinds of id are not judged here.
+pub(crate) fn check_pushed_identity(
+    subject: &str,
+    incoming: &crate::Resource,
+    existing: Option<&crate::Resource>,
+) -> crate::errors::AtomicResult<()> {
+    use crate::commit::{is_content_addressed_id, verify_content_addressed_genesis};
+
+    if is_content_addressed_id(subject) {
+        let verify =
+            |r: &crate::Resource| verify_content_addressed_genesis(subject, r.get_propvals());
+        // A row stored before this rule can disagree with its id. Refusing it
+        // now would stop its updates, which may include the correction.
+        if existing.is_some_and(|r| verify(r).is_err()) {
+            return Ok(());
+        }
+        return verify(incoming);
+    }
+    if existing.is_none() && crate::identifiers::is_commit_id(subject) {
+        return Err("a commit is recorded by applying it, not by its state".into());
+    }
+    if existing.is_none() && crate::identifiers::is_agent_id(subject) {
+        return Err("not the id of an agent".into());
+    }
+    Ok(())
+}
+
 /// Import resources from a SYNC_PUSH message into the local store.
 ///
 /// `for_agent` is the identity the sending peer proved. `trust_owned` is true
-/// when WE dialed this peer, which lets a relayed push to a drive we own through
+/// when this peer was dialed for the drive because somebody asked (or for the
+/// chunks of a drive we did not hold), which lets a relayed push to a drive we own through
 /// even though the relaying peer is a different agent (see
 /// [`may_accept_drive_write`]). When importing locally, pass `Sudo`.
 ///
@@ -2517,8 +2724,8 @@ pub async fn import_sync_push(
             // Admission above was for `push.drive` as a whole. Each entry names
             // its own subject, so an existing resource must actually live in
             // that drive, or a peer admitted for one drive could overwrite any
-            // resource on this node (its ACLs included) by listing it here. Its
-            // stored `drive` stamp is authoritative and is read BEFORE the
+            // resource on this node (its ACLs included) by listing it here. The
+            // drive of the row held here decides, looked up BEFORE the
             // incoming delta is merged (mirrors `ws_apply::persist_update`).
             // A repeated entry continues the state already accepted by this
             // batch. Use the same row for the scope checks and the delta base.
@@ -2537,16 +2744,8 @@ pub async fn import_sync_push(
                 cached.as_ref()
             };
             if let Some(existing) = existing_resource {
-                let stored_drive = if let Ok(drive) = existing.get(crate::urls::DRIVE_PROP) {
-                    drive.to_string()
-                } else if let Ok(parent) = existing.get(crate::urls::PARENT) {
-                    let parent_subject = crate::Subject::from(parent.to_string());
-                    staged_parent_drive(store, &parent_subject, &admitted_drive, &staged_by_subject)
-                        .await
-                        .unwrap_or_else(|| existing.get_subject().to_string())
-                } else {
-                    existing.get_subject().to_string()
-                };
+                let stored_drive =
+                    drive_of_stored(store, existing, &admitted_drive, &staged_by_subject).await;
                 if normalize(&stored_drive) != admitted_drive {
                     tracing::warn!(
                     "import_sync_push: {} belongs to drive {}, not to {} this push was admitted for; skipped",
@@ -2566,10 +2765,17 @@ pub async fn import_sync_push(
                 break 'entry;
             };
             // A staged row is subsequently authoritative for its children. Its
-            // explicit drive stamp must agree with the drive we admitted.
-            if resource
-                .get(crate::urls::DRIVE_PROP)
-                .is_ok_and(|v| normalize(&v.to_string()) != admitted_drive)
+            // explicit drive stamp must agree with the drive we admitted. One
+            // that was stored already may be behind (a folder above it moved
+            // here); the check above went by the parents.
+            let drive_stamp = |r: &crate::Resource| {
+                r.get(crate::urls::DRIVE_PROP)
+                    .ok()
+                    .map(|v| normalize(&v.to_string()))
+            };
+            let stamp = drive_stamp(&resource);
+            if stamp.as_ref().is_some_and(|s| *s != admitted_drive)
+                && stamp != existing_resource.and_then(drive_stamp)
             {
                 break 'entry;
             }
@@ -2601,14 +2807,14 @@ pub async fn import_sync_push(
                     .unwrap_or_else(|_| resource.get_subject().to_string());
                 if let Ok(parent_val) = resource.get(crate::urls::PARENT) {
                     let parent_subject = crate::Subject::from(parent_val.to_string());
-                    if let Some(drive) = staged_parent_drive(
+                    let walked = staged_drive_walk(
                         store,
                         &parent_subject,
                         &admitted_drive,
                         &staged_by_subject,
                     )
-                    .await
-                    {
+                    .await;
+                    if let Some(drive) = walked.or_last() {
                         claimed = drive;
                     } else if !strict {
                         // The parent is not here yet, but this frame still has an
@@ -2659,6 +2865,11 @@ pub async fn import_sync_push(
                         break 'entry;
                     }
                 }
+            }
+
+            if let Err(e) = check_pushed_identity(snapshot_key, &resource, existing_resource) {
+                tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
+                break 'entry;
             }
 
             // All scope checks have passed. Inspect the resource before moving
@@ -3411,6 +3622,205 @@ mod bootstrap_and_sub_tests {
                 .to_string(),
             "Original"
         );
+    }
+
+    /// The state of a resource stamped into `drive`, with `props`.
+    fn stamped_state(drive: &str, props: &[(&str, crate::Value)]) -> Vec<u8> {
+        let doc = AtomicLoroDoc::new();
+        doc.set_property(
+            crate::urls::DRIVE_PROP,
+            &crate::Value::AtomicUrl(drive.into()),
+        )
+        .unwrap();
+        for (property, value) in props {
+            doc.set_property(property, value).unwrap();
+        }
+        doc.export_snapshot()
+    }
+
+    async fn push_entry(
+        db: &Db,
+        drive: &str,
+        agent: &crate::agents::Agent,
+        subject: &str,
+        state: &[u8],
+    ) -> Result<usize, SyncPushRejected> {
+        let frame = protocol::encode_sync_push(drive, &[(subject, state)], true);
+        let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+        import_sync_push(&push, db, &ForAgent::from(agent), false)
+            .await
+            .map(|(count, _)| count)
+    }
+
+    fn property_state(drive: &str, shortname: &str, datatype: &str) -> Vec<u8> {
+        stamped_state(
+            drive,
+            &[
+                (crate::urls::PARENT, crate::Value::AtomicUrl(drive.into())),
+                (crate::urls::SHORTNAME, crate::Value::Slug(shortname.into())),
+                (
+                    crate::urls::DATATYPE_PROP,
+                    crate::Value::AtomicUrl(datatype.into()),
+                ),
+            ],
+        )
+    }
+
+    /// The id of a property is the hash of its parent, shortname and
+    /// datatype, for state that arrives in a push as for a commit.
+    #[tokio::test]
+    async fn a_pushed_property_matches_the_hash_in_its_id() {
+        let db = Db::init_temp("push_property_identity").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let id =
+            crate::property_identity::property_id(&drive, "size", crate::urls::INTEGER).unwrap();
+        let other_datatype = property_state(&drive, "size", crate::urls::STRING);
+        let own_fields = property_state(&drive, "size", crate::urls::INTEGER);
+
+        for spelling in [id.clone(), crate::identifiers::to_legacy_scheme(&id)] {
+            let count = push_entry(&db, &drive, &alice, &spelling, &other_datatype).await;
+            assert_eq!(count, Ok(0), "{spelling}");
+            let no_fields = stamped_state(&drive, &[]);
+            let count = push_entry(&db, &drive, &alice, &spelling, &no_fields).await;
+            assert_eq!(count, Ok(0), "{spelling}");
+        }
+        assert!(db.get_resource(&id.as_str().into()).await.is_err());
+
+        assert_eq!(
+            push_entry(&db, &drive, &alice, &id, &own_fields).await,
+            Ok(1)
+        );
+
+        // Edits keep syncing as long as those three fields stay as they are.
+        let stored = db.get_loro_snapshot_bytes(&id).unwrap();
+        let edited = |property: &str, value: crate::Value| {
+            let doc = AtomicLoroDoc::from_snapshot(&stored).unwrap();
+            doc.use_fresh_peer().unwrap();
+            doc.set_property(property, &value).unwrap();
+            doc.commit_with_message("edit");
+            doc.export_snapshot()
+        };
+        let datatype = edited(
+            crate::urls::DATATYPE_PROP,
+            crate::Value::AtomicUrl(crate::urls::STRING.into()),
+        );
+        assert_eq!(push_entry(&db, &drive, &alice, &id, &datatype).await, Ok(0));
+        let description = edited(
+            crate::urls::DESCRIPTION,
+            crate::Value::Markdown("In pixels".into()),
+        );
+        assert_eq!(
+            push_entry(&db, &drive, &alice, &id, &description).await,
+            Ok(1)
+        );
+        let kept = db.get_resource(&id.as_str().into()).await.unwrap();
+        assert_eq!(
+            kept.get(crate::urls::DATATYPE_PROP).unwrap().to_string(),
+            crate::urls::INTEGER
+        );
+        assert_eq!(
+            kept.get(crate::urls::DESCRIPTION).unwrap().to_string(),
+            "In pixels"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_pushed_lens_matches_the_hash_in_its_id() {
+        let db = Db::init_temp("push_lens_identity").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let state = |transform: serde_json::Value| {
+            stamped_state(
+                &drive,
+                &[
+                    (
+                        crate::urls::PARENT,
+                        crate::Value::AtomicUrl(drive.clone().into()),
+                    ),
+                    (
+                        crate::urls::LENS_FROM,
+                        crate::Value::AtomicUrl(crate::urls::NAME.into()),
+                    ),
+                    (
+                        crate::urls::LENS_TO,
+                        crate::Value::AtomicUrl(crate::urls::SHORTNAME.into()),
+                    ),
+                    (crate::urls::LENS_TRANSFORM, crate::Value::Json(transform)),
+                ],
+            )
+        };
+        let transform = serde_json::json!({"op": "rename"});
+        let id =
+            crate::lens::lens_id(crate::urls::NAME, crate::urls::SHORTNAME, &transform).unwrap();
+
+        let other = state(serde_json::json!({"op": "wrap"}));
+        assert_eq!(push_entry(&db, &drive, &alice, &id, &other).await, Ok(0));
+        let own = state(transform);
+        assert_eq!(push_entry(&db, &drive, &alice, &id, &own).await, Ok(1));
+    }
+
+    /// A push does not create resources under a commit id: a commit is only
+    /// recorded by applying it.
+    #[tokio::test]
+    async fn a_push_does_not_create_commit_resources() {
+        let db = Db::init_temp("push_commit_identity").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let signature = crate::agents::encode_base64(&[7u8; 64]);
+        for id in [
+            crate::identifiers::commit_subject(&signature),
+            format!("did:ad:commit:{signature}"),
+        ] {
+            let state = stamped_state(&drive, &[]);
+            assert_eq!(push_entry(&db, &drive, &alice, &id, &state).await, Ok(0));
+            assert!(db.get_resource(&id.as_str().into()).await.is_err());
+        }
+    }
+
+    /// An Agent resource is only written by the agent its id names, whichever
+    /// drive the push or the state names.
+    #[tokio::test]
+    async fn a_pushed_agent_resource_comes_from_that_agent() {
+        let db = Db::init_temp("push_agent_identity").await.unwrap();
+        db.setup("Node").await.unwrap();
+        let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
+        let bob = crate::agents::Agent::new(Some("Bob")).unwrap();
+        let drive = {
+            let source = Db::init_temp("push_agent_identity_source").await.unwrap();
+            source.set_default_agent(alice.clone());
+            let drive = source.create_drive("Alice's").await.unwrap();
+            let root = source.get_loro_snapshot_bytes(&drive).unwrap();
+            assert_eq!(push_entry(&db, &drive, &alice, &drive, &root).await, Ok(1));
+            drive
+        };
+        let name = (crate::urls::NAME, crate::Value::String("Pushed".into()));
+        let state = stamped_state(&drive, std::slice::from_ref(&name));
+
+        let bobs = bob.subject.to_string();
+        for id in [
+            bobs.clone(),
+            crate::identifiers::to_legacy_scheme(&bobs),
+            "atomic:agent:not-a-key".to_string(),
+        ] {
+            assert_eq!(
+                push_entry(&db, &drive, &alice, &id, &state).await,
+                Ok(0),
+                "{id}"
+            );
+            assert!(db
+                .get_loro_snapshot_bytes(&crate::Subject::from_raw(&id, None).pure_id())
+                .is_none());
+        }
+
+        // An agent's resource is its own root. Named as the drive of the
+        // push, it takes the agent itself to write it.
+        let own_state = {
+            let doc = AtomicLoroDoc::new();
+            doc.set_property(name.0, &name.1).unwrap();
+            doc.export_snapshot()
+        };
+        assert!(push_entry(&db, &bobs, &alice, &bobs, &own_state)
+            .await
+            .is_err());
+        assert_eq!(push_entry(&db, &bobs, &bob, &bobs, &own_state).await, Ok(1));
     }
 
     /// Drive and unstamped child (`parent` set, no `drive`), as an older
@@ -4463,11 +4873,11 @@ mod bootstrap_and_sub_tests {
         }
     }
 
-    /// The destroyed resource is gone, so the only thing left to check the
-    /// envelope against is the drive: a session that may not read the
-    /// drive gets the subject-only `remove[]` entry and no envelope.
+    /// The destroyed resource is gone, so the only thing left to check a
+    /// removal against is the drive: a session that may not read the drive is
+    /// not told of it, by envelope or by subject.
     #[tokio::test]
-    async fn sync_diff_envelope_is_only_handed_to_drive_readers() {
+    async fn a_removal_is_only_told_to_drive_readers() {
         let db = Db::init_temp("envelope_read_gate").await.unwrap();
         let (alice, drive) = db.setup("Alice").await.unwrap();
         let child = secret_child(&db, &drive).await;
@@ -4481,24 +4891,22 @@ mod bootstrap_and_sub_tests {
         let mut client_resources = std::collections::HashMap::new();
         client_resources.insert(child.clone(), Vec::<i32>::new());
 
-        let public = decode_diff(
-            handle_sync_vv_filtered(
-                &drive,
-                "",
-                &[],
-                &client_resources,
-                None,
-                &db,
-                &ForAgent::Public,
-                WireScheme::CANONICAL,
-                false,
-            )
-            .await,
-        );
-        assert_eq!(public.remove, vec![child.clone()]);
-        assert!(
-            public.remove_commits.is_empty(),
-            "an anonymous session must not receive the signed destroy envelope"
+        let public = handle_sync_vv_filtered(
+            &drive,
+            "",
+            &[],
+            &client_resources,
+            None,
+            &db,
+            &ForAgent::Public,
+            WireScheme::CANONICAL,
+            false,
+        )
+        .await;
+
+        assert_eq!(
+            public,
+            [drive_not_held_error(&drive, WireScheme::CANONICAL)]
         );
 
         for wire in [WireScheme::CANONICAL, WireScheme::LEGACY] {

@@ -1,6 +1,6 @@
 import { core, useResources, type Resource } from '@tomic/react';
 import { sameDrive } from '../helpers/driveSubjects';
-import { stampedDrive } from '../helpers/inviteHostDrive';
+import { stampedDrive } from '@tomic/resource-ui/helpers/owningDrive';
 import { usePrivateDriveList } from './usePrivateDriveList';
 
 /**

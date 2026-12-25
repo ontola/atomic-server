@@ -46,11 +46,11 @@ Simply send an HTTP GET request to the File's [`download-url`](https://atomicdat
 
 ### Downloading a Cloud Vault backup
 
-In Cloud Vault, select **Download backup** to save a workspace's encrypted
+In Cloud Vault, open **More options** and select **Save backup as a file** to save a workspace's encrypted
 backup as an `.atomic-vault` file. Browsers with a Save dialog let you choose
 the destination before the download begins; other browsers use their normal
 download behavior. Keep the suggested extension so the file is easy to select
-with **Restore from file**. Saving the file does not decrypt its contents.
+with **Restore from a backup file**. Saving the file does not decrypt its contents.
 
 ### Image compression
 

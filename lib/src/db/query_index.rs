@@ -107,10 +107,17 @@ impl QueryFilter {
     /// Adds the QueryFilter to the `watched_queries` of the store.
     /// This means that whenever the store is updated (when a [Commit](crate::Commit) is added), the QueryFilter is checked.
     ///
-    /// Routes through `Db::register_watched_query` so the in-memory
-    /// `watched_queries_by_drive` map stays in sync. Repeated `watch()`
-    /// calls for the same filter are idempotent.
+    /// Persisted, so a query will trust the index from now on. Only a filter
+    /// that is not queried itself (a plugin trigger) is watched like this; a
+    /// query builds the index first, see `Db::build_query_index`. Repeated
+    /// `watch()` calls for the same filter are idempotent.
     pub fn watch(&self, store: &Db) -> AtomicResult<()> {
+        self.maintain(store)?;
+        store.register_watched_query(self)
+    }
+
+    /// Have commits update this filter's index, without marking it as watched.
+    pub(crate) fn maintain(&self, store: &Db) -> AtomicResult<()> {
         let has_constraint = self
             .filters
             .iter()
@@ -118,10 +125,10 @@ impl QueryFilter {
         if !has_constraint {
             return Err("Cannot watch a query without a property or value. These types of queries are not implemented. See https://github.com/atomicdata-dev/atomic-server/issues/548 ".into());
         };
-        store.register_watched_query(self.clone())
+        store.maintain_query(self.clone())
     }
 
-    /// Check if this [QueryFilter] is being indexed
+    /// Whether this [QueryFilter] has an index that queries can trust.
     pub fn is_watched(&self, store: &Db) -> bool {
         let query_filter_bin = self.encode().expect("Failed to encode QueryFilter");
 
@@ -634,7 +641,7 @@ pub fn should_update_property<'a>(
 ///
 /// Reads from the in-memory `watched_queries_by_drive` map populated by
 /// `Db::populate_watched_queries_cache` at open and kept in sync by
-/// `Db::register_watched_query`. The KV `Tree::WatchedQueries` is the
+/// `Db::maintain_query`. The KV `Tree::WatchedQueries` is the
 /// persistence layer; this hot path doesn't touch msgpack at all.
 ///
 /// Filters are routed by `(drive, property)`: only filters that reference the

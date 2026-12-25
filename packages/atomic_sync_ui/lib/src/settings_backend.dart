@@ -74,7 +74,31 @@ abstract class AtomicSettingsBackend {
 
   /// Optional capabilities; unavailable actions are not displayed.
   AtomicServerBackend? get servers => null;
+
+  /// Signs out. With [signOutAndKeep] this one also removes the account's secret key from
+  /// the device, and the panel lets the person choose between the two.
   Future<void> Function()? get signOut => null;
+
+  /// Signs out and keeps the account in [otherAccounts].
+  Future<void> Function()? get signOutAndKeep => null;
+
+  /// The accounts kept on this device that are not signed in, to switch to.
+  Future<List<AtomicIdentity>> otherAccounts() async => const [];
+
+  /// Signs out, keeping this account, and in as [otherAccounts]' `subject`.
+  /// Null: no switching, and [otherAccounts] is not asked.
+  Future<void> Function(String subject)? get switchAccount => null;
+
+  /// Removes one of [otherAccounts] and its secret key from this device.
+  Future<void> Function(String subject)? get forgetAccount => null;
+
+  /// The secret key of one of [otherAccounts].
+  Future<String> exportAccountSecret(String subject) =>
+      throw UnsupportedError('This app keeps no other accounts');
+
+  /// Starts a new account with this name and an empty drive. Offered while
+  /// nobody is signed in.
+  Future<void> Function(String name)? get createAccount => null;
 
   /// Signs in as the agent of a pasted secret and says what happened, in a
   /// line to show. Throws for a text that is no secret. Null: no such row.
@@ -170,11 +194,45 @@ class PeerSearchInfo {
   }
 }
 
+/// Whether the hosting provider's account hosts the active drive.
+enum DriveHostingState { hosted, notHosted, unknown }
+
+/// What the account at the hosting provider says about the active drive.
+class DriveHosting {
+  /// The provider keeps the drive on [server], or has a place there for it.
+  const DriveHosting.hosted(String this.server)
+      : state = DriveHostingState.hosted;
+
+  /// The account was read, and has no server for this drive.
+  const DriveHosting.notHosted()
+      : state = DriveHostingState.notHosted,
+        server = null;
+
+  /// No account is linked, or it could not be read.
+  const DriveHosting.unknown()
+      : state = DriveHostingState.unknown,
+        server = null;
+
+  final DriveHostingState state;
+
+  /// The origin of the server, when [state] is hosted.
+  final String? server;
+}
+
 /// Optional always-on server support. The host keeps credentials and signed
 /// HTTP reads; the shared widgets receive only public server/usage data.
 abstract class AtomicServerBackend {
   Future<List<String>> knownServers();
+
+  /// The server this device is connected to.
   Future<String?> activeServer();
+
+  /// The server the edits of the active drive go to; null when it has none. An
+  /// app that keeps one server for everything leaves this as it is.
+  Future<String?> driveServer() => activeServer();
+
+  /// Whether drives other than the active one are kept on [url].
+  Future<bool> hasOtherDrives(String url) async => false;
   Future<ServerInfo> serverInfo(String url);
   Future<DriveUsage?> driveUsage(String url);
   Future<void> switchTo(String url);
@@ -186,6 +244,23 @@ abstract class AtomicServerBackend {
   /// record's https origins whose genesis verified), already added to the
   /// known list by the host. The section shows them when this returns.
   Future<List<String>> discoverServers() async => const [];
+
+  /// The https origin of the hosting service this app recommends. Its servers
+  /// ([belongsToProvider]) then show as one card, first in the list, and every
+  /// other server is called self-hosted. Null: no server stands out.
+  Future<String?> hostingProvider() async => null;
+
+  /// What the account at [hostingProvider] says about the active drive.
+  Future<DriveHosting> driveHosting() async => const DriveHosting.unknown();
+
+  /// Fires when the answers above may be different (an account was linked, a
+  /// connection was made for another drive).
+  Listenable? get changes => null;
+
+  /// Switches to [url], a server of [hostingProvider], and puts the active
+  /// drive there when it is missing. Done only when this returns; when it
+  /// throws, the server that was in use has to be in use again.
+  Future<void> switchToProvider(String url) => switchTo(url);
 }
 
 bool isLiveAtomicPeer(String known, Set<String> live) {

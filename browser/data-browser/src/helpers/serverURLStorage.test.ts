@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 /**
  * This package's tests run in plain node, so there is no `localStorage` to
@@ -114,5 +114,19 @@ describe('serverURLStorage.chosenOverEmbeddedNode', () => {
     serverURLStorage.set('https://data.example.com');
 
     expect(serverURLStorage.chosenOverEmbeddedNode()).toBeUndefined();
+  });
+  it('ignores another node on this machine, but only in development', () => {
+    serverURLStorage.set('http://localhost:9883', true);
+    expect(serverURLStorage.chosenOverEmbeddedNode()).toBe(
+      'http://localhost:9883',
+    );
+
+    vi.stubEnv('MODE', 'development');
+
+    try {
+      expect(serverURLStorage.chosenOverEmbeddedNode()).toBeUndefined();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

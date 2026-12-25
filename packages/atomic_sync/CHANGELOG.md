@@ -1,5 +1,8 @@
 ## Unreleased
 
+* `CalendarFeed`: a calendar that other calendar apps subscribe to, made by
+  the server from resources with a date.
+  `StoreBackend.signCalendarFeed` is new: implementers must add it.
 * Renamed from `atomic_store` to `atomic_sync` and published on pub.dev
   (`dart pub add atomic_sync`). Change `package:atomic_store/atomic_store.dart`
   to `package:atomic_sync/atomic_sync.dart`.
@@ -14,6 +17,16 @@
 * `JsonValue.strings` / `.encode` / `.data`, `Resource.setStrings`,
   `getStrings`, `setJson`, `getJson`.
 * `search(isA:)` and `watchChildren(isA:)`. `StoreBackend.search` takes `isA`.
+* `store.serverSearch` searches on the connected server, for what this device
+  does not hold (`ServerSearchBackend`, `InMemoryBackend.server` in tests).
+* `SearchQuery` reads the search syntax (`"words in a row"`, `-word`, `OR`) in
+  Dart, and `InMemoryBackend.search` uses it, also in `Props.textContent`.
+* `Inbox.open` opens the Inbox of the private drive derived from the signed-in
+  agent's key, when the backend can name that drive (`PrivateDriveBackend`,
+  `InMemoryBackend.privateDrive` in tests) and the store holds it, and the
+  drive you pass otherwise. Mail and push only use the addresses there.
+  `Inbox.addressElsewhere` says that an address or device was set up in the
+  drive you passed instead: ask the person to enter it again.
 * `InMemoryBackend.search` scopes by ancestry and fills `className`, `drive`
   and `title` like the real index.
 

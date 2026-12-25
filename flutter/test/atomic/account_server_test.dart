@@ -14,6 +14,7 @@ void main() {
     String? connected, remembered;
     final origin = await AtomicClient.adoptAccountServer(
       drive,
+      activeDrive: () => drive,
       serverChosen: () async => false,
       activeServer: () async => guessed,
       hostedServer: (d) async => d == drive ? hosted : null,
@@ -30,6 +31,7 @@ void main() {
     var asked = false;
     final origin = await AtomicClient.adoptAccountServer(
       drive,
+      activeDrive: () => drive,
       serverChosen: () async => true,
       activeServer: () async => 'https://my.server',
       hostedServer: (_) async {
@@ -47,6 +49,7 @@ void main() {
     String? remembered;
     final origin = await AtomicClient.adoptAccountServer(
       drive,
+      activeDrive: () => drive,
       serverChosen: () async => false,
       activeServer: () async => null,
       hostedServer: (_) async => hosted,
@@ -61,6 +64,7 @@ void main() {
     for (final answer in [hosted, null]) {
       final origin = await AtomicClient.adoptAccountServer(
         drive,
+        activeDrive: () => drive,
         serverChosen: () async => false,
         activeServer: () async => hosted,
         hostedServer: (_) async => answer,
@@ -77,6 +81,7 @@ void main() {
     String? reopened;
     final origin = await AtomicClient.adoptAccountServer(
       drive,
+      activeDrive: () => drive,
       serverChosen: () async => false,
       activeServer: () async => guessed,
       hostedServer: (_) async => hosted,
@@ -86,5 +91,61 @@ void main() {
     );
     expect(origin, isNull);
     expect(reopened, guessed);
+  });
+
+  test('a server the person picks while the account is asked stays', () async {
+    var chosen = false;
+    final origin = await AtomicClient.adoptAccountServer(
+      drive,
+      activeDrive: () => drive,
+      serverChosen: () async => chosen,
+      activeServer: () async => chosen ? 'https://my.server' : guessed,
+      hostedServer: (_) async {
+        chosen = true;
+        return hosted;
+      },
+      connect: (_) async => fail('must not connect'),
+      remember: (_) async => fail('must not remember'),
+    );
+    expect(origin, isNull);
+  });
+
+  test('the answer does not count for a drive opened in the meantime',
+      () async {
+    var open = drive;
+    final origin = await AtomicClient.adoptAccountServer(
+      drive,
+      activeDrive: () => open,
+      serverChosen: () async => false,
+      activeServer: () async => guessed,
+      hostedServer: (_) async {
+        open = 'did:ad:other';
+        return hosted;
+      },
+      connect: (_) async => fail('must not connect'),
+      remember: (_) async => fail('must not remember'),
+    );
+    expect(origin, isNull);
+  });
+
+  test('a server the person picks during the connect stays', () async {
+    for (final replaced in [true, false]) {
+      var chosen = false, reopened = false;
+      final origin = await AtomicClient.adoptAccountServer(
+        drive,
+        activeDrive: () => drive,
+        serverChosen: () async => chosen,
+        activeServer: () async => chosen ? 'https://my.server' : guessed,
+        hostedServer: (_) async => hosted,
+        connect: (_) async {
+          chosen = true;
+          if (replaced) throw StateError('Session replaced during open');
+        },
+        reconnect: (_) async => reopened = true,
+        remember: (_) async => fail('must not remember'),
+      );
+      expect(origin, isNull);
+      expect(reopened, isFalse);
+    }
   });
 }

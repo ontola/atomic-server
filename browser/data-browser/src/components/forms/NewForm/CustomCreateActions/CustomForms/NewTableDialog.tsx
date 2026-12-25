@@ -11,9 +11,7 @@ import React, {
 } from 'react';
 import { styled } from 'styled-components';
 import { useSettings } from '../../../../../helpers/AppSettings';
-import { BetaBadge } from '../../../../BetaBadge';
 import { Button } from '@tomic/ui/components/Button';
-import { Row } from '@tomic/ui/components/Row';
 import {
   useDialog,
   Dialog,
@@ -34,7 +32,8 @@ import { ResourceSelector } from '../../../ResourceSelector';
 import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { useAddToOntology } from '../../../../../hooks/useAddToOntology';
 import {
-  TABLE_TEMPLATES,
+  tableTemplate,
+  tableTemplates,
   type TableTemplate,
 } from '@tomic/table-page/TablePage/tableTemplates';
 import {
@@ -73,19 +72,18 @@ const defaultNameFor = (template: TableTemplate): string =>
   template.spec ? template.title : 'Table';
 
 /**
- * Suggests what a single row should be called: the template's own row name
- * while the table name is still the template default ("Issue Tracker" →
- * "Issue"), else the singular of the typed name ("Employees" → "Employee").
+ * Suggests what a single row should be called. A template says so itself
+ * ("Issue Tracker" → "Issue"), whatever the table is named; a blank table takes
+ * the singular of the typed name ("Employees" → "Employee").
  */
 const suggestRowName = (tableName: string, template: TableTemplate): string =>
-  tableName.trim() === defaultNameFor(template)
+  template.spec || tableName.trim() === defaultNameFor(template)
     ? template.rowName
     : singularize(tableName) || template.rowName;
 
 export const NewTableDialog: FC<NewTableDialogProps> = ({
   parent,
   initialExistingClass,
-  initialTemplateId,
   onClose,
   skipNavigation,
   onCreated,
@@ -98,14 +96,11 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
   const [existingClass, setExistingClass] = useState<string | undefined>(
     initialExistingClass,
   );
-  const initialTemplate =
-    TABLE_TEMPLATES.find(t => t.id === initialTemplateId) ?? TABLE_TEMPLATES[0];
+  const initialTemplate = tableTemplates()[0];
   const [name, setName] = useState(() => defaultNameFor(initialTemplate));
   const [templateId, setTemplateId] = useState(initialTemplate.id);
-  const [showTemplatePicker, setShowTemplatePicker] =
-    useState(!initialTemplateId);
   // What a single row is called ("Issue", "Employee") — names the row class.
-  // Follows the table name (singularized) until the user edits it themselves.
+  // Follows a blank table's name (singularized) until the user edits it.
   const [rowName, setRowName] = useState(initialTemplate.rowName);
   const [rowNameEdited, setRowNameEdited] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -132,7 +127,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
   const create = useCallback(async () => {
     // A template produces a fully-configured table (class + columns + views) in
     // one shot via the shared spec builder, then we open it.
-    const template = TABLE_TEMPLATES.find(t => t.id === templateId);
+    const template = tableTemplate(templateId);
 
     if (template?.spec) {
       const { tableSubject } = await instantiateTableTemplate(
@@ -270,65 +265,48 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
     <Dialog {...dialogProps} disableLightDismiss={creating}>
       {isOpen && (
         <>
-          <RelativeDialogTitle key='title'>
+          <DialogTitle key='title'>
             <h1 key='heading'>New Table</h1>
-            <BetaBadge key='badge' />
-          </RelativeDialogTitle>
+          </DialogTitle>
           <WiderDialogContent key='content'>
             <form id={formId} onSubmit={onSubmit}>
               <Field key='template' label='Start from'>
-                {!showTemplatePicker && (
-                  <Row>
-                    <strong>
-                      {TABLE_TEMPLATES.find(t => t.id === templateId)?.title}
-                    </strong>
-                    <Button
-                      subtle
+                <TemplateGrid>
+                  {tableTemplates().map(template => (
+                    <TemplateCard
+                      key={template.id}
+                      type='button'
                       disabled={creating}
-                      onClick={() => setShowTemplatePicker(true)}
+                      $selected={template.id === templateId}
+                      onClick={() => {
+                        setTemplateId(template.id);
+
+                        // Follow the template's default name, but never
+                        // overwrite a name the user typed themselves.
+                        const isDefaultName = tableTemplates().some(
+                          t => name === defaultNameFor(t),
+                        );
+                        const nextName = isDefaultName
+                          ? defaultNameFor(template)
+                          : name;
+                        setName(nextName);
+
+                        if (!rowNameEdited) {
+                          setRowName(suggestRowName(nextName, template));
+                        }
+                      }}
+                      title={template.description}
                     >
-                      Change template
-                    </Button>
-                  </Row>
-                )}
-                {showTemplatePicker && (
-                  <TemplateGrid>
-                    {TABLE_TEMPLATES.map(template => (
-                      <TemplateCard
-                        key={template.id}
-                        type='button'
-                        disabled={creating}
-                        $selected={template.id === templateId}
-                        onClick={() => {
-                          setTemplateId(template.id);
-
-                          // Follow the template's default name, but never
-                          // overwrite a name the user typed themselves.
-                          const isDefaultName = TABLE_TEMPLATES.some(
-                            t => name === defaultNameFor(t),
-                          );
-                          const nextName = isDefaultName
-                            ? defaultNameFor(template)
-                            : name;
-                          setName(nextName);
-
-                          if (!rowNameEdited) {
-                            setRowName(suggestRowName(nextName, template));
-                          }
-                        }}
-                        title={template.description}
-                      >
-                        <TemplateHeading key='title'>
-                          <template.icon key='icon' aria-hidden />
-                          <strong key='name'>{template.title}</strong>
-                        </TemplateHeading>
-                        <TemplateDescription key='description'>
-                          {template.description}
-                        </TemplateDescription>
-                      </TemplateCard>
-                    ))}
-                  </TemplateGrid>
-                )}
+                      <TemplateHeading key='title'>
+                        <template.icon key='icon' aria-hidden />
+                        <strong key='name'>{template.title}</strong>
+                      </TemplateHeading>
+                      <TemplateDescription key='description'>
+                        {template.description}
+                      </TemplateDescription>
+                    </TemplateCard>
+                  ))}
+                </TemplateGrid>
               </Field>
               <Field key='name' required label='Name'>
                 <InputWrapper>
@@ -341,9 +319,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                       setName(e.target.value);
 
                       if (!rowNameEdited) {
-                        const template = TABLE_TEMPLATES.find(
-                          t => t.id === templateId,
-                        );
+                        const template = tableTemplate(templateId);
 
                         if (template) {
                           setRowName(suggestRowName(e.target.value, template));
@@ -357,8 +333,8 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                 <Field
                   key='row-name'
                   required
-                  label='Each row is a'
-                  helper='Names the class of the rows — e.g. every row of an Employees table is an Employee.'
+                  label='Name for one row'
+                  helper='For example, every row of an Employees table is an Employee.'
                 >
                   <InputWrapper>
                     <InputStyled
@@ -382,7 +358,7 @@ export const NewTableDialog: FC<NewTableDialogProps> = ({
                       checked={useExistingClass}
                       onChange={setUseExistingClass}
                     />
-                    Use existing class
+                    Use an existing row type
                   </CheckboxLabel>
                   <Field key='selector'>
                     {useExistingClass && (
@@ -486,10 +462,4 @@ const TemplateDescription = styled.span`
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-`;
-
-const RelativeDialogTitle = styled(DialogTitle)`
-  display: flex;
-  align-items: flex-start;
-  gap: 1ch;
 `;

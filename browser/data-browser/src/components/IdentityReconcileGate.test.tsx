@@ -6,6 +6,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { IdentityReconcileResult } from '../helpers/managed/reconcile';
 
 const state = vi.hoisted(() => ({
+  drive: 'did:ad:drive',
+  home: 'did:ad:home' as string | undefined,
   agent: { subject: 'did:ad:agent:old' },
   pathname: '/app/show',
   navigate: vi.fn(),
@@ -29,14 +31,20 @@ const state = vi.hoisted(() => ({
   guest: true,
 }));
 const store = {
-  getAgent: () => ({ ...state.agent, privateDrive: 'did:ad:home' }),
+  getAgent: () => ({ ...state.agent, privateDrive: state.home }),
   getServerUrl: () => 'https://node.example',
-  getDrive: () => 'did:ad:drive',
+  getDrive: () => state.drive,
+  getKnownDriveServer: vi.fn(),
+  setServerUrl: state.setServer,
+  setDriveServer: vi.fn(),
   // A guest's own subject is registered as unhosted.
   isUnhostedDrive: (subject: string) =>
     state.guest && subject === 'did:ad:agent:old',
 };
-vi.mock('@tomic/react', () => ({ useStore: () => store }));
+vi.mock('@tomic/react', () => ({
+  useStore: () => store,
+  useDrive: () => [state.drive],
+}));
 vi.mock('../helpers/AppSettings', () => ({
   useSettings: () => ({ agent: state.agent, setServer: state.setServer }),
 }));
@@ -107,6 +115,8 @@ const view = () => (
 );
 beforeEach(() => {
   vi.clearAllMocks();
+  state.drive = 'did:ad:drive';
+  state.home = 'did:ad:home';
   state.agent = { subject: 'did:ad:agent:old' };
   state.pathname = '/app/show';
   state.guest = true;
@@ -164,6 +174,38 @@ it('does not repoint the new identity at a stale server after sign-in', async ()
   expect(state.setServer).not.toHaveBeenCalled();
 });
 
+it('ignores a stale placement and skips directory lookup for a local drive on the same path', async () => {
+  const request = Promise.withResolvers<{
+    ok: false;
+    expectedOrigin: string;
+  }>();
+  state.server.mockReturnValueOnce(request.promise);
+  const mounted = render(view());
+  await act(async () => {});
+  state.drive = 'did:ad:agent:old';
+  await act(async () => mounted.rerender(view()));
+  await act(async () =>
+    request.resolve({ ok: false, expectedOrigin: 'https://old.example' }),
+  );
+  expect(state.server).toHaveBeenCalledTimes(1);
+  expect(store.setDriveServer).not.toHaveBeenCalled();
+  expect(store.setServerUrl).not.toHaveBeenCalled();
+});
+
+it('remembers a verified host even when it is already connected', async () => {
+  state.server.mockResolvedValueOnce({
+    ok: true,
+    expectedOrigin: 'https://node.example',
+  });
+  render(view());
+  await act(async () => {});
+  expect(store.setDriveServer).toHaveBeenCalledWith(
+    state.drive,
+    'https://node.example',
+  );
+  expect(store.setServerUrl).not.toHaveBeenCalled();
+});
+
 it('still routes a current disposable mismatch to unlock', async () => {
   state.evaluate.mockResolvedValue(mismatch);
   render(view());
@@ -207,6 +249,18 @@ it('backs the personal drive up in Cloud Vault once the account has adopted the 
   await act(async () => {});
   expect(state.personalVault).toHaveBeenCalledWith(store, 'did:ad:home');
   expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('does not enroll the current shared drive as an unknown personal drive', async () => {
+  state.home = undefined;
+  state.drive = 'atomic:someone-elses-drive';
+  render(view());
+  await act(async () => {});
+  expect(state.personalVault).not.toHaveBeenCalled();
+  expect(state.backup).toHaveBeenCalledWith(
+    expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    undefined,
+  );
 });
 
 it('keeps going when the vault backup fails', async () => {

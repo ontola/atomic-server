@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { LuChevronRight, LuListChecks, LuX } from 'react-icons/lu';
 import { styled } from 'styled-components';
 import { canonicalizeScheme, frequency } from '@tomic/lib';
@@ -27,7 +27,8 @@ import { dueDateKey, isAssignedTo } from '../../helpers/tasks/myTasks';
 import { useOpenComment } from '../../hooks/useOpenComment';
 import { useToday } from '@tomic/ui/hooks/useToday';
 import { paths } from '../../routes/paths';
-import { TaskActions } from './TaskActions';
+import { TaskActions, TaskDue } from './TaskActions';
+import { TaskHistoryButton } from './TaskWork';
 import { useTaskLink } from './useTaskLink';
 
 interface Props {
@@ -51,7 +52,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
   const today = useToday();
   const [repeat] = useValue(task, taskSchema.properties.repeat);
   const done = useTaskDone(task);
-  const { toggle, saving, notice } = useTaskCompletion(task, done, canWrite);
+  const { toggle, notice } = useTaskCompletion(task, done, canWrite);
   const taskRow = useIsTaskRow(task);
   const openComment = useOpenComment();
   const page = canonicalizeScheme(target);
@@ -60,10 +61,15 @@ export function TaskBar({ subject, target, onClose }: Props) {
     !task.loading &&
     !task.error &&
     assignees.length > 0 &&
-    canonicalizeScheme(linkTo ?? subject) === page;
+    (canonicalizeScheme(linkTo ?? subject) === page ||
+      // A lesson about the drive itself ("Name your drive") is done on its page.
+      (!!practice && !!drive && canonicalizeScheme(drive) === page));
   const item = docItem ? subject : undefined;
+  const bar = useRef<HTMLElement>(null);
   const focus = useEffectEvent(() => {
     if (comment) void openComment(comment, { navigated: true });
+    // What to do is in this bar, also when the item was pressed further down.
+    else if (practice) bar.current?.scrollIntoView({ block: 'nearest' });
     else if (item) focusItem(item);
   });
 
@@ -80,6 +86,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
 
   return (
     <Bar
+      ref={bar}
       role='region'
       aria-label='Task'
       data-testid='task-bar'
@@ -91,7 +98,7 @@ export function TaskBar({ subject, target, onClose }: Props) {
             title={title}
             closed={done}
             onChange={toggle}
-            readOnly={!canWrite || saving}
+            readOnly={!canWrite}
           />
           <Details>
             <Breadcrumb>
@@ -115,18 +122,26 @@ export function TaskBar({ subject, target, onClose }: Props) {
           </Details>
         </Summary>
         <Controls>
-          <TaskActions
+          <TaskDue
             resource={task}
             me={agent.subject}
             title={title}
             today={today}
             done={done}
             canWrite={canWrite}
-            canReassign={isAssignedTo(assignees, agent.subject)}
-            driveSubject={drive}
             due={dueDateKey(due)}
             repeat={frequency(repeat)}
           />
+          <TaskActions
+            resource={task}
+            me={agent.subject}
+            title={title}
+            done={done}
+            canWrite={canWrite}
+            canReassign={isAssignedTo(assignees, agent.subject)}
+            driveSubject={drive}
+          />
+          <TaskHistoryButton title={title} resource={task} />
         </Controls>
         <Close
           title='Close task bar'

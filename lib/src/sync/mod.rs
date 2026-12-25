@@ -6,6 +6,9 @@
 // `policy` and `protocol` are std-only; the rest needs the `db`
 // feature. The module itself stays ungated so `Storelike::sync_policy`
 // (always compiled) can reference `sync::policy` in a no-features build.
+/// An app's own traffic (messages, datagrams) to a peer of a drive.
+#[cfg(all(feature = "iroh", feature = "db"))]
+pub mod app_stream;
 #[cfg(all(feature = "iroh", feature = "db"))]
 pub mod call;
 #[cfg(feature = "iroh")]
@@ -14,6 +17,8 @@ pub mod dial_gate;
 pub mod discover;
 #[cfg(feature = "db")]
 pub mod engine;
+#[cfg(feature = "db")]
+pub mod first_transfer;
 /// Redeeming a signed invite token at the inviter's device, without a server.
 #[cfg(all(feature = "iroh", feature = "db"))]
 pub mod invite;
@@ -21,9 +26,15 @@ pub mod invite;
 mod iroh_e2e;
 #[cfg(feature = "iroh")]
 pub mod local_directory;
+#[cfg(feature = "iroh")]
+pub mod machine;
+#[cfg(feature = "iroh")]
+mod node_key;
 /// The durable dirty-subject queue a device drains to a hub.
 #[cfg(feature = "db")]
 pub mod outbox;
+#[cfg(all(test, feature = "db"))]
+mod partial_read_tests;
 #[cfg(feature = "iroh")]
 pub mod peer;
 pub mod policy;
@@ -49,5 +60,7 @@ pub mod ws_apply;
 
 #[cfg(feature = "db")]
 pub mod browser_peer;
+#[cfg(feature = "db")]
+pub(crate) mod invite_grant;
 #[cfg(feature = "db")]
 pub mod webrtc_link;

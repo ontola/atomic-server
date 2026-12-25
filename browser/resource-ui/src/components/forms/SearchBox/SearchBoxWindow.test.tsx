@@ -17,7 +17,7 @@ import { SearchBoxWindow } from '@tomic/resource-ui/components/forms/SearchBox/S
 import { searchLoadedExternal } from '@tomic/resource-ui/components/forms/SearchBox/loadedExternal';
 
 /**
- * New Table's "Use existing class" picker searches the server, which only
+ * New Table's "Use an existing row type" picker searches the server, which only
  * knows the drive and atomicdata.dev. Shared classes published elsewhere, like
  * on atomic-plugins Pages, were only reachable by pasting their URL (#1839).
  */

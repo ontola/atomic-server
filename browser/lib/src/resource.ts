@@ -54,6 +54,7 @@ import { server } from './ontologies/server.js';
 import {
   recordFirstPeriod,
   recordSchedule,
+  readRoutine,
   recordRoutineStatus,
   routineState,
 } from './task-routines.js';
@@ -115,6 +116,9 @@ export type PropVals = Map<string, AtomicValue>;
 
 export interface MergeOptions {
   replaceLoroDocs?: boolean;
+  /** The incoming state is the local database's own copy, so taking it over
+   *  does not have to replace what is stored there by now. */
+  fromLocalDatabase?: boolean;
   /**
    * Property keys to skip when merging: keep local values and do not delete them
    * when missing from the remote resource.
@@ -366,13 +370,6 @@ export class Resource<C extends OptionalClass = any> {
 
   /** Loro version of the last completed {@link persistToClientDb} write. */
   private _storedVersion?: VersionVector;
-
-  /**
-   * The id of the most recently applied commit (`did:ad:commit:{sig}`).
-   * Stamp for genesis detection and echo-dedup; not a fetchable resource.
-   * Protected from being clobbered by remote merges.
-   */
-  private _lastCommit: string | undefined;
 
   /** Refcount of in-flight `save()` calls. Bumped in `save()` entry
    * and dropped in the matching `finally`. */
@@ -723,7 +720,6 @@ export class Resource<C extends OptionalClass = any> {
       }
 
       this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
       // Initialize the export cursor:
       //   - If the outbox holds a dirty bit for this subject, the
       //     ops in the loaded snapshot weren't all server-acked yet
@@ -925,7 +921,6 @@ export class Resource<C extends OptionalClass = any> {
           const doc = this._loroDoc;
           loroCall('import', doc, () => doc.import(bytes), bytes.length);
           this.rebuildCacheFromLoro();
-          this.#cacheDirty = false;
           this.initLoroSaveCursorIfFresh();
         } catch (e) {
           console.warn(
@@ -967,14 +962,17 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
-  /** Returns all property entries (cache + binary aux values) as a flat array. */
-  public getEntries(): [string, AtomicValue][] {
+  private ensureReadCache(): void {
     this.materializeBufferedSnapshot();
 
     if (this.#cacheDirty && this._loroDoc) {
       this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
     }
+  }
+
+  /** Returns all property entries (cache + binary aux values) as a flat array. */
+  public getEntries(): [string, AtomicValue][] {
+    this.ensureReadCache();
 
     return [
       ...Object.entries(this.#cache),
@@ -1025,7 +1023,11 @@ export class Resource<C extends OptionalClass = any> {
     // would otherwise drop them. See `SERVER_MANAGED_PROPS` for why each is
     // on the list.
     for (const key of SERVER_MANAGED_PROPS) {
-      if (this.#cache[key] !== undefined && nextCache[key] === undefined) {
+      // A frame or database row can carry a newer stamp than the snapshot.
+      if (
+        this.#cache[key] !== undefined &&
+        (key === properties.commit.lastCommit || nextCache[key] === undefined)
+      ) {
         nextCache[key] = this.#cache[key];
       }
     }
@@ -1039,6 +1041,7 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     this.#cache = nextCache;
+    this.#cacheDirty = false;
   }
 
   /**
@@ -1059,7 +1062,6 @@ export class Resource<C extends OptionalClass = any> {
     }
 
     this.rebuildCacheFromLoro();
-    this.#cacheDirty = false;
 
     return true;
   }
@@ -1766,9 +1768,7 @@ export class Resource<C extends OptionalClass = any> {
    *  Stamp for genesis detection and echo-dedup — not a fetchable resource.
    *  @internal store-level drain only — not part of the public API. */
   public getLastCommitForChain(): string | undefined {
-    return (
-      this._lastCommit ?? this.get(properties.commit.lastCommit)?.toString()
-    );
+    return this.get(properties.commit.lastCommit)?.toString();
   }
 
   /** Compare two Loro VersionVectors by their JSON representation. */
@@ -1970,72 +1970,69 @@ export class Resource<C extends OptionalClass = any> {
   /** Checks if the agent has write rights by traversing the graph. Recursive function. */
   public async canWrite(
     agent?: string,
-    /**
-     * @internal Recursion accumulator: subjects already visited in this
-     * permission chain. Catches multi-step parent cycles (A→B→C→A) which
-     * the previous immediate-parent check missed — leading to infinite
-     * recursion under accidentally-cyclical drives.
-     */
-    seen?: Set<string>,
+    seen = new Set<string>(),
+    /** Subscribe to the actual inputs of the decision, including ancestors. */
+    visit?: (subject: string, resource?: Resource) => void,
+    depth = 0,
   ): Promise<[boolean, string | undefined]> {
-    if (!agent) {
-      return [false, 'No agent given'];
+    if (!agent) return [false, 'No agent given'];
+    if (sameAgent(agent, this.subject)) return [true, undefined];
+
+    if (isAgentSubject(this.subject) || isCommitSubject(this.subject)) {
+      return [false, 'No write access'];
     }
 
-    // Agents can always edit their own resource (e.g. their profile)
-    if (sameAgent(agent, this.subject)) {
-      return [true, undefined];
-    }
+    // Mirror hierarchy.rs: a drive and a parent can point at the same
+    // ancestor. A cycle or depth bound is never a grant.
+    const key = canonicalizeScheme(this.subject);
+    if (depth > 64 || seen.has(key)) return [false, 'Invalid rights chain'];
+    seen.add(key);
+    visit?.(this.subject, this);
+    if (this.error) return [false, this.error.message];
 
-    const writeArray = this.get(core.properties.write);
+    const grants = this.get(core.properties.write);
 
-    // Compare by key, not by string: a pre-DID grant names the same Agent as
-    // `https://server/agents/{pubkey}`. The server already accepts it.
     if (
-      writeArray &&
-      valToArray(writeArray).some(
-        granted => typeof granted === 'string' && sameAgent(granted, agent),
+      grants &&
+      valToArray(grants).some(
+        granted =>
+          typeof granted === 'string' &&
+          (granted === instances.publicAgent || sameAgent(granted, agent)),
       )
-    ) {
+    )
       return [true, undefined];
+
+    // Offline too, the drive may already be available while an intermediate
+    // folder isn't. A missing drive or denied grant still allows the parent
+    // to grant access explicitly.
+    const drive = this.get('https://atomicdata.dev/properties/drive');
+    const parent = this.get(properties.parent);
+
+    for (const subject of [drive, parent]) {
+      if (
+        typeof subject !== 'string' ||
+        !subject ||
+        seen.has(canonicalizeScheme(subject))
+      )
+        continue;
+      if (sameAgent(subject, agent)) return [true, undefined];
+      const ancestor = this.store.isDestroyed(subject)
+        ? undefined
+        : await this.store.getResource(subject).catch(() => undefined);
+
+      if (!ancestor) {
+        // A retired read can reject before it returns even a placeholder.
+        // Observe future arrivals so an offline denial can recover.
+        visit?.(subject);
+        continue;
+      }
+
+      if ((await ancestor.canWrite(agent, seen, visit, depth + 1))[0]) {
+        return [true, undefined];
+      }
     }
 
-    if (writeArray && valToArray(writeArray).includes(instances.publicAgent)) {
-      return [true, undefined];
-    }
-
-    const parentSubject = this.get(properties.parent) as string;
-
-    if (!parentSubject) {
-      return [false, `No write right or parent in ${this.subject}`];
-    }
-
-    // Agents can always edit themselves
-    if (sameAgent(parentSubject, agent)) {
-      return [true, undefined];
-    }
-
-    // Cycle detection: any ancestor we've already visited in this chain.
-    // Catches both immediate (A↔B) and longer (A→B→C→A) cycles.
-    const visited = seen ?? new Set<string>();
-
-    if (visited.has(parentSubject)) {
-      console.warn(
-        'Circular parent chain at',
-        this.subject,
-        '→',
-        parentSubject,
-      );
-
-      return [true, `Circular parent chain at ${this.subject}`];
-    }
-
-    visited.add(this.subject);
-
-    const parent: Resource = await this.store.getResource(parentSubject);
-
-    // The recursive part
-    return await parent.canWrite(agent, visited);
+    return [false, `No write right or parent in ${this.subject}`];
   }
 
   /**
@@ -2116,7 +2113,7 @@ export class Resource<C extends OptionalClass = any> {
         }
 
         if (options.replaceLoroDocs) {
-          this.noteLoroDocSwap();
+          if (!options.fromLocalDatabase) this.noteLoroDocSwap();
           this.cloneLoroStateFrom(resourceB);
           this._loroSnapshotBytes = resourceB._loroSnapshotBytes;
           this.#cache = structuredClone(resourceB.#cache);
@@ -2191,7 +2188,6 @@ export class Resource<C extends OptionalClass = any> {
 
         // Rebuild the read cache from the merged Loro doc
         this.rebuildCacheFromLoro();
-        this.#cacheDirty = false;
         this.initLoroSaveCursorIfFresh();
       } else {
         // No local Loro doc — just take the incoming state. `resourceB` is
@@ -2244,17 +2240,9 @@ export class Resource<C extends OptionalClass = any> {
 
     this.commitError = resourceB.commitError;
 
-    // Only update _lastCommit if the remote version has one and we don't have one,
-    // or if they are different (assuming the remote one is newer if it comes from the store).
-    const remoteLastCommit = resourceB
-      .get(properties.commit.lastCommit)
-      ?.toString();
+    const remoteLastCommit = resourceB.getLastCommitForChain();
 
-    if (
-      !keptLocalDoc &&
-      remoteLastCommit &&
-      remoteLastCommit !== this._lastCommit
-    ) {
+    if (!keptLocalDoc && remoteLastCommit) {
       this.setLastCommitValue(remoteLastCommit);
     }
 
@@ -2323,12 +2311,7 @@ export class Resource<C extends OptionalClass = any> {
     propUrl: Prop,
   ): Returns {
     propUrl = canonicalPropKey(propUrl) as Prop;
-    this.materializeBufferedSnapshot();
-
-    if (this.#cacheDirty && this._loroDoc) {
-      this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
-    }
+    this.ensureReadCache();
 
     return (this._auxValues.get(propUrl) ?? this.#cache[propUrl]) as Returns;
   }
@@ -2339,12 +2322,7 @@ export class Resource<C extends OptionalClass = any> {
    * The returned object is a copy; mutating it does not change the resource.
    */
   public getPropVals(): Record<string, AtomicValue> {
-    this.materializeBufferedSnapshot();
-
-    if (this.#cacheDirty && this._loroDoc) {
-      this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
-    }
+    this.ensureReadCache();
 
     return {
       ...this.#cache,
@@ -2507,6 +2485,8 @@ export class Resource<C extends OptionalClass = any> {
    *  Use this when external code (e.g. Loro editor plugins) modifies the
    *  resource's LoroDoc directly without going through `set()`. */
   public markDirty(): void {
+    // Direct edits bypass set(). A LocalChange listener can read immediately.
+    this.#cacheDirty = true;
     this._dirty = true;
     this.armStagedCommitToken();
     this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
@@ -3044,25 +3024,34 @@ export class Resource<C extends OptionalClass = any> {
    *
    * A routine's check-ins are never restored: the log stays, and while the
    * version repeats so do the status and `completed-at` that follow from it.
-   * Another interval is a new schedule, with the goal of that version.
+   * Another interval, or the other way to count it, is a new schedule, with the
+   * goal of that version.
    */
   public async setVersion(version: Version): Promise<void> {
-    const { repeat, routineLog, status, completedAt } = taskSchema.properties;
+    const { repeat, routineLog, invited, status, completedAt } =
+      taskSchema.properties;
     const next = version.propvals.get(repeat);
     const rule = frequency(next);
     const keep = new Set<string>([
       routineLog,
+      // An accepted or cancelled invitation does not come back.
+      invited,
       ...(rule ? [status, completedAt] : []),
     ]);
 
+    const { plan } = routineState(
+      rule,
+      version.propvals.get(routineLog),
+      undefined,
+      undefined,
+    );
+
     // Before anything else, so the plan starts from the state as it is now.
-    if (rule && rule !== frequency(this.get(repeat))) {
-      const { plan } = routineState(
-        rule,
-        version.propvals.get(routineLog),
-        undefined,
-        undefined,
-      );
+    if (
+      rule &&
+      (rule !== frequency(this.get(repeat)) ||
+        plan?.from !== readRoutine(this).plan?.from)
+    ) {
       recordSchedule(this, this.get(repeat), next, plan);
       await this.set(repeat, next, true, undefined, false);
     } else if (!rule && this.get(repeat)) {
@@ -3130,6 +3119,14 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
+  private hasCachedProperties(): boolean {
+    for (const key in this.#cache) {
+      if (Object.hasOwn(this.#cache, key)) return true;
+    }
+
+    return false;
+  }
+
   /** Returns a JSON-safe object view for storage and diagnostics. */
   public toObject(
     opts: { includeBinary?: boolean } = {},
@@ -3172,13 +3169,31 @@ export class Resource<C extends OptionalClass = any> {
   public toClientDbRow({
     allowEmpty = false,
   }: { allowEmpty?: boolean } = {}): ClientDbRow | null {
-    const obj = this.toObject({ includeBinary: false });
+    this.ensureReadCache();
+    // Only binary values live outside the JSON cache. Avoid allocating a
+    // JSON projection for every snapshot write, including duplicate writes.
+    if (!allowEmpty && !this.hasCachedProperties()) return null;
 
-    if (!obj && !allowEmpty) return null;
+    const isCommit = isCommitSubject(this._subject);
+    const doc = isCommit ? undefined : this.getLoroDoc();
+    // Loro still loading: the bytes it arrived with are its history. Stored
+    // as JSON-AD the database would make up a new one.
+    const received =
+      doc || isCommit || this._dirty ? undefined : this.receivedLoroSnapshot();
 
-    const doc = isCommitSubject(this._subject) ? undefined : this.getLoroDoc();
+    if (received) {
+      return {
+        kind: 'loro',
+        snapshot: received,
+        lastCommit: this.#cache[properties.commit.lastCommit] as
+          | string
+          | undefined,
+      };
+    }
 
     if (!doc) {
+      const obj = this.toObject({ includeBinary: false });
+
       return {
         kind: 'jsonAd',
         jsonAd: JSON.stringify(obj ?? { '@id': this.subject }),
@@ -3187,15 +3202,18 @@ export class Resource<C extends OptionalClass = any> {
 
     this.sealPendingEdits();
     const lastCommit = this.#cache[properties.commit.lastCommit];
-    // Said once: the write that follows stores this document, and every later
-    // one descends from it. If that write fails, the retry merges instead,
-    // which keeps too much rather than too little.
+    const snapshot = loroCall('export', doc, () =>
+      doc.export({ mode: 'snapshot' }),
+    );
+    // A failed export is safe to retry. Once submitted, a failed flush may
+    // have stored the new document and a second writer may have edited it.
+    // Send subsequent snapshots as merges to preserve those edits.
     const replace = this._loroDocSwapped;
     this._loroDocSwapped = false;
 
     return {
       kind: 'loro',
-      snapshot: loroCall('export', doc, () => doc.export({ mode: 'snapshot' })),
+      snapshot,
       lastCommit: typeof lastCommit === 'string' ? lastCommit : undefined,
       ...(replace ? { replace } : {}),
     };
@@ -3217,7 +3235,6 @@ export class Resource<C extends OptionalClass = any> {
    * edit they actually want to reverse.
    */
   public setLastCommitValue(lastCommit: string): void {
-    this._lastCommit = lastCommit;
     this.applyRawValue(properties.commit.lastCommit, lastCommit);
   }
 
@@ -3700,40 +3717,29 @@ export class Resource<C extends OptionalClass = any> {
 
   /** Undo last local operation. Returns true if something was undone. */
   public undo(): boolean {
-    if (!this._loroUndoManager) return false;
-    if (!this._loroUndoManager.canUndo()) return false;
+    if (!this._loroUndoManager?.canUndo()) return false;
     this._loroUndoManager.undo();
-    this.commitLoroEdit();
-    this.rebuildCacheFromLoro();
-    this.#cacheDirty = false;
-    this._dirty = true;
-    // Reset saved version so next save exports the whole history
-    this._loroVersionAtLastSave = undefined;
-    // Undo can change any number of properties; emit a wildcard
-    // `LocalChange` so consumers (canvas page, useValue hooks, etc.) know
-    // to re-read the cache. Without this the Loro state is correct but
-    // React UI keeps painting the pre-undo strokes — the symptom is
-    // "tapping undo shows Saving… but nothing visually changes".
-    this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
+    this.finishHistoryEdit();
 
     return true;
   }
 
   /** Redo last undone operation. Returns true if something was redone. */
   public redo(): boolean {
-    if (!this._loroUndoManager) return false;
-    if (!this._loroUndoManager.canRedo()) return false;
+    if (!this._loroUndoManager?.canRedo()) return false;
     this._loroUndoManager.redo();
-    this.commitLoroEdit();
-    this.rebuildCacheFromLoro();
-    this.#cacheDirty = false;
-    this._dirty = true;
-    // Reset saved version so next save exports the whole history
-    this._loroVersionAtLastSave = undefined;
-    // See `undo()` — wildcard `LocalChange` so React consumers reload.
-    this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
+    this.finishHistoryEdit();
 
     return true;
+  }
+
+  private finishHistoryEdit(): void {
+    this.commitLoroEdit();
+    this.rebuildCacheFromLoro();
+    this._dirty = true;
+    // Export the whole history on save. Any property may have changed.
+    this._loroVersionAtLastSave = undefined;
+    this.eventManager.emit(ResourceEvents.LocalChange, '', undefined);
   }
 
   /** Whether undo is available. */
@@ -3788,13 +3794,11 @@ export class Resource<C extends OptionalClass = any> {
     // written to Loro yet (e.g. write/read permissions during creation).
     this.getLoroDoc();
     this.rebuildCacheFromLoro();
-    this.#cacheDirty = false;
 
     // Genesis detection uses the lastCommit stamp (server-acked). Under
     // sign-at-drain there's at most one signed-but-unposted commit
     // per subject (the optional `signedGenesis` in the outbox).
-    const lastCommit =
-      this._lastCommit ?? this.get(properties.commit.lastCommit)?.toString();
+    const lastCommit = this.getLastCommitForChain();
     const isFirstCommit = !lastCommit;
 
     // Stamp the resource's `drive` at genesis (mirrors
@@ -4014,6 +4018,11 @@ export class Resource<C extends OptionalClass = any> {
    * internally by `store.newResource`, not by callers — there is no
    * public "mark this as genesis" step.
    */
+  /** @internal A first commit still held by this resource, before the outbox takes it. */
+  public get hasPendingGenesis(): boolean {
+    return this.new || !!this._pendingGenesis;
+  }
+
   /** @internal — set by `store.newResource` to hand off the
    *  DID-derivation genesis commit. Held until the first `save()`. */
   public stashGenesis(commit: Commit): void {
@@ -4189,7 +4198,9 @@ export class Resource<C extends OptionalClass = any> {
       return { status: 'noop', boundary: 'none' };
     }
 
+    const savingStore = this._store;
     this._saveDepth++;
+    savingStore?.trackSave(this);
     this.eventManager.emit(ResourceEvents.SaveStateChange);
     const closeSave = perfSpan('resource.save');
 
@@ -4205,10 +4216,11 @@ export class Resource<C extends OptionalClass = any> {
     } finally {
       closeSave();
       this._saveDepth--;
+      savingStore?.trackSave(this);
       this.eventManager.emit(ResourceEvents.SaveStateChange);
       // `getSyncStatus().syncInProgress` counts this save; without this the
       // navbar indicator never hears that it ended.
-      this._store?.emitSyncStatus();
+      savingStore?.emitSyncStatus();
     }
   }
 
@@ -4243,10 +4255,6 @@ export class Resource<C extends OptionalClass = any> {
       });
     }
 
-    if (!this._lastCommit) {
-      this._lastCommit = this.get(properties.commit.lastCommit)?.toString();
-    }
-
     // An unsaved parent must be saved first. This in-memory batch is not
     // evidence that the child has been persisted anywhere.
     if (this.isParentNew()) {
@@ -4261,6 +4269,28 @@ export class Resource<C extends OptionalClass = any> {
     // POSTed — these subjects never reach a server.
     if (this.store.isUnhostedSubject(this.subject)) {
       return this.saveUnhosted(agent, hasChanges);
+    }
+
+    // Without Web Locks or OPFS there is nowhere to checkpoint an offline
+    // save. Let the server handshake finish before enqueuing a new write.
+    if (
+      !this.store.canCommit &&
+      this.store.getClientDb()?.unsupportedEnvironment
+    ) {
+      const destination = this.store.serverForSubject(this.subject);
+      await this.store.waitForServerConnected(3_000);
+
+      if (
+        agent !== this.store.getAgent() ||
+        destination !== this.store.serverForSubject(this.subject) ||
+        this.store.isUnhostedSubject(this.subject)
+      ) {
+        throw new RequestCancelledError(
+          'Save destination changed while connecting',
+        );
+      }
+      // A timeout still follows the offline path. It keeps the draft for
+      // retry and rejects the save if it cannot persist a local copy.
     }
 
     try {
@@ -4349,7 +4379,11 @@ export class Resource<C extends OptionalClass = any> {
         // A drive the node does not host is being moved to this device by the
         // app (or the person is told, by name, if it cannot): the edit is
         // queued, not a failure to throw at the caller.
-        if (this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)) {
+        // Neither is a file that still has to follow its accepted document.
+        if (
+          entry.fileOwed ||
+          this.store.isRefusalHandledByApp(entry.lastAttemptFailure.cause)
+        ) {
           throw new SaveQueuedError();
         }
 
@@ -4890,7 +4924,16 @@ export class Resource<C extends OptionalClass = any> {
     if (actor && this.get(repeat)) recordRoutineStatus(this, actor, done);
 
     if (done) {
-      if (!isResourceDone(stamp, undefined, this.get(repeat)))
+      const { plan } = readRoutine(this);
+      if (
+        !isResourceDone(
+          stamp,
+          undefined,
+          this.get(repeat),
+          undefined,
+          plan?.from,
+        )
+      )
         this.writeLocal(completedAt, Date.now());
     } else if (stamp !== undefined) {
       this.remove(completedAt);
@@ -4907,13 +4950,15 @@ export class Resource<C extends OptionalClass = any> {
     if (prop === taskSchema.properties.repeatOn)
       return recordFirstPeriod(this, next);
     if (prop !== repeat) return;
+    const from = readRoutine(this).plan?.from;
     recordSchedule(this, this.get(repeat), next);
     if (frequency(next)) return;
 
     const rule = this.get(repeat);
     const state = this.get(status);
     const stamp = this.get(completedAt);
-    if (!frequency(rule) || isResourceDone(stamp, state, rule)) return;
+    if (!frequency(rule) || isResourceDone(stamp, state, rule, undefined, from))
+      return;
 
     if ([state].flat().includes(taskSchema.tags.Done))
       this.writeLocal(status, [taskSchema.tags.Todo]);
@@ -4971,6 +5016,20 @@ export class Resource<C extends OptionalClass = any> {
   }
 
   /**
+   * Empty this copy of a resource that was deleted, an unsaved edit included,
+   * so the stored document can take its place.
+   *
+   * @internal store-level only.
+   */
+  public dropDocument(): void {
+    this.clearUnsafe();
+    this._dirty = false;
+    this._pendingLocalCommits = [];
+    this._stagedCommitToken = undefined;
+    this._loroDocSwapped = false;
+  }
+
+  /**
    * Take the local database's document in the place of this one, keeping
    * nothing of what was here: not its Loro ops, not its cached values, not an
    * edit that was not saved yet.
@@ -4989,12 +5048,8 @@ export class Resource<C extends OptionalClass = any> {
     snapshot: Uint8Array,
     lastCommit?: string,
   ): { complete: boolean } {
-    this.clearUnsafe();
-    this._dirty = false;
-    this._pendingLocalCommits = [];
-    this._stagedCommitToken = undefined;
-    this._loroDocSwapped = false;
-    if (lastCommit) this._lastCommit = lastCommit;
+    this.dropDocument();
+    if (lastCommit) this.setLastCommitValue(lastCommit);
 
     return this.importLoroUpdate(snapshot, true, true);
   }
@@ -5089,7 +5144,6 @@ export class Resource<C extends OptionalClass = any> {
       );
       this.absorbImportedOpsIntoSaveCursor(status.success);
       this.rebuildCacheFromLoro();
-      this.#cacheDirty = false;
       this.initLoroSaveCursorIfFresh();
 
       // Mirror what `markDirty` / `undo` / `redo` already do: when the

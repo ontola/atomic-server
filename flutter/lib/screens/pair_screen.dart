@@ -50,7 +50,11 @@ class PairBackend {
   Future<String> startPeer() async =>
       await AtomicClient.getPeerId() ?? await AtomicClient.startPeer();
 
-  Future<PeerSyncResult> sync(String nodeId) => AtomicClient.peerSync(nodeId);
+  /// Pairs with the device, which the person chose, and syncs with it.
+  Future<PeerSyncResult> sync(String nodeId) {
+    AtomicClient.choosePeer(nodeId);
+    return AtomicClient.peerSync(nodeId);
+  }
 
   Future<void> remember(String nodeId, String name) =>
       AtomicClient.addKnownPeer(nodeId, name);

@@ -8,6 +8,231 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Publication feeds: a public `Feed` with `FeedEntry` children is served at `/sync-feed/{id}` as a snapshot plus a numbered feed with cursors, so other systems can follow published records without Atomic Sync. See the docs under Interoperability.
+- The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
+
+- Desktop app: the tray menu has "New Resource…" and "Settings…", which open in the main window on the drive you have open there.
+- Desktop app (macOS, Linux): while the virtual drive is on, the tray menu has "Open Virtual Drive", which opens `~/AtomicDrive` in the file manager. The item goes away when the drive is turned off.
+
+- Connected AI agents (MCP):
+  - `list_drives` says `canEdit: false` for a drive this server holds a copy of but does not host, with a note that the copy may be out of date and when it last changed. A refused change to such a drive says the same.
+  - `sh` has `tasks`, `finish` and `reopen`: the tasks in every shared drive, by person, status or due date, and ticking them off, also repeating ones. `$PERSON` is the person who approved the agent.
+  - A row needs no class: `create --parent TABLE` and `create_resource` with a table as parent take the table's row class and default values. Assignees can be given by name.
+  - A class is found by the same name in every tool. If several classes share it, the error lists each with its ontology or table.
+  - `find_schema` shows the fields of a class also when another class in the ontology has the same name.
+  - Listings in `sh` print short ids (`atomic:` and the first ten characters), which every command and tool accepts. `--full-ids` prints whole ones.
+  - `ls` on a table lists the rows first and its views last, and `ls -l` adds when each was changed and how many items it holds.
+- `atomic-cli`: `ls -l`, and `create --parent <table>` without `--class`.
+- `atomic_lib`: an ontology with classes of the same name exports to JSON Schema, with a number behind the second name, and importing it again changes nothing.
+- An agent connected over MCP can build, test and debug an app: `app create`, `check`, `update`, `source`, `errors` and `open` in the `sh` tool, with the author's guide in `app --help`. `app check` runs the code on the server without data and names the line that is wrong. `app errors` shows what went wrong when people opened the app. A script may now be 256 KiB. See [Connect AI agents](docs/src/app/connect-ai-agents.md#build-an-app).
+- `POST /app-errors`: the web app of someone who may edit an app reports its errors to the server that hosts its drive. Nothing is reported for people who may only view the app. The server keeps the last 50 per app for 30 days, without who ran into them, for those who may edit the app.
+
+- Flutter app: the app is now in the language of the phone (Dutch, German, French, Spanish or Indonesian) instead of always in English. The sign-in screen, the menu and the bottom bar are translated; some other screens still have English parts. A page that takes a while to open, such as the one that makes a table, shows a spinner instead of an empty screen.
+
+- Desktop app: when you move to a new computer and the app's data comes along (Migration Assistant, a copied folder), the new computer becomes a device of its own. The old and the new one were the same device to the others, so pairing and sync between them or with a phone kept failing. Your drives, sign-in, paired devices and unsent changes stay. If both computers are already in use, open the app on one, then restart it on the other. A server keeps its device id when you move its data folder.
+- Desktop app: it is in the list of devices of your atomic.place account again, so your other computers find it after you sign in, without a pairing code. It had stopped adding itself.
+
+- Installed plugins keep working after a server changes its public name (`ATOMIC_SERVER_URL`). Private plugins installed under the old name stopped loading.
+- The User page of the native app now separates the server of the open drive (**Server for** and its name) from **Your devices**, which are for all your drives. **In use** marks the server of that drive, and a drive without one says so. Opening a drive connects to its own server; before, its changes could keep waiting on the device. atomic.place has its own card on top. When your account hosts the drive there, one button, **Switch to atomic.place**, moves that drive, and copies it there first if it is missing. If that fails, the server you used stays in use. When the drive is not hosted there yet, the card says so. Other servers are marked **Self-hosted**. The old address `node1.atomicserver.eu` is now shown and used as `node1.atomic.place`, also on a phone that had saved the old one.
+
+- Reading in a drive from Cloud Vault, after the download, is about three times faster. One damaged or unusable entry no longer stops the whole restore.
+- A full backup that lacks something, because a document could not be read or another device's backup was not fetched yet, no longer makes Cloud Vault delete the older history that has it.
+- A drive is restored from Cloud Vault only once at a time, and opens before all its files are in. If something could not be restored, a message says so. See the [browser changelog](browser/CHANGELOG.md).
+
+- Notifications: when you have both the private drive that belongs to your key and an older one, the Inbox in the first is used. In Flutter apps `Inbox.open` opens that one too, and `Inbox.addressElsewhere` tells the app to ask for your address again when it was set in the other drive.
+
+- `atomic_sync_web`: something followed on its own that was deleted, or no longer shared, while the page was offline now leaves the page after reconnecting. It stayed visible before.
+
+## [v0.42.3] - 2026-12-25
+
+- My tasks in the desktop app no longer says that you have no tasks when a drive is on another server or not on this device yet. It asks the server that has the drive, and you can remove old drives whose server is gone from your list right there. See the [browser changelog](browser/CHANGELOG.md) ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
+
+- The native app (Android, iOS and desktop) keeps the drives you back up to Cloud Vault up to date once your account is linked: it gets what your other devices changed every minute while it is open and when you come back to it, and backs up what you change. A drive that has no backup yet stays off until you switch it on. The Cloud Vault row on the User page shows how it stands, with **Back up now** and a switch per drive. On a phone the contents of files are sent only over wifi; turn off **Send files only on wifi** to use mobile data too. Files are listed, but one whose contents are only in Cloud Vault is not downloaded yet.
+- `VaultBackup` for Flutter apps: a drive on a self-hosted server is no longer backed up by itself before the app has connected, switching a drive off stops a backup that is going on, coming back to the app no longer waits for the next retry after a failure, and a paused Cloud Vault still gives you the changes of your other devices. New widget `VaultBackupRows`. An app can let it start new backups only when the person asks (`startOnlyWhenAsked`) and hold back the contents of files (`maySendFiles`).
+- Flutter apps: a download from Cloud Vault that stops coming in is given up after a minute and tried again. It could hold up the backup for 20 minutes. A slow one is no longer cut off.
+- The desktop app gets what your other devices backed up to Cloud Vault by itself, files included, like the browser already did for everything but files. "Merge latest backup" is gone from the menu there. An edit you make while a backup is being merged is no longer lost.
+- If you copy a browser profile or the desktop app's data to another computer, or put an old copy back, both keep their edits in Cloud Vault. Before, a backup from one could delete edits of the other from the vault. The first backup after this update reads the drive's backup once and adds what was missing.
+
+- Calendar feeds: subscribe to resources with a date from another calendar app (Google Calendar, Outlook, Apple Calendar), on a secret link that keeps up with changes. A `CalendarFeed` in your private drive says which drives and classes to show and which properties hold the start, end and place; it shows what you may read, and only the time of what is private. You sign its settings, so a change by someone else closes the link. See `docs/src/calendar-feeds.md`. Flutter apps make one with `CalendarFeed` of `atomic_sync`.
+
+- People you invite by email are kept in one **Contacts** table in your private drive, instead of loose in the sidebar. A new property, `https://atomicdata.dev/properties/contactsTable`, on the drive points to it. See the [browser changelog](browser/CHANGELOG.md).
+
+- Installing an app from the Apps page in a drive on a server is faster, and a link to an app opens that app alone. See the [browser changelog](browser/CHANGELOG.md).
+
+- Desktop app: closing the window keeps Atomic running in the background, so sync, notifications and Option/Alt+A search go on. Open it again from the icon in the menu bar or system tray. Quit in that menu (or Cmd+Q on a Mac, Ctrl+Q on Linux) stops it. On a Mac the Dock icon goes away while the window is closed.
+- Desktop app: the window opens larger (1280 by 800 instead of 800 by 600, or smaller if your screen is), and remembers the size and place you give it.
+- Desktop app: Cmd+W on a Mac, or Ctrl+W on Linux, closes the window.
+- Desktop app: the menu of the tray icon has "Open search", which opens the same search panel as Option/Alt+A.
+- Desktop app on a Mac: the menu bar icon is white or black like the icons next to it.
+
+- The sidebar has one kind of row: your documents, Notifications, My tasks and the other sections share the same height, text and line icons, and a thin line separates them. Documents, folders and tables have line icons everywhere in the app. The native app has the same rows, icons and line. On a tablet or desktop its menu button (three lines) also closes the sidebar, instead of a separate button.
+- Pages and drives that cannot be opened yet try again by themselves, and a drive that is restored from Cloud Vault shows its progress. After signing in on a new device, your workspace is restored without asking. A drive that is still being fetched says so instead of looking empty. See the [browser changelog](browser/CHANGELOG.md).
+
+- The desktop and Android apps, and a self-hosted server's web app, let you sign in to your account with your email or with one button for every other way, **Sign in with atomic.place**. Both open your browser. See the [browser changelog](browser/CHANGELOG.md).
+
+- Someone who can read only part of a drive, such as one shared folder, now gets that part synced and updated live. Nothing about the rest of the drive is sent. (#2995)
+- Deleting a resource now reaches everyone who has its drive open, live.
+- A refused sync gives the same answer for a drive that is not there and one you may not read, on a server that takes no new drives.
+- Cloud Vault says when the last backup attempt failed and still shows when the last backup was made. A slow first backup no longer holds up signup. (#2558)
+- File contents that are missing on this device can be recovered from Cloud Vault, without changing anything else in the drive. (#2579)
+- Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)
+- Restoring a Cloud Vault snapshot no longer fails when something in it was permanently deleted since.
+
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. While a backup file is being saved, the row no longer says "Restoring".
+
+- A card or row added in a filtered view gets the value of that filter, such as the assignee, so it stays in view. See the [browser changelog](browser/CHANGELOG.md).
+
+- Deleting rows in a table moves them to the Trash, with everything below them, such as subtasks, and undo puts them back in place at once. Before, undo brought back only the row itself. If you may not use the Trash of the drive, a row with something below it is deleted only after you confirm that it is permanent.
+- Tasks can have subtasks. Add them on the task's own page or in its open row, tick, assign and reorder them there; My tasks, the Task list view, the board and the table show how many are done, and in the two lists that count unfolds them. On the phone and tablet, My tasks on the home screen shows the count too, and its subtasks unfold to tick, reopen or add one. On a Wear OS watch the list shows the count, and a task's own screen its subtasks to tick or reopen, also without the phone. Subtasks of a repeating task start over each round, and closing a task takes its open subtasks out of My tasks.
+- `atomic_lib`: `my_tasks` lists each task's `subtasks` and leaves out open subtasks of a finished task, `add_subtask` creates one, and `set_done` and `check_off` work on a subtask, also under a repeating task. `reopen` takes a late tap back, unless the task was done after it.
+
+- The mobile app no longer dials your other devices by itself while it is in the background. Open connections, incoming ones and a sync you ask for keep working, and opening the app connects again at once.
+- The mobile app keeps your secret in a newer format on Android. It moves by itself the first time you open the app; if that fails, the secret stays where it is.
+- For Flutter apps on Atomic (`atomic_sync_flutter`): logs of small records, messages between devices, stopping the peer, invite links that name the inviter's device, and an experimental shared vault. See the package's changelog.
+- New `packages/atomic_kotlin`: Atomic Data for Kotlin apps (Android, Wear OS, JVM), with a local database, sync between devices and invites without a server.
+- The device that answers an invite remembers the device that used it, so the two find each other again by themselves whichever of them opens first. A device invited to read still cannot write.
+- An update that brings nothing new is no longer stored again or passed on to other devices.
+- Rust library, for native apps on Atomic: any resource can hold a log with one page per day (`host::log`), as chats do.
+- Rust library, for native apps on Atomic: two devices of one drive can exchange their own messages and datagrams over the peer connection (`sync::app_stream`), for example live audio. The other device must prove who it is and be allowed to read the drive.
+- Rust library, for native apps on Atomic: peer sync can be stopped and started again in one process (`peer::stop`), and an app in the background can pause dialing other devices while existing connections keep syncing (`peer::set_auto_connect_enabled`).
+- Rust library, for native apps on Atomic (experiment): the writers of one drive can keep it in one encrypted Cloud Vault, so devices that are never online together still get each other's changes (`host::shared_vault`).
+
+- `atomic_lib` no longer depends on a package under the AGPL: the formulas of computed columns run on evalexpr 11.3.1 (MIT) instead of 13 (AGPL-3.0-only), which 0.41.0 up to and including 0.42.2 used. Formulas give the same results, except that whole numbers written in binary (`0b101`) or octal (`0o17`) are no longer read. `cargo deny check licenses` reports a dependency with such a licence.
+
+- Notifications: mail and push use the addresses in the Inbox of your private drive. If you set an address in an Inbox in another drive, set it once more in your private drive; notifications in the app keep arriving.
+
+- Flutter app: the User page says for each drive what it syncs with and how far it is ("Syncing with MacBook · 120 of 300 items received", "Up to date · MacBook, 2m ago", "Can't reach MacBook · trying again"), and which drives of your account are not on this device yet. The row "Background activity" only shows when there is something else to say, and it and "Sync in the background" are no longer cut off on a phone.
+- When the app reconnects to a device or finds one by itself, that device is not marked as paired for the drive. Only connecting to a device yourself does that.
+- When the app finds a device by itself that runs under another account, such as a server with its own agent, a new device still gets the whole drive from it. Later changes that come in through that device are only taken after you connect to it yourself, unless its account may edit the drive. The User page then says "MacBook has changes that are not on this device · connect to it to get them" instead of "Up to date". A server the app is signed in to is not affected.
+- Flutter app: a large drive is no longer cut off after 22 seconds when a new device gets it from another device in the background, and a first transfer that did break off is finished later.
+- Signing in with your secret key on a second device (Flutter apps) brings over all your drives from your other device within seconds, without a server. Devices you no longer use do not slow this down, signing in no longer drops a drive from your list, and the app opens your own drive when the secret names none.
+
+- Sign in with Microsoft (work and school accounts), where the account service offers it.
+- Flutter apps can run in a browser with the new package `atomic_sync_web`: the same `Store`, account panel, comments, files and invites as `atomic_sync_flutter`, on an Atomic Server instead of a local node. Nothing of a drive is kept in the browser, and an edit the server refuses or cannot be sent fails at once.
+
+- Making a new drive asks where to keep it: on this device, or on one of your servers. It starts with your last choice, not with the server of the drive you have open. With one possible place it is made at once, as before. Cloud Server is in the list where your account service sells it: the drive is made on this device and its Sync page opens, where you decide whether to turn it on. Nothing starts and nothing is paid before that. The Flutter app offers your servers too, and says so when a server does not take the drive.
+
+- Search also finds a word inside longer words, such as `begroting` in `meerjarenbegroting`: from five letters, in words of twelve letters or more, below the other results. No rebuild is needed.
+- Flutter: `SearchQuery` in `atomic_sync` reads the search syntax (`"words in a row"`, `-word`, `OR`) in Dart, and the in-memory backend for tests uses it.
+
+- Edits made on another device to something inside a folder that moved to another drive are no longer skipped when that drive syncs in bulk.
+
+- In the native app you can report a message and block who wrote it: press and hold a message in a direct message, group chat or chat room, or use the flag in the header of a direct message. A report goes to the Atomic team only when you press Send, and shows exactly what is sent. A blocked person's direct messages and notifications disappear and what they write is hidden, on all your devices. The list is on the User page, under **Blocked people**; only you can read it. The menu of someone else's comment, which now always shows on a touch screen, has **Report comment** and **Block** too, and a blocked person's comments are hidden until you press **Show**.
+- You can delete your atomic.place account from the native app: **Delete account** on the User page says what goes and what stays, and mails you a link to confirm. **Remove this device's data**, on the same page, wipes the identity and data on this device, also when you have no account. It says how many accounts you used here before go too, and copies all their secret keys. If the app cannot delete the account, a button opens your dashboard in the browser. If removing the data keeps failing, the app says so when it starts and lets you try again.
+- The assistant in the native app names the companies your messages go to before you turn it on, and asks this for your own OpenRouter key too.
+- On iOS, **Buy credits** and **Manage in the portal** are gone, because of Apple's rules on digital purchases.
+
+- **Create key** makes a separate key for a script or service, such as a GitHub Action, with rights on one folder or drive: read only, read and add, or read and edit. Its secret is shown once. It is in the account settings, where "Connected apps" is now called **Apps and keys**, and in the share dialog. Revoke also takes away the right to add, and keeps going when a key has more than 500 items. A key or app leaves the list by itself once, for every place it was given, a server that holds the place confirms it. Otherwise it stays with the reason, and you can remove it from the list yourself.
+
+- Columns on a board can be renamed, recolored, moved, added and deleted from their menu. The new `option-overrides` term lets a table show a shared status, such as Doing, under its own name and color. See the [browser changelog](browser/CHANGELOG.md).
+
+- Opening a link to an app, or to a table with an app tab, works while another drive is open. The app looked for its data in the open drive, so it could not find it.
+- An app from someone else's drive asks once before it opens.
+- An app asks again when its code changed since you last opened it. `/plugin-view-token` also returns `codeHash`, and its token admits only that code.
+- Assign a task to someone by email address. A new property, `https://atomicdata.dev/task/v1/invited`, holds the open invites, without the address. See the [browser changelog](browser/CHANGELOG.md).
+
+- atomicdata.dev no longer imports the syncables terms (`https://atomicdata.dev/syncables/v1/...`) from a copy built into the server at startup. A GitHub Action in ontola/atomic-plugins publishes them instead, add-only, so the server binary no longer carries them.
+
+- Flutter app: a table opened while its drive was still syncing shows its columns as soon as they are there. It used to stay empty, with only row numbers.
+- A table or list that is opened in two places at the same moment for the first time shows all its rows in both. One of them could come up empty. Rows that arrive during a sync while a list is opened for the first time are no longer missed. When preparing a list fails or is cut off, it is done again the next time instead of staying empty.
+- Repeating tasks can count from the last time they were done, also in the phone app's My tasks, and a new task can repeat from the start. See the [browser changelog](browser/CHANGELOG.md).
+
+- Flutter app: after "Get started" a phone shows the menu with "Start here" marked, instead of opening that document at once. The home button is now a menu button (three lines): tap it to see the menu, and on a phone tap it again to go back to the page you were on.
+- Profile changes reach paired devices on the personal drive even while another drive is open.
+- Flutter app and SDK: every edit and deletion you make offline stays with its drive and your account, and is only sent to the server that keeps that drive. New drives are private to their creator by default. Existing access rules stay unchanged.
+- Flutter app and SDK: when you switch to another server, the drive you have open moves there: your new edits, the ones the old server refused, and what the new server still misses of the drive. Your other drives stay on their own server. The same happens when your atomic.place account says where your drive is kept. A server the app only found by itself never replaces one you picked. If the server you switch to does not have your drive, the Devices list says so.
+- Flutter app: when edits cannot be sent, the sync status says why: the server refused them, their server is not connected, or no server keeps that drive yet. The reason is shown in full, and a switch to a server that does not have the drive says so above the list of devices.
+- Edits you make in a single document someone shared with you are delivered again.
+- Two of your own devices keep all your drives up to date with each other, not only the drive they were connected for. Someone else's device still only gets what it may read. Devices paired with an older version keep syncing by themselves.
+- A server that works with its own agent keeps its active drive after an upgrade.
+
+- Flutter app: until you choose a name, your profile button shows a person instead of the letter M. The drive in the settings has the same up and down arrows as on the drive's own page.
+
+- Checkboxes look the same everywhere, also in the Flutter app and on the watch: round and green for completing a task, square and blue for everything else.
+
+- Search reports when matches may be missing, because very many documents contain the words in quotes or left out: `/search` sets `search-incomplete` on its answer, only when `parents` is given and you may read all of them.
+
+- Get started: the tasks to try are now a checklist in the "Start here" document instead of a separate Tasks table. Press one to open it. They are the same tasks as in My tasks, also in the Flutter app. The Welcome drive no longer comes with a Sketch canvas. Existing accounts keep what they have.
+- The tasks in Get started open what they are about in one click: Register with email opens the register dialog, Invite someone the Share dialog, and Make a table, Make a form and Send a message their own dialog or page. They used to point at a button to click next. Registering now comes before inviting.
+- Making a form no longer checks off "Make a table", and your name no longer disappears from the sidebar after a reload before you have an account.
+- "New message" says so when nobody else is in the drive, with a button to invite someone. The drive label "Local" is now "On this device", the New Table dialog and the step that asks your name have clearer labels, and the AI panel says to set up a model instead of naming an API key.
+- Sharing a drive that is not on a server shows one calm line about when invited people can open it, instead of a red warning.
+- "Get the desktop app" opens atomic.place/app, with a download button for your system, instead of the list of files on GitHub.
+- Accepting an invite works on a small phone: nothing falls off the screen any more. The step for your name and picture is headed "How others see you". A new account's secret is shown in the page instead of in a dialog, and says what to do with it: copy it and save it in your password manager. A button there asks your password manager to save it, and the sign-in field accepts the saved secret from it.
+
+- My tasks in the Flutter app: swipe a task to the left to move it a day later, or to skip this time of a repeating task, with an undo. On a Wear OS watch, the + lets you say or type a new task, also without your phone nearby. Your phone adds it to your own drive when it sees the watch again. If you use AI in the app, it then turns "donderdag de band plakken" into "Band plakken", due that Thursday, and "every week" into a repeating task. Your own words stay in the description.
+- Search in the Flutter app shows a task with its circle, open or done, and its project, progress, due date and who it is assigned to. A result never shows an identifier any more: when the kind of something is not known on the phone, it names the table or folder it is in. Favorites and the attach list of the AI chat do the same.
+- My tasks in the Flutter app shows a task's project, how far a routine is and when it is due, under the title ("Project tasks · 1/2 · Today"). A button on each row opens the Reassign dialog of the web app, to give the task to someone else.
+- The Wear OS app with your tasks can go to Google Play's internal test: the Google Play workflow now builds and signs it next to the phone app, and the phone app from Google Play shares its tasks with the watch.
+- The Flutter app no longer opens on a long white screen. It shows its mark right away, on the app's own light or dark background, and says so when preparing your data takes longer than 3 seconds. Indexing for search now happens after the app is open, and on Android and iOS compacting the local database is left to the background sync task.
+- A server that exports OpenTelemetry also receives how long the Flutter app takes to start (`app.first_frame`, `app.db_open`, `app.ready`): durations, app version and platform only.
+
+- Cloud Vault backup in Flutter apps leaves out old drives that have a web address. Cloud Vault refuses those, so one such drive made the app report that the backup had failed.
+- `atomic_chat`: a message can be sent while the AI is still answering. The AI gets it after the tool calls it is busy with, or after its answer.
+- `atomic_chat`: what the person points at in the app around the chat (`ChatScreen.pointer`) shows over the message field and goes with the next message. The app can open links of messages itself (`onLink`).
+- Flutter apps download the pieces of a Cloud Vault backup eight at a time, so that a drive with many small changes is read much sooner.
+- Restoring or catching up from Cloud Vault no longer sends connected devices the same document again for every piece that is read. A document that changes many times in a row is sent at the first change and after the last, and reading a piece again that brings nothing new sends nothing.
+- The assistant in the mobile app can still search the web and read web pages when the web app's tools do not load. It only opens addresses you wrote or that it found in a search or on a page it read. New Dart package `atomic_agent_tools` has these tools for other Flutter apps, and read-only access to folders you link on a computer.
+- Flutter apps on `atomic_sync_flutter` can back up their person's own drives to Cloud Vault by themselves, files included, and bring them back on a new device (`VaultBackup`). The backups are the ones the web app makes and reads, end to end encrypted. No app does this until it starts the service.
+
+- Flutter app: a link to a website in a page (and buttons such as "Read more" in the Share dialog) opens in your browser. It did nothing.
+- Flutter app: you can invite people to a drive that is on no server. The link opens in their browser, which connects to your device directly, so Atomic has to be open on it while they join. The Share dialog says so, and hides the usage limit, which only a server can enforce.
+- Flutter app: My tasks in the sidebar lists the open drive's tasks, as in the web app, and an older account's demo tasks come last. An invite link made in the app points at the server that has the drive (it pointed nowhere), and "Invite someone" opens the Share dialog.
+- New forms no longer show the identifier the app made or fields the server calculates, and a resource made from a link with `parentSubject` (a new chat room in the Flutter app) lands in that drive instead of outside it.
+- Flutter app: the home's sidebar has the same panels as the web app. Shared with me, Ontologies (off until you turn it on under Home sections) and Apps are new, and My tasks, Messages and Favorites stay visible when they are empty. My tasks has the task timer: the task you are timing is pinned on top with its running clock, every task has a play and pause button, and the clock stays in the heading when the panel is folded. The full pages of My tasks, Shared with me, Ontologies and Apps are the same as on desktop.
+- Flutter app: on a tablet, Activity shows in the sidebar when it is on under Home sections, as on a phone. It was left out there.
+- Flutter app: a new account gets the practice tasks in its Welcome drive, as in the web app. The app checks off a task when you did what it asks.
+- Flutter app: a document opened on a page that was not loaded ahead no longer shows up empty.
+
+- Sync between devices: a peer you connected to can relay changes to the drives you connected it for; for any other drive it needs write rights itself. A Property or Lens that arrives by sync must match the hash in its id, as with a commit. A server that runs as another agent no longer relays live changes to your own Agent resource.
+
+- Tables whose columns are defined on another server, such as the ones Syncables makes, show their columns again instead of none.
+- A filter on a field that is not a column of the table shows the name of that field instead of "Unavailable column".
+
+- On a server without an account portal, "I already have an account" on an invite now asks you to sign in and then accepts the invite. It used to open account settings and drop the invite. (#3163)
+- Opening an invite you already accepted, for example on another device, opens and saves the drive it belongs to, also for an invite to a folder. Before, only an invite to a drive itself was opened, and the drive was not saved to your list. (#3162)
+- Someone who can read part of a drive but not the drive itself now sees the current version of those resources after a reload. The copy stored in the browser was never refreshed, because that drive gets no live updates. (#2995)
+
+- The New page finds apps and services: search for one by name, such as "github", to install or connect it there, also in a drive without a server ([#1867](https://github.com/ontola/atomic-server/issues/1867)). Experimental apps and services are marked as such and are only listed for a search by name. Get started has a new task, **Connect an app**, which opens the Apps page with every app in view.
+- The meeting call in Flutter apps (`atomic_embed`) is easier to use with a keyboard or screen reader: the small call window is a named button, its buttons are 48 dp to touch, and their names are translated.
+
+- Sync keeps all edits when a batch contains several updates to the same resource, including an edit that arrives before its base. Subscribing to a resource and its drive delivers each change once.
+- Bulk sync defers full-text indexing until the search worker runs. An interrupted index rebuild resumes on the next open.
+- The desktop filesystem reads the latest file after a successful flush and preserves edits made during the write.
+
+- The starters for an empty drive are new. **Student** has assignments that show up in My tasks and flashcards to practise with, **Household** (instead of Personal) a week menu that puts ingredients on the groceries, **Freelancer** projects with a rate, hours and revenue on a dashboard, **Team** a chat room, a meeting and a dashboard, and **Event** an RSVP form with a check-in for at the door. They come with sample rows, in the language of the app.
+- An empty drive has an **Ask AI** button that opens the assistant, when AI is on. It replaces the separate template chat.
+- Table templates are in the language of the app too, and Status, Due date, Todo and the other shared columns and options show in your language everywhere. The Issue Tracker opens on its issue list, and the owner of a CRM deal is a person, so your deals show in My tasks. Job applications and Inventory are gone; tables made from them stay as they are.
+- A select in a new template table holds one answer: a new choice replaces the old one, in the table and in the form ([#1980](https://github.com/ontola/atomic-server/issues/1980)). Tables you already have are unchanged.
+- Searching a select, a tag or a table finds a shared option by the word you see, such as "Te doen", as well as by its English name.
+- A column's minimum and maximum are enforced when you type, paste, fill in the form or use a row action ([#1984](https://github.com/ontola/atomic-server/issues/1984), [#1976](https://github.com/ontola/atomic-server/issues/1976)). Pasting says how many values were left out, and a +1 or -1 button brings a value that is out of range back to the nearest limit.
+- A total in a narrow column shortens its label instead of cutting off the amount.
+- Filtering a checkbox column on false also finds rows where nobody ever ticked it ([#1990](https://github.com/ontola/atomic-server/issues/1990)), and `if(checkbox, a, b)` works in a formula.
+- Renaming a table while you create it from a template keeps the template's word for one row ([#1974](https://github.com/ontola/atomic-server/issues/1974)).
+- The Website template is no longer on the new-resource page; use the website builder. The content for `npm create @tomic/template` is at `/app/new?template=website`.
+- Table columns start as wide as their kind of value and heading need, instead of all equally wide, so more of them fit on the screen. Widths you set yourself stay.
+- The totals under a table are filled in every view of a drive that no server hosts. They showed a dash after switching to another view, and where a count was 0.
+- The totals, dashboards, choices in a form and the buttons on an empty drive are in the language of the app. An assignee without a name shows as You or Someone, and computed numbers follow your language's decimal sign.
+- Reloading a table in a drive that no server hosts no longer hides columns. No data was lost.
+- Apps: **Connect** and installing a packaged app now work in drives that are not on a server, which includes every drive that only has a Cloud Vault backup. The app is stored in the drive itself, so it also comes back when the drive is restored. Before, Connect there ended in a raw "DID Resource … not found locally" error. A package with server code still needs a drive on a server, and says so. Pausing, revoking or uninstalling such an app stops it there too, also where it is already open, and an update or uninstall removes the old copy of its code from the drive. An app cannot change what is installed: its code, grants, status or agent.
+- Community apps and **Upload App** are hidden in a drive that no server hosts: they put the app on a server that does not have the drive.
+- Apps you made or installed in a drive that is not on a server now open in the web app. They stayed blank, because the page's Content-Security-Policy blocked their code.
+- Apps you made in a drive that was not on a server can save again after the drive moves to one. The app gets a new identity at its first change there, and the earlier one loses its rights when the server takes the new key right away. If the key arrives later, the earlier identity stays listed in the app's rights (its secret was never kept, so nobody can use it) and an open app reloads once.
+
+- Rights, sync and live updates look up the drive of a resource through its parents, and use its `drive` property only when a parent is missing. An edit also brings a `drive` that is behind up to date.
+
+- App, plugin and upload endpoints answer 404 for a resource this server does not hold, and one refused redirect no longer makes the server skip that whole host for five minutes.
+
+- Links to a resource (`/app/show?subject=…`) now get a title, description and image in link previews when anyone may read the resource, and the page brings the resource along, so it shows without another request. A private resource looks the same as one that does not exist, and nothing is fetched from other servers. A resource of more than 256 KB is left out of the page.
+- `GET /query` with `include_nested=true` can answer with the members too: ask with `Accept: application/ad+json;nested=array` and the answer is an array, the members and then the query itself. The members were looked up but dropped. With a plain `Accept: application/ad+json` the answer is one object, as before.
+- The first visit to a drive in a browser with nothing stored is faster: see the [browser changelog](browser/CHANGELOG.md).
+
+- Search understands `"words in a row"`, `-word` to leave something out and `OR` between alternatives, on the server, in the browser and in Flutter apps. Quoted and left-out words match as they are spelled.
+- Rebuilding the search index (`--rebuild-indexes search`, or the rebuild after some upgrades) no longer forgets the text of documents. If documents are only found by their title, run that rebuild once.
+
+- Reading recently written or frequently queried resources reuses verified Loro snapshots. Each database caches up to 8 MiB of snapshot data.
+
+- Flutter apps can search on the connected server through `atomic_sync` (`store.serverSearch`), for resources the device does not hold. The hits can be opened on the device afterwards.
+
 - The browser also asks before you leave while a pasted text or new row is still being saved, and while an edit is being signed. Those edits could be lost without a question. (#2013)
 - Starting a timer with "One at a time" is faster in a table with many rows. (#2090)
 - The "Verify your secret" step after signup now says so when you paste another account's secret or something that is not a secret, and lets you try again. It used to do nothing. (#2562)
@@ -18,6 +243,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Commits on redb reuse open index tables within each transaction. Single-filter queries scoped to a drive reuse the rows read for the drive check.
 
 - Flutter apps that sign in with `signInWithAccountProvider` (`atomic_sync_ui`) now also offer "Sign in with a secret key" in that dialog, so signing in works without the browser or when the account service is unreachable. An app with its own field passes `offerSecret: false`. `parsePastedSecret` checks a pasted key first.
+
+- Flutter apps built on `atomic_sync_flutter` can hold several accounts on one device. The user panel lists the other accounts, switches between them without mixing their drives, and signing out asks whether to keep the account on the device or remove its secret key. After signing out no drive is open, so nothing of the old account stays on screen; before, the app kept showing it. An app can also list its demo there (`openDemo`).
+- `AtomicSystemBars` (`atomic_sync_ui`) keeps Android's navigation bar readable in light and dark, and the user panel no longer ends behind that bar.
 
 - On the phone, open My tasks from Home to search, create, schedule and check off tasks across drives. The compact checklist remains on Home.
 
@@ -58,6 +286,16 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Updated redb to 4.6.0, which fixes the read and write race of v0.42.1 in the database library itself.
 - When the database can no longer save changes (after a disk error or a crash inside the database), the server now logs the reason and stops with an error, so that systemd or Docker restarts it, which repairs the database file. It used to keep running while every save failed. When the disk is full it keeps running, because a restart would not help: every 10 minutes it logs that you need to free up space and restart. The database now reports a part it cannot read as an error, instead of leaving those items out of a list. In the desktop app, features that need the local node show the reason.
+
+Merged pull requests:
+
+- Batch: sidebar, error pages, Cloud Vault everywhere, Apps page, desktop app #3235
+- Batch: tasks, subtasks, iroh 1.7 for Babywatch, sync and Cloud Vault fixes, one sign-in button #3234
+- Batch: board columns, watch app on Play, limited keys, App Store requirements #3205
+- Batch: tasks (#3187, #3191, #3193, #3194), #3077, #3134, #3180, #3182, #3184, #3185, #3189, #3195 #3190
+- Batch: #3115, #3171, #3172, #3173, #3181 #3183
+- Batch: #3139, #3149, #3151, #3154, #3155, #3161, #3164 to #3168, rest of #3150 #3169
+- Batch: #3123 (redb 4.6), #3128, #3110, #3140, #3097, #3141, #3142, #3113, #3133, #3145, #3068, #3147, #3143, #3146, #3150 #3148
 
 ## [v0.42.2] - 2026-12-23
 

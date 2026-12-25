@@ -209,8 +209,8 @@ way. A resource in the drive's Trash is hidden by the real index only.
 **Real backend** (the `atomic_lib` full-text index, local, no network):
 
 - Indexed: the **title** (`name`, else `shortname`, else `filename`), the
-  **`description`**, and the **body text** of rich-text documents
-  (`DocumentV2`). **Custom properties are not indexed**, nor are links, tags
+  **`description`**, and the **body text**: of rich-text documents
+  (`DocumentV2`), and `Props.textContent`, the text you read from a `File`. **Custom properties are not indexed**, nor are links, tags
   or JSON. To make your own data searchable, copy the text into
   `Props.description` (for example a task's notes, or the tags joined with
   spaces) when you save: `task.set(Props.description, notes)`.
@@ -218,14 +218,30 @@ way. A resource in the drive's Trash is hidden by the real index only.
   is case-insensitive; the last word matches as a **prefix** (type-ahead:
   `peli` finds Pelican), and words of three or more letters also tolerate one
   typo (`avacado` finds `avocado`). One or two letters search titles only.
+- A word of five or more letters is also found inside words of twelve or more,
+  for languages that write compounds as one word (`begroting` finds
+  `meerjarenbegroting`). Those hits come last.
+- `"two words"` stand in a row, `-word` leaves out, `OR` makes the words on
+  either side enough. Quoted and left-out words match only as spelled.
+  `SearchQuery` reads the same syntax in Dart, to filter a list you already
+  hold or to mark the words in a hit.
 - Ranked by relevance (BM25); a title hit beats a body hit, and the person's
   own resources come before built-in ontology classes and properties.
 - `isA:` is filtered inside the index, before `limit`.
 - A write is searchable once its commit is applied locally.
 
-**`InMemoryBackend` differs on purpose:** it matches title and `description`
-only, as a case-insensitive **substring** of the whole query, all scored 1.
-No prefix-per-word, typos, ranking, Trash or document bodies. Scope, `isA`,
+**On the server.** `store.search` only looks at what this device holds.
+`store.serverSearch?.searchServer(query, drive: ..., isA: ..., limit: ...)`
+asks the server the node is connected to: it ranks, returns only what the agent
+may read (`score` is 0), and every hit can be read with `store.getResource`
+afterwards. A hit from a drive this device does not sync is a copy from the
+moment of the search: nothing updates it afterwards, also when access is
+withdrawn. Without a connection it throws a `StoreException` of kind
+`network`. In tests, put what only the server has in `InMemoryBackend.server`.
+
+**`InMemoryBackend` differs on purpose:** it matches title, `description` and
+`textContent` with `SearchQuery`: each word as a case-insensitive
+**substring**, a hit in the title first. No typos, ranking, Trash or document bodies. Scope, `isA`,
 `title`, `className` and `drive` behave as above. Use it to test your code
 path, not your relevance.
 

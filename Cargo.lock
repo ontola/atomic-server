@@ -1192,7 +1192,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-cli"
-version = "0.42.2"
+version = "0.42.3"
 dependencies = [
  "actix-rt",
  "assert_cmd",
@@ -1260,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-server"
-version = "0.42.2"
+version = "0.42.3"
 dependencies = [
  "actix",
  "actix-cors",
@@ -1354,7 +1354,7 @@ dependencies = [
 
 [[package]]
 name = "atomic-server-tauri"
-version = "0.42.2"
+version = "0.42.3"
 dependencies = [
  "actix-rt",
  "async-trait",
@@ -1362,6 +1362,7 @@ dependencies = [
  "atomic_lib",
  "base64 0.22.1",
  "blake3",
+ "block2 0.6.2",
  "fastcdc",
  "hex",
  "nfsserve",
@@ -1380,6 +1381,7 @@ dependencies = [
  "tauri-plugin-process",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "tauri-plugin-window-state",
  "tokio",
  "toml 0.8.2",
 ]
@@ -1410,7 +1412,7 @@ dependencies = [
 
 [[package]]
 name = "atomic_lib"
-version = "0.42.2"
+version = "0.42.3"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1442,6 +1444,7 @@ dependencies = [
  "opentelemetry",
  "oxrdf",
  "pkarr",
+ "quick_cache",
  "rand 0.8.6",
  "redb",
  "regex",
@@ -1470,6 +1473,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "webpki-roots",
+ "windows-registry 0.6.1",
  "x-wing",
  "x25519-dalek",
 ]
@@ -4632,9 +4636,9 @@ checksum = "40404c3f5f511ec4da6fe866ddf6a717c309fdbb69fbbad7b0f3edab8f2e835f"
 
 [[package]]
 name = "evalexpr"
-version = "13.1.0"
+version = "11.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25929004897f2bbab309121a60400d36992f6d911d09baa6c172f6cc55706601"
+checksum = "b6aff27af350e7b53e82aac3e5ab6389abd8f280640ac034508dff0608c4c7e5"
 
 [[package]]
 name = "event-listener"
@@ -14180,6 +14184,21 @@ dependencies = [
  "url",
  "windows-sys 0.61.2",
  "zip",
+]
+
+[[package]]
+name = "tauri-plugin-window-state"
+version = "2.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5d6815cab7b212f9cfe16a9d79d8d22f9e14159e4a9460f7dec1467167a008e3"
+dependencies = [
+ "bitflags 2.13.0",
+ "log",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-plugin",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

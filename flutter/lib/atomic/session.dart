@@ -7,17 +7,26 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'node_origin.dart';
+
 /// The app's secure storage.
 ///
 /// On macOS it uses the legacy file-based login keychain, not the data
 /// protection keychain: that one needs the `keychain-access-groups`
 /// entitlement, which needs a provisioning profile, so an ad-hoc or
 /// Developer-ID signed build without one fails every access with -34018
-/// (errSecMissingEntitlement). iOS and Android are unchanged.
+/// (errSecMissingEntitlement).
+///
+/// Android: flutter_secure_storage 9 kept the secrets in
+/// EncryptedSharedPreferences. Version 10 moves them to its own ciphers on
+/// first access. `resetOnError` is off (10 turns it on) so that a failed
+/// move never wipes a secret. Go to 11 only after a release on 10: 11 cannot
+/// read the old data.
 FlutterSecureStorage createSecureStorage() => const FlutterSecureStorage(
-      aOptions: AndroidOptions(encryptedSharedPreferences: true),
+      // ignore: deprecated_member_use
+      aOptions: AndroidOptions(encryptedSharedPreferences: true, resetOnError: false),
       mOptions: MacOsOptions(
-        useDataProtectionKeyChain: false,
+        usesDataProtectionKeychain: false,
         accessibility: KeychainAccessibility.unlocked,
       ),
     );
@@ -121,7 +130,7 @@ class AtomicSession {
     bool serverChosen = false,
   }) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyServerUrl, serverUrl);
+    await prefs.setString(_keyServerUrl, publicNodeOrigin(serverUrl));
     await prefs.setBool(_keyServerChosen, serverChosen);
     lastSaveWarning = null;
     lastLoadProblem = null;
@@ -222,7 +231,7 @@ class AtomicSession {
       return null;
     }
     return (
-      serverUrl: serverUrl ?? '',
+      serverUrl: publicNodeOrigin(serverUrl ?? ''),
       secret: secret,
       drive: isResumableDrive(prefs.getString(_keyDrive))
           ? prefs.getString(_keyDrive)
@@ -275,6 +284,7 @@ class AtomicSession {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyServerUrl);
     await prefs.remove(_keyServerChosen);
+    await prefs.remove(_keyPickedServers);
     _memorySecret = null;
     try {
       await _secure.delete(key: _keySecret);
@@ -285,6 +295,14 @@ class AtomicSession {
     await prefs.remove(_keyDrive);
     await prefs.remove(_keySecretUnsaved);
     lastLoadProblem = null;
+  }
+
+  /// Removes the secrets of this account and of the ones before it. Unlike
+  /// [clear] it throws when secure storage refuses, so nobody is told that a
+  /// secret is gone while it is still there.
+  static Future<void> removeSecrets() async {
+    await _secure.delete(key: _keySecret);
+    await _secure.delete(key: _keyPreviousSecrets);
   }
 
   // ── Secrets of accounts signed in before ───────────────────────────
@@ -339,7 +357,7 @@ class AtomicSession {
   static Future<List<String>> knownServers() async {
     final prefs = await SharedPreferences.getInstance();
 
-    return prefs.getStringList(_keyKnownServers) ?? [];
+    return publicNodeOrigins(prefs.getStringList(_keyKnownServers) ?? []);
   }
 
   /// The server in use, or null when syncing device-to-device only.
@@ -347,18 +365,18 @@ class AtomicSession {
     final prefs = await SharedPreferences.getInstance();
     final url = prefs.getString(_keyServerUrl);
 
-    return url == null || url.isEmpty ? null : url;
+    return url == null || url.isEmpty ? null : publicNodeOrigin(url);
   }
 
   /// Remembers `url` without switching to it. Normalizes first, so
   /// `localhost:9883` and `http://localhost:9883/` are one entry.
   static Future<void> addKnownServer(String url) async {
-    final normalized = normalizeServerUrl(url);
+    final normalized = publicNodeOrigin(normalizeServerUrl(url));
 
     if (normalized.isEmpty) return;
 
     final prefs = await SharedPreferences.getInstance();
-    final servers = prefs.getStringList(_keyKnownServers) ?? [];
+    final servers = await knownServers();
 
     if (servers.any((s) => sameOrigin(s, normalized))) return;
 
@@ -371,11 +389,28 @@ class AtomicSession {
   /// found one may later be replaced automatically.
   static Future<void> setActiveServer(String url,
       {required bool chosen}) async {
-    final normalized = normalizeServerUrl(url);
+    final normalized = publicNodeOrigin(normalizeServerUrl(url));
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_keyServerUrl, normalized);
     await prefs.setBool(_keyServerChosen, chosen);
     await addKnownServer(normalized);
+  }
+
+  static const _keyPickedServers = 'atomic_picked_servers';
+
+  /// Makes `url` the active server because the drive in use is kept there. That
+  /// is no pick by the person, unless they picked this server before: opening
+  /// one drive after another must not lose or invent a pick.
+  static Future<void> useDriveServer(String url) async {
+    final prefs = await SharedPreferences.getInstance();
+    final picked = prefs.getStringList(_keyPickedServers) ?? [];
+    final leaving = await activeServer();
+    if (leaving != null &&
+        await serverChosen() &&
+        !picked.any((s) => sameOrigin(s, leaving))) {
+      await prefs.setStringList(_keyPickedServers, picked..add(leaving));
+    }
+    await setActiveServer(url, chosen: picked.any((s) => sameOrigin(s, url)));
   }
 
   /// Forgets `url`. Clears the active server too when it was the one removed,
@@ -384,13 +419,17 @@ class AtomicSession {
   static Future<void> removeKnownServer(String url) async {
     // Normalized first: `localhost:9883` parses as scheme `localhost`, which
     // matches nothing stored. Removing must accept what adding accepted.
-    final normalized = normalizeServerUrl(url);
+    final normalized = publicNodeOrigin(normalizeServerUrl(url));
     final prefs = await SharedPreferences.getInstance();
-    final servers = prefs.getStringList(_keyKnownServers) ?? [];
+    final servers = await knownServers();
     servers.removeWhere((s) => sameOrigin(s, normalized));
     await prefs.setStringList(_keyKnownServers, servers);
+    await prefs.setStringList(_keyPickedServers, [
+      for (final s in prefs.getStringList(_keyPickedServers) ?? <String>[])
+        if (!sameOrigin(s, normalized)) s,
+    ]);
 
-    if (sameOrigin(normalized, prefs.getString(_keyServerUrl))) {
+    if (sameOrigin(normalized, await activeServer())) {
       await prefs.setString(_keyServerUrl, '');
       // Disconnecting is a choice too: no server is not filled in again.
       await prefs.setBool(_keyServerChosen, true);

@@ -68,6 +68,15 @@ export function showWebAI(embedded: boolean = isEmbedded()): boolean {
   return !embedded;
 }
 
+/** Does the app around the page have AI? Around the embed it is the native
+ * chat (`showWebAI`), so tasks about AI make sense there too. */
+export function showAppAI(
+  webAI: boolean,
+  embedded: boolean = isEmbedded(),
+): boolean {
+  return webAI || embedded;
+}
+
 /**
  * Does the settings page show its own "Settings" heading and search field?
  * Not in the embed: the app's top bar already says "Settings", and a search

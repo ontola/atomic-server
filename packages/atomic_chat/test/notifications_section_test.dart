@@ -41,7 +41,7 @@ void main() {
   setUp(() {
     // Notifications is off by default; these tests turn it on.
     SharedPreferences.setMockInitialValues({
-      homeHiddenKey: ['drives']
+      homeHiddenKey: ['drives', 'activity']
     });
     ResourceView.serverFactory = () async => throw 'no server in a test';
   });

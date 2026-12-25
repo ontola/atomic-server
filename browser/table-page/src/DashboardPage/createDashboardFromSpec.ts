@@ -27,7 +27,7 @@ export interface DashboardBlockSpec {
   /** What to measure: `count`, or a function plus a column name. */
   measure?: {
     function: 'count' | 'sum' | 'avg' | 'min' | 'max';
-    /** A stored column's name, or a computed column's label on the view. */
+    /** A stored column's name or shortname, or a computed column's label or id on the view. */
     column?: string;
   };
   /** For charts: which column becomes the buckets, and how coarse they are. */
@@ -209,13 +209,18 @@ export async function buildDashboardFromSpec(
                   return [];
                 }
 
+                const column = map.columns.find(c => c.subject === property);
+                // A select column's options are Tags; the caller names them.
+                const value =
+                  map.tags[column?.name.toLowerCase() ?? '']?.[
+                    String(preset.value).toLowerCase()
+                  ] ?? preset.value;
+
                 return [
                   {
                     kind: preset.kind,
                     property,
-                    ...(preset.value === undefined
-                      ? {}
-                      : { value: preset.value }),
+                    ...(value === undefined ? {} : { value }),
                   },
                 ];
               }),
@@ -308,10 +313,11 @@ function resolveMeasure(
     return { function: measure.function, property };
   }
 
+  const wanted = measure.column.toLowerCase();
   const derived = parseDerivedColumnSpecs(
     view?.get(dataBrowser.properties.viewDerivedColumns),
   ).find(
-    column => column.label.toLowerCase() === measure.column?.toLowerCase(),
+    column => column.id === wanted || column.label.toLowerCase() === wanted,
   );
 
   if (derived) {

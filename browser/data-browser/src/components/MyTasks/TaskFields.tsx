@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { LuListChecks, LuPencil, LuPlus } from 'react-icons/lu';
 import { styled } from 'styled-components';
-import { routineDue } from '@tomic/lib';
 import {
   taskSchema,
   useArray,
@@ -15,7 +14,10 @@ import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import AllProps from '@tomic/resource-ui/components/AllProps';
 import { ValueForm } from '@tomic/resource-ui/components/forms/ValueForm/index';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
-import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
+import {
+  useParentTask,
+  useTaskProgress,
+} from '@tomic/resource-ui/hooks/useTaskDone';
 import { TaskCheckbox } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
 import { Button } from '@tomic/ui/components/Button';
@@ -28,6 +30,7 @@ import { dueDateKey } from '../../helpers/tasks/myTasks';
 import { frequencyLabel, historyPeriods } from '../../helpers/tasks/routines';
 import { paths } from '../../routes/paths';
 import { DueDateChip } from '../DueDateChip';
+import { Subtasks } from './Subtasks';
 import { HistoryRow, RoutineCheckIns } from './RoutineCheckIns';
 import { TaskDeadline } from './TaskActions';
 import { TaskHistoryButton } from './TaskWork';
@@ -63,23 +66,22 @@ export default function TaskFields({
   const canWrite = !!me && writable;
   const [title] = useTitle(resource);
   const [due] = useString(resource, props.dueDate);
-  const [repeatOn] = useString(resource, props.repeatOn);
   const [legacy] = useString(resource, props.assignee);
   const [body] = useString(resource, props.body);
   const [people] = useArray(resource, props.assignees);
   const [editingPeople, setEditingPeople] = useState(false);
   const [addingBody, setAddingBody] = useState(false);
+  const parent = useParentTask(resource);
+  const [parentTitle] = useTitle(parent ?? resource);
   const today = useToday();
-  const { state, progress, done } = useTaskProgress(resource);
+  const { state, progress, done, again } = useTaskProgress(resource);
   const repeat = state?.plan?.rule;
   const { toggle, saving, notice } = useTaskCompletion(
     resource,
     done,
     canWrite,
   );
-  const deadline = repeat
-    ? routineDue(repeat, today, repeatOn)
-    : dueDateKey(due);
+  const deadline = progress ? progress.due : dueDateKey(due);
   const history = state ? historyPeriods(state, today, me ?? '', 3) : [];
 
   return (
@@ -91,7 +93,7 @@ export default function TaskFields({
               title={title}
               closed={done}
               onChange={toggle}
-              readOnly={!canWrite || saving}
+              readOnly={!canWrite}
             />
             <strong>
               {done ? 'Done' : progress?.skipped ? 'Skipped' : 'Still to do'}
@@ -111,9 +113,17 @@ export default function TaskFields({
         </Row>
 
         {notice}
+        {parent && (
+          <Line>
+            <span>Part of</span>
+            <AtomicLink subject={parent.subject}>{parentTitle}</AtomicLink>
+          </Line>
+        )}
         {(canWrite || deadline) && (
           <Line>
-            <span>{repeat ? frequencyLabel(repeat) : 'Due date'}</span>
+            <span>
+              {repeat ? frequencyLabel(repeat, state?.plan?.from) : 'Due date'}
+            </span>
             {canWrite ? (
               <TaskDeadline
                 resource={resource}
@@ -123,7 +133,7 @@ export default function TaskFields({
                 due={dueDateKey(due)}
               />
             ) : (
-              deadline && <DueDateChip value={deadline} />
+              deadline && <DueDateChip value={deadline} again={again} />
             )}
           </Line>
         )}
@@ -160,6 +170,8 @@ export default function TaskFields({
           )}
       </Summary>
 
+      <Subtasks resource={resource} heading />
+
       {state && (
         <Column gap='0.4rem'>
           <Row align='center' justify='space-between' wrapItems gap='0.5rem'>
@@ -176,11 +188,7 @@ export default function TaskFields({
             )}
           </Row>
           {history.map(period => (
-            <HistoryRow
-              key={period.plan.id + period.start}
-              period={period}
-              saving={saving}
-            />
+            <HistoryRow key={period.id} period={period} saving={saving} />
           ))}
           {!history.length && <small>No check-ins yet</small>}
         </Column>

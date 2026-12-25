@@ -55,11 +55,13 @@ const FORMATTERS: Record<DerivedValueKind, (value: number) => string> = {
   duration: formatClock,
   days: formatDays,
   // Amounts keep two decimals unless they're whole (`12` / `127.50`) or too
-  // small for them (`0.00352`).
+  // small for them (`0.00352`), like the totals (`formatAggregateValue`).
   number: value =>
-    Number.isInteger(value)
-      ? String(value)
-      : (formatTiny(value, 'en-US') ?? value.toFixed(2)),
+    formatTiny(value) ??
+    value.toLocaleString(undefined, {
+      minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+      maximumFractionDigits: 2,
+    }),
   // A formula reads a DATE as midnight at the zone's *current* offset
   // (`localOffsetMinutes`), so it is shown through the same offset: through the
   // browser's own zone a January date read in summer would show a day early.

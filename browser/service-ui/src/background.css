@@ -9,7 +9,8 @@
   --shell-grid-line: rgba(0, 0, 0, 0.045);
   --shell-vignette: rgba(0, 0, 0, 0.03);
   position: relative;
-  overflow-x: hidden;
+  /* Not hidden: that makes a scroll container, which breaks a sticky bar. */
+  overflow-x: clip;
   background:
     linear-gradient(180deg, var(--shell-vignette), transparent 280px),
     var(--shell-gradient);

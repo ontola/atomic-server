@@ -6,33 +6,45 @@
 use std::sync::LazyLock;
 
 use atomic_lib::{
-    agents::ForAgent, client::search::SearchOpts, urls, Resource, Storelike, Subject,
+    agents::ForAgent, client::search::SearchOpts, host::rows::DriveCache, storelike::Query, urls,
+    Resource, Storelike, Subject,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use atomic_lib::document_text::document_text;
+use atomic_lib::{
+    document_text::document_text,
+    verbs::{common_class, Backend, DbBackend},
+};
 
 use super::{
-    compact::{build_context, coerce_value, describe_class, is_subject, standard_class_alias},
+    compact::{build_context, coerce_value, describe_class, is_subject, PropInfo},
     schema,
     tokens::Grant,
-    write::{classes_on_drive, str_arg, Writer},
+    write::{str_arg, Writer},
 };
 use crate::appstate::AppState;
 
 const MAX_SUBJECTS: usize = 20;
 
+/// What a model is told about a drive that this server only has a copy of.
+pub(super) const NOT_HOSTED: &str = "This server does not host this drive. What it has is a copy that may be out of date and cannot be changed here. Turning on hosting for this drive in the app fixes both; that is up to the person.";
+
 pub const READ_INSTRUCTIONS: &str = "Tools for reading Atomic Data (a graph of resources, each with a subject such as did:ad:… and properties). This connection is read-only: it can find and read what the person approved, and cannot change it. Start with list_drives or search, then read resources with get_resource. Use find_schema to look up the classes (types) that exist, with their JSON Schema.";
 
-pub const WRITE_INSTRUCTIONS: &str = "Tools for reading and editing Atomic Data (a graph of resources, each with a subject such as did:ad:… and properties). Edits are made as this connection's own identity, within what the person approved. Start with list_drives or search, read resources with get_resource, and call find_schema before creating resources of a custom class. To add a new type, search with find_schema first and reuse an existing class if one fits; only then describe the missing ones as a JSON Schema for ensure_ontology. Property names are shortnames from a class's schema (full property URLs also work); select values take tag names and dates take ISO strings.";
+pub const WRITE_INSTRUCTIONS: &str = "Tools for reading and editing Atomic Data (a graph of resources, each with a subject such as did:ad:… and properties). Edits are made as this connection's own identity, within what the person approved. Start with list_drives or search, read resources with get_resource, and call find_schema before creating resources of a custom class. To add a new type, search with find_schema first and reuse an existing class if one fits; only then describe the missing ones as a JSON Schema for ensure_ontology. Property names are shortnames from a class's schema (full property URLs also work); select values take tag names, people take names and dates take ISO strings.";
 
-pub fn instructions(write: bool) -> &'static str {
-    if write {
-        WRITE_INSTRUCTIONS
-    } else {
-        READ_INSTRUCTIONS
+pub fn instructions(write: bool) -> String {
+    let mut text = match write {
+        true => WRITE_INSTRUCTIONS,
+        false => READ_INSTRUCTIONS,
     }
+    .to_string();
+    if super::sh::available() {
+        text.push_str(" For what someone has to do, run `tasks --mine` in sh.");
+    }
+
+    text
 }
 
 /// One built-in tool as data. `tools.json` holds them all, in the order
@@ -107,8 +119,22 @@ pub async fn call(
     let agent = grant.agent.as_str();
     let for_agent = ForAgent::AgentSubject(Subject::from_raw(agent, None));
 
+    // The short refs that `sh` prints work here too. A script writes out its
+    // own, as they may only exist while it runs.
+    let whole;
+    let args = if name == super::sh::NAME {
+        args
+    } else {
+        let text = backend(appstate, agent)
+            .expand(&args.to_string())
+            .await
+            .map_err(|e| e.to_string())?;
+        whole = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+        &whole
+    };
+
     match name {
-        "list_drives" => Ok(json!(shared_drives(appstate, &for_agent, agent).await?)),
+        "list_drives" => list_drives(appstate, &for_agent, agent).await,
         "get_resource" => get_resource(appstate, origin, &for_agent, args).await,
         "search" => search(appstate, &for_agent, agent, args).await,
         "query" => query(appstate, &for_agent, agent, args).await,
@@ -143,7 +169,13 @@ pub async fn call(
     }
 }
 
-/// The drive a tool works in when the call names none: the first shared one.
+/// The verbs of `sh` for a typed tool, reading as `agent`.
+pub(super) fn backend<'a>(appstate: &'a AppState, agent: &str) -> DbBackend<'a> {
+    DbBackend::new(&appstate.store, agent, &appstate.store.get_server_url()).with_short_ids()
+}
+
+/// The drive a tool works in when the call names none: the first shared one,
+/// which is one that can be edited if there is any.
 pub(super) async fn default_drive(
     appstate: &AppState,
     for_agent: &ForAgent,
@@ -170,32 +202,31 @@ fn string_list(args: &Value, key: &str) -> Option<Vec<String>> {
     })
 }
 
-/// A class name as a subject: a URL, a built-in, or one defined on the drive.
-async fn resolve_class_name(
+/// A class name as a subject, looked up as the commands of `sh` do it.
+/// `drives` are the other drives to mention when it is in one of those.
+pub(super) async fn resolve_class_name(
     appstate: &AppState,
-    for_agent: &ForAgent,
+    agent: &str,
+    drives: Vec<String>,
     drive: &str,
     name: &str,
 ) -> Result<String, String> {
-    if is_subject(name) {
-        return Ok(name.to_string());
-    }
-    if let Some(standard) = standard_class_alias(name) {
-        return Ok(standard.to_string());
-    }
-    let wanted = name.to_lowercase();
-    for subject in classes_on_drive(appstate, drive)? {
-        if title(appstate, &subject, for_agent)
-            .await
-            .is_some_and(|t| t.to_lowercase() == wanted)
-        {
-            return Ok(subject);
-        }
-    }
+    atomic_lib::verbs::resolve_class(&backend(appstate, agent).with_drives(drives), drive, name)
+        .await
+        .map_err(|e| format!("{e}\nfind_schema looks for classes in every shared drive."))
+}
 
-    Err(format!(
-        "Unknown class \"{name}\". Use find_schema to look for classes, or pass a full class URL."
-    ))
+/// The subjects of [`shared_drives`].
+pub(super) async fn drive_subjects(
+    appstate: &AppState,
+    for_agent: &ForAgent,
+    agent: &str,
+) -> Result<Vec<String>, String> {
+    Ok(shared_drives(appstate, for_agent, agent)
+        .await?
+        .iter()
+        .filter_map(|d| d["subject"].as_str().map(str::to_string))
+        .collect())
 }
 
 async fn get_schema(
@@ -205,14 +236,27 @@ async fn get_schema(
     args: &Value,
 ) -> Result<Value, String> {
     let name = str_arg(args, "subject")?;
-    let drive = if is_subject(name) || standard_class_alias(name).is_some() {
-        String::new()
+    let mut found = Err("No drive has been shared with this connection.".to_string());
+    if is_subject(name) || common_class(name).is_some() {
+        found = resolve_class_name(appstate, agent, Vec::new(), "", name).await;
     } else {
-        default_drive(appstate, for_agent, agent, args).await?
-    };
-    let class = resolve_class_name(appstate, for_agent, &drive, name).await?;
+        // Without a drive: the first shared drive that has the class.
+        let drives = match args.get("drive").and_then(Value::as_str) {
+            Some(drive) => vec![drive.to_string()],
+            None => drive_subjects(appstate, for_agent, agent).await?,
+        };
+        for drive in drives {
+            let here = resolve_class_name(appstate, agent, Vec::new(), &drive, name).await;
+            if here.is_ok() || found.is_err() {
+                found = here;
+            }
+            if found.is_ok() {
+                break;
+            }
+        }
+    }
 
-    describe_class(appstate, &class).await
+    describe_class(appstate, for_agent, &found?).await
 }
 
 async fn query(
@@ -236,7 +280,10 @@ async fn query(
     };
 
     let class = match args.get("class").and_then(Value::as_str) {
-        Some(name) => Some(resolve_class_name(appstate, for_agent, &parents[0], name).await?),
+        Some(name) => {
+            let drives = drive_subjects(appstate, for_agent, agent).await?;
+            Some(resolve_class_name(appstate, agent, drives, &parents[0], name).await?)
+        }
         None => None,
     };
     let ctx = build_context(appstate, class.as_slice()).await;
@@ -254,7 +301,10 @@ async fn query(
             ));
         }
         let info = ctx.resolve(appstate, property).await?;
-        let values = match coerce_value(&info, value)? {
+        let values = match coerce_value(
+            &info,
+            &by_name(appstate, agent, &info, value, &parents).await?,
+        )? {
             Value::Array(items) => items,
             other => vec![other],
         };
@@ -276,7 +326,7 @@ async fn query(
     let opts = SearchOpts {
         // More than asked for: the agent may not read some of what matches.
         limit: Some((limit * 3) as u32),
-        parents: Some(parents),
+        parents: Some(parents.clone()),
         filter_pairs: Some(pairs),
         ..Default::default()
     };
@@ -320,6 +370,23 @@ async fn query(
     Ok(json!(out))
 }
 
+/// The value of a property that holds people, with names made subjects.
+pub(super) async fn by_name(
+    appstate: &AppState,
+    agent: &str,
+    info: &PropInfo,
+    value: &Value,
+    near: &[String],
+) -> Result<Value, String> {
+    if !info.agents {
+        return Ok(value.clone());
+    }
+
+    atomic_lib::verbs::agents_by_name(&backend(appstate, agent), value, near)
+        .await
+        .map_err(|e| e.to_string())
+}
+
 async fn title(appstate: &AppState, subject: &str, for_agent: &ForAgent) -> Option<String> {
     let resource = appstate
         .store
@@ -331,7 +398,72 @@ async fn title(appstate: &AppState, subject: &str, for_agent: &ForAgent) -> Opti
     resource.get(urls::NAME).ok().map(|v| v.to_string())
 }
 
-/// What the person shared: resources whose `read` (or `write`) lists this agent.
+/// The drive a resource is in ("" when that is not known here), for a share
+/// that is a folder and not a drive.
+fn drive_of(appstate: &AppState, subject: &str) -> String {
+    appstate
+        .store
+        .get_resource_shallow(&subject.into())
+        .map(|resource| DriveCache::default().of(&appstate.store, &resource))
+        .unwrap_or_default()
+}
+
+/// Whether this server hosts `drive`. It may hold a copy of one it does not:
+/// left over from when it did, or from a first upload. Asked of the list
+/// itself: `admit_decision` would start the grace period of a new drive.
+pub(super) fn is_hosted(appstate: &AppState, drive: &str) -> bool {
+    drive.is_empty() || appstate.store.sync_policy().drive_is_allowed(drive)
+}
+
+/// [`shared_drives`], and for a copy of a drive that is hosted elsewhere when
+/// it was last changed.
+async fn list_drives(
+    appstate: &AppState,
+    for_agent: &ForAgent,
+    agent: &str,
+) -> Result<Value, String> {
+    let mut drives = shared_drives(appstate, for_agent, agent).await?;
+    for entry in &mut drives {
+        if entry["note"].is_null() {
+            continue;
+        }
+        let subject = entry["subject"].as_str().unwrap_or_default().to_string();
+        if let Some(at) = last_change(appstate, for_agent, &subject).await {
+            entry["lastChange"] = json!(atomic_lib::verbs::iso_time(at));
+        }
+    }
+
+    Ok(json!(drives))
+}
+
+/// When anything in the drive of `subject` that the agent may read changed
+/// last. `None` for a drive too large to look through on every call.
+async fn last_change(appstate: &AppState, for_agent: &ForAgent, subject: &str) -> Option<i64> {
+    const MOST: usize = 2_000;
+    let drive = drive_of(appstate, subject);
+    let mut query = Query::new_prop_val(urls::DRIVE_PROP, &drive);
+    query.drive = Some(drive.as_str().into());
+    query.for_agent = for_agent.clone();
+    query.include_nested = false;
+    query.limit = Some(MOST);
+    query.count_limit = Some(MOST);
+    let found = appstate.store.query(&query).await.ok()?;
+    if found.subjects.len() >= MOST {
+        return None;
+    }
+
+    found
+        .subjects
+        .iter()
+        .map(|s| s.to_string())
+        .chain([subject.to_string()])
+        .filter_map(|s| atomic_lib::envelopes::latest_change_ms(&appstate.store, &s))
+        .max()
+}
+
+/// What the person shared: resources whose `read` (or `write`) lists this
+/// agent, the ones that can be edited first. A drive this server does not
+/// host cannot be, whatever its rights say, and gets a `note` that says why.
 pub(super) async fn shared_drives(
     appstate: &AppState,
     for_agent: &ForAgent,
@@ -365,6 +497,14 @@ pub(super) async fn shared_drives(
         };
         out.push(json!({"subject": subject, "name": name, "canEdit": editable}));
     }
+    for entry in &mut out {
+        let subject = entry["subject"].as_str().unwrap_or_default();
+        if !is_hosted(appstate, &drive_of(appstate, subject)) {
+            entry["canEdit"] = json!(false);
+            entry["note"] = json!(NOT_HOSTED);
+        }
+    }
+    out.sort_by_key(|entry| entry["canEdit"] != json!(true));
 
     Ok(out)
 }

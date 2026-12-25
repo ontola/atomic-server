@@ -1,9 +1,14 @@
 //! Full-text search over the KV inverted index in `atomic_lib::search`.
 //! The index updates on every commit. `--rebuild-indexes search` rebuilds it.
 
-use crate::{appstate::AppState, context::RequestContext, errors::AtomicServerResult};
+use crate::{
+    appstate::AppState,
+    context::RequestContext,
+    errors::AtomicServerResult,
+    helpers::{get_client_agent, get_own_resource},
+};
 use actix_web::{web, HttpResponse};
-use atomic_lib::{client::search::SearchOpts, urls, Resource, Storelike};
+use atomic_lib::{agents::ForAgent, client::search::SearchOpts, urls, Db, Resource, Storelike};
 use serde::Deserialize;
 use serde_with::{formats::CommaSeparator, StringWithSeparator};
 use simple_server_timing_header::Timer;
@@ -90,14 +95,11 @@ pub async fn search_query(
     results_resource.set_subject(subject.to_string());
 
     timer.add("build_endpoint");
-    let resources = get_resources(
-        req,
-        &appstate,
-        &format!("{}{}", origin, path_and_query),
-        subjects.clone(),
-        limit,
-    )
-    .await?;
+    let signed_url = format!("{origin}{path_and_query}");
+    let for_agent = get_client_agent(req.headers(), &appstate, &signed_url).await?;
+    let resources = store
+        .resolve_search_hits(subjects.clone(), for_agent.clone(), limit)
+        .await;
     timer.add("get_resources");
     tracing::info!(
         "search_query: after auth filter -> {} resources (was {} subjects)",
@@ -117,6 +119,14 @@ pub async fn search_query(
             store,
         )
         .await?;
+
+    if timings.incomplete
+        && may_read_all(store, params.parents.as_deref().unwrap_or(&[]), &for_agent).await
+    {
+        results_resource
+            .set(urls::SEARCH_INCOMPLETE.into(), true.into(), store)
+            .await?;
+    }
 
     let mut result_vec: Vec<Resource> = if params.include.unwrap_or(false) {
         resources
@@ -149,19 +159,24 @@ fn search_server_timing(steps: &str, timings: &atomic_lib::search::QueryTimings)
     )
 }
 
-#[tracing::instrument(skip(appstate, req))]
-pub async fn get_resources(
-    req: actix_web::HttpRequest,
-    appstate: &web::Data<AppState>,
-    subject: &str,
-    subjects: Vec<String>,
-    limit: usize,
-) -> AtomicServerResult<Vec<Resource>> {
-    let for_agent = crate::helpers::get_client_agent(req.headers(), appstate, subject).await?;
-    Ok(appstate
-        .store
-        .resolve_search_hits(subjects, for_agent, limit)
-        .await)
+/// Whether everything a search under `parents` looked at is this agent's to
+/// read. An incomplete search says that hundreds of documents hold the words,
+/// counted before any rights check. Rights only add up along the parent
+/// chain, so whoever may read a parent may read what is under it. Without
+/// parents the whole server was searched.
+async fn may_read_all(store: &Db, parents: &[String], for_agent: &ForAgent) -> bool {
+    for parent in parents {
+        let Ok(resource) = get_own_resource(store, parent).await else {
+            return false;
+        };
+        if atomic_lib::hierarchy::check_read(store, &resource, for_agent)
+            .await
+            .is_err()
+        {
+            return false;
+        }
+    }
+    !parents.is_empty()
 }
 
 #[cfg(test)]
@@ -178,6 +193,7 @@ mod tests {
             rank: std::time::Duration::from_millis(1),
             candidates: 987_654,
             in_scope: 123_456,
+            incomplete: true,
         };
         let header = search_server_timing("parse;dur=0.1", &timings);
 
@@ -186,6 +202,7 @@ mod tests {
             "parse;dur=0.1, score;dur=3.0, scope;dur=2.0, rank;dur=1.0"
         );
         assert!(!header.contains("987654") && !header.contains("123456"));
+        assert!(!header.contains("incomplete"));
         assert!(!header.contains("candidates") && !header.contains("desc="));
         for metric in header.split(", ") {
             let (_, value) = metric

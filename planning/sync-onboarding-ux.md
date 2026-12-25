@@ -66,12 +66,10 @@ The same concept has been called a server, a sync hub, a connection and a node
 
 Rules of thumb:
 
-- **A data-loss warning is shown only when literally true.** "Only on this
-  device" appears only when the drive is unhosted **and** has no active Cloud
-  Vault backup **and** no paired device (a saved WebRTC peer link for this drive; Iroh peers
-  are not counted, the known-peer list records no drives). If any of
-  those is there, say nothing, or say what is there. Never scare people with a
-  warning the data does not deserve.
+- **Say what is confirmed for this drive.** Show a warning when no backup
+  is confirmed. A missing backup or a disconnected peer alone cannot prove
+  how many copies exist. An account can see another member's Cloud Vault
+  without owning a recovery point itself.
 
 - **Name what the person wants, not the mechanism.** "Where your data is",
   not "Sync hub URL". The address is the answer, not the concept.
@@ -168,9 +166,17 @@ Shared, and authoritative over all of the above:
 | Rust integration | `/server`, `/drive-usage` | `server/src/tests.rs` |
 | Dart unit | URL rules, pairing code parsing, signing parity with Rust | `flutter/test/atomic/` |
 | Browser e2e | two servers, sync between them | `browser/e2e/` |
+| Browser e2e | two tabs and two drives, one disconnected, with version checks on the server | `browser/e2e/tests/client-db-locks.spec.ts` |
+| Browser e2e | a second upload, recovery in a fresh browser context and snapshot confirmation | `browser/e2e/tests/vault-backup-restore.spec.ts` with the local portal and S3-compatible storage |
+| Native e2e | live profile updates on paired devices | `lib/src/sync/iroh_e2e.rs` |
 
-**How the suite missed the flow it exists for.** Nine of the ten Iroh e2e
-tests are built on `setup_pair`, which loads *one agent's secret into both
+A profile can travel with a checkpoint because the drive grants access to
+that identity. It has no parent in the drive tree. A snapshot rollback only
+reverts the drive and its contents. Live changes to your own profile follow
+your personal drive even when a different drive is selected.
+
+**How the original suite missed the flow it existed for.** Nine of the first ten Iroh e2e
+tests were built on `setup_pair`, which loads *one agent's secret into both
 devices*. The tenth used two agents and asserted that nothing crossed. So the
 fixture itself encoded "peers are one person's devices" — the assumption the
 identity gate was made of — and the entire two-account half of the space,
@@ -296,9 +302,11 @@ Flutter has neither: its Get started makes an identity without a verify step.
 Every screen that signs in to the account (the portal's sign-in page and its
 homepage panel, the app's sign-in and restore steps) renders the same
 `AccountSignIn` from `@tomic/service-ui`: Google, passkey, email link. The app
-adds only what the portal cannot do, pasting an agent secret. Native builds that
-cannot hold the account cookie link the device with a code instead. Flutter has
-no account sign-in yet.
+adds only what the portal cannot do, pasting an agent secret. Builds that cannot
+hold the account cookie (native apps, a self-hosted origin) show the email link,
+so someone new can just leave an address, and one button, "Sign in with
+atomic.place", for every other way in. Both open the system browser with a
+device-link code. Flutter has no account sign-in yet.
 
 Signing in to the app with a secret also signs in to the account that identity
 is linked to (`signInAccountWithAgent`, `POST /api/auth/agent`; only a proven
@@ -344,8 +352,10 @@ Developer.
   Cloud Server plan: the vault's allowance there is a Cloud Server entitlement
   (50 GiB, against 100 MB for free Cloud Vault), and quoting it on the vault
   row reads as the vault's own limit. The bar returns at 90% of the quota even
-  when included. Cloud Vault adds a **Manage storage**
-  action in its row actions (subtle, like Restore and Turn off) that opens a
+  when included. Cloud Vault shows only **Back up now** as a
+  button; restore, the backup file, turning off and **Manage storage** sit in
+  its **More options** menu (the apps on their own node have no restore there:
+  they get other devices' changes by themselves). Manage storage opens a
   **dialog** (`VaultStorage`), not a nested card: one stacked bar (Snapshots,
   Change history, Files and images, Other) sized by bytes, a legend with count
   and size per item ("Snapshots · 3 · 21 MB"), and, when the control plane sends
@@ -366,7 +376,9 @@ Developer.
   synced elsewhere are lost, and that the workspace is not touched. Compress and
   Discard cannot free another device's history, because a snapshot only covers
   the devices its author imported; the device rows are the way to remove it.
-  The Flutter app has no storage view yet (no vault code exists there), so it
+  The Flutter app keeps the backups the account has going, and starts one only
+  when its switch is turned on; files wait for wifi (`vault_backup_host.dart`,
+  `VaultBackupRows`). It has no storage view yet, so it
   has no twin for this dialog. Cloud Server, once on, shows
   `CloudServerDetails`: the usage meter with "(see where space goes)", a line
   "N resources · Synced <ago>", and the drive's web address
@@ -396,6 +408,63 @@ Developer.
   outbox (`reportRepeatedCommitFailures`); the page reports only what that does
   not cover (`reportSyncProblem`). Flutter has no equivalent banner.
 
+## Server per drive, and atomic.place, on the Flutter User page (2026-12-24)
+
+Two groups (`ServerSettingsSection`). **Server for {drive}**: the edits of a
+drive go to its own server (`Outbox::drive_server`). **Your devices**: paired
+devices belong to this device, for all drives.
+
+- **"In use" is the server of the open drive** (`driveServer`), which need not be
+  the connected one (`activeServer`). None recorded: said, and nothing is in
+  use. Recorded but not connected: "Not connected", with "Connect".
+- **There is one server session.** A drive kept on another server than the
+  connected one does not sync through it. So opening a drive connects to its
+  server: `AtomicClient.setActiveDrive`, which every switch goes through, calls
+  `connectDriveServer` (`flutter/lib/atomic/drive_server.dart`) in the
+  background. No recorded server changes nothing; one that cannot be reached
+  leaves the old session, and stays the server of the drive. A start resumes on
+  the drive's own server too (`resume_origin`).
+- **Everything that opens a session waits its turn** (`oneSessionAtATime`), and
+  then checks that the drive it was asked for is still open: the bridge always
+  works on the active drive.
+- Connecting for a drive is no pick by the person. `AtomicSession` remembers
+  which servers were picked (`atomic_picked_servers`), so going to another drive
+  and back keeps `atomic_server_chosen` right.
+- Switching a server moves only the open drive. Other drives on the old server
+  wait until they are opened; the card says so when there are any.
+
+The hosted service is one card, first in the group, however many of its
+addresses the device knows. Every other server is captioned "Self-hosted".
+`AtomicServerBackend.hostingProvider` turns this on; an app without it (Medical,
+Buildings) keeps the plain list.
+
+- **Whose server is it.** By address only (`belongsToProvider`: https, on the
+  portal's host or a subdomain), or because the linked account names it. Never
+  by the server's own `/server` answer: servers join the list from public pkarr
+  records, and any of them can claim to be atomic.place.
+- **Hosted, not in use:** accent border, "Recommended", and the one primary
+  button "Switch to atomic.place". An enrollment without data yet counts, and so
+  does a node of it that proved to hold the drive (somebody else's drive, which
+  is in no enrollment here).
+- **Not hosted:** says so up front, with "Set up on atomic.place" (not on iOS),
+  which opens the portal. No price, no switch.
+- **Unknown** (no account linked, portal unreachable): the switch when a node of
+  it is known, else no card.
+- **Switching** (`flutter/lib/atomic/provider_switch.dart`): nothing changes when
+  the node does not answer. A node that lacks the drive gets all of it first
+  (`syncDriveToServer`, verified) and is then connected to. On a failure the
+  server that was in use is opened again with its previous `chosen` flag. Only
+  when the drive is already verified on the node and the old server cannot take
+  it back, the node stays in use.
+- "Switch to this" on a self-hosted server connects to it, also when it lacks
+  the drive. The drive then keeps its server until "Sync drive here", on the
+  connected server, puts it there.
+- **Old address.** `https://node1.atomicserver.eu` is `https://node1.atomic.place`
+  (`publicNodeOrigin` in `flutter/lib/atomic/node_origin.dart`,
+  `public_node_origin` in `lib/src/sync/outbox.rs`, `discoverHomeServer.ts`).
+  Dart maps what it saves and reads; the outbox maps stored rows and incoming
+  origins, or a drive chosen under the old name would refuse the new one.
+
 ## This device, data per device, Sync styling (2026-10-20)
 
 Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
@@ -409,6 +478,13 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
   `atomic_lib::host::store_stats`, counted on the async pool, cached 30 s in
   `AppSettingsBackend`) and `device_info()`. Free disk space and the Android
   model are not shown: no plugin for them is a dependency yet.
+- **How each drive syncs** (2026-12-24): the row of the drive in use and the
+  "Other drives" section say it in one line. Source: `atomic_lib::host::drive_sync`,
+  fed by the Iroh dial and accept side and the server catch-up, through the
+  bridge's `background_activity().drives`. "Can't reach" and "did not finish"
+  only follow a real attempt that failed with no success since it began, or a
+  side that said nothing for 130 s. Not fed yet: WebRTC peer links. The
+  data-browser twin has no such lines.
 - **Style tokens** (`SyncGap`, `SyncText`, `SyncTone`, `SyncCard`, `SyncSection`,
   `KeyValueRow`, `SyncRow`, `StatusChip`, `SyncActionButton`): 4/8/12/16/24
   spacing; 15 sp section header, 14 body, 13 caption, 12 chip, 20 title; cards
@@ -432,6 +508,136 @@ shows the exact drive address. The private drive always stays listed. Switch
 away from the active drive before removing it. The host queues signed edits
 to the private drive and legacy agent lists and clears this device’s opened
 entry. The drive, resources and backups stay intact.
+
+### Where a drive lives
+
+| Configuration | What is stored | Evidence the app uses |
+| --- | --- | --- |
+| Cloud Server on atomic.place | The managed server can read and serve the drive. The browser may cache part of it. | Per-drive enrollment and data reported by the provider |
+| Self-hosted Atomic Server | A server chosen for this drive can read and serve it. | A verified drive host or an explicit route, independent of the current selection |
+| Cloud Vault | The client encrypts a copy for cloud storage. Locally edited documents still need to be uploaded. | Enrollment and the last confirmed upload for the drive, with the owner shown separately |
+| Local storage | This device stores the drive. Optional peer links can sync it with other devices. | Local database availability and drive-specific peer activity |
+
+Vault and peer sync can coexist with either kind of hosting. An upload
+confirms that data reached Vault. On a fresh browser, sign-in restores the
+latest available history. Choosing an older snapshot rolls that drive back
+and moves newer items to Trash. The recovery test exercises both operations
+against a local account service and S3-compatible storage.
+
+A list on a local drive waits for the local index, even while a different
+drive has a server connection. On a self-hosted site without browser storage
+support, the server must acknowledge the save. Changing account or server
+while connecting cancels that attempt.
+
+A queued edit belongs to one drive, and the drive decides where it goes.
+`Store.routeOf` looks that up when the edit is sent: nowhere (a local drive),
+a server, or not known yet. When a trusted source gives the drive another
+server, its waiting edits follow and what the previous server refused is
+forgotten. An edit also records the server its drive had when it was made.
+That is used only while the drive has no known server, so choosing another
+server cannot redirect the edit. Edits from older builds without a drive get
+it from the stored documents when the local database attaches. What cannot be
+sent shows on the Sync page with the reason: another server, no known server,
+or no drive.
+
+Local choices are shared between tabs. Moving a drive to a server keeps it
+local until that server confirms every version and has every attachment. The
+app asks the server for each file by hash and uploads what it still lacks,
+without a time limit per file. A slow or missing file means "not confirmed
+yet"; a refused file, such as one that is too large, ends the attempt with
+that reason. Disconnecting checks the downloaded copy and the pending work of
+that drive. A server that refuses the drive cannot supply an inventory. The
+client can verify only its own root and pending edits in that case, and drops
+queued deletes, which are already applied here.
+
+Turning Cloud Vault off on a device also ends the enrollment. An active
+enrollment later does not lift that choice: until atomic-saas#378 is live,
+another device can create one without a click. It only confirms a choice to
+turn backup on that v0.41.5 or v0.41.6 stored without the account. A
+self-hosted app without any choice stored on the device waits for a click on
+"Turn on".
+
+### Where a new drive goes
+
+`helpers/newDrivePlaces.ts` is the one place that decides this for the web app,
+the desktop app and the page the Flutter app opens for a new drive. The places
+are this device (a browser: unhosted; desktop: the embedded node; Flutter: the
+app's own store) and every known server that is open and takes new drives. A
+managed node is never offered: it refuses drives that are not enrolled.
+
+The first choice is the last one the person made, if still possible. Without
+one: this device on desktop and in Flutter, else the server that serves the
+app, else this device. The server of the drive that is open plays no part. With
+one possible place nothing is asked, unless the expected server gave no answer.
+
+`cloud` is Cloud Server that still has to be turned on. It is offered where the
+app works with an account service (`hasManagedApi`, signed in or not) and that
+service names a price. The drive is made on this device and its Sync page opens;
+the choice itself enrolls nothing. `autoEnroll` there only runs for a drive with
+its own enrollment or its own paid plan, which a new drive never has.
+
+The Flutter app's page asks the app for its servers (`newDriveServers`) and has
+it copy the new drive (`putDriveOnServer`, `new_drive_server.dart`). An app that
+does not know these calls keeps the drive on the device. When the copy fails the
+drive stays on the device and the page says so. The app talks to one server at a
+time, so later changes to a drive on another one wait until the person switches.
+Cloud Server is not offered there: the app has no screen with its price.
+
+`createDrive({ server })` sends the drive to the chosen server without switching
+the store. That server has to accept it before the drive is listed.
+Desktop remembers such a drive's server in `desktopDrive.ts`. Automatic drives
+(welcome, personal, dev) and Flutter's native "New drive" in `atomic_sync_ui`
+do not ask; the latter always creates on the device.
+
+### Native drive destinations
+
+Flutter keeps the active drive and recent drives per identity in the local
+database. New drives start with read and write access for their owner.
+The sync screen looks up Cloud Vault and Cloud Server independently for that
+drive. A failed lookup shows “Status unavailable”. An enrollment for a
+different drive cannot select this drive's server.
+
+The native outbox records the owning drive at write time, including before
+a delete. Which server that drive has is looked up when sending. A WebSocket
+connection must first fetch the drive from its server. Other servers and peer
+acknowledgements cannot clear writes owed to that server. A drive without a
+server can deliver pending writes to a paired device with read access for that
+drive. Pairing alone does not establish a complete backup.
+
+The server is remembered per account and drive, with how it was named
+(`Outbox::may_serve`: `chosen` or found). Who may replace it:
+
+- The person ("Switch to this", `node.connect`): for the active drive. The
+  other drives stay where they are, also when the picked server has a copy of
+  them. A server with a new address takes one switch per drive.
+- The account, when it says where it hosts the active drive: for that drive.
+- "Sync drive here": for the drive it has uploaded completely.
+- A server the app only found (discovery, a saved guess, a reconnect) is
+  recorded as found. It may replace another found server, never a chosen one.
+
+A switch that fails is returned to the caller and shown in the Devices list.
+A drive the picked server lacks keeps its server; the connection stays open so
+that "Sync drive here" can put it there.
+
+When a drive changes server, edits the old server refused are tried again on
+the new one, and the drive is compared once with the new server
+(`compare_moved`), so edits the old server had accepted get there too. Deletes
+the old server had accepted are not passed on.
+
+Someone can share one document of a drive the guest cannot read. The server
+that serves the document is then recorded, as found, for the drive the document
+names, if that drive has no server yet. A document cannot do this for a drive this device holds: that drive is
+confirmed by its own fetch.
+
+Edits that wait are named in the sync status: refused by the server, waiting
+for a server that is not connected, without a server, or without a known drive
+(an old queued delete). A new drive has no server until "Sync drive here"
+uploads it; the status says so.
+
+Between devices, one that proved this account's own agent gets every drive of
+the account. A device of someone else gets the drives followed on its link, and
+of those only what its agent may read. A pairing from before the drive list
+counts as unknown, so automatic sync still tries it.
 
 ### Drive list loading
 

@@ -20,7 +20,7 @@ pub(crate) async fn shared_drive() -> &'static str {
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
 
-            open_db(dir.to_string_lossy().into_owned()).await.unwrap();
+            open_db(dir.to_string_lossy().into_owned(), true).await.unwrap();
             setup("Test device".to_string())
                 .await
                 .unwrap()
@@ -44,6 +44,60 @@ async fn forgetting_a_drive_updates_the_picker_but_keeps_its_data() {
     assert!(!list_drives().await.unwrap().contains(&drive));
     assert!(db().unwrap().has_resource_locally(&drive));
     assert!(node().unwrap().outbox().has_pending(home));
+}
+
+/// The server of a drive, and the drives of a server, as the app shows them.
+#[tokio::test]
+async fn each_drive_names_its_own_server() {
+    shared_drive().await;
+    let _guard = PRIVATE_DRIVE.lock().await;
+    let previous = get_active_drive().unwrap();
+    let drive = create_drive("With a server".into()).await.unwrap();
+    let other = create_drive("Without one".into()).await.unwrap();
+    set_active_drive(previous).await.unwrap();
+    // `not_here` is a drive somebody shared one document of.
+    for (drive, origin) in [
+        (drive.as_str(), "https://node1.atomicserver.eu"),
+        ("did:ad:not_here", "https://node1.atomic.place"),
+    ] {
+        atomic_lib::sync::outbox::Outbox::confirm_server(&db().unwrap(), drive, origin, true)
+            .await
+            .unwrap();
+    }
+
+    let server = "https://node1.atomic.place";
+    assert_eq!(drive_server(drive.clone()).unwrap().as_deref(), Some(server));
+    assert_eq!(drive_server(other).unwrap(), None);
+    assert_eq!(drives_on_server(format!("{server}/")).unwrap(), [drive.clone()]);
+
+    forget_server(server.into()).unwrap();
+    assert_eq!(drive_server(drive).unwrap(), None);
+    assert!(drives_on_server(server.into()).unwrap().is_empty());
+}
+
+/// A sync writes many resources while the app handles one event. Each poll used
+/// to listen anew, so what changed between two polls was never told: a table
+/// opened during a sync did not hear that its row class had arrived.
+#[tokio::test]
+async fn changes_between_two_polls_are_told_too() {
+    let drive = shared_drive().await;
+    let store = db().unwrap();
+    let mut made = std::collections::HashSet::new();
+    // Starts listening; what other tests change meanwhile does not matter.
+    let _ = sync::poll_db_event(1).await.unwrap();
+    for name in ["Row class", "Table", "Row"] {
+        let subject = store
+            .create_resource(atomic_lib::urls::FOLDER, drive, name, None)
+            .await
+            .unwrap();
+        made.insert(subject);
+    }
+    while !made.is_empty() {
+        let event = sync::poll_db_event(2000).await.unwrap();
+        let event = event.unwrap_or_else(|| panic!("never told: {made:?}"));
+        let event: serde_json::Value = serde_json::from_str(&event).unwrap();
+        made.remove(event["subject"].as_str().unwrap());
+    }
 }
 
 /// The profile editor's save, through the bridge: the agent's name is in the

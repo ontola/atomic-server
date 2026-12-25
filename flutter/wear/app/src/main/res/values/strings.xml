@@ -4,15 +4,37 @@
     <string name="more">All tasks</string>
     <string name="tile_description">Browse and complete your atomic.place tasks.</string>
     <string name="done">All caught up</string>
-    <string name="connect">Open %1$s on your phone and sign in.</string>
-    <string name="retry">Refresh</string>
-    <string name="fetching">Loading tasks…</string>
-    <string name="stale">List changed. Refresh first.</string>
+    <string name="connect">No tasks received yet. Open %1$s on your phone and check that you are signed in.</string>
+    <string name="failed">That did not work. Try again.</string>
+    <plurals name="pending">
+        <item quantity="one">%1$d waiting for your phone</item>
+        <item quantity="other">%1$d waiting for your phone</item>
+    </plurals>
     <string name="noTitle">Untitled task</string>
     <string name="mark">Complete %1$s</string>
-    <string name="unknown">Check your phone before trying again</string>
     <string name="previous">Previous page</string>
     <string name="next">Next page</string>
     <string name="today">Today</string>
     <string name="tomorrow">Tomorrow</string>
+    <string name="finish">Done</string>
+    <string name="finishAll">Whole task done</string>
+    <string name="subtasks">%1$d of %2$d subtasks done</string>
+    <string name="cut">+%1$d more on your phone</string>
+    <string name="dayLater">1 day later</string>
+    <string name="weekLater">1 week later</string>
+    <string name="nextWeek">Next week</string>
+    <string name="skip">Skip this time</string>
+    <string name="movedTo">To %1$s</string>
+    <string name="skipped">Skipped</string>
+    <string name="undo">Undo</string>
+    <string name="openOnPhone">Open on phone</string>
+    <string name="lookAtPhone">Look at your phone</string>
+    <string name="noPhone">No connection with your phone</string>
+    <string name="add">New task</string>
+    <string name="plus" translatable="false">+  %1$s</string>
+    <string name="type">Type a new task</string>
+    <string name="waiting">Waiting for your phone</string>
+    <string name="notSaved">Not saved. Tap to try again.</string>
+    <string name="remove">Remove %1$s</string>
+    <string name="removed">Removed</string>
 </resources>

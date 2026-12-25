@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "atomic.place",
-  "version": "0.42.2",
+  "version": "0.42.3",
   "identifier": "io.ontola.atomicserver",
   "build": {
     "frontendDist": "../browser/data-browser/dist-tauri",
@@ -14,18 +14,21 @@
     "windows": [
       {
         "title": "atomic.place",
-        "width": 800,
-        "height": 600,
+        "width": 1280,
+        "height": 800,
+        "center": true,
+        "preventOverflow": true,
         "resizable": true,
         "fullscreen": false,
         "titleBarStyle": "Overlay",
-        "hiddenTitle": true
+        "hiddenTitle": true,
+        "backgroundThrottling": "disabled"
       }
     ],
     "security": {
       "csp": {
         "default-src": "'self'",
-        "script-src": "'self' 'wasm-unsafe-eval' blob: 'sha256-k0ZKZIH7GUkKVz4y1fZ3lr60+Jyrqhp0UHmu1yfg6eM=' 'sha256-N1vvYin52xEHE6QHzcNKU1zcHnraow+B2o+kSgikVfw='",
+        "script-src": "'self' 'wasm-unsafe-eval' blob: 'sha256-PYzmn9PRFFWNfqEG1pMspo6/3U/p+C1eK2Lz4i82occ=' 'sha256-NrN7jZ2k61A9Z36ndgG/lQ3xPJMZ0OY3kSRnb/rYgWk='",
         "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src": "'self' data: https://fonts.gstatic.com",
         "img-src": "'self' data: blob: http: https:",

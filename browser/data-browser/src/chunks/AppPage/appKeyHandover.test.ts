@@ -3,9 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { Agent, JSCryptoProvider, StoreEvents, type Store } from '@tomic/react';
 import { handOverAppKey } from './appAgent';
 import {
+  handOverAppKey as handOverToServer,
   retryPendingAppKeys,
   startAppKeyRecovery,
   subscribeAppKeyHandover,
+  trackAppKeyWork,
 } from './appKeyHandover';
 
 const disk = vi.hoisted(() => new Map<string, unknown>());
@@ -203,7 +205,7 @@ it('preserves a normal online installation against an older node', async () => {
   );
   vi.stubGlobal('fetch', fetch);
   await handOverAppKey(fakeStore().store, options);
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(1);
   expect(disk.size).toBe(0);
 });
 
@@ -275,4 +277,19 @@ it('retries on reconnect after sync and signals only the recovered app', async (
   });
   unsubscribe();
   stop();
+});
+
+it('tells an open app about its key, unless its writes wait for it', async () => {
+  responding();
+  const { store } = fakeStore();
+  const listener = vi.fn();
+  subscribeAppKeyHandover(store, listener);
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const work = trackAppKeyWork(store, options, promise);
+  await handOverToServer(store, options);
+  expect(listener).not.toHaveBeenCalled();
+  resolve(true);
+  await work;
+  await handOverToServer(store, options);
+  expect(listener).toHaveBeenCalledTimes(1);
 });

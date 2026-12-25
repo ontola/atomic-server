@@ -64,14 +64,17 @@ export function useTaskLink(resource: Resource) {
     !comment && about && isA.length === 0 ? about : unknownSubject,
   );
   const docItem = useDocItem(aboutResource, subject);
+  // An item is called what its line says, also when its task has a name.
+  const itemText = docItem && textSnippet(docItem.text);
   const snippet =
-    name !== undefined
+    itemText ??
+    (name !== undefined
       ? undefined
       : comment
         ? (textSnippet(entry?.t) ?? 'Comment')
         : docItem
-          ? (textSnippet(docItem.text) ?? 'Checklist item')
-          : textSnippet(description);
+          ? 'Checklist item'
+          : textSnippet(description));
   const linkTo = comment
     ? (commentOn ?? commentChat)
     : docItem

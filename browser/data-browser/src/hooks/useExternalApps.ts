@@ -13,16 +13,16 @@ import type { ExternalAppInfo } from '@helpers/driveApps';
  * loading.
  */
 export function useExternalApps(drive: string | undefined): ExternalAppInfo[] {
-  const { collection } = useCollection(
+  const { collection, ready } = useCollection(
     {
       property: core.properties.isA,
-      value: server.classes.externalApp,
+      value: drive ? server.classes.externalApp : undefined,
       drive,
     },
     { pageSize: 100 },
   );
-  const members = useCollectionPage(collection, 0);
-  const resources = useResources(drive ? members : []);
+  const members = useCollectionPage(ready ? collection : undefined, 0);
+  const resources = useResources(members);
 
   const apps: ExternalAppInfo[] = [];
 

@@ -1,0 +1,304 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  AtomicError,
+  core,
+  reissueAppKey,
+  revokeAccessAgent,
+  server,
+  type LocalFirstApp,
+  type Store,
+} from '@tomic/react';
+import { finishNewApp } from './appAgent';
+import { handOverAppKey } from './appKeyHandover';
+import { handleRequest } from './hostStore';
+
+vi.mock('@tomic/react', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tomic/react')>()),
+  signRequest: vi.fn(async () => ({})),
+  reissueAppKey: vi.fn(),
+  revokeAccessAgent: vi.fn(),
+}));
+vi.mock('./appKeyHandover', async importOriginal => ({
+  ...(await importOriginal<typeof import('./appKeyHandover')>()),
+  handOverAppKey: vi.fn(),
+}));
+
+const APP = 'did:ad:app';
+const DRIVE = 'did:ad:drive';
+const REFUSED = 'This app has no key of its own; connect an identity';
+
+type State = { state: 'missing' | 'active' | 'revoked'; agent?: string };
+
+/** What the server holds for the app. */
+let held: State;
+let writes: number;
+/** What this device made and the server has not seen, and until when. */
+let unsent: Set<string>;
+let delivery: Promise<void>;
+let log: string[];
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 500 });
+  held = { state: 'missing' };
+  writes = 0;
+  unsent = new Set();
+  delivery = Promise.resolve();
+  log = [];
+  vi.mocked(reissueAppKey).mockResolvedValue({
+    agent: 'new',
+    secret: 'secret',
+    previous: ['old'],
+  });
+  vi.mocked(handOverAppKey).mockImplementation(async () => {
+    log.push('key');
+    held = { state: 'active', agent: 'new' };
+
+    return true;
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.includes('/app-agent'))
+        return Response.json({ handover: 'initialize-only-v1', ...held });
+      writes++;
+      log.push('write');
+
+      return held.state === 'active'
+        ? Response.json({ subject: 'did:ad:row' })
+        : new Response(REFUSED, { status: 400 });
+    }),
+  );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+function fakeStore({ mayWrite = true, isA = 'did:ad:app-class' } = {}) {
+  const me = { subject: 'did:ad:agent:me' };
+
+  return {
+    getAgent: () => me,
+    getServerUrl: () => 'https://node.test',
+    isUnhostedDrive: () => false,
+    isUnhostedSubject: () => false,
+    resources: new Map(),
+    normalizeSubject: (subject: string) => subject,
+    getSyncStatus: () => ({ serverConnected: false }),
+    outbox: {
+      whenHydrated: async () => undefined,
+      getEntry: (subject: string) =>
+        unsent.has(subject) ? { signedGenesis: {} } : undefined,
+    },
+    getResource: async (subject: string) => ({
+      subject,
+      get: (property: string) =>
+        property === core.properties.parent && subject !== APP
+          ? APP
+          : undefined,
+      getPropVals: () => ({}),
+      hasClasses: (...classes: string[]) => classes.includes(isA),
+      canWrite: async () => [mayWrite, undefined],
+      save: async () => {
+        await delivery;
+        log.push(`deliver ${subject}`);
+        unsent.delete(subject);
+      },
+    }),
+  } as unknown as Store;
+}
+
+const save = (store: Store) =>
+  handleRequest(store, APP, DRIVE, {
+    __atomic: true,
+    id: 1,
+    op: 'save',
+    subject: 'did:ad:row',
+    propVals: { x: 1 },
+  });
+
+describe('an app the server holds no key for', () => {
+  it('gets one at its first write, which then lands', async () => {
+    const store = fakeStore();
+    await expect(save(store)).resolves.toEqual({ subject: 'did:ad:row' });
+    expect(writes).toBe(2);
+    expect(handOverAppKey).toHaveBeenCalledWith(store, {
+      app: APP,
+      drive: DRIVE,
+      secret: 'secret',
+    });
+    // The identity whose key is gone loses its rights, and only that one.
+    expect(vi.mocked(revokeAccessAgent).mock.calls).toEqual([
+      [store, 'old', [APP]],
+    ]);
+  });
+
+  // These go to the node by another way than an ordinary write.
+  it.each([
+    ['setMarkdown', { subject: 'did:ad:row', markdown: '# Hi' }],
+    ['importFile', { url: 'https://files.example/a.png' }],
+  ])('gets one at its first %s too', async (op, extra) => {
+    const store = fakeStore();
+    await expect(
+      handleRequest(store, APP, DRIVE, {
+        __atomic: true,
+        id: 1,
+        op,
+        ...extra,
+      }),
+    ).resolves.toEqual({ subject: 'did:ad:row' });
+    expect(writes).toBe(2);
+    expect(reissueAppKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('gets one key for several writes at once', async () => {
+    const store = fakeStore();
+    await Promise.all([save(store), save(store), save(store)]);
+    expect(reissueAppKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the key of the device that was first', async () => {
+    vi.mocked(handOverAppKey).mockImplementation(async () => {
+      held = { state: 'active', agent: 'other-device' };
+
+      return false;
+    });
+    const store = fakeStore();
+    await save(store);
+    // Only the key this device made for nothing: the other device has taken
+    // back the old one.
+    expect(vi.mocked(revokeAccessAgent).mock.calls).toEqual([
+      [store, 'new', [APP]],
+    ]);
+  });
+
+  it('uses the key another device gave it meanwhile', async () => {
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      const response = await answer(url, init);
+      held = { state: 'active', agent: 'other-device' };
+
+      return response;
+    });
+    await save(fakeStore());
+    expect(reissueAppKey).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['someone who may only read', fakeStore({ mayWrite: false })],
+    ['a packaged app', fakeStore({ isA: server.classes.installation })],
+  ])('gets none from or for %s', async (_, store) => {
+    await expect(save(store)).rejects.toThrow('no key of its own');
+    expect(writes).toBe(1);
+    expect(reissueAppKey).not.toHaveBeenCalled();
+  });
+
+  it('gets none when somebody revoked it', async () => {
+    held = { state: 'revoked' };
+    await expect(save(fakeStore())).rejects.toThrow('no key of its own');
+    expect(reissueAppKey).not.toHaveBeenCalled();
+  });
+
+  it('keeps the old rights and the refusal when the key does not arrive', async () => {
+    vi.mocked(handOverAppKey).mockRejectedValue(new Error('offline'));
+    await expect(save(fakeStore())).rejects.toThrow('no key of its own');
+    expect(writes).toBe(1);
+    expect(revokeAccessAgent).not.toHaveBeenCalled();
+  });
+
+  it('is no reason to try again for another refusal', async () => {
+    vi.mocked(fetch).mockImplementation(
+      async () => new Response('Not allowed', { status: 400 }),
+    );
+    await expect(save(fakeStore())).rejects.toThrow('Not allowed');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an app that is opened before the server has it', () => {
+  const ROW = 'did:ad:row';
+
+  /** What `createLocalFirstApp` returns; `deliver` ends with `release`. */
+  function made() {
+    let release!: () => void;
+    let refuse!: (error: Error) => void;
+    delivery = new Promise((resolve, reject) => {
+      release = resolve;
+      refuse = reject;
+    });
+    const deliver = vi.fn(async () => {
+      await delivery;
+      log.push('app');
+
+      return { agent: 'new', secret: 'secret' };
+    });
+
+    return {
+      release,
+      refuse,
+      deliver,
+      app: { app: APP, deliver } as unknown as LocalFirstApp,
+    };
+  }
+
+  const told = (store: Store) => {
+    const notifyError = vi.fn();
+    Object.assign(store, { notifyError });
+
+    return notifyError;
+  };
+
+  it('holds its writes until the one key it gets is there', async () => {
+    const store = fakeStore();
+    const { app, deliver, release } = made();
+    // Resolves with the server still silent.
+    await finishNewApp(store, DRIVE, app);
+    const saves = [save(store), save(store)];
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(log).toEqual([]);
+    release();
+    await expect(Promise.all(saves)).resolves.toHaveLength(2);
+    expect(log).toEqual(['app', 'key', 'write', 'write']);
+    expect(deliver).toHaveBeenCalledTimes(1);
+    expect(reissueAppKey).not.toHaveBeenCalled();
+    expect(revokeAccessAgent).not.toHaveBeenCalled();
+  });
+
+  it('delivers itself first when a reload cut that off, then gets a key', async () => {
+    unsent = new Set([APP, ROW]);
+    await expect(save(fakeStore())).resolves.toEqual({ subject: ROW });
+    // The first write is what tells that the key is gone.
+    expect(log).toEqual([
+      `deliver ${APP}`,
+      `deliver ${ROW}`,
+      'write',
+      'key',
+      'write',
+    ]);
+    expect(reissueAppKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells the person when the server refuses it, and its writes why', async () => {
+    const store = fakeStore();
+    const notifyError = told(store);
+    const { app, refuse } = made();
+    unsent = new Set([APP]);
+    await finishNewApp(store, DRIVE, app);
+    const saving = save(store);
+    refuse(Object.assign(new AtomicError('Over quota'), { refusal: true }));
+    await expect(saving).rejects.toThrow('Over quota');
+    expect(writes).toBe(0);
+    await vi.waitFor(() => expect(notifyError).toHaveBeenCalledOnce());
+    expect(notifyError.mock.calls[0][0].message).toContain('Over quota');
+  });
+
+  it('is waited for when the person may not write the drive', async () => {
+    const store = fakeStore({ mayWrite: false });
+    const { app, refuse } = made();
+    const finishing = finishNewApp(store, DRIVE, app);
+    refuse(new Error('Not allowed'));
+    await expect(finishing).rejects.toThrow('Not allowed');
+  });
+});

@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-feature android:name="android.hardware.type.watch" android:required="true"/>
     <application android:allowBackup="false" android:label="@string/app_name"
-        android:icon="@drawable/place_mark" android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        android:icon="@drawable/place_mark" android:theme="@style/App">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="false"/>
         <activity android:name=".TasksActivity" android:exported="true" android:taskAffinity="" android:launchMode="singleTop">
             <intent-filter>
@@ -9,6 +9,8 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Exported: the system opens it from the tile. -->
+        <activity android:name=".TaskActivity" android:exported="true" android:taskAffinity=""/>
         <service android:name=".TaskTile" android:exported="true"
             android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER"
             android:label="@string/app_name" android:icon="@drawable/place_mark"
@@ -17,6 +19,12 @@
                 <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER"/>
             </intent-filter>
             <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/tile_preview"/>
+        </service>
+        <service android:name=".TasksListener" android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED"/>
+                <data android:scheme="wear" android:host="*" android:pathPrefix="/atomic/tasks"/>
+            </intent-filter>
         </service>
     </application>
 </manifest>

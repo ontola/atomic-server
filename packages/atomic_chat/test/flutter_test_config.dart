@@ -14,10 +14,17 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   setUp(() {
     // The panels start closed in the app; most tests are about their rows,
     // so they start open and without the compact accordion. The panel tests
-    // say otherwise. Drives and Notifications start off; the app's own
-    // defaults have their test in home_sections_test.
-    HomeLayout.fresh = const HomeLayout(
-        hidden: {HomeSection.drives, HomeSection.notifications});
+    // say otherwise. Drives, Notifications and the panels with their own
+    // tests (my_tasks_section_test, web_panels_test) start off, so the rows
+    // of the others fit; the app's own defaults are in home_sections_test.
+    HomeLayout.fresh = const HomeLayout(hidden: {
+      HomeSection.drives,
+      HomeSection.notifications,
+      HomeSection.tasks,
+      HomeSection.sharedWithMe,
+      HomeSection.ontologies,
+      HomeSection.apps,
+    });
     HomeLayout.accordionOverride = false;
     // A layout one test saved does not carry into the next.
     SharedPreferences.setMockInitialValues({});

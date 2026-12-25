@@ -147,13 +147,14 @@ enum Commands {
         per new resource, {\"@id\", \"name\"}, in input order. \n\n\
         Examples: \n\n\
         $ atomic-cli create --class folder name=Archive\n\
+        $ atomic-cli create --parent atomic:<table> name='Call Anna'\n\
         $ atomic-cli create --class task --parent atomic:<project> --json '{\"name\": \"Call Anna\", \"status\": \"todo\"}'\n\
         $ jq -c '.[]' invoices.json | atomic-cli create --class invoice --parent atomic:<folder> --json - | jq -r '.\"@id\"'\
     ")]
     Create {
-        /// The class: a shortname (task, folder, document) or a URL
-        #[arg(long, required = true)]
-        class: String,
+        /// The class: a shortname (task, folder, document) or a URL. Leave it out to add a row to the table that --parent names
+        #[arg(long, required_unless_present = "parent")]
+        class: Option<String>,
         /// Where the new resources go. Defaults to the drive in the config.
         #[arg(long)]
         parent: Option<String>,
@@ -228,6 +229,9 @@ enum Commands {
     Ls {
         /// The resource whose children to list. Defaults to the drive in the config.
         subject: Option<String>,
+        /// Also print when each child changed last
+        #[arg(short = 'l', long)]
+        long: bool,
         /// The most children to list
         #[arg(long, default_value = "500")]
         limit: usize,
@@ -399,7 +403,7 @@ enum Commands {
     #[command(after_help = "\
         Makes a key on this machine and prints a link to your Atomic app. There \
         you pick which drives it may reach and whether it may edit, and click \
-        Allow. Revoke it any time under Connected apps in your account settings. \n\n\
+        Allow. Revoke it any time under Apps and keys in your account settings. \n\n\
         Examples: \n\n\
         $ atomic-cli connect --server https://atomicdata.dev\n\
         $ atomic-cli connect --server http://localhost:9883 --write --name laptop\
@@ -688,6 +692,7 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
             let backend = RemoteBackend::connect(context)?;
             let opts = verbs::CreateOpts {
                 class,
+                full_ids: true,
                 parent,
                 json,
                 pairs: values,
@@ -769,16 +774,23 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
                 parent,
                 drive,
                 limit,
+                full_ids: true,
             };
             verbs::search(backend.cx(), args, print::output_format(as_)).await?;
         }
         Commands::Ls {
             subject,
+            long,
             limit,
             as_,
         } => {
             let backend = RemoteBackend::connect(context)?;
-            verbs::ls(backend.cx(), subject, limit, print::output_format(as_)).await?;
+            let opts = verbs::LsOpts {
+                limit,
+                long,
+                full_ids: true,
+            };
+            verbs::ls(backend.cx(), subject, opts, print::output_format(as_)).await?;
         }
         Commands::Cat {
             subjects,
@@ -816,6 +828,7 @@ async fn exec_command(context: &mut Context) -> AtomicResult<()> {
                 desc,
                 limit,
                 full_urls,
+                full_ids: true,
             };
             verbs::query(backend.cx(), opts, print::output_format(as_)).await?;
         }
@@ -924,7 +937,7 @@ async fn connect_command(
     .await?;
     config.save(&path)?;
     println!(
-        "\nConnected. The key is stored in {:?}.\nRevoke it any time under Connected apps in your account settings.",
+        "\nConnected. The key is stored in {:?}.\nRevoke it any time under Apps and keys in your account settings.",
         path
     );
     Ok(())

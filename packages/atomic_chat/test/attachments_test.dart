@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -12,8 +13,13 @@ final _png = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==');
 
 class _Picker extends AttachmentPicker {
-  _Picker({this.images = const [], this.files = const []});
+  _Picker(
+      {this.images = const [], this.files = const [], this.keepsPdf = false});
+  final bool keepsPdf;
   final List<PickedFile> images;
+  @override
+  bool keeps(PickedFile file) =>
+      keepsPdf && file.mediaType == 'application/pdf';
   final List<PickedFile> files;
   @override
   bool get canTakePhoto => true;
@@ -51,8 +57,9 @@ class _Api extends UnimplementedApi {
         enable: () async => {},
       );
   @override
-  Future<List<DriveInfo>> drives() async =>
-      const [(subject: 'did:ad:home', name: 'Home', emoji: null, picture: null)];
+  Future<List<DriveInfo>> drives() async => const [
+        (subject: 'did:ad:home', name: 'Home', emoji: null, picture: null)
+      ];
   @override
   Future<List<RecentResource>> recentResources(String drive) async => const [
         (
@@ -61,7 +68,8 @@ class _Api extends UnimplementedApi {
           className: 'document',
           classUrl: '',
           openedAt: 2,
-          emoji: '📝', picture: null
+          emoji: '📝',
+          picture: null
         ),
       ];
   @override
@@ -73,7 +81,8 @@ class _Api extends UnimplementedApi {
           classUrl: '',
           drive: 'did:ad:home',
           score: 1,
-          emoji: null, picture: null
+          emoji: null,
+          picture: null
         ),
       ];
   @override
@@ -137,6 +146,58 @@ void main() {
     // In the bubble, and no longer above the field.
     expect(find.text('todo.md'), findsOneWidget);
     expect(find.text('Got it.'), findsOneWidget);
+  });
+
+  testWidgets('a host that keeps PDFs can have one attached and stored',
+      (tester) async {
+    final api = _Api();
+    final picker = _Picker(keepsPdf: true, files: [
+      PickedFile(
+          name: 'scan.pdf', mediaType: 'application/pdf', bytes: Uint8List(10)),
+    ]);
+    await tester.pumpWidget(
+        _app(ChatScreen(api: api, attachmentPicker: picker, tools: const [])));
+    await tester.pumpAndSettle();
+    await _openSheet(tester);
+    await tester.tap(find.byKey(const Key('attach-file')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+    expect(api.added.first.$2.single['mediaType'], 'application/pdf');
+    // The AI hears of it, without its bytes.
+    final said = '${api.sent.single.last['content']}';
+    expect(said, contains('scan.pdf'));
+    expect(said, isNot(contains('base64')));
+  });
+
+  testWidgets('the host adds title bar buttons and attach rows',
+      (tester) async {
+    var ran = 0;
+    tester.view.physicalSize = const Size(400, 320);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(_app(ChatScreen(
+      api: _Api(),
+      tools: const [],
+      actions: [
+        IconButton(
+            tooltip: 'Plan', icon: const Icon(Icons.map), onPressed: () {}),
+      ],
+      attachActions: [
+        AttachAction(
+            label: 'Scan room', icon: Icons.view_in_ar, run: () async => ran++),
+      ],
+    )));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Plan'), findsOneWidget);
+    await _openSheet(tester);
+    // Also where the sheet is higher than the window.
+    await tester.ensureVisible(find.text('Scan room'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scan room'));
+    await tester.pumpAndSettle();
+    expect(ran, 1);
+    expect(find.text('From my drive'), findsNothing);
   });
 
   testWidgets('a file that is not text is refused, with why', (tester) async {
@@ -241,5 +302,36 @@ void main() {
     expect(_enabled(tester, 'attach-camera'), isFalse);
     expect(_enabled(tester, 'attach-file'), isFalse);
     expect(_enabled(tester, 'attach-drive'), isTrue);
+  });
+
+  testWidgets(
+      'incomingFiles stages pasted images in the composer and shows them in '
+      'the sent bubble', (tester) async {
+    final api = _Api(acceptsImages: true);
+    final incoming = StreamController<List<PickedFile>>.broadcast();
+    addTearDown(incoming.close);
+
+    await tester.pumpWidget(_app(ChatScreen(
+      api: api,
+      incomingFiles: incoming.stream,
+      tools: const [],
+    )));
+    await tester.pumpAndSettle();
+
+    incoming.add([
+      PickedFile(name: 'pasted.png', mediaType: 'image/png', bytes: _png),
+    ]);
+    await tester.pumpAndSettle();
+
+    // Thumbnail appears in the composer chip strip immediately.
+    expect(find.byType(AttachmentThumb), findsOneWidget);
+
+    // Send with no text: image is sent to the AI and rendered in the bubble.
+    await tester.tap(find.byTooltip('Send'));
+    await tester.pumpAndSettle();
+
+    final content = api.sent.single.last['content'] as List;
+    expect(content.any((p) => (p as Map)['type'] == 'image_url'), isTrue);
+    expect(find.byType(AttachmentThumb), findsOneWidget);
   });
 }

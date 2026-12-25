@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, HoldFan, HoldFanItem, HoldMenuStyle;
+    show AppColorsExt, HoldFan, HoldFanItem, HoldMenuStyle, Translate, tOf;
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart';
@@ -32,24 +32,24 @@ String newResourcePath(String? drive) => drive == null || drive.isEmpty
 const _listDrives = 3;
 
 /// The one row at the bottom of the app, within the thumb's reach, the same on
-/// every page and never moving with them: home (the atomic.place mark), search, new (a list), the user (agent,
+/// every page and never moving with them: menu (the home), search, new (a list), the user (agent,
 /// sync, account and settings). The "more" menu of the resource on top is
 /// in the page's own header, next to its breadcrumbs. Back is the system back
 /// and the swipe from the left edge.
 ///
 /// The button of the page on top is shown as the current one (in the main
 /// colour) and does nothing; a page of the bar is never opened twice (see
-/// [ShellController.open]). Home (its sections), Search (its drives) and New
+/// [ShellController.open]). Menu (the home's sections), Search (its drives) and New
 /// (an AI chat, a voice chat, a document, anything else) share one hold menu
 /// ([HoldMenuStyle]): a swipe opens it at once and the finger drags to a
 /// choice, a still finger opens it after the hold delay, a quick tap is the
-/// button's action (Home and Search go there; New opens the list and waits
+/// button's action (Menu and Search go there, and Menu goes back again, see
+/// [ShellController.toggleMenu]; New opens the list and waits
 /// for a tap) ([HoldFan.opensOnDown]).
 ///
 /// On a tablet ([ShellLayout.split]) the bar is the foot of the sidebar (the
-/// list pane). Home and Search show what the sidebar holds (Home on the home
-/// closes the detail page), the others open in the detail pane; Close sidebar
-/// comes last: five equal slots.
+/// list pane). Menu closes the sidebar (or first brings its home back),
+/// Search shows what the sidebar holds, the others open in the detail pane.
 class AppBottomBar extends StatelessWidget {
   final AssistantApi api;
   final ShellController shell;
@@ -62,6 +62,16 @@ class AppBottomBar extends StatelessWidget {
 
   /// The height of the row of buttons, above the system inset.
   static const rowHeight = 56.0;
+
+  /// Where the centre of the first button is in a bar of [width]: the button
+  /// that opens a folded sidebar sits on the same spot.
+  static double menuCenter(double width) {
+    final row = math.min(width - 2 * _padding, maxButtonsWidth);
+    return (width - row) / 2 + row / _slots / 2;
+  }
+
+  static const _padding = 8.0;
+  static const _slots = 4;
 
   const AppBottomBar(
       {super.key, required this.api, required this.shell, this.activity});
@@ -85,7 +95,7 @@ class AppBottomBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
+          padding: const EdgeInsets.symmetric(horizontal: _padding),
           child: SizedBox(
             height: rowHeight,
             child: Center(
@@ -116,60 +126,58 @@ class AppBottomBar extends StatelessWidget {
                           ? shell.searching.value ||
                               (ShellPage.isSearch(list) && !folded)
                           : ShellPage.isSearch(top);
-                      // The drive list replaces the home in the sidebar: Home
-                      // is then not where you are, and brings the home back.
+                      // The drive list replaces the home: Menu then brings
+                      // the home back. Next to the pages the button closes the
+                      // sidebar, so it never marks where you are.
                       final switching = shell.driveSwitcher.value;
-                      final homeCurrent = !switching &&
-                          (split
-                              ? list == ShellPage.home &&
-                                  !folded &&
-                                  !searchCurrent
-                              : top == ShellPage.home);
-                      // Next to the pages Home shows the home in the list pane (and
-                      // brings it back when folded); on the home it closes what the
-                      // detail pane shows.
-                      final VoidCallback? onHome = switching
-                          ? shell.goHome
+                      final homeCurrent =
+                          !split && !switching && top == ShellPage.home;
+                      final closes =
+                          split && !switching && list == ShellPage.home;
+                      // On a phone a tap in the menu goes back to the page it
+                      // was tapped on.
+                      final VoidCallback? onMenu = closes
+                          ? () => shell.setListCollapsed(true)
                           : split
-                          ? (folded || list != ShellPage.home
                               ? () => shell.showList(ShellPage.home)
-                              : (shell.atHome ? null : shell.goHome))
-                          : (homeCurrent ? null : shell.goHome);
+                              : homeCurrent && !shell.canReopen
+                                  ? null
+                                  : shell.toggleMenu;
+                      final t = tOf(context);
                       final buttons = <Widget>[
                         _Current(
                           current: homeCurrent,
-                          label: 'Home',
+                          label: tOf(context)('Menu'),
                           child: HoldFan<HomeSection>(
-                            tooltip: 'Home',
+                            tooltip: closes ? t('Close sidebar') : t('Menu'),
                             selected: homeCurrent,
-                            menuLabel: 'Home sections',
-                            // A tap goes home (already there, it opens the
-                            // sections); swipe or hold for a section.
+                            menuLabel: t('Menu sections'),
+                            // On a phone a tap shows the menu, or goes back to
+                            // the page it was tapped on (without one it opens
+                            // the sections); swipe or hold for a section.
                             opensOnDown: true,
-                            tapOpensMenu: onHome == null,
+                            tapOpensMenu: onMenu == null,
                             defaultIndex: null,
-                            onTap: onHome,
+                            onTap: onMenu,
                             items: [
                               for (final e in shell.homeSections.value)
-                                HoldFanItem(e.section.title, e.section,
+                                HoldFanItem(
+                                    e.section.label(tOf(context)), e.section,
                                     icon: homeSectionIcon(e.section),
                                     muted: e.hidden || e.count == 0,
                                     hint: e.hidden
-                                        ? 'hidden'
+                                        ? tOf(context)('hidden')
                                         : e.count == 0
                                             ? '0'
                                             : null),
                             ],
                             onSelected: shell.openHomeSection,
-                            child: _barIcon(
-                                context,
-                                homeCurrent ? Icons.home : Icons.home_outlined,
-                                homeCurrent),
+                            child: _barIcon(context, Icons.menu, homeCurrent),
                           ),
                         ),
                         _Current(
                           current: searchCurrent,
-                          label: 'Search',
+                          label: tOf(context)('Search'),
                           child: _SearchButton(
                             api: api,
                             current: searchCurrent,
@@ -178,22 +186,22 @@ class AppBottomBar extends StatelessWidget {
                         ),
                         _Current(
                           current: newCurrent,
-                          label: 'New',
+                          label: tOf(context)('New'),
                           child: HoldFan<NewChoice>(
-                            tooltip: 'New',
+                            tooltip: tOf(context)('New'),
                             selected: newCurrent,
                             // A tap opens the Create something new page; a
                             // swipe or hold opens the list.
                             onTap: _actions.newOther,
                             opensOnDown: true,
-                            items: newItems,
+                            items: newItems(tOf(context)),
                             onSelected: (choice) => _new(context, choice),
                             child: _barIcon(context, Icons.add, newCurrent),
                           ),
                         ),
                         _Current(
                           current: top == ShellPage.profile,
-                          label: 'Profile',
+                          label: tOf(context)('Profile'),
                           child: _ProfileButton(
                             shell: shell,
                             activity: activity,
@@ -206,18 +214,8 @@ class AppBottomBar extends StatelessWidget {
                                 api: api, source: 'profile-menu'),
                           ),
                         ),
-                        if (split)
-                          // Under the thumb, where the button that opens
-                          // it again is when it is folded.
-                          IconButton(
-                            tooltip: 'Close sidebar',
-                            onPressed: () => shell.setListCollapsed(true),
-                            icon: const Icon(Icons.menu_open),
-                          )
                       ];
-                      // Equal slots across the row: next to the pages five (the
-                      // four pages and Close sidebar, which fit the sidebar's
-                      // narrowest width too), on a phone four.
+                      // Equal slots across the row.
                       return Row(children: [
                         for (final b in buttons)
                           Expanded(child: Center(child: b)),
@@ -362,16 +360,14 @@ class ShellActions {
 }
 
 /// What New offers, the most used first.
-const newItems = [
-  HoldFanItem('AI chat', NewChoice.aiChat, icon: Icons.chat_bubble_outline),
-  HoldFanItem('AI voice', NewChoice.aiVoice, icon: Icons.mic_none),
-  HoldFanItem('Document', NewChoice.document, icon: Icons.description_outlined),
-  HoldFanItem('New chat room', NewChoice.chatRoom, icon: Icons.forum_outlined),
-  HoldFanItem('New drive', NewChoice.drive, icon: driveIcon),
-  HoldFanItem('Other…', NewChoice.other, icon: Icons.add_box_outlined),
+List<HoldFanItem<NewChoice>> newItems(Translate t) => [
+  HoldFanItem(t('AI chat'), NewChoice.aiChat, icon: Icons.chat_bubble_outline),
+  HoldFanItem(t('AI voice'), NewChoice.aiVoice, icon: Icons.mic_none),
+  HoldFanItem(t('Document'), NewChoice.document, icon: Icons.description_outlined),
+  HoldFanItem(t('New chat room'), NewChoice.chatRoom, icon: Icons.forum_outlined),
+  HoldFanItem(t('New drive'), NewChoice.drive, icon: driveIcon),
+  HoldFanItem(t('Other…'), NewChoice.other, icon: Icons.add_box_outlined),
 ];
-
-/// The icon of a Home section in the Home button's menu.
 
 /// A bar icon drawn by a [HoldFan] (an [IconButton] draws its own): in the
 /// main colour when its page is the current one.
@@ -466,7 +462,7 @@ class _ProfileButton extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               IconButton(
-                tooltip: 'Profile',
+                tooltip: tOf(context)('Profile'),
                 onPressed: current ? null : onPressed,
                 icon: const Icon(Icons.person_outline),
               ),
@@ -479,7 +475,7 @@ class _ProfileButton extends StatelessWidget {
           );
         }
         final name = who.name?.trim() ?? '';
-        final label = name.isEmpty ? 'Profile' : name;
+        final label = name.isEmpty ? tOf(context)('Profile') : name;
         final showName = wide && name.isNotEmpty;
         // As big as the bar's icons (24 dp); its page on top rings it.
         final ring = Container(
@@ -570,17 +566,17 @@ class _ProfileButton extends StatelessWidget {
             child: HoldFan<_ProfileChoice>(
               opensOnDown: true,
               defaultIndex: null,
-              menuLabel: 'Profile menu',
+              menuLabel: tOf(context)('Profile menu'),
               width: showName ? width : null,
               onTap: current ? null : onPressed,
               items: [
                 if (onPressed != null)
-                  const HoldFanItem('Settings', _ProfileChoice.settings,
+                  HoldFanItem(tOf(context)('Settings'), _ProfileChoice.settings,
                       icon: Icons.settings_outlined),
                 if (view != null && who.subject != null)
-                  const HoldFanItem('View profile', _ProfileChoice.profile,
+                  HoldFanItem(tOf(context)('View profile'), _ProfileChoice.profile,
                       icon: Icons.person_outline),
-                const HoldFanItem('Send feedback', _ProfileChoice.feedback,
+                HoldFanItem(tOf(context)('Send feedback'), _ProfileChoice.feedback,
                     icon: Icons.feedback_outlined),
               ],
               onSelected: (choice) => switch (choice) {
@@ -648,7 +644,7 @@ class _SearchButtonState extends State<_SearchButton> {
   Widget build(BuildContext context) {
     final drives = _drives;
     return HoldFan<String>(
-      tooltip: 'Search',
+      tooltip: tOf(context)('Search'),
       selected: widget.current,
       // Also on the open search: it starts over.
       onTap: () => widget.onSearch(),
@@ -656,13 +652,13 @@ class _SearchButtonState extends State<_SearchButton> {
       opensOnDown: true,
       defaultIndex: null,
       items: [
-        const HoldFanItem('All drives', _allDrives, icon: Icons.search),
+        HoldFanItem(tOf(context)('All drives'), _allDrives, icon: Icons.search),
         for (final d in drives.take(_listDrives))
-          HoldFanItem(d.name.isEmpty ? 'Untitled drive' : d.name, d.subject,
+          HoldFanItem(d.name.isEmpty ? tOf(context)('Untitled drive') : d.name, d.subject,
               emoji: d.emoji, icon: d.emoji == null ? driveIcon : null),
-        const HoldFanItem('AI chats', _aiChats,
+        HoldFanItem(tOf(context)('AI chats'), _aiChats,
             icon: Icons.chat_bubble_outline),
-        const HoldFanItem('Messages', _messages, icon: Icons.forum_outlined),
+        HoldFanItem(tOf(context)('Messages'), _messages, icon: Icons.forum_outlined),
       ],
       onSelected: _pick,
       child: _barIcon(context, Icons.search, widget.current),

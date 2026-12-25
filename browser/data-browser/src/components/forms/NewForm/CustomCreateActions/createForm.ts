@@ -27,10 +27,11 @@ export const createForm: BasicInstanceHandler = async (
     dataClass,
   ).catch(keepQueued);
 
-  // The target table is required on the first form commit. Create it
-  // alongside the form, then move it under the form before opening it.
+  // The target table is required on the first form commit, before there is a
+  // form to put it under. It waits under its own class: next to the form it
+  // would show in the sidebar for a moment and count as a table of the user's.
   const table = await store.newResource({
-    parent,
+    parent: dataClass.subject,
     isA: dataBrowser.classes.table,
     propVals: {
       [core.properties.name]: name,

@@ -11,3 +11,9 @@ declare module 'virtual:collection-frame-url' {
 
   export default url;
 }
+
+declare module 'virtual:app-frame-url' {
+  const url: string;
+
+  export default url;
+}

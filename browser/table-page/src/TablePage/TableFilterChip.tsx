@@ -42,8 +42,11 @@ export function TableFilterChip({
 }: TableFilterChipProps): JSX.Element {
   const { setFilterValue, setFilterOperator, removeFilter, viewKind } =
     useContext(TablePageContext);
-  // A computed column has no property resource to read a title from.
-  const propResource = useResource(column?.subject ?? unknownSubject);
+  // A computed column has no property resource to read a title from. A filter
+  // on a property the table has no column for still names that property.
+  const propResource = useResource(
+    column?.subject ?? filter.property ?? unknownSubject,
+  );
   const [name] = useString(propResource, core.properties.name);
   const key = filterKey(filter);
 
@@ -51,8 +54,8 @@ export function TableFilterChip({
   const label = derived
     ? derived.label
     : column
-      ? columnLabel(name, column.shortname)
-      : 'Unavailable column';
+      ? columnLabel(name, column.shortname, column.subject)
+      : (name ?? 'Unavailable column');
   const operators = derived
     ? DERIVED_FILTER_OPERATORS
     : column

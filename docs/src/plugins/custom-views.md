@@ -238,7 +238,7 @@ A view can call third-party APIs through the [integration proxy](../app/apps.md)
 | `store.proxy.connections({ platform })` | `[{ connectionId, platform }]` | Connections for `platform` delegated to this app. |
 | `store.proxy.connect({ platform })` | `{ status, connectionId?, platform? }` | Asks the person to connect, in the host's own UI. |
 | `store.proxy.request({ platform, connectionId, path, method?, query?, body?, ifMatch? })` | `{ status, headers, body }` | One provider call. `body` is parsed when it is JSON. |
-| `store.proxy.platforms()` | `{ origin, platforms: [{ id, name, description? }] }` | The proxy in use and the services it offers, from its `/catalog/apps` index (or the ids in `/catalog` on an older proxy). Needs no connection. |
+| `store.proxy.platforms()` | `{ origin, platforms: [{ id, name, description?, icon? }] }` | The proxy in use and the services it offers, from its `/catalog/apps` index (or the ids in `/catalog` on an older proxy). Needs no connection. |
 | `store.proxy.document({ platform })` | `{ text, selection? }` | The proxy's public OpenAPI document for `platform` as YAML text, and its optional query selection as JSON text. Needs no connection. `platform` is a catalog id such as `github`. |
 
 ### Keyboard
@@ -260,7 +260,7 @@ Plugins written before `store` use `new RPCClient()` with `getPageContext`, `get
 
 ## App frames
 
-A drive app's view (an app made with `createApp`, or an Installation's app) gets a `store` from `/plugin-ui?format=client` instead of an `RPCClient`. It speaks the same versioned wire protocol (`atomic.view.request` / `atomic.view.response`, the `ViewOperation`s in `@tomic/plugin`). Besides the shared `store` calls above, it has these:
+A drive app's view (an app made with `createApp`, or an Installation's app) runs from the source in the drive and gets a `store` from the page (`viewClient.js`, also at `/plugin-ui?format=client`) instead of an `RPCClient`. It speaks the same versioned wire protocol (`atomic.view.request` / `atomic.view.response`, the `ViewOperation`s in `@tomic/plugin`). Besides the shared `store` calls above, it has these:
 
 #### `store.getMany(subjects): Promise<Array<Resource | { subject, error }>>`
 
@@ -270,6 +270,17 @@ Reads up to 100 resources in one round trip to the host, instead of one `getReso
 const subjects = await store.query({ property: PARENT, value: table });
 const rows = await store.getMany(subjects.slice(0, 100));
 for (const row of rows) if (!row.error) render(row.get(NAME));
+```
+
+#### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
+
+What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out.
+
+```js
+const { table, rowClass } = await store.getData();
+const column = await store.getColumns(rowClass);
+const rows = await store.getRows({ table, rowClass });
+rows.forEach(row => render(row.get(column.amount)));
 ```
 
 #### `store.getTheme(): { colorScheme: 'light' | 'dark' }` and `store.onThemeChange(handler)`

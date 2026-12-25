@@ -26,6 +26,7 @@
  */
 
 import { readStoredUnhostedDrives } from './unhosted-drives-storage.js';
+import { readLocalSearchAnswer, type SearchOpts } from './search.js';
 import { randomUUID } from './uuid.js';
 import {
   publishIndexMigration,
@@ -52,6 +53,7 @@ import type {
   VaultBlobRestoreResult,
   VaultExportResult,
   VaultImportSummary,
+  VaultLane,
   VaultPullPlan,
   WorkerRequest,
   WorkerResponse,
@@ -564,6 +566,7 @@ export class ClientDbWorker {
   async init(baseUrl?: string): Promise<void> {
     this.baseUrl = baseUrl;
     if (this.initPromise) return this.initPromise;
+    this.watchPage(true);
     this.initPromise = this.doInit(baseUrl);
 
     return this.initPromise;
@@ -1308,7 +1311,11 @@ export class ClientDbWorker {
 
   // Writes made in the same tick leave as one message: a chunk of pushed
   // resources is applied in a loop, and one transaction per resource made a
-  // 1200-folder first sync keep the worker busy for minutes.
+  // 1200-folder first sync keep the worker busy for minutes. Writes made
+  // while one is being flushed to disk leave together when that is done: each
+  // flush takes the worker tens of milliseconds, whatever it holds. A page that
+  // is hidden or leaving may be gone by then, and what it holds with it, so its
+  // writes do not wait for that.
   private queuePut<K extends SnapshotPut>(
     type: K,
     item: RpcReq<K>,
@@ -1316,13 +1323,43 @@ export class ClientDbWorker {
     return new Promise<void>((resolve, reject) => {
       this.pendingPuts.push({ type, item, resolve, reject });
 
-      if (this.pendingPuts.length === 1) {
+      if (
+        this.pendingPuts.length === 1 &&
+        (this.putsInFlight === 0 || this.pageMayGo())
+      ) {
         queueMicrotask(() => this.flushPendingPuts());
       }
     });
   }
 
+  /** Set from `pagehide` until the page comes back (`pageshow`). */
+  private pageLeft = false;
+
+  private pageMayGo(): boolean {
+    return (
+      this.pageLeft ||
+      (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+    );
+  }
+
+  private onPageChange = (event: Event): void => {
+    if (event.type !== 'visibilitychange')
+      this.pageLeft = event.type === 'pagehide';
+    if (this.pageMayGo()) this.flushPendingPuts();
+  };
+
+  /** Neither exists in Node, and a worker has no document. */
+  private watchPage(watch: boolean): void {
+    const method = watch ? 'addEventListener' : 'removeEventListener';
+    if (typeof document !== 'undefined')
+      document[method]?.('visibilitychange', this.onPageChange);
+    globalThis[method]?.('pagehide', this.onPageChange);
+    globalThis[method]?.('pageshow', this.onPageChange);
+  }
+
   private pendingPuts: PendingPut[] = [];
+  /** Messages with writes that the worker has not acknowledged yet. */
+  private putsInFlight = 0;
 
   /** Send the writes queued by {@link putResourceWithSnapshot} and
    *  {@link putLoroSnapshot}. Called before any other message too, so the
@@ -1341,16 +1378,32 @@ export class ClientDbWorker {
       while (end < batch.length && batch[end].type === type) end++;
 
       // Only payloads cross the worker or tab boundary. Every caller in
-      // this run waits for the same flush, including when it fails.
+      // this run waits for the same flush, including when it fails. An item
+      // the database refuses fails its own caller only (`BatchErrors`).
       const run = batch.slice(start, end);
       const message =
         run.length === 1
           ? { type, ...item }
-          : { type: batchPut[type], items: run.map(put => put.item) };
-      this.send(message).then(
-        () => run.forEach(put => put.resolve()),
-        e => run.forEach(put => put.reject(e)),
-      );
+          : {
+              type: batchPut[type],
+              items: run.map(put => put.item),
+              perItem: true,
+            };
+      this.putsInFlight++;
+      this.send(message)
+        .then(
+          errors =>
+            run.forEach((put, i) => {
+              const error = Array.isArray(errors) ? errors[i] : undefined;
+              if (typeof error === 'string') put.reject(new Error(error));
+              else put.resolve();
+            }),
+          e => run.forEach(put => put.reject(e)),
+        )
+        .finally(() => {
+          this.putsInFlight--;
+          if (this.putsInFlight === 0) this.flushPendingPuts();
+        });
       start = end;
     }
   }
@@ -1417,9 +1470,16 @@ export class ClientDbWorker {
 
   async search(
     query: string,
-    opts: Omit<RpcReq<'search'>, 'query'> = {},
+    {
+      onIncomplete,
+      ...opts
+    }: Omit<RpcReq<'search'>, 'query' | 'withStatus'> &
+      Pick<SearchOpts, 'onIncomplete'> = {},
   ): Promise<string[]> {
-    return (await this.call('search', { query, ...opts })) ?? [];
+    return readLocalSearchAnswer(
+      await this.call('search', { query, ...opts, withStatus: true }),
+      onIncomplete,
+    );
   }
 
   allSubjects(): Promise<string[]> {
@@ -1672,6 +1732,20 @@ export class ClientDbWorker {
   }
 
   /**
+   * The lane to pull, export and import under. `laneHeads` is the control
+   * plane's `{lane: newest segment}` map. The database keeps the lane and
+   * takes a new one when somebody else wrote it, such as a copy of this
+   * profile on another computer. Ask before every pass, with heads read after
+   * the last import.
+   */
+  vaultLane(
+    drivePseudonym: string,
+    laneHeads: Record<string, number>,
+  ): Promise<VaultLane> {
+    return this.call('vaultLane', { drivePseudonym, laneHeads });
+  }
+
+  /**
    * What this device has to download to catch up with what other devices
    * backed up. `laneHeads` is the control plane's `{device: newest segment}`
    * map, `objectKeys` the listing. Call it with an empty listing first: when
@@ -1918,6 +1992,7 @@ export class ClientDbWorker {
 
   destroy(): void {
     this.destroyed = true;
+    this.watchPage(false);
     this.ready = false;
     this.settleOpenWaiters(false);
     // Release the leader lock FIRST. If we're the leader, resolving the hold
@@ -2059,6 +2134,18 @@ export class ClientDbWorker {
     });
   }
 
+  // A queued follower can win the lock while a ping or RPC is in flight.
+  // Its worker starts immediately, but the role stays 'follower' until OPFS
+  // opens. Stealing our own lock here would terminate that worker.
+  private canReclaimLeaderLock(): boolean {
+    return (
+      this.role === 'follower' &&
+      !this.worker &&
+      !this.destroyed &&
+      !this.opts.followerOnly
+    );
+  }
+
   /**
    * A request to the leader has gone unanswered. Ping it: a live leader
    * answers from its main thread within milliseconds, even while busy. If
@@ -2067,8 +2154,7 @@ export class ClientDbWorker {
    * fails the rest with a retryable error, through `resumeAfterLeaderChange`.
    */
   private async reclaimFromSilentLeader(): Promise<void> {
-    if (this.opts.followerOnly) return;
-    if (this.probingLeader || this.role !== 'follower' || !this.bc) return;
+    if (this.probingLeader || !this.bc || !this.canReclaimLeaderLock()) return;
 
     this.probingLeader = true;
 
@@ -2078,8 +2164,7 @@ export class ClientDbWorker {
       await new Promise(resolve => setTimeout(resolve, LEADER_PROBE_WAIT_MS));
 
       if (
-        this.destroyed ||
-        this.role !== 'follower' ||
+        !this.canReclaimLeaderLock() ||
         this.lastLeaderAnnounceAt >= pingedAt
       ) {
         return;
@@ -2132,7 +2217,7 @@ export class ClientDbWorker {
           // The leader answers pings from its main thread even when its worker
           // is hung, so the probe never reclaims it. Take the lock now, or the
           // next call waits the full timeout again.
-          if (this.role === 'follower' && !this.destroyed) {
+          if (this.canReclaimLeaderLock()) {
             this.requestLeaderLock(this.baseUrl, true);
           }
 

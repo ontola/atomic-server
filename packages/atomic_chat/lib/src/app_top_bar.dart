@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
@@ -5,6 +7,45 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'app_shell.dart';
 import 'atomic_wordmark_svg.dart';
 import 'home_sections.dart' show HomeSection;
+
+/// Desktop window chrome injected into every [AppTopBar] beneath it without
+/// shifting page bodies or composers (unlike [MediaQuery.padding.left]):
+/// [leadingInset] reserves space for macOS traffic-light buttons (collapsing
+/// smoothly to 0 in fullscreen), and [onDragStart] / [onDoubleTap] let empty
+/// bar space drag or zoom the window.
+class AppTopBarChrome extends InheritedWidget {
+  /// Space on the leading edge of the bar (e.g. macOS window buttons).
+  final double leadingInset;
+
+  /// Called when dragging empty space in the bar begins.
+  final VoidCallback? onDragStart;
+
+  /// Called when empty space in the bar is double-clicked.
+  final VoidCallback? onDoubleTap;
+
+  /// Draws a 1 dp hairline under the bar when [AppTopBar.bottom] is null,
+  /// aligning with adjacent desktop split panes.
+  final bool showDivider;
+
+  const AppTopBarChrome({
+    super.key,
+    this.leadingInset = 0,
+    this.onDragStart,
+    this.onDoubleTap,
+    this.showDivider = false,
+    required super.child,
+  });
+
+  static AppTopBarChrome? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<AppTopBarChrome>();
+
+  @override
+  bool updateShouldNotify(AppTopBarChrome old) =>
+      old.leadingInset != leadingInset ||
+      old.onDragStart != onDragStart ||
+      old.onDoubleTap != onDoubleTap ||
+      old.showDivider != showDivider;
+}
 
 /// The top bar of every native screen: the same height, padding, title style,
 /// back affordance (shown when the route can pop) and safe-area handling
@@ -48,12 +89,26 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
   Widget build(BuildContext context) {
     final c = context.appColors;
     final back = leading == null ? SectionBack._of(context) : null;
-    return AppBar(
+    final chrome = AppTopBarChrome.maybeOf(context);
+    final Widget? dragLayer =
+        chrome != null && (chrome.onDragStart != null || chrome.onDoubleTap != null)
+            ? GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onPanStart:
+                    chrome.onDragStart == null ? null : (_) => chrome.onDragStart!(),
+                onDoubleTap: chrome.onDoubleTap,
+              )
+            : null;
+    final bar = AppBar(
       backgroundColor: c.bgBody,
       surfaceTintColor: Colors.transparent,
       scrolledUnderElevation: 0,
       toolbarHeight: height,
       bottom: bottom,
+      shape: chrome != null && chrome.showDivider && bottom == null
+          ? Border(bottom: BorderSide(color: c.border))
+          : null,
+      flexibleSpace: dragLayer,
       centerTitle: false,
       titleSpacing: compact ? 4 : 16,
       leadingWidth: compact ? 48 : null,
@@ -71,6 +126,22 @@ class AppTopBar extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
       actions: [...actions, const SizedBox(width: 4)],
+    );
+    if (chrome == null) return bar;
+    final mq = MediaQuery.of(context);
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: chrome.leadingInset),
+      duration: const Duration(milliseconds: 200),
+      curve: Curves.easeOutCubic,
+      builder: (context, inset, child) => MediaQuery(
+        data: mq.copyWith(
+          padding: mq.padding.copyWith(
+            left: math.max(mq.padding.left, inset),
+          ),
+        ),
+        child: child!,
+      ),
+      child: bar,
     );
   }
 }
