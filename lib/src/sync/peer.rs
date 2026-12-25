@@ -114,6 +114,16 @@ pub fn set_auto_connect_enabled(enabled: bool) {
     });
 }
 
+static NETWORK_CHANGED: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+/// The device may be on another network than before. Android tells only the
+/// Java side of an app about this, so there the app has to pass it on; without
+/// it the endpoint keeps announcing addresses that no longer reach it. Harmless
+/// when nothing changed.
+pub fn network_changed() {
+    NETWORK_CHANGED.notify_one();
+}
+
 /// Start the Iroh peer node. Returns the NodeID and a Router that must be kept alive.
 ///
 /// The NodeID is persistent — derived from a secret key stored in the DB.
@@ -207,6 +217,15 @@ pub async fn start_on(
 
     // Start live sync — watches for local changes, pushes to connected peers
     start_live_sync(bg_store.clone());
+
+    tokio::spawn(async {
+        loop {
+            NETWORK_CHANGED.notified().await;
+            if let Some(endpoint) = self::endpoint() {
+                endpoint.network_change().await;
+            }
+        }
+    });
 
     // Auto-connect to known peers in background, retry until connected
     let auto_store = bg_store;
@@ -2727,7 +2746,8 @@ async fn dial_and_sync(
             tracing::error!("[sync] connect timed out to {remote_short}");
             return Err(format!(
                 "Iroh connect to {remote_short} timed out after {}s. \
-                 Is the other device online, on the network, and running the app?",
+                 Is the app open on the other device, with an internet connection \
+                 and the latest version?",
                 CONNECT_TIMEOUT.as_secs()
             )
             .into());
