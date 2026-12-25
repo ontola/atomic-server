@@ -135,7 +135,11 @@ export async function newColumns(
  * Nor does one that was taken off the class before: rows may still hold values
  * from then.
  *
- * Throws before writing when a column of that name has another datatype.
+ * An update that was cut off can be repeated. When that was after the ontology
+ * was saved and before the class was, the new columns get no constraints.
+ *
+ * Throws before writing when a column of that name has another datatype, or
+ * when one of the class's columns cannot be read.
  */
 export async function addColumns(
   store: SchemaStore,
@@ -147,6 +151,10 @@ export async function addColumns(
     list => (rowClass.get(list) as string[] | undefined) ?? [],
   );
   const columns = await Promise.all(listed.map(s => store.getResource(s)));
+  // Not read is not the same as not there: a second column with that name would
+  // leave the app two to choose from.
+  const unread = columns.find(column => column.error);
+  if (unread) throw unread.error;
   const { properties } = core;
 
   const missing = plan.properties.filter(({ shortname, datatype }) => {

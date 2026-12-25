@@ -353,6 +353,30 @@ describe('updating an app to a version with columns', () => {
     expect([...fake.resources]).toEqual(before);
   });
 
+  it('changes nothing when a column could not be read', async () => {
+    const fake = fakeSchemaStore();
+    const { app, rowClass } = await install(fake, '0.1.0', RECIPES);
+    const { servings } = columnsOf(fake, rowClass);
+    const before = columnsOf(fake, rowClass);
+    const getResource = fake.store.getResource.bind(fake.store);
+    fake.store.getResource = async subject =>
+      subject === servings
+        ? {
+            subject,
+            error: new Error('offline'),
+            get: () => undefined,
+            set: async () => undefined,
+            save: async () => undefined,
+          }
+        : getResource(subject);
+
+    await expect(update(fake, app, '0.2.0', RECIPES)).rejects.toThrow(
+      'offline',
+    );
+    expect(columnsOf(fake, rowClass)).toEqual(before);
+    expect(fake.resources.get(rowClass)?.[recommends]).not.toContain(servings);
+  });
+
   it('completes when it was cut off at any save', async () => {
     const whole = fakeSchemaStore();
     const made = await install(whole, '0.1.0');
