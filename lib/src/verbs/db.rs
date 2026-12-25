@@ -16,7 +16,9 @@ use std::collections::HashMap;
 use async_trait::async_trait;
 use serde_json::{Map, Value};
 
-use super::Backend;
+use super::{refs, Backend};
+#[cfg(not(target_arch = "wasm32"))]
+use super::{TaskFilter, TaskList};
 use crate::{
     agents::{Agent, ForAgent},
     atoms::Atom,
@@ -264,6 +266,32 @@ pub fn expand_refs(db: &Db, script: &str) -> String {
     out
 }
 
+/// The classes defined somewhere inside `scope`, a drive or a folder: those
+/// stamped with that drive and those whose parents lead to it. The query
+/// index only knows the stamp, which is wrong on a class that was moved or
+/// imported from another drive.
+pub fn classes_in(db: &Db, scope: &str) -> AtomicResult<Vec<String>> {
+    let opts = crate::client::search::SearchOpts {
+        limit: Some(1000),
+        parents: Some(vec![scope.to_string()]),
+        filter_pairs: Some(vec![(urls::IS_A.to_string(), urls::CLASS.to_string())]),
+        ..Default::default()
+    };
+    Ok(crate::search::query(db, "", &opts)?
+        .into_iter()
+        .map(|hit| hit.subject.to_string())
+        .collect())
+}
+
+/// A connection has no time zone: its days are UTC.
+#[cfg(not(target_arch = "wasm32"))]
+fn utc_clock() -> crate::host::tasks::Clock {
+    crate::host::tasks::Clock {
+        now: crate::utils::now(),
+        local_day: |ms| ms.div_euclid(86_400_000),
+    }
+}
+
 /// The verbs against a [`Db`], as one agent.
 pub struct DbBackend<'a> {
     store: LocalStore<'a>,
@@ -273,6 +301,12 @@ pub struct DbBackend<'a> {
     /// Who signs. `None`: this connection may only read.
     signer: Option<Agent>,
     drive: Option<String>,
+    /// Every drive this connection works with.
+    drives: Vec<String>,
+    /// Who the agent acts for, when that is somebody else.
+    person: Option<String>,
+    /// Print the start of a subject in listings, and take it back.
+    short_ids: bool,
     /// The URL this node is known by, for subjects in what it prints.
     origin: String,
     exports: Option<&'a dyn Exports>,
@@ -293,6 +327,9 @@ impl<'a> DbBackend<'a> {
             agent_subject: agent_subject.to_string(),
             signer: None,
             drive: None,
+            drives: Vec::new(),
+            person: None,
+            short_ids: false,
             origin: origin.trim_end_matches('/').to_string(),
             exports: None,
             gate: None,
@@ -324,6 +361,25 @@ impl<'a> DbBackend<'a> {
         self
     }
 
+    /// Every drive the connection works with, for what looks in all of them.
+    pub fn with_drives(mut self, drives: Vec<String>) -> Self {
+        self.drives = drives;
+        self
+    }
+
+    /// The person the agent acts for.
+    pub fn with_person(mut self, person: &str) -> Self {
+        self.person = Some(person.to_string());
+        self
+    }
+
+    /// Prints short refs in listings, and takes them wherever a subject may
+    /// be given ([`super::refs`]).
+    pub fn with_short_ids(mut self) -> Self {
+        self.short_ids = true;
+        self
+    }
+
     pub fn with_exports(mut self, exports: &'a dyn Exports) -> Self {
         self.exports = Some(exports);
         self
@@ -336,6 +392,37 @@ impl<'a> DbBackend<'a> {
 
     fn db(&self) -> &'a Db {
         self.store.0
+    }
+
+    /// The one resource the agent may read whose subject starts with
+    /// `prefix`. A resource it may not read is as absent as one that does
+    /// not exist.
+    async fn starting_with(&self, prefix: String) -> AtomicResult<Option<String>> {
+        let mut found = Vec::new();
+        for subject in self.db().subjects_with_prefix(&prefix, 50) {
+            let Ok(resource) = self.db().get_resource_shallow(&subject.as_str().into()) else {
+                continue;
+            };
+            if crate::hierarchy::check_read(&self.store, &resource, &self.for_agent)
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            if subject == prefix {
+                return Ok(Some(subject));
+            }
+            found.push(subject);
+        }
+        if found.len() > 1 {
+            return Err(format!(
+                "{prefix} is the start of {} subjects: {}. Give more of the one you mean.",
+                found.len(),
+                found.join(", ")
+            )
+            .into());
+        }
+        Ok(found.pop())
     }
 
     /// A store error as a sentence that names the agent and the subject.
@@ -388,6 +475,138 @@ impl<'a> Backend for DbBackend<'a> {
 
     fn default_drive(&self) -> Option<String> {
         self.drive.clone()
+    }
+
+    fn drives(&self) -> Vec<String> {
+        let mut drives: Vec<String> = self.drive.iter().cloned().collect();
+        for drive in &self.drives {
+            if !drives.contains(drive) {
+                drives.push(drive.clone());
+            }
+        }
+        drives
+    }
+
+    fn person(&self) -> AtomicResult<String> {
+        Ok(self
+            .person
+            .clone()
+            .unwrap_or_else(|| self.agent_subject.clone()))
+    }
+
+    async fn short(&self, subject: &str) -> String {
+        match refs::short_ref(subject).filter(|_| self.short_ids) {
+            Some(short) if self.db().subjects_with_prefix(&short, 2).len() == 1 => short,
+            _ => subject.to_string(),
+        }
+    }
+
+    async fn expand(&self, text: &str) -> AtomicResult<String> {
+        if !self.short_ids {
+            return Ok(text.to_string());
+        }
+        refs::expand(text, |prefix| self.starting_with(prefix)).await
+    }
+
+    async fn items(&self, subject: &str) -> Option<Value> {
+        const MOST: usize = 500;
+        let mut query = Query::new_prop_val(urls::PARENT, subject);
+        query.for_agent = self.for_agent.clone();
+        query.include_nested = false;
+        query.exclude_trashed = true;
+        query.limit = Some(1);
+        query.count_limit = Some(MOST);
+        let found = self.db().query(&query).await.ok()?;
+        Some(match found.count_is_lower_bound {
+            true => Value::from(format!("{MOST}+")),
+            false => Value::from(found.count),
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn without(&self) -> &[&str] {
+        &[]
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn tasks(
+        &self,
+        drives: &[String],
+        filter: &TaskFilter,
+        stop: &dyn Fn() -> AtomicResult<()>,
+    ) -> AtomicResult<TaskList> {
+        crate::host::tasks::list_tasks(
+            self.db(),
+            &self.for_agent,
+            &self.person()?,
+            drives,
+            filter,
+            utc_clock(),
+            stop,
+        )
+        .await
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn mark_done(&self, task: &mut Resource, done: bool) -> AtomicResult<bool> {
+        use crate::host::tasks;
+        if !tasks::is_task(self.db(), task).await {
+            return Err(format!(
+                "{} is not a task: it has no status and nobody is responsible for it. Nothing was saved.",
+                task.get_subject()
+            )
+            .into());
+        }
+        let person = self.person()?;
+        tasks::mark_done(
+            self.db(),
+            task,
+            &self.agent_subject,
+            &person,
+            done,
+            utc_clock(),
+        )
+        .await
+    }
+
+    async fn classes(&self, drive: &str) -> AtomicResult<Vec<Value>> {
+        // A folder that was shared by itself: its rows use the classes of
+        // the drive it is in.
+        let scope = self
+            .db()
+            .get_resource_shallow(&drive.into())
+            .ok()
+            .and_then(|resource| resource.get_drive())
+            .map_or_else(|| drive.to_string(), |root| root.to_string());
+        let mut subjects = classes_in(self.db(), &scope)?;
+        if self.replica {
+            // A tab stores vocabulary without the parents that place it.
+            let params = [
+                ("property", urls::IS_A.to_string()),
+                ("value", urls::CLASS.to_string()),
+                ("page_size", "500".to_string()),
+                ("drive", scope),
+            ];
+            let stamped = self.query(&params, "the classes in the drive").await?;
+            for subject in stamped[urls::COLLECTION_MEMBERS]
+                .as_array()
+                .into_iter()
+                .flatten()
+            {
+                if let Some(subject) = subject.as_str().map(str::to_string) {
+                    if !subjects.contains(&subject) {
+                        subjects.push(subject);
+                    }
+                }
+            }
+        }
+        let mut classes = Vec::new();
+        for subject in subjects {
+            if let Ok(class) = self.get_json(&subject).await {
+                classes.push(class);
+            }
+        }
+        Ok(classes)
     }
 
     async fn get_json(&self, subject: &str) -> AtomicResult<Value> {

@@ -28,7 +28,7 @@ import { defaultPluginCatalogUrl } from '@helpers/pluginCatalogUrl';
 import { paths } from '../../routes/paths';
 import { constructOpenURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
-import { handOverAppKey } from '@chunks/AppPage/appAgent';
+import { finishNewApp } from '@chunks/AppPage/appAgent';
 import type { CatalogEntry } from './pluginCatalog';
 import { AppAvatar, AppCard, AppGrid, Muted } from './AppCard';
 import { usePackageReview } from './usePackageReview';
@@ -169,18 +169,7 @@ export function CatalogApps({
         onCreate: () => setBusy({ id: app.id, step: 'create' }),
       });
 
-      // As for an app from the New menu, failed key handovers stay encrypted
-      // locally and resume when this node reconnects and resources have synced.
-      try {
-        await handOverAppKey(store, {
-          drive,
-          app: created.app,
-          secret: created.secret,
-        });
-      } catch (error) {
-        store.notifyError(error);
-      }
-
+      await finishNewApp(store, drive, created);
       navigate(constructOpenURL(created.app));
     } catch (error) {
       toast.error(String(error instanceof Error ? error.message : error));

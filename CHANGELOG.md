@@ -9,6 +9,40 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Wear OS tasks app: "Speak in", at the bottom of the list, sets the language in which you say a new task, for a watch that is set to another language than the one you speak.
 
+- The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
+
+- Desktop app: the tray menu has "New Resource…" and "Settings…", which open in the main window on the drive you have open there.
+- Desktop app (macOS, Linux): while the virtual drive is on, the tray menu has "Open Virtual Drive", which opens `~/AtomicDrive` in the file manager. The item goes away when the drive is turned off.
+
+- Connected AI agents (MCP):
+  - `list_drives` says `canEdit: false` for a drive this server holds a copy of but does not host, with a note that the copy may be out of date and when it last changed. A refused change to such a drive says the same.
+  - `sh` has `tasks`, `finish` and `reopen`: the tasks in every shared drive, by person, status or due date, and ticking them off, also repeating ones. `$PERSON` is the person who approved the agent.
+  - A row needs no class: `create --parent TABLE` and `create_resource` with a table as parent take the table's row class and default values. Assignees can be given by name.
+  - A class is found by the same name in every tool. If several classes share it, the error lists each with its ontology or table.
+  - `find_schema` shows the fields of a class also when another class in the ontology has the same name.
+  - Listings in `sh` print short ids (`atomic:` and the first ten characters), which every command and tool accepts. `--full-ids` prints whole ones.
+  - `ls` on a table lists the rows first and its views last, and `ls -l` adds when each was changed and how many items it holds.
+- `atomic-cli`: `ls -l`, and `create --parent <table>` without `--class`.
+- `atomic_lib`: an ontology with classes of the same name exports to JSON Schema, with a number behind the second name, and importing it again changes nothing.
+- An agent connected over MCP can build, test and debug an app: `app create`, `check`, `update`, `source`, `errors` and `open` in the `sh` tool, with the author's guide in `app --help`. `app check` runs the code on the server without data and names the line that is wrong. `app errors` shows what went wrong when people opened the app. A script may now be 256 KiB. See [Connect AI agents](docs/src/app/connect-ai-agents.md#build-an-app).
+- `POST /app-errors`: the web app of someone who may edit an app reports its errors to the server that hosts its drive. Nothing is reported for people who may only view the app. The server keeps the last 50 per app for 30 days, without who ran into them, for those who may edit the app.
+
+- Flutter app: the app is now in the language of the phone (Dutch, German, French, Spanish or Indonesian) instead of always in English. The sign-in screen, the menu and the bottom bar are translated; some other screens still have English parts. A page that takes a while to open, such as the one that makes a table, shows a spinner instead of an empty screen.
+
+- Desktop app: when you move to a new computer and the app's data comes along (Migration Assistant, a copied folder), the new computer becomes a device of its own. The old and the new one were the same device to the others, so pairing and sync between them or with a phone kept failing. Your drives, sign-in, paired devices and unsent changes stay. If both computers are already in use, open the app on one, then restart it on the other. A server keeps its device id when you move its data folder.
+- Desktop app: it is in the list of devices of your atomic.place account again, so your other computers find it after you sign in, without a pairing code. It had stopped adding itself.
+
+- Installed plugins keep working after a server changes its public name (`ATOMIC_SERVER_URL`). Private plugins installed under the old name stopped loading.
+- The User page of the native app now separates the server of the open drive (**Server for** and its name) from **Your devices**, which are for all your drives. **In use** marks the server of that drive, and a drive without one says so. Opening a drive connects to its own server; before, its changes could keep waiting on the device. atomic.place has its own card on top. When your account hosts the drive there, one button, **Switch to atomic.place**, moves that drive, and copies it there first if it is missing. If that fails, the server you used stays in use. When the drive is not hosted there yet, the card says so. Other servers are marked **Self-hosted**. The old address `node1.atomicserver.eu` is now shown and used as `node1.atomic.place`, also on a phone that had saved the old one.
+
+- Reading in a drive from Cloud Vault, after the download, is about three times faster. One damaged or unusable entry no longer stops the whole restore.
+- A full backup that lacks something, because a document could not be read or another device's backup was not fetched yet, no longer makes Cloud Vault delete the older history that has it.
+- A drive is restored from Cloud Vault only once at a time, and opens before all its files are in. If something could not be restored, a message says so. See the [browser changelog](browser/CHANGELOG.md).
+
+- Notifications: when you have both the private drive that belongs to your key and an older one, the Inbox in the first is used. In Flutter apps `Inbox.open` opens that one too, and `Inbox.addressElsewhere` tells the app to ask for your address again when it was set in the other drive.
+
+- `atomic_sync_web`: something followed on its own that was deleted, or no longer shared, while the page was offline now leaves the page after reconnecting. It stayed visible before.
+
 ## [v0.42.3] - 2026-12-25
 
 - My tasks in the desktop app no longer says that you have no tasks when a drive is on another server or not on this device yet. It asks the server that has the drive, and you can remove old drives whose server is gone from your list right there. See the [browser changelog](browser/CHANGELOG.md) ([#3218](https://github.com/ontola/atomic-server/pull/3218)).

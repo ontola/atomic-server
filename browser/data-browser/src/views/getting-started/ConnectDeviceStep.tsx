@@ -304,7 +304,7 @@ export function ConnectDeviceStep({
 
     try {
       // `restore` reports its own failure through `vault.error`.
-      if (!(await vault.restore())) {
+      if (!(await vault.restore(undefined, { filesInBackground: true }))) {
         onRestoring?.(false);
 
         return;

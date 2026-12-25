@@ -6,6 +6,41 @@ use tauri::{
 };
 use tauri_plugin_opener::OpenerExt;
 
+/// The tray menu and its "Open Virtual Drive" item, which is in the menu only
+/// while the virtual drive is mounted.
+#[cfg(unix)]
+struct TrayMenu {
+  menu: Menu<tauri::Wry>,
+  virtual_drive: MenuItem<tauri::Wry>,
+  /// Where the item goes: after "Settings…".
+  position: usize,
+  shown: std::sync::Mutex<bool>,
+}
+
+/// Adds "Open Virtual Drive" to the tray menu while the drive is mounted and
+/// takes it out again when it is not. Safe to call from any thread and with an
+/// unchanged state.
+#[cfg(unix)]
+pub fn set_virtual_drive_mounted(app: &tauri::AppHandle, mounted: bool) {
+  use tauri::Manager;
+  let Some(tray) = app.try_state::<TrayMenu>() else {
+    return;
+  };
+  let mut shown = tray.shown.lock().unwrap_or_else(|e| e.into_inner());
+  if *shown == mounted {
+    return;
+  }
+  let result = if mounted {
+    tray.menu.insert(&tray.virtual_drive, tray.position)
+  } else {
+    tray.menu.remove(&tray.virtual_drive)
+  };
+  match result {
+    Ok(()) => *shown = mounted,
+    Err(error) => eprintln!("[tray] could not update the virtual drive item: {error}"),
+  }
+}
+
 /// The app's ONLY tray icon.
 ///
 /// Deliberately not declared in `tauri.conf.json` as well: an `app.trayIcon`
@@ -30,6 +65,8 @@ pub fn setup(
   #[cfg(not(target_os = "linux"))]
   let search_label = "Open search";
   let search = MenuItem::with_id(app, "search", search_label, true, accelerator)?;
+  let new = MenuItem::with_id(app, "new", "New Resource…", true, None::<&str>)?;
+  let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
   let browser = MenuItem::with_id(app, "browser", "Open in browser", true, None::<&str>)?;
   let config_item = MenuItem::with_id(app, "config", "Config folder", true, None::<&str>)?;
   let docs = MenuItem::with_id(app, "docs", "Atomic Data Docs", true, None::<&str>)?;
@@ -38,7 +75,17 @@ pub fn setup(
 
   let menu = Menu::with_items(
     app,
-    &[&open, &search, &browser, &config_item, &docs, &sep, &quit],
+    &[
+      &open,
+      &search,
+      &new,
+      &settings,
+      &browser,
+      &config_item,
+      &docs,
+      &sep,
+      &quit,
+    ],
   )?;
   // A development build often runs next to the installed app, with the same icon.
   let name = if cfg!(debug_assertions) {
@@ -49,6 +96,29 @@ pub fn setup(
   if cfg!(debug_assertions) {
     menu.prepend(&PredefinedMenuItem::separator(app)?)?;
     menu.prepend(&MenuItem::new(app, name, false, None::<&str>)?)?;
+  }
+
+  // Not in the menu until the virtual drive is mounted.
+  #[cfg(unix)]
+  {
+    use tauri::Manager;
+    let position = menu
+      .items()?
+      .iter()
+      .position(|i| i.id() == "browser")
+      .unwrap_or(0);
+    app.manage(TrayMenu {
+      menu: menu.clone(),
+      virtual_drive: MenuItem::with_id(
+        app,
+        "virtual-drive",
+        "Open Virtual Drive",
+        true,
+        None::<&str>,
+      )?,
+      position,
+      shown: std::sync::Mutex::new(false),
+    });
   }
 
   let origin = config.get_origin();
@@ -71,6 +141,15 @@ pub fn setup(
       "quit" => app.exit(0),
       "open" => crate::show_main_window(app),
       "search" => launcher::request(app, launcher::Request::Show),
+      // Run the main window's app menu actions, on its active drive.
+      "new" => launcher::launcher_run(app.clone(), "app-new-resource".into()),
+      "settings" => launcher::launcher_run(app.clone(), "app-open-settings".into()),
+      #[cfg(unix)]
+      "virtual-drive" => {
+        if let Err(error) = crate::vfs::open_mount() {
+          eprintln!("[tray] could not open the virtual drive: {error}");
+        }
+      }
       "browser" => {
         app.opener().open_url(&origin, None::<&str>).unwrap();
       }

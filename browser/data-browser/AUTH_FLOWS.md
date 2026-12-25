@@ -28,6 +28,7 @@ not prevent signing in with an agent secret, including while offline.
 | Portal Add passkey, recovery backup exists | Open `/app/settings?section=account` to manage the encrypted account backup. |
 | `/app/settings?section=account` without a local agent (`/app/agent` redirects there) | `/app/welcome?return_to=agent` opens sign-in, then returns to `/app/settings?section=account`. Managing a passkey does not require restoring all workspace data. |
 | Portal account differs from the local agent, disposable local identity | Reconciliation opens `/app/welcome?step=signin`; preserve `return_to=agent` when coming from settings. |
+| Sign-in link mailed from the web app (`next=app` on the portal) | The portal opens `/app/welcome?step=signin&email=…`. A browser that holds the account’s own identity goes straight into the app; any other gets the sign-in step. An account with no identity, backup or drive opens identity creation (`from_portal`). |
 | Same mismatch, local identity has a workspace | Ask before switching; choosing the account follows the unlock route above. |
 | Sign-in explicitly selects a different secret | Release the conflicting portal session using the existing secret-sign-in handler. Outdated reconciliation results cannot navigate, bind an identity, or repoint the server. |
 | Invitation for an existing account | `invite` opens recovery and resumes the invitation after unlock. Invitations and requested drives take precedence over settings continuation. |

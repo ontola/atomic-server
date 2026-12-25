@@ -13,7 +13,7 @@ import {
   mergeImportedIntoStore,
   readVaultSnapshot,
   restoreDrive,
-  restoreDriveBlobs,
+  restoreDriveFiles,
   type BlobRestoreOutcome,
   type RestoreOutcome,
   type ScratchVaultDb,
@@ -369,7 +369,7 @@ export async function restoreDriveToSnapshot({
   // The snapshot's resources name its files; their bytes come from the vault.
   // Done before reporting failures so a partial restore still brings back the
   // files it can.
-  outcome.blobs = await restoreDriveBlobs({
+  outcome.blobs = await restoreDriveFiles({
     db,
     driveSubject: drive,
     drivePseudonym,

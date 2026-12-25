@@ -5,6 +5,9 @@
 * **Changed:** needs `flutter_secure_storage` 10 or 11. Coming from 9, ship your
   app with 10 first; see "Identity, restart and sync" in the README. A secret
   that cannot be read is reported, never wiped.
+* `Inbox.open` finds the signed-in person's private drive by itself
+  (`AtomicStore.privateDriveSubject`). **Changed:** a `BridgeResourceApi` of
+  your own has to implement `privateDriveSubject`.
 * `node.log`: many small records under a resource, as entries of a log.
 * `node.apps`: an app's own messages and datagrams to another device of the
   drive.
@@ -18,6 +21,8 @@
   devices. **Changed:** a `Peers` of your own has to implement `stop`.
 * An invite link without a server can name the inviter's devices:
   `inviteLink(null, target, nodes: [...])`. Opening it tries those first.
+* On macOS, Windows and Linux an app whose data was copied to another computer
+  gets its own node id there, so the two no longer count as one device.
 * `backgroundActivity().drives`: with which device or server each drive syncs,
   how many items arrived, and whether the last attempt completed.
 * `VaultBackup` backs the signed-in person's own drives, with their files, up to

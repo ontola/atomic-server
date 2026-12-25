@@ -1,9 +1,8 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText;
 import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, Perf, tOf;
+    show AppColorsExt, AtomicSpinner, ErrorText, Perf, tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -90,6 +89,10 @@ class ResourceView extends StatefulWidget {
   static Duration revealWarm = const Duration(milliseconds: 2000);
   @visibleForTesting
   static Duration revealCold = const Duration(seconds: 8);
+
+  /// The same for a page of the app's own ([path]), which is always loaded
+  /// from the start and shows a spinner meanwhile.
+  static const revealPath = Duration(seconds: 20);
 
   /// How long a transparent page ([menuAnchor]) may show nothing: it lies
   /// over the screen below and takes its taps.
@@ -209,8 +212,8 @@ class _ResourceViewState extends State<ResourceView>
 
   /// Whether the web view is shown. Until then a [ResourceSkeleton] in the
   /// page's colours covers it (the resource's title where the page's header
-  /// will be), never a black box or a spinner: a page that was told to open
-  /// a resource first shows the last one, or its own loading state.
+  /// will be), never a black box: a page that was told to open a
+  /// resource first shows the last one, or its own loading state.
   bool _revealed = true;
 
   /// The placeholder is gone (faded out).
@@ -249,12 +252,15 @@ class _ResourceViewState extends State<ResourceView>
     AppSidebarIcons.show.addListener(_tellSidebarIcons);
     _changes = widget.api.resourceChanges?.listen(_tellChanged);
     widget.api.storeChanges?.addListener(_storeChanged);
-    // A resource page in a real web view starts covered; a page of the app's
-    // own (settings) and a test's page do not.
-    if (widget.path == null && !_menuOnly) {
+    // A page in a real web view starts covered; a test's page does not.
+    if (!_menuOnly) {
       _revealed = false;
       _skeletonGone = false;
-      _revealCap = Timer(ResourceView.revealCold, _reveal);
+      _revealCap = Timer(
+          widget.path == null
+              ? ResourceView.revealCold
+              : ResourceView.revealPath,
+          _reveal);
     }
     if (_menuOnly) {
       _menuCap = Timer(ResourceView.menuCap, () {
@@ -348,6 +354,7 @@ class _ResourceViewState extends State<ResourceView>
   void _watchReveal() {
     if (_revealed || _revealWatched) return;
     _revealWatched = true;
+    if (widget.path case final path?) return _watchPath(path);
     final subject = jsonEncode(widget.subject);
     final title = jsonEncode(widget.title);
     // Shown once the page's main is the resource's and has its content: no
@@ -369,6 +376,24 @@ class _ResourceViewState extends State<ResourceView>
             'else{done();return}'
             'if(Date.now()-t>1500){why="cap, "+why;done();return}'
             'setTimeout(c,16)}c()})()')
+        .catchError((_) {}));
+  }
+
+  /// The same for a page of the app's own: until it shows anything, and one
+  /// that starts making something ([practiceNewPath]) until its dialog
+  /// or the new resource is up.
+  /// After 5 s whatever the page does show is better than the spinner.
+  void _watchPath(String path) {
+    final dialog = Uri.parse(path).queryParameters.containsKey('create');
+    unawaited(_page
+        ?.runJavaScript('(function(){var t=Date.now();function c(){'
+            'var m=document.querySelector("main");'
+            'if(document.querySelector("dialog[open],main[about]")||'
+            '(!$dialog&&m&&m.innerText.trim())||'
+            '(Date.now()-t>5000&&document.body.innerText.trim())){'
+            '${_post('{method:"revealed",ms:Date.now()-t}')};return}'
+            'if(Date.now()-t<${ResourceView.revealPath.inMilliseconds})'
+            'setTimeout(c,32)}c()})()')
         .catchError((_) {}));
   }
 
@@ -1470,7 +1495,8 @@ class _ResourceViewState extends State<ResourceView>
                                   setState(() => _skeletonGone = true);
                                 }
                               },
-                              child: const ResourceSkeleton(),
+                              child: ResourceSkeleton(
+                                  spinner: widget.path != null),
                             ),
                           ),
                         // The resource's menu, in the header's top right corner.
@@ -1529,7 +1555,10 @@ final Map<String, String> knownDriveNames = {};
 /// the titles the app passed ([_ResourceViewState._crumbHint]), and from then
 /// on this covers only the part under it.
 class ResourceSkeleton extends StatelessWidget {
-  const ResourceSkeleton({super.key});
+  /// For a page that takes longer than a resource's to load.
+  final bool spinner;
+
+  const ResourceSkeleton({super.key, this.spinner = false});
 
   static const headerHeight = kEmbedNavBarHeight;
 
@@ -1539,6 +1568,17 @@ class ResourceSkeleton extends StatelessWidget {
         color: Theme.of(context).brightness == Brightness.dark
             ? Colors.black
             : Colors.white,
+        child: spinner
+            // Not for a page that is there at once.
+            ? TweenAnimationBuilder<double>(
+                tween: Tween(begin: 0, end: 1),
+                duration: const Duration(milliseconds: 600),
+                curve: const Interval(0.6, 1),
+                builder: (_, opacity, child) =>
+                    Opacity(opacity: opacity, child: child),
+                child: const Center(child: AtomicSpinner()),
+              )
+            : null,
       );
 }
 

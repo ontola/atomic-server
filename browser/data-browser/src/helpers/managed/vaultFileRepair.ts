@@ -1,5 +1,5 @@
 import {
-  restoreDriveBlobs,
+  restoreDriveFiles,
   type DriveKeyHandle,
   type VaultCapableDb,
 } from './vault';
@@ -33,7 +33,9 @@ export type FileRepairOutcome = {
  * Only file contents. No history is imported, so nothing in the drive changes,
  * and the database stores a file only if its BLAKE3 hash is one asked for. One
  * pass over the stored files, one at a time, which ends once everything is
- * found. Safe to run again: what came back is no longer missing.
+ * found. Safe to run again: what came back is no longer missing. Waits for its
+ * turn after files that are already coming in ({@link restoreDriveFiles}), and
+ * then fetches only what those left missing.
  */
 export async function repairDriveFiles({
   db,
@@ -53,7 +55,7 @@ export async function repairDriveFiles({
   const hashes = await missingDriveFiles(db, driveSubject);
 
   if (hashes.length > 0) {
-    await restoreDriveBlobs({
+    await restoreDriveFiles({
       db,
       driveSubject,
       drivePseudonym,

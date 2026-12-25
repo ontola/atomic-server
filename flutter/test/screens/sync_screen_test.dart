@@ -60,6 +60,14 @@ class _Servers extends shared.AtomicServerBackend {
   Future<int> pushWorkspace(String url) async => 0;
 }
 
+class _NotHosted extends _Servers {
+  @override
+  Future<String?> hostingProvider() async => 'https://portal.example';
+  @override
+  Future<shared.DriveHosting> driveHosting() async =>
+      const shared.DriveHosting.notHosted();
+}
+
 class _Backend extends shared.AtomicSettingsBackend {
   final shared.AtomicServerBackend? _servers;
   final List<String> switched = [];
@@ -195,7 +203,7 @@ void main() {
 
   testWidgets('lists unpaired connected devices, display only', (tester) async {
     // The This device card has grown (storage, background activity): give the
-    // page room so the Devices section is built.
+    // page room so the devices section is built.
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -247,7 +255,7 @@ void main() {
     expect(find.text('J'), findsOneWidget);
     expect(find.text('This device'), findsOneWidget);
     expect(find.text('Pixel'), findsOneWidget);
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Your devices'), findsOneWidget);
     // Only the current workspace shows; the others are in the switcher.
     expect(find.text('Private'), findsOneWidget);
     expect(find.text('Team'), findsNothing);
@@ -713,6 +721,39 @@ void main() {
     expect(find.text('portal page'), findsOneWidget);
     expect(page!.cookies, isEmpty);
   });
+
+  for (final platform in [TargetPlatform.iOS, TargetPlatform.android]) {
+    testWidgets(
+        'a drive that is not hosted can be set up, not on iOS: $platform',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      debugDefaultTargetPlatformOverride = platform;
+      ResourceWebView? opened;
+      await tester.pumpWidget(_app(SyncScreen(
+        backend: _Backend(servers: _NotHosted()),
+        loadAccount: (_) async => null,
+        portalCookie: (_) async => 'cookie',
+        portalPage: (page) {
+          opened = page;
+          return const Scaffold(body: Text('portal'));
+        },
+      )));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('not on portal.example yet'), findsOneWidget);
+      final setUp = find.text('Set up on portal.example');
+      if (platform == TargetPlatform.iOS) {
+        expect(setUp, findsNothing);
+      } else {
+        await tester.tap(setUp);
+        await tester.pumpAndSettle();
+        expect(opened!.url, startsWith('https://portal.example/'));
+        expect(opened!.cookies.single.value, 'cookie');
+      }
+      debugDefaultTargetPlatformOverride = null;
+    });
+  }
 
   testWidgets('iOS shows no way to the portal, which sells credits',
       (tester) async {

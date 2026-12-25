@@ -182,6 +182,7 @@ export {
   isNotEnrolledError,
   type OutboxEntry,
   type OutboxDrainContext,
+  isDefiniteRefusal,
 } from './local-outbox.js';
 export {
   perfMark,
@@ -300,6 +301,7 @@ export {
   schemaValue,
   createApp,
   createAppShell,
+  createLocalFirstApp,
   describeApp,
   reissueAppKey,
   setAppTables,
@@ -308,6 +310,7 @@ export {
   type CreateAppOptions,
   type CreatedApp,
   type CreatedAppShell,
+  type LocalFirstApp,
   type ReissuedAppKey,
 } from './plugin-app.js';
 export {

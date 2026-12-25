@@ -282,6 +282,13 @@ project-management module.
   `chunks/PluginRuns/syncablePlatform.test.ts` (also on `develop`); move it
   aside while settling.
 
+## For agents
+
+The agent shell has `tasks`, `finish` and `reopen` on `host::tasks`; see "Tasks"
+in [`agent-shell.md`](./agent-shell.md). `host/tasks/list.rs` lists tasks over
+several drives for one reader, whoever they are assigned to; `my_tasks` stays
+the list of one person.
+
 ## Follow-ups
 
 - [x] Playwright coverage for My tasks and New task in `my-tasks.spec.ts`.

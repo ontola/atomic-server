@@ -1,8 +1,37 @@
 import { test, expect } from './fixtures';
-import { before, newResource, setTitle, typeInSearch } from './test-utils';
+import {
+  before,
+  newResource,
+  openSearchOverlay,
+  setTitle,
+  typeInSearch,
+} from './test-utils';
 
 test.describe('command palette actions', () => {
   test.beforeEach(before);
+
+  test('desktop menu actions close search and use the active drive', async ({
+    page,
+  }) => {
+    const drive = await page.evaluate(() => window.store.getDrive());
+    const run = (id: string) =>
+      page.evaluate(itemId => {
+        window.dispatchEvent(
+          new CustomEvent('atomic-launcher-run', { detail: itemId }),
+        );
+      }, id);
+
+    const input = await openSearchOverlay(page);
+    await run('app-open-settings');
+    await expect(input).toBeHidden();
+    await expect(page).toHaveURL(url => url.pathname === '/app/settings');
+    await run('app-new-resource');
+    await expect(page).toHaveURL(
+      url =>
+        url.pathname === '/app/new' &&
+        url.searchParams.get('parentSubject') === drive,
+    );
+  });
 
   test('cmd+k shows matching registry actions and runs one', async ({
     page,

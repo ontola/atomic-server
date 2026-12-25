@@ -952,9 +952,11 @@ impl<H: Host> Shell<H> {
                     "ls" => {
                         let paths: Vec<&String> =
                             args.iter().filter(|a| !a.starts_with('-')).collect();
+                        // The data verb has `-l` too; other short flags are
+                        // for files only.
                         let file_flags = args
                             .iter()
-                            .any(|a| a.starts_with('-') && !a.starts_with("--"));
+                            .any(|a| a.starts_with('-') && !a.starts_with("--") && a != "-l");
                         // `--limit 5`, `--as json`: only the data verb has
                         // long options, and their values are not paths.
                         let long_options = args

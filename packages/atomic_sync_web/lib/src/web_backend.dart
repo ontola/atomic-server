@@ -9,7 +9,12 @@ import 'typed.dart';
 /// The [StoreBackend] over `@tomic/lib`: what was followed is in memory,
 /// writes go to the server at once and fail when it cannot be reached.
 class WebStoreBackend
-    implements StoreBackend, CommentsBackend, FilesBackend, ListsBackend {
+    implements
+        StoreBackend,
+        CommentsBackend,
+        FilesBackend,
+        ListsBackend,
+        PrivateDriveBackend {
   WebStoreBackend(this._bridge);
 
   final AtomicWebBridge _bridge;
@@ -54,6 +59,15 @@ class WebStoreBackend
   @override
   Future<String> createDrive(String name) async =>
       await _bridge.call('createDrive', [name]) as String;
+
+  @override
+  Future<String?> privateDriveSubject() async {
+    try {
+      return await _bridge.call('homeDrive') as String?;
+    } on StoreException {
+      return null; // Nobody is signed in.
+    }
+  }
 
   @override
   Future<void> destroyResource(String subject) =>

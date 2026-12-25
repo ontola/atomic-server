@@ -118,7 +118,7 @@ pub async fn handle_mint_view_token(
     check_read(store, &resource, &agent).await?;
 
     let now = atomic_lib::utils::now();
-    let code = blake3::hash(drive_plugin_code(&appstate, &resource).await?.as_bytes());
+    let code = code_hash(&appstate, &resource).await?;
     let token = appstate
         .view_tokens
         .mint(&body.drive, &body.plugin, code, now);
@@ -331,8 +331,11 @@ try {{
 // reporter exists by the time a load-time throw looks for it.
 {transport}
 
-window.__atomicReportError = function (error, phase) {{
+window.__atomicReportError = function (error, phase, where) {{
   var message = error && error.message ? error.message : String(error);
+  var stack = error && error.stack ? String(error.stack) : '';
+  // A syntax error's own stack does not name the line; the event does.
+  if (where && stack.indexOf(where) < 0) stack += (stack && '\n') + '    at ' + where;
 
   window.__atomicPost({{
     type: '__atomic_plugin_error',
@@ -341,13 +344,30 @@ window.__atomicReportError = function (error, phase) {{
     // The stack names the line, which is the difference between "it broke"
     // and a fix. It describes only the app's own source, which its author is
     // already allowed to read.
-    stack: error && error.stack ? String(error.stack) : undefined,
+    stack: stack || undefined,
   }});
 }};
 
 window.addEventListener('error', function (e) {{
-  window.__atomicReportError(e.error || e.message, 'runtime');
+  var where = e.filename && e.lineno ? e.filename + ':' + e.lineno + ':' + e.colno : undefined;
+  window.__atomicReportError(e.error || e.message, 'runtime', where);
 }});
+
+// What an app logs as an error it caught itself. The host keeps it for the
+// app's author and shows nobody anything.
+var consoleError = console.error;
+console.error = function () {{
+  consoleError.apply(console, arguments);
+  try {{
+    window.__atomicPost({{
+      type: '__atomic_plugin_console',
+      message: Array.prototype.map.call(arguments, function (value) {{
+        if (value && value.message) return String(value.name || 'Error') + ': ' + value.message;
+        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+      }}).join(' ').slice(0, 1000),
+    }});
+  }} catch (e) {{}}
+}};
 
 // A rejected promise nobody caught is the common shape here: the host refuses
 // a write the app is not allowed to make, and an app that never awaited the
@@ -577,6 +597,17 @@ async fn drive_plugin_code(
     }
 
     Err(AtomicServerError::bad_request("This plugin has no source"))
+}
+
+/// Names the code of a plugin: what a page is told with its token, and what it
+/// sends along with an error in the app (`app_errors`).
+pub(crate) async fn code_hash(
+    appstate: &AppState,
+    resource: &atomic_lib::Resource,
+) -> AtomicServerResult<blake3::Hash> {
+    Ok(blake3::hash(
+        drive_plugin_code(appstate, resource).await?.as_bytes(),
+    ))
 }
 
 /// A plugin's source, found through the drive's own vocabulary.

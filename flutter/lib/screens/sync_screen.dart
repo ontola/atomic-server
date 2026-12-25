@@ -134,6 +134,39 @@ Future<void> editOwnProfile(Future<void> Function(Widget page) push) async {
       editName: true));
 }
 
+/// Opens the portal already signed in as the agent, so the person does not
+/// meet a second login; without a cookie it opens as it always did.
+Future<void> _openPortal(
+  BuildContext context,
+  Uri portal, {
+  Future<String?> Function(Uri portal)? portalCookie,
+  Widget Function(ResourceWebView page)? portalPage,
+}) async {
+  final url = shared.AtomicAccountClient.portalDrivesUrl(portal);
+  String? cookie;
+  try {
+    cookie = await (portalCookie ?? AccountStore.portalCookie)(url);
+  } catch (_) {
+    cookie = null;
+  }
+  if (!context.mounted) return;
+  final page = ResourceWebView(
+    api: const AtomicAssistantApi(),
+    subject: url.toString(),
+    url: url.toString(),
+    title: url.host,
+    keepOnHost: true,
+    injectCss: portalChromeCss,
+    cookies: [
+      if (cookie != null && cookie.isNotEmpty)
+        WebViewCookie(name: 'session_token', value: cookie, domain: url.host),
+    ],
+  );
+  await Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => portalPage?.call(page) ?? page,
+  ));
+}
+
 /// Hides the portal's own top bar: the app already has its own.
 const portalChromeCss = 'nav.topbar{display:none!important}';
 
@@ -430,6 +463,11 @@ class _SyncScreenState extends State<SyncScreen> {
                 signInAsOther: _signInAsOther,
                 onSignedOut: () => Navigator.of(context).pop(true),
                 onCopied: _copied,
+                openHostingProvider: mayLinkToPurchases
+                    ? (provider) => _openPortal(context, provider,
+                        portalCookie: widget.portalCookie,
+                        portalPage: widget.portalPage)
+                    : null,
                 accountBuilder: (context, info) => Column(children: [
                   _AccountSection(
                     backend: _backend,
@@ -645,35 +683,12 @@ class _AccountSectionState extends State<_AccountSection> {
   void _fail(String what, Object e) =>
       shared.showErrorSnack(context, '$what: $e');
 
-  /// Opens the portal already signed in as the agent, so the person does not
-  /// meet a second login; without a cookie it opens as it always did.
-  Future<void> _openPortal(Uri portal) async {
-    final url = shared.AtomicAccountClient.portalDrivesUrl(portal);
+  Future<void> _manage(Uri portal) async {
     if (_openingPortal) return;
     setState(() => _openingPortal = true);
-    String? cookie;
-    try {
-      cookie = await (widget.portalCookie ?? AccountStore.portalCookie)(url);
-    } catch (_) {
-      cookie = null;
-    }
-    if (!mounted) return;
-    setState(() => _openingPortal = false);
-    final page = ResourceWebView(
-      api: const AtomicAssistantApi(),
-      subject: url.toString(),
-      url: url.toString(),
-      title: url.host,
-      keepOnHost: true,
-      injectCss: portalChromeCss,
-      cookies: [
-        if (cookie != null && cookie.isNotEmpty)
-          WebViewCookie(name: 'session_token', value: cookie, domain: url.host),
-      ],
-    );
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => widget.portalPage?.call(page) ?? page,
-    ));
+    await _openPortal(context, portal,
+        portalCookie: widget.portalCookie, portalPage: widget.portalPage);
+    if (mounted) setState(() => _openingPortal = false);
   }
 
   Future<void> _link(String portal) async {
@@ -788,7 +803,7 @@ class _AccountSectionState extends State<_AccountSection> {
           icon: Icons.open_in_new,
           title: 'Manage in the portal',
           trailing: _openingPortal ? const shared.SyncSpinner() : null,
-          onTap: () => _openPortal(account.portal),
+          onTap: () => _manage(account.portal),
         ),
       shared.SyncRow(
         icon: Icons.link_off,
