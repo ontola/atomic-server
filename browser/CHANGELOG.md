@@ -21,6 +21,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The progress of a restore follows the size of what is downloaded, so it no longer stays at 0% while one large backup comes in.
 - If part of a backup cannot be restored, the drive still opens and a message says what is missing. Nothing is removed from the backup.
 
+- An app in a marketplace can declare the columns of its rows (`app-schema` in its catalog entry). Installing it makes them real columns in the app's table, which you can sort, filter and edit, and two people who change different fields of a row both keep their change. Updating an app adds the columns the new version needs and leaves your own alone. It works in a drive without a server too.
+- `@tomic/lib`: `createApp` and `createLocalFirstApp` take `rowSchema`, the columns of the app's rows as an `OntologyInput` with one class. `parseCatalogApp` reads `app-schema` into `rowSchema`, and `updateCatalogApp` adds missing columns before it replaces the code.
+- When an app sets one value and removes another in one save, and the new value is refused, the old one is no longer lost.
+
 ## [v0.42.3] - 2026-12-25
 
 - My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
