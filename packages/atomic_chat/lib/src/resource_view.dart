@@ -134,6 +134,14 @@ class ResourceView extends StatefulWidget {
     this.reassign = false,
   });
 
+  /// Has every page, also one being closed, hand its edits to the store: for a
+  /// host that is about to sign in as somebody else. Takes [flushTimeout] at
+  /// most.
+  static Future<void> flushAll() => Future.wait([
+        ..._ResourceViewState._closing.values,
+        for (final view in _ResourceViewState._open) view._flush(),
+      ]);
+
   @override
   State<ResourceView> createState() => _ResourceViewState();
 }
@@ -213,7 +221,8 @@ class _ResourceViewState extends State<ResourceView>
 
   /// Pages that were closed while handing over their last edits: kept here
   /// (and answered) until they are done, so a close never cuts an edit off.
-  static final _closing = <EmbedPage>{};
+  static final _closing = <EmbedPage, Future<void>>{};
+  static final _open = <_ResourceViewState>{};
 
   /// Whether the web view is shown. Until then a [ResourceSkeleton] in the
   /// page's colours covers it (the resource's title where the page's header
@@ -250,6 +259,7 @@ class _ResourceViewState extends State<ResourceView>
   @override
   void initState() {
     super.initState();
+    _open.add(this);
     WidgetsBinding.instance.addObserver(this);
     _follow = ShellScope.maybeOf(context)?.follow ?? FollowController();
     _follow.addListener(_followChanged);
@@ -907,6 +917,7 @@ class _ResourceViewState extends State<ResourceView>
 
   @override
   void dispose() {
+    _open.remove(this);
     _revealCap?.cancel();
     _menuCap?.cancel();
     unawaited(_changes?.cancel());
@@ -929,11 +940,10 @@ class _ResourceViewState extends State<ResourceView>
     // under it): hand over what is left, keeping the page until it has.
     final page = _page;
     if (!_leaving && page != null) {
-      _closing.add(page);
-      unawaited(_flush(leaving: true).whenComplete(() {
-        _closing.remove(page);
+      _closing[page] = _flush(leaving: true).whenComplete(() {
+        unawaited(_closing.remove(page));
         _release(page);
-      }));
+      });
     } else if (page != null) {
       _release(page);
     }

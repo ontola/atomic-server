@@ -175,6 +175,11 @@ msgstr "Anmeldung mit dem Link fehlgeschlagen"
 msgid "Couldn't sync right now. We'll keep trying."
 msgstr "Synchronisieren klappt gerade nicht. Wir versuchen es weiter."
 
+#: ../../../flutter/lib/screens/account_list.dart
+#: ../lib/src/user_panel.dart
+msgid "Could not switch account"
+msgstr "Das Konto konnte nicht gewechselt werden"
+
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 msgid "OpenRouter API key"
 msgstr "OpenRouter-API-Schlüssel"
@@ -435,8 +440,8 @@ msgstr "Die E-Mail konnte nicht gesendet werden. Versuche es noch einmal."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 #: ../lib/src/user_panel.dart
-msgid "Sign in to another account"
-msgstr "Bei einem anderen Konto anmelden"
+msgid "Add account"
+msgstr "Konto hinzufügen"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Your data stays on this device.\nSync with others when you choose to."
@@ -814,7 +819,7 @@ msgstr "Das Konto konnte nicht verknüpft werden"
 
 #: ../../../flutter/lib/screens/sync_screen.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
+#: ../lib/src/account_row.dart
 msgid "Account"
 msgstr "Konto"
 
@@ -1006,6 +1011,10 @@ msgstr "Profilmenü"
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "View profile"
 msgstr "Profil ansehen"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Switch account"
+msgstr "Konto wechseln"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "All drives"
@@ -2535,6 +2544,10 @@ msgstr "Warten auf Freigabe …"
 msgid "Open in your browser"
 msgstr "Im Browser öffnen"
 
+#: ../lib/src/account_row.dart
+msgid "Switch to this account"
+msgstr "Zu diesem Konto wechseln"
+
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart
 msgid "Loading"
@@ -2892,6 +2905,26 @@ msgstr "Ein Browser kann nicht direkt mit einem Gerät synchronisieren. Verwende
 #: ../lib/src/error_texts.dart
 msgid "This device has no identity yet"
 msgstr "Dieses Gerät hat noch keine Identität"
+
+#: ../lib/src/error_texts.dart
+msgid "Another account is signed in now"
+msgstr "Jetzt ist ein anderes Konto angemeldet"
+
+#: ../lib/src/error_texts.dart
+msgid "This account is no longer on this device"
+msgstr "Dieses Konto ist nicht mehr auf diesem Gerät"
+
+#: ../lib/src/error_texts.dart
+msgid "This is not a secret key"
+msgstr "Das ist kein geheimer Schlüssel"
+
+#: ../lib/src/error_texts.dart
+msgid "Sign out of this account to remove it"
+msgstr "Melde dich von diesem Konto ab, um es zu entfernen"
+
+#: ../lib/src/error_texts.dart
+msgid "Secure storage holds other accounts"
+msgstr "Der sichere Speicher enthält andere Konten"
 
 #: ../lib/src/error_texts.dart
 msgid "The portal could not identify the account for this link"
@@ -3447,6 +3480,10 @@ msgid "Storage of {name}"
 msgstr "Speicher von {name}"
 
 #: ../lib/src/user_panel.dart
+msgid "Could not read the accounts on this device"
+msgstr "Die Konten auf diesem Gerät konnten nicht gelesen werden"
+
+#: ../lib/src/user_panel.dart
 msgid "Device name"
 msgstr "Gerätename"
 
@@ -3511,10 +3548,6 @@ msgid "Could not sign out"
 msgstr "Abmelden fehlgeschlagen"
 
 #: ../lib/src/user_panel.dart
-msgid "Could not switch account"
-msgstr "Das Konto konnte nicht gewechselt werden"
-
-#: ../lib/src/user_panel.dart
 msgid "New account"
 msgstr "Neues Konto"
 
@@ -3531,12 +3564,12 @@ msgid "This removes the secret key of this account from this device. Without a c
 msgstr "Das entfernt das Geheimnis dieses Kontos von diesem Gerät. Ohne eine Kopie davon kann hier niemand mehr die Daten öffnen. Speichere es also zuerst."
 
 #: ../lib/src/user_panel.dart
-msgid "Could not remove the account"
-msgstr "Das Konto konnte nicht entfernt werden"
+msgid "The data itself stays on this device."
+msgstr "Die Daten selbst bleiben auf diesem Gerät."
 
 #: ../lib/src/user_panel.dart
-msgid "Switch to this account"
-msgstr "Zu diesem Konto wechseln"
+msgid "Could not remove the account"
+msgstr "Das Konto konnte nicht entfernt werden"
 
 #: ../lib/src/user_panel.dart
 msgid "Remove from this device"
@@ -3605,6 +3638,10 @@ msgstr "Profil bearbeiten"
 #: ../lib/src/user_panel.dart
 msgid "Edit your name"
 msgstr "Deinen Namen bearbeiten"
+
+#: ../lib/src/user_panel.dart
+msgid "Sign in to another account"
+msgstr "Bei einem anderen Konto anmelden"
 
 #: ../lib/src/user_panel.dart
 msgid "Show secret key"

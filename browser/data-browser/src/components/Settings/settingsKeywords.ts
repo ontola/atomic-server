@@ -8,7 +8,7 @@
  */
 export const settingsKeywords = {
   profile:
-    'profile account name avatar picture user agent sign out log out logout login log in sign in uitloggen afmelden inloggen aanmelden',
+    'profile account name avatar picture user agent sign out log out logout login log in sign in uitloggen afmelden inloggen aanmelden switch account add another account other accounts wisselen ander account toevoegen',
   account:
     'security account check recovery passkey backup agent secret connected apps and keys api key token script sleutel sleutels mcp device lock idle forget email recovery herstel e-mail',
   drive:

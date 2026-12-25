@@ -30,6 +30,8 @@ const state = vi.hoisted(() => ({
   accountReady: vi.fn(),
   connectHosted: vi.fn(),
   recovery: vi.fn(),
+  kept: [] as { subject: string; details?: { name: string } }[],
+  switchTo: vi.fn(async () => true),
   account: null as { email: string } | null,
   hasData: true,
   drive: 'did:ad:home',
@@ -92,6 +94,16 @@ vi.mock('../../helpers/AppSettings', () => ({
 }));
 vi.mock('../../hooks/useNavigateWithTransition', () => ({
   useNavigateWithTransition: () => state.navigate,
+}));
+vi.mock('../../hooks/useKeptAccounts', () => ({
+  useKeptAccounts: () => ({
+    accounts: state.kept,
+    busy: false,
+    switchTo: state.switchTo,
+  }),
+}));
+vi.mock('../../helpers/accountSwitch', () => ({
+  listKeptAccounts: async () => state.kept,
 }));
 vi.mock('../../hooks/useWelcomeLayoutEffect', () => ({
   useWelcomeLayoutEffect: () => undefined,
@@ -272,6 +284,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.portal = 'https://portal.example';
   state.hosted = false;
+  state.kept = [];
   state.dockable = true;
   state.unavailable = false;
   state.startLocalIdentity.mockResolvedValue({
@@ -403,6 +416,23 @@ it('opens settings requests directly at unlock', async () => {
   expect(screen.getByLabelText('Agent secret')).toBeTruthy();
 });
 
+it('opens an account kept on this device with one click, and asks for another one to sign in', async () => {
+  state.kept = [{ subject: 'did:ad:agent:kept', details: { name: 'Work' } }];
+  // Without a session, the backup cached here is the kept account's own.
+  state.recovery.mockResolvedValue({
+    agent_subject: 'atomic:agent:kept',
+    owner_email: 'work@example.com',
+  });
+  await show('?step=signin');
+
+  await waitFor(() =>
+    expect(screen.getByText('or sign in to another account')).toBeTruthy(),
+  );
+  expect(screen.queryByText('work@example.com')).toBeNull();
+  expect(screen.getByLabelText('Agent secret')).toBeTruthy();
+  fireEvent.click(screen.getByTitle('Switch to Work'));
+  expect(state.switchTo).toHaveBeenCalledWith('did:ad:agent:kept');
+});
 it('preserves private-drive unlock', async () => {
   await show('?next=did%3Aad%3Ashared');
   expect(

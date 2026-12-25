@@ -29,6 +29,14 @@ pub(crate) fn node() -> Result<atomic_lib::runtime::AtomicNode, String> {
     Ok(atomic_lib::runtime::AtomicNode::from_db((**db()?).clone()))
 }
 
+/// [`node`] for a call that can take long: it signs as who is signed in now,
+/// also when the app switches to another account before it is done.
+pub(crate) fn node_as_now(db: &atomic_lib::Db) -> atomic_lib::runtime::AtomicNode {
+    use atomic_lib::Storelike;
+    let agent = db.get_default_agent().ok();
+    atomic_lib::runtime::AtomicNode::from_db(db.with_own_agent(agent))
+}
+
 /// Serialises `open_db`: two engines starting at once must not both open
 /// the file.
 #[cfg(not(target_arch = "wasm32"))]

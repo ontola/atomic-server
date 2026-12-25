@@ -259,6 +259,7 @@ msgstr "Compacte automatiquement la conversation lorsque les jetons d'entrée d�
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
@@ -1772,6 +1773,7 @@ msgid "Edit value"
 msgstr "Modifier la valeur"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SignInButton.tsx
@@ -1965,7 +1967,11 @@ msgstr "Nouvelle étiquette"
 msgid "Add tag"
 msgstr "Ajouter une étiquette"
 
+#. 0: name
+#. 0: keptAccountName(account)
 #. 0: entry.label
+#: ../data-browser/src/components/KeptAccounts.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Basculer vers {0}"
@@ -18538,6 +18544,56 @@ msgstr "Certains fichiers n’ont pas pu être restaurés. Rien n’a été supp
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Une partie de l’historique de vos documents n’a pas pu être restaurée. Rien n’a été supprimé de votre sauvegarde et vous pouvez relancer la restauration sans risque."
+
+#: ../data-browser/src/components/DeviceLockCard.tsx
+msgid "Locking also signs out the other accounts on this device."
+msgstr "Le verrouillage déconnecte aussi les autres comptes sur cet appareil."
+
+#. 0: name
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Remove {0} from this device"
+msgstr "Supprimer {0} de cet appareil"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Could not remove the account. Try again."
+msgstr "Impossible de supprimer le compte. Réessayez."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Could not switch accounts. Your last edit may still be saving, so try again in a moment."
+msgstr "Impossible de changer de compte. Votre dernière modification est peut-être encore en cours d’enregistrement. Réessayez dans un instant."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "This device may hold the only copy of its key. Without a saved secret, nobody can open this account or its data again."
+msgstr "Cet appareil détient peut-être la seule copie de sa clé. Sans secret enregistré, personne ne pourra plus ouvrir ce compte ni ses données."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "To use it here again you need to sign in. The account itself is not deleted."
+msgstr "Pour l’utiliser à nouveau ici, vous devrez vous connecter. Le compte lui-même n’est pas supprimé."
+
+#. 0: keptAccountName(removing)
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Remove {0} from this device?"
+msgstr "Supprimer {0} de cet appareil ?"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Other accounts on this device"
+msgstr "Autres comptes sur cet appareil"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Use another account on this device. This one stays signed in."
+msgstr "Utiliser un autre compte sur cet appareil. Celui-ci reste connecté."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "<0/> Add account"
+msgstr "<0/> Ajouter un compte"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "or sign in to another account"
+msgstr "ou connectez-vous à un autre compte"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "This device can no longer open that account by itself. Sign in to it again."
+msgstr "Cet appareil ne peut plus ouvrir ce compte tout seul. Connectez-vous-y à nouveau."
 
 #: src/views/ResourceRow.tsx
 msgid "You don’t have access to this item"

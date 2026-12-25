@@ -81,8 +81,7 @@ class _AiUsageScreenState extends State<AiUsageScreen> {
   }
 
   static Future<Map<String, String>> _chatNames() async => {
-        for (final c in await const AtomicAssistantApi().chats())
-          c.subject: c.name,
+        for (final c in await AtomicAssistantApi().chats()) c.subject: c.name,
       };
 
   String _modelName(String id) =>
@@ -91,7 +90,7 @@ class _AiUsageScreenState extends State<AiUsageScreen> {
   void _openChat(String subject, String title) =>
       Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => ChatScreen(
-            api: const AtomicAssistantApi(), subject: subject, title: title),
+            api: AtomicAssistantApi(), subject: subject, title: title),
       ));
 
   List<Widget> _creditRows(shared.AtomicAiCredits c) {

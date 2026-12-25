@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider, type DefaultTheme } from 'styled-components';
+import { Store, StoreContext } from '@tomic/react';
 import {
   AISettingsContextProvider,
   useAISettings,
@@ -106,10 +107,12 @@ const show = () =>
         } as unknown as DefaultTheme
       }
     >
-      <AISettingsContextProvider>
-        <Effective />
-        <ProviderPicker />
-      </AISettingsContextProvider>
+      <StoreContext.Provider value={new Store({ connect: false })}>
+        <AISettingsContextProvider>
+          <Effective />
+          <ProviderPicker />
+        </AISettingsContextProvider>
+      </StoreContext.Provider>
     </ThemeProvider>,
   );
 

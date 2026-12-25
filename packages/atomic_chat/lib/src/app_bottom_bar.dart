@@ -211,6 +211,7 @@ class AppBottomBar extends StatelessWidget {
                             onPressed: onUser,
                             onSettings: _actions.settings,
                             onViewProfile: _actions.viewProfile,
+                            onSwitchAccount: shell.switchAccount,
                             onFeedback: () => showFeedbackDialog(context,
                                 api: api, source: 'profile-menu'),
                           ),
@@ -434,7 +435,7 @@ class _Current extends StatelessWidget {
   }
 }
 
-enum _ProfileChoice { settings, profile, feedback }
+enum _ProfileChoice { settings, profile, accounts, feedback }
 
 /// The widest the name next to the avatar gets.
 const _profileNameWidth = 96.0;
@@ -453,6 +454,9 @@ class _ProfileButton extends StatelessWidget {
   final VoidCallback onSettings;
   final void Function(ProfileIdentity who)? onViewProfile;
 
+  /// See [ShellController.switchAccount].
+  final VoidCallback? onSwitchAccount;
+
   /// "Send feedback" in the menu.
   final VoidCallback onFeedback;
 
@@ -464,6 +468,7 @@ class _ProfileButton extends StatelessWidget {
     required this.onPressed,
     required this.onSettings,
     this.onViewProfile,
+    this.onSwitchAccount,
     required this.onFeedback,
   });
 
@@ -594,12 +599,17 @@ class _ProfileButton extends StatelessWidget {
                 if (view != null && who.subject != null)
                   HoldFanItem(tOf(context)('View profile'), _ProfileChoice.profile,
                       icon: Icons.person_outline),
+                if (onSwitchAccount != null)
+                  HoldFanItem(tOf(context)('Switch account'),
+                      _ProfileChoice.accounts,
+                      icon: Icons.switch_account_outlined),
                 HoldFanItem(tOf(context)('Send feedback'), _ProfileChoice.feedback,
                     icon: Icons.feedback_outlined),
               ],
               onSelected: (choice) => switch (choice) {
                 _ProfileChoice.settings => onSettings(),
                 _ProfileChoice.profile => view?.call(who),
+                _ProfileChoice.accounts => onSwitchAccount?.call(),
                 _ProfileChoice.feedback => onFeedback(),
               },
               child: content,

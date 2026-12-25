@@ -590,6 +590,7 @@ class SyncRow extends StatelessWidget {
     this.subtitle,
     this.icon,
     this.iconColor,
+    this.leading,
     this.trailing,
     this.onTap,
     this.destructive = false,
@@ -599,6 +600,9 @@ class SyncRow extends StatelessWidget {
   final String? subtitle;
   final IconData? icon;
   final Color? iconColor;
+
+  /// In place of [icon]: a picture.
+  final Widget? leading;
   final Widget? trailing;
   final VoidCallback? onTap;
   final bool destructive;
@@ -612,10 +616,12 @@ class SyncRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(
             horizontal: SyncGap.l, vertical: SyncGap.s),
         child: Row(children: [
-          if (icon != null) ...[
-            Icon(icon,
-                size: 24,
-                color: iconColor ?? (destructive ? c.textSecondary : c.main)),
+          if (leading != null || icon != null) ...[
+            leading ??
+                Icon(icon,
+                    size: 24,
+                    color:
+                        iconColor ?? (destructive ? c.textSecondary : c.main)),
             const SizedBox(width: SyncGap.m),
           ],
           Expanded(

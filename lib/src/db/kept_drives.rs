@@ -280,7 +280,7 @@ impl Db {
         let bytes = self.kv.get(Tree::PluginMeta, DROPPED_BLOBS)?;
         Ok(bytes
             .unwrap_or_default()
-            .as_chunks()
+            .as_chunks::<32>()
             .0
             .iter()
             .copied()
