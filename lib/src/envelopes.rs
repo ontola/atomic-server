@@ -592,6 +592,17 @@ pub fn latest_commit_id(store: &Db, subject: &str) -> Option<String> {
     Some(crate::identifiers::commit_subject(&signature))
 }
 
+/// When the newest retained envelope of a resource was made (ms), from the
+/// row key alone.
+pub fn latest_change_ms(store: &Db, subject: &str) -> Option<i64> {
+    let (key, _) = store
+        .kv
+        .scan_prefix(Tree::Envelopes, &prefix(subject))
+        .filter_map(|entry| entry.ok())
+        .last()?;
+    parse_key(&key).map(|(_, created_at, _)| created_at)
+}
+
 /// The id of the genesis commit of a resource whose id was derived from it
 /// (its row is kept; see [`genesis_envelope_from_row`]).
 pub fn genesis_commit_id(subject: &str) -> Option<String> {

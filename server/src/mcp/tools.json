@@ -2,7 +2,7 @@
   {
     "name": "list_drives",
     "title": "List drives",
-    "description": "The drives and folders the person shared with this connection, and whether each can be edited. The first is the default for tools that take a `drive`.",
+    "description": "The drives and folders the person shared with this connection, and whether each can be edited; the ones that can come first. The first is the default for tools that take a `drive`. An entry with a `note` is a drive this server does not host: what it has may be out of date (`lastChange`, when known) and cannot be changed here. Tell the person when you use it.",
     "effect": "read",
     "inputSchema": {
       "properties": {},
@@ -134,7 +134,7 @@
   {
     "name": "find_schema",
     "title": "Find classes",
-    "description": "Search the classes (custom types, like \"task\" or \"deal\") defined on the drives shared with this connection, each as a JSON Schema. Search FIRST, before creating a class or resources of a custom type, and reuse a class that fits instead of making a near-duplicate. `query` is words matched (OR) against a class's and its ontology's shortname, name and description; classes that match more words come first; an empty query lists everything. Each match has `class` (subject), `shortname`, `ontology` ({subject, shortname}) and `jsonSchema`: the class as an object schema, with `required`, constraints as JSON Schema keywords, and `x-atomic-property` holding each property's subject. Default 10 matches, `total` is how many matched.",
+    "description": "Search the classes (custom types, like \"task\" or \"deal\") defined on the drives shared with this connection, each as a JSON Schema. Search FIRST, before creating a class or resources of a custom type, and reuse a class that fits instead of making a near-duplicate. `query` is words matched (OR) against a class's and its ontology's shortname, name and description; classes that match more words come first; an empty query lists everything. Each match has `class` (subject), `shortname`, `drive`, `ontology` ({subject, shortname}) and `jsonSchema`: the class as an object schema, with `required`, constraints as JSON Schema keywords, and `x-atomic-property` holding each property's subject. Default 10 matches, `total` is how many matched.",
     "effect": "read",
     "inputSchema": {
       "properties": {
@@ -192,7 +192,7 @@
   {
     "name": "edit_resource",
     "title": "Edit a property",
-    "description": "Set one property on a resource and save it. `property` is a shortname from the resource's schema (e.g. \"status\") or a full property URL; select values take tag names, dates take ISO strings. To replace the text of a document or meeting, use property \"_documentText\" with Markdown or plain text (headings, lists, task lists, code blocks, **bold**, *italic*, `code`, links); it overwrites the whole body, so read `_documentText` with get_resource first when keeping parts of it.",
+    "description": "Set one property on a resource and save it. `property` is a shortname from the resource's schema (e.g. \"status\") or a full property URL; select values take tag names, people (such as assignees) take a name or an agent's subject, dates take ISO strings. To replace the text of a document or meeting, use property \"_documentText\" with Markdown or plain text (headings, lists, task lists, code blocks, **bold**, *italic*, `code`, links); it overwrites the whole body, so read `_documentText` with get_resource first when keeping parts of it.",
     "effect": "write",
     "inputSchema": {
       "properties": {
@@ -233,7 +233,7 @@
   {
     "name": "create_resource",
     "title": "Create resources",
-    "description": "Create one or more resources from compact JSON-AD. For a document or meeting, \"_documentText\" sets its text from Markdown or plain text. Each object needs \"@class\" (a shortname like \"folder\", \"document\", \"table\", a class from find_schema, or a full URL) and \"@parent\" (a drive, folder or table subject), plus property shortnames as keys, e.g. {\"@class\": \"task\", \"@parent\": \"did:ad:…\", \"name\": \"Call Anna\", \"status\": \"todo\"}. Never pass \"@id\". Pass several to create many at once.",
+    "description": "Create one or more resources from compact JSON-AD. For a document or meeting, \"_documentText\" sets its text from Markdown or plain text. Each object needs \"@class\" (a shortname like \"folder\", \"document\", \"table\", a class from find_schema, or a full URL; a row of a table can leave it out) and \"@parent\" (a drive, folder or table subject), plus property shortnames as keys, e.g. {\"@class\": \"task\", \"@parent\": \"did:ad:…\", \"name\": \"Call Anna\", \"status\": \"todo\"}. A row gets the defaults of its table for what you leave out. Never pass \"@id\". Pass several to create many at once.",
     "effect": "write",
     "inputSchema": {
       "properties": {

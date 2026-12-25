@@ -41,7 +41,7 @@ fn drive_of_resource(resource: &Resource) -> Option<String> {
 }
 
 /// Signs what changed and posts it. `false` when nothing changed.
-async fn commit<B: Backend>(
+pub(super) async fn commit<B: Backend>(
     cx: Cx<'_, B>,
     resource: &mut Resource,
     subject: &str,
@@ -79,12 +79,17 @@ fn write_value(
 /// A property that allows only some resources (the tags of a select column)
 /// also takes them by name: `status=Lead` for the tag named Lead. A word
 /// that is neither a subject nor one of the names is an error that lists the
-/// names.
+/// names. A property that holds agents takes people by name in the same way:
+/// the ones with rights on `near`.
 pub async fn by_name<B: Backend>(
-    cx: Cx<'_, B>,
+    b: &B,
     raw: &Value,
     property: &Property,
+    near: &[String],
 ) -> AtomicResult<Value> {
+    if super::holds_agents(property) {
+        return super::agents_by_name(b, raw, near).await;
+    }
     let Some(allowed) = property.allows_only.as_ref().filter(|a| !a.is_empty()) else {
         return Ok(raw.clone());
     };
@@ -109,7 +114,7 @@ pub async fn by_name<B: Backend>(
         }
         if names.is_empty() {
             for subject in allowed {
-                if let Ok(tag) = cx.b.fetch(subject).await {
+                if let Ok(tag) = b.fetch(subject).await {
                     if let Ok(name) = tag.get(urls::NAME).or_else(|_| tag.get(urls::SHORTNAME)) {
                         names.push((name.to_string(), subject));
                     }
@@ -167,11 +172,15 @@ pub async fn set<B: Backend>(cx: Cx<'_, B>, subject: &str, args: &[String]) -> A
     let pairs = pairs(args)?;
     let mut resource = fetch(cx, &subject).await?;
     let drive = drive_of_resource(&resource);
+    let near = [subject.clone()];
     let mut row = serde_json::Map::new();
     row.insert("@id".into(), json!(subject));
     for (name, raw) in &pairs {
         let property = resolve_property(cx, drive.as_deref(), &resource, name).await?;
-        let value = json_value(&by_name(cx, &json!(raw), &property).await?, &property)?;
+        let value = json_value(
+            &by_name(cx.b, &json!(raw), &property, &near).await?,
+            &property,
+        )?;
         row.insert(property.shortname.clone(), shown(&value));
         write_value(&mut resource, &property, &value)?;
     }
@@ -254,7 +263,9 @@ pub async fn destroy<B: Backend>(cx: Cx<'_, B>, subjects: &[String]) -> AtomicRe
 }
 
 pub struct CreateOpts {
-    pub class: String,
+    /// `None`: the class of the rows of `parent`, which is then a table.
+    pub class: Option<String>,
+    pub full_ids: bool,
     pub parent: Option<String>,
     pub json: Option<String>,
     pub pairs: Vec<String>,
@@ -271,7 +282,7 @@ struct Input {
 /// Everything is checked before anything is written; then one genesis commit
 /// per resource, printed as `{"@id", "name"}` lines in input order.
 pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult<()> {
-    let inputs = read_inputs(cx, &opts)?;
+    let inputs = read_inputs(cx, &opts).await?;
     let parent = match &opts.parent {
         Some(p) => subject_arg(cx, p)?,
         None => drive_or_default(cx, None)?,
@@ -280,7 +291,31 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
     let drive = drive_of(cx, &parent)
         .await?
         .unwrap_or_else(|| parent.clone());
-    let class = resolve_class(cx, &drive, &opts.class).await?;
+    let table = fetch(cx, &parent)
+        .await
+        .ok()
+        .filter(|parent| parent.has_class(urls::TABLE));
+    let row_class = table
+        .as_ref()
+        .and_then(|table| table.get(urls::CLASSTYPE_PROP).ok())
+        .map(ToString::to_string);
+    let class = match (&opts.class, &row_class) {
+        (Some(class), _) => resolve_class(cx.b, &drive, class).await?,
+        (None, Some(class)) => class.clone(),
+        (None, None) => {
+            return Err(format!(
+                "create needs --class CLASS: {parent} is not a table, whose rows have a class of their own. Nothing was created."
+            )
+            .into())
+        }
+    };
+    let defaults = match &table {
+        Some(table) if row_class.as_ref() == Some(&class) => {
+            row_defaults(cx.b.store(), table).await
+        }
+        _ => Vec::new(),
+    };
+    let near = [parent.clone()];
     let class_def =
         cx.b.store()
             .get_class(&class)
@@ -295,6 +330,8 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
             urls::PARENT.into(),
             AtomicValue::AtomicUrl(parent.clone().into()),
         )?;
+        // Given as null: left empty, also when the table has a default for it.
+        let mut empty = Vec::new();
         for (name, raw) in &input.values {
             let (name, raw) = match name.as_str() {
                 "@parent" => (urls::PARENT, raw),
@@ -307,13 +344,15 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
                 }
                 other => (other, raw),
             };
-            if raw.is_null() {
-                continue;
-            }
             let property = resolve_property(cx, Some(&drive), &resource, name)
                 .await
-                .map_err(|e| format!("{}: {e}", input.origin))?;
-            let raw = &by_name(cx, raw, &property)
+                .map_err(|e| format!("{}: {e}", input.origin));
+            if raw.is_null() {
+                empty.extend(property.map(|property| property.subject));
+                continue;
+            }
+            let property = property?;
+            let raw = &by_name(cx.b, raw, &property, &near)
                 .await
                 .map_err(|e| format!("{}: {e}", input.origin))?;
             let value = json_value(raw, &property).map_err(|e| format!("{}: {e}", input.origin))?;
@@ -321,6 +360,18 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
                 .set(property.subject.clone(), value, cx.b.store())
                 .await
                 .map_err(|e| format!("{}: {e}", input.origin))?;
+        }
+        for (property, value) in &defaults {
+            if resource.get(property).is_err() && !empty.contains(property) {
+                resource.set_unsafe(property.clone(), value.clone())?;
+            }
+        }
+        // Rows carry their creation time, like the app writes them.
+        if table.is_some() && resource.get(urls::CREATED_AT).is_err() {
+            resource.set_unsafe(
+                urls::CREATED_AT.into(),
+                AtomicValue::Timestamp(crate::utils::now()),
+            )?;
         }
         let mut missing = Vec::new();
         for required in &class_def.requires {
@@ -366,9 +417,39 @@ pub async fn create<B: Backend>(cx: Cx<'_, B>, opts: CreateOpts) -> AtomicResult
         if let Some(name) = name_of(cx, &resource).await {
             row["name"] = json!(name);
         }
+        if !opts.full_ids {
+            super::refs::shorten(cx.b, &mut row).await;
+        }
         cx.io.line(&row.to_string());
     }
     Ok(())
+}
+
+/// On a table: what a new row starts with, per property.
+pub const ROW_DEFAULTS: &str = "https://atomicdata.dev/properties/table-row-defaults";
+
+/// What a new row of `table` starts with (`withTableRowDefaults`). A default
+/// that can't be read is left out: it must not stop the row.
+pub async fn row_defaults(store: &impl Storelike, table: &Resource) -> Vec<(String, AtomicValue)> {
+    let defaults: Value = match table.get(ROW_DEFAULTS) {
+        Ok(AtomicValue::Json(map)) => map.clone(),
+        Ok(other) => serde_json::from_str(&other.to_string()).unwrap_or_default(),
+        Err(_) => return Vec::new(),
+    };
+    let mut out = Vec::new();
+    for (property, value) in defaults.as_object().cloned().unwrap_or_default() {
+        let datatype = match store.get_property(&property).await {
+            Ok(property) => property.data_type,
+            // A list without its property here is a list of subjects, such
+            // as the status.
+            Err(_) if value.is_array() => DataType::ResourceArray,
+            Err(_) => continue,
+        };
+        if let Ok(value) = crate::values::json_to_value(value, &datatype) {
+            out.push((property, value));
+        }
+    }
+    out
 }
 
 /// The value of the resource's `name` (the built-in one or a drive's own
@@ -389,7 +470,7 @@ async fn name_of<B: Backend>(cx: Cx<'_, B>, resource: &Resource) -> Option<Strin
 
 /// The resources to create, from `prop=value` arguments, a JSON object, or
 /// NDJSON (or one JSON array) on stdin.
-fn read_inputs<B: Backend>(cx: Cx<'_, B>, opts: &CreateOpts) -> AtomicResult<Vec<Input>> {
+async fn read_inputs<B: Backend>(cx: Cx<'_, B>, opts: &CreateOpts) -> AtomicResult<Vec<Input>> {
     match (&opts.json, opts.pairs.is_empty()) {
         (Some(_), false) => Err(
             "Give the properties either as prop=value arguments or with --json, not both.".into(),
@@ -401,7 +482,7 @@ fn read_inputs<B: Backend>(cx: Cx<'_, B>, opts: &CreateOpts) -> AtomicResult<Vec
                 .map(|(p, v)| (p, Value::String(v)))
                 .collect(),
         }]),
-        (Some(json), true) if json == "-" => parse_inputs(&cx.io.stdin()?),
+        (Some(json), true) if json == "-" => parse_inputs(&cx.stdin().await?),
         (Some(json), true) => {
             let value: Value = serde_json::from_str(json)
                 .map_err(|e| format!("--json is not valid JSON ({e}). Give one object, like --json '{{\"name\": \"x\"}}', or --json - to read lines from stdin."))?;

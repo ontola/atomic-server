@@ -5,17 +5,21 @@
 //! the person's ACLs give that agent, and history shows the app by name, not
 //! the person and not the node.
 
+use std::collections::HashMap;
+
 use atomic_lib::{
     agents::{Agent, ForAgent},
-    client::search::SearchOpts,
     parse::ParseOpts,
-    urls, Resource, Storelike, Subject,
+    urls,
+    verbs::{row_defaults, LocalStore},
+    Resource, Storelike, Subject,
 };
 use serde_json::{json, Value};
 
 use super::{
-    compact::{self, build_context, coerce_value, has_document_body, is_subject},
+    compact::{build_context, coerce_value, has_document_body, PropInfo},
     tokens::Grant,
+    tools::{backend, drive_subjects, resolve_class_name, NOT_HOSTED},
 };
 use crate::appstate::AppState;
 
@@ -29,6 +33,8 @@ pub struct Writer<'a> {
     pub origin: &'a str,
     pub agent: Agent,
     pub for_agent: ForAgent,
+    /// Who the agent acts for.
+    person: &'a str,
 }
 
 impl<'a> Writer<'a> {
@@ -44,6 +50,7 @@ impl<'a> Writer<'a> {
             origin,
             agent: grant.agent_key(appstate)?,
             for_agent: ForAgent::AgentSubject(Subject::from_raw(&grant.agent, None)),
+            person: &grant.person,
         })
     }
 
@@ -75,42 +82,18 @@ impl<'a> Writer<'a> {
         None
     }
 
-    /// A class by shortname or title: a built-in alias, or one defined on the drive.
-    async fn resolve_class(&self, drive: &str, name: &str) -> Result<String, String> {
-        if is_subject(name) {
-            return Ok(name.to_string());
+    /// [`coerce_value`], with people by name: those with access to `near`.
+    async fn coerce(&self, info: &PropInfo, value: &Value, near: &str) -> Result<Value, String> {
+        if !info.agents {
+            return coerce_value(info, value);
         }
-        if let Some(standard) = compact::standard_class_alias(name) {
-            return Ok(standard.to_string());
-        }
+        let agent = self.agent.subject.to_string();
+        let backend = backend(self.appstate, &agent).with_person(self.person);
+        let named = atomic_lib::verbs::agents_by_name(&backend, value, &[near.to_string()])
+            .await
+            .map_err(|e| e.to_string())?;
 
-        let wanted = name.to_lowercase();
-        let mut matches = Vec::new();
-        for subject in classes_on_drive(self.appstate, drive)? {
-            let Ok(resource) = self.read(&subject).await else {
-                continue;
-            };
-            let named = |property: &str| {
-                resource
-                    .get(property)
-                    .ok()
-                    .is_some_and(|v| v.to_string().to_lowercase() == wanted)
-            };
-            if named(urls::SHORTNAME) || named(urls::NAME) {
-                matches.push(subject);
-            }
-        }
-
-        match matches.len() {
-            1 => Ok(matches.remove(0)),
-            0 => Err(format!(
-                "Unknown class \"{name}\". Use find_schema to look for classes, or pass a full class URL."
-            )),
-            _ => Err(format!(
-                "Ambiguous class \"{name}\": {}. Use the full class URL.",
-                matches.join(", ")
-            )),
-        }
+        coerce_value(info, &named)
     }
 
     /// Sets one property, or a document's text, and saves.
@@ -130,7 +113,7 @@ impl<'a> Writer<'a> {
         } else {
             let ctx = build_context(self.appstate, &classes).await;
             let info = ctx.resolve(self.appstate, property).await?;
-            let coerced = coerce_value(&info, value)?;
+            let coerced = self.coerce(&info, value, subject).await?;
             set_property(self.appstate, &mut resource, &info.subject, &coerced).await?;
         }
 
@@ -158,8 +141,9 @@ impl<'a> Writer<'a> {
 
         let mut created = Vec::new();
         let mut errors = Vec::new();
+        let mut classes = HashMap::new();
         for (index, item) in items.iter().enumerate() {
-            match self.create_one(item).await {
+            match self.create_one(item, &mut classes).await {
                 Ok(subject) => created.push(subject),
                 Err(e) => errors.push(format!("Item {index}: {e}")),
             }
@@ -175,7 +159,12 @@ impl<'a> Writer<'a> {
         })
     }
 
-    async fn create_one(&self, item: &Value) -> Result<String, String> {
+    /// `classes`: the class names this call has looked up, per drive.
+    async fn create_one(
+        &self,
+        item: &Value,
+        classes: &mut HashMap<(String, String), String>,
+    ) -> Result<String, String> {
         let mut data = item
             .as_object()
             .ok_or("Each resource must be an object")?
@@ -184,16 +173,7 @@ impl<'a> Writer<'a> {
         if data.contains_key("@id") {
             return Err("Do not include an @id, the subject is auto generated".into());
         }
-        let class_ref = data
-            .remove("@class")
-            .or_else(|| data.remove(urls::IS_A))
-            .ok_or("Missing @class (or a full isA property)")?;
-        let class_ref = match &class_ref {
-            Value::Array(list) => list.first().and_then(Value::as_str),
-            other => other.as_str(),
-        }
-        .ok_or("@class must be a string")?
-        .to_string();
+        let class_ref = data.remove("@class").or_else(|| data.remove(urls::IS_A));
         let parent = data
             .remove("@parent")
             .or_else(|| data.remove(urls::PARENT))
@@ -217,7 +197,38 @@ impl<'a> Writer<'a> {
             .drive_of(&parent)
             .await
             .unwrap_or_else(|| parent.clone());
-        let class = self.resolve_class(&drive, &class_ref).await?;
+        let is_table = class_subjects(&parent_resource)
+            .iter()
+            .any(|c| c == urls::TABLE);
+        let row_class = parent_resource
+            .get(urls::CLASSTYPE_PROP)
+            .ok()
+            .filter(|_| is_table)
+            .map(|v| v.to_string());
+        let class_ref = match (&class_ref, &row_class) {
+            (Some(Value::Array(list)), _) => list.first().and_then(Value::as_str),
+            (Some(other), _) => other.as_str(),
+            // A row of a table has that table's class.
+            (None, Some(class)) => Some(class.as_str()),
+            (None, None) => {
+                return Err("Missing @class. Only a row of a table (@parent is the table) can do without: it gets the class of that table's rows.".into())
+            }
+        }
+        .ok_or("@class must be a string")?
+        .to_string();
+
+        let key = (drive, class_ref);
+        let class = match classes.get(&key) {
+            Some(known) => known.clone(),
+            None => {
+                let agent = self.agent.subject.to_string();
+                let drives = drive_subjects(self.appstate, &self.for_agent, &agent).await?;
+                let class =
+                    resolve_class_name(self.appstate, &agent, drives, &key.0, &key.1).await?;
+                classes.insert(key, class.clone());
+                class
+            }
+        };
 
         let mut resource = Resource::new_instance(&class, &self.appstate.store)
             .await
@@ -230,18 +241,31 @@ impl<'a> Writer<'a> {
             .map_err(|e| e.to_string())?;
 
         let ctx = build_context(self.appstate, std::slice::from_ref(&class)).await;
+        let mut empty = Vec::new();
         for (key, value) in &data {
             let info = ctx.resolve(self.appstate, key).await?;
-            let coerced = coerce_value(&info, value)?;
+            // Left empty, also when the table has a default for it.
+            if value.is_null() {
+                empty.push(info.subject);
+                continue;
+            }
+            let coerced = self.coerce(&info, value, &parent).await?;
             set_property(self.appstate, &mut resource, &info.subject, &coerced).await?;
+        }
+        // What the table gives a new row, where the caller did not say.
+        if row_class.as_ref() == Some(&class) {
+            let local = LocalStore(&self.appstate.store, self.for_agent.clone());
+            for (property, value) in row_defaults(&local, &parent_resource).await {
+                if resource.get(&property).is_err() && !empty.contains(&property) {
+                    resource
+                        .set_unsafe(property, value)
+                        .map_err(|e| e.to_string())?;
+                }
+            }
         }
 
         // Rows carry their creation time, like the app writes them.
-        if class_subjects(&parent_resource)
-            .iter()
-            .any(|c| c == urls::TABLE)
-            && resource.get(urls::CREATED_AT).is_err()
-        {
+        if is_table && resource.get(urls::CREATED_AT).is_err() {
             resource
                 .set_unsafe(
                     urls::CREATED_AT.into(),
@@ -308,6 +332,45 @@ pub async fn check_keeps_sharing(
     }
 }
 
+/// A write to a drive this server does not host is refused before it reaches
+/// the store, in words a model can act on. The store refuses it too, but with
+/// a message that app clients match on, and only after it gave a drive it had
+/// not seen a while to be enrolled in: a leftover copy should not get that.
+///
+/// A commit that makes a new drive is left to the store, which decides who
+/// may do that here.
+pub async fn check_is_hosted(
+    store: &atomic_lib::Db,
+    commit: &atomic_lib::Commit,
+) -> Result<(), String> {
+    let mut drives = atomic_lib::host::rows::DriveCache::default();
+    let drive = match store.get_resource_shallow(&commit.subject) {
+        Ok(resource) => drives.of(store, &resource),
+        Err(_) => {
+            let new = Resource::new(store.normalize_subject(&commit.subject).to_string());
+            let new = commit
+                .apply_changes(new)
+                .await
+                .map_err(|e| e.to_string())?
+                .resource_new;
+            if class_subjects(&new).iter().any(|c| c == urls::DRIVE) {
+                return Ok(());
+            }
+            drives.of(store, &new)
+        }
+    };
+    if drive.is_empty() || store.sync_policy().drive_is_allowed(&drive) {
+        return Ok(());
+    }
+
+    Err(not_hosted(&drive))
+}
+
+/// Why a write to `drive` failed.
+pub fn not_hosted(drive: &str) -> String {
+    format!("Nothing was saved in {drive}. {NOT_HOSTED}")
+}
+
 /// Sends a signed commit through the same pipeline as any client's: signature,
 /// rights, subject ownership, broadcast. A commit that would change who has
 /// access is refused first ([`check_keeps_sharing`]).
@@ -317,6 +380,7 @@ pub async fn submit_commit(
     commit: atomic_lib::Commit,
 ) -> Result<(), String> {
     check_keeps_sharing(&appstate.store, &commit).await?;
+    check_is_hosted(&appstate.store, &commit).await?;
     let json = commit
         .into_resource(&appstate.store)
         .await
@@ -341,22 +405,6 @@ fn class_subjects(resource: &Resource) -> Vec<String> {
         .ok()
         .and_then(|v| v.to_subjects(None).ok())
         .unwrap_or_default()
-}
-
-/// Every class defined somewhere inside `drive`.
-pub fn classes_on_drive(appstate: &AppState, drive: &str) -> Result<Vec<String>, String> {
-    let opts = SearchOpts {
-        limit: Some(1000),
-        parents: Some(vec![drive.to_string()]),
-        filter_pairs: Some(vec![(urls::IS_A.to_string(), urls::CLASS.to_string())]),
-        ..Default::default()
-    };
-
-    Ok(atomic_lib::search::query(&appstate.store, "", &opts)
-        .map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|hit| hit.subject.to_string())
-        .collect())
 }
 
 async fn set_property(

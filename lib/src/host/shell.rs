@@ -251,6 +251,7 @@ async fn run_script(
     let mut backend = DbBackend::new(&local, &agent, &origin)
         .as_replica()
         .with_drive(call.drive.clone())
+        .with_drives(call.drives.clone())
         .with_commit_gate(&gate);
     if call.write {
         backend = backend.with_signer(signer);

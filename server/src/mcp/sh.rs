@@ -154,7 +154,7 @@ pub fn spec(write: bool) -> Value {
     let description = tool_description(
         "Atomic Data",
         rights,
-        "$DRIVES every drive shared with this connection, $AGENT who you are.",
+        "$DRIVES every drive shared with this connection, $AGENT who you are, $PERSON who you act for. Listings print the start of a subject (atomic:us_FswwqxZ), which every command and value takes; --full-ids prints whole ones.",
         true,
     );
     json!({
@@ -222,7 +222,8 @@ impl CommitGate for Gate {
             .write_rate_limiter
             .check(&self.agent, false)
             .map_err(|limited| atomic_lib::errors::AtomicError::from(limited.to_string()))?;
-        super::write::check_keeps_sharing(&self.appstate.store, commit)
+        super::write::check_keeps_sharing(&self.appstate.store, commit).await?;
+        super::write::check_is_hosted(&self.appstate.store, commit)
             .await
             .map_err(Into::into)
     }
@@ -333,17 +334,11 @@ async fn run(
 ) -> Result<Ran, String> {
     let agent = grant.agent.as_str();
     let for_agent = ForAgent::AgentSubject(Subject::from_raw(agent, None));
-    // Every shared drive, the ones the connection may edit first: the list
-    // comes in no particular order, and a script that names no drive should
-    // work where it can also write.
-    let mut shared = super::tools::shared_drives(appstate, &for_agent, agent)
+    // Every shared drive, the ones the connection may edit first: a script
+    // that names no drive should work where it can also write.
+    let drives = super::tools::drive_subjects(appstate, &for_agent, agent)
         .await
         .unwrap_or_default();
-    shared.sort_by_key(|drive| drive["canEdit"] != json!(true));
-    let drives: Vec<String> = shared
-        .iter()
-        .filter_map(|drive| drive["subject"].as_str().map(str::to_string))
-        .collect();
     let drive = drives.first().cloned();
 
     let gate = Gate {
@@ -358,6 +353,9 @@ async fn run(
 
     let mut backend = DbBackend::new(&appstate.store, agent, origin)
         .with_drive(drive.clone())
+        .with_drives(drives.clone())
+        .with_person(&grant.person)
+        .with_short_ids()
         .with_commit_gate(&gate);
     #[cfg(feature = "wasm-plugins")]
     {
@@ -372,7 +370,8 @@ async fn run(
         .with_files(take_scratch(agent))
         .with_variable("DRIVE", drive.as_deref().unwrap_or_default())
         .with_variable("DRIVES", &drives.join(" "))
-        .with_variable("AGENT", agent);
+        .with_variable("AGENT", agent)
+        .with_variable("PERSON", &grant.person);
     let result = shell.run(script).await;
     keep_scratch(agent, shell.into_files());
 
@@ -466,7 +465,15 @@ mod tests {
         let write = spec(true);
         for spec in [&read, &write] {
             let description = spec["description"].as_str().unwrap();
-            for word in ["query --class", "log SUBJECT", "jq", "$DRIVE"] {
+            for word in [
+                "query --class",
+                "log SUBJECT",
+                "tasks [--mine",
+                "jq",
+                "$DRIVE",
+                "$PERSON",
+                "--full-ids",
+            ] {
                 assert!(description.contains(word), "{word}");
             }
             // A model reads this on every request.
@@ -484,13 +491,16 @@ mod tests {
         let grant = grant(&appstate, true);
         let drive = shared_drive(&appstate, &grant.agent, true).await;
 
-        let ran = sh(&appstate, &grant, "echo $DRIVE; echo $AGENT").await;
-        assert_eq!(ran.stdout, format!("{drive}\n{}\n", grant.agent));
+        let ran = sh(&appstate, &grant, "echo $DRIVE; echo $AGENT; echo $PERSON").await;
+        assert_eq!(
+            ran.stdout,
+            format!("{drive}\n{}\n{}\n", grant.agent, grant.person)
+        );
 
         let ran = sh(
             &appstate,
             &grant,
-            "create --class folder name=Plans | jq -r '.[\"@id\"]' > /tmp/id; cat /tmp/id",
+            "create --class folder name=Plans --full-ids | jq -r '.[\"@id\"]' > /tmp/id; cat /tmp/id",
         )
         .await;
         assert_eq!(ran.exit_code, 0, "{}", ran.output);
@@ -954,5 +964,319 @@ mod tests {
         )
         .await;
         assert_eq!(ran.stdout.trim(), "Second line", "{}", ran.output);
+    }
+
+    /// Hosts only the drives named, like a managed node.
+    fn host_only(appstate: &AppState, drives: &[&str]) {
+        let policy = atomic_lib::sync::policy::AllowlistPolicy::new();
+        policy.set_drive_policies(drives.iter().map(|d| (d.to_string(), None)));
+        appstate.store.set_sync_policy(std::sync::Arc::new(policy));
+    }
+
+    async fn tool(
+        appstate: &AppState,
+        grant: &Grant,
+        name: &str,
+        args: Value,
+    ) -> Result<Value, String> {
+        let req = actix_web::test::TestRequest::default().to_http_request();
+        tools::call(appstate, ORIGIN, &req, grant, name, &args).await
+    }
+
+    /// A drive this server holds a copy of but does not host: said so in the
+    /// list, never the default, and refused in the same words everywhere.
+    #[actix_rt::test]
+    async fn a_drive_that_is_not_hosted_here_is_not_editable() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        let stale = shared_drive(&appstate, &grant.agent, true).await;
+        let folder = appstate
+            .store
+            .create_resource(urls::FOLDER, &stale, "Old", None)
+            .await
+            .unwrap()
+            .to_string();
+        let hosted = shared_drive(&appstate, &grant.agent, true).await;
+        host_only(&appstate, &[&hosted]);
+
+        let drives = tool(&appstate, &grant, "list_drives", json!({}))
+            .await
+            .unwrap();
+        assert_eq!(drives[0]["subject"], hosted.as_str());
+        assert_eq!(drives[0]["canEdit"], true);
+        assert!(drives[0].get("note").is_none(), "{drives}");
+        assert_eq!(drives[1]["subject"], stale.as_str());
+        assert_eq!(drives[1]["canEdit"], false);
+        let note = drives[1]["note"].as_str().unwrap();
+        for part in ["does not host", "out of date", "Turning on hosting"] {
+            assert!(note.contains(part), "{note}");
+        }
+        assert!(
+            drives[1]["lastChange"].as_str().unwrap().contains('T'),
+            "{drives}"
+        );
+        let ran = sh(&appstate, &grant, "echo $DRIVE").await;
+        assert_eq!(ran.stdout.trim(), hosted);
+
+        let schema = json!({"title": "Shop", "$defs": {"item": {"type": "object"}}});
+        for (name, args) in [
+            (
+                "edit_resource",
+                json!({"subject": folder, "property": "name", "value": "New"}),
+            ),
+            (
+                "create_resource",
+                json!({"resources": [{"@class": "folder", "@parent": folder, "name": "New"}]}),
+            ),
+            ("delete_resource", json!({"subject": folder})),
+            ("ensure_ontology", json!({"drive": stale, "schema": schema})),
+        ] {
+            let error = tool(&appstate, &grant, name, args).await.unwrap_err();
+            assert!(
+                error.contains("does not host this drive"),
+                "{name}: {error}"
+            );
+            assert!(error.contains(&stale), "{name}: {error}");
+        }
+        for script in [
+            format!("set {folder} name=New"),
+            format!("create --class folder --parent {folder} name=New"),
+            format!("destroy {folder}"),
+        ] {
+            let ran = sh(&appstate, &grant, &script).await;
+            assert!(
+                ran.stderr.contains("does not host this drive"),
+                "{script}: {}",
+                ran.stderr
+            );
+        }
+        // Reading the copy still works, and the hosted drive is untouched.
+        let ran = sh(&appstate, &grant, &format!("cat {folder} | jq -r .name")).await;
+        assert_eq!(ran.stdout, "Old\n");
+        let ran = sh(&appstate, &grant, "create --class folder name=New").await;
+        assert_eq!(ran.exit_code, 0, "{}", ran.output);
+    }
+
+    /// A folder that was shared by itself goes by the drive it is in.
+    #[actix_rt::test]
+    async fn a_shared_folder_goes_by_its_drive() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        let drive = atomic_lib::test_utils::create_test_drive(&appstate.store)
+            .await
+            .unwrap()
+            .to_string();
+        let folder = appstate
+            .store
+            .create_resource(urls::FOLDER, &drive, "Shared", None)
+            .await
+            .unwrap();
+        let mut resource = appstate
+            .store
+            .get_resource(&folder.as_str().into())
+            .await
+            .unwrap();
+        for property in [urls::READ, urls::WRITE] {
+            resource
+                .set(
+                    property.into(),
+                    vec![grant.agent.clone()].into(),
+                    &appstate.store,
+                )
+                .await
+                .unwrap();
+        }
+        resource.save(&appstate.store).await.unwrap();
+
+        for hosted in [true, false] {
+            let drives = [drive.as_str()];
+            host_only(&appstate, if hosted { &drives } else { &[] });
+            let drives = tool(&appstate, &grant, "list_drives", json!({}))
+                .await
+                .unwrap();
+            assert_eq!(drives[0]["name"], "Shared");
+            assert_eq!(drives[0]["canEdit"], hosted, "{drives}");
+            assert_eq!(drives[0]["note"].is_string(), !hosted, "{drives}");
+            let ran = sh(&appstate, &grant, "create --class folder name=In").await;
+            assert_eq!(ran.exit_code == 0, hosted, "{}", ran.output);
+        }
+    }
+
+    /// The typed tools take what `sh` prints and look names up as it does.
+    #[actix_rt::test]
+    async fn typed_tools_and_sh_agree_on_refs_classes_and_rows() {
+        let appstate = appstate().await;
+        let mut grant = grant(&appstate, true);
+        let person = atomic_lib::agents::Agent::new(Some("Anna")).unwrap();
+        grant.person = person.subject.to_string();
+        grant.agent = issued_agent(&appstate, &grant.person, "client", &grant.nonce, None)
+            .unwrap()
+            .subject
+            .to_string();
+        let mut profile = person.to_resource().unwrap();
+        profile
+            .set_unsafe(
+                urls::NAME.into(),
+                atomic_lib::Value::String("Anna de Vries".into()),
+            )
+            .unwrap();
+        appstate
+            .store
+            .add_resource_opts(&profile, false, true, true)
+            .await
+            .unwrap();
+        let drive = shared_drive(&appstate, &grant.agent, true).await;
+        let v = "https://atomicdata.dev/task/v1";
+        let ran = sh(
+            &appstate,
+            &grant,
+            &format!(
+                "o=$(create --class ontology shortname=work description=x name=Work | jq -r '.[\"@id\"]')
+c=$(create --class class --parent $o shortname=task description=x 'recommends=[\"{}\",\"{v}/status\",\"{v}/assignees\"]' | jq -r '.[\"@id\"]')
+create --class table --json \"{{\\\"name\\\":\\\"Chores\\\",\\\"classtype\\\":\\\"$c\\\",\\\"{}\\\":{{\\\"{v}/status\\\":[\\\"{v}/todo\\\"]}}}}\" | jq -r '.[\"@id\"]'",
+                urls::NAME,
+                atomic_lib::verbs::ROW_DEFAULTS
+            ),
+        )
+        .await;
+        assert_eq!(ran.exit_code, 0, "{}", ran.output);
+        let table = ran.stdout.trim().to_string();
+        assert_eq!(table.len(), 17, "a short ref: {}", ran.output);
+
+        // By name, as find_schema shows it, without naming the drive.
+        let found = tool(&appstate, &grant, "find_schema", json!({"query": "task"}))
+            .await
+            .unwrap();
+        assert_eq!(found["matches"][0]["drive"], drive.as_str());
+        let schema = tool(&appstate, &grant, "get_schema", json!({"subject": "task"}))
+            .await
+            .unwrap();
+        assert_eq!(schema["subject"], found["matches"][0]["class"]);
+
+        // A row: the table's class and defaults, a person by name, the table
+        // by its short ref.
+        let created = tool(
+            &appstate,
+            &grant,
+            "create_resource",
+            json!({"resources": [{"@parent": table, "name": "Sweep", "assignees": "Anna"}]}),
+        )
+        .await
+        .unwrap();
+        let row = created["created"][0].as_str().unwrap();
+        assert!(row.len() > 80, "{created}");
+        let saved = appstate.store.get_resource(&row.into()).await.unwrap();
+        assert!(saved.get(urls::PARENT).unwrap().to_string().len() > 80);
+        assert_eq!(
+            saved.get_subjects(&format!("{v}/status")),
+            [format!("{v}/todo")]
+        );
+        assert_eq!(
+            saved.get_subjects(&format!("{v}/assignees")),
+            [grant.person.clone()]
+        );
+        assert!(saved.get(urls::CREATED_AT).is_ok());
+        let ran = sh(
+            &appstate,
+            &grant,
+            "tasks --mine --open | jq -r .name; echo $PERSON",
+        )
+        .await;
+        assert_eq!(
+            ran.stdout,
+            format!("Sweep\n{}\n", grant.person),
+            "{}",
+            ran.output
+        );
+
+        let error = tool(
+            &appstate,
+            &grant,
+            "edit_resource",
+            json!({"subject": row, "property": "assignees", "value": ["Zed"]}),
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            error.contains("Nobody called 'Zed'") && error.contains("Anna de Vries"),
+            "{error}"
+        );
+        let error = tool(
+            &appstate,
+            &grant,
+            "create_resource",
+            json!({"resources": [{"@parent": drive, "name": "x"}]}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("Missing @class"), "{error}");
+
+        // An unknown ref is an error, and never a stored value.
+        let error = tool(
+            &appstate,
+            &grant,
+            "edit_resource",
+            json!({"subject": row, "property": "parent", "value": "atomic:AAAAAAAAAA"}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("was not found"), "{error}");
+
+        // Another connection cannot tell a ref it may not read from none.
+        let stranger = super::tests::grant(&appstate, true);
+        let error = tool(
+            &appstate,
+            &stranger,
+            "get_resource",
+            json!({"subjects": [table]}),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("was not found"), "{error}");
+        let error = tool(
+            &appstate,
+            &stranger,
+            "get_schema",
+            json!({"subject": schema["subject"]}),
+        )
+        .await
+        .unwrap_err();
+        assert!(!error.contains("task"), "{error}");
+    }
+
+    /// Two classes with one title used to hide the schema of every class in
+    /// their ontology.
+    #[actix_rt::test]
+    async fn find_schema_shows_classes_that_share_a_name() {
+        let appstate = appstate().await;
+        let grant = grant(&appstate, true);
+        shared_drive(&appstate, &grant.agent, true).await;
+        let ran = sh(
+            &appstate,
+            &grant,
+            "o=$(create --class ontology shortname=stock description=x name=Stock | jq -r '.[\"@id\"]')
+for d in one two; do create --class class --parent $o shortname=item name=Item description=$d --full-ids | jq -r '.[\"@id\"]'; done > /tmp/ids
+set $o \"classes=[\\\"$(head -1 /tmp/ids)\\\",\\\"$(tail -1 /tmp/ids)\\\"]\" >/dev/null",
+        )
+        .await;
+        assert_eq!(ran.exit_code, 0, "{}", ran.output);
+        let found = tool(&appstate, &grant, "find_schema", json!({"query": "item"}))
+            .await
+            .unwrap();
+        let mut described: Vec<&str> = found["matches"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|m| m["jsonSchema"]["description"].as_str().unwrap_or("none"))
+            .collect();
+        described.sort();
+        assert_eq!(described, ["one", "two"], "{found}");
+        let error = tool(&appstate, &grant, "get_schema", json!({"subject": "item"}))
+            .await
+            .unwrap_err();
+        assert!(
+            error.contains("2 classes") && error.contains("'Stock'"),
+            "{error}"
+        );
     }
 }

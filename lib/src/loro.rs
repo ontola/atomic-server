@@ -113,6 +113,13 @@ impl From<&loro::ChangeMeta> for GenesisChange {
     }
 }
 
+/// When the newest change in a snapshot or update was made (ms), read from
+/// its header. `None` when it does not say.
+pub fn last_change_ms(blob: &[u8]) -> Option<i64> {
+    let meta = LoroDoc::decode_import_blob_meta(blob, false).ok()?;
+    Some(normalize_change_timestamp_ms(meta.end_timestamp)).filter(|at| *at > 0)
+}
+
 /// Coerce a Loro change timestamp to Unix **milliseconds**. Loro's own
 /// auto-recording uses seconds, but we stamp commits with millisecond
 /// precision (Loro orders changes by lamport, not timestamp, so a finer
