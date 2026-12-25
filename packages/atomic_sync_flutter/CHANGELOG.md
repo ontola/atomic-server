@@ -1,5 +1,7 @@
 ## Unreleased
 
+* `searchAgain()` and `setForeground(true)` also tell the peer that the network
+  may have changed, which it can't see for itself on Android.
 * `signCalendarFeed` signs the settings of a calendar feed; `CalendarFeed` of
   `atomic_sync` uses it.
 * **Changed:** needs `flutter_secure_storage` 10 or 11. Coming from 9, ship your

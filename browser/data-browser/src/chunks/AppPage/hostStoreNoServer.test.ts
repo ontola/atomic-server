@@ -154,8 +154,8 @@ it('saves and removes through the host, and a read then sees the new value', asy
   const writes = calls.filter(([m]) => m === 'appWrite').map(c => c[1][2]);
 
   expect(writes.slice(1)).toEqual([
-    { op: 'remove', subject: ROW, properties: [other] },
     { op: 'save', subject: ROW, propVals: { [name]: 'two' } },
+    { op: 'remove', subject: ROW, properties: [other] },
   ]);
 
   const read = (await handleRequest(store, APP, DRIVE, {

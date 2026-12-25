@@ -59,6 +59,8 @@ interface IssueRowProps {
   /** Optional in-app destination, including assignment context. */
   linkPath?: string;
   onTitleClickCapture?: React.MouseEventHandler<HTMLAnchorElement>;
+  /** A menu for the whole row. Other links in it keep their own. */
+  onContextMenu?: React.MouseEventHandler;
 }
 
 /**
@@ -83,6 +85,7 @@ export function IssueRow({
   linkTo,
   linkPath,
   onTitleClickCapture,
+  onContextMenu,
 }: IssueRowProps): JSX.Element {
   const resource = useResource(subject);
   const [ownTitle] = useTitle(resource);
@@ -107,6 +110,7 @@ export function IssueRow({
       data-testid='issue-row'
       data-closed={closed || undefined}
       data-completing={completing || undefined}
+      onContextMenu={onContextMenu}
     >
       {isTask ? (
         <TaskCheckbox
@@ -126,6 +130,8 @@ export function IssueRow({
             about={linkTo ?? subject}
             path={linkPath}
             onClickCapture={onTitleClickCapture}
+            // Replaces the menu that a link opens for its target.
+            onContextMenu={onContextMenu}
           >
             {title}
           </TitleLink>
@@ -229,6 +235,9 @@ const Row = styled.li<{ $task: boolean }>`
         grid-template-columns:
           auto minmax(0, auto) auto minmax(0, 1fr)
           auto auto;
+        /* A title alone is centered in a row as tall as its controls. */
+        align-content: center;
+        min-height: 2.5rem;
         gap: 0;
         padding: var(--task-padding) 0.75rem;
         border-top: none;
@@ -454,6 +463,7 @@ const Side = styled.div<{ $task: boolean }>`
           align-self: center;
           min-width: 2.5rem;
           min-height: 2.5rem;
+          margin-block: -0.5rem;
         }
 
         & > button:last-of-type {
@@ -484,7 +494,6 @@ const Details = styled.div<{ $task: boolean }>`
         display: flex;
         align-items: center;
         gap: 0.4rem;
-        height: 1.25rem;
         font-size: 0.8em;
         white-space: nowrap;
 

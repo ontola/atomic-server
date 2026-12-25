@@ -66,7 +66,7 @@ class _Servers extends AtomicServerBackend {
   @override
   Future<bool> hasOtherDrives(String url) async => others.contains(url);
   @override
-  Future<void> switchToProvider(String url) async {
+  Future<void> moveDriveTo(String url) async {
     switches.add(url);
     final failure = await pending?.future;
     if (failure != null) throw failure;
@@ -208,6 +208,22 @@ void main() {
         findsOneWidget);
     expect(_switchButton, findsOneWidget);
     expect(find.text('In use'), findsOneWidget);
+  });
+
+  testWidgets('a self-hosted server gets the drive too', (tester) async {
+    const other = 'https://other.example';
+    final servers = _Servers(known: [_own, other])..pending = Completer();
+    await _pump(tester, servers);
+    await tester.tap(find.text('Switch to this'));
+    await tester.pump();
+    expect(servers.switches, [other]);
+    expect(find.text('Moving this drive to other.example. Keep the app open.'),
+        findsOneWidget);
+
+    servers.pending!.complete(null);
+    await tester.pumpAndSettle();
+    expect(servers.active, other);
+    expect(find.textContaining('Keep the app open'), findsNothing);
   });
 
   testWidgets('in use: named after the provider, once', (tester) async {

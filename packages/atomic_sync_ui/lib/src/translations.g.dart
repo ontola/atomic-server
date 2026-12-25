@@ -399,6 +399,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Deze drive heeft nog geen server. Elke drive heeft zijn eigen server.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Wijzigingen in deze drive gaan naar de server die in gebruik is. Elke drive heeft zijn eigen server.',
+    'Switching copies this drive to the new server.':
+        'Als je overstapt, wordt deze drive naar de nieuwe server gekopieerd.',
     'Connect by address': 'Verbinden met een adres',
     'Your devices': 'Jouw apparaten',
     'Paired with this device, for all your drives.':
@@ -788,6 +790,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Dieses Laufwerk hat noch keinen Server. Jedes Laufwerk hat seinen eigenen.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Änderungen an diesem Laufwerk gehen an den verwendeten Server. Jedes Laufwerk hat seinen eigenen.',
+    'Switching copies this drive to the new server.':
+        'Beim Wechsel wird dieses Laufwerk auf den neuen Server kopiert.',
     'Your devices': 'Deine Geräte',
     'Paired with this device, for all your drives.':
         'Mit diesem Gerät gekoppelt, für alle deine Laufwerke.',
@@ -1094,6 +1098,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ce lecteur n\'a pas encore de serveur. Chaque lecteur a le sien.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Les modifications de ce lecteur vont vers le serveur utilisé. Chaque lecteur a le sien.',
+    'Switching copies this drive to the new server.':
+        'Lors du changement, ce lecteur est copié sur le nouveau serveur.',
     'Your devices': 'Vos appareils',
     'Paired with this device, for all your drives.':
         'Associés à cet appareil, pour tous vos lecteurs.',
@@ -1400,6 +1406,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Esta unidad todavía no tiene servidor. Cada unidad tiene el suyo.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Los cambios de esta unidad van al servidor en uso. Cada unidad tiene el suyo.',
+    'Switching copies this drive to the new server.':
+        'Al cambiar, esta unidad se copia al nuevo servidor.',
     'Your devices': 'Tus dispositivos',
     'Paired with this device, for all your drives.':
         'Vinculados con este dispositivo, para todas tus unidades.',
@@ -1702,6 +1710,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Drive ini belum punya server. Setiap drive punya servernya sendiri.',
     'Changes to this drive go to the server in use. Every drive has its own.':
         'Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive punya servernya sendiri.',
+    'Switching copies this drive to the new server.':
+        'Saat beralih, drive ini disalin ke server baru.',
     'Your devices': 'Perangkat Anda',
     'Paired with this device, for all your drives.':
         'Dipasangkan dengan perangkat ini, untuk semua drive Anda.',

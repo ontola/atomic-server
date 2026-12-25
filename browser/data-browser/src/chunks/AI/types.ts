@@ -94,24 +94,6 @@ export type MessageMetadata = {
 
 export type AtomicUIMessage = UIMessage<MessageMetadata>;
 
-export function isMCPResource(
-  context: AIMessageContext,
-): context is AIMCPResourceMessageContext {
-  return context.type === 'mcp-resource';
-}
-
-export function isAtomicResourceContext(
-  context: AIMessageContext,
-): context is AIAtomicResourceMessageContext {
-  return context.type === 'atomic-resource';
-}
-
-export function isSkillContext(
-  context: AIMessageContext,
-): context is AISkillMessageContext {
-  return context.type === 'skill';
-}
-
 export type AIModelIdentifier = {
   id: string;
   provider: AIProvider;

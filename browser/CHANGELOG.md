@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+## [v0.42.4] - 2026-12-25
+
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. A guest who registers this way continues with the work already in this browser: opening `/app/welcome?step=signin` in a browser that holds the account's own identity goes straight into the app, without the sign-in form.
 
 - Desktop: "Settings…" and "New Resource…" from the tray, or a pick in the Option/Alt+A launcher, close a search left open in the main window.
@@ -20,6 +22,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - A restored drive opens as soon as its documents are in. The files follow in the background, and continue the next time if you close the app halfway.
 - The progress of a restore follows the size of what is downloaded, so it no longer stays at 0% while one large backup comes in.
 - If part of a backup cannot be restored, the drive still opens and a message says what is missing. Nothing is removed from the backup.
+
+- An app in a marketplace can declare the columns of its rows (`app-schema` in its catalog entry). Installing it makes them real columns in the app's table, which you can sort, filter and edit, and two people who change different fields of a row both keep their change. Updating an app adds the columns the new version needs and leaves your own alone. It works in a drive without a server too.
+- `@tomic/lib`: `createApp` and `createLocalFirstApp` take `rowSchema`, the columns of the app's rows as an `OntologyInput` with one class. `parseCatalogApp` reads `app-schema` into `rowSchema`, and `updateCatalogApp` adds missing columns before it replaces the code.
+- When an app sets one value and removes another in one save, and the new value is refused, the old one is no longer lost.
+
+- Each task in My tasks and in the Task list of a table has a menu (the three dots, or a right-click) to reassign it, set its due date, start the timer, share it or move it to the Trash of its own drive. On a phone this replaces the buttons, so a task without details takes one line. A task you move to the Trash now leaves the list right away.
 
 ## [v0.42.3] - 2026-12-25
 
