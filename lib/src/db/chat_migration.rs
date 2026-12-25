@@ -640,7 +640,6 @@ impl Db {
         commits.dedup();
 
         self.remove_resource(&message).await?;
-        crate::sync::tombstones::record_replaced(self, subject);
         crate::envelopes::clear_envelopes(self, subject);
         for commit_id in commits {
             let canonical = crate::identifiers::canonicalize_scheme(&commit_id);

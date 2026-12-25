@@ -3263,6 +3263,10 @@ async fn dial_and_sync(
         && super::engine::agent_may_read_drive(store, drive, &remote_agent).await
     {
         for subject in &deleted_here {
+            // Held here again: the deletion is stale.
+            if store.has_stored_resource(&subject.as_str().into()) {
+                continue;
+            }
             if let Some(json) = super::tombstones::destroy_envelope(store, subject) {
                 let frame = super::protocol::encode_commit(0, &json);
                 write_frame(&mut send, &frame).await.map_err(io_err)?;
