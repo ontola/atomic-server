@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const OWN = 'a'.repeat(64);
 const OTHER = 'b'.repeat(64);
@@ -40,6 +40,10 @@ async function syncDirectory(): Promise<void> {
 }
 
 describe('syncDeviceDirectory', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   beforeEach(() => {
     const stored = new Map<string, string>();
     vi.stubGlobal('localStorage', {
@@ -68,6 +72,52 @@ describe('syncDeviceDirectory', () => {
     expect(path).toMatch(/^\/devices\/[0-9a-f-]{36}$/);
     expect(init.method).toBe('PUT');
     expect(JSON.parse(init.body).node_id).toBe(`atomic:node:${OWN}`);
+  });
+
+  it('gives a copied profile a record of its own', async () => {
+    await syncDirectory();
+    // The other computer: the same localStorage, another node.
+    serverFetch.mockImplementation(async () => jsonAd(`atomic:node:${OTHER}`));
+    await syncDirectory();
+    // And the first one again.
+    serverFetch.mockImplementation(async () => jsonAd(`did:ad:node:${OWN}`));
+    await syncDirectory();
+
+    const [first, second, again] = managedFetch.mock.calls
+      .filter(([, init]) => init.method === 'PUT')
+      .map(([path]) => path);
+    expect(second).not.toBe(first);
+    expect(again).toBe(first);
+  });
+
+  it('waits for the embedded server to start', async () => {
+    vi.useFakeTimers();
+    const started = serverFetch.getMockImplementation()!;
+    serverFetch.mockRejectedValue(new TypeError('connection refused'));
+    const done = syncDirectory();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(managedFetch).not.toHaveBeenCalled();
+
+    serverFetch.mockImplementation(started);
+    await vi.advanceTimersByTimeAsync(1000);
+    await done;
+    expect(managedFetch.mock.calls[0][1].method).toBe('PUT');
+  });
+
+  it('tries again on the next call when the server never answered', async () => {
+    vi.useFakeTimers();
+    const started = serverFetch.getMockImplementation()!;
+    serverFetch.mockRejectedValue(new TypeError('connection refused'));
+    vi.resetModules();
+    const { syncDeviceDirectory } = await import('./devices');
+    const done = syncDeviceDirectory('atomic:drive');
+    await vi.advanceTimersByTimeAsync(120_000);
+    await done;
+    expect(managedFetch).not.toHaveBeenCalled();
+
+    serverFetch.mockImplementation(started);
+    await syncDeviceDirectory('atomic:drive');
+    expect(managedFetch.mock.calls[0][1].method).toBe('PUT');
   });
 
   it('registers nothing for a browser tab', async () => {
