@@ -6,6 +6,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places. A drive is called "drive", no longer "schijf".
 - My tasks: you can type the next task while the last one is still being saved. What you typed in that moment used to get lost.
+- Tables made in a shared drive keep their columns and options on other people's devices, also when you make the table right after opening the app. The table's row type is then listed in the drive's ontology as well. `@tomic/lib`: `store.newResource` loads the parent when it is not in memory, to find the drive the new item belongs to.
 
 - The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.
 

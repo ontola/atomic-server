@@ -3823,49 +3823,12 @@ export class Resource<C extends OptionalClass = any> {
       // to the OWNER's drive. Stamping the guest's own drive (or nothing) would
       // misroute the commit — the drive-scoped fan-out delivers only to the
       // owning drive's subscribers, so the owner never sees it. So the parent's
-      // drive is authoritative: walk the LOCAL parent chain first (sync — the
-      // chain is cached while you're viewing it, and `rebuildCacheFromLoro` now
-      // preserves `drive`/`parent`), and only fall back to the active drive for
-      // a top-level resource or a parent not yet materialized.
+      // drive is authoritative, and only a top-level resource or a parent that
+      // cannot be loaded falls back to the active drive.
       const DRIVE_CLASS = 'https://atomicdata.dev/classes/Drive';
-      let drive: string | undefined;
-
-      if (parentSubject) {
-        let cursor: string | undefined = parentSubject;
-        const seen = new Set<string>();
-
-        while (cursor && !seen.has(cursor)) {
-          seen.add(cursor);
-          const ancestor = this.store.getResourceLoading(cursor);
-          const ancestorDrive = ancestor?.get(DRIVE_PROP) as string | undefined;
-
-          if (ancestorDrive) {
-            drive = ancestorDrive; // ancestor knows its drive (common path)
-            break;
-          }
-
-          const classes =
-            (ancestor?.get(core.properties.isA) as string[] | undefined) ?? [];
-
-          if (classes.includes(DRIVE_CLASS)) {
-            drive = cursor; // the chain reached the Drive root itself
-            break;
-          }
-
-          const grandparent = ancestor?.get(core.properties.parent) as
-            | string
-            | undefined;
-
-          if (!grandparent) {
-            // Inconclusive: a genuine top-level root, or an ancestor not
-            // materialized yet. Don't guess a non-drive ancestor — fall back
-            // to the active drive below.
-            break;
-          }
-
-          cursor = grandparent;
-        }
-      }
+      let drive = parentSubject
+        ? await this.store.driveForChildOf(parentSubject)
+        : undefined;
 
       if (!drive) {
         // A Drive IS its own drive. Its authoritative drive is its own subject

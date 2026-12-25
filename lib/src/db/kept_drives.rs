@@ -280,8 +280,10 @@ impl Db {
         let bytes = self.kv.get(Tree::PluginMeta, DROPPED_BLOBS)?;
         Ok(bytes
             .unwrap_or_default()
-            .chunks_exact(32)
-            .filter_map(|c| BlobHash::try_from(c).ok())
+            .as_chunks()
+            .0
+            .iter()
+            .copied()
             .collect())
     }
 
@@ -360,7 +362,10 @@ mod tests {
         deliver_all(&db);
         assert!(db.keeps_drive(&work), "all drives by default");
 
-        let report = db.keep_only_drives(&[baby.clone()]).await.unwrap();
+        let report = db
+            .keep_only_drives(std::slice::from_ref(&baby))
+            .await
+            .unwrap();
         assert_eq!((report.drives, report.blobs), (1, 1), "{report:?}");
         assert!(report.skipped.is_empty());
         assert!(!db.has_resource_locally(&work));
@@ -436,7 +441,9 @@ mod tests {
         add_orphan(&db, "atomic:of-nobody", None).await;
         deliver_all(&db);
 
-        db.keep_only_drives(&[baby.clone()]).await.unwrap();
+        db.keep_only_drives(std::slice::from_ref(&baby))
+            .await
+            .unwrap();
         assert!(!db.has_resource_locally("atomic:stamped"));
         assert!(!db.has_resource_locally("internal:/drive/old/folder/doc"));
         assert!(!db.has_resource_locally("internal:/files/x"));
@@ -476,7 +483,10 @@ mod tests {
         deliver_all(&db);
         assert!(db.unlisted_drives().await.unwrap().is_empty());
 
-        let first = db.keep_only_drives(&[baby.clone()]).await.unwrap();
+        let first = db
+            .keep_only_drives(std::slice::from_ref(&baby))
+            .await
+            .unwrap();
         assert_eq!(first.resources, 0, "{first:?}");
         let unlisted = db.unlisted_drives().await.unwrap();
         assert_eq!(unlisted.len(), 1);
@@ -488,7 +498,7 @@ mod tests {
         let asked = [old.to_string(), baby.clone()];
         let report = db.drop_local_drives(&asked).await.unwrap();
         assert_eq!((report.drives, report.resources), (1, 2), "{report:?}");
-        assert_eq!(report.skipped, [baby.clone()]);
+        assert_eq!(report.skipped, std::slice::from_ref(&baby));
         assert!(!db.has_resource_locally(old));
         assert!(!db.has_resource_locally("internal:/files/x"));
         assert!(db.has_resource_locally(&baby));
