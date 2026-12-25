@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Opening a document with tasks no longer shows "Nobody" at each task for a moment while the tasks are still being read.
+- Installing an app in a drive on a server takes less time, and the button says what it is doing.
+- `@tomic/lib`: `createApp` saves an app's parts together instead of one by one, and takes `values` for the app itself. `installCatalogApp` takes `onCreate`, called when the download is done. `issueAccessAgent` takes `beforeGrant`. `store.proxy.platforms()` in an app can give an `icon` per service.
+
 - My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
 - Drives whose server can't be reached take one line per server in My tasks instead of one line each. **Remove from my list** takes them off your list together, after a confirmation with their names and addresses. Nothing in the drives is deleted ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
 - `@tomic/lib`: `fetchResourceFromServer` with a `drive` that another known server keeps reads from that server, signed. It went out unsigned, so a private query came back empty. New option `trustedServer`, there and on `CollectionBuilder.build`, reads only from that server, signed. A resolver given to `setDriveServerResolver` also gets the server the store remembers for the drive. A `transient` read that fails no longer returns an earlier copy ([#3218](https://github.com/ontola/atomic-server/pull/3218)).

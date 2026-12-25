@@ -324,7 +324,7 @@ void main() {
       await tester.tap(find.text('Get started'));
       await tester.pump();
       // While it works: one calm screen, nothing to fill in.
-      expect(find.text('Setting up your workspace\u2026'), findsOneWidget);
+      expect(find.text('Setting up your drive\u2026'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(events, isEmpty);
 
@@ -363,7 +363,7 @@ void main() {
       await tester.pump();
       await tester.binding.handlePopRoute();
       await tester.pump();
-      expect(find.text('Setting up your workspace\u2026'), findsOneWidget);
+      expect(find.text('Setting up your drive\u2026'), findsOneWidget);
       gate.complete(const NewIdentity(personalDrive: 'p', drive: 'p'));
       await tester.pump(const Duration(milliseconds: 300));
     });
@@ -659,7 +659,7 @@ void main() {
         final seen = await openSignIn(tester);
         await tester.enterText(
             find.byKey(const ValueKey('signin-secret')), text);
-        await tester.tap(find.text('Sign In'));
+        await tester.tap(find.text('Sign in'));
         // Signed in, the screen keeps its spinner until the app replaces
         // it, so it never settles.
         await tester.pump();
@@ -703,7 +703,7 @@ void main() {
       ]) {
         await tester.enterText(
             find.byKey(const ValueKey('signin-secret')), text);
-        await tester.tap(find.text('Sign In'));
+        await tester.tap(find.text('Sign in'));
         await tester.pumpAndSettle();
         expect(find.textContaining(says), findsOneWidget, reason: text);
       }

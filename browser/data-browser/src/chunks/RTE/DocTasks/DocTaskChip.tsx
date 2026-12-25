@@ -68,7 +68,8 @@ export function DocTaskChip({
     setDocTaskChecked(editor, task, checked);
   }, [ready, checked, editor, task]);
 
-  if (resource.error) return null;
+  // Not "Nobody" while the task is still being read.
+  if (!ready) return null;
 
   // A practice task is your own: nothing to assign, only something to do.
   if (onboardingTaskId(localId))
