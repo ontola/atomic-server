@@ -5,12 +5,24 @@ use serde_json::{json, Value as Json};
 use super::*;
 use crate::{
     handlers::app_endpoints_test::{body_of, signed_as},
-    mcp::sh::tests::{appstate, grant, host_only, sh, shared_drive},
+    mcp::sh::tests::{self, grant, host_only, sh, shared_drive},
     plugins::test_fixture::genesis,
 };
 
 const VIEW: &str = "export function view({ root }) { root.textContent = \"hi\"; }";
 const CREATE: &str = "app create --name 'Baby 2 log' --emoji 🍼 --row Measurement/Measurements";
+
+/// With the plugin runtime ready. It is compiled once per process, which on a
+/// busy machine takes longer than a script may, and every test may have a
+/// process of its own.
+async fn appstate() -> AppState {
+    #[cfg(feature = "wasm-plugins")]
+    tokio::task::spawn_blocking(crate::plugins::js_runtime::embedded_runtime)
+        .await
+        .unwrap()
+        .unwrap();
+    tests::appstate().await
+}
 
 /// A drive as a person has it: with a default ontology.
 async fn drive(appstate: &AppState, agent: &str, write: bool) -> String {
