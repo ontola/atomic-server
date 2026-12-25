@@ -67,6 +67,16 @@ void main() {
       }
     });
 
+    test('fails when the derived drive cannot be read now', () async {
+      final backend = both(email)
+        ..failNext = const StoreException(StoreErrorKind.network, 'offline');
+      await expectLater(
+          Inbox.open(Store(backend: backend), older),
+          throwsA(isA<StoreException>()
+              .having((e) => e.kind, 'kind', StoreErrorKind.network)));
+      expect(backend.calls, isNot(contains('getResource $older')));
+    });
+
     test('knows the two spellings of one drive', () async {
       final backend = both(email)..privateDrive = 'atomic:test:older';
       final inbox = await Inbox.open(Store(backend: backend), older);

@@ -181,11 +181,7 @@ class Inbox {
     final subject =
         await (backend as PrivateDriveBackend).privateDriveSubject();
     if (subject == null || _driveKey(subject) == _driveKey(given)) return null;
-    try {
-      return await store.getResource(subject);
-    } on StoreException {
-      return null;
-    }
+    return store.getResourceOrNull(subject);
   }
 
   /// Whether this Inbox says how to reach its owner, also when that is "not".
