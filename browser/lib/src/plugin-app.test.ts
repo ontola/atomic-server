@@ -525,6 +525,54 @@ describe('describeApp / updateApp', () => {
     expect(saved.slice(1)).toEqual([[app, 'export {}', SOURCE]]);
   });
 
+  describe('that opens before the server has it', () => {
+    const appClassId = 'schema:class:app';
+    const theirs = {
+      [core.properties.parent]: 'drive-ontology',
+      [core.properties.isA]: [core.classes.class],
+      [core.properties.shortname]: 'app',
+      [core.properties.localId]: appClassId,
+    };
+    const install = (store: ReturnType<typeof fakeStore>['store']) =>
+      createLocalFirstApp(store, {
+        drive: 'drive',
+        name: 'Habits',
+        source: SOURCE,
+      });
+
+    // The server takes one class per localId and refuses the app with a second.
+    it('uses the app class of the drive that only the server knows of', async () => {
+      const { store, resources } = fakeStore();
+      resources.set('their-app-class', theirs);
+      // This device has none of them.
+      store.savedChildren = async (...args: unknown[]) =>
+        args[2] ? [] : ['their-app-class'];
+
+      const { app } = await install(store);
+      expect(resources.get(app)?.[core.properties.isA]).toEqual([
+        'their-app-class',
+      ]);
+    });
+
+    it('uses the app class that another device made at the same time', async () => {
+      const { store, resources } = fakeStore(async (subject, options) => {
+        if (
+          options?.localFirst ||
+          resources.get(subject)?.[core.properties.localId] !== appClassId
+        )
+          return;
+        resources.delete(subject);
+        resources.set('their-app-class', theirs);
+        throw new Error('Import identity already exists');
+      });
+
+      const { app } = await install(store);
+      expect(resources.get(app)?.[core.properties.isA]).toEqual([
+        'their-app-class',
+      ]);
+    });
+  });
+
   it('says so for an app that opens before the server has it', async () => {
     const { store } = fakeStore();
     const saved: unknown[] = [];

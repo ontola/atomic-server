@@ -9,7 +9,8 @@ import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { server } from './ontologies/server.js';
 import { createLocalFirstApp, describeApp } from './plugin-app.js';
-import type { SchemaStore } from './plugin-schema.js';
+import { ensureSchema, type SchemaStore } from './plugin-schema.js';
+import { pluginSchema } from './plugin-log.js';
 import { Store } from './store.js';
 
 afterEach(() => {
@@ -835,6 +836,44 @@ describe('local-first saves', () => {
     store.setServerConnected(false);
   });
 
+  it('delivers a class before what is made of it, though it is deeper', async () => {
+    const { store, posted, postCommitSpy } = await durableTab();
+    const release = holdPosts(postCommitSpy);
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save({ localFirst: true });
+    const ontology = await store.newResource({
+      parent: drive.subject,
+      isA: core.classes.ontology,
+    });
+    const klass = await store.newResource({
+      parent: ontology.subject,
+      isA: core.classes.class,
+    });
+    const instance = await store.newResource({
+      parent: drive.subject,
+      isA: klass.subject,
+    });
+    await instance.save({ localFirst: true });
+    await ontology.save({ localFirst: true });
+    await klass.save({ localFirst: true });
+    expect(posted).toHaveLength(0);
+
+    release();
+    await vi.waitFor(() =>
+      expect(store.outbox.hasPending(instance.subject)).toBe(false),
+    );
+    expect(posted.map(commit => commit.subject)).toEqual([
+      drive.subject,
+      ontology.subject,
+      klass.subject,
+      instance.subject,
+    ]);
+    store.setServerConnected(false);
+  });
+
   describe('of a new app', () => {
     /** A drive the server has, and an app made on it. */
     async function installed(refuse?: (commit: Commit) => boolean) {
@@ -857,6 +896,12 @@ describe('local-first saves', () => {
       );
       await drive.save();
       await ontology.save();
+      // As after the first app on the drive.
+      await ensureSchema(
+        store as unknown as SchemaStore,
+        drive.subject,
+        pluginSchema(),
+      );
       posted.length = 0;
 
       const release = holdPosts(postCommitSpy);
@@ -906,12 +951,8 @@ describe('local-first saves', () => {
 
       const at = (subject: string) =>
         posted.findIndex(commit => commit.subject === subject);
-      const appClass = (await store.getResource(app.app)).get(
-        core.properties.isA,
-      ) as string[];
       // What each part needs to exist is there before it.
-      expect(at(appClass[0])).toBeGreaterThan(-1);
-      expect(at(appClass[0])).toBeLessThan(at(app.app));
+      expect(at(app.app)).toBeGreaterThan(-1);
       for (const part of [app.ontology, app.entrypoint, app.data])
         expect(at(part)).toBeGreaterThan(at(app.app));
       expect(at(app.rowClass)).toBeGreaterThan(at(app.ontology));

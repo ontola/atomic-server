@@ -9,7 +9,10 @@ import type { JSONValue } from './value.js';
  */
 export function fakeSchemaStore(
   /** What a save does, such as taking a while or failing. */
-  onSave: (subject: string) => Promise<void> = async () => undefined,
+  onSave: (
+    subject: string,
+    options?: { localFirst?: boolean },
+  ) => Promise<void> = async () => undefined,
 ): {
   store: SchemaStore;
   resources: Map<string, Record<string, JSONValue>>;
@@ -40,8 +43,8 @@ export function fakeSchemaStore(
         [property]: [...current, ...values] as unknown as JSONValue,
       });
     },
-    save: async () => {
-      await onSave(subject);
+    save: async (options?: { localFirst?: boolean }) => {
+      await onSave(subject, options);
 
       return 'persisted';
     },

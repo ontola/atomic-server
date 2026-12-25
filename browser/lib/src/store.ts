@@ -5590,14 +5590,7 @@ export class Store {
   }
 
   /** See `SchemaStore.savedChildren` in `plugin-schema.ts`. */
-  public async savedChildren(
-    drive: string,
-    parent: string,
-    onDevice = false,
-  ): Promise<string[]> {
-    if (onDevice)
-      return this.localDriveSubjects(drive, core.properties.parent, parent);
-
+  public async savedChildren(drive: string, parent: string): Promise<string[]> {
     const { readConnectionSubjects } = await import('./plugin-connection.js');
 
     return readConnectionSubjects(this, drive, core.properties.parent, parent);

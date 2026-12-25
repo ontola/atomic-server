@@ -84,12 +84,8 @@ export interface SchemaStore {
   ): Promise<SchemaResource | undefined>;
   /** The saved children of `parent`. With it, one question instead of a
    *  {@link findByLocalId} per term tells that none is missing from the
-   *  ontology's lists. `onDevice` asks the local database, not the server. */
-  savedChildren?(
-    drive: string,
-    parent: string,
-    onDevice?: boolean,
-  ): Promise<string[]>;
+   *  ontology's lists. */
+  savedChildren?(drive: string, parent: string): Promise<string[]>;
   getResource(subject: string): Promise<SchemaResource>;
   newResource(opts: {
     parent: string;

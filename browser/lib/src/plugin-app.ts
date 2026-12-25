@@ -133,20 +133,20 @@ export interface LocalFirstApp extends Omit<CreatedApp, 'agent' | 'secret'> {
 
 /**
  * {@link createApp} without waiting for the server: returns once the app and
- * everything it points at are stored on this device (`localFirst` in
- * `SaveOptions`), so it can be opened. Where a save cannot end there, such as
+ * its parts are stored on this device (`localFirst` in `SaveOptions`), so it
+ * can be opened. Where a save cannot end there, such as
  * without a durable local database, this waits like `createApp` does.
  */
 export async function createLocalFirstApp(
-  serverStore: SchemaStore,
+  store: SchemaStore,
   options: CreateAppOptions,
 ): Promise<LocalFirstApp> {
-  const store = savingLocally(serverStore);
+  const save: SaveOptions = { localFirst: true };
   const sharedClass = await sharedRowClass(store, options.rowClass);
+  // Not local-first: the drive has one of each of these, and only the server
+  // knows whether another device made it. All there after the first app.
   const schema = await ensureSchema(store, options.drive, pluginSchema());
-  const folder = appIdentitiesFolder(serverStore, options.drive, schema, {
-    localFirst: true,
-  });
+  const folder = appIdentitiesFolder(store, options.drive, schema, save);
   // Reported by `deliver`, which awaits it.
   folder.catch(() => undefined);
   const app = await newApp(store, options, schema, { deferGenesis: true });
@@ -161,8 +161,8 @@ export async function createLocalFirstApp(
   // here they are stored a moment later, and the page opens after that.
   for (const [property, value] of Object.entries(parts.values))
     await app.set(property, value);
-  await app.save();
-  await saveParts(parts);
+  await app.save(save);
+  await saveParts(parts, save);
   // Before the app opens, which would else ask about code that was just chosen.
   await store.notifyAppCodeSaved?.(app.subject, options.source);
 
@@ -182,13 +182,13 @@ export async function createLocalFirstApp(
       // or throws its refusal. The first one sends all of them.
       for (const subject of [...Object.values(made), await folder]) {
         if (subject === sharedClass?.subject) continue;
-        const part = await serverStore.getResource(subject);
+        const part = await store.getResource(subject);
         if (part.error) throw part.error;
         await part.save();
       }
 
       const { subject, secret } = await issueAppKey(
-        serverStore,
+        store,
         options,
         app.subject,
         await folder,
@@ -197,49 +197,6 @@ export async function createLocalFirstApp(
       return { agent: subject, secret };
     },
   };
-}
-
-/**
- * `store`, whose resources are saved with `localFirst` and whose children are
- * looked up on this device. A child that only the server knows of (an earlier
- * install on another device that broke off) is then made again, and the lists
- * of the ontology name only that second one.
- */
-export function savingLocally(store: SchemaStore): SchemaStore {
-  const wrap = <T extends object>(
-    target: T,
-    replaced: Partial<Record<keyof T, unknown>>,
-  ): T =>
-    new Proxy(target, {
-      get: (_, key) => {
-        if (key in replaced) return replaced[key as keyof T];
-        const value = Reflect.get(target, key, target);
-
-        return typeof value === 'function' ? value.bind(target) : value;
-      },
-    });
-  const local = (resource: SchemaResource) =>
-    wrap(resource, { save: () => resource.save({ localFirst: true }) });
-
-  return wrap(store, {
-    getResource: async (subject: string) =>
-      local(await store.getResource(subject)),
-    newResource: async (opts: Parameters<SchemaStore['newResource']>[0]) =>
-      local(await store.newResource(opts)),
-    savedChildren:
-      store.savedChildren &&
-      ((drive: string, parent: string) =>
-        store.savedChildren!(drive, parent, true).catch(() =>
-          store.savedChildren!(drive, parent),
-        )),
-    findByLocalId: async (
-      ...args: Parameters<SchemaStore['findByLocalId']>
-    ) => {
-      const found = await store.findByLocalId(...args);
-
-      return found && local(found);
-    },
-  });
 }
 
 /** The class named by `rowClass`, checked to be one. */
@@ -324,18 +281,23 @@ async function newTableParts(
   };
 }
 
-const saveParts = ({
-  ontology,
-  entrypoint,
-  rowClass,
-  ownsClass,
-  data,
-}: Awaited<ReturnType<typeof newTableParts>>) =>
+const saveParts = (
+  {
+    ontology,
+    entrypoint,
+    rowClass,
+    ownsClass,
+    data,
+  }: Awaited<ReturnType<typeof newTableParts>>,
+  save?: SaveOptions,
+) =>
   Promise.all([
     // The class is under the ontology, so it can only follow it.
-    ontology.save().then(() => (ownsClass ? rowClass.save() : undefined)),
-    entrypoint.save(),
-    data.save(),
+    ontology
+      .save(save)
+      .then(() => (ownsClass ? rowClass.save(save) : undefined)),
+    entrypoint.save(save),
+    data.save(save),
   ]);
 
 /**
