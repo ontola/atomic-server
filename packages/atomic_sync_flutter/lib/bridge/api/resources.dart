@@ -460,6 +460,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
       String? replyTo,
       String? anchor});
 
+  /// The private drive derived from the key of the agent that signs, here or
+  /// not. None without an agent.
+  String? privateDriveSubject();
+
   /// The profile of the signing agent: what the store holds, else what the
   /// connected server has.
   Future<ProfileInfo> profile();

@@ -7,6 +7,7 @@ import 'comments.dart';
 import 'exceptions.dart';
 import 'files.dart';
 import 'lists.dart';
+import 'private_drive.dart';
 import 'search_query.dart';
 import 'server_search.dart';
 import 'urls.dart';
@@ -39,6 +40,7 @@ class InMemoryBackend
         CommentsBackend,
         FilesBackend,
         ListsBackend,
+        PrivateDriveBackend,
         ServerSearchBackend {
   InMemoryBackend([Map<String, Map<String, Value>> resources = const {}]) {
     resources
@@ -63,6 +65,12 @@ class InMemoryBackend
 
   /// The agent who writes comments ([Comment.mine]).
   String agent = 'did:ad:agent:test';
+
+  /// The private drive derived from the key of [agent]. Null: not known.
+  String? privateDrive;
+
+  @override
+  Future<String?> privateDriveSubject() async => privateDrive;
 
   /// Every comment, oldest first.
   final List<Comment> comments = [];

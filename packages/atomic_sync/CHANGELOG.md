@@ -18,6 +18,12 @@
   does not hold (`ServerSearchBackend`, `InMemoryBackend.server` in tests).
 * `SearchQuery` reads the search syntax (`"words in a row"`, `-word`, `OR`) in
   Dart, and `InMemoryBackend.search` uses it, also in `Props.textContent`.
+* `Inbox.open` opens the Inbox of the private drive derived from the signed-in
+  agent's key, when the backend can name that drive (`PrivateDriveBackend`,
+  `InMemoryBackend.privateDrive` in tests) and the store holds it, and the
+  drive you pass otherwise. Mail and push only use the addresses there.
+  `Inbox.addressElsewhere` says that an address or device was set up in the
+  drive you passed instead: ask the person to enter it again.
 * `InMemoryBackend.search` scopes by ancestry and fills `className`, `drive`
   and `title` like the real index.
 

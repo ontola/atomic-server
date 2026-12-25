@@ -1,3 +1,5 @@
+import 'exceptions.dart';
+import 'private_drive.dart';
 import 'resource.dart';
 import 'store.dart';
 import 'urls.dart';
@@ -119,9 +121,16 @@ DateTime? _time(Value? v) => switch (v) {
       _ => null,
     };
 
+/// A drive without its scheme and query: `did:ad:` and `atomic:` spell the
+/// same one.
+String _driveKey(String subject) =>
+    subject.replaceFirst(RegExp('^(did:ad:|atomic:)'), '').split('?').first;
+
 /// The Inbox of one private drive: notifications in, settings and follows
 /// out. The server notifier only delivers into an Inbox in a drive that
-/// nobody but its owner reads or writes, which a private drive is.
+/// nobody but its owner reads or writes, and mails and pushes only to the
+/// addresses in their private drive: the one derived from their key, before
+/// an older one.
 ///
 /// ```dart
 /// final inbox = await Inbox.open(store, privateDrive);
@@ -135,17 +144,72 @@ class Inbox {
   final Resource resource;
   String get subject => resource.subject;
 
-  /// The Inbox of [privateDrive], made (and linked from the drive) when it
-  /// has none yet, as the web app does on first use.
+  /// Mail or push was set up in the drive given to [open], and not in this
+  /// Inbox, which is in another drive. That address is no longer used: ask the
+  /// person to enter it again, rather than filling it in for them. False after
+  /// [setEmail] or [registerPush].
+  bool get addressElsewhere => _addressElsewhere;
+  bool _addressElsewhere = false;
+
+  /// The Inbox of the signed-in person's private drive, made (and linked from
+  /// the drive) when it has none yet, as the web app does on first use.
+  ///
+  /// That is the drive derived from their key, when the backend can name it
+  /// ([PrivateDriveBackend]) and the store holds it. Otherwise it is
+  /// [privateDrive], the one the app knows, such as an older private drive.
+  /// See [addressElsewhere] for when the two differ.
   static Future<Inbox> open(Store store, String privateDrive) async {
-    final drive = await store.getResource(privateDrive);
+    final derived = await _derivedDrive(store, privateDrive);
+    if (derived == null) {
+      return _openIn(store, await store.getResource(privateDrive));
+    }
+    final inbox = await _openIn(store, derived);
+    try {
+      inbox._addressElsewhere =
+          !await inbox._reachable() && await _hasAddress(store, privateDrive);
+    } on StoreException {
+      // The other drive is not here, or not readable: nothing to say about it.
+    }
+    return inbox;
+  }
+
+  /// The drive derived from the agent's key, when the store holds it and it is
+  /// another one than [given].
+  static Future<Resource?> _derivedDrive(Store store, String given) async {
+    final backend = store.backend;
+    if (backend is! PrivateDriveBackend) return null;
+    final subject =
+        await (backend as PrivateDriveBackend).privateDriveSubject();
+    if (subject == null || _driveKey(subject) == _driveKey(given)) return null;
+    try {
+      return await store.getResource(subject);
+    } on StoreException {
+      return null;
+    }
+  }
+
+  /// Whether this Inbox says how to reach its owner, also when that is "not".
+  Future<bool> _reachable() async =>
+      email != null ||
+      resource.get(NotifyNs.emailFrequency) != null ||
+      (await pushEndpoints()).isNotEmpty;
+
+  /// Whether the Inbox of [drive] holds an email address or a device.
+  static Future<bool> _hasAddress(Store store, String drive) async {
+    final link = (await store.getResource(drive)).getLink(NotifyNs.inbox);
+    if (link == null) return false;
+    final inbox = Inbox._(store, await store.getResource(link));
+    return inbox.email != null || (await inbox.pushEndpoints()).isNotEmpty;
+  }
+
+  static Future<Inbox> _openIn(Store store, Resource drive) async {
     final existing = drive.getLink(NotifyNs.inbox);
     if (existing != null) {
       final r = await store.getResourceOrNull(existing);
       if (r != null) return Inbox._(store, r);
     }
     final r = store.newResource(
-        parent: privateDrive,
+        parent: drive.subject,
         isA: [NotifyNs.inboxClass],
         props: {Props.name: 'Inbox'});
     await r.save();
@@ -194,6 +258,7 @@ class Inbox {
     }
     resource.set(NotifyNs.emailFrequency, StringValue(frequency.value));
     await resource.save();
+    _addressElsewhere = false;
   }
 
   Future<void> setMutedKinds(Iterable<String> kinds) async {
@@ -268,13 +333,17 @@ class Inbox {
   /// changes nothing.
   Future<void> registerPush(String endpoint, {String device = 'Device'}) async {
     for (final r in await _children(NotifyNs.pushRegistration)) {
-      if (r.getString(NotifyNs.pushEndpoint) == endpoint) return;
+      if (r.getString(NotifyNs.pushEndpoint) == endpoint) {
+        _addressElsewhere = false;
+        return;
+      }
     }
     final r = store.newResource(
         parent: subject,
         isA: [NotifyNs.pushRegistration],
         props: {Props.name: device, NotifyNs.pushEndpoint: UriValue(endpoint)});
     await r.save();
+    _addressElsewhere = false;
   }
 
   Future<void> unregisterPush(String endpoint) async {
