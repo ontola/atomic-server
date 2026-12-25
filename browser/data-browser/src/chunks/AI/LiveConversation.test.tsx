@@ -61,7 +61,7 @@ function setup() {
   const onTranscript = vi.fn();
 
   const element = (overrides: {
-    busy: boolean;
+    isBusy: () => boolean;
     messages: AtomicUIMessage[];
   }) => {
     const props: ComponentProps<typeof LiveConversation> = {
@@ -82,7 +82,7 @@ function setup() {
     );
   };
 
-  const view = render(element({ busy: true, messages: [] }));
+  const view = render(element({ isBusy: () => true, messages: [] }));
 
   const record = async () => {
     fireEvent.click(view.getByRole('button', { name: 'Start voice message' }));
@@ -92,10 +92,12 @@ function setup() {
     await view.findByText('And add a chess clock');
   };
 
-  const finishReply = () =>
-    act(async () => view.rerender(element({ busy: false, messages: [reply] })));
+  const update = (busy: boolean, messages: AtomicUIMessage[]) =>
+    act(async () => view.rerender(element({ isBusy: () => busy, messages })));
 
-  return { view, delegate, onTranscript, record, finishReply };
+  const finishReply = () => update(false, [reply]);
+
+  return { view, delegate, onTranscript, record, update, finishReply };
 }
 
 it('records during a reply and answers once that reply is finished', async () => {
@@ -117,4 +119,24 @@ it('sends nothing when the waiting message is cancelled', async () => {
 
   await finishReply();
   expect(onTranscript).not.toHaveBeenCalled();
+});
+
+it('waits until a chat that compacts itself after the reply is done', async () => {
+  const { delegate, onTranscript, record, update } = setup();
+  const summary: AtomicUIMessage = {
+    id: 'summary',
+    role: 'user',
+    metadata: { isSummary: true },
+    parts: [{ type: 'text', text: 'We built a chess app' }],
+  };
+  await record();
+
+  // The reply is in the chat, but compacting has started.
+  await update(true, [reply]);
+  expect(onTranscript).not.toHaveBeenCalled();
+
+  await update(false, [summary]);
+  expect(onTranscript).toHaveBeenCalledOnce();
+  const [history] = delegate.mock.calls[0] as unknown as [AtomicUIMessage[]];
+  expect(history.map(m => m.id)).toEqual(['summary', expect.any(String)]);
 });
