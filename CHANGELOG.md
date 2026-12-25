@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `GET /access-statement?subject=…&right=read|write&nonce=…`: a statement signed with the node key of the server that you have that right on a resource, for a service that cannot look into the drive. Only rights in your own name count, not what everybody may do, and only for drives this server hosts. It is valid for two minutes. In `atomic_lib`: `hierarchy::check_own_rights` and `sync::peer::sign_as_node`.
+
 - Desktop app: after a restart or refresh, a drive that is on a server opens there again. Sometimes you got an older copy from this computer, without your latest work. What you made in that copy is now sent to the server, so it is not lost. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: AI Chats and other lists show all their items again when they are in a drive on another server than the drive you have open. Many showed "Resource not found" instead. See the [browser changelog](browser/CHANGELOG.md).
