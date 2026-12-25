@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+## [v0.42.3] - 2026-12-25
+
 - My tasks no longer says “No open tasks assigned to you” for a drive it could not read. The desktop app looks for the server that has the drive (the one your account hosts it on, this device, or the connected server), also right after a restart, and changes to such a task go to that server. A drive that is not on this device yet is named, with what to do. Its tasks appear by themselves once it is restored or synced ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
 - Drives whose server can't be reached take one line per server in My tasks instead of one line each. **Remove from my list** takes them off your list together, after a confirmation with their names and addresses. Nothing in the drives is deleted ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
 - `@tomic/lib`: `fetchResourceFromServer` with a `drive` that another known server keeps reads from that server, signed. It went out unsigned, so a private query came back empty. New option `trustedServer`, there and on `CollectionBuilder.build`, reads only from that server, signed. A resolver given to `setDriveServerResolver` also gets the server the store remembers for the drive. A `transient` read that fails no longer returns an earlier copy ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
@@ -40,7 +42,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Deleting a resource now reaches everyone who has its drive open, live.
 - `@tomic/lib`: subscribes to and syncs a drive of which only a part is readable. (#2995)
 
-- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. In the desktop and Android apps, "Merge latest backup" is now **Get changes from the backup**. While a backup file is being saved, the row no longer says "Restoring".
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. While a backup file is being saved, the row no longer says "Restoring".
 
 - A card, row, calendar item, issue, timer entry or quick-added row made in a filtered view gets the value of that filter, so it stays in view. On a board filtered on an assignee a new card is assigned to that person, and a task list filtered on someone makes tasks for them. A filter that only compares or searches, such as “more than 3”, changes nothing.
 

@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+## [v0.42.3] - 2026-12-25
+
 - My tasks in the desktop app no longer says that you have no tasks when a drive is on another server or not on this device yet. It asks the server that has the drive, and you can remove old drives whose server is gone from your list right there. See the [browser changelog](browser/CHANGELOG.md) ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
 
 - The native app (Android, iOS and desktop) keeps the drives you back up to Cloud Vault up to date once your account is linked: it gets what your other devices changed every minute while it is open and when you come back to it, and backs up what you change. A drive that has no backup yet stays off until you switch it on. The Cloud Vault row on the User page shows how it stands, with **Back up now** and a switch per drive. On a phone the contents of files are sent only over wifi; turn off **Send files only on wifi** to use mobile data too. Files are listed, but one whose contents are only in Cloud Vault is not downloaded yet.
@@ -40,7 +42,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)
 - Restoring a Cloud Vault snapshot no longer fails when something in it was permanently deleted since.
 
-- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. In the desktop and Android apps, "Merge latest backup" is now **Get changes from the backup**. While a backup file is being saved, the row no longer says "Restoring".
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. While a backup file is being saved, the row no longer says "Restoring".
 
 - A card or row added in a filtered view gets the value of that filter, such as the assignee, so it stays in view. See the [browser changelog](browser/CHANGELOG.md).
 
@@ -249,6 +251,16 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Updated redb to 4.6.0, which fixes the read and write race of v0.42.1 in the database library itself.
 - When the database can no longer save changes (after a disk error or a crash inside the database), the server now logs the reason and stops with an error, so that systemd or Docker restarts it, which repairs the database file. It used to keep running while every save failed. When the disk is full it keeps running, because a restart would not help: every 10 minutes it logs that you need to free up space and restart. The database now reports a part it cannot read as an error, instead of leaving those items out of a list. In the desktop app, features that need the local node show the reason.
+
+Merged pull requests:
+
+- Batch: sidebar, error pages, Cloud Vault everywhere, Apps page, desktop app #3235
+- Batch: tasks, subtasks, iroh 1.7 for Babywatch, sync and Cloud Vault fixes, one sign-in button #3234
+- Batch: board columns, watch app on Play, limited keys, App Store requirements #3205
+- Batch: tasks (#3187, #3191, #3193, #3194), #3077, #3134, #3180, #3182, #3184, #3185, #3189, #3195 #3190
+- Batch: #3115, #3171, #3172, #3173, #3181 #3183
+- Batch: #3139, #3149, #3151, #3154, #3155, #3161, #3164 to #3168, rest of #3150 #3169
+- Batch: #3123 (redb 4.6), #3128, #3110, #3140, #3097, #3141, #3142, #3113, #3133, #3145, #3068, #3147, #3143, #3146, #3150 #3148
 
 ## [v0.42.2] - 2026-12-23
 
