@@ -27,20 +27,6 @@ pub fn record_tombstone(store: &Db, subject: &str) {
     let _ = store.kv.insert(Tree::PluginMeta, &key, &[1]);
 }
 
-/// Remember that this device replaced the subject by something else, such as an
-/// old message that is now an entry in a chat log page. It is not imported
-/// again, but nobody deleted it, so peers are not told that it is gone.
-pub(crate) fn record_replaced(store: &Db, subject: &str) {
-    let key = tombstone_key(subject);
-    let _ = store.kv.insert(Tree::PluginMeta, &key, &[2]);
-}
-
-/// See [`record_replaced`].
-pub(crate) fn is_replaced(store: &Db, subject: &str) -> bool {
-    let value = store.kv.get(Tree::PluginMeta, &tombstone_key(subject));
-    matches!(value, Ok(Some(value)) if value.as_slice() == [2])
-}
-
 /// The signed destroy commit JSON for this tombstone, if this node kept it:
 /// the subject's latest envelope, when that envelope is a destroy. `None`
 /// for an unsigned tombstone (cascade delete, cache eviction, a peer that

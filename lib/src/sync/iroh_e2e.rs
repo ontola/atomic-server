@@ -1634,7 +1634,7 @@ async fn packing_an_ai_chat_on_one_device_keeps_it_on_the_other() {
 
     // A does not take the old messages back, and nothing is left to exchange.
     let outcome = sync_b_from_a_outcome(&pair).await;
-    assert!(outcome.in_sync);
+    assert_eq!(outcome.count, 0);
     assert!(messages.iter().all(|m| !a.has_resource_locally(m)));
 }
 

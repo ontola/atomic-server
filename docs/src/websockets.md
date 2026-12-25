@@ -1094,11 +1094,9 @@ it already holds, or one older than the resource's genesis, as a
 replay. An entry without an envelope deletes nothing between peers: a child of
 a destroyed resource goes when the receiver applies the parent's envelope, and
 any other entry only says that the sender no longer keeps the subject. A sender
-leaves out a subject it still stores, and one it replaced itself (an old chat
-message that is now an entry in a `ChatLog` page). When such replaced subjects
-are the only difference, it answers `SYNC_OK`. Full envelope-on-resource
-storage (`Tree::Envelopes`) is still the commit-retention floor; this is
-destroy-only evidence on the existing tombstone key.
+leaves out a subject it still stores. Full envelope-on-resource storage
+(`Tree::Envelopes`) is still the commit-retention floor; this is destroy-only
+evidence on the existing tombstone key.
 
 ## Blobs
 
