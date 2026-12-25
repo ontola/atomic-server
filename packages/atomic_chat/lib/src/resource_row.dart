@@ -8,37 +8,48 @@ import 'models.dart';
 import 'row_leading.dart';
 import 'sidebar_metrics.dart';
 
-/// The class icons of the web app's sidebar (`react-icons/fa6`, through
-/// `getIconForClass`): Font Awesome Free 6 solid glyphs, from the subset fonts
-/// in `fonts/` (icons CC BY 4.0, fonts SIL OFL 1.1, fontawesome.com).
+/// The icons of the web app's sidebar (`iconMap.ts` and `panelIcons.ts`):
+/// Lucide line icons, from the subset font in `fonts/`.
 abstract final class ClassIcons {
-  static const _s = 'FaSolid';
-  static const _b = 'FaBrands';
+  static const _f = 'Lucide';
   static const _p = 'atomic_chat';
 
-  static const folder = IconData(0xf07b, fontFamily: _s, fontPackage: _p);
-  static const book = IconData(0xf02d, fontFamily: _s, fontPackage: _p);
-  static const comment = IconData(0xf075, fontFamily: _s, fontPackage: _p);
-  static const document = IconData(0xf15c, fontFamily: _s, fontPackage: _p);
-  static const video = IconData(0xf03d, fontFamily: _s, fontPackage: _p);
-  static const file = IconData(0xf15b, fontFamily: _s, fontPackage: _p);
-  static const drive = IconData(0xf0a0, fontFamily: _s, fontPackage: _p);
-  static const plugin = IconData(0xf12e, fontFamily: _s, fontPackage: _p);
-  static const commit = IconData(0xf017, fontFamily: _s, fontPackage: _p);
-  static const list = IconData(0xf03a, fontFamily: _s, fontPackage: _p);
-  static const cls = IconData(0xf1b2, fontFamily: _s, fontPackage: _p);
-  static const table = IconData(0xf0ce, fontFamily: _s, fontPackage: _p);
-  static const dashboard = IconData(0xf201, fontFamily: _s, fontPackage: _p);
-  static const property = IconData(0x23, fontFamily: _s, fontPackage: _p);
-  static const ontology = IconData(0xf61f, fontFamily: _s, fontPackage: _p);
-  static const tag = IconData(0xf02b, fontFamily: _s, fontPackage: _p);
-  static const canvas = IconData(0xf1fc, fontFamily: _s, fontPackage: _p);
-  static const pluginScript = IconData(0xf1e6, fontFamily: _s, fontPackage: _p);
-  static const app = IconData(0xf58d, fontFamily: _s, fontPackage: _p);
-  static const website = IconData(0xf0ac, fontFamily: _s, fontPackage: _p);
-  static const atom = IconData(0xf5d2, fontFamily: _s, fontPackage: _p);
-  static const invite = IconData(0xf14d, fontFamily: _s, fontPackage: _p);
-  static const form = IconData(0xf298, fontFamily: _b, fontPackage: _p);
+  static const folder = IconData(0xe0d7, fontFamily: _f, fontPackage: _p);
+  static const book = IconData(0xe05e, fontFamily: _f, fontPackage: _p);
+  static const comment = IconData(0xe117, fontFamily: _f, fontPackage: _p);
+  static const document = IconData(0xe0cc, fontFamily: _f, fontPackage: _p);
+  static const video = IconData(0xe1a5, fontFamily: _f, fontPackage: _p);
+  static const file = IconData(0xe0c0, fontFamily: _f, fontPackage: _p);
+  static const drive = IconData(0xe0ed, fontFamily: _f, fontPackage: _p);
+  static const plugin = IconData(0xe29c, fontFamily: _f, fontPackage: _p);
+  static const commit = IconData(0xe087, fontFamily: _f, fontPackage: _p);
+  static const list = IconData(0xe106, fontFamily: _f, fontPackage: _p);
+  static const cls = IconData(0xe061, fontFamily: _f, fontPackage: _p);
+  static const table = IconData(0xe17d, fontFamily: _f, fontPackage: _p);
+  static const dashboard = IconData(0xe2a5, fontFamily: _f, fontPackage: _p);
+  static const property = IconData(0xe0ef, fontFamily: _f, fontPackage: _p);
+  static const ontology = IconData(0xe4b3, fontFamily: _f, fontPackage: _p);
+  static const tag = IconData(0xe17f, fontFamily: _f, fontPackage: _p);
+  static const canvas = IconData(0xe2e7, fontFamily: _f, fontPackage: _p);
+  static const pluginScript = IconData(0xe37f, fontFamily: _f, fontPackage: _p);
+  static const app = IconData(0xe0ff, fontFamily: _f, fontPackage: _p);
+  static const website = IconData(0xe0e8, fontFamily: _f, fontPackage: _p);
+  static const atom = IconData(0xe3d7, fontFamily: _f, fontPackage: _p);
+  static const invite = IconData(0xe156, fontFamily: _f, fontPackage: _p);
+  static const form = IconData(0xe086, fontFamily: _f, fontPackage: _p);
+  static const importer = IconData(0xe0c5, fontFamily: _f, fontPackage: _p);
+  static const aiChat = IconData(0xe412, fontFamily: _f, fontPackage: _p);
+
+  // The sections below the documents.
+  static const notifications =
+      IconData(0xe059, fontFamily: _f, fontPackage: _p);
+  static const tasks = IconData(0xe1d0, fontFamily: _f, fontPackage: _p);
+  static const activity = IconData(0xe1b4, fontFamily: _f, fontPackage: _p);
+  static const favorites = IconData(0xe176, fontFamily: _f, fontPackage: _p);
+  static const messages = IconData(0xe40d, fontFamily: _f, fontPackage: _p);
+  static const people = IconData(0xe46e, fontFamily: _f, fontPackage: _p);
+  static const ontologies = IconData(0xe125, fontFamily: _f, fontPackage: _p);
+  static const apps = IconData(0xe4fa, fontFamily: _f, fontPackage: _p);
 }
 
 /// A drive's icon: the web app's hard drive, not a folder.
@@ -60,8 +71,7 @@ IconData iconForClass(String className) {
     'document' || 'documentv2' || '' => ClassIcons.document,
     'table' => ClassIcons.table,
     'canvas' => ClassIcons.canvas,
-    // The web app's own sparkle (`AIIcon`); Font Awesome has none like it.
-    'aichat' => Icons.auto_awesome,
+    'aichat' => ClassIcons.aiChat,
     'conversation' || 'chatroom' => ClassIcons.comment,
     'meeting' => ClassIcons.video,
     'class' => ClassIcons.cls,
@@ -79,6 +89,7 @@ IconData iconForClass(String className) {
     'collection' => ClassIcons.list,
     'commit' => ClassIcons.commit,
     'invite' => ClassIcons.invite,
+    'importer' => ClassIcons.importer,
     _ => ClassIcons.atom,
   };
 }
@@ -252,8 +263,8 @@ class ResourceRow extends StatelessWidget {
 
   Widget _tile(BuildContext context, {bool selected = false}) {
     final c = context.appColors;
-    // Three levels: the item's title (full text colour), its caption (muted,
-    // 4.5:1 or better), under the section header (bold, on a band).
+    // Two levels: the item's title (full text colour, as a section's heading)
+    // and its caption (muted, 4.5:1 or better).
     final captionColor = selected ? c.mainSelectedFg : c.textSecondary;
     final titleColor = done
         ? captionColor
@@ -282,7 +293,13 @@ class ResourceRow extends StatelessWidget {
     final extra = leadingAction == null
         ? 0.0
         : ((kMinInteractiveDimension - m.iconSlot) / 2).clamp(0.0, m.gap);
+    final subtitle = detailWidget ??
+        (detail == null || detail!.isEmpty ? null : Text(detail!));
+    // A plain list of titles reads better tight.
+    final plain =
+        subtitle == null && !_hasLeading(context) && leadingAction == null;
     return ListTile(
+      minTileHeight: subtitle == null && !plain ? m.rowHeight : null,
       contentPadding:
           EdgeInsetsDirectional.only(start: m.hPad - extra, end: m.hPad),
       minLeadingWidth: m.iconSlot,
@@ -296,16 +313,9 @@ class ResourceRow extends StatelessWidget {
           fontSize: 15,
           fontWeight: FontWeight.w400,
           decoration: strike),
-      subtitle: detailWidget ??
-          (detail == null || detail!.isEmpty ? null : Text(detail!)),
+      subtitle: subtitle,
       subtitleTextStyle: TextStyle(color: captionColor, fontSize: 13),
-      // A plain list of titles reads better tight.
-      visualDensity: detail == null &&
-              detailWidget == null &&
-              !_hasLeading(context) &&
-              leadingAction == null
-          ? VisualDensity.compact
-          : VisualDensity.standard,
+      visualDensity: plain ? VisualDensity.compact : VisualDensity.standard,
       trailing: trailing,
       selected: selected,
       selectedTileColor: c.rowHighlight,
@@ -398,6 +408,6 @@ class _TaskState extends StatelessWidget {
         ? RowShape.circle
         : RowShape.square,
     initial: person,
-    icon: group ? Icons.groups_outlined : iconForClass(className),
+    icon: group ? ClassIcons.people : iconForClass(className),
   );
 }

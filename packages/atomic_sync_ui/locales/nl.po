@@ -8,6 +8,10 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Close sidebar"
+msgstr "Zijbalk sluiten"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "Menu"
 msgstr "Menu"
 
@@ -533,6 +537,94 @@ msgstr "Code van een ander apparaat"
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
 msgstr "Apparaat toevoegen"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off on this device"
+msgstr "Uit op dit apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up this drive from this device"
+msgstr "Back-up van deze drive maken vanaf dit apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up now"
+msgstr "Nu een back-up maken"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Bestanden alleen via wifi versturen"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Andere wijzigingen gaan ook via mobiele data."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Last backup: {ago}"
+msgstr "Laatste back-up: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Switched off on another device"
+msgstr "Uitgezet op een ander apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Uit"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Paused: sign in to your account again"
+msgstr "Gepauzeerd: log opnieuw in op je account"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off: the linked account belongs to someone else"
+msgstr "Uit: het gekoppelde account is van iemand anders"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Checking the backup…"
+msgstr "Back-up controleren…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backing up…"
+msgstr "Back-up maken…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up"
+msgstr "Back-up gemaakt"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up: {ago}"
+msgstr "Back-up gemaakt: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Changes from another device are missing: {reason}"
+msgstr "Wijzigingen van een ander apparaat ontbreken: {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "Bestanden die op wifi wachten: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files too large to back up: {n}"
+msgstr "Bestanden te groot voor de back-up: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Your backup is full"
+msgstr "Je back-up is vol"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "This drive is too large for Cloud Vault"
+msgstr "Deze drive is te groot voor Cloud Vault"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Cloud Vault is paused for this account"
+msgstr "Cloud Vault is gepauzeerd voor dit account"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "The backup failed"
+msgstr "De back-up is mislukt"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Not backed up: {reason}"
+msgstr "Geen back-up gemaakt: {reason}"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This account is already being deleted. You do not have to do anything."

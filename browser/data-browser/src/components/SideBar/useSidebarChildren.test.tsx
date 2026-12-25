@@ -89,3 +89,54 @@ it('looks past hidden pages, stops at a visible extra row and resets on drive sw
   expect(result.current.subjects).toEqual(drives.get('atomic:C')!.slice(0, 50));
   expect(pages.at(-1)).toBe('atomic:C/0');
 });
+
+// The desktop app has no local database: without its node every list reads
+// empty after three seconds, and it stayed empty once the node answered.
+it.each([true, false])(
+  'asks again when the server connects after an empty answer (desktop app: %s)',
+  async requireOnlineWrites => {
+    const store = new Store({
+      serverUrl: 'https://node.example',
+      connect: false,
+      requireOnlineWrites,
+    });
+    let up = false;
+    store.injectFetch(async input => {
+      if (!up) throw new TypeError('Failed to fetch');
+      const url = new URL(String(input));
+
+      return new Response(
+        JSON.stringify(
+          url.pathname === '/query'
+            ? {
+                '@id': url.href,
+                [collections.properties.members]: ['atomic:late'],
+                [collections.properties.totalMembers]: 1,
+              }
+            : {
+                '@id': 'atomic:late',
+                [core.properties.parent]: 'atomic:A',
+                [core.properties.isA]: [dataBrowser.classes.folder],
+              },
+        ),
+      );
+    });
+    const { result } = renderHook(() => useSidebarChildren('atomic:A'), {
+      wrapper: ({ children }: { children: ReactNode }) =>
+        createElement(StoreContext.Provider, { value: store }, children),
+    });
+    await waitFor(() => expect(result.current.loading).toBe(false), {
+      timeout: 5_000,
+    });
+    // Let it finish its own retries, each of which waits for the connection.
+    await act(() => new Promise(resolve => setTimeout(resolve, 10_000)));
+    expect(result.current.subjects).toEqual([]);
+
+    up = true;
+    act(() => store.setServerConnected(true));
+    await waitFor(() =>
+      expect(result.current.subjects).toEqual(['atomic:late']),
+    );
+  },
+  30_000,
+);

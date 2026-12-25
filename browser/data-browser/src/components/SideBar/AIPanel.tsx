@@ -9,7 +9,7 @@ import {
   useTitle,
 } from '@tomic/react';
 import type { JSX } from 'react';
-import { FaRegComment } from 'react-icons/fa6';
+import { LuMessageCircle } from 'react-icons/lu';
 import { useSettings } from '@helpers/AppSettings';
 import { useAISidebar } from '@components/AI/AISidebarContext';
 import { usePrivateDrive } from '@hooks/usePrivateDrive';
@@ -91,7 +91,7 @@ function ChatLink({ subject }: { subject: string }) {
     >
       <SideBarMenuRow>
         <SideBarMenuRowIcon>
-          {emoji ? <span aria-hidden>{emoji}</span> : <FaRegComment />}
+          {emoji ? <span aria-hidden>{emoji}</span> : <LuMessageCircle />}
         </SideBarMenuRowIcon>
         <SideBarMenuRowLabel>{title || 'Untitled Chat'}</SideBarMenuRowLabel>
       </SideBarMenuRow>

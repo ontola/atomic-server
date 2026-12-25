@@ -47,6 +47,7 @@ const FIXED_PATHS: &[&str] = &[
     "/forget-peer",
     "/iroh-sync",
     "/export",
+    "/calendar/x/x.ics",
     "/app-agent",
     "/plugin-secret",
     "/telemetry/client",

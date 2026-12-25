@@ -420,6 +420,11 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
     .service(web::resource("/iroh-sync").route(web::post().to(iroh_sync_handler)))
     .configure(configure_mcp_routes)
     .service(web::resource("/export").to(handlers::export::handle_export))
+    .service(
+        web::resource("/calendar/{feed}/{token}.ics")
+            .route(web::get().to(handlers::calendar_feed::handle_calendar_feed))
+            .route(web::head().to(handlers::calendar_feed::handle_calendar_feed)),
+    )
     .configure(configure_wasm_plugin_routes)
     .service(
         web::resource("/app-agent")

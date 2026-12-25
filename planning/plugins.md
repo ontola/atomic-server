@@ -603,7 +603,9 @@ So `view` moves onto that substrate, and the work is:
   requesting agent's *read* rights so it can never widen what that person
   could already see. Held in memory: they last minutes, a restart just means
   the page mints another, and keeping them out of the store means they cannot
-  sync somewhere they would still be valid.
+  sync somewhere they would still be valid. It also returns `codeHash`, the
+  blake3 of the code, and the token admits only that code: the page asks again
+  when it differs from what the person last opened (`OpenAppGate.tsx`).
 
 - **B2 (original note). The iframe cannot authenticate — mint it a capability.**
   This is the one genuinely new problem and it has to be solved before B1 ships. Today

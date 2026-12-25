@@ -19,11 +19,11 @@ import {
   pullDrive,
   recoverDriveKey,
   restoreDrive,
+  restoreDriveBlobs,
   mergeImportedIntoStore,
   runVaultBackup,
   setUpVaultForDrive,
   setVaultBackupProblem,
-  vaultLaneId,
   VaultObjectTooLargeError,
   withVaultLock,
   type BackupOutcome,
@@ -36,7 +36,6 @@ import {
 } from './vault';
 import { loadVaultKeyOps } from './vaultKeyOps';
 import { fetchPinnedReleases } from './vaultReleases';
-import { getOrCreateDeviceId } from './devices';
 import {
   getManagedAccount,
   onManagedLogout,
@@ -50,6 +49,7 @@ import { getManagedApiBase } from './api';
 import { canHoldProviderCookie } from './providerCookie';
 import {
   deviceHasDriveData,
+  embeddedNodeHasDrive,
   keepUnhostedRestoreLocal,
   reopenRestoredDrive,
 } from '../driveData';
@@ -101,8 +101,6 @@ export type VaultAutoBackupDeps = {
   /** Enrollment must wait until the local identity matches the portal account. */
   identityMatches?: (agentSubject: string) => Promise<boolean>;
   loadKeys: () => Promise<VaultKeyOps & { proofMessage: Uint8Array }>;
-  /** The lane this device writes to, or null when it has no identity yet. */
-  laneId: () => Promise<string | null>;
   /**
    * The local store the drive lives in, once it is attached — or null when
    * this build has none. Async because the ClientDb attaches a few hundred ms
@@ -127,6 +125,10 @@ export type VaultAutoBackupDeps = {
   getVaultState: typeof getVaultState;
   recoverDriveKey: typeof recoverDriveKey;
   restoreDrive: typeof restoreDrive;
+  /** Whether the app's own node holds the drive. Asked in the desktop app. */
+  nodeHasDrive?: (store: Store, driveSubject: string) => Promise<boolean>;
+  /** Fetch file bytes this device lacks; see {@link fetchMissingFiles}. */
+  restoreFiles?: typeof restoreDriveBlobs;
   /** Whether the user switched backup off for this drive on purpose. */
   optedOut: (driveSubject: string, agent?: string) => boolean;
   /**
@@ -263,11 +265,6 @@ const defaultDeps: VaultAutoBackupDeps = {
   accountEmail: async fresh =>
     (await getManagedAccount({ fresh }).catch(() => null))?.email ?? null,
   loadKeys: loadVaultKeyOps,
-  laneId: async () => {
-    const deviceId = getOrCreateDeviceId();
-
-    return deviceId ? vaultLaneId(deviceId) : null;
-  },
   // Same choice `useDriveVault` makes: the desktop and Android apps keep the
   // drive in their embedded node and have no ClientDb.
   db: async store => {
@@ -285,6 +282,8 @@ const defaultDeps: VaultAutoBackupDeps = {
   getVaultState,
   recoverDriveKey,
   restoreDrive,
+  restoreFiles: restoreDriveBlobs,
+  nodeHasDrive: embeddedNodeHasDrive,
   optedOut: isVaultOptedOut,
   reopenDrive: reopenRestoredDrive,
 };
@@ -320,6 +319,54 @@ export function forgetEnrolledVaults(): void {
   ensuring.clear();
   enrolled.clear();
   backedUp.clear();
+  fileSearches.clear();
+}
+
+const FILE_SEARCH_RETRY_MS = 10 * 60_000;
+
+/** Per drive, when to look for missing files again. */
+const fileSearches = new Map<string, { running: boolean; at: number }>();
+
+/**
+ * A pull brings File resources, not their bytes. The desktop app fetches
+ * those here: once per session, and after a pull that brought changes. While
+ * a file is missing it looks again later: a device uploads a file after the
+ * history that names it.
+ *
+ * Nobody waits for it, and it runs outside the drive's lock: files can take
+ * long to arrive, and backups go on meanwhile.
+ */
+function fetchMissingFiles(
+  key: string,
+  broughtChanges: boolean,
+  restoreFiles: () => ReturnType<typeof restoreDriveBlobs>,
+): void {
+  const search = fileSearches.get(key) ?? { running: false, at: 0 };
+  fileSearches.set(key, search);
+
+  if (broughtChanges) search.at = 0;
+  if (search.running || Date.now() < search.at) return;
+
+  search.running = true;
+  // A pull that brings changes meanwhile resets this.
+  search.at = Infinity;
+
+  void restoreFiles()
+    .then(
+      // One that cannot be read stays that way; do not download it again.
+      found => !found?.missing,
+      error => {
+        console.warn('[cloud-vault] fetching files failed', error);
+
+        return false;
+      },
+    )
+    .then(complete => {
+      search.running = false;
+
+      if (!complete && search.at === Infinity)
+        search.at = Date.now() + FILE_SEARCH_RETRY_MS;
+    });
 }
 
 export type EnsureVaultOutcome =
@@ -505,11 +552,20 @@ async function ensureVaultBackupOnce(
     signal.throwIfAborted();
     const db = await deps.db(store);
     signal.throwIfAborted();
-    const lane = await deps.laneId();
 
-    if (!db || !lane) {
-      return { status: 'skipped', reason: 'no local database or device id' };
+    if (!db) return { status: 'skipped', reason: 'no local database' };
+
+    // A drive on a server can have a vault too. Its data is not in this app's
+    // node, and a pull would copy all of it to this computer.
+    if (
+      isRunningInTauri() &&
+      deps.nodeHasDrive &&
+      !(await deps.nodeHasDrive(store, driveSubject))
+    ) {
+      return { status: 'skipped', reason: 'this device does not hold it' };
     }
+
+    signal.throwIfAborted();
 
     const cacheKey = vaultKey(driveSubject, agent.subject);
     let known = enrolled.get(cacheKey);
@@ -579,6 +635,7 @@ async function ensureVaultBackupOnce(
 
     signal.throwIfAborted();
     let held = known;
+    let broughtChanges = false;
     const agentSubject = agent.subject;
 
     // Still the account and identity this pass started for, or stop.
@@ -586,6 +643,7 @@ async function ensureVaultBackupOnce(
       signal.throwIfAborted();
 
       if (
+        store.getAgent()?.subject !== agentSubject ||
         !(await deps.hasAccount()) ||
         (accountEmail &&
           deps.accountEmail &&
@@ -619,7 +677,6 @@ async function ensureVaultBackupOnce(
         db,
         driveSubject,
         drivePseudonym: held.drivePseudonym,
-        devicePubkey: lane,
         driveKey: held.driveKey,
         driveKeyEpoch: held.keyEpoch,
         beforeNetworkWrite: assertSameAccount,
@@ -641,7 +698,6 @@ async function ensureVaultBackupOnce(
           db,
           driveSubject,
           drivePseudonym: held.drivePseudonym,
-          devicePubkey: lane,
           driveKey: held.driveKey,
           driveKeyEpoch: held.keyEpoch,
           refreshDriveKey,
@@ -654,6 +710,7 @@ async function ensureVaultBackupOnce(
         // has open are older; merge them now, so the tab shows what came in
         // and its next save builds on it. (The database itself merges a
         // snapshot that is behind it, so nothing is lost if a tab misses this.)
+        broughtChanges = pulled.changedSubjects.length > 0;
         await mergeImportedIntoStore(store, pulled);
 
         if (pulled.status === 'partial') {
@@ -685,7 +742,26 @@ async function ensureVaultBackupOnce(
 
       signal.throwIfAborted();
 
-      return backUp(lock, state);
+      try {
+        return await backUp(lock, state);
+      } finally {
+        // Also when the backup failed: a vault that is full still has files
+        // for this device.
+        if (deps.restoreFiles && isRunningInTauri() && !signal.aborted) {
+          const { restoreFiles } = deps;
+          const { drivePseudonym, driveKey, keyEpoch } = held;
+          fetchMissingFiles(cacheKey, broughtChanges, () =>
+            restoreFiles({
+              db,
+              driveSubject,
+              drivePseudonym,
+              driveKey,
+              keyEpoch,
+              beforeImport: assertSameAccount,
+            }),
+          );
+        }
+      }
     };
 
     const outcome = await (!pull || !deps.pullDrive
@@ -833,6 +909,11 @@ export async function restoreFromVault(
   store: Store,
   driveSubject: string,
   deps: VaultAutoBackupDeps = defaultDeps,
+  /**
+   * How much of the backup is downloaded, 0 to 1. Called again with the same
+   * number while its files come in, so a caller can tell slow from stuck.
+   */
+  onProgress?: (fraction: number) => void,
 ): Promise<VaultRestoreOutcome> {
   const agent = store.getAgent();
   const agentSubject = agent?.subject;
@@ -933,16 +1014,6 @@ export async function restoreFromVault(
     if (!db)
       throw new Error('No local database is available for Cloud Vault restore');
 
-    // This device's lane. A restore records which other lanes it imported, so a
-    // checkpoint published from here later can claim coverage for them — the
-    // only route by which a lane belonging to a device that is gone for good
-    // ever becomes prunable.
-    const lane = await deps.laneId();
-
-    if (!lane) {
-      throw new Error('This device has no identity yet');
-    }
-
     const keys = await deps.loadKeys();
     const { driveKey, keyEpoch } = await deps.recoverDriveKey({
       keys,
@@ -950,14 +1021,22 @@ export async function restoreFromVault(
       agentSecret: await agentVaultProof(agent, keys.proofMessage),
     });
     await assertCurrentSession();
+    let downloaded = 0;
     const outcome = await deps.restoreDrive({
       db,
       driveSubject,
       drivePseudonym: enrollment.drive_pseudonym,
-      devicePubkey: lane,
       driveKey,
       keyEpoch,
-      beforeImport: assertCurrentSession,
+      onProgress: (done, total) => {
+        downloaded = total === 0 ? 1 : done / total;
+        onProgress?.(downloaded);
+      },
+      beforeImport: () => {
+        onProgress?.(downloaded);
+
+        return assertCurrentSession();
+      },
     });
     await assertCurrentSession();
 

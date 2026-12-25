@@ -1,4 +1,6 @@
-`GettingStartedFlow.test.tsx` covers a delayed account response, retry and an unreadable hosted drive. `ConnectDeviceStep.test.tsx` covers explicit peer discovery and distinct states for failed checks and transfers. `desktop-hosted-sign-in.spec.ts` signs into a simulated empty desktop, delays account login past a local miss and tests retry after a service outage. It runs with desktop drive routing and requires the hosted child to appear without peer discovery, a Vault import, a new drive or a persisted server switch.
+`GettingStartedFlow.test.tsx` covers a delayed account response, retry and an unreadable hosted drive. `ConnectDeviceStep.test.tsx` covers the automatic Cloud Vault restore (once, the missing drive first, asking between several backups, a failure, skipping, and waiting for the server of a hosted drive), explicit peer discovery and distinct states for failed checks and transfers. `desktop-hosted-sign-in.spec.ts` signs into a simulated empty desktop, delays account login past a local miss and tests retry after a service outage. It runs with desktop drive routing and requires the hosted child to appear without peer discovery, a Vault import, a new drive or a persisted server switch.
+
+A drive that is still being fetched. `DriveLoading.test.tsx` covers when an empty list proves an empty drive, `useSidebarChildren.test.tsx` that the list asks again when the server connects, and `desktop-cloud-drive.spec.ts` a desktop whose node answers late: it waits, never offers the empty-drive starters, and then shows the items. Not covered: a real desktop restart, and a browser with a local database that misses the items.
 
 Search while typing. `prefix_scans_match_exhaustive_postings` compares the
 optimized index to a full scan. Scope tests cover unrelated roots and
@@ -43,6 +45,15 @@ member, Reassign, a cancelled invite, and joining a drive no server hosts over
 WebRTC. The mail is tested in atomic-saas. Not covered: a real mail end to end,
 and two people claiming one invite while apart.
 
+The Contacts table. `contactsTable.test.ts` covers making it once, filing new
+invites, moving older ones (all pages, twice, a second table, one that fails,
+Trash and own folders left alone), a trashed table and the pending invite query
+after a move. `useVisibleChildSubjects.test.tsx` and `lists.rs` cover hiding an
+invite under the drive, but not one in a folder or a Contact made by hand. `assign-by-email.spec.ts` covers
+the sidebar, More > Contacts, editing, adding and trashing a row and the Share
+dialog, on a hosted personal drive and on one no server hosts. Not covered: two
+real devices making a table at once, and an older server.
+
 Incomplete searches (more documents than one query checks for words in a row).
 `lib/src/search/tests.rs` covers when it is reported, `server/src/tests.rs` to
 whom, `store-search-server.test.ts` and `client-db.native.test.ts` the local
@@ -80,6 +91,21 @@ and when to offer creation actions.
 Partial task lists. `my-tasks.spec.ts` simulates a timeout on one of two
 drives, checks the drive name and recovery advice, and retries on a narrow
 screen without losing the other drive’s tasks. It also checks the sidebar.
+`desktop-cloud-drive.spec.ts` checks All drives in the desktop app: a drive on
+no reachable node is named instead of an empty list, a drive opened from a
+Cloud Server is asked there with signed queries, and the tasks of a restored
+drive appear without Retry. It also restarts with a Cloud Server drive that was
+never opened, reads and edits a local drive's task while connected to the cloud
+node (the commit must reach the local node), edits the cloud drive's task after
+leaving that drive, and removes the drives of dead
+servers from the list in one go, also after a reload. `useMyTasks.test.ts`
+covers routing and recovery; `useMyTasks.desktop.test.ts` covers which server is
+asked, in what order, how often, and where an edit then goes.
+`DriveLoadNotice.test.tsx` and `useForgetDrive.test.tsx` cover the remove button,
+its confirmation and removing several drives as one write.
+Gap: a team drive that is not in the person's own account and was not opened
+since the restart is still named as not on this device, because the app does not
+send the list of drives to a public lookup.
 `useAssignedTasks.test.ts` covers partial failures, safe error messages and
 local or hosted retries for individual tasks. `useMyTasks.test.ts` checks
 failed reads across agent spellings, selective retries and scope changes.
@@ -627,6 +653,17 @@ that need API plugins don't), and a remounted hook rendering the cached catalog
 on its first render without fetching again; `helpers/integrationVisibility.test.ts` covers the
 stored preferences. `PluginRuns/proxyCatalog.test.ts` checks the integration proxy's app index and its fallback for older proxies, credential-free requests, search over ID, name and description, and the fifteen-second discovery timeout. `integration-visibility.spec.ts` checks that the proxy's services appear only after opting in, with their OpenAPI links and search, also on a drive with no experimental Drive apps. No "Show API
 plugins" toggle is offered.
+The same spec opens a link to one app (`/app/apps?app=…`): only that card, also for
+an experimental app, and the full list when it is unknown. `GettingStartedFlow.test.tsx`
+checks that starting from such a link returns to it; `hostStore.test.ts` which service
+icons are accepted.
+
+Installing a drive app: `plugin-app.test.ts` (lib) counts the saves of a new app and how
+many wait for one another, since each is a round trip to the server, and checks what is
+left when a part or the app's key cannot be saved. `catalog-app.test.ts` checks that the
+download overlaps the vocabulary, that a refused module leaves no app, and that an
+install that failed never says it is creating one. Not covered:
+the time an install takes against a real server.
 
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
 covers PKCE, signed redemption and delegation, one-time handoff consumption,
@@ -911,6 +948,10 @@ name or description, marked with its origin and not listed twice next to the
 server's results, and a pasted URL is still selected directly. The server search
 is mocked. There is no E2E. A class the store has not fetched (after a reload,
 say) is only reachable by its URL.
+
+## Calendar feeds
+
+`lib/src/calendar_feed/tests.rs` covers the calendar text (escaping, folding, whole days), a moved, cancelled and deleted event, a wrong, replaced and too short token, a feed in a shared drive, a setting that its owner did not sign, whoever changed it and however it arrived, the signed text, the server's agent, a feed that arrives by sync, lost read rights, private drives and rules, and the `include` rules. `server/src/handlers/calendar_feed.rs` fetches the link over the real routes without an agent, with `ETag` and 404. `packages/atomic_sync/test/calendar_feed_test.dart` covers making, changing, signing and renewing one. The bridge test in `packages/atomic_sync_flutter/rust/src/api/resources.rs` opens a feed that was signed through the bridge. Not covered: subscribing in Google Calendar, Outlook or Apple Calendar.
 
 ## Trash
 
@@ -2057,7 +2098,10 @@ whose schema is unavailable.
   reload (a second `Store` on the same database) and the reconnect drain.
   `tests/outbox-client-db.integration.test.ts` repeats those against the real
   WASM database in Node, plus per-agent isolation. `client-db-durable-put.test.ts`
-  checks the worker writes the row with the snapshot under one flush.
+  checks the worker writes the row with the snapshot under one flush, and that a
+  batch with one refused item stores the others in order. `client-db-handoff.test.ts`
+  checks that a hidden or leaving page does not hold writes back; closing a real
+  tab with writes waiting is not covered.
   `outbox-client-db.test.ts` also covers checkpointing before online delivery,
   restart recovery of an interrupted create or edit, and refusal to send when
   a checkpoint fails. `offline-persistence.spec.ts` exercises both interrupted
@@ -2292,6 +2336,26 @@ and hashes to the same id. Gap
 Installation that names its Release by id only cannot show its view until the
 Release is fetched again, and nothing tests that refetch.
 
+### Cloud Vault lanes of copied installs
+
+An install writes a lane of its own (`planning/encrypted-vault-format.md`).
+
+- Rust, `lib/src/vault/lane_tests.rs`, with real databases and a vault that
+  deletes what a checkpoint covers: the loss when two copies share a lane; a
+  copied install, both writing orders; a segment number a copy took first; an
+  old copy put back; a cleared database; an upload that was not recorded; the
+  upgrade of an existing install (objects and bytes read, sent and kept) and of
+  a vault that had lost edits; an updated copy next to one that is not; an
+  emptied vault.
+- Vitest, `vaultLane.test.ts`, through the real `vault.ts` with a small control
+  plane and database: a copied install, both orders; the same segment number at
+  the same time; a restore into a cleared database; a full account, which still
+  pulls and keeps its lane. `vaultPull.test.ts` has two tabs on one database.
+- `wasm/tests/vault.rs` crosses the binding
+  (`a_database_keeps_its_lane_until_somebody_else_writes_it`).
+- Not covered: two copies that upload the same number to one reservation at the
+  same moment, a real profile copy in a browser, and the Tauri command itself.
+
 ### Shared Cloud Vault
 
 `lib/src/host/shared_vault/tests.rs` covers the pairing messages and the sync
@@ -2488,9 +2552,16 @@ it backs up itself (`planning/encrypted-vault-format.md`, "Pull").
   `useVaultBackup` (manual restore, restore from a file) is not rendered in a
   test.
 
+- The desktop app: `desktop/src/vault_pull.rs` pulls between two stores (plan,
+  import, own edit kept and exported, deletion, a second round without the
+  checkpoint); `lib/tests/concurrent_commit_and_peer_apply.rs` races local
+  commits against imports; `server/src/commit_monitor.rs` checks what an import
+  announces to open windows; `browser/lib` `store-merge-local.test.ts` covers
+  the open copies; `vaultAutoBackup.test.ts` the automatic search for files.
+
 Gaps: no test drives a real pull end to end (two browser contexts against the
 control plane; `vault-backup-restore.spec.ts` is skipped without one); the
-desktop node has no pull; file bytes are not pulled; a second tab does not show
+desktop app's pull is tested per layer only; a second tab does not show
 a pull until it reloads the resource.
 
 `nodeVault.test.ts` checks that sealed file chunks keep their bytes across native IPC. The desktop blob cache test checks that another file opening cannot change the bytes returned for a requested hash.
@@ -3238,8 +3309,11 @@ extractor skipped or a word left in English. The other languages are only checke
 `pnpm check:translations`. Of the starters' apps only Flashcards is opened in a browser
 (`drive-template-onboarding.spec.ts`), in a hosted drive and in one without a server.
 That spec also opens it from a link as a second person who has another drive open and may
-only read: they click once to open it, the cards load and an answer is refused.
-`OpenAppGate.test.tsx` (data-browser) covers when an app starts at once and when it asks,
+only read: they click once to open it, the cards load and an answer is refused. After the
+owner changes its code they are asked again, and it opens with the new code.
+`OpenAppGate.test.tsx` (data-browser) covers the refresh offered when an open app's source
+changed (not covered: two real devices) and that it asks again, when an app starts at once and when it asks,
+also after its code changed or this person edited it, and by who made the last known edit, hosted and not; `app_endpoints_test.rs` that a token serves only the code it was made for,
 `AppPage.test.tsx` how the app's drive is found (parents, stale stamp, unreadable or missing parents,
 a loop) and `TableResource.session.test.tsx` the same for an app tab on a table. Not
 covered: an app whose drive is on another server than the open one.
@@ -4521,3 +4595,5 @@ Cloud Vault from Flutter (December 2026, `planning/flutter-vault-backup.md`): `l
 - Pasting into Select columns (#2107): `useHandlePaste.test.tsx`.
 - Grouping by a list (#2026): `lib/tests/query_aggregates.rs` and `tableAggregates.test.ts` for its browser twin.
 - Live totals and hidden running timers (#2090, #2091): `useLiveOutcomes.test.tsx`, `TimerToolbar.test.tsx` and `timer.spec.ts`.
+
+Cloud Vault in the Flutter app: `packages/atomic_sync_flutter/rust/src/api/vault.rs` reconciles two stores that both have the drive, with an edit, a new resource and a deletion on one side and an unsent edit on the other. `packages/atomic_sync_flutter/test/vault_backup_test.dart` covers the service, `vault_backup_rows_test.dart` its settings rows, and `flutter/test/atomic/vault_backup_host_test.dart` when the app starts and stops it and when files may go. Not covered: a real portal, a real phone, and the native side of `isMetered`.

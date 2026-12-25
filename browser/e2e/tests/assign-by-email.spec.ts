@@ -4,14 +4,16 @@
  * yourself. Accepting it assigns the task, and gives access to that task only.
  */
 import type { Browser, Locator, Page } from '@playwright/test';
-import { taskSchema } from '@tomic/lib';
+import { contacts, core, taskSchema } from '@tomic/lib';
 import { test, expect } from './fixtures';
 import {
   acceptInvite,
   before,
+  clickGetStartedWhenReady,
   createTableFromDialog,
   devDrive,
   editableTitle,
+  FRONTEND_URL,
   expectPkarrLookupMiss,
   expectUnreadableDriveRefusals,
   getCurrentSubject,
@@ -20,6 +22,7 @@ import {
   openSubject,
   signalInProcess,
   spaUrl,
+  sidebarResourceLink,
   topBarShareButton,
   useUnhostedDrive,
   waitForSynced,
@@ -121,6 +124,86 @@ async function openMyTasks(page: Page) {
   await page.getByTestId('tasks-open-page').click();
   await expect(page.getByRole('heading', { name: 'My tasks' })).toBeVisible();
 }
+
+const OLD_EMAIL = 'sam@example.com';
+
+/** What older versions did: a Contact, and a copied link, right under the
+ * private drive. Resolves to the private drive. */
+const addLooseContacts = (page: Page, email: string) =>
+  page.evaluate(
+    async ({ address, name, contact, props }) => {
+      const store = window.store;
+      const parent = await store.privateDriveSubject();
+
+      for (const value of [address, '']) {
+        const loose = await store.newResource({
+          parent,
+          isA: contact,
+          propVals: {
+            [name]: value || 'Invite link',
+            [props.email]: value,
+            [props.invitedTo]: parent,
+            [props.invitedRole]: 'write',
+            [props.invitedAt]: Date.now(),
+          },
+        });
+        await loose.save();
+        store.notifyResourceManuallyCreated(loose);
+      }
+
+      return parent;
+    },
+    {
+      address: email,
+      name: core.properties.name,
+      contact: contacts.classes.contact,
+      props: contacts.properties,
+    },
+  );
+
+/** The sidebar has nothing about contacts, and More > Contacts has them all. */
+async function expectContactsInTheirTable(page: Page, privateDrive: string) {
+  await openSubject(page, privateDrive);
+  const sidebar = page.getByTestId('sidebar');
+  // Something that does show, so an empty list is not a list still loading.
+  await expect(sidebarResourceLink(page, 'Recipes')).toBeVisible();
+
+  const nothingLoose = async () => {
+    await expect(sidebar).not.toContainText('@example.com');
+    await expect(sidebar).not.toContainText('Invite link');
+    await expect(sidebarResourceLink(page, 'Contacts')).toHaveCount(0);
+  };
+
+  await nothingLoose();
+  await page.getByTestId('sidebar-more-button').click();
+  await page.getByRole('menuitem', { name: 'Contacts' }).click();
+  await expect(editableTitle(page)).toHaveText('Contacts');
+  const grid = page.getByRole('grid');
+
+  for (const address of [EMAIL, OLD_EMAIL])
+    await expect(
+      grid.getByRole('gridcell', { name: address }).first(),
+    ).toBeVisible({ timeout: 20_000 });
+
+  await expect(grid).not.toContainText('Invite link');
+  // The class is shared by everyone, so its columns are not to be changed.
+  await expect(page.getByRole('button', { name: 'Add column' })).toHaveCount(0);
+  await nothingLoose();
+}
+
+const addFolder = (page: Page, parent: string) =>
+  page.evaluate(
+    async ({ parentSubject, name }) => {
+      const folder = await window.store.newResource({
+        parent: parentSubject,
+        isA: 'https://atomicdata.dev/classes/Folder',
+        propVals: { [name]: 'Recipes' },
+      });
+      await folder.save();
+      window.store.notifyResourceManuallyCreated(folder);
+    },
+    { parentSubject: parent, name: core.properties.name },
+  );
 
 test.describe('assign by email', () => {
   test.beforeEach(before);
@@ -228,6 +311,72 @@ test.describe('assign by email', () => {
       await guest.context.close();
       await late.context.close();
     }
+  });
+
+  test('people invited by email are in a table, not loose in the sidebar', async ({
+    page,
+  }) => {
+    test.slow();
+    const home = await addLooseContacts(page, OLD_EMAIL);
+    await addFolder(page, home);
+    await newDrive(page);
+    const { table, task, card } = await boardWithTask(page);
+    const dialog = await chooseAddress(page, card);
+    await copyLink(page, dialog, 'Copy invite link');
+
+    await expectContactsInTheirTable(page, home);
+
+    // The invite is still known where it was made.
+    await openSubject(page, table);
+    await expect(chip(card)).toContainText(EMAIL);
+    await openSubject(page, task);
+    await topBarShareButton(page).click();
+    await expect(page.locator('[data-test="share-invited"]')).toContainText(
+      EMAIL,
+    );
+    await page.keyboard.press('Escape');
+
+    // Rows can be edited and added like in any other table. The menu opens the
+    // table from another drive too.
+    await page.getByTestId('sidebar-more-button').click();
+    await page.getByRole('menuitem', { name: 'Contacts' }).click();
+    const cell = (row: number, column: number) =>
+      page.locator(
+        `[role="row"][aria-rowindex="${row}"] > [role="gridcell"][aria-colindex="${column}"]`,
+      );
+    await expect(cell(3, 3)).toContainText('@example.com');
+
+    const type = async (row: number, column: number, text: string) => {
+      await cell(row, column).click();
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type(text);
+      await page.keyboard.press('Escape');
+    };
+
+    await type(2, 2, 'Sam Jansen');
+    // A contact needs an address: without one the row says it is not saved.
+    await type(4, 2, 'Noor de Vries');
+    const incomplete = page.locator('svg', {
+      has: page.locator('title', { hasText: 'Row is incomplete' }),
+    });
+    await expect(incomplete).toBeVisible();
+    await type(4, 3, 'noor@example.com');
+    await expect(incomplete).toHaveCount(0);
+
+    const trashed = page.getByRole('gridcell', { name: EMAIL }).first();
+    await trashed.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Move to Trash' }).click();
+    await expect(trashed).toHaveCount(0);
+    await waitForSynced(page);
+    await page.reload();
+
+    for (const text of ['Sam Jansen', 'Noor de Vries', 'noor@example.com'])
+      await expect(
+        page.getByRole('gridcell', { name: text }).first(),
+      ).toBeVisible({ timeout: 20_000 });
+
+    await expect(trashed).toHaveCount(0);
   });
 
   test('someone without an account is assigned when they make one', async ({
@@ -463,4 +612,45 @@ test('joining a drive no server hosts assigns the task', async ({
     await ownerContext.close();
     await guestContext.close();
   }
+});
+
+test('contacts have a table in a personal drive no server hosts', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  // The hosted app: a new visitor's personal drive stays on their device.
+  const origin = new URL(FRONTEND_URL).origin;
+  await page.addInitScript(portalUrl => {
+    Object.assign(window, { __ATOMIC_MANAGED__: { portalUrl } });
+    localStorage.setItem(
+      'peer-signaling-url',
+      'wss://signalling.invalid/webrtc-signal',
+    );
+  }, origin);
+  await page.route(
+    url => url.origin === origin && url.pathname.startsWith('/api/'),
+    route => route.fulfill({ status: 204 }),
+  );
+  await page.goto(`${FRONTEND_URL}/app/welcome`);
+  await clickGetStartedWhenReady(page);
+  await expect(sidebarResourceLink(page, 'Start here')).toBeVisible({
+    timeout: 60_000,
+  });
+
+  const home = await addLooseContacts(page, OLD_EMAIL);
+  await addFolder(page, home);
+  expect(
+    await page.evaluate(drive => window.store.isUnhostedDrive(drive), home),
+  ).toBe(true);
+  await openSubject(page, await useUnhostedDrive(page));
+  const { card } = await boardWithTask(page);
+  const dialog = await chooseAddress(page, card);
+  await copyLink(page, dialog, 'Share the drive and copy link');
+
+  await expectContactsInTheirTable(page, home);
+  // Still there from this device's own copy.
+  await page.reload();
+  await expect(page.getByRole('gridcell', { name: EMAIL }).first()).toBeVisible(
+    { timeout: 20_000 },
+  );
 });

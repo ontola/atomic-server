@@ -87,8 +87,6 @@ export type UseVaultBackup = {
    * went through, and before the first pass of this session.
    */
   problem: VaultBackupProblem | null;
-  /** This device's public key, to mark its row in the storage dialog. */
-  devicePubkey: string | null;
   enable: () => Promise<void>;
   disable: () => Promise<void>;
   backupNow: () => Promise<void>;
@@ -150,14 +148,12 @@ export function describeMissingVaultInputs(inputs: {
   driveSubject: unknown;
   agentSubject: unknown;
   signer: unknown;
-  devicePubkey: unknown;
 }): string[] {
   return [
     !inputs.db && 'no local database',
     !inputs.keys && 'the encryption keys did not load',
     !inputs.driveSubject && 'no drive is open',
     !(inputs.agentSubject && inputs.signer) && 'not signed in',
-    !inputs.devicePubkey && 'this device has no identity yet',
   ].filter(Boolean) as string[];
 }
 
@@ -227,7 +223,6 @@ export function useVaultBackup({
   agentSubject,
   signer,
   proofMessage,
-  devicePubkey,
   getDisplayMetadata,
   store,
   driveReadable,
@@ -247,7 +242,6 @@ export function useVaultBackup({
   /** Signs the derivation message. The private key is never handled here. */
   signer: VaultProofSigner | null;
   proofMessage: Uint8Array | null;
-  devicePubkey: string | null;
   getDisplayMetadata?: () => Promise<{ name?: string; emoji?: string }>;
 }): UseVaultBackup {
   const scope = useMemo(
@@ -288,13 +282,7 @@ export function useVaultBackup({
   >(null);
 
   const ready = Boolean(
-    db &&
-    keys &&
-    driveSubject &&
-    agentSubject &&
-    signer &&
-    proofMessage &&
-    devicePubkey,
+    db && keys && driveSubject && agentSubject && signer && proofMessage,
   );
 
   const missing = describeMissingVaultInputs({
@@ -303,7 +291,6 @@ export function useVaultBackup({
     driveSubject,
     agentSubject,
     signer,
-    devicePubkey,
   });
 
   const refresh = useCallback(async () => {
@@ -472,7 +459,6 @@ export function useVaultBackup({
         db: db!,
         driveSubject: driveSubject!,
         drivePseudonym,
-        devicePubkey: devicePubkey!,
         driveKey: key.driveKey,
         driveKeyEpoch: key.keyEpoch,
         beforeExport: async signal => {
@@ -485,7 +471,7 @@ export function useVaultBackup({
 
       return outcome;
     },
-    [db, driveSubject, devicePubkey, store, refreshKey],
+    [db, driveSubject, store, refreshKey],
   );
 
   const enable = useCallback(async () => {
@@ -608,7 +594,6 @@ export function useVaultBackup({
               db: db!,
               drive: driveSubject,
               drivePseudonym: status.enrollment.drive_pseudonym,
-              devicePubkey: devicePubkey!,
               driveKey: key.driveKey,
               keyEpoch: key.keyEpoch,
               snapshotId,
@@ -623,11 +608,6 @@ export function useVaultBackup({
             db: db!,
             driveSubject: driveSubject ?? undefined,
             drivePseudonym: status.enrollment.drive_pseudonym,
-            // This device's lane, so the import can record which *other* lanes it
-            // now provably holds. That is what lets a checkpoint published from
-            // here later claim coverage for them — the only way a lane belonging
-            // to a device that is gone ever becomes prunable.
-            devicePubkey: devicePubkey!,
             driveKey: key.driveKey,
             // The epoch the key was sealed under; restoreDrive's default of 1 is
             // wrong after a re-key and the import then fails to open anything.
@@ -656,17 +636,7 @@ export function useVaultBackup({
         }
       });
     },
-    [
-      run,
-      status,
-      ensureKey,
-      db,
-      devicePubkey,
-      store,
-      driveSubject,
-      keys,
-      driveReadable,
-    ],
+    [run, status, ensureKey, db, store, driveSubject, keys, driveReadable],
   );
 
   const downloadBackup = useCallback(async () => {
@@ -793,7 +763,6 @@ export function useVaultBackup({
             file,
             db: db!,
             drivePseudonym,
-            devicePubkey: devicePubkey!,
             driveKey: key.driveKey,
             keyEpoch: key.keyEpoch,
             onProgress: (done, total) =>
@@ -808,7 +777,7 @@ export function useVaultBackup({
         }
       });
     },
-    [run, status, ensureKey, db, devicePubkey, store],
+    [run, status, ensureKey, db, store],
   );
 
   return {
@@ -816,7 +785,6 @@ export function useVaultBackup({
     busy,
     error,
     problem,
-    devicePubkey,
     downloadBackup,
     restoreFromFile,
     missingFiles: missingFiles?.scope === scope ? missingFiles.count : 0,

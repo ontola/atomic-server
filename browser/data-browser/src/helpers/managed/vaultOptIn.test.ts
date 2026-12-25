@@ -93,7 +93,6 @@ describe('an opted-out drive with an enrollment', () => {
     return {
       hasAccount: async () => true,
       loadKeys: async () => ({ proofMessage: new Uint8Array([1]) }) as never,
-      laneId: async () => 'lane',
       db: async () => ({}) as never,
       setUpVaultForDrive: vi.fn(async () => ({
         enrollment,
