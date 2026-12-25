@@ -247,6 +247,8 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
  * A drive no server hosts has no server to mint a token either, but the page
  * itself comes from one, whose CSP leaves a `srcdoc` app blank. There the frame
  * is a file of this build (`appFrameFile`), which the page posts the source to.
+ * So it is when the server is another origin than the page, as in the desktop
+ * app: the page gets the source from it, and shows no frame of another origin.
  */
 function AppFrameSession({
   app,

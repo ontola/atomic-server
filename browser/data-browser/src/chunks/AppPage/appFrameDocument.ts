@@ -110,6 +110,51 @@ window.__atomicFrameSources = new Promise(function (resolve) {
   return shell({ ...parts, csp: cspOf(hashes.join(' ')) });
 }
 
+/**
+ * The frame of a server plugin's view as a file the app ships, for a page that
+ * is not of the plugin's server: a port of `render_plugin_ui_html` in
+ * `server/src/handlers/plugin_ui.rs`. As there, the page posts the script and
+ * the stylesheet, and the view's own SDK talks to the host over the window.
+ * The script runs from a `blob:` URL, since a file has no nonce to give it.
+ */
+export function pluginFrameFile(hash: (script: string) => string): string {
+  const script = `
+// Without the sandbox the view would run as the app itself.
+if (window.origin !== 'null') throw new Error('A plugin frame needs an opaque origin.');
+var loaded = false;
+window.addEventListener('message', function (e) {
+  if (e.source !== window.parent) return;
+  if (e.data && e.data.type === '__atomic_style') {
+    var s = document.getElementById('__atomic_theme');
+    if (s) s.textContent = e.data.css;
+  }
+  if (!loaded && e.data && e.data.type === '__atomic_plugin_assets' &&
+      typeof e.data.js === 'string' && typeof e.data.css === 'string') {
+    loaded = true;
+    var style = document.createElement('style');
+    style.textContent = e.data.css;
+    document.head.appendChild(style);
+    import(URL.createObjectURL(new Blob([e.data.js], { type: 'text/javascript' })));
+  }
+});
+window.parent.postMessage({ type: '__atomic_plugin_ready' }, '*');
+`;
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="${cspOf(`'sha256-${hash(script)}'`)}" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Plugin</title>
+<style>html,body{margin:0;padding:0;height:100%}#root{height:100%}</style>
+<style id="__atomic_theme"></style>
+<script>${script}</script>
+</head>
+<body><div id="root"></div></body>
+</html>`;
+}
+
 /** What {@link appFrameFile} waits for. */
 export function appFrameSources(sources: { source: string; client: string }) {
   return { type: '__atomic_app_sources', ...sources };

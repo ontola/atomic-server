@@ -398,10 +398,10 @@ pub struct Opts {
     /// Other servers whose pages this server's app may show in a frame, as a
     /// comma-separated list of origins (`https://atomic.example.org`).
     ///
-    /// The app loads app and plugin frames from the server a drive is on.
     /// Unset by default: frames then come from this server's own names only.
-    /// List the origin of every other AtomicServer whose drives people open
-    /// in this server's app. Same format and checks as `--frame-ancestors`.
+    /// The app shows the apps and plugin views of a drive on another server
+    /// in frames of its own, so those need no entry here.
+    /// Same format and checks as `--frame-ancestors`.
     #[clap(long, env = "ATOMIC_FRAME_SOURCES")]
     pub frame_sources: Option<String>,
 
