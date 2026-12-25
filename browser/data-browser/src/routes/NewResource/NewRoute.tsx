@@ -38,6 +38,8 @@ import { NewFormFullPage } from '../../components/forms/NewForm/NewFormPage';
 import { useNewResourceUI } from '../../components/forms/NewForm/useNewResourceUI';
 import { useSettings } from '../../helpers/AppSettings';
 import { useNewTask } from '../../hooks/useNewTask';
+import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
+import { sameDrive } from '../../helpers/driveSubjects';
 import { CreationDestination } from './CreationDestination';
 import { constructOpenURL } from '../../helpers/navigation';
 import { getIconForClass } from '../../helpers/iconMap';
@@ -114,7 +116,11 @@ function NewResourceSelector() {
   const navigate = useNavigateWithTransition();
   const showNewResourceUI = useNewResourceUI();
   const addToOntology = useAddToOntology();
-  const newTask = useNewTask();
+  // A link can lead into a drive that is not the open one. Undefined while it
+  // is being looked up.
+  const owningDrive = useOwningOrOpenDrive(destination);
+  const destinationDrive = sameDrive(destination, drive) ? drive : owningDrive;
+  const newTask = useNewTask(destinationDrive);
   const { askAI } = useAISidebar();
   const { enableAI } = useAISettings();
   const catalogRef = useRef<HTMLDivElement>(null);
@@ -295,6 +301,7 @@ function NewResourceSelector() {
           <h1>Create something new</h1>
           <CreationDestination
             destination={destination}
+            drive={destinationDrive}
             onDriveChange={subject =>
               void navigateHere({
                 search: prev => ({
@@ -403,7 +410,9 @@ function NewResourceSelector() {
                     key={item.title}
                     subtle
                     title={item.description()}
-                    disabled={creating}
+                    disabled={
+                      creating || ('action' in item && !destinationDrive)
+                    }
                     onClick={() => void openCreation(item)}
                   >
                     <Icon aria-hidden />
