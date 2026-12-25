@@ -21,7 +21,7 @@ use tokio::sync::Mutex;
 
 use crate::appstate::AppState;
 use crate::plugins::js_runtime;
-use crate::plugins::scheduler::{apply_recorded, prepare_run, PreparedRun};
+use crate::plugins::scheduler::{apply_recorded, prepare_run, PreparedRun, INTERRUPTED};
 
 /// How many times one plugin may be triggered inside [`RATE_WINDOW_MS`].
 ///
@@ -235,7 +235,27 @@ async fn deliver(
     {
         return 0;
     }
-    if event.verdict.is_none() && !resuming_action {
+    // Without a saved verdict the plugin's code is about to run. A marker that
+    // names this event means an earlier run of it started and never ended: the
+    // server stopped meanwhile. A person decides whether it runs again.
+    let executes = event.verdict.is_none();
+    if executes {
+        match appstate.store.trigger_started(key) {
+            Ok(started) if started.as_ref() == Some(&event.id) => {
+                // Only once the error is stored: without either, it would run.
+                if record_error(appstate, key, trigger, INTERRUPTED.into()) {
+                    clear_started(appstate, key);
+                }
+                return 0;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                record_error(appstate, key, trigger, e.to_string());
+                return 0;
+            }
+        }
+    }
+    if executes && !resuming_action {
         let admitted =
             guard
                 .lock()
@@ -253,14 +273,27 @@ async fn deliver(
             }
         }
     }
-    match run(appstate, guard, key, trigger, event).await {
+    if executes {
+        if let Err(e) = appstate.store.set_trigger_started(key, &event.id) {
+            let error = format!("could not record that the run starts: {e}");
+            record_error(appstate, key, trigger, error);
+            return 0;
+        }
+    }
+    let outcome = run(appstate, guard, key, trigger, event).await;
+    if executes {
+        clear_started(appstate, key);
+    }
+    match outcome {
         Ok(_) if !event.waiting_for_review => {
             if let Err(e) = appstate.store.acknowledge_plugin_event(event) {
                 record_error(appstate, key, trigger, e.to_string());
             }
         }
         Ok(_) => {}
-        Err(e) => record_error(appstate, key, trigger, e),
+        Err(e) => {
+            record_error(appstate, key, trigger, e);
+        }
     }
     1
 }
@@ -366,13 +399,19 @@ async fn run(
     Ok(summary)
 }
 
-/// Keeps a failure where someone will find it.
+fn clear_started(appstate: &AppState, key: &PluginTriggerKey) {
+    if let Err(e) = appstate.store.clear_trigger_started(key) {
+        tracing::warn!(plugin = %key.plugin, "could not record that the run ended: {e}");
+    }
+}
+
+/// Keeps a failure where someone will find it. Returns whether it was stored.
 fn record_error(
     appstate: &AppState,
     key: &PluginTriggerKey,
     trigger: &PluginTrigger,
     error: String,
-) {
+) -> bool {
     let mut stored = appstate
         .store
         .get_plugin_trigger(key)
@@ -383,7 +422,9 @@ fn record_error(
 
     if let Err(e) = appstate.store.set_plugin_trigger(key, &stored) {
         tracing::warn!(plugin = %key.plugin, "could not record the trigger failure: {e}");
+        return false;
     }
+    true
 }
 
 #[cfg(test)]
@@ -639,6 +680,111 @@ mod tests {
         assert_eq!(children_named(&f, &f.drive, "After hard restart").await, 1);
         assert_eq!(pending(&f, &key), 0);
         std::fs::remove_file(report).unwrap();
+    }
+
+    async fn set_source(f: &Fixture, source: &str) {
+        let mut plugin = f
+            .appstate
+            .store
+            .get_resource(&f.plugin.as_str().into())
+            .await
+            .unwrap();
+        plugin
+            .set(
+                f.terms.property("plugin-source").unwrap().into(),
+                Value::String(source.into()),
+                &f.appstate.store,
+            )
+            .await
+            .unwrap();
+        plugin.save(&f.appstate.store).await.unwrap();
+    }
+
+    fn last_error(f: &Fixture, key: &PluginTriggerKey) -> Option<String> {
+        let trigger = f.appstate.store.get_plugin_trigger(key).unwrap().unwrap();
+        trigger.last_error
+    }
+
+    #[actix_rt::test]
+    async fn an_interrupted_run_waits_for_a_person_and_then_runs_once() {
+        let mut f = fixture("trigger_interrupted").await;
+        write_plugin(&mut f, "After interruption").await;
+        let working = plugin_source(&f.appstate.store, &f.drive, &f.plugin)
+            .await
+            .unwrap();
+        set_source(&f, "export function run() { while (true) {} }").await;
+        let key = arm(&f, true).await;
+        add_watched(&f, "Arrival").await;
+        let id = next_event(&f, &key).id;
+
+        // Dropped as soon as the run has started, like a server that stops.
+        let started = async {
+            while f.appstate.store.trigger_started(&key).unwrap().is_none() {
+                tokio::task::yield_now().await;
+            }
+        };
+        tokio::select! {
+            _ = drained(&f.appstate) => panic!("the run ended"),
+            _ = started => {}
+        }
+        assert_eq!(f.appstate.store.trigger_started(&key).unwrap(), Some(id));
+        assert_eq!(last_error(&f, &key), None);
+
+        // The next start does not take the event again, also not the one after.
+        for _ in 0..2 {
+            drained(&f.appstate).await;
+            assert_eq!(last_error(&f, &key).as_deref(), Some(INTERRUPTED));
+            assert_eq!(f.appstate.store.trigger_started(&key).unwrap(), None);
+            assert_eq!(pending(&f, &key), 1);
+        }
+
+        // The plugin is fixed and reactivated.
+        set_source(&f, &working).await;
+        arm(&f, true).await;
+        drained(&f.appstate).await;
+        drained(&f.appstate).await;
+        assert_eq!(last_error(&f, &key), None);
+        assert_eq!(children_named(&f, &f.drive, "After interruption").await, 1);
+        assert_eq!(pending(&f, &key), 0);
+        assert_eq!(f.appstate.store.trigger_started(&key).unwrap(), None);
+    }
+
+    #[actix_rt::test]
+    async fn a_saved_verdict_resumes_although_the_run_was_marked_as_started() {
+        let mut f = fixture("trigger_resume_marked").await;
+        write_plugin(&mut f, "Resumed").await;
+        let key = arm(&f, false).await;
+        add_watched(&f, "Arrival").await;
+        drained(&f.appstate).await;
+        // As left by a server that stopped while it applied the verdict.
+        let event = next_event(&f, &key);
+        assert!(event.verdict.is_some());
+        f.appstate
+            .store
+            .set_trigger_started(&key, &event.id)
+            .unwrap();
+        let waiting = f.appstate.store.get_plugin_trigger(&key).unwrap().unwrap();
+        arm(&f, true).await;
+        let mut trigger = f.appstate.store.get_plugin_trigger(&key).unwrap().unwrap();
+        trigger.pending_verdict = waiting.pending_verdict;
+        f.appstate.store.set_plugin_trigger(&key, &trigger).unwrap();
+
+        drained(&f.appstate).await;
+        assert_eq!(last_error(&f, &key), None);
+        assert_eq!(children_named(&f, &f.drive, "Resumed").await, 1);
+        assert_eq!(pending(&f, &key), 0);
+    }
+
+    #[actix_rt::test]
+    async fn a_failed_run_leaves_no_started_marker() {
+        let mut f = fixture("trigger_failed_marker").await;
+        write_plugin(&mut f, "Never").await;
+        set_source(&f, "export function run() { throw new Error('no luck'); }").await;
+        let key = arm(&f, true).await;
+        add_watched(&f, "Arrival").await;
+        drained(&f.appstate).await;
+        assert!(last_error(&f, &key).unwrap().contains("no luck"));
+        assert_eq!(f.appstate.store.trigger_started(&key).unwrap(), None);
     }
 
     #[actix_rt::test]

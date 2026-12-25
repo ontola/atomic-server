@@ -781,6 +781,17 @@ Options:
           [env: ATOMIC_BACKGROUND_MEMORY_MB=]
           [default: 256]
 
+      --plugin-memory-mb <PLUGIN_MEMORY_MB>
+          The most memory one run of a plugin's JavaScript may use, in MiB, whatever its installation was granted. A run that needs more fails and says so. Lower it on a server many people share. Background runs have their own option, `--background-memory-mb`
+
+          [env: ATOMIC_PLUGIN_MEMORY_MB=]
+          [default: 2000]
+
+      --disable-plugin-runs
+          Do not run the JavaScript of plugins on this server: no schedules, triggers, syncs or background work, and a request to run a plugin is refused. What people set up is kept, and continues when the server is started without this option. Apps and plugins in the browser still work, and so do WebAssembly plugins
+
+          [env: ATOMIC_DISABLE_PLUGIN_RUNS=]
+
       --log-level <LOG_LEVEL>
           How much logs you want. Also influences what is sent to your trace service, if you've set one (e.g. OpenTelemetry)
 

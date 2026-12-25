@@ -139,6 +139,8 @@ pub const JS_YIELD_INTERVAL: u64 = 10_000_000;
 /// `extended-fuel` / `extended-memory` capabilities. JS runs: 20G instructions
 /// and 256 MiB, or 200G and 2000 MiB with the same capabilities, which reach a
 /// JS run through its Installation's grants ([`PluginHost::resource_grants`]).
+/// The operator's ceiling (`--plugin-memory-mb`) goes on top of that, see
+/// [`Limits::with_memory_ceiling`].
 pub fn limits(runtime: Runtime, grants: ResourceGrants) -> Limits {
     match runtime {
         Runtime::ClassExtender => Limits {
@@ -193,6 +195,16 @@ pub fn limits(runtime: Runtime, grants: ResourceGrants) -> Limits {
 }
 
 impl Limits {
+    /// These limits with at most `ceiling_mib` of memory, whatever was
+    /// granted. For JS runs only: a background run's memory is already the
+    /// operator's to set.
+    pub fn with_memory_ceiling(mut self, runtime: Runtime, ceiling_mib: u32) -> Self {
+        if runtime == Runtime::Js {
+            self.memory_bytes = self.memory_bytes.min(ceiling_mib as usize * MIB);
+        }
+        self
+    }
+
     pub fn store_limits(&self) -> StoreLimits {
         StoreLimitsBuilder::new()
             .memory_size(self.memory_bytes)
@@ -994,6 +1006,29 @@ mod tests {
                 .yield_interval
                 .is_some());
         }
+    }
+
+    #[test]
+    fn the_memory_ceiling_lowers_js_runs_and_nothing_else() {
+        let wide = ResourceGrants {
+            extended_memory: true,
+            ..Default::default()
+        };
+        let memory = |runtime, grants, ceiling| {
+            limits(runtime, grants)
+                .with_memory_ceiling(runtime, ceiling)
+                .memory_bytes
+        };
+        assert_eq!(memory(Runtime::Js, wide, 2000), 2000 * MIB);
+        assert_eq!(memory(Runtime::Js, wide, 512), 512 * MIB);
+        // Never raises, and also goes under what a run gets without a grant.
+        let none = ResourceGrants::default();
+        assert_eq!(memory(Runtime::Js, none, 2000), 256 * MIB);
+        assert_eq!(memory(Runtime::Js, none, 64), 64 * MIB);
+        let background = Runtime::Background { memory_mib: 256 };
+        assert_eq!(memory(background, none, 64), 256 * MIB);
+        assert_eq!(memory(Runtime::ClassExtender, wide, 64), 2000 * MIB);
+        assert_eq!(memory(Runtime::App, wide, 64), 2000 * MIB);
     }
 
     #[actix_rt::test]

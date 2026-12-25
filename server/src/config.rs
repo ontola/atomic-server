@@ -211,6 +211,21 @@ pub struct Opts {
     #[clap(long, default_value = "256", env = "ATOMIC_BACKGROUND_MEMORY_MB")]
     pub background_memory_mb: u32,
 
+    /// The most memory one run of a plugin's JavaScript may use, in MiB,
+    /// whatever its installation was granted. A run that needs more fails and
+    /// says so. Lower it on a server many people share. Background runs have
+    /// their own option, `--background-memory-mb`.
+    #[clap(long, default_value = "2000", env = "ATOMIC_PLUGIN_MEMORY_MB")]
+    pub plugin_memory_mb: u32,
+
+    /// Do not run the JavaScript of plugins on this server: no schedules,
+    /// triggers, syncs or background work, and a request to run a plugin is
+    /// refused. What people set up is kept, and continues when the server is
+    /// started without this option. Apps and plugins in the browser still
+    /// work, and so do WebAssembly plugins.
+    #[clap(long, env = "ATOMIC_DISABLE_PLUGIN_RUNS")]
+    pub disable_plugin_runs: bool,
+
     /// Use HTTPS instead of HTTP.
     /// Will get certificates from LetsEncrypt fully automated.
     #[clap(long, env = "ATOMIC_HTTPS")]

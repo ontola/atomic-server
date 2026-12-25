@@ -59,11 +59,11 @@ pub async fn handle_plugin_run(
     let started = std::time::Instant::now();
 
     let runtime = js_runtime::embedded_runtime()?;
-    let manifest = tokio::time::timeout(RUN_DEADLINE, js_runtime::describe_manifest(&body.source))
+    // Has the runtime's own, shorter deadline. What goes wrong here is in the
+    // source the caller sent.
+    let manifest = js_runtime::describe_manifest(&body.source)
         .await
-        .map_err(|_| {
-            AtomicServerError::bad_request("Reading the plugin's manifest took too long")
-        })??;
+        .map_err(AtomicServerError::bad_request)?;
     check_upload(manifest.as_ref(), &body.input)?;
 
     let host =

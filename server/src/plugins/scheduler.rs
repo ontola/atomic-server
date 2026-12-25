@@ -20,6 +20,9 @@ use crate::plugins::store_host::StoreApplyHost;
 /// ask for, so a run is late by seconds rather than by a whole period.
 const TICK_SECONDS: u64 = 15;
 
+/// What a schedule or trigger says when the server stopped during its run.
+pub(crate) const INTERRUPTED: &str = "Run interrupted; reconcile its effects before reactivating";
+
 /// The source of a plugin, resolved through the drive's ontology.
 pub async fn plugin_source(store: &Db, drive: &str, plugin: &str) -> Option<String> {
     let property = drive_terms(store, drive)
@@ -153,8 +156,7 @@ pub async fn run_due(appstate: &AppState) -> usize {
         }
         let run_at = schedule.last_run_at.unwrap_or(now);
         schedule.running = true;
-        schedule.last_error =
-            Some("Run interrupted; reconcile its effects before reactivating".into());
+        schedule.last_error = Some(INTERRUPTED.into());
         if let Err(error) = appstate.store.set_plugin_schedule(&key, &schedule) {
             tracing::warn!(plugin = %key.plugin, %error, "could not claim scheduled run");
             continue;
