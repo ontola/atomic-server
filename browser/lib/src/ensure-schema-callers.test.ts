@@ -4,7 +4,6 @@ import { expect, it } from 'vitest';
 // `ensureSchema` gives every drive its own property IDs. A term that more than
 // one drive or app must understand belongs in a fixed namespace instead.
 const remaining = [
-  'browser/data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx',
   'browser/data-browser/src/chunks/PluginRuns/runScript.ts',
   'browser/lib/src/catalog-app.ts',
   'browser/lib/src/plugin-app.ts',

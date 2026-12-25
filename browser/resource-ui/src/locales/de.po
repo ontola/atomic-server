@@ -1812,7 +1812,9 @@ msgstr "Atomic Data in diese Ressource importieren"
 msgid "Confirm Delete"
 msgstr "Löschen bestätigen"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Menü für {0} öffnen"
@@ -2504,6 +2506,7 @@ msgid "Link copied to clipboard"
 msgstr "Link in die Zwischenablage kopiert"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -6410,26 +6413,12 @@ msgstr "Wie du das Ergebnis überprüft hast"
 msgid "Record verified result and resume"
 msgstr "Verifiziertes Ergebnis erfassen und fortsetzen"
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Creating automation…"
-msgstr "Automatisierung wird erstellt …"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Create automation"
-msgstr "Automatisierung erstellen"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../table-page/src/TablePage/TablePage.tsx
 msgid "Automations"
 msgstr "Automatisierungen"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Event"
-msgstr "Ereignis"
 
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "Enable automatic execution"
@@ -6473,14 +6462,6 @@ msgstr "Speichere deinen Code und führe ihn mit einem passenden Datensatz aus. 
 msgid "Test a sample and review its changes, then enable automatic execution. Until then, the next event waits for review."
 msgstr "Teste ein Beispiel und prüfe seine Änderungen. Aktiviere danach die automatische Ausführung. Bis dahin wartet das nächste Ereignis auf Prüfung."
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Automation name"
-msgstr "Name der Automatisierung"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "The next screen opens an editable JavaScript starter. Automatic execution stays off until you enable it."
-msgstr "Die nächste Ansicht öffnet eine bearbeitbare JavaScript-Vorlage. Die automatische Ausführung bleibt deaktiviert, bis du sie aktivierst."
-
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "View or edit JavaScript"
 msgstr "JavaScript ansehen oder bearbeiten"
@@ -6504,26 +6485,6 @@ msgstr "Atomic-Assistenten fragen"
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "Test before enabling"
 msgstr "Vor dem Aktivieren testen"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Describe what should happen and when."
-msgstr "Beschreibe, was wann passieren soll."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Build with Atomic assistant"
-msgstr "Mit Atomic-Assistenten erstellen"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Let the Atomic assistant help build and test an automation. Your integration can keep syncing without one."
-msgstr "Lass dir vom Atomic-Assistenten beim Erstellen und Testen einer Automatisierung helfen. Deine Integration kann auch ohne Automatisierung weiter synchronisieren."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "What would you like to automate?"
-msgstr "Was möchtest du automatisieren?"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Advanced: write JavaScript yourself"
-msgstr "Erweitert: JavaScript selbst schreiben"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
@@ -14550,6 +14511,7 @@ msgstr "Neu zugewiesen"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Neu zuweisen"
 
@@ -14922,6 +14884,7 @@ msgstr "Timer pausieren · Nur Zeiterfassung"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Zeit erfassen und Änderungen in diesem Laufwerk mit dieser Aufgabe verknüpfen"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Verknüpfte Änderungen ansehen"
@@ -18803,3 +18766,7 @@ msgstr "Einige Dateien konnten nicht wiederhergestellt werden. Aus deiner Sicher
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Ein Teil des Verlaufs deiner Dokumente konnte nicht wiederhergestellt werden. Aus deiner Sicherung wurde nichts entfernt, und du kannst die Wiederherstellung gefahrlos wiederholen."
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Fälligkeitsdatum…"

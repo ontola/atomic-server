@@ -104,5 +104,7 @@ export function useTaskLink(resource: Resource) {
     parent,
     comment,
     docItem,
+    /** Known before the comment or document itself has loaded. */
+    standIn: !!about && isA.length === 0,
   };
 }
