@@ -977,6 +977,16 @@ msgid "New"
 msgstr "Nieuw"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../lib/src/user_panel.dart
+msgid "New drive"
+msgstr "Nieuwe drive"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New chat room"
+msgstr "Nieuwe chatroom"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "AI voice"
 msgstr "AI-gesprek"
 
@@ -984,16 +994,6 @@ msgstr "AI-gesprek"
 #: ../../atomic_chat/lib/src/resource_row.dart
 msgid "Document"
 msgstr "Document"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-msgid "New chat room"
-msgstr "Nieuwe chatroom"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-#: ../../atomic_chat/lib/src/drive_home.dart
-#: ../lib/src/user_panel.dart
-msgid "New drive"
-msgstr "Nieuwe drive"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "Other…"
@@ -1227,6 +1227,14 @@ msgstr "{name} bekijkt {title}"
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
 msgid "Join call"
 msgstr "Deelnemen aan gesprek"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Nothing used yet"
+msgstr "Nog niets gebruikt"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not load the usage: {why}"
+msgstr "Het verbruik kon niet worden geladen: {why}"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
 msgid "Jan"
@@ -3269,6 +3277,30 @@ msgstr "Gekoppeld"
 #: ../lib/src/server_settings_section.dart
 msgid "last synced {ago}"
 msgstr "laatst gesynchroniseerd {ago}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to 1 device"
+msgstr "Verbonden met 1 apparaat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to {count} devices"
+msgstr "Verbonden met {count} apparaten"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Getting ready to look for devices…"
+msgstr "Zoeken naar apparaten wordt voorbereid…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Looking for devices…"
+msgstr "Zoeken naar apparaten…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "No other device found yet"
+msgstr "Nog geen ander apparaat gevonden"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Can't look for devices"
+msgstr "Zoeken naar apparaten lukt niet"
 
 #: ../lib/src/server_settings_section.dart
 msgid "trying again in"

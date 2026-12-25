@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Flutter app: almost every screen is now translated into Dutch, German, French, Spanish and Indonesian, error messages included. **Settings** in the profile menu opens the settings instead of your user page. A document that takes a moment to open shows a spinner instead of an empty page.
+- Flutter app: titles and labels wrap instead of being cut off when the phone uses a large font, and the AI settings no longer touch the edge of the screen.
 
 - Flutter app: every page you open now has a back arrow in the top left, also My tasks, Apps, documents and other resources, and also while a page loads or when it could not be opened.
 

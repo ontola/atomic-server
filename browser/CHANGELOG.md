@@ -4,7 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places.
+- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places. A drive is called "drive", no longer "schijf".
+- My tasks: you can type the next task while the last one is still being saved. What you typed in that moment used to get lost.
 
 - The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.
 

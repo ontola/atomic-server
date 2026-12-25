@@ -977,6 +977,16 @@ msgid "New"
 msgstr "Nouveau"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../lib/src/user_panel.dart
+msgid "New drive"
+msgstr "Nouveau lecteur"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New chat room"
+msgstr "Nouveau salon de discussion"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "AI voice"
 msgstr "Conversation IA"
 
@@ -984,16 +994,6 @@ msgstr "Conversation IA"
 #: ../../atomic_chat/lib/src/resource_row.dart
 msgid "Document"
 msgstr "Document"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-msgid "New chat room"
-msgstr "Nouveau salon de discussion"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-#: ../../atomic_chat/lib/src/drive_home.dart
-#: ../lib/src/user_panel.dart
-msgid "New drive"
-msgstr "Nouveau lecteur"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "Other…"
@@ -1227,6 +1227,14 @@ msgstr "{name} consulte {title}"
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
 msgid "Join call"
 msgstr "Rejoindre l’appel"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Nothing used yet"
+msgstr "Rien utilisé pour le moment"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not load the usage: {why}"
+msgstr "L’utilisation n’a pas pu être chargée : {why}"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
 msgid "Jan"
@@ -3269,6 +3277,30 @@ msgstr "Associé"
 #: ../lib/src/server_settings_section.dart
 msgid "last synced {ago}"
 msgstr "dernière synchronisation {ago}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to 1 device"
+msgstr "Connecté à 1 appareil"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to {count} devices"
+msgstr "Connecté à {count} appareils"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Getting ready to look for devices…"
+msgstr "Préparation de la recherche d’appareils…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Looking for devices…"
+msgstr "Recherche d’appareils…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "No other device found yet"
+msgstr "Aucun autre appareil trouvé pour le moment"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Can't look for devices"
+msgstr "Impossible de rechercher des appareils"
 
 #: ../lib/src/server_settings_section.dart
 msgid "trying again in"

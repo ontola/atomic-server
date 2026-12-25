@@ -1,7 +1,7 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show ErrorText, ClickCursor, AtomicSpinner;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, Perf;
+    show AppColors, AppColorsExt, Perf, shownError, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -458,12 +458,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// or the key may have changed.
   Future<void> _openAiSettings() async {
     final chat = _chat;
+    final t = tOf(context);
     String usage;
     try {
       final total = chat == null ? null : await widget.api.chatUsage(chat);
-      usage = total == null ? 'Nothing used yet' : formatUsageTotal(total);
+      usage = total == null ? t('Nothing used yet') : formatUsageTotal(total);
     } catch (e) {
-      usage = 'Could not load the usage: $e';
+      usage = t('Could not load the usage: {why}', {'why': shownError(t, e)});
     }
     if (!mounted) return;
     await widget.api.openAiSettings(context,

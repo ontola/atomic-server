@@ -141,7 +141,7 @@ class _AiUsageScreenState extends State<AiUsageScreen> {
       ]),
       body: LayoutBuilder(
         builder: (context, box) => ListView(
-          padding: readableHorizontalPadding(box.maxWidth),
+          padding: readableHorizontalPadding(box.maxWidth, gutter: 16),
           children: [
             if (_loading && credits == null)
               const Padding(

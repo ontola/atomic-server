@@ -977,6 +977,16 @@ msgid "New"
 msgstr "Baru"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../lib/src/user_panel.dart
+msgid "New drive"
+msgstr "Drive baru"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New chat room"
+msgstr "Ruang obrolan baru"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "AI voice"
 msgstr "Suara AI"
 
@@ -984,16 +994,6 @@ msgstr "Suara AI"
 #: ../../atomic_chat/lib/src/resource_row.dart
 msgid "Document"
 msgstr "Dokumen"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-msgid "New chat room"
-msgstr "Ruang obrolan baru"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-#: ../../atomic_chat/lib/src/drive_home.dart
-#: ../lib/src/user_panel.dart
-msgid "New drive"
-msgstr "Drive baru"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "Other…"
@@ -1227,6 +1227,14 @@ msgstr "{name} sedang melihat {title}"
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
 msgid "Join call"
 msgstr "Gabung panggilan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Nothing used yet"
+msgstr "Belum ada yang dipakai"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not load the usage: {why}"
+msgstr "Pemakaian tidak dapat dimuat: {why}"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
 msgid "Jan"
@@ -3269,6 +3277,30 @@ msgstr "Dipasangkan"
 #: ../lib/src/server_settings_section.dart
 msgid "last synced {ago}"
 msgstr "terakhir disinkronkan {ago}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to 1 device"
+msgstr "Terhubung ke 1 perangkat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to {count} devices"
+msgstr "Terhubung ke {count} perangkat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Getting ready to look for devices…"
+msgstr "Bersiap mencari perangkat…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Looking for devices…"
+msgstr "Mencari perangkat…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "No other device found yet"
+msgstr "Belum ada perangkat lain yang ditemukan"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Can't look for devices"
+msgstr "Tidak dapat mencari perangkat"
 
 #: ../lib/src/server_settings_section.dart
 msgid "trying again in"

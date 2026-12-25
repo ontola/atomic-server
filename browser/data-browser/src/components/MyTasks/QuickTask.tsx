@@ -53,7 +53,9 @@ export function QuickTask({
   const [title, setTitle] = useState('');
   const { today, defaultDue, setPreset } = useQuickTaskSchedule(me);
   const [picked, setPicked] = useState<TaskScheduleDraft>();
-  const [saving, setSaving] = useState(false);
+  // Titles are saved one after another, while the next one can be typed.
+  const queue = useRef(Promise.resolve(true));
+  const [saving, setSaving] = useState(0);
   const repeat = repeatFilter ?? (routinesOnly ? 'weekly' : undefined);
   const draft = picked ?? (repeat ? { repeat } : { due: defaultDue });
 
@@ -65,19 +67,24 @@ export function QuickTask({
         event.preventDefault();
         const name = title.trim();
 
-        if (!name || saving) return;
+        if (!name) return;
 
         input.current?.focus();
-        setSaving(true);
-        const created = await onCreate(name, draft);
-        setSaving(false);
+        setTitle('');
+        setPicked(undefined);
+        setSaving(count => count + 1);
+        queue.current = queue.current.then(() => onCreate(name, draft));
+        const created = await queue.current;
+        setSaving(count => count - 1);
 
-        if (created && input.current) {
-          setTitle('');
-          setPicked(undefined);
+        if (!created) {
+          // Give the title back, before what was typed since.
+          setTitle(typed => (typed ? `${name} ${typed}` : name));
+          setPicked(since => since ?? picked);
+        } else if (document.activeElement === document.body) {
           // A drive refresh can replace the input while saving the new row.
           // Preserve focus for the next task unless the user moved elsewhere.
-          if (document.activeElement === document.body) input.current.focus();
+          input.current?.focus();
         }
       }}
     >
@@ -86,11 +93,7 @@ export function QuickTask({
         ref={input}
         autoFocus
         onKeyDown={event => {
-          if (
-            event.key === 'Escape' &&
-            !saving &&
-            !event.nativeEvent.isComposing
-          ) {
+          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
             event.preventDefault();
             event.stopPropagation();
             onClose();
@@ -101,10 +104,9 @@ export function QuickTask({
         autoComplete='off'
         enterKeyHint='done'
         value={title}
-        readOnly={saving}
         onChange={event => setTitle(event.target.value)}
       />
-      <Deadline inert={saving}>
+      <Deadline>
         <DraftSchedule
           today={today}
           draft={draft}
@@ -125,8 +127,8 @@ export function QuickTask({
       </Deadline>
       <Button
         type='submit'
-        disabled={!title.trim() || saving}
-        loading={saving ? 'Add' : undefined}
+        disabled={!title.trim()}
+        loading={saving && !title.trim() ? 'Add' : undefined}
       >
         Add
       </Button>

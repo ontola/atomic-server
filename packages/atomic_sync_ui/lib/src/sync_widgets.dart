@@ -143,7 +143,7 @@ class SyncHeader extends StatelessWidget {
           child: Semantics(
             header: true,
             child: Text(title,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: SyncText.header(c)),
           ),
@@ -293,7 +293,7 @@ class KeyValueRow extends StatelessWidget {
     final valueStyle = mono ? SyncText.mono(c) : SyncText.caption(c);
     final labelText = Text(label,
         key: const Key('kv-label'),
-        maxLines: stacked ? null : 1,
+        maxLines: stacked ? null : 2,
         overflow: stacked ? null : TextOverflow.ellipsis,
         style: SyncText.body(c));
     final Widget valueColumn = valueWidget != null
@@ -305,7 +305,8 @@ class KeyValueRow extends StatelessWidget {
               Text(value ?? '',
                   key: const Key('kv-value'),
                   style: valueStyle,
-                  maxLines: 1,
+                  // An id that does not fit wraps: it is already shortened.
+                  maxLines: mono ? 2 : 1,
                   overflow: TextOverflow.ellipsis),
               if (subtitle != null && subtitle!.isNotEmpty)
                 Text(subtitle!,

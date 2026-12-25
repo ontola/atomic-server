@@ -71,27 +71,33 @@ class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
     final c = context.appColors;
     return SafeArea(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
-        SizedBox(
-          height: 56,
-          child: Row(children: [
-            const SizedBox(width: 16),
-            Expanded(
-              child: Text(tOf(context)('Menu sections'),
+        Container(
+          width: double.infinity,
+          constraints: const BoxConstraints(minHeight: 56),
+          padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+          // The buttons go under the title when they do not fit next to it (a
+          // large font, a long language).
+          child: Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(tOf(context)('Menu sections'),
                   style: TextStyle(
                       color: c.textPrimary,
                       fontSize: 18,
                       fontWeight: FontWeight.w600)),
-            ),
-            TextButton(
-              onPressed: () => _set(_layout.reset()),
-              child: Text(tOf(context)('Reset to default')),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(),
-              child: Text(tOf(context)('Done')),
-            ),
-            const SizedBox(width: 8),
-          ]),
+              Wrap(children: [
+                TextButton(
+                  onPressed: () => _set(_layout.reset()),
+                  child: Text(tOf(context)('Reset to default')),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: Text(tOf(context)('Done')),
+                ),
+              ]),
+            ],
+          ),
         ),
         Flexible(
           child: ReorderableListView(

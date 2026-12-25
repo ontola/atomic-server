@@ -268,19 +268,19 @@ class ShellActions {
   }
 
   /// The web app's page for a new drive.
-  Future<void> newDrive() => shell.openNewPage((_) => ResourceView(
+  Future<void> newDrive() => shell.openNewPage((context) => ResourceView(
           api: api,
           drive: shell.drive.value,
-          title: 'New drive',
+          title: tOf(context)('New drive'),
           path: '/app/new-drive'));
 
   /// The web app's form for a new chat room (a conversation) in the drive.
   Future<void> newConversation() {
     final drive = shell.drive.value;
-    return shell.openNewPage((_) => ResourceView(
+    return shell.openNewPage((context) => ResourceView(
             api: api,
             drive: drive,
-            title: 'New chat room',
+            title: tOf(context)('New chat room'),
             path: Uri(path: '/app/new', queryParameters: {
               'classSubject': chatRoomClass,
               if (drive.isNotEmpty) 'parentSubject': drive,
@@ -340,8 +340,11 @@ class ShellActions {
   Future<void> settings() {
     final drive = shell.drive.value;
     return shell.openDetail<void>(
-      (_) => ResourceView(
-          api: api, drive: drive, title: 'Settings', path: '/app/settings'),
+      (context) => ResourceView(
+          api: api,
+          drive: drive,
+          title: tOf(context)('Settings'),
+          path: '/app/settings'),
       subject: '$drive#settings',
     );
   }

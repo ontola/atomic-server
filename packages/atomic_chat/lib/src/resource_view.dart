@@ -1514,7 +1514,7 @@ class _ResourceViewState extends State<ResourceView>
                                   setState(() => _skeletonGone = true);
                                 }
                               },
-                              child: const ResourceSkeleton(),
+                              child: ResourceSkeleton(underHeader: _headerShown),
                             ),
                           ),
                         // Until the page shows its own arrow in the same place
@@ -1627,7 +1627,9 @@ Color _pageColor(BuildContext context) =>
 /// the titles the app passed ([_ResourceViewState._crumbHint]), and from then
 /// on this covers only the part under it.
 class ResourceSkeleton extends StatelessWidget {
-  const ResourceSkeleton({super.key});
+  /// Whether this covers only the part under the page's header.
+  final bool underHeader;
+  const ResourceSkeleton({super.key, this.underHeader = false});
 
   static const headerHeight = kEmbedNavBarHeight;
 
@@ -1638,11 +1640,15 @@ class ResourceSkeleton extends StatelessWidget {
         // Not for a page that is there at once.
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 600),
-          curve: const Interval(0.6, 1),
+          duration: const Duration(milliseconds: 900),
+          curve: const Interval(0.75, 1),
           builder: (_, opacity, child) =>
               Opacity(opacity: opacity, child: child),
-          child: const Center(child: AtomicSpinner()),
+          // At the same place with and without the header.
+          child: Padding(
+            padding: EdgeInsets.only(top: underHeader ? 0 : headerHeight),
+            child: const Center(child: AtomicSpinner()),
+          ),
         ),
       );
 }
