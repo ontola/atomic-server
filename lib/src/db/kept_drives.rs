@@ -150,10 +150,18 @@ impl Db {
             let owner = crate::hierarchy::current_drive(self, &resource).await;
             let stray = match owner {
                 Some(owner) => others.contains(&key_of(owner.as_str())),
-                // No drive to be found: a path below a drive's own says it too.
-                None => others
-                    .iter()
-                    .any(|d| subject.is_within_drive(&Subject::from(d.as_str()))),
+                // No drive to be found: a path below a drive's own says it too,
+                // that of the missing folder as much as the resource's own
+                // (files are kept flat, at `/files/x`).
+                None => {
+                    let parent = resource.get(urls::PARENT).map(|p| p.to_string());
+                    let parent = parent.ok().map(Subject::from);
+                    others.iter().any(|d| {
+                        let drive = Subject::from(d.as_str());
+                        subject.is_within_drive(&drive)
+                            || parent.as_ref().is_some_and(|p| p.is_within_drive(&drive))
+                    })
+                }
             };
             if stray {
                 strays.push(subject.pure_id());
@@ -332,12 +340,13 @@ mod tests {
 
     /// `subject` below a folder that is not on this device.
     async fn add_orphan(db: &Db, subject: &str, drive: Option<&str>) {
+        add_below(db, subject, "internal:/not-here", drive).await;
+    }
+
+    async fn add_below(db: &Db, subject: &str, parent: &str, drive: Option<&str>) {
         let mut orphan = Resource::new(subject.into());
         orphan
-            .set_unsafe(
-                urls::PARENT.into(),
-                Value::AtomicUrl("internal:/not-here".into()),
-            )
+            .set_unsafe(urls::PARENT.into(), Value::AtomicUrl(parent.into()))
             .unwrap();
         if let Some(drive) = drive {
             orphan
@@ -361,6 +370,14 @@ mod tests {
         db.set_active_drive(&baby).unwrap();
         add_orphan(&db, "atomic:stamped", Some(&work)).await;
         add_orphan(&db, "internal:/drive/old/folder/doc", None).await;
+        add_below(&db, "internal:/files/x", "internal:/drive/old/images", None).await;
+        add_below(
+            &db,
+            "internal:/files/y",
+            "internal:/drive/older/images",
+            None,
+        )
+        .await;
         add_orphan(&db, "internal:/drive/older/doc", None).await;
         add_orphan(&db, "atomic:of-baby", Some(&baby)).await;
         add_orphan(&db, "internal:/drive/old/moved", Some(&baby)).await;
@@ -370,7 +387,9 @@ mod tests {
         db.keep_only_drives(&[baby.clone()]).await.unwrap();
         assert!(!db.has_resource_locally("atomic:stamped"));
         assert!(!db.has_resource_locally("internal:/drive/old/folder/doc"));
+        assert!(!db.has_resource_locally("internal:/files/x"));
         for stays in [
+            "internal:/files/y",
             "internal:/drive/older/doc",
             "atomic:of-baby",
             "internal:/drive/old/moved",
