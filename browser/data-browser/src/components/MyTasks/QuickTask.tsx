@@ -93,7 +93,12 @@ export function QuickTask({
         ref={input}
         autoFocus
         onKeyDown={event => {
-          if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
+          // A failed save gives its title back to this field, so it stays open.
+          if (
+            event.key === 'Escape' &&
+            !saving &&
+            !event.nativeEvent.isComposing
+          ) {
             event.preventDefault();
             event.stopPropagation();
             onClose();

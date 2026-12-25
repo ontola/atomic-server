@@ -36,6 +36,7 @@ function open(
   } = {},
 ) {
   const create = vi.fn().mockResolvedValue(true);
+  const close = vi.fn();
   const { unmount } = render(
     <StyleSheetManager shouldForwardProp={isPropValid}>
       <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
@@ -44,7 +45,7 @@ function open(
             me='alice'
             {...props}
             onCreate={create}
-            onClose={vi.fn()}
+            onClose={close}
             placeholder='New task'
           />
         </DropdownContainer>
@@ -73,7 +74,7 @@ function open(
     return create.mock.lastCall;
   };
 
-  return { create, field, picker, choose, submit, unmount };
+  return { create, close, field, picker, choose, submit, unmount };
 }
 
 it('leaves the date to the table until one is chosen, also after an old "No date" preference', async () => {
@@ -129,7 +130,7 @@ it('keeps a specific date on a failed save and returns to the preset on success'
 });
 
 it('takes the next title while the last one is saving, and gives a failed one back', async () => {
-  const { create, field } = open();
+  const { create, close, field } = open();
   const saves: ((created: boolean) => void)[] = [];
   create.mockImplementation(
     () => new Promise<boolean>(resolve => saves.push(resolve)),
@@ -149,8 +150,13 @@ it('takes the next title while the last one is saving, and gives a failed one ba
   await waitFor(() => expect(saves).toHaveLength(2));
   expect(create.mock.calls.map(([name]) => name)).toEqual(['One', 'Two']);
   expect(field.value).toBe('Three');
+  // Closing now would lose the title if this save fails.
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(close).not.toHaveBeenCalled();
   saves[1](false);
   await waitFor(() => expect(field.value).toBe('Two Three'));
+  fireEvent.keyDown(field, { key: 'Escape' });
+  expect(close).toHaveBeenCalledOnce();
 });
 
 it.each([
