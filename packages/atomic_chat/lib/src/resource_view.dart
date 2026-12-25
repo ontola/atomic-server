@@ -91,7 +91,7 @@ class ResourceView extends StatefulWidget {
   static Duration revealCold = const Duration(seconds: 8);
 
   /// The same for a page of the app's own ([path]), which is always loaded
-  /// from the start and shows a spinner meanwhile.
+  /// from the start.
   static const revealPath = Duration(seconds: 20);
 
   /// How long a transparent page ([menuAnchor]) may show nothing: it lies
@@ -1495,8 +1495,7 @@ class _ResourceViewState extends State<ResourceView>
                                   setState(() => _skeletonGone = true);
                                 }
                               },
-                              child: ResourceSkeleton(
-                                  spinner: widget.path != null),
+                              child: const ResourceSkeleton(),
                             ),
                           ),
                         // The resource's menu, in the header's top right corner.
@@ -1550,15 +1549,13 @@ const kEmbedNavBarTrailingInset = 4.0;
 final Map<String, String> knownDriveNames = {};
 
 /// What covers a resource page until its web view shows the resource: the
-/// page's own background (white, or black in dark mode), nothing else. The
+/// page's own background (white, or black in dark mode), and a spinner when it
+/// takes longer than a moment. The
 /// header is never drawn here: the page draws it from its first frame, with
 /// the titles the app passed ([_ResourceViewState._crumbHint]), and from then
 /// on this covers only the part under it.
 class ResourceSkeleton extends StatelessWidget {
-  /// For a page that takes longer than a resource's to load.
-  final bool spinner;
-
-  const ResourceSkeleton({super.key, this.spinner = false});
+  const ResourceSkeleton({super.key});
 
   static const headerHeight = kEmbedNavBarHeight;
 
@@ -1568,17 +1565,15 @@ class ResourceSkeleton extends StatelessWidget {
         color: Theme.of(context).brightness == Brightness.dark
             ? Colors.black
             : Colors.white,
-        child: spinner
-            // Not for a page that is there at once.
-            ? TweenAnimationBuilder<double>(
-                tween: Tween(begin: 0, end: 1),
-                duration: const Duration(milliseconds: 600),
-                curve: const Interval(0.6, 1),
-                builder: (_, opacity, child) =>
-                    Opacity(opacity: opacity, child: child),
-                child: const Center(child: AtomicSpinner()),
-              )
-            : null,
+        // Not for a page that is there at once.
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: 0, end: 1),
+          duration: const Duration(milliseconds: 600),
+          curve: const Interval(0.6, 1),
+          builder: (_, opacity, child) =>
+              Opacity(opacity: opacity, child: child),
+          child: const Center(child: AtomicSpinner()),
+        ),
       );
 }
 
