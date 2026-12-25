@@ -90,6 +90,15 @@ pub(super) fn registered_store(key: &std::path::Path) -> Option<OpenStore> {
         .and_then(|m| m.get(key).cloned())
 }
 
+/// The directory `db` was opened from.
+pub(super) fn dir_of(db: &atomic_lib::Db) -> Option<std::path::PathBuf> {
+    let open = OPEN_STORES.lock().unwrap_or_else(|e| e.into_inner());
+    open.as_ref()?
+        .iter()
+        .find(|(_, s)| std::sync::Arc::ptr_eq(&s.db.kv, &db.kv))
+        .map(|(dir, _)| dir.clone())
+}
+
 pub(super) fn register_store(key: std::path::PathBuf, store: OpenStore) {
     OPEN_STORES
         .lock()

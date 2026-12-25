@@ -84,6 +84,8 @@ pub mod replicate;
 #[cfg(feature = "wasm-plugins")]
 pub mod run_log;
 #[cfg(feature = "wasm-plugins")]
+pub mod run_places;
+#[cfg(feature = "wasm-plugins")]
 pub mod scheduler;
 pub mod search;
 pub mod server_info;

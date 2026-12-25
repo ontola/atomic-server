@@ -169,6 +169,11 @@ fn consumer_key(kind: &str, drive: &str, consumer: &str) -> Vec<u8> {
 pub(crate) struct PendingEvent {
     drive: String,
     event: DriveEvent,
+    /// The rows a feed entry adds to feed logs, in the same batch.
+    pub(crate) feed: Vec<super::feed_log::FeedChange>,
+    /// False when the event only carries feed rows: the drive has no app
+    /// that reads events, so nothing goes to its event log.
+    drive_event: bool,
 }
 
 impl PendingEvent {
@@ -201,8 +206,31 @@ impl PendingEvent {
         // nothing to find, and walking parents here would only read.
         let installation = classes.iter().any(|c| c == crate::urls::INSTALLATION);
         let shared = is_newly_shared_drive(resource, &classes, &props);
+        // A feed entry always gets its rows, whether or not the drive has
+        // apps; that needs only this batch, not the drive's event log.
+        let feed = store.feed_changes(resource, destroyed).await;
+        let feed_only = || {
+            Some(Self {
+                drive: String::new(),
+                event: DriveEvent {
+                    seq: 0,
+                    subject: resource.get_subject().to_string(),
+                    destroyed,
+                    classes: classes.clone(),
+                    parent: None,
+                    props: props.clone(),
+                    at_ms: crate::utils::now(),
+                    edges: Vec::new(),
+                    signer: None,
+                    versions: None,
+                    resource_nodes: false,
+                },
+                feed: feed.clone(),
+                drive_event: false,
+            })
+        };
         if !installation && !shared && !store.any_drive_events() {
-            return None;
+            return if feed.is_empty() { None } else { feed_only() };
         }
         let parent = resource
             .get(crate::urls::PARENT)
@@ -215,13 +243,20 @@ impl PendingEvent {
             None if shared => pure(&resource.get_subject().to_string()),
             None => match drive_hint {
                 Some(drive) => pure(drive),
-                None => store.event_ancestors(parent.as_deref()).await?.pop()?,
+                None => match store
+                    .event_ancestors(parent.as_deref())
+                    .await
+                    .and_then(|mut a| a.pop())
+                {
+                    Some(drive) => drive,
+                    None => return if feed.is_empty() { None } else { feed_only() },
+                },
             },
         };
         if installation || shared {
             store.enable_drive_events(&drive).ok()?;
         } else if !store.drive_events_enabled(&drive) {
-            return None;
+            return if feed.is_empty() { None } else { feed_only() };
         }
         Some(Self {
             drive,
@@ -238,7 +273,14 @@ impl PendingEvent {
                 versions: None,
                 resource_nodes: false,
             },
+            feed,
+            drive_event: true,
         })
+    }
+
+    /// Whether this event goes to its drive's event log.
+    pub(crate) fn logs_drive_event(&self) -> bool {
+        self.drive_event
     }
 
     /// The subject the event is about, as [`pure`] names it.
@@ -368,7 +410,9 @@ impl Db {
         last: &mut std::collections::HashMap<String, u64>,
         transaction: &mut Transaction,
     ) -> AtomicResult<()> {
-        let PendingEvent { drive, mut event } = pending;
+        let PendingEvent {
+            drive, mut event, ..
+        } = pending;
         let seq = match last.get(&drive) {
             Some(seq) => *seq,
             None => self.last_event_seq(&drive),

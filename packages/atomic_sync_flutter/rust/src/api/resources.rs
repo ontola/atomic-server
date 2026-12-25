@@ -776,6 +776,66 @@ impl AtomicStore {
         Ok(drive)
     }
 
+    /// Keep only `drives` on this device, besides the drive in use and the
+    /// private drive (the list of the others), and remember that for the next
+    /// starts. Other drives are not fetched any more, and copies that are here
+    /// are removed from this device only: nothing is destroyed anywhere else.
+    /// `None` keeps every drive again.
+    pub async fn keep_only_drives(
+        &self,
+        drives: Option<Vec<String>>,
+    ) -> Result<DroppedDrives, AtomicError> {
+        let Some(mut drives) = drives else {
+            self.db.keep_all_drives()?;
+            return Ok(DroppedDrives::default());
+        };
+        // This handle may work in another drive than the store's active one.
+        drives.extend(self.drive());
+        let dropped = self.db.keep_only_drives(&drives).await?;
+        Ok(self.dropped(dropped))
+    }
+
+    /// Drives on this device that [`Self::keep_only_drives`] left because none
+    /// of the agent's lists name them: maybe the last copy there is.
+    pub async fn unlisted_drives(&self) -> Result<Vec<super::node::DriveSummary>, AtomicError> {
+        let drives = self.db.unlisted_drives().await?;
+        Ok(drives
+            .into_iter()
+            .map(|d| super::node::DriveSummary {
+                subject: d.subject,
+                name: d.name,
+                active: false,
+                unreadable: false,
+                emoji: None,
+            })
+            .collect())
+    }
+
+    /// Remove `drives` from this device only, as [`Self::keep_only_drives`]
+    /// does. For what [`Self::unlisted_drives`] found, once the person agreed.
+    pub async fn drop_local_drives(
+        &self,
+        drives: Vec<String>,
+    ) -> Result<DroppedDrives, AtomicError> {
+        let dropped = self.db.drop_local_drives(&drives).await?;
+        Ok(self.dropped(dropped))
+    }
+
+    fn dropped(&self, dropped: atomic_lib::db::kept_drives::DroppedDrives) -> DroppedDrives {
+        #[cfg(not(target_arch = "wasm32"))]
+        if dropped.drives > 0 {
+            // The next start may give the space back right away.
+            super::simple::compaction_due(&self.db);
+        }
+        DroppedDrives {
+            drives: dropped.drives as u32,
+            resources: dropped.resources as u32,
+            files: dropped.blobs as u32,
+            file_kib: (dropped.blob_bytes / 1024) as u32,
+            skipped: dropped.skipped,
+        }
+    }
+
     // ── Agent ──
 
     #[flutter_rust_bridge::frb(ignore)]
@@ -1059,6 +1119,19 @@ pub struct StoreAgentLoad {
     pub agent_subject: String,
     /// The agent's drive is not in the store yet.
     pub needs_sync: bool,
+}
+
+/// What [`AtomicStore::keep_only_drives`] removed from this device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DroppedDrives {
+    pub drives: u32,
+    pub resources: u32,
+    pub files: u32,
+    /// Size of those files together, in KiB.
+    pub file_kib: u32,
+    /// Drives that stayed: they have edits that no server took yet, or a kept
+    /// drive sits inside them.
+    pub skipped: Vec<String>,
 }
 
 /// What [`AtomicStore::sign_in`] found and did.

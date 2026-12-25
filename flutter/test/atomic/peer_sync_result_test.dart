@@ -27,7 +27,7 @@ void main() {
     test('both directions say both', () {
       const result = PeerSyncResult(imported: 3, pushed: 12, inSync: false);
 
-      expect(result.describe(), 'Synced — sent 12, received 3');
+      expect(result.describe(), 'Synced: sent 12, received 3');
     });
 
     test('nothing at all, and not level: say that plainly', () {

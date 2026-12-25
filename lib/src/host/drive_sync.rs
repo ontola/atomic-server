@@ -160,12 +160,12 @@ struct Failure {
     retrying: bool,
 }
 
-/// A change of `subject` that is on the other side: the state it has there (a
-/// version vector), or none when it was deleted there.
+/// A change of `subject` that is on the other side: the state it has there, as
+/// a version vector.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     subject: String,
-    version: Option<HashMap<String, i32>>,
+    version: HashMap<String, i32>,
 }
 
 impl Change {
@@ -174,28 +174,18 @@ impl Change {
     pub fn update(store: &crate::Db, subject: &str, update: &[u8]) -> Option<Self> {
         Some(Self {
             subject: pure(store, subject),
-            version: Some(crate::loro::AtomicLoroDoc::vv_map_from_snapshot(update).ok()?),
+            version: crate::loro::AtomicLoroDoc::vv_map_from_snapshot(update).ok()?,
         })
-    }
-
-    pub fn deletion(store: &crate::Db, subject: &str) -> Self {
-        Self {
-            subject: pure(store, subject),
-            version: None,
-        }
     }
 
     /// Whether `store` does not have it.
     pub fn is_missing_from(&self, store: &crate::Db) -> bool {
-        let Some(version) = &self.version else {
-            return store.has_stored_resource(&self.subject.as_str().into());
-        };
         if crate::sync::tombstones::is_tombstoned(store, &self.subject) {
             return false;
         }
         let here = crate::db::version_vectors::read(&*store.kv, self.subject.as_bytes())
             .unwrap_or_default();
-        version
+        self.version
             .iter()
             .any(|(peer, counter)| here.get(peer).is_none_or(|have| have < counter))
     }
@@ -347,16 +337,12 @@ impl Registry {
             .find(|c| c.subject == change.subject);
         match earlier {
             // One entry per resource, however often it changes.
-            Some(Change {
-                version: Some(earlier),
-                ..
-            }) if change.version.is_some() => {
-                for (peer, counter) in change.version.into_iter().flatten() {
-                    let known = earlier.entry(peer).or_default();
+            Some(earlier) => {
+                for (peer, counter) in change.version {
+                    let known = earlier.version.entry(peer).or_default();
                     *known = counter.max(*known);
                 }
             }
-            Some(earlier) => *earlier = change,
             None => left.changes.push(change),
         }
     }
@@ -874,7 +860,7 @@ mod tests {
         let (mac, server) = (Party::device("mac"), Party::server("https://a.example"));
         let change = |subject: &str| Change {
             subject: subject.into(),
-            version: Some(HashMap::from([("1".to_string(), 3)])),
+            version: HashMap::from([("1".to_string(), 3)]),
         };
         // An older success with the same device.
         let id = connected(&mut r, &mac, 0);
@@ -908,13 +894,13 @@ mod tests {
         for counter in [3, 7, 5] {
             let change = Change {
                 subject: "a".into(),
-                version: Some(HashMap::from([("1".to_string(), counter)])),
+                version: HashMap::from([("1".to_string(), counter)]),
             };
             r.change_not_taken(DRIVE, mac.clone(), change, false, 10);
         }
         let left = &r.drives[&key(DRIVE)].not_taken[&mac].changes;
         assert_eq!(left.len(), 1, "one entry per resource");
-        assert_eq!(left[0].version.as_ref().unwrap()["1"], 7);
+        assert_eq!(left[0].version["1"], 7);
         let s = see(&r, 11);
         assert_eq!((s.state, s.connect_to_get), (State::NotTaken, false));
 
