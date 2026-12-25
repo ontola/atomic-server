@@ -1188,6 +1188,7 @@ msgstr "Document"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
 msgstr "Synchroniser"
 
@@ -4407,6 +4408,7 @@ msgstr "Plus de champs de profil"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Sign out"
 msgstr "Se déconnecter"
 
@@ -8920,6 +8922,7 @@ msgstr "Formulaires"
 msgid "Tag name"
 msgstr "Nom de l’étiquette"
 
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Aucun serveur connecté"
@@ -18758,3 +18761,19 @@ msgstr "Créer dans un autre lecteur, actuellement {0}"
 #: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "Create in another drive"
 msgstr "Créer dans un autre lecteur"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "You need the secret of that identity, or a device that has it."
+msgstr "Il vous faut le secret de cette identité, ou un appareil qui la possède."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Your account could not be changed. Try again."
+msgstr "Votre compte n'a pas pu être modifié. Réessayez."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Use this browser identity for my account"
+msgstr "Utiliser l'identité de ce navigateur pour mon compte"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Replaces the identity your account has now. Choose this only if the drives in this browser are the ones you want to keep."
+msgstr "Remplace l'identité actuelle de votre compte. Choisissez cette option uniquement si vous voulez garder les drives de ce navigateur."

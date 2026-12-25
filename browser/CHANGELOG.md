@@ -5,6 +5,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Texts load again after a page showed a text with a `$` in it. From then on, every text opened later failed with "Cannot use 'in' operator to search for 'children' in undefined".
+- **Get started** opens your account when this browser is already signed in to it. It used to make a new, empty drive under your email address, without your own drives. When the account service gives no answer, the app leaves your account as it is.
+- On a phone, **Get started** opens the "Start here" document full screen, without the sidebar over it.
+- A drive you just made no longer warns "No confirmed backup" before its first backup had time to run, and the connection icon is only red when a server does not answer, not when there is no server.
 - Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places. A drive is called "drive", no longer "schijf".
 - My tasks: you can type the next task while the last one is still being saved. What you typed in that moment used to get lost.
 - Tables made in a shared drive keep their columns and options on other people's devices, also when you make the table right after opening the app. The table's row type is then listed in the drive's ontology as well. `@tomic/lib`: `store.newResource` loads the parent when it is not in memory, to find the drive the new item belongs to.

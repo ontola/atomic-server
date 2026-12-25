@@ -13,11 +13,16 @@ import {
   getManagedEnrollments,
   type ManagedEnrollmentSummary,
 } from './enrollmentApi';
+import { readAgentLink } from './agentLink';
 import { getRecoverySecret, sameAgent } from './recovery';
 import { getManagedAccount, type ManagedAccount } from './session';
 
 export type IdentityMismatchReason =
   | 'recovery_agent'
+  /** The account is linked to another agent, and holds no backup of it. */
+  | 'linked_agent'
+  /** The account service could not say which identity the account has. */
+  | 'unknown'
   | 'enrollment_agent'
   | 'binding_agent'
   | 'stale_local_agent';
@@ -30,7 +35,12 @@ export type IdentityReconcileIssue = {
 };
 
 export type IdentityReconcileResult =
-  | { ok: true; managedAccount: ManagedAccount | null }
+  | {
+      ok: true;
+      managedAccount: ManagedAccount | null;
+      /** Set when the account itself names this identity, and how. */
+      identity?: 'backup' | 'linked';
+    }
   | { ok: false; issue: IdentityReconcileIssue };
 
 function activeEnrollmentAgents(
@@ -52,6 +62,30 @@ function activeEnrollmentAgents(
 }
 
 /**
+ * Whether the account already has an identity: one it holds a backup of, or
+ * one it is only linked to. `unknown` when the service could not say, which
+ * must never be read as `none`: that puts a new identity next to the
+ * account's own.
+ */
+export async function accountIdentity(): Promise<
+  | { status: 'none' | 'unknown' }
+  | { status: 'backup' | 'linked'; agent: string }
+> {
+  try {
+    const recovery = await getRecoverySecret();
+    if (recovery) return { status: 'backup', agent: recovery.agent_subject };
+
+    const link = await readAgentLink();
+
+    return link
+      ? { status: 'linked', agent: link.agent_subject }
+      : { status: 'none' };
+  } catch {
+    return { status: 'unknown' };
+  }
+}
+
+/**
  * Returns whether the local Atomic agent aligns with the signed-in Managed Sync
  * account. When there is no Managed session, always ok (self-hosted / unhosted).
  */
@@ -64,8 +98,8 @@ export async function evaluateIdentityReconciliation(
     return { ok: true, managedAccount: null };
   }
 
-  const [recovery, enrollments] = await Promise.all([
-    getRecoverySecret().catch(() => null),
+  const [identity, enrollments] = await Promise.all([
+    accountIdentity(),
     getManagedEnrollments().catch(() => [] as ManagedEnrollmentSummary[]),
   ]);
 
@@ -80,69 +114,93 @@ export async function evaluateIdentityReconciliation(
   }
 
   const enrollmentAgents = activeEnrollmentAgents(enrollments);
-  const recoveryAgent = recovery?.agent_subject ?? null;
 
   if (!localAgentSubject) {
     return { ok: true, managedAccount };
   }
 
-  if (recoveryAgent && !sameAgent(recoveryAgent, localAgentSubject)) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: recoveryAgent,
-        reason: 'recovery_agent',
-      },
-    };
+  const mismatch = (
+    reason: IdentityMismatchReason,
+    expectedAgentSubject: string | null,
+  ): IdentityReconcileResult => ({
+    ok: false,
+    issue: {
+      managedAccountEmail: managedAccount.email,
+      localAgentSubject,
+      expectedAgentSubject,
+      reason,
+    },
+  });
+
+  // The account's own word goes first. An older identity can still be on an
+  // enrollment or in this browser's binding, and that changes nothing.
+  if ('agent' in identity) {
+    if (sameAgent(identity.agent, localAgentSubject)) {
+      return { ok: true, managedAccount, identity: identity.status };
+    }
+
+    return mismatch(
+      identity.status === 'backup' ? 'recovery_agent' : 'linked_agent',
+      identity.agent,
+    );
   }
 
-  if (
-    enrollmentAgents.length > 0 &&
-    !enrollmentAgents.some(agent => sameAgent(agent, localAgentSubject))
-  ) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: enrollmentAgents[0] ?? null,
-        reason: 'enrollment_agent',
-      },
-    };
+  // A binding only says what this browser saw last. It is enough to carry on
+  // with, never to replace what the account says.
+  if (bindingAgent && sameAgent(bindingAgent, localAgentSubject)) {
+    return { ok: true, managedAccount };
   }
 
-  if (bindingAgent && !sameAgent(bindingAgent, localAgentSubject)) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: bindingAgent,
-        reason: 'binding_agent',
-      },
-    };
+  if (enrollmentAgents.some(agent => sameAgent(agent, localAgentSubject))) {
+    return { ok: true, managedAccount };
   }
 
-  if (
-    !recoveryAgent &&
-    enrollmentAgents.length === 0 &&
-    !bindingAgent &&
-    localAgentSubject
-  ) {
-    return {
-      ok: false,
-      issue: {
-        managedAccountEmail: managedAccount.email,
-        localAgentSubject,
-        expectedAgentSubject: null,
-        reason: 'stale_local_agent',
-      },
-    };
+  if (identity.status === 'unknown') return mismatch('unknown', null);
+
+  if (enrollmentAgents.length > 0) {
+    return mismatch('enrollment_agent', enrollmentAgents[0]);
   }
 
-  return { ok: true, managedAccount };
+  if (bindingAgent) return mismatch('binding_agent', bindingAgent);
+
+  return mismatch('stale_local_agent', null);
+}
+
+/**
+ * Whether the signed-in account has an identity of its own, or may have one.
+ * Accounts from before links and backups only show it in an enrollment.
+ */
+export async function accountHasIdentity(): Promise<boolean> {
+  if ((await accountIdentity()).status !== 'none') return true;
+
+  return getManagedEnrollments(true).then(
+    enrollments => activeEnrollmentAgents(enrollments).length > 0,
+    () => true,
+  );
+}
+
+/**
+ * Whether the account has another identity than the one here, without a
+ * backup to unlock it with. Then only the person can say which one to use. An
+ * older enrollment alone is that question for a guest; anyone else signed in
+ * here with an identity of their own.
+ */
+export function needsIdentityChoice(
+  result: IdentityReconcileResult,
+  isGuest: (agent: string) => boolean,
+): result is Extract<IdentityReconcileResult, { ok: false }> & {
+  issue: { localAgentSubject: string; expectedAgentSubject: string };
+} {
+  if (result.ok) return false;
+
+  const { reason, localAgentSubject, expectedAgentSubject } = result.issue;
+
+  return (
+    !!localAgentSubject &&
+    !!expectedAgentSubject &&
+    (reason === 'linked_agent' ||
+      (reason === 'enrollment_agent' && isGuest(localAgentSubject)))
+  );
 }
 
 export type ServerReconcileResult =
