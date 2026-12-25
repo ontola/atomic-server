@@ -326,16 +326,19 @@ reference whose spans the document does not hold, or whose expansion does not
 verify against the commit's signature, is dropped.
 
 A sender uses a reference only where expanding it from its own stored document
-gives back the stored envelope byte for byte. Any other envelope travels whole
-in the same section (a resource cut to a shallow snapshot, an update a
+gives back the stored envelope byte for byte, and only for changes that each
+build on at most one other change. A change made on top of concurrent edits
+names several, and Loro writes those in an order that differs between
+documents with the same history. Any other envelope travels whole in the same
+section (such a change, a resource cut to a shallow snapshot, an update a
 different Loro version encoded differently), so one frame may mix both forms.
 A peer that did not list the capability gets every envelope whole.
 
-**Updates and snapshots.** A Loro update is a list of change blocks and
-exports to the same bytes on every platform. Every commit signs one, the
+**Updates and snapshots.** Apart from changes on top of concurrent edits, a
+Loro update exports to the same bytes on every platform. Every commit signs one, the
 commit that creates a resource included (see
 [Commits](commits/concepts.md#loro-crdt-updates)), so every peer can rebuild
-it and it travels as a reference to everyone who listed `envelope-refs/loro-1.18`, the
+it and it normally travels as a reference to everyone who listed `envelope-refs/loro-1.18`, the
 browser too.
 
 Commits that created a resource before December 2026 signed a Loro snapshot
