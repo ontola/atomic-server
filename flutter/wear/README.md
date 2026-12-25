@@ -106,6 +106,11 @@ needs no microphone permission. When the watch has none, or it fails (some need
 a network), the watch's own text input opens (`RemoteInput`). When saving fails
 the text stays in the list to try again, as long as the list is open.
 
+Speech recognition listens in the language of the watch, which need not be the
+one you speak. "Speak in", at the bottom of the list, asks for another one
+(`EXTRA_LANGUAGE`); the watch keeps that choice. Whether it is followed is up to
+the recognizer on the watch.
+
 The dates of a snooze are those of the web app (`dateChoices` in
 `TaskSchedule.tsx`), counted from the day of the tap. The phone moves the date
 only when it is still the one the watch showed: otherwise someone moved the

@@ -119,8 +119,12 @@ class NewTaskAi {
           await prefs.reload();
           if (!prefs.containsKey('$_prefix$id')) {
             outcome = 'dropped, signed out';
-          } else if (ai == null || !ai.available || !ai.consent) {
-            outcome = 'left as said, no AI';
+          } else if (ai == null) {
+            outcome = 'left as said, no account or key for AI';
+          } else if (!ai.available) {
+            outcome = 'left as said, AI not available';
+          } else if (!ai.consent) {
+            outcome = 'left as said, no consent for AI';
           } else {
             // Before the request, so that it counts when the app stops halfway.
             await _save(prefs, id, {

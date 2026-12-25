@@ -29,6 +29,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowAlertDialog
 import java.io.File
 import java.time.Duration
 import java.time.LocalDate
@@ -323,6 +324,28 @@ class TasksActivityTest {
         for (button in listOf(plus().single(), described("Nieuwe taak typen"))) {
             assertTrue(button.width >= touch && button.height >= touch)
         }
+    }
+
+    @Test fun itListensInTheChosenLanguage() {
+        fun language() = plus().single().performClick().let { asked().intent.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE) }
+        fun row() = children(root).filterIsInstance<TextView>().first { it.text.startsWith("Inspreken in") }
+        for (width in listOf(160, 192, 220)) {
+            render("Taal-$width", page, width)
+            root.scrollTo(0, scroller.getChildAt(0).height)
+            capture("Taal-$width")
+        }
+        assertNull(language())
+        assertTrue(row().height >= 48 * screen.resources.displayMetrics.density)
+        row().performClick()
+        val dialog = ShadowAlertDialog.getLatestAlertDialog()
+        val choices = shadowOf(dialog).items.map { it.toString() }
+        shadowOf(dialog).clickOnItem(choices.indexOf("Nederlands"))
+        assertFalse(dialog.isShowing)
+        assertEquals("Inspreken in\nNederlands", row().text.toString())
+        assertEquals("nl-NL", language())
+        // Also after a restart.
+        render("Taal-gekozen", page)
+        assertEquals("nl-NL", language())
     }
 
     @Test fun typingIsTheOtherWay() {
