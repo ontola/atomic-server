@@ -16,9 +16,11 @@
 import { managedFetch } from './api';
 import { getManagedAccount } from './session';
 import { getLocalServerOrigin, isRunningInTauri } from '../tauri';
-import { pairAndSync } from '../pairing';
+import { fetchManagedInfo } from '../managedServer';
+import { syncPeer } from '../pairing';
+import { isValidNodeDid, nodeDidToRaw } from '../serverOntology';
 import { readKnownPeers, writeKnownPeers } from '../knownPeers';
-import { nodeId as parseNodeId, type Agent } from '@tomic/lib';
+import type { Agent } from '@tomic/lib';
 
 const DEVICE_ID_KEY = 'atomic-device-id';
 
@@ -89,33 +91,20 @@ function describeThisDevice(): { name: string; platform: string } {
   return { name: 'Computer', platform: 'linux' };
 }
 
-function isValidNodeDid(value: string): boolean {
-  const raw = parseNodeId(value)?.split(':')[0] ?? '';
-
-  return /^[0-9a-f]{64}$/i.test(raw);
-}
-
 /**
  * The Iroh node identity of THIS device's embedded server. Only meaningful in
  * the Tauri app (desktop/Android), where the app is the node — a plain web tab
- * has no node of its own (`/iroh-node-id` there would name the connected
- * server, not this device).
+ * has no node of its own (`/server` there names the connected server, not this
+ * device).
  */
 async function fetchOwnNodeDid(): Promise<string | null> {
   if (!isRunningInTauri()) return null;
 
-  try {
-    // Absolute origin: a bare path resolves against `tauri.localhost` (the
-    // bundled assets), not the embedded server that owns the node identity.
-    const response = await fetch(`${getLocalServerOrigin()}/iroh-node-id`);
-    const data = await response.json();
+  // Absolute origin: a bare path resolves against `tauri.localhost` (the
+  // bundled assets), not the embedded server that owns the node identity.
+  const { nodeId } = await fetchManagedInfo(getLocalServerOrigin());
 
-    return typeof data.nodeId === 'string' && isValidNodeDid(data.nodeId)
-      ? data.nodeId
-      : null;
-  } catch {
-    return null;
-  }
+  return isValidNodeDid(nodeId) ? nodeId : null;
 }
 
 async function putDeviceRecord(
@@ -175,23 +164,27 @@ async function seedKnownPeersFromDirectory(): Promise<string[]> {
 
   const peers = readKnownPeers();
 
-  const known = new Set(peers.map(peer => peer.nodeId.toLowerCase()));
+  // By hex: a record may spell the same node `did:ad:node:` or `atomic:node:`.
+  const known = new Set(peers.map(peer => nodeDidToRaw(peer.nodeId)));
   const otherDevices: string[] = [];
   let added = false;
 
   for (const device of devices) {
     if (device.device_id === ownDeviceId) continue;
     if (!isValidNodeDid(device.node_id)) continue;
-    if (device.node_id === ownNodeDid) continue;
+
+    const raw = nodeDidToRaw(device.node_id);
+
+    if (ownNodeDid && raw === nodeDidToRaw(ownNodeDid)) continue;
 
     // Every other device in the account is a candidate to auto-connect to —
     // including ones already in the local list (they may not be connected yet).
     otherDevices.push(device.node_id);
 
-    if (known.has(device.node_id.toLowerCase())) continue;
+    if (known.has(raw)) continue;
 
     peers.push({ nodeId: device.node_id, label: device.name });
-    known.add(device.node_id.toLowerCase());
+    known.add(raw);
     added = true;
   }
 
@@ -208,8 +201,9 @@ async function seedKnownPeersFromDirectory(): Promise<string[]> {
  * "Sync now" (the last mile of zero-scan pairing). Each `/iroh-sync` reconciles
  * the drive AND registers the peer in the node's known-peers table, after which
  * the reconnect loop (`sync::peer::start`) keeps it live. Tauri-only — a web tab
- * has no node to dial from. Best-effort: an offline peer just throws and is
- * retried by the reconnect loop / the next sign-in. Same-agent only, which the
+ * has no node to dial from. Nobody named these devices, so the dial is
+ * `automatic` and pairs nothing by itself. Best-effort: an offline peer just
+ * throws and is retried by the reconnect loop / the next sign-in. Same-agent only, which the
  * directory guarantees (it lists this account's devices) and AUTH enforces.
  */
 async function autoConnectPeers(
@@ -221,7 +215,9 @@ async function autoConnectPeers(
 
   await Promise.allSettled(
     nodeIds.map(nodeId =>
-      pairAndSync(nodeId, drive, agent).catch(() => undefined),
+      syncPeer(nodeId, drive, agent, { automatic: true }).catch(
+        () => undefined,
+      ),
     ),
   );
 }

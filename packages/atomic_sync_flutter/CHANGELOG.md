@@ -16,6 +16,8 @@
   devices. **Changed:** a `Peers` of your own has to implement `stop`.
 * An invite link without a server can name the inviter's devices:
   `inviteLink(null, target, nodes: [...])`. Opening it tries those first.
+* On macOS, Windows and Linux an app whose data was copied to another computer
+  gets its own node id there, so the two no longer count as one device.
 * `backgroundActivity().drives`: with which device or server each drive syncs,
   how many items arrived, and whether the last attempt completed.
 * `VaultBackup` backs the signed-in person's own drives, with their files, up to
