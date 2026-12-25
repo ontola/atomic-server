@@ -29,8 +29,10 @@ const USE_MS = 8000;
 /** What the driver waits at least for each press to take effect. */
 const PRESS_MS = 40;
 
-const SHOWS_CHARS = 600;
-const MESSAGE_CHARS = 300;
+/** Enough for the results of a test a model wrote into its app. */
+const SHOWS_CHARS = 1200;
+/** Enough for an error that lists the options of a column. */
+const MESSAGE_CHARS = 800;
 /** Of each thing that is reported: a model needs a few, not all. */
 const MOST = 3;
 
@@ -249,5 +251,7 @@ function brief(value: unknown, chars: number): string {
     .replace(/\s+/g, ' ')
     .trim();
 
-  return text.length > chars ? `${text.slice(0, chars)}…` : text;
+  return text.length > chars
+    ? `${text.slice(0, chars)}… (cut off here, ${text.length - chars} more characters)`
+    : text;
 }

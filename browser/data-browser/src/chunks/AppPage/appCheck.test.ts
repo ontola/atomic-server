@@ -56,6 +56,17 @@ describe('AppCheck', () => {
     });
   });
 
+  it('says so when it cuts off what the app showed', () => {
+    const check = newCheck();
+    check.open();
+    check.hear({ type: '__atomic_check_shows', text: 'x'.repeat(1300) });
+    check.done();
+
+    expect(check.verdict()).toMatchObject({
+      shows: `${'x'.repeat(1200)}… (cut off here, 100 more characters)`,
+    });
+  });
+
   it('could not tell when the button wanted what the check does not have', () => {
     const check = newCheck();
     check.open();
@@ -132,15 +143,6 @@ describe('AppCheck', () => {
     const check = newCheck();
     vi.advanceTimersByTime(8000);
     expect(check.verdict()?.verdict).toBe('unknown');
-  });
-
-  it('bounds what an app shows', () => {
-    const check = newCheck();
-    check.open();
-    check.hear({ type: '__atomic_check_shows', text: 'x'.repeat(5000) });
-    check.done();
-    const verdict = check.verdict() as { shows: string };
-    expect(verdict.shows.length).toBeLessThan(700);
   });
 });
 

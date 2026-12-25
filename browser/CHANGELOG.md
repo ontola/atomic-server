@@ -15,6 +15,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Columns, options and tags can have a name without letters or numbers, such as "½-½", "👍" or "状态". Before, making one failed with "Not a valid slug".
 - When the assistant asks for a table with a mistake in it, such as an unknown column, nothing is made. Before, the row type stayed behind. It can also change the view of a table you never opened.
 - Ollama gets a context window that fits the assistant's instructions (up to 65,536 tokens, or what the model's own `num_ctx` says). Before, Ollama used its default and could silently drop the start of the conversation.
+- An app that writes the name of an option in a select column is told what to write instead, with the options to choose from. The assistant uses that to fix its app; before, the error only said "Not an array". It also sees more of what an app shows when it tries it, and when that text was cut off.
 - `@tomic/lib`: `createApp` works without `source`, `addAppTable` adds a table to the ones an app's view finds in `getData()`, and `appBuildingSince` and `setAppBuilding` read and set whether an app is still being built.
 
 - Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places.

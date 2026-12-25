@@ -15,6 +15,16 @@ export interface CheckedApp {
   resources: Record<string, Record<string, unknown>>;
 }
 
+export function selectMistake(
+  column: {
+    name: string;
+    options: { subject: string; name: string }[];
+    /** Whether a row has at most one. */
+    single: boolean;
+  },
+  value: unknown,
+): string | undefined;
+
 export interface CheckHost {
   answer: (request: HostRequest) => HostReply;
   limited: () => boolean;

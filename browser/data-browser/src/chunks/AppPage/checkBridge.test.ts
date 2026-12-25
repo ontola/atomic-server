@@ -8,7 +8,8 @@ import {
 } from './checkBridge';
 import type { HostRequest } from './hostStore';
 
-const { name, parent, shortname, recommends, datatype } = core.properties;
+const { name, parent, shortname, recommends, datatype, constraints } =
+  core.properties;
 
 const APP = 'atomic:app';
 const GAMES = { table: 'atomic:games', rowClass: 'atomic:game' };
@@ -25,7 +26,10 @@ const known = (): CheckedApp => ({
     [MOVES.table]: { [name]: 'Zetten', [parent]: APP },
     [MOVES.rowClass]: {
       [shortname]: 'zet',
-      [recommends]: ['atomic:notation', 'atomic:number'],
+      [recommends]: ['atomic:notation', 'atomic:number', 'atomic:result'],
+      [constraints]: {
+        'atomic:result': { enum: ['atomic:white', 'atomic:draw'], maxItems: 1 },
+      },
     },
     'atomic:notation': {
       [shortname]: 'notatie',
@@ -35,6 +39,13 @@ const known = (): CheckedApp => ({
       [shortname]: 'nummer',
       [datatype]: urls.datatypes.integer,
     },
+    'atomic:result': {
+      [shortname]: 'resultaat',
+      [name]: 'Resultaat',
+      [datatype]: urls.datatypes.resourceArray,
+    },
+    'atomic:white': { [shortname]: '1-0', [name]: '1-0' },
+    'atomic:draw': { [shortname]: 'ubd-u2d-ubd', [name]: '½-½' },
   },
 });
 
@@ -99,8 +110,45 @@ describe('the store an app has while it is checked', () => {
     expect(await store.getColumns(moves.rowClass)).toEqual({
       notatie: 'atomic:notation',
       nummer: 'atomic:number',
+      resultaat: 'atomic:result',
     });
     expect(await store.getRows(moves)).toEqual([]);
+  });
+
+  it('says what to write in a select column, and takes it', async () => {
+    const add = (value: unknown) =>
+      store.newResource({
+        parent: MOVES.table,
+        isA: [MOVES.rowClass],
+        propVals: { 'atomic:result': value },
+      });
+    const message =
+      '"Resultaat" is a select column: write an array with the subject of one option, ["<subject>"], not "1-0". Its options: "1-0" = atomic:white, "½-½" = atomic:draw';
+
+    await expect(add('1-0')).rejects.toThrow(message);
+    await expect(add(['1-0'])).rejects.toThrow('not ["1-0"]');
+    await expect(
+      store.apply([
+        {
+          op: 'create',
+          localId: 'a',
+          parent: MOVES.table,
+          isA: [MOVES.rowClass],
+          set: { 'atomic:result': '1-0' },
+        },
+      ]),
+    ).rejects.toThrow(message);
+
+    // As the instructions say.
+    const columns = await store.getColumns(MOVES.rowClass);
+    const options = await store.getMany(
+      (await store.getResource(MOVES.rowClass)).get(constraints)[
+        columns.resultaat
+      ].enum,
+    );
+    const draw = options.find((o: { title: string }) => o.title === '½-½');
+    const row = await add([draw.subject]);
+    expect(row.get(columns.resultaat)).toEqual(['atomic:draw']);
   });
 
   it('saves, changes and deletes a row, for as long as the check lasts', async () => {

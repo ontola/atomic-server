@@ -8,6 +8,7 @@ import {
   type ProxyHost,
 } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
+import { selectMistake } from './checkAnswers.js';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { appDelivered, giveMissingAppKey } from './missingAppKey';
@@ -18,6 +19,7 @@ import {
   core,
   destinationTablesFor,
   errorMessageFromResponse,
+  getEffectiveConstraint,
   signRequest,
   StoreEvents,
 } from '@tomic/react';
@@ -228,9 +230,15 @@ export async function handleRequest(
     case 'apply':
       if (!changes) throw new Error('This host cannot apply changes.');
 
-      return await changes.apply(
-        (request as unknown as { intents?: unknown }).intents,
-      );
+      return await changes
+        .apply((request as unknown as { intents?: unknown }).intents)
+        .catch(e =>
+          explainRefusal(
+            store,
+            e,
+            (request as unknown as { intents: AppIntent[] }).intents,
+          ),
+        );
 
     case 'undo':
       if (!changes) throw new Error('This host cannot undo changes.');
@@ -430,7 +438,9 @@ export async function handleRequest(
         parent,
         isA: request.isA ?? [],
         propVals: request.propVals ?? {},
-      });
+      }).catch(e =>
+        explainRefusal(store, e, [{ isA: request.isA, set: request.propVals }]),
+      );
 
       if (!store.noServer) await refresh(store, subject, {});
       const created = await store.getResource(subject);
@@ -455,7 +465,9 @@ export async function handleRequest(
         op: 'save',
         subject,
         propVals: request.propVals ?? {},
-      });
+      }).catch(e =>
+        explainRefusal(store, e, [{ subject, set: request.propVals }]),
+      );
 
       if (removed.length) {
         await writeAsApp(store, drive, app, {
@@ -572,6 +584,63 @@ export async function handleRequest(
 }
 
 /** One resource, as this person's store has it. What `get` answers. */
+/** What {@link explainRefusal} reads of a write. */
+interface AppIntent {
+  subject?: string;
+  isA?: string[];
+  set?: Record<string, unknown>;
+}
+
+/**
+ * Throws `refusal`, or something more useful when a write put text in a select
+ * column: what to write there instead. Looked into only after a refusal, so a
+ * write that is right costs nothing extra.
+ */
+async function explainRefusal(
+  store: Store,
+  refusal: unknown,
+  writes: AppIntent[],
+): Promise<never> {
+  // The frame sends them, so they can be anything.
+  for (const write of Array.isArray(writes) ? writes : [])
+    for (const [property, value] of Object.entries(write?.set ?? {})) {
+      const message = await selectColumn(store, property, write)
+        .then(column => selectMistake(column, value))
+        .catch(() => undefined);
+      if (message) throw new Error(message);
+    }
+
+  throw refusal;
+}
+
+async function selectColumn(store: Store, property: string, row: AppIntent) {
+  const isA = [
+    row.isA ??
+      (await store.getResource(row.subject!)).getSubjects(core.properties.isA),
+  ].flat();
+  const [column] = await Promise.all(
+    [property, ...isA].map(subject => store.getResource(subject)),
+  );
+  const { enum: options = [], maxItems } = getEffectiveConstraint(
+    store,
+    isA,
+    property,
+  );
+
+  return {
+    name: column.title,
+    single: maxItems === 1,
+    options: await Promise.all(
+      options
+        .filter(option => typeof option === 'string')
+        .map(async subject => ({
+          subject,
+          name: (await store.getResource(subject)).title,
+        })),
+    ),
+  };
+}
+
 async function readForApp(store: Store, subject: string) {
   const resource = await store.getResource(subject);
 

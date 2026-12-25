@@ -14,6 +14,7 @@ const PROPERTIES = 'https://atomicdata.dev/properties/';
 const PARENT = `${PROPERTIES}parent`;
 const IS_A = `${PROPERTIES}isA`;
 const CREATED_AT = `${PROPERTIES}createdAt`;
+const CONSTRAINTS = `${PROPERTIES}constraints`;
 const DATATYPES = 'https://atomicdata.dev/datatypes/';
 /** The datatypes of what every resource can have. */
 const BUILT_IN = {
@@ -29,6 +30,27 @@ const MAX_WRITES = 500;
 /** As the hosts have them. */
 const MAX_INTENTS = 200;
 const MAX_QUERY = 500;
+
+/** Options named in an error; a list longer than this is read elsewhere. */
+const MOST_OPTIONS = 12;
+
+/**
+ * Why `value` was refused for a select column, in words that say what to write
+ * instead, or undefined when the column is not a select or the value has the
+ * right form. The bare "Not an array" left a model that wrote an option's name
+ * guessing. Both hosts of an app say this.
+ */
+export function selectMistake({ name, options, single }, value) {
+  if (options.length === 0) return undefined;
+  if (Array.isArray(value) && value.every(isSubject)) return undefined;
+
+  const listed = options
+    .slice(0, MOST_OPTIONS)
+    .map(option => `${JSON.stringify(option.name)} = ${option.subject}`);
+  const more = options.length - listed.length;
+
+  return `"${name}" is a select column: write an array with the subject of ${single ? 'one option' : 'each option'}, ["<subject>"], not ${JSON.stringify(value)}. Its options: ${listed.join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+}
 
 const isSubject = value =>
   typeof value === 'string' &&
@@ -102,6 +124,31 @@ export function checkHost(known, { validate, changed } = {}) {
     };
   };
 
+  /** A select column as {@link selectMistake} takes it. */
+  function selectColumn(property) {
+    const definition = resources.get(property) ?? {};
+    const limits = [...resources.values()]
+      .map(each => each[CONSTRAINTS]?.[property])
+      .find(each => each?.enum);
+
+    const nameOf = subject => {
+      const { [`${PROPERTIES}name`]: name, [`${PROPERTIES}shortname`]: slug } =
+        resources.get(subject) ?? {};
+
+      return name ?? slug ?? subject;
+    };
+
+    return {
+      name: nameOf(property),
+      single: limits?.maxItems === 1,
+      options: (
+        limits?.enum ??
+        definition[`${PROPERTIES}allowsOnly`] ??
+        []
+      ).map(subject => ({ subject, name: nameOf(subject) })),
+    };
+  }
+
   /** The values of a write, each checked against its property. */
   function values(given = {}) {
     if (!isRecord(given)) invalid('propVals must be an object');
@@ -123,7 +170,8 @@ export function checkHost(known, { validate, changed } = {}) {
         if (datatype) validate?.(datatype, value);
       } catch (e) {
         invalid(
-          `Error validating ${definition?.[`${PROPERTIES}shortname`] ?? property} with value ${JSON.stringify(value)}: ${e.message}`,
+          selectMistake(selectColumn(property), value) ??
+            `Error validating ${definition?.[`${PROPERTIES}shortname`] ?? property} with value ${JSON.stringify(value)}: ${e.message}`,
         );
       }
 

@@ -276,6 +276,8 @@ for (const row of rows) if (!row.error) render(row.get(NAME));
 
 What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
 
+A select column holds an array with the subjects of the chosen options, not their names. The options are in the `enum` of the column, in the `constraints` of the row class.
+
 ```js
 const { table, rowClass } = await store.getData();
 const column = await store.getColumns(rowClass);

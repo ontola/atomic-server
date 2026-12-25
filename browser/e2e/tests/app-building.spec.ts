@@ -1,5 +1,3 @@
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { test, expect } from './fixtures';
 import { ai, core } from '@tomic/lib';
 import {
@@ -9,91 +7,8 @@ import {
   openSubject,
 } from './test-utils';
 import { sendChatMessage } from './ai-mock';
+import { fakeOllama, useModel, type Call, type Reply } from './ollama-mock';
 import type { Page } from '@playwright/test';
-
-type Call = { name: string; arguments: Record<string, unknown> };
-type Message = { role: string; content: string };
-type Reply = { calls?: Call[]; text?: string };
-
-/**
- * A local model that follows a script: one answer per request, each held back
- * until the test calls `next()`, so what the person sees meanwhile can be
- * checked. `answers` get what the tools answered so far.
- */
-async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
-  const requests: { options?: { num_ctx?: number }; messages: Message[] }[] =
-    [];
-  const waiting: (() => void)[] = [];
-  const server: Server = createServer(async (request, response) => {
-    response.setHeader('Access-Control-Allow-Origin', '*');
-    response.setHeader('Access-Control-Allow-Headers', '*');
-
-    if (request.method === 'OPTIONS') return response.end();
-
-    let raw = '';
-    for await (const chunk of request) raw += chunk;
-
-    if (request.url === '/api/tags')
-      return response.end(
-        JSON.stringify({ models: [{ name: 'qwen:test', model: 'qwen:test' }] }),
-      );
-
-    if (request.url === '/api/show')
-      return response.end(
-        JSON.stringify({ model_info: { 'qwen3.context_length': 262_144 } }),
-      );
-
-    const body = JSON.parse(raw);
-    const step = requests.length;
-    requests.push(body);
-    await new Promise<void>(resolve => waiting.push(resolve));
-
-    const results = (body.messages as Message[])
-      .filter(m => m.role === 'tool')
-      .map(m => m.content);
-    const { calls = [], text = '' } = answers[step]?.(results) ?? {};
-    const line = (value: object) =>
-      response.write(
-        `${JSON.stringify({
-          model: 'qwen:test',
-          created_at: new Date().toISOString(),
-          ...value,
-        })}\n`,
-      );
-    line({
-      message: {
-        role: 'assistant',
-        content: text,
-        tool_calls: calls.map(call => ({ function: call })),
-      },
-      done: false,
-    });
-    line({
-      message: { role: 'assistant', content: '' },
-      done: true,
-      done_reason: 'stop',
-      prompt_eval_count: 10,
-      eval_count: 5,
-    });
-    response.end();
-  });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
-
-  return {
-    url: `http://localhost:${(server.address() as AddressInfo).port}`,
-    requests,
-    waiting: () => waiting.length,
-    /** Lets the model give its next answer. */
-    next: async () => {
-      await expect.poll(() => waiting.length).toBeGreaterThan(0);
-      waiting.shift()!();
-    },
-    close: () => {
-      server.closeAllConnections();
-      server.close();
-    },
-  };
-}
 
 const CREATE: Call[] = [
   {
@@ -111,7 +26,11 @@ const CREATE: Call[] = [
     name: 'create_table',
     arguments: {
       name: 'Gespeelde partijen',
-      columns: [{ name: 'Tegenstander', type: 'text' }],
+      columns: [
+        { name: 'Tegenstander', type: 'text' },
+        // An option without a letter or number has a shortname too.
+        { name: 'Resultaat', type: 'select', options: ['1-0', '½-½'] },
+      ],
     },
   },
 ];
@@ -127,19 +46,22 @@ const SAVES = `export async function view({ root, store }) {
   const moves = (await store.getData()).tables['zetten'];
   const games = (await store.getData()).tables['gespeelde-partijen'];
   const { notatie } = await store.getColumns(moves.rowClass);
-  const { tegenstander } = await store.getColumns(games.rowClass);
+  const { tegenstander, resultaat } = await store.getColumns(games.rowClass);
+  const limits = (await store.getResource(games.rowClass)).get('https://atomicdata.dev/properties/constraints');
+  const options = await store.getMany(limits[resultaat].enum);
+  const nameOf = subject => options.find(option => option.subject === subject).title;
   const field = document.createElement('input');
   const button = document.createElement('button');
   const list = document.createElement('p');
   button.textContent = 'Opslaan';
   const draw = async () => {
     const all = [...await store.getRows(moves), ...await store.getRows(games)];
-    list.textContent = 'Bewaard: ' + all.map(row => row.get(notatie) ?? row.get(tegenstander)).join(', ');
+    list.textContent = 'Bewaard: ' + all.map(row => row.get(notatie) ?? row.get(tegenstander) + ' ' + row.get(resultaat).map(nameOf)).join(', ');
   };
   button.onclick = async () => {
     const text = field.waarde.trim();
     await store.newResource({ parent: moves.table, isA: [moves.rowClass], propVals: { [notatie]: text } });
-    await store.newResource({ parent: games.table, isA: [games.rowClass], propVals: { [tegenstander]: 'Oma' } });
+    await store.newResource({ parent: games.table, isA: [games.rowClass], propVals: { [tegenstander]: 'Oma', [resultaat]: [options.find(option => option.title === '½-½').subject] } });
     await draw();
   };
   await draw();
@@ -157,21 +79,6 @@ const update =
       },
     ],
   });
-
-async function useModel(page: Page, url: string) {
-  await page.addInitScript(ollama => {
-    // Not in the app's own frame, which has no storage.
-    if (window !== window.top) return;
-
-    const set = (key: string, value: unknown) =>
-      localStorage.setItem(key, JSON.stringify(value));
-    set('atomic.ai.enabled', true);
-    set('atomic.ai.setupComplete', true);
-    set('atomic.ai.ollama-url', ollama);
-    set('atomic.ai.defaultChatModel', { id: 'qwen:test', provider: 'ollama' });
-    set('atomic.ai.shouldGenerateTitles', false);
-  }, url);
-}
 
 /** A drive no server hosts: what a free account has. */
 async function openUnhostedDrive(page: Page) {
@@ -357,7 +264,9 @@ test.describe('an app the assistant builds', () => {
       });
       await frame.getByRole('textbox').fill('e4');
       await frame.getByRole('button', { name: 'Opslaan' }).click();
-      await expect(frame.getByText('Bewaard:')).toHaveText('Bewaard: e4, Oma');
+      await expect(frame.getByText('Bewaard:')).toHaveText(
+        'Bewaard: e4, Oma ½-½',
+      );
       await model.next();
       await expect(page.getByText('Klaar.')).toBeVisible();
     } finally {

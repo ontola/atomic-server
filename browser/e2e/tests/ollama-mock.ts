@@ -1,0 +1,112 @@
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { expect, type Page } from '@playwright/test';
+
+export type Call = { name: string; arguments: Record<string, unknown> };
+type Message = { role: string; content: string };
+
+export type Reply = {
+  calls?: Call[];
+  text?: string;
+  /** Breaks the answer off with this error. */
+  error?: string;
+};
+
+/**
+ * A local model that follows a script: one answer per request, each held back
+ * until the test calls `next()`, so what the person sees meanwhile can be
+ * checked. `answers` get what the tools answered so far.
+ */
+export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
+  const requests: { options?: { num_ctx?: number }; messages: Message[] }[] =
+    [];
+  const waiting: (() => void)[] = [];
+  const server: Server = createServer(async (request, response) => {
+    response.setHeader('Access-Control-Allow-Origin', '*');
+    response.setHeader('Access-Control-Allow-Headers', '*');
+
+    if (request.method === 'OPTIONS') return response.end();
+
+    let raw = '';
+    for await (const chunk of request) raw += chunk;
+
+    if (request.url === '/api/tags')
+      return response.end(
+        JSON.stringify({ models: [{ name: 'qwen:test', model: 'qwen:test' }] }),
+      );
+
+    if (request.url === '/api/show')
+      return response.end(
+        JSON.stringify({ model_info: { 'qwen3.context_length': 262_144 } }),
+      );
+
+    const body = JSON.parse(raw);
+    const step = requests.length;
+    requests.push(body);
+    await new Promise<void>(resolve => waiting.push(resolve));
+
+    const results = (body.messages as Message[])
+      .filter(m => m.role === 'tool')
+      .map(m => m.content);
+    const { calls = [], text = '', error } = answers[step]?.(results) ?? {};
+    const line = (value: object) =>
+      response.write(
+        `${JSON.stringify({
+          model: 'qwen:test',
+          created_at: new Date().toISOString(),
+          ...value,
+        })}\n`,
+      );
+    line({
+      message: {
+        role: 'assistant',
+        content: text,
+        tool_calls: calls.map(call => ({ function: call })),
+      },
+      done: false,
+    });
+
+    if (error) return response.end(`${JSON.stringify({ error })}\n`);
+
+    line({
+      message: { role: 'assistant', content: '' },
+      done: true,
+      done_reason: 'stop',
+      prompt_eval_count: 10,
+      eval_count: 5,
+    });
+    response.end();
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+
+  return {
+    url: `http://localhost:${(server.address() as AddressInfo).port}`,
+    requests,
+    waiting: () => waiting.length,
+    /** Lets the model give its next answer. */
+    next: async () => {
+      await expect.poll(() => waiting.length).toBeGreaterThan(0);
+      waiting.shift()!();
+    },
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+/** Makes the chat use the model at `url`, from the next page that opens. */
+export async function useModel(page: Page, url: string) {
+  await page.addInitScript(ollama => {
+    // Not in the app's own frame, which has no storage.
+    if (window !== window.top) return;
+
+    const set = (key: string, value: unknown) =>
+      localStorage.setItem(key, JSON.stringify(value));
+    set('atomic.ai.enabled', true);
+    set('atomic.ai.setupComplete', true);
+    set('atomic.ai.ollama-url', ollama);
+    set('atomic.ai.defaultChatModel', { id: 'qwen:test', provider: 'ollama' });
+    set('atomic.ai.shouldGenerateTitles', false);
+  }, url);
+}
