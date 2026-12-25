@@ -68,6 +68,41 @@ abstract interface class Drives {
   /// Works in [subject] from now on, and remembers it for the next start.
   /// `node.store.drive` follows.
   Future<void> switchTo(String subject);
+
+  /// Keeps only [subjects] on this device, besides [current] and the private
+  /// drive (the list of the others), also after a restart. For an app that
+  /// works in one drive: without this a device copies every drive of the
+  /// agent, with its files.
+  ///
+  /// Copies of other drives that are already here are removed from this device
+  /// only; other devices and servers keep theirs. A drive with edits that no
+  /// server took yet stays, see [DroppedDrives.skipped].
+  Future<DroppedDrives> keepOnly(List<String> subjects);
+
+  /// Undoes [keepOnly]: every drive of the agent is fetched again.
+  Future<void> keepAll();
+}
+
+/// What [Drives.keepOnly] removed from this device.
+class DroppedDrives {
+  const DroppedDrives({
+    this.drives = 0,
+    this.resources = 0,
+    this.files = 0,
+    this.fileKib = 0,
+    this.skipped = const [],
+  });
+
+  final int drives;
+  final int resources;
+  final int files;
+
+  /// Size of [files] together, in KiB. The database file itself gets smaller
+  /// at a later start.
+  final int fileKib;
+
+  /// Drives that stayed.
+  final List<String> skipped;
 }
 
 /// [Drives] over one node's handle and its [Store].
@@ -107,6 +142,20 @@ class BridgeDrives implements Drives {
     await _guard(() => _handle.switchDrive(drive: subject));
     _store.drive = _handle.drive();
   }
+
+  @override
+  Future<DroppedDrives> keepOnly(List<String> subjects) async {
+    final d = await _guard(() => _handle.keepOnlyDrives(drives: subjects));
+    return DroppedDrives(
+        drives: d.drives,
+        resources: d.resources,
+        files: d.files,
+        fileKib: d.fileKib,
+        skipped: d.skipped);
+  }
+
+  @override
+  Future<void> keepAll() => _guard(() => _handle.keepOnlyDrives());
 }
 
 List<DriveInfo> drivesFromBridge(Iterable<bridge.DriveSummary> rows) => [

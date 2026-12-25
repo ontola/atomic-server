@@ -13,7 +13,7 @@ import 'shared_vault.dart';
 import 'vault.dart';
 
 // These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
 Future<ResourceData> getResourceData({required String subject}) =>
@@ -277,6 +277,13 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Whether the session is open now.
   bool isSyncing();
+
+  /// Keep only `drives` on this device, besides the drive in use and the
+  /// private drive (the list of the others), and remember that for the next
+  /// starts. Other drives are not fetched any more, and copies that are here
+  /// are removed from this device only: nothing is destroyed anywhere else.
+  /// `None` keeps every drive again.
+  Future<DroppedDrives> keepOnlyDrives({List<String>? drives});
 
   /// The paired devices.
   List<KnownPeerInfo> knownPeers();
@@ -881,6 +888,50 @@ enum Datatype {
   /// document, an unknown datatype); `unsupported_datatype` names it.
   unsupported,
   ;
+}
+
+/// What [`AtomicStore::keep_only_drives`] removed from this device.
+class DroppedDrives {
+  final int drives;
+  final int resources;
+  final int files;
+
+  /// Size of those files together, in KiB.
+  final int fileKib;
+
+  /// Drives that stayed: they have edits that no server took yet, or a kept
+  /// drive sits inside them.
+  final List<String> skipped;
+
+  const DroppedDrives({
+    required this.drives,
+    required this.resources,
+    required this.files,
+    required this.fileKib,
+    required this.skipped,
+  });
+
+  static Future<DroppedDrives> default_() =>
+      RustLib.instance.api.crateApiResourcesDroppedDrivesDefault();
+
+  @override
+  int get hashCode =>
+      drives.hashCode ^
+      resources.hashCode ^
+      files.hashCode ^
+      fileKib.hashCode ^
+      skipped.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DroppedDrives &&
+          runtimeType == other.runtimeType &&
+          drives == other.drives &&
+          resources == other.resources &&
+          files == other.files &&
+          fileKib == other.fileKib &&
+          skipped == other.skipped;
 }
 
 /// One item of a JSON array property put in place of the item at `index`

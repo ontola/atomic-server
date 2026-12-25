@@ -2409,7 +2409,7 @@ fn may_admit_unknown_drive(
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
 ) -> bool {
-    if matches!(agent, crate::agents::ForAgent::Public) {
+    if matches!(agent, crate::agents::ForAgent::Public) || !store.keeps_drive(drive_subject) {
         return false;
     }
     let policy = store.sync_policy();
@@ -2430,7 +2430,7 @@ pub(crate) fn admit_unknown_drive(
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
 ) -> bool {
-    if matches!(agent, crate::agents::ForAgent::Public) {
+    if matches!(agent, crate::agents::ForAgent::Public) || !store.keeps_drive(drive_subject) {
         return false;
     }
     let policy = store.sync_policy();

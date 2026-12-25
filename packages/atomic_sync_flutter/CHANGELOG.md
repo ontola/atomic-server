@@ -4,6 +4,10 @@
   app with 10 first; see "Identity, restart and sync" in the README. A secret
   that cannot be read is reported, never wiped.
 * `node.log`: many small records under a resource, as entries of a log.
+* `node.drives.keepOnly([...])` for an app that works in one drive: other drives
+  are not copied to the device, and copies already there are removed from this
+  device only. **Changed:** a `Drives` of your own has to implement `keepOnly`
+  and `keepAll`.
 * `node.apps`: an app's own messages and datagrams to another device of the
   drive.
 * `node.sharedVault` (experiment): one Cloud Vault for the writers of a drive,

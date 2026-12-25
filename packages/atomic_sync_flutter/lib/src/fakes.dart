@@ -340,6 +340,18 @@ class FakeDrives implements Drives {
   Future<void> switchTo(String subject) async {
     _store.drive = subject;
   }
+
+  /// What [keepOnly] last asked for; null keeps all.
+  List<String>? kept;
+
+  @override
+  Future<DroppedDrives> keepOnly(List<String> subjects) async {
+    kept = [...subjects];
+    return const DroppedDrives();
+  }
+
+  @override
+  Future<void> keepAll() async => kept = null;
 }
 
 /// [Identity] in memory. Its secrets look like real ones, so the accounts kept

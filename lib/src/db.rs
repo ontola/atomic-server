@@ -19,6 +19,7 @@ pub mod drive_events;
 pub(crate) mod encoding;
 pub mod encrypted_backend;
 mod index_keys;
+pub mod kept_drives;
 pub mod kv_store;
 #[cfg(feature = "db-sled")]
 mod migrations;

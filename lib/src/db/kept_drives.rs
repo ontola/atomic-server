@@ -1,0 +1,288 @@
+//! Which drives this device keeps.
+//!
+//! By default a device keeps every drive its agent lists, files included. An
+//! app that works in one drive (a baby log, a shopping list) should not copy
+//! the person's whole workspace: [`Db::keep_only_drives`] names the drives it
+//! wants, stops the others from being fetched or accepted from a peer, and
+//! removes the copies that are already here.
+//!
+//! Removing a local copy is not a destroy. No commit is signed, no tombstone
+//! is written and nothing is announced, so the other devices and servers keep
+//! theirs, and [`Db::keep_all_drives`] lets the drive be fetched again.
+
+use std::collections::HashSet;
+
+use super::blob_gc::BlobHash;
+use super::trees::{Transaction, Tree};
+use crate::errors::AtomicResult;
+use crate::{urls, Db, Subject, Value};
+
+const KEPT: &str = "kept_drives";
+/// Hashes of the files of dropped drives, until they are deleted. Written
+/// before the drives go, so an interrupted run finishes at the next call.
+const DROPPED_BLOBS: &[u8] = b"kept_drives/dropped_blobs";
+
+/// What [`Db::keep_only_drives`] removed from this device.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DroppedDrives {
+    pub drives: usize,
+    pub resources: usize,
+    pub blobs: usize,
+    pub blob_bytes: u64,
+    /// Drives left alone: they have edits that were not delivered yet, or a
+    /// drive that is kept sits inside them.
+    pub skipped: Vec<String>,
+}
+
+fn key_of(drive: &str) -> String {
+    crate::identifiers::canonicalize_scheme(&Subject::from(drive).pure_id())
+}
+
+impl Db {
+    /// The drives named in [`Self::keep_only_drives`], `None` when this device
+    /// keeps all of them.
+    pub fn kept_drives(&self) -> Option<Vec<String>> {
+        let bytes = self
+            .kv
+            .get(Tree::PluginMeta, &self.drive_preference_key(KEPT))
+            .ok()??;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Whether `drive` belongs on this device. The active drive and the
+    /// private drive (the list of the others) always do.
+    pub fn keeps_drive(&self, drive: &str) -> bool {
+        let Some(kept) = self.kept_drives() else {
+            return true;
+        };
+        let wanted = key_of(drive);
+        kept.iter()
+            .cloned()
+            .chain(self.get_active_drive())
+            .chain(self.private_drive_subject().ok())
+            .any(|d| key_of(&d) == wanted)
+    }
+
+    /// Keep every drive again: the missing ones are fetched as usual.
+    pub fn keep_all_drives(&self) -> AtomicResult<()> {
+        self.kv
+            .remove(Tree::PluginMeta, &self.drive_preference_key(KEPT))?;
+        self.flush()
+    }
+
+    /// Keep only `drives` on this device, besides the active and the private
+    /// drive, from now on. Local copies of other drives are removed, with the
+    /// files nothing else here refers to. The file on disk shrinks at the next
+    /// compaction.
+    pub async fn keep_only_drives(&self, drives: &[String]) -> AtomicResult<DroppedDrives> {
+        self.kv.insert(
+            Tree::PluginMeta,
+            &self.drive_preference_key(KEPT),
+            &serde_json::to_vec(drives)?,
+        )?;
+        self.flush()?;
+
+        let pending: HashSet<String> = crate::sync::outbox::Outbox::pending_drives(self)
+            .await?
+            .iter()
+            .map(|d| key_of(d))
+            .collect();
+        let mut report = DroppedDrives::default();
+        for drive in self.local_drives().await? {
+            if self.keeps_drive(&drive) {
+                continue;
+            }
+            if pending.contains(&key_of(&drive))
+                || !self.drop_local_drive(&drive, &mut report).await?
+            {
+                report.skipped.push(drive);
+            }
+        }
+        self.delete_dropped_blobs(&mut report).await?;
+        self.flush()?;
+        Ok(report)
+    }
+
+    /// The agent's drives that this store holds. Drives of another account in
+    /// the same store are not this agent's to drop.
+    async fn local_drives(&self) -> AtomicResult<Vec<String>> {
+        let mut seen = HashSet::new();
+        Ok(self
+            .list_drives()
+            .await?
+            .into_iter()
+            .map(|d| d.subject)
+            .filter(|d| self.has_resource_locally(d) && seen.insert(key_of(d)))
+            .collect())
+    }
+
+    /// `false` when the drive was left alone, because a kept drive sits in it.
+    async fn drop_local_drive(
+        &self,
+        drive: &str,
+        report: &mut DroppedDrives,
+    ) -> AtomicResult<bool> {
+        let mut transaction = Transaction::new();
+        let mut removed = Vec::new();
+        self.recursive_remove(&drive.into(), &mut transaction, &mut removed, None, None)
+            .await?;
+        let mut hashes = self.dropped_blobs()?;
+        for r in &removed {
+            let id = r.subject.pure_id();
+            let resource = self.get_resource_shallow(&r.subject)?;
+            let is_drive = matches!(resource.get(urls::IS_A), Ok(Value::ResourceArray(classes))
+                if classes.iter().any(|c| c.to_string() == urls::DRIVE));
+            if is_drive && self.keeps_drive(&id) {
+                return Ok(false);
+            }
+            for value in resource.get_propvals().values() {
+                super::blob_gc::scan_value(value, &mut hashes);
+            }
+        }
+        self.save_dropped_blobs(&hashes)?;
+        self.apply_transaction_with_source(&mut transaction, None, Vec::new(), false)?;
+        for r in &removed {
+            crate::envelopes::clear_envelopes(self, &r.subject.pure_id());
+        }
+        report.drives += 1;
+        report.resources += removed.len();
+        Ok(true)
+    }
+
+    fn dropped_blobs(&self) -> AtomicResult<HashSet<BlobHash>> {
+        let bytes = self.kv.get(Tree::PluginMeta, DROPPED_BLOBS)?;
+        Ok(bytes
+            .unwrap_or_default()
+            .chunks_exact(32)
+            .filter_map(|c| BlobHash::try_from(c).ok())
+            .collect())
+    }
+
+    fn save_dropped_blobs(&self, hashes: &HashSet<BlobHash>) -> AtomicResult<()> {
+        let bytes: Vec<u8> = hashes.iter().flatten().copied().collect();
+        self.kv.insert(Tree::PluginMeta, DROPPED_BLOBS, &bytes)?;
+        Ok(())
+    }
+
+    /// Delete the files of dropped drives, except what a resource that is
+    /// still here refers to (also files are shared by their content).
+    async fn delete_dropped_blobs(&self, report: &mut DroppedDrives) -> AtomicResult<()> {
+        let dropped = self.dropped_blobs()?;
+        if dropped.is_empty() {
+            return Ok(());
+        }
+        let referenced = self.referenced_blob_hashes().await?;
+        let blobs = self.blob_store();
+        for hash in dropped.difference(&referenced) {
+            let Some(size) = blobs.size(hash).await? else {
+                continue;
+            };
+            blobs.delete(hash).await?;
+            report.blobs += 1;
+            report.blob_bytes += size;
+        }
+        self.kv.remove(Tree::PluginMeta, DROPPED_BLOBS)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::agents::ForAgent;
+    use crate::sync::outbox::Outbox;
+    use crate::{Resource, Storelike};
+
+    /// A file in `drive` whose bytes are `bytes`; returns its subject and hash.
+    async fn add_file(db: &Db, drive: &str, name: &str, bytes: &[u8]) -> (String, BlobHash) {
+        let hash: BlobHash = blake3::hash(bytes).into();
+        db.put_blob(&hash, bytes).await.unwrap();
+        let subject = format!("atomic:file-{name}");
+        let mut file = Resource::new(subject.as_str().into());
+        file.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(drive.into()))
+            .unwrap();
+        file.set_unsafe(
+            urls::NAME.into(),
+            Value::String(format!("atomic:blob:{}", hex::encode(hash))),
+        )
+        .unwrap();
+        db.add_resource_opts(&file, false, true, true)
+            .await
+            .unwrap();
+        (subject, hash)
+    }
+
+    fn deliver_all(db: &Db) {
+        for outbox in Outbox::all_signers(db) {
+            for entry in outbox.entries().unwrap() {
+                outbox.clear(&entry.subject).unwrap();
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn other_drives_leave_this_device_without_being_destroyed() {
+        let db = Db::init_temp("keep_only_drives").await.unwrap();
+        let (_, home) = db.setup("Alice").await.unwrap();
+        let work = db.create_drive("Work").await.unwrap();
+        let baby = db.create_drive("Baby").await.unwrap();
+        db.set_active_drive(&baby).unwrap();
+        let (work_file, only_work) = add_file(&db, &work, "a", b"work only").await;
+        let (_, shared) = add_file(&db, &work, "b", b"in both").await;
+        let (baby_file, _) = add_file(&db, &baby, "c", b"in both").await;
+        deliver_all(&db);
+        assert!(db.keeps_drive(&work), "all drives by default");
+
+        let report = db.keep_only_drives(&[baby.clone()]).await.unwrap();
+        assert_eq!((report.drives, report.blobs), (1, 1), "{report:?}");
+        assert!(report.skipped.is_empty());
+        assert!(!db.has_resource_locally(&work));
+        assert!(!db.has_resource_locally(&work_file));
+        assert!(db.get_blob(&only_work).await.unwrap().is_none());
+        assert!(db.get_blob(&shared).await.unwrap().is_some());
+        assert!(db.has_resource_locally(&baby) && db.has_resource_locally(&baby_file));
+        assert!(db.has_resource_locally(&home), "the list of drives stays");
+
+        // Not destroyed: nothing to tell others, and it may come back.
+        assert!(!crate::sync::tombstones::is_tombstoned(&db, &work));
+        assert!(!crate::sync::tombstones::is_tombstoned(&db, &work_file));
+        assert!(Outbox::pending_drives(&db).await.unwrap().is_empty());
+        assert!(db
+            .list_drives()
+            .await
+            .unwrap()
+            .iter()
+            .any(|d| d.subject == work));
+
+        // A peer cannot bring it back until the device keeps all drives again.
+        let agent = ForAgent::AgentSubject(db.get_default_agent().unwrap().subject);
+        assert!(!crate::sync::engine::admit_unknown_drive(
+            &db, &work, &agent
+        ));
+        db.keep_all_drives().unwrap();
+        assert!(crate::sync::engine::admit_unknown_drive(&db, &work, &agent));
+    }
+
+    #[tokio::test]
+    async fn a_drive_with_undelivered_edits_stays() {
+        let db = Db::init_temp("keep_only_drives_pending").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let work = db.create_drive("Work").await.unwrap();
+        let baby = db.create_drive("Baby").await.unwrap();
+        db.set_active_drive(&baby).unwrap();
+        deliver_all(&db);
+        let mut root = db.get_resource(&work.as_str().into()).await.unwrap();
+        root.set_unsafe(urls::NAME.into(), Value::String("Edited".into()))
+            .unwrap();
+        crate::runtime::AtomicNode::from_db(db.clone())
+            .save_locally(&mut root)
+            .await
+            .unwrap();
+        assert!(!Outbox::pending_drives(&db).await.unwrap().is_empty());
+
+        let report = db.keep_only_drives(&[baby]).await.unwrap();
+        assert_eq!(report.drives, 0);
+        assert_eq!(report.skipped.len(), 1);
+        assert!(db.has_resource_locally(&work));
+    }
+}
