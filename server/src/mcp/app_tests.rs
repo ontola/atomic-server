@@ -158,8 +158,63 @@ async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
     let grant = grant(&appstate, true);
     let drive = drive(&appstate, &grant.agent, true).await;
     let script = format!("printf '%s' '{VIEW}' | {CREATE} --description 'Weights and lengths'");
-    let made: Json = serde_json::from_str(&ok(&appstate, &grant, &script).await).unwrap();
-    assert_eq!(made["check"]["verdict"], "ok", "{made}");
+    is_made_as_in_the_browser(&appstate, &grant, &drive, &script, false).await;
+}
+
+/// The same without a source: an app that says it is being built.
+#[actix_rt::test]
+async fn an_app_without_a_source_is_being_built_until_a_check_passes() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let drive = drive(&appstate, &grant.agent, true).await;
+    let script = format!("{CREATE} --description 'Weights and lengths'");
+    is_made_as_in_the_browser(&appstate, &grant, &drive, &script, true).await;
+
+    let made: Json = serde_json::from_str(&ok(&appstate, &grant, CREATE).await).unwrap();
+    assert!(made["check"].is_null(), "{made}");
+    assert!(
+        made["next"].as_str().unwrap().contains("app update"),
+        "{made}"
+    );
+    let app = made["app"].as_str().unwrap();
+    let terms = drive_terms(&appstate.store, &drive).await.unwrap();
+    let property = terms.property("building-since").unwrap();
+    let since = async || {
+        resource(&appstate, app)
+            .await
+            .get(property)
+            .ok()
+            .map(|value| value.to_string().parse::<i64>().unwrap())
+    };
+    let update = async |source: &str| {
+        let script = format!("app update {app} <<'EOF'\n{source}\nEOF");
+        serde_json::from_str::<Json>(&ok(&appstate, &grant, &script).await).unwrap()
+    };
+
+    let first = since().await.unwrap();
+    let broken = update("export function view() { nope(); }").await;
+    assert_eq!(broken["check"]["verdict"], "broken");
+    assert!(since().await.unwrap() > first);
+    assert_eq!(update(VIEW).await["check"]["verdict"], "ok");
+    assert_eq!(since().await, None);
+    // Finished: a later mistake does not close it for who uses it.
+    let broken = update("export function view() { nope(); }").await;
+    assert_eq!(broken["check"]["verdict"], "broken");
+    assert_eq!(since().await, None);
+}
+
+async fn is_made_as_in_the_browser(
+    appstate: &AppState,
+    grant: &Grant,
+    drive: &str,
+    script: &str,
+    building: bool,
+) {
+    let (appstate, grant, drive) = (appstate.clone(), grant, drive.to_string());
+    let made: Json = serde_json::from_str(&ok(&appstate, grant, script).await).unwrap();
+    if !building {
+        assert_eq!(made["check"]["verdict"], "ok", "{made}");
+    }
 
     let text = |key: &str| made[key].as_str().unwrap().to_string();
     let terms = drive_terms(&appstate.store, &drive).await.unwrap();
@@ -213,8 +268,16 @@ async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
         other => other,
     };
 
-    let expected: Json =
+    let mut expected: Json =
         serde_json::from_str(include_str!("../../../lib/tests/fixtures/app-create.json")).unwrap();
+    if building {
+        let differs = expected["withoutSource"].take();
+        for (role, props) in differs.as_object().unwrap() {
+            for (property, value) in props.as_object().unwrap() {
+                expected[role][property] = value.clone();
+            }
+        }
+    }
     // What the server adds to anything it stores, and the key itself.
     const EVERY: [&str; 7] = [
         urls::CREATED_AT,
@@ -245,6 +308,10 @@ async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
                     continue;
                 }
             }
+            if named(property) == "{term building-since}" {
+                assert!(value.is_i64(), "{value}");
+                value = json!("{now}");
+            }
             found.insert(named(property), single(value));
         }
         let mut wanted = expected[role].as_object().unwrap().clone();
@@ -264,7 +331,7 @@ async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
     assert_eq!(signs_as, text("agent"));
 
     // A second app shares the terms and the folder of the first.
-    let second = create(&appstate, &grant, "", VIEW).await;
+    let second = create(&appstate, grant, "", VIEW).await;
     let again = drive_terms(&appstate.store, &drive).await.unwrap();
     assert_eq!(again.properties, terms.properties);
     assert_eq!(again.classes, terms.classes);
@@ -451,6 +518,101 @@ async fn a_check_tells_broken_from_unknown() {
     let app = made["app"].as_str().unwrap();
     let ran = sh(&appstate, &grant, &format!("app check {app}")).await;
     assert_eq!(ran.exit_code, 1, "{}", ran.output);
+}
+
+/// An app that finds its second table as the guide says always failed the
+/// check. Now it can also save and read back; what is there for real it cannot.
+#[actix_rt::test]
+async fn a_check_knows_the_tables_of_the_app_and_not_what_is_in_them() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let drive = drive(&appstate, &grant.agent, true).await;
+    let fields = r#"--fields '{"notatie": {"type": "string"}, "uitslag": {"enum": ["Gewonnen"]}}'"#;
+    let made = create(&appstate, &grant, fields, VIEW).await;
+    let elsewhere = create(&appstate, &grant, fields, VIEW).await;
+    let of = |made: &Json, key: &str| made[key].as_str().unwrap().to_string();
+    let (app, table, row_class) = (of(&made, "app"), of(&made, "table"), of(&made, "rowClass"));
+    let foreign = json!({"table": of(&elsewhere, "table"), "rowClass": of(&elsewhere, "rowClass")});
+
+    let games = genesis(
+        &appstate.store,
+        vec![
+            (urls::IS_A, Value::ResourceArray(vec![urls::TABLE.into()])),
+            (urls::PARENT, Value::AtomicUrl(app.as_str().into())),
+            (urls::NAME, Value::String("Partijen".into())),
+            (
+                urls::CLASSTYPE_PROP,
+                Value::AtomicUrl(row_class.as_str().into()),
+            ),
+        ],
+    )
+    .await;
+    let terms = drive_terms(&appstate.store, &drive).await.unwrap();
+    let mut changed = resource(&appstate, &app).await;
+    changed
+        .set_unsafe(
+            terms.property("plugin-schemas").unwrap().into(),
+            Value::Json(json!({"tables": {
+                "zetten": {"table": table, "rowClass": row_class},
+                "partijen": {"table": games, "rowClass": row_class},
+                "ander": foreign,
+            }})),
+        )
+        .unwrap();
+    changed.save(&appstate.store).await.unwrap();
+    let row = ok(
+        &appstate,
+        &grant,
+        &format!("create --class {row_class} --parent {table} name=Echt | jq -r '.[\"@id\"]'"),
+    )
+    .await;
+    let row = row.trim();
+    let foreign_class = of(&elsewhere, "rowClass");
+
+    let check = async |source: &str| -> Json {
+        let script = format!("app check {app} <<'EOF'\n{source}\nEOF");
+        serde_json::from_str(&sh(&appstate, &grant, &script).await.stdout).unwrap()
+    };
+    let verdict = check(&format!(
+        "export async function view({{ root, store }}) {{
+  const games = (await store.getData()).tables['partijen'];
+  const columns = await store.getColumns(games.rowClass);
+  const add = notatie => store.newResource({{ parent: games.table, isA: [games.rowClass], propVals: {{ [columns.notatie]: notatie }} }});
+  if ((await store.getRows((await store.getData()).tables['zetten'])).length) throw new Error('sees rows');
+  await add('e4');
+  const [row] = await store.getRows(games);
+  if (row.get(columns.notatie) !== 'e4') throw new Error('lost');
+  await row.destroy();
+  for (const subject of ['{row}', '{foreign_class}', '{drive}']) {{
+    const [found] = await store.getMany([subject]);
+    if (!found.error) throw new Error('reached ' + subject);
+  }}
+  root.append('x');
+}}"
+    ))
+    .await;
+    assert_eq!(verdict["verdict"], "ok", "{verdict}");
+    // The row that was there is there, and no other.
+    let rows = ok(
+        &appstate,
+        &grant,
+        &format!("query --class {row_class} --parent {games}"),
+    )
+    .await;
+    assert_eq!(rows.trim(), "", "{rows}");
+
+    // A mistake about its own tables is the app's; one after a question the
+    // check has no answer to need not be.
+    let verdict = check(
+        "export async function view({ store }) { (await store.getData()).tables['zet'].table; }",
+    )
+    .await;
+    assert_eq!(verdict["verdict"], "broken", "{verdict}");
+    let verdict = check(&format!(
+        "export async function view({{ store }}) {{ const [row] = await store.getMany(['{row}']); row.get('x').length; }}"
+    ))
+    .await;
+    assert_eq!(verdict["verdict"], "could not tell", "{verdict}");
 }
 
 /// No network, no store and no secrets: a check cannot do anything.

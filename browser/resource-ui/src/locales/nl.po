@@ -2943,8 +2943,7 @@ msgstr "Filter verwijderen"
 msgid "Filter operator"
 msgstr "Filteroperator"
 
-#: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
+#: ../table-page/src/TablePage/tableOps.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Default View"
 msgstr "Standaardweergave"
@@ -18601,33 +18600,6 @@ msgstr "of log in op een ander account"
 msgid "This device can no longer open that account by itself. Sign in to it again."
 msgstr "Dit apparaat kan dat account niet meer zelf openen. Log er opnieuw op in."
 
-#: src/views/ResourceRow.tsx
-msgid "You don’t have access to this item"
-msgstr "Je hebt geen toegang tot dit item"
-
-#: src/views/ResourceRow.tsx
-msgid "This item could not be loaded"
-msgstr "Dit item kon niet worden geladen"
-
-#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
-msgid "# item could not be loaded"
-msgid_plural "# items could not be loaded"
-msgstr[0] "# item kon niet worden geladen"
-msgstr[1] "# items konden niet worden geladen"
-
-#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
-msgid "Due date…"
-msgstr "Deadline…"
-
-#. 0: label
-#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
-msgid "Create in another drive, now {0}"
-msgstr "In een andere drive maken, nu {0}"
-
-#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
-msgid "Create in another drive"
-msgstr "In een andere drive maken"
-
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Could not start. Please try again."
@@ -18728,3 +18700,67 @@ msgstr "Klik om dit bericht te annuleren"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Wordt verstuurd na het huidige antwoord"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "<0/> Follow along"
+msgstr "<0/> Meekijken"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Opens what the assistant makes or changes, so you can watch. It stops when you go somewhere yourself."
+msgstr "Opent wat de assistent maakt of aanpast, zodat je kunt meekijken. Het stopt als je zelf ergens anders heen gaat."
+
+#: ../data-browser/src/components/AppBuildingSign.tsx
+#: ../data-browser/src/components/AppBuildingSign.tsx
+msgid "Still being built"
+msgstr "Wordt nog gebouwd"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Ask the assistant to finish it"
+msgstr "Vraag de assistent om hem af te maken"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Open it anyway"
+msgstr "Toch openen"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Building this app seems to have stopped before it was done."
+msgstr "Het bouwen van deze app lijkt te zijn gestopt voordat hij af was."
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "This app is still being built. It opens here once it works."
+msgstr "Deze app wordt nog gebouwd. Hij opent hier zodra hij werkt."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Creating app <0/>"
+msgstr "App <0/> maken"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Writing the app and checking it"
+msgstr "De app schrijven en controleren"
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "Je hebt geen toegang tot dit item"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "Dit item kon niet worden geladen"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "# item kon niet worden geladen"
+msgstr[1] "# items konden niet worden geladen"
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Deadline…"
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "In een andere drive maken, nu {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "In een andere drive maken"

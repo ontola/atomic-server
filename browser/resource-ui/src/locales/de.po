@@ -2943,8 +2943,7 @@ msgstr "Filter entfernen"
 msgid "Filter operator"
 msgstr "Filteroperator"
 
-#: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
+#: ../table-page/src/TablePage/tableOps.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Default View"
 msgstr "Standardansicht"
@@ -18598,33 +18597,6 @@ msgstr "oder bei einem anderen Konto anmelden"
 msgid "This device can no longer open that account by itself. Sign in to it again."
 msgstr "Dieses Gerät kann das Konto nicht mehr selbst öffnen. Melde dich dort erneut an."
 
-#: src/views/ResourceRow.tsx
-msgid "You don’t have access to this item"
-msgstr "Du hast keinen Zugriff auf dieses Element"
-
-#: src/views/ResourceRow.tsx
-msgid "This item could not be loaded"
-msgstr "Dieses Element konnte nicht geladen werden"
-
-#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
-msgid "# item could not be loaded"
-msgid_plural "# items could not be loaded"
-msgstr[0] "# Element konnte nicht geladen werden"
-msgstr[1] "# Elemente konnten nicht geladen werden"
-
-#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
-msgid "Due date…"
-msgstr "Fälligkeitsdatum…"
-
-#. 0: label
-#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
-msgid "Create in another drive, now {0}"
-msgstr "In einem anderen Laufwerk erstellen, jetzt {0}"
-
-#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
-msgid "Create in another drive"
-msgstr "In einem anderen Laufwerk erstellen"
-
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Could not start. Please try again."
@@ -18725,3 +18697,67 @@ msgstr "Klicken, um diese Nachricht abzubrechen"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Wird nach der aktuellen Antwort gesendet"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "<0/> Follow along"
+msgstr "<0/> Mitverfolgen"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Opens what the assistant makes or changes, so you can watch. It stops when you go somewhere yourself."
+msgstr "Öffnet, was der Assistent erstellt oder ändert, damit du zusehen kannst. Es hört auf, wenn du selbst woanders hingehst."
+
+#: ../data-browser/src/components/AppBuildingSign.tsx
+#: ../data-browser/src/components/AppBuildingSign.tsx
+msgid "Still being built"
+msgstr "Wird noch erstellt"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Ask the assistant to finish it"
+msgstr "Den Assistenten bitten, sie fertigzustellen"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Open it anyway"
+msgstr "Trotzdem öffnen"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Building this app seems to have stopped before it was done."
+msgstr "Die Erstellung dieser App scheint abgebrochen zu sein, bevor sie fertig war."
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "This app is still being built. It opens here once it works."
+msgstr "Diese App wird noch erstellt. Sie öffnet sich hier, sobald sie funktioniert."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Creating app <0/>"
+msgstr "App <0/> wird erstellt"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Writing the app and checking it"
+msgstr "App wird geschrieben und geprüft"
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "Du hast keinen Zugriff auf dieses Element"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "Dieses Element konnte nicht geladen werden"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "# Element konnte nicht geladen werden"
+msgstr[1] "# Elemente konnten nicht geladen werden"
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Fälligkeitsdatum…"
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "In einem anderen Laufwerk erstellen, jetzt {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "In einem anderen Laufwerk erstellen"
