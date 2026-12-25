@@ -718,7 +718,7 @@ checks that no plugin, app or commit request reaches the server. `app-discovery.
 connects a service from the New page's search in such a drive, checks that it is
 listed only for a search by its name and marked Experimental, and that the Get
 started task "Connect an app" opens the Apps page with the experimental apps in
-view without changing the setting; `newPageApps.test.ts` covers which catalog
+view without changing the setting; `creationApps.test.ts` covers which catalog
 apps and services that search finds. Not covered: whether that task ticks itself
 off after a connect (only `deriveAdvancedSteps` in `useOnboardingProgress.test.ts`). `syncables-connect.spec.ts` does the
 same with the real Syncables package, but only when `SYNCABLES_ZIP` is set, so
