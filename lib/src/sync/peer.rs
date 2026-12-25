@@ -1616,57 +1616,35 @@ async fn park_live_update(
     Ok(true)
 }
 
-/// Apply one peer-supplied `SYNC_DIFF.remove[]` entry. A signed destroy
-/// envelope (`removeCommits[subject]`) is applied as a peer `COMMIT` — the
-/// signature and the signer's rights are the authority, same as the live
-/// link. An unsigned entry (legacy tombstone, cascade child, sender without
-/// the envelope) still goes through the drive-level admission + ACL check.
-/// Returns `false` when that check left the entry out.
-async fn apply_peer_remove(
-    store: &Db,
-    agent: &ForAgent,
-    subject: &str,
-    trust_owned: bool,
-    drive_cache: &mut DriveCache,
-    destroy_commit: Option<&str>,
-) -> bool {
-    if let Some(commit_json) = destroy_commit {
-        match super::engine::ingest_commit_json(
-            store,
-            commit_json,
-            &super::engine::CommitIngestOpts::peer(),
-        )
-        .await
+/// Apply what a peer removed (`SYNC_DIFF.remove[]`). Only a signed destroy
+/// envelope deletes here: it is applied as a peer `COMMIT`, so the signature
+/// and the signer's rights are the authority, same as the live link. What was
+/// under a destroyed resource goes with it. Any other entry says that the peer
+/// no longer keeps the subject, not that somebody deleted it, so it stays here
+/// (`ws_apply::apply_server_removals` and `browser_peer` have the same rule).
+async fn apply_peer_removals(store: &Db, remove: &[String], envelopes: &HashMap<String, String>) {
+    for subject in remove {
+        let Some(json) = envelopes.get(subject) else {
+            continue;
+        };
+        if let Err(e) =
+            super::engine::ingest_commit_json(store, json, &super::engine::CommitIngestOpts::peer())
+                .await
         {
-            Ok(_) => return true,
-            Err(e) => {
-                tracing::warn!(
-                    "[sync] rejected signed SYNC_DIFF remove for {}: {e}",
-                    crate::utils::truncate_string(subject, 30)
-                );
-                return true;
-            }
+            tracing::warn!(
+                "[sync] rejected signed SYNC_DIFF remove for {}: {e}",
+                crate::utils::truncate_string(subject, 30)
+            );
         }
     }
-
-    match super::ws_apply::resolve_destroy_drive(store, subject).await {
-        Some(drive_subject) => {
-            if admitted_for_drive(store, agent, &drive_subject, trust_owned, drive_cache).await {
-                let _ = super::ws_apply::apply_destroy(store, subject).await;
-            } else {
-                tracing::warn!(
-                    "[sync] rejected SYNC_DIFF remove for {} from peer: not admitted for drive {}",
-                    crate::utils::truncate_string(subject, 30),
-                    crate::utils::truncate_string(&drive_subject, 30)
-                );
-                return false;
-            }
-        }
-        None => {
-            let _ = super::ws_apply::apply_destroy(store, subject).await;
-        }
+    let mut kept = 0;
+    for subject in remove.iter().filter(|s| !envelopes.contains_key(*s)) {
+        let subject = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
+        kept += usize::from(store.get_resource(&subject).await.is_ok());
     }
-    true
+    if kept > 0 {
+        tracing::info!("[sync] kept {kept} resources that the peer removed without a signature");
+    }
 }
 
 /// Clear `drive_cache` when `agent` no longer matches `previous` — a late
@@ -2863,6 +2841,10 @@ async fn dial_and_sync(
     let mut refused_push = false;
     // The changes of the peer that this device leaves out and does not have.
     let mut not_taken: Vec<drive_sync::Change> = Vec::new();
+    // Whether the peer named anything that it removed.
+    let mut told_removals = false;
+    // What the peer still has and this device deleted.
+    let mut deleted_here: Vec<String> = Vec::new();
     // Whether the peer lacks the drive's own resource.
     let mut drive_not_at_peer = false;
     let is_drive = |subject: &str| same_drive(store, subject, drive);
@@ -3025,40 +3007,20 @@ async fn dial_and_sync(
                         diff.remove.len()
                     );
                     progress.expect(diff.push.len());
+                    deleted_here = diff
+                        .push
+                        .iter()
+                        .filter(|s| super::tombstones::is_tombstoned(store, s))
+                        .cloned()
+                        .collect();
                     drive_not_at_peer = super::first_transfer::sender_lacks_drive(
                         is_drive,
                         &diff.pull,
                         &diff.push,
                         &diff.pull_from,
                     );
-                    for subject in &diff.remove {
-                        // Dial side: a remove targeting THE drive we dialed
-                        // this peer for is honored when the peer is paired for
-                        // it, even when it is a different agent (trust_owned).
-                        // That trust stops at that drive: a peer dialed for a
-                        // shared drive must not get to delete in every drive
-                        // this node owns. Anything else is judged on the peer's
-                        // own rights. A signed envelope, when present, is
-                        // applied as a COMMIT instead.
-                        let in_dialed_drive =
-                            super::ws_apply::resolve_destroy_drive(store, subject)
-                                .await
-                                .map(|d| same_drive(store, &d, drive))
-                                .unwrap_or(false);
-                        let envelope = diff.remove_commits.get(subject).map(String::as_str);
-                        let judged = apply_peer_remove(
-                            store,
-                            &remote_agent,
-                            subject,
-                            in_dialed_drive && paired_for_drive,
-                            &mut drive_cache,
-                            envelope,
-                        )
-                        .await;
-                        if !judged && in_dialed_drive {
-                            not_taken.push(drive_sync::Change::deletion(store, subject));
-                        }
-                    }
+                    told_removals = !diff.remove.is_empty();
+                    apply_peer_removals(store, &diff.remove, &diff.remove_commits).await;
                     pull_subjects = diff.pull;
                     // With no incoming chunks the peer is already waiting for our reply.
                     if diff.push.is_empty() {
@@ -3261,7 +3223,9 @@ async fn dial_and_sync(
     let because = ended_because
         .map(|reason| format!(" The device said: {reason}."))
         .unwrap_or_default();
-    if total_imported == 0 && total_pushed == 0 && !acked_in_sync && !refused_push {
+    let nothing_moved =
+        total_imported == 0 && total_pushed == 0 && deleted_here.is_empty() && !told_removals;
+    if nothing_moved && !acked_in_sync && !refused_push {
         return Err(format!(
             "Connected to that device, but nothing synced: it shared nothing \
              readable with you and took nothing of yours ({remote_agent}).{because}"
@@ -3290,6 +3254,21 @@ async fn dial_and_sync(
     // Our push, if any, is answered chunk by chunk; those answers arrive on
     // the live read loop, so expect them before it starts reading.
     let push_verdict = (push_chunks > 0).then(|| expect_push_verdict(&remote_key, push_chunks));
+
+    // The peer can't know what was deleted here: it only sees that this device
+    // lacks it, and would offer it again at every sync. The other direction
+    // goes in `SYNC_DIFF.remove`. Only deletions that somebody signed: the
+    // peer checks them like any commit.
+    if !deleted_here.is_empty()
+        && super::engine::agent_may_read_drive(store, drive, &remote_agent).await
+    {
+        for subject in &deleted_here {
+            if let Some(json) = super::tombstones::destroy_envelope(store, subject) {
+                let frame = super::protocol::encode_commit(0, &json);
+                write_frame(&mut send, &frame).await.map_err(io_err)?;
+            }
+        }
+    }
 
     if !asked && is_own_agent(store, &remote_agent) {
         add_own_device(store, &remote_key, peer_display_name.as_deref());
@@ -4885,78 +4864,28 @@ mod initiator_trust_tests {
         assert_eq!(served.len(), 1, "the owner's own agent is served");
     }
 
-    /// A peer we dialed that isn't admitted for the drive must NOT be able to
-    /// delete + tombstone a subject we legitimately hold via `remove[]`. The
-    /// old code called `apply_destroy` (unchecked) for every remove entry.
+    /// `remove[]` without a signed destroy deletes nothing, whoever sent it.
     #[tokio::test]
-    async fn remove_rejected_for_unadmitted_peer_known_subject() {
-        let db = Db::init_temp("initiator_remove_stranger").await.unwrap();
-        let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
-        db.set_default_agent(alice.clone());
-        let (_drive, child) = private_drive_with_child(&db, &alice).await;
-        let mallory = db.create_agent(Some("Mallory")).await.unwrap();
-
-        let mut cache = HashMap::new();
-        apply_peer_remove(
-            &db,
-            &ForAgent::AgentSubject(mallory.subject.clone()),
-            &child,
-            false,
-            &mut cache,
-            None,
-        )
-        .await;
-
-        assert!(
-            db.get_resource(&child.as_str().into()).await.is_ok(),
-            "an unadmitted peer's remove[] entry must NOT delete a subject we hold"
-        );
-        assert!(
-            !crate::sync::tombstones::is_tombstoned(&db, &child),
-            "an unadmitted peer's remove[] entry must NOT tombstone a subject we hold"
-        );
-    }
-
-    /// The rightful owner's remove IS applied — proving the gate is about
-    /// rights, not a blanket refusal that would break legitimate reconcile.
-    #[tokio::test]
-    async fn remove_applied_for_admitted_owner() {
-        let db = Db::init_temp("initiator_remove_owner").await.unwrap();
+    async fn an_unsigned_remove_does_not_delete() {
+        let db = Db::init_temp("initiator_remove_unsigned").await.unwrap();
         let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
         db.set_default_agent(alice.clone());
         let (_drive, child) = private_drive_with_child(&db, &alice).await;
 
-        let mut cache = HashMap::new();
-        apply_peer_remove(
-            &db,
-            &ForAgent::AgentSubject(alice.subject.clone()),
-            &child,
-            false,
-            &mut cache,
-            None,
-        )
-        .await;
+        apply_peer_removals(&db, std::slice::from_ref(&child), &HashMap::new()).await;
 
-        assert!(
-            db.get_resource(&child.as_str().into()).await.is_err(),
-            "the owner's remove[] entry must delete the subject"
-        );
-        assert!(
-            crate::sync::tombstones::is_tombstoned(&db, &child),
-            "the owner's remove[] entry must record a tombstone"
-        );
+        assert!(db.get_resource(&child.as_str().into()).await.is_ok());
+        assert!(!crate::sync::tombstones::is_tombstoned(&db, &child));
     }
 
-    /// A signed destroy envelope is applied as a COMMIT: the connection's
-    /// AUTH identity does not authorise the delete, the commit's signer does.
-    /// Mallory's session can relay Alice's destroy and it still lands.
+    /// A signed destroy envelope is applied as a COMMIT: its signer authorises
+    /// the delete, whoever relayed it.
     #[tokio::test]
-    async fn signed_remove_envelope_applies_even_when_connection_agent_is_a_stranger() {
+    async fn signed_remove_envelope_applies() {
         let db = Db::init_temp("initiator_remove_signed").await.unwrap();
         let alice = crate::agents::Agent::new(Some("Alice")).unwrap();
         db.set_default_agent(alice.clone());
         let (_drive, child) = private_drive_with_child(&db, &alice).await;
-        let mallory = db.create_agent(Some("Mallory")).await.unwrap();
 
         let subject = crate::Subject::from_raw(&child, None);
         let resource = db.get_resource(&subject).await.unwrap();
@@ -4970,20 +4899,12 @@ mod initiator_trust_tests {
             .to_json_ad(None)
             .unwrap();
 
-        let mut cache = HashMap::new();
-        apply_peer_remove(
-            &db,
-            &ForAgent::AgentSubject(mallory.subject.clone()),
-            &child,
-            false,
-            &mut cache,
-            Some(&commit_json),
-        )
-        .await;
+        let envelopes = HashMap::from([(child.clone(), commit_json)]);
+        apply_peer_removals(&db, std::slice::from_ref(&child), &envelopes).await;
 
         assert!(
             db.get_resource(&subject).await.is_err(),
-            "a valid destroy envelope must apply regardless of the connection agent"
+            "a valid destroy envelope must apply"
         );
         assert!(crate::sync::tombstones::is_tombstoned(&db, &child));
         assert!(
@@ -5015,16 +4936,8 @@ mod initiator_trust_tests {
         json[crate::urls::SIGNATURE] = serde_json::Value::String("AAAA".into());
         let tampered = json.to_string();
 
-        let mut cache = HashMap::new();
-        apply_peer_remove(
-            &db,
-            &ForAgent::AgentSubject(alice.subject.clone()),
-            &child,
-            false,
-            &mut cache,
-            Some(&tampered),
-        )
-        .await;
+        let envelopes = HashMap::from([(child.clone(), tampered)]);
+        apply_peer_removals(&db, std::slice::from_ref(&child), &envelopes).await;
 
         assert!(
             db.get_resource(&subject).await.is_ok(),

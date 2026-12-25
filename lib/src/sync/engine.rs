@@ -2140,13 +2140,27 @@ pub async fn handle_sync_vv_reconcile(
     if partial {
         client_vvs.clear();
     }
+    let mut replaced = false;
     let mut remaining: Vec<_> = client_vvs.into_keys().collect();
     remaining.sort_unstable();
     for subject in remaining {
         if subjects.as_ref().is_some_and(|set| !set.contains(&subject)) {
             continue;
         }
+        if super::tombstones::is_replaced(store, &subject) {
+            replaced = true;
+            continue;
+        }
         if super::tombstones::is_tombstoned(store, &subject) {
+            // Marked as deleted and still stored: the mark is wrong or stale,
+            // and the peer must not delete its copy because of it.
+            if store
+                .get_resource_shallow(&crate::Subject::from_raw(&subject, origin.as_deref()))
+                .is_ok()
+            {
+                tracing::warn!("SYNC: {subject} is marked as deleted but still stored here");
+                continue;
+            }
             let key = wire.subject(&subject);
             if let Some(json) = super::tombstones::destroy_envelope(store, &subject) {
                 let allowed = match may_read_drive {
@@ -2190,6 +2204,7 @@ pub async fn handle_sync_vv_reconcile(
                 );
                 pull.clear();
                 pull_from.clear();
+                replaced = false;
             }
         }
     }
@@ -2209,6 +2224,12 @@ pub async fn handle_sync_vv_reconcile(
         remove = remove.len(),
         elapsed_ms = started.elapsed().as_millis() as u64,
     );
+
+    // The only difference is what this device replaced by something the client
+    // has as well: nothing is left to exchange.
+    if replaced && pull.is_empty() && push_subjects.is_empty() && remove.is_empty() {
+        return vec![protocol::encode_sync_ok(&wire.subject(drive))];
+    }
 
     let mut frames = vec![protocol::encode_sync_diff(
         &wire.subject(drive),
