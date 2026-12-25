@@ -82,6 +82,8 @@ void main() {
     final done = await node.identity.signIn('good');
     expect(done.agentSubject, 'atomic:me');
     expect(node.store.drive, 'atomic:home');
+    final backend = node.store.backend as PrivateDriveBackend;
+    expect(await backend.privateDriveSubject(), 'atomic:home');
 
     // Not kept, so not signed out either: the key would be gone.
     await expectLater(node.identity.signOut(keepOnDevice: true),

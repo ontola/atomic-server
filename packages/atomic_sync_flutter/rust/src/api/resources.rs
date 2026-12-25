@@ -480,6 +480,13 @@ impl AtomicStore {
         self.db.get_default_agent().ok().map(|a| a.subject.to_string())
     }
 
+    /// The private drive derived from the key of the agent that signs, here or
+    /// not. None without an agent.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn private_drive_subject(&self) -> Option<String> {
+        self.db.private_drive_subject().ok()
+    }
+
     /// The drive this handle works in: the one set on it, else the store's
     /// active drive.
     #[flutter_rust_bridge::frb(sync)]
@@ -1499,10 +1506,13 @@ mod tests {
         assert!(a.shares_store_with(&b), "the file is opened once");
         let sa = a.setup("Alice".into()).await.unwrap();
         assert_eq!(b.agent_subject(), None, "b has no agent of its own yet");
+        assert_eq!(b.private_drive_subject(), None);
         let sb = b.setup("Bob".into()).await.unwrap();
         assert_eq!(a.agent_subject(), Some(sa.agent_subject.clone()));
         assert_ne!(sa.agent_subject, sb.agent_subject);
         assert_ne!(a.drive(), b.drive());
+        assert_eq!(a.private_drive_subject().as_ref(), Some(&sa.drive));
+        assert_eq!(b.private_drive_subject().as_ref(), Some(&sb.drive));
 
         // One store: a's write is b's read, signed by a.
         let subject = a

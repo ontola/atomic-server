@@ -154,6 +154,12 @@ void main() {
       expect(r.isDestroyed, isTrue);
     });
 
+    test('the private drive is the one of the agent that signs', () async {
+      expect(await backend.privateDriveSubject(), isNull);
+      api.privateDrive = 'atomic:home';
+      expect(await backend.privateDriveSubject(), 'atomic:home');
+    });
+
     test('a bridge error is thrown as a StoreException with the subject', () {
       api.error = const bridge.AtomicError(
           kind: bridge.ErrorKind.notFound, message: 'gone');
@@ -180,6 +186,7 @@ class _FakeApi implements BridgeResourceApi {
       kind: bridge.ResourceEvent.timeout, subject: '');
   int? waitedStoreMs;
   String? installedBundle;
+  String? privateDrive;
 
   Future<T> _run<T>(T Function() f) async {
     final e = error;
@@ -227,6 +234,8 @@ class _FakeApi implements BridgeResourceApi {
         waitedStoreMs = timeoutMs;
         return storeEvent;
       });
+  @override
+  Future<String?> privateDriveSubject() => _run(() => privateDrive);
   @override
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle) =>
       _run(() {

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import '../bridge/api/error.dart' as bridge;
 import '../bridge/api/resources.dart' as bridge;
+import '../bridge/api/simple/drive.dart' as bridge_drive;
 
 /// The typed resource calls of the bridge (`rust/src/api/resources.rs`) as one
 /// interface: [AtomicStore] methods or the default store's functions.
@@ -25,6 +26,7 @@ abstract interface class BridgeResourceApi {
   Future<bridge.OntologyInstall> installOntologyBundle(String bundle);
   Future<String> signCalendarFeed(
       String feed, bridge.CalendarFeedSettings settings);
+  Future<String?> privateDriveSubject();
 }
 
 /// The default store: the one `openDb` opened, signing as the agent
@@ -80,6 +82,15 @@ class _DefaultStoreApi implements BridgeResourceApi {
   Future<String> signCalendarFeed(
           String feed, bridge.CalendarFeedSettings settings) =>
       bridge.signCalendarFeed(feed: feed, settings: settings);
+
+  @override
+  Future<String?> privateDriveSubject() async {
+    try {
+      return await bridge_drive.privateDriveSubject();
+    } catch (_) {
+      return null; // Nobody is signed in.
+    }
+  }
 }
 
 /// One [bridge.AtomicStore] handle: its store, agent and drive.
@@ -136,6 +147,9 @@ class _HandleApi implements BridgeResourceApi {
   Future<String> signCalendarFeed(
           String feed, bridge.CalendarFeedSettings settings) =>
       _store.signCalendarFeed(feed: feed, settings: settings);
+
+  @override
+  Future<String?> privateDriveSubject() async => _store.privateDriveSubject();
 }
 
 /// The [StoreBackend] of `package:atomic_sync` over the Rust bridge: the
@@ -154,6 +168,7 @@ class BridgeStoreBackend
         CommentsBackend,
         FilesBackend,
         ListsBackend,
+        PrivateDriveBackend,
         ServerSearchBackend {
   /// A backend on [store], or on the default store when it is null.
   BridgeStoreBackend([bridge.AtomicStore? store])
@@ -290,6 +305,10 @@ class BridgeStoreBackend
 
   @override
   Future<String> createDrive(String name) => _guard(() => _api.newDrive(name));
+
+  @override
+  Future<String?> privateDriveSubject() =>
+      _guard(() => _api.privateDriveSubject());
 
   @override
   Future<ResourceEventKind> waitForEvent(String subject, Duration timeout) =>
