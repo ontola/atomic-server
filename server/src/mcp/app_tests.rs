@@ -118,6 +118,26 @@ async fn no_app_is_made_or_changed_in_a_drive_that_is_not_hosted_here() {
     assert_eq!(apps.lines().count(), 1, "{apps}");
 }
 
+/// An app takes several commits. One that is refused halfway is named, so
+/// that trying again does not leave a second one.
+#[actix_rt::test]
+async fn an_app_that_is_not_finished_is_named() {
+    let mut appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    create(&appstate, &grant, "", VIEW).await;
+    appstate.write_rate_limiter =
+        std::sync::Arc::new(crate::rate_limit::WriteRateLimiter::new(3, 0));
+
+    let error = refused(&appstate, &grant, &format!("{CREATE} <<< '{VIEW}'")).await;
+    let app = error
+        .split("Destroy it (destroy ")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .unwrap_or_else(|| panic!("{error}"));
+    resource(&appstate, app).await;
+}
+
 /// `app create` against the list `createApp` in `plugin-app.ts` is held to
 /// (`plugin-app.test.ts` writes it).
 #[actix_rt::test]
@@ -652,7 +672,7 @@ async fn app_create_gives_rights_to_nobody_else() {
 
 /// From the browser's report to `app errors`, over the real route.
 #[actix_rt::test]
-async fn errors_are_reported_by_readers_and_read_by_writers() {
+async fn errors_are_reported_and_read_by_writers() {
     let appstate = appstate().await;
     let writer = grant(&appstate, true);
     let drive = drive(&appstate, &writer.agent, true).await;
@@ -688,14 +708,14 @@ async fn errors_are_reported_by_readers_and_read_by_writers() {
         )
     };
 
-    // Somebody the app is shared with opens it.
+    // Somebody who may edit the app too opens it.
     let visitor = Agent::new(Some("visitor")).unwrap();
     let mut shared = resource(&appstate, app).await;
-    let mut readers = list(&shared, urls::READ);
-    readers.push(visitor.subject.to_string());
-    shared
-        .set_unsafe(urls::READ.into(), readers.into())
-        .unwrap();
+    for right in [urls::READ, urls::WRITE] {
+        let mut agents = list(&shared, right);
+        agents.push(visitor.subject.to_string());
+        shared.set_unsafe(right.into(), agents.into()).unwrap();
+    }
     shared.save(&appstate.store).await.unwrap();
     let (status, token) = post(
         &visitor,
@@ -755,6 +775,8 @@ async fn errors_are_reported_by_readers_and_read_by_writers() {
     let mut shared = resource(&appstate, app).await;
     let mut readers = list(&shared, urls::READ);
     readers.push(reader.agent.clone());
+    let only_reads = Agent::new(Some("only reads")).unwrap();
+    readers.push(only_reads.subject.to_string());
     shared
         .set_unsafe(urls::READ.into(), readers.into())
         .unwrap();
@@ -772,6 +794,18 @@ async fn errors_are_reported_by_readers_and_read_by_writers() {
     let error = refused(&appstate, &stranger, &errors).await;
     assert!(!error.contains("x is null"), "{error}");
 
+    // An app reads what the person who opens it may read. What it says of
+    // somebody who may only read the app never gets to who writes the app.
+    let (status, _) = post(
+        &only_reads,
+        "/app-errors",
+        report(source, "from my own drive"),
+    )
+    .await;
+    assert_eq!(status, 401);
+    let out = ok(&appstate, &writer, &errors).await;
+    assert!(!out.contains("from my own drive"), "{out}");
+
     // Nobody reports on what they cannot read, or on what is not an app.
     let outsider = Agent::new(Some("outsider")).unwrap();
     let (status, _) = post(&outsider, "/app-errors", report(source, "from outside")).await;
@@ -785,7 +819,7 @@ async fn errors_are_reported_by_readers_and_read_by_writers() {
         .insert_header(("Host", "localhost"))
         .set_payload(report(source, "unsigned").to_string())
         .to_request();
-    assert_eq!(test::call_service(&service, unsigned).await.status(), 400);
+    assert_eq!(test::call_service(&service, unsigned).await.status(), 401);
 
     // One reporter is held to a budget of its own.
     let mut last = 0;

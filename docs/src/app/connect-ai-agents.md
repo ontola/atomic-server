@@ -147,7 +147,8 @@ It answers `ok`, `broken` with the line of the mistake, `blank` when nothing is 
 It is not a real browser: it finds code that does not run, not a screen that looks wrong.
 
 An app you open can still go wrong later.
-The browser then sends the error, with the place in the code, to the server that hosts the drive, and to nobody else.
+If you may edit the app, your browser then sends the error, with the place in the code, to the server that hosts the drive, and to nobody else.
+From people who may only view the app nothing is sent, because an error can contain something from their own drives.
 The server keeps the last 50 of each app for 30 days, without who ran into them.
 Only people and agents who may edit the app can read them.
 For a drive that no server hosts nothing is sent.

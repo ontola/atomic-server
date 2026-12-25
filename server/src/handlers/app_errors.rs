@@ -2,14 +2,15 @@
 //!
 //! The page that shows an app tells the server that serves the app what went
 //! wrong in it, so the one who writes the app can find out (`app errors` over
-//! MCP). Anyone who may read the app may report. Nothing is answered but
-//! "taken": the list holds what other people ran into, and only an agent that
-//! may write the app reads it (`mcp/app.rs`).
+//! MCP). Only who may write the app reports, as with `/app-write`: an app reads
+//! what the person who opens it may read, and an error can hold any of it.
+//! Nothing is answered but "taken", and only an agent that may write the app
+//! reads the list (`mcp/app.rs`).
 
 use std::sync::LazyLock;
 
 use actix_web::{web, HttpResponse};
-use atomic_lib::{agents::ForAgent, db::app_errors::AppError, hierarchy::check_read, urls};
+use atomic_lib::{agents::ForAgent, db::app_errors::AppError, urls};
 
 use crate::{
     appstate::AppState,
@@ -58,7 +59,15 @@ pub async fn report(
     context: crate::context::RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
     let body: Body = crate::helpers::parse_json(&raw)?;
-    let agent = crate::helpers::authenticate(&req, &appstate, &context, &raw).await?;
+    let agent = crate::helpers::authorize_plugin_in_drive(
+        &appstate,
+        &req,
+        &context,
+        &raw,
+        &body.drive,
+        &body.app,
+    )
+    .await?;
     let ForAgent::AgentSubject(reporter) = &agent else {
         return Err(AtomicServerError::bad_request(
             "Only a signed-in agent can report an app's error",
@@ -74,10 +83,6 @@ pub async fn report(
 
     let store = &appstate.store;
     let app = crate::helpers::get_own_resource(store, &body.app).await?;
-    check_read(store, &app, &agent).await?;
-    crate::helpers::plugin_in_drive(store, &body.drive, &body.app)
-        .await
-        .map_err(AtomicServerError::bad_request)?;
     // Only an app has errors: this is no place to leave text on any resource.
     let app_class = drive_terms(store, &body.drive)
         .await

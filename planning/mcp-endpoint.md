@@ -281,8 +281,11 @@ into `could not tell`. Without the plugin runtime the verdict is always
 (`appErrorReporter.ts`: failed loads, uncaught errors, unhandled rejections and
 `console.error`), and in batches to `POST /app-errors` of the server that hosts
 the drive, signed. Nothing is sent for a drive without a server. The server
-wants a signed-in agent who may read the app, removes addresses and tokens from
-the stack, keeps no reporter, counts the same error once, and keeps 50 per app
+wants a signed-in agent who may **write** the app, and the page does not send
+for anyone else: an app reads what the person who opens it may read, its frame
+has no network on purpose, and a message can hold any of it. So errors that
+only read-only visitors run into are not seen. The server removes addresses and
+tokens from the stack, keeps no reporter, counts the same error once, and keeps 50 per app
 for 30 days in a tree of its own (`Tree::AppErrors`): not commits, so they do
 not sync or stay in the history. They go when the app is destroyed. Reading
 takes the right to write the app, since a message can hold data of the person.
@@ -327,9 +330,9 @@ What could someone with a connection gain?
 - *Unattended runs?* No. `app create` makes no schedule and grants no
   capability; those need a request signed by the person.
 
-What stays: who may read an app may report errors on it, so the text in
+What stays: who may write an app may report errors on it, so the text in
 `app errors` can be made up, also to talk to the agent that reads it. It is
-data, not instructions. Reports are limited to 20 a minute per agent.
+data, not instructions, and the command says so. Reports are limited to 20 a minute per agent.
 
 ## Behind a gateway: one address for a provider
 

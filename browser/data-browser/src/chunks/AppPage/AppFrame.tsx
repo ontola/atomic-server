@@ -365,14 +365,23 @@ function AppFrameSession({
     const errors =
       withoutData || store.noServer || !driveHasServer(store, drive)
         ? undefined
-        : appErrorReporter(batch =>
-            postSigned(store, '/app-errors', {
+        : appErrorReporter(async batch => {
+            // The app reads what this person may read, and an error can hold
+            // it. So only who may write the app tells its author; the server
+            // refuses anyone else too.
+            const resource = await store.getResource(app);
+            const [mayWrite] = await resource.canWrite(
+              store.getAgent()?.subject,
+            );
+            if (!mayWrite) throw new Error('Only who may edit the app reports');
+
+            return postSigned(store, '/app-errors', {
               drive,
               app,
               source: sourceNameRef.current,
               errors: batch,
-            }),
-          );
+            });
+          });
 
     const handle = (wire: unknown, originalSession: FrameSession) => {
       const canonical = isViewRequest(wire);
