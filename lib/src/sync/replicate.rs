@@ -115,6 +115,15 @@ pub async fn merge_drive_with_host(
     exchange_drive(store, drive, host_ws_url, &rights, auth, true).await
 }
 
+/// Only send items of the drive itself: `export_as` may read more than that.
+async fn only_of_drive(store: &Db, drive: &str, mut asked: Vec<String>) -> Vec<String> {
+    let of_drive = engine::collect_drive_subjects(store, &drive.into()).await;
+    asked.retain(|subject| {
+        of_drive.contains(&store.normalize_subject(&subject.as_str().into()).pure_id())
+    });
+    asked
+}
+
 async fn exchange_drive(
     store: &Db,
     drive: &str,
@@ -270,6 +279,7 @@ async fn drive_exchange(
                 // No paired-replica relaxation here: this is the relayed
                 // WebSocket path, where there is no dialled node identity to
                 // stand in for the owner's pairing choice. Rights only.
+                let pull = only_of_drive(store, drive, pull).await;
                 let entries = engine::collect_readable_snapshots(store, export_as, &pull).await;
 
                 if entries.is_empty() {
@@ -493,6 +503,60 @@ mod tests {
         .unwrap();
         assert_eq!(outcome.pushed, 1);
         assert!(outcome.in_sync);
+    }
+
+    /// Two drives of the same person in one store.
+    #[tokio::test]
+    async fn only_sends_items_of_the_drive_itself() {
+        let (db, drive) = source().await;
+        let folder = "https://atomicdata.dev/classes/Folder";
+        let inside = db
+            .create_resource(folder, &drive, "Inside", None)
+            .await
+            .unwrap();
+        let (_, other_drive) = db.setup("Other drive").await.unwrap();
+        let elsewhere = db
+            .create_resource(folder, &other_drive, "Elsewhere", None)
+            .await
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+        let asked = vec![other_drive, elsewhere, inside.clone()];
+        let remote_drive = drive.clone();
+        let peer = tokio::spawn(async move {
+            let mut peer = accept_peer(listener, &["keepalive"]).await;
+            let diff = protocol::encode_sync_diff(
+                &remote_drive,
+                &asked,
+                &[],
+                &[],
+                &Default::default(),
+                &Default::default(),
+            );
+            send(&mut peer, diff).await;
+            let push = receive(&mut peer, protocol::tag::SYNC_PUSH).await;
+            send(&mut peer, protocol::encode_sync_ok(&remote_drive)).await;
+            drain(&mut peer).await;
+            receive(&mut peer, protocol::tag::SYNC).await;
+            send(&mut peer, protocol::encode_sync_ok(&remote_drive)).await;
+            protocol::decode_sync_push(&push[1..])
+                .unwrap()
+                .entries
+                .into_iter()
+                .map(|entry| entry.subject)
+                .collect::<Vec<_>>()
+        });
+        let outcome = replicate_drive_to_remote(
+            &db,
+            &drive,
+            &url,
+            &ForAgent::Sudo,
+            ReplicateAuth::PreSigned(vec![protocol::tag::AUTH]),
+        )
+        .await
+        .unwrap();
+        assert_eq!(peer.await.unwrap(), vec![inside]);
+        assert_eq!(outcome.pushed, 1);
     }
 
     #[tokio::test]

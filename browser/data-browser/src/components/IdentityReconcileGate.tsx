@@ -154,6 +154,9 @@ async function linkAndBackUp(store: Store): Promise<void> {
   }
 }
 
+/** How long the first check waits for the account before the app shows. */
+const ACCOUNT_WAIT_MS = 4000;
+
 /** Identities whose drives this session already backed up after adoption. */
 const vaultStarted = new Set<string>();
 
@@ -243,7 +246,17 @@ export function IdentityReconcileGate({
           if (signedIn && isCurrent()) setReconcileAttempt(n => n + 1);
         },
       );
-      const result = await evaluateIdentityReconciliation(localAgent);
+      // An account service that does not answer must not keep the page away:
+      // one that answers with an error does not either. Only this wait is
+      // limited. A late answer is still acted on, like any later check.
+      const reveal = setTimeout(() => {
+        if (!isCurrent()) return;
+        setChecking(false);
+        hasCheckedOnceRef.current = true;
+      }, ACCOUNT_WAIT_MS);
+      const result = await evaluateIdentityReconciliation(localAgent).finally(
+        () => clearTimeout(reveal),
+      );
       if (!isCurrent()) return;
 
       if (!result.ok && result.issue.reason === 'recovery_agent') {

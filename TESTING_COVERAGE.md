@@ -218,6 +218,9 @@ the route change, missing targets and read receipts. The enrolled desktop
 test opens a private inbox notification before and after the chat is available.
 `useAtomicTools.hosts.test.tsx` captures the first Build Drive app request
 with a simulated provider and checks the tool schemas on the wire.
+
+A hosted drive whose copy is merged with its host: `server/tests/it/replicate.rs` (two servers, wrong and signed deletion marks on each side) and `lib/src/sync/replicate.rs` (only items of the drive are sent). Tried by hand in the Linux desktop app with a stub account service (25 Dec 2026); there is no automated test in the Tauri app.
+
 `desktopDrive.test.ts` verifies signed genesis certificates for pkarr
 candidates, ignores stale answers and respects explicitly selected servers.
 The startup case holds a real private home read open until the enrollment

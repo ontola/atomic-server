@@ -6,6 +6,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Desktop: the app remembers which server a drive is on. After a restart or refresh it goes straight there, also when atomic.place answers slowly or not at all. If the server can't be reached, you work with the copy on this computer until it answers again. What is only in that copy, such as items you made while the server was away or while an older version of the app showed you the copy, is then sent to the server, and the copy gets what was new there. Nothing is deleted on either side.
 - The chat you had open in the AI side panel is open again after you refresh the page. It stays closed if you closed the panel or started a new chat.
+- The page no longer stays empty while the account service does not answer: after four seconds the app opens without waiting for it.
+- Several requests that fail together because a server is away now count as one failure. The app used to stop asking that server for up to ten minutes, and lists such as AI Chats stayed empty or showed an error.
+- Desktop: a start without an internet connection waits longer for the server inside the app, instead of showing errors.
 - Lists of a drive that is on another server than the open drive, such as AI Chats in the desktop app, no longer show "Resource not found" for items that are there. `@tomic/lib`: a `Collection` that asks another server than the connected one gets its rows along with the page, and reads a row that was left out from the server of the drive.
 - An item in a list that could not be loaded is now one quiet line that says so, or that you don't have access, instead of a red technical message. AI Chats, Favorites, Shared with me and Ontologies leave such items out, and say below the list how many there are, with **Retry**.
 

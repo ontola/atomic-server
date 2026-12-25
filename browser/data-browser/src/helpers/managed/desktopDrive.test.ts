@@ -398,6 +398,17 @@ describe('desktop drive routing', () => {
     expect(origins).toEqual([HOST]);
     expect(store.getServerUrl()).toBe(HOST);
     expect(serverURLStorage.get()).toBeUndefined();
+    // Opened there, but only a host that the account service names gets the
+    // copy on this device.
+    await vi.waitFor(() =>
+      expect(desktopDriveRoute(store, drive.subject)?.looking).toBeFalsy(),
+    );
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(
+      requests.mock.calls.filter(([input]) =>
+        String(input).endsWith('/replicate-drive'),
+      ),
+    ).toEqual([]);
   });
 
   it('resolves a classless placeholder and stays local if no node can prove the drive', async () => {
