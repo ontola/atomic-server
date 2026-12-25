@@ -49,8 +49,9 @@ class _AccountListState extends State<AccountList> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _switching = null);
-      return shared.showErrorSnack(
-          context, '${shared.tOf(context)('Could not switch account')}: $e');
+      final t = shared.tOf(context);
+      return shared.showErrorSnack(context,
+          '${t('Could not switch account')}: ${shared.shownError(t, e)}');
     }
     if (mounted) setState(() => _switching = null);
   }

@@ -158,6 +158,26 @@ mod tests {
         assert!(enter_only.wants(Edge::Enter));
         assert!(!enter_only.wants(Edge::Leave));
     }
+
+    #[tokio::test]
+    async fn a_started_run_is_remembered_until_it_ends_or_the_trigger_goes() {
+        let db = crate::Db::init_temp("plugin_trigger_started")
+            .await
+            .unwrap();
+        let key = PluginTriggerKey::new("did:ad:drive", "did:ad:plugin");
+        let other = PluginTriggerKey::new("did:ad:drive", "did:ad:other");
+        assert_eq!(db.trigger_started(&key).unwrap(), None);
+
+        db.set_trigger_started(&key, "7").unwrap();
+        assert_eq!(db.trigger_started(&key).unwrap().as_deref(), Some("7"));
+        assert_eq!(db.trigger_started(&other).unwrap(), None);
+        db.clear_trigger_started(&key).unwrap();
+        assert_eq!(db.trigger_started(&key).unwrap(), None);
+
+        db.set_trigger_started(&key, "8").unwrap();
+        db.delete_plugin_trigger(&key).unwrap();
+        assert_eq!(db.trigger_started(&key).unwrap(), None);
+    }
 }
 
 /// One query edge from the drive's event log, plus the progress a run has
@@ -185,6 +205,18 @@ fn consumer(key: &PluginTriggerKey) -> String {
 fn head_key(key: &PluginTriggerKey) -> Vec<u8> {
     format!(
         "trigger-head/v1/{}/{}",
+        super::drive_events::pure(&key.drive),
+        key.plugin
+    )
+    .into_bytes()
+}
+
+/// Names the event whose run has started and not ended. Next to the head
+/// record rather than in it: that one holds the outcome of a run, and saving
+/// it before there is one would overwrite a verdict that waits.
+fn started_key(key: &PluginTriggerKey) -> Vec<u8> {
+    format!(
+        "trigger-started/v1/{}/{}",
         super::drive_events::pure(&key.drive),
         key.plugin
     )
@@ -341,6 +373,39 @@ impl crate::Db {
         Ok(cleared)
     }
 
+    /// Records that the trigger's run on this event starts now. On disk when
+    /// this returns, so it is still there when the run stops the server.
+    pub fn set_trigger_started(
+        &self,
+        key: &PluginTriggerKey,
+        event_id: &str,
+    ) -> crate::errors::AtomicResult<()> {
+        self.kv.insert(
+            super::trees::Tree::PluginMeta,
+            &started_key(key),
+            event_id.as_bytes(),
+        )?;
+        self.flush()
+    }
+
+    /// The id of the event whose run started and did not end.
+    pub fn trigger_started(
+        &self,
+        key: &PluginTriggerKey,
+    ) -> crate::errors::AtomicResult<Option<String>> {
+        Ok(self
+            .kv
+            .get(super::trees::Tree::PluginMeta, &started_key(key))?
+            .map(|id| String::from_utf8_lossy(&id).into_owned()))
+    }
+
+    /// The run ended, whatever came of it.
+    pub fn clear_trigger_started(&self, key: &PluginTriggerKey) -> crate::errors::AtomicResult<()> {
+        self.kv
+            .remove(super::trees::Tree::PluginMeta, &started_key(key))?;
+        self.flush()
+    }
+
     /// Saves a run's progress on its event.
     pub fn save_plugin_event(&self, event: &QueuedEvent) -> crate::errors::AtomicResult<()> {
         self.kv.insert(
@@ -375,6 +440,8 @@ impl crate::Db {
     ) -> crate::errors::AtomicResult<()> {
         self.kv
             .remove(super::trees::Tree::PluginMeta, &head_key(key))?;
+        self.kv
+            .remove(super::trees::Tree::PluginMeta, &started_key(key))?;
         self.forget_event_consumer(&key.drive, &consumer(key))
     }
 }

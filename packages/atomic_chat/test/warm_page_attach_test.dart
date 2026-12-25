@@ -232,7 +232,8 @@ void main() {
     expect(spare.sizes.last, before);
     expect(spare.scripts.any((s) => s.contains('"did:ad:plans"')), isTrue);
 
-    await tester.pumpAndSettle();
+    // Not settled: the placeholder's spinner turns.
+    await tester.pump(const Duration(milliseconds: 500));
     expect(skeleton(), findsOneWidget, reason: 'not shown yet');
     spare.reveal();
     await tester.pump();
@@ -275,7 +276,9 @@ void main() {
       (tester) async {
     await start(tester);
     await tester.tap(find.text('Plans'));
-    await tester.pumpAndSettle();
+    // Not settled: its spinner turns.
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
     expect(skeleton(), findsOneWidget);
     await tester.pump(ResourceView.revealWarm);
     await tester.pumpAndSettle();

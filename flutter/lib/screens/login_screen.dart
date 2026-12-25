@@ -312,8 +312,9 @@ class LoginScreenState extends State<LoginScreen> {
         _lookup = AtomicClient.discoveryLog.join('\n');
         if (found != null) {
           // Remember where it lives, so the next start reconnects there. Found,
-          // not chosen: the account's answer replaces it on a later start.
-          await AtomicSession.setActiveServer(found, chosen: false);
+          // not chosen: the account's answer replaces it on a later start. A
+          // server the person picked before stays a pick.
+          await AtomicSession.useDriveServer(found);
           await AtomicSession.saveDrive(wanted);
           if (await _driveReady()) {
             _done();
@@ -426,7 +427,7 @@ class LoginScreenState extends State<LoginScreen> {
   Future<void> _doSignIn() async {
     final String secret;
     try {
-      secret = normalizeSecret(_secretController.text);
+      secret = normalizeSecret(_secretController.text, t);
     } on SecretFormatException catch (e) {
       setState(() => _error = e.message);
       return;
@@ -457,7 +458,7 @@ class LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _error = e is StateError
-            ? e.message
+            ? shared.shownError(t, e)
             : t('Could not send the email. Try again.'));
       }
     } finally {
@@ -515,7 +516,7 @@ class LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '$e'.replaceFirst('Bad state: ', '');
+          _error = '$e';
           // The account is linked but its secret can't be recovered here:
           // the paste field is the way on.
           if (e is shared.AtomicNoAssistedRecovery) _step = _Step.signIn;
@@ -1094,7 +1095,9 @@ class LoginScreenState extends State<LoginScreen> {
 /// can act on, not the decoder's "Not valid Base64. Invalid last symbol 116,
 /// offset 9."; anything else as it came.
 String signInError(Object error, [shared.Translate t = shared.tEn]) {
-  if (error is PlatformException) return keychainErrorMessage(error);
+  if (error is PlatformException) {
+    return shared.shownError(t, keychainErrorMessage(error));
+  }
   final text = '$error';
   final notASecret = RegExp(r'Invalid key|Base64|base64|Invalid secret|decode',
           caseSensitive: false)
@@ -1104,5 +1107,5 @@ String signInError(Object error, [shared.Translate t = shared.tEn]) {
         'you made your identity; on a device that is signed in, Sync → '
         'Copy secret key gives it.');
   }
-  return text.replaceFirst('Bad state: ', '');
+  return shared.shownError(t, text);
 }

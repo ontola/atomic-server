@@ -27,10 +27,13 @@ const MAX_SHOWN_DRIVES = 10;
 export function DriveSwitcher({
   Trigger,
   onSwitch,
+  onSelect,
 }: {
   Trigger: DropdownTriggerComponent;
   /** Close the mobile sidebar before navigating away from the menu. */
-  onSwitch: () => unknown;
+  onSwitch?: () => unknown;
+  /** Called after switching, instead of opening the drive. */
+  onSelect?: (subject: string) => void;
 }) {
   const navigate = useNavigateWithTransition();
   const { drive, setDrive, agent } = useSettings();
@@ -51,12 +54,19 @@ export function DriveSwitcher({
   const { openMenu, menu } = useDriveMenu();
 
   const open = (path: string) => {
-    onSwitch();
+    onSwitch?.();
     void navigate(path);
   };
 
   const switchTo = (subject: string) => {
     setDrive(subject);
+
+    if (onSelect) {
+      onSelect(subject);
+
+      return;
+    }
+
     open(constructOpenURL(subject));
   };
 

@@ -1379,6 +1379,259 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
     assert!(known[0].drives.is_empty(), "but paired for no drive");
 }
 
+/// A page was deleted on B, and A never heard of it: the deletion went to a
+/// server while A was off. When B dials A, A offers the page again. B keeps it
+/// deleted, tells A, and does not report the sync as failed.
+#[tokio::test]
+async fn a_dialer_passes_on_what_was_deleted_on_it() {
+    use crate::sync::{engine, tombstones};
+
+    let pair = setup_pair("dialer_deleted").await;
+    let page = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Old page", None)
+        .await
+        .unwrap();
+    sync_b_from_a(&pair).await;
+    assert!(pair.db_b.has_resource_locally(&page));
+
+    let subject = crate::Subject::from(page.as_str());
+    let agent = pair.db_b.get_default_agent().unwrap();
+    let mut commit = crate::commit::CommitBuilder::new(subject.clone());
+    commit.destroy(true);
+    let stored = pair.db_b.get_resource(&subject).await.unwrap();
+    let commit = commit.sign(&agent, &pair.db_b, &stored).await.unwrap();
+    let json = commit
+        .into_resource(&pair.db_b)
+        .await
+        .unwrap()
+        .to_json_ad(None)
+        .unwrap();
+    engine::ingest_commit_json(&pair.db_b, &json, &engine::CommitIngestOpts::peer())
+        .await
+        .unwrap();
+    assert!(tombstones::destroy_envelope(&pair.db_b, &page).is_some());
+
+    sync_b_from_a(&pair).await;
+    assert!(!pair.db_b.has_resource_locally(&page));
+    let gone = wait_until(std::time::Duration::from_secs(10), || async {
+        !pair.db_a.has_resource_locally(&page)
+    })
+    .await;
+    assert!(gone, "A still has the page that was deleted on B");
+}
+
+/// B holds a page again after a signed deletion of it. The old deletion is
+/// stale, so B does not pass it on to A.
+#[tokio::test]
+async fn a_dialer_does_not_pass_on_a_deletion_of_what_it_holds() {
+    use crate::sync::{engine, tombstones};
+
+    let pair = setup_pair("dialer_holds_deleted").await;
+    let page = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Back again", None)
+        .await
+        .unwrap();
+    sync_b_from_a(&pair).await;
+
+    let subject = crate::Subject::from(page.as_str());
+    let agent = pair.db_b.get_default_agent().unwrap();
+    let stored = pair.db_b.get_resource(&subject).await.unwrap();
+    let mut commit = crate::commit::CommitBuilder::new(subject.clone());
+    commit.destroy(true);
+    let commit = commit.sign(&agent, &pair.db_b, &stored).await.unwrap();
+    let json = commit
+        .into_resource(&pair.db_b)
+        .await
+        .unwrap()
+        .to_json_ad(None)
+        .unwrap();
+    engine::ingest_commit_json(&pair.db_b, &json, &engine::CommitIngestOpts::peer())
+        .await
+        .unwrap();
+    // Only the stored copy: the page is not in B's version vectors, so A
+    // offers it again.
+    pair.db_b
+        .kv
+        .insert(
+            crate::db::trees::Tree::Resources,
+            page.as_bytes(),
+            &pair
+                .db_a
+                .kv
+                .get(crate::db::trees::Tree::Resources, page.as_bytes())
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(pair.db_b.has_resource_locally(&page));
+    assert!(tombstones::destroy_envelope(&pair.db_b, &page).is_some());
+
+    // Nothing else differs, and that is no failure.
+    sync_b_from_a(&pair).await;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert!(pair.db_a.has_resource_locally(&page));
+}
+
+/// A removed a page without a signed deletion, for example because it moved
+/// the content elsewhere. That is A's own housekeeping: B keeps its copy.
+#[tokio::test]
+async fn an_unsigned_removal_stays_on_the_device_that_made_it() {
+    let pair = setup_pair("unsigned_removal").await;
+    let page = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Keep me", None)
+        .await
+        .unwrap();
+    sync_b_from_a(&pair).await;
+    pair.db_a
+        .remove_resource(&page.as_str().into())
+        .await
+        .unwrap();
+
+    sync_b_from_a(&pair).await;
+    assert!(pair.db_b.has_resource_locally(&page));
+    assert!(!crate::sync::tombstones::is_tombstoned(&pair.db_b, &page));
+}
+
+/// A holds a page that it also marked as deleted. That mark is wrong, so A
+/// does not tell B that the page is gone.
+#[tokio::test]
+async fn what_a_device_still_holds_is_not_called_deleted() {
+    use crate::sync::{engine, protocol, tombstones};
+
+    let db = Db::init_temp("marked_but_held").await.unwrap();
+    let (agent, drive) = db.setup("Alice").await.unwrap();
+    let held = db
+        .create_resource(CANVAS_CLASS, "did:ad:elsewhere", "Held", None)
+        .await
+        .unwrap();
+    let gone = db
+        .create_resource(CANVAS_CLASS, &drive, "Gone", None)
+        .await
+        .unwrap();
+    tombstones::record_tombstone(&db, &held);
+    db.remove_resource(&gone.as_str().into()).await.unwrap();
+
+    let theirs = [&held, &gone].map(|s| (s.clone(), vec![0, 1])).into();
+    let agent = crate::agents::ForAgent::AgentSubject(agent.subject);
+    let frames = engine::handle_sync_vv(&drive, "", &["1".into()], &theirs, &db, &agent).await;
+    let diff = protocol::decode_sync_diff(&frames[0][1..]).unwrap();
+    assert_eq!(diff.remove, [gone]);
+}
+
+/// Deleting a page signs one deletion. What was under it goes on the other
+/// device too, because the signed deletion removes it there.
+#[tokio::test]
+async fn a_signed_deletion_takes_what_was_under_it() {
+    use crate::sync::engine;
+
+    let pair = setup_pair("signed_cascade").await;
+    let parent = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Parent", None)
+        .await
+        .unwrap();
+    let mut children = Vec::new();
+    for i in 0..5 {
+        children.push(
+            pair.db_a
+                .create_resource(CANVAS_CLASS, &parent, &format!("Child {i}"), None)
+                .await
+                .unwrap(),
+        );
+    }
+    sync_b_from_a(&pair).await;
+    assert!(children.iter().all(|c| pair.db_b.has_resource_locally(c)));
+
+    let subject = crate::Subject::from(parent.as_str());
+    let agent = pair.db_a.get_default_agent().unwrap();
+    let mut commit = crate::commit::CommitBuilder::new(subject.clone());
+    commit.destroy(true);
+    let stored = pair.db_a.get_resource(&subject).await.unwrap();
+    let commit = commit.sign(&agent, &pair.db_a, &stored).await.unwrap();
+    let json = commit
+        .into_resource(&pair.db_a)
+        .await
+        .unwrap()
+        .to_json_ad(None)
+        .unwrap();
+    engine::ingest_commit_json(&pair.db_a, &json, &engine::CommitIngestOpts::peer())
+        .await
+        .unwrap();
+
+    sync_b_from_a(&pair).await;
+    assert!(!pair.db_b.has_resource_locally(&parent));
+    for child in &children {
+        assert!(!pair.db_b.has_resource_locally(child));
+    }
+}
+
+/// A packs the messages of an old AI chat into a log page. B still has the old
+/// messages, and must not end up with a chat that has neither.
+#[tokio::test]
+async fn packing_an_ai_chat_on_one_device_keeps_it_on_the_other() {
+    const AI: &str = "https://atomicdata.dev/01jtjxtsa9syxmfca2zx5gcnmj/";
+    let pair = setup_pair("ai_chat_packed").await;
+    let a = &pair.db_a;
+    let chat = a
+        .create_resource(&format!("{AI}class/ai-chat"), &pair.drive, "Chat", None)
+        .await
+        .unwrap();
+    let mut messages = Vec::new();
+    for i in 0..3 {
+        messages.push(
+            a.create_resource(
+                &format!("{AI}class/ai-message"),
+                &chat,
+                &format!("Message {i}"),
+                None,
+            )
+            .await
+            .unwrap(),
+        );
+    }
+    let mut resource = a.get_resource(&chat.as_str().into()).await.unwrap();
+    resource
+        .set_unsafe(
+            format!("{AI}property/messages"),
+            crate::Value::ResourceArray(messages.iter().map(|m| m.clone().into()).collect()),
+        )
+        .unwrap();
+    let agent = a.get_default_agent().unwrap();
+    resource.save_as(&agent, a).await.unwrap();
+    sync_b_from_a(&pair).await;
+    assert!(messages.iter().all(|m| pair.db_b.has_resource_locally(m)));
+
+    // The app packs them when it opens the store, so nobody hears of it live.
+    for id in crate::sync::peer::live_peer_ids() {
+        crate::sync::peer::remove_live_peer_any(&id);
+    }
+    a.migrate_ai_chats().await.unwrap();
+    assert!(messages.iter().all(|m| !a.has_resource_locally(m)));
+
+    let outcome = sync_b_from_a_outcome(&pair).await;
+    assert_eq!(outcome.count, 2, "the page, and the chat without its list");
+    let mut entries = 0;
+    for page in pair.db_b.all_resources(false) {
+        if crate::hierarchy::is_chat_log(&page) {
+            let page = pair.db_b.get_resource(page.get_subject()).await.unwrap();
+            entries += page.build_state_doc().unwrap().entries().len();
+        }
+    }
+    assert_eq!(entries, 3, "B can read the whole chat");
+    assert!(
+        messages.iter().all(|m| pair.db_b.has_resource_locally(m)),
+        "what A replaced is not deleted on B"
+    );
+
+    // A does not take the old messages back, and nothing is left to exchange.
+    let outcome = sync_b_from_a_outcome(&pair).await;
+    assert_eq!(outcome.count, 0);
+    assert!(messages.iter().all(|m| !a.has_resource_locally(m)));
+}
+
 // ---- Invites redeemed at the inviter's device (no server) ----
 
 /// Alice's device (a router), a private drive of hers with one document, and

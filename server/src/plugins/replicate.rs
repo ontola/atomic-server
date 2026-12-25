@@ -18,7 +18,7 @@ use atomic_lib::{
     errors::AtomicResult,
     hierarchy::check_write,
     storelike::ResourceResponse,
-    sync::replicate::{replicate_drive_to_remote, ReplicateAuth},
+    sync::replicate::{merge_drive_with_host, replicate_drive_to_remote, ReplicateAuth},
     urls, Db, ReplicationTarget, Resource, Storelike, Value,
 };
 use serde::Deserialize;
@@ -30,6 +30,11 @@ struct ReplicateRequest {
     /// The remote server, as an origin (`https://example.com`) or a WebSocket
     /// URL (`wss://example.com/ws`).
     target: String,
+    /// `target` already hosts the drive: merge our copy with the one there,
+    /// both ways, once. Nothing is stored, so a drive that moves on is not
+    /// pushed to its old host at every start.
+    #[serde(default)]
+    merge: bool,
 }
 
 pub fn replicate_drive_endpoint() -> Endpoint {
@@ -106,6 +111,10 @@ fn handle_replicate_request<'a>(
             serde_json::from_slice(&body).map_err(|e| format!("Failed to parse request: {e}"))?;
         let ws_url = to_ws_url(&request.target)?;
 
+        if request.merge && !store.has_stored_resource(&request.drive.as_str().into()) {
+            return described(&subject, "There is no copy of this drive here.".into());
+        }
+
         // Saying where a drive is replicated is a write-level decision about
         // that drive, so it takes write rights on it — the same check that
         // guards any other change to the drive.
@@ -123,6 +132,29 @@ fn handle_replicate_request<'a>(
         // every restart: it must be a public server before it is kept.
         atomic_lib::client::ensure_public_url(&ws_url).await?;
 
+        if request.merge {
+            // Sent and taken as one identity. A desktop node runs as the person
+            // who signed in to it; one that does not cannot speak for them.
+            let own = store.get_default_agent()?;
+            let asked_by = atomic_lib::Subject::from(authorized_by.as_str());
+            if own.subject.pure_id() != asked_by.pure_id() {
+                return Err("This node does not run as the agent that asked for this.".into());
+            }
+            let outcome = merge_drive_with_host(store, &request.drive, &ws_url, own).await?;
+            tracing::info!(
+                "[replicate] merged {} with {ws_url}: {outcome:?}",
+                request.drive
+            );
+
+            return described(
+                &subject,
+                format!(
+                    "Sent {} resources to {ws_url} and took {}.",
+                    outcome.pushed, outcome.pulled
+                ),
+            );
+        }
+
         store.add_replication_target(
             &request.drive,
             &ReplicationTarget {
@@ -139,17 +171,21 @@ fn handle_replicate_request<'a>(
             return Err(unverified_replication(&ws_url, outcome.pushed).into());
         }
 
-        let mut result = Resource::new(subject.to_string());
-        result.set_unsafe(
-            urls::DESCRIPTION.into(),
-            Value::String(format!(
+        described(
+            &subject,
+            format!(
                 "Replicated {} resources and {} blobs to {ws_url}.",
                 outcome.pushed, outcome.blobs_served
-            )),
-        )?;
-
-        Ok(result.into())
+            ),
+        )
     })
+}
+
+fn described(subject: &url::Url, text: String) -> AtomicResult<ResourceResponse> {
+    let mut result = Resource::new(subject.to_string());
+    result.set_unsafe(urls::DESCRIPTION.into(), Value::String(text))?;
+
+    Ok(result.into())
 }
 
 /// Push the drive, under this server's own identity, exporting only what
@@ -408,5 +444,30 @@ mod tests {
                 "the replication target leaked into {subject}, which gets pushed to it"
             );
         }
+    }
+
+    /// The desktop app asks this for every hosted drive it opens.
+    #[tokio::test]
+    async fn a_merge_needs_a_copy_and_the_nodes_own_agent_and_keeps_no_target() {
+        let store = Db::init_temp("replicate_merge_guards").await.unwrap();
+        let (agent, drive) = store.setup("Alice").await.unwrap();
+        let owner = ForAgent::AgentSubject(agent.subject.clone());
+        let merge = |drive: &str| {
+            serde_json::to_vec(&serde_json::json!({
+                "drive": drive, "target": "https://1.1.1.1", "merge": true
+            }))
+            .unwrap()
+        };
+
+        call(&store, merge("atomic:missing"), &owner)
+            .await
+            .expect("nothing to do for a drive that is not here");
+
+        // The node now runs as somebody else than the owner who asks.
+        let other = store.create_agent(Some("Node")).await.unwrap();
+        store.set_default_agent(other);
+        let error = call(&store, merge(&drive), &owner).await.err().unwrap();
+        assert!(error.to_string().contains("does not run as"), "{error}");
+        assert!(store.get_all_replication_targets().unwrap().is_empty());
     }
 }

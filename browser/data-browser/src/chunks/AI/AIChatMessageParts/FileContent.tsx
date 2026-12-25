@@ -1,4 +1,4 @@
-import type { FileUIPart, ImagePart } from 'ai';
+import type { FileUIPart } from 'ai';
 import { FaFile } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import { ImageViewer } from '@components/ImageViewer';
@@ -21,15 +21,6 @@ export const FileContent = ({ part }: { part: FileUIPart }) => {
 
 interface ImageContentProps {
   part: FileUIPart;
-}
-
-export function isImagePart(part: unknown): part is ImagePart {
-  return (
-    !!part &&
-    typeof part === 'object' &&
-    'type' in part &&
-    part.type === 'image'
-  );
 }
 
 export const ImageContent: React.FC<ImageContentProps> = ({ part }) => {

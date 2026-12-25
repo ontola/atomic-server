@@ -355,16 +355,15 @@ function watchTasks(
     if (resource.loading || resource.error || resource.new) return;
     recover();
     const subject = canonicalizeScheme(resource.subject);
-    const assigned = isAssignedTo(
-      resource.get(taskSchema.properties.assignees),
-      me,
-    );
-
-    if (!assigned && !driveBySubject.has(subject)) return;
     const stamp = resource.get(DRIVE);
     const drive =
       typeof stamp === 'string' ? stamp : store.driveOfSubject(subject);
+    // A new query leaves out what is in the Trash.
+    const assigned =
+      isAssignedTo(resource.get(taskSchema.properties.assignees), me) &&
+      !store.isTrashed(resource, drive);
 
+    if (!assigned && !driveBySubject.has(subject)) return;
     const source = selected.get(canonicalizeScheme(drive));
 
     if (!assigned || !source) {

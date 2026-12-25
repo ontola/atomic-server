@@ -13,6 +13,10 @@ import {
   PanelEmpty,
 } from '../components/PanelPage/PanelPage';
 import {
+  PanelFailures,
+  usePanelFailures,
+} from '../components/PanelPage/PanelFailures';
+import {
   usePanelSearch,
   useFilteredResources,
 } from '../components/PanelPage/usePanelSearch';
@@ -34,11 +38,14 @@ import { appRoute } from './RootRoutes';
 function ResourcePanel({
   panel,
   subjects,
+  drive,
   empty,
   create,
 }: {
   panel: Panel;
   subjects?: string[];
+  /** The drive all subjects are in, when that is known. */
+  drive?: string;
   empty: string;
   create?: React.ReactNode;
 }) {
@@ -57,6 +64,9 @@ function ResourcePanel({
     searchChats ? [] : (subjects ?? []),
   );
   const results = searchChats ? matches.map(hit => hit.subject) : resources;
+  // A conversation has a row of its own for one that did not load.
+  const failures = usePanelFailures(messages ? [] : (subjects ?? []), drive);
+  const items = results.filter(subject => !failures.failed.includes(subject));
 
   return (
     <Main>
@@ -67,9 +77,14 @@ function ResourcePanel({
         placeholder={messages ? 'Search by name' : undefined}
       >
         <PanelList
-          items={results}
+          items={items}
           loading={!subjects}
-          empty={<PanelEmpty search={search} title={empty} />}
+          empty={
+            // Nothing could be read, which is not the same as nothing there.
+            failures.failed.length && !search.term ? undefined : (
+              <PanelEmpty search={search} title={empty} />
+            )
+          }
         >
           {subject => (
             <PanelResourceRow key={subject} subject={subject}>
@@ -77,6 +92,7 @@ function ResourcePanel({
             </PanelResourceRow>
           )}
         </PanelList>
+        <PanelFailures {...failures} />
       </PanelPage>
     </Main>
   );
@@ -124,6 +140,7 @@ function AIChatsPage() {
     <ResourcePanel
       panel={Panel.AIChats}
       subjects={loading ? undefined : chats}
+      drive={privateDrive}
       empty='No AI chats yet.'
       create={
         agent &&

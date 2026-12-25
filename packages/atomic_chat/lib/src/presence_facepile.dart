@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, tOf;
 import 'package:flutter/material.dart';
 
 import 'assistant_api.dart';
@@ -221,30 +221,30 @@ Future<PresenceChoice?> showPresenceSheet(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             leading: ProfileAvatar.of(identity),
-            title: Text(name.isEmpty ? 'Someone' : name,
+            title: Text(name.isEmpty ? tOf(context)('Someone') : name,
                 style: const TextStyle(fontWeight: FontWeight.w600)),
           ),
           ListTile(
             leading: const Icon(Icons.person_outline),
-            title: const Text('Profile'),
+            title: Text(tOf(context)('Profile')),
             onTap: () => pick(PresenceChoice.profile),
           ),
           if (canMessage)
             ListTile(
               leading: const Icon(Icons.chat_bubble_outline),
-              title: const Text('Message'),
+              title: Text(tOf(context)('Message')),
               onTap: () => pick(PresenceChoice.message),
             ),
           if (following)
             ListTile(
               leading: const Icon(Icons.person_off_outlined),
-              title: const Text('Stop following'),
+              title: Text(tOf(context)('Stop following')),
               onTap: () => pick(PresenceChoice.stopFollowing),
             )
           else if (who.allowFollow)
             ListTile(
               leading: const Icon(Icons.visibility_outlined),
-              title: const Text('Follow'),
+              title: Text(tOf(context)('Follow')),
               onTap: () => pick(PresenceChoice.follow),
             ),
         ]),

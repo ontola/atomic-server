@@ -60,7 +60,11 @@ export function isOriginBackoffError(error: unknown): boolean {
 export function noteOriginUnreachable(url: string): void {
   const origin = originOf(url);
   if (!origin) return;
-  const failures = (origins.get(origin)?.failures ?? 0) + 1;
+  const state = origins.get(origin);
+  // Sent before the pause began, along with the request that started it. Only
+  // a retry that fails makes the pause longer.
+  if (state && now() < state.until) return;
+  const failures = (state?.failures ?? 0) + 1;
   const delay = Math.min(BASE_MS * 2 ** (failures - 1), MAX_MS);
   origins.set(origin, { failures, until: now() + delay });
 }

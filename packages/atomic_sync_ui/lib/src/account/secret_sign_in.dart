@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../error_texts.dart';
 import '../strings.dart';
 import '../sync_widgets.dart';
 
@@ -47,8 +48,7 @@ class _AtomicSecretSignInState extends State<AtomicSecretSignIn> {
       widget.onSignedIn?.call(note);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _error =
-          '$e'.replaceFirst(RegExp('^(FormatException|Bad state): '), ''));
+      setState(() => _error = shownError(tOf(context), e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }

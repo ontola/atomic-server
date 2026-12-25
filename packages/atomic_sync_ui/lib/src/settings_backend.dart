@@ -235,6 +235,7 @@ abstract class AtomicServerBackend {
   Future<bool> hasOtherDrives(String url) async => false;
   Future<ServerInfo> serverInfo(String url);
   Future<DriveUsage?> driveUsage(String url);
+  /// Connects to [url]. Copies nothing there.
   Future<void> switchTo(String url);
   Future<void> add(String url);
   Future<void> remove(String url);
@@ -257,10 +258,10 @@ abstract class AtomicServerBackend {
   /// connection was made for another drive).
   Listenable? get changes => null;
 
-  /// Switches to [url], a server of [hostingProvider], and puts the active
-  /// drive there when it is missing. Done only when this returns; when it
-  /// throws, the server that was in use has to be in use again.
-  Future<void> switchToProvider(String url) => switchTo(url);
+  /// Makes [url] the server of the active drive, and puts the drive there when
+  /// it is missing. Done only when this returns; when it throws, the server
+  /// that was in use has to be in use again.
+  Future<void> moveDriveTo(String url) => switchTo(url);
 }
 
 bool isLiveAtomicPeer(String known, Set<String> live) {

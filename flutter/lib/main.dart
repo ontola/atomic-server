@@ -34,7 +34,15 @@ import 'screens/accounts_sheet.dart';
 import 'screens/sync_screen.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppScrollBehavior, AtomicSystemBars, Perf, withCalmInteraction;
+    show
+        AppScrollBehavior,
+        AtomicSystemBars,
+        Perf,
+        Translate,
+        shownError,
+        tEn,
+        tOf,
+        withCalmInteraction;
 import 'theme.dart';
 import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
@@ -373,6 +381,12 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     });
   }
 
+  /// In the phone's language, for what is said outside the app's pages.
+  Translate get t {
+    final context = _navKey.currentContext;
+    return context == null ? tEn : tOf(context);
+  }
+
   Future<void> _pendingSignIn = Future<void>.value();
 
   Future<bool> _confirmLinkedAccount(String address) async {
@@ -382,15 +396,17 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     return await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('Link this account?'),
-            content: Text('Use $address as the linked account on this device?'),
+            title: Text(tOf(ctx)('Link this account?')),
+            content: Text(tOf(ctx)(
+                'Use {address} as the linked account on this device?',
+                {'address': address})),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancel')),
+                  child: Text(tOf(ctx)('Cancel'))),
               FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Link account')),
+                  child: Text(tOf(ctx)('Link account'))),
             ],
           ),
         ) ??
@@ -409,12 +425,12 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
           await login.finishEmailSignIn();
           return;
         }
-        _toasts.show('sign-in-link:ok', 'Signed in', icon: Icons.check);
+        _toasts.show('sign-in-link:ok', t('Signed in'), icon: Icons.check);
       }
     } on StateError catch (e) {
-      _toasts.show('sign-in-link:error', e.message, icon: Icons.error_outline);
+      _toasts.show('sign-in-link:error', shownError(t, e.message), icon: Icons.error_outline);
     } catch (_) {
-      _toasts.show('sign-in-link:error', 'Could not sign in with the link',
+      _toasts.show('sign-in-link:error', t('Could not sign in with the link'),
           icon: Icons.error_outline);
     }
   }
@@ -473,7 +489,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     if (_syncNotice.failed(inForeground: _inForeground)) {
       _toasts.show(
         _syncToastKey,
-        "Couldn't sync right now. We'll keep trying.",
+        t("Couldn't sync right now. We'll keep trying."),
         icon: Icons.sync,
       );
     }
@@ -538,7 +554,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _leaveAccount();
     if (account.broughtAlong.isNotEmpty) {
       _toasts.show(
-          'signed-in-as-other', broughtAlongMessage(account.broughtAlong),
+          'signed-in-as-other', broughtAlongMessage(account.broughtAlong, t),
           icon: Icons.check);
     }
     _watch.connect();

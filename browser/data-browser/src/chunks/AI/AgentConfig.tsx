@@ -435,7 +435,7 @@ const AgentForm = ({ agent, isDefaultAgent, onChange }: AgentFormProps) => {
         </CheckboxLabel>
         {agent.model && (
           <ModelSelect
-            defaultModel={agent.model}
+            model={agent.model}
             onSelect={model => handleChange('model', model)}
             enforceToolSupport={enforceToolSupport}
           />

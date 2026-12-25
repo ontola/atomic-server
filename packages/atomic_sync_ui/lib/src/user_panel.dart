@@ -12,6 +12,7 @@ import 'server_settings_section.dart';
 import 'account/secret_sign_in.dart';
 import 'account_row.dart';
 import 'settings_backend.dart';
+import 'error_texts.dart';
 import 'strings.dart';
 import 'sync_widgets.dart';
 import 'this_device_card.dart';
@@ -280,7 +281,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = '$e';
+          _error = shownError(t, e);
           _loading = false;
           _loads++;
         });
@@ -320,7 +321,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         }
       }));
     } catch (e) {
-      update(() => _driveError = '$e');
+      update(() => _driveError = shownError(t, e));
     } finally {
       update(() => _readingDrives = false);
     }
@@ -458,12 +459,13 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   }
 
   Future<void> _signInWithAccount() async {
+    final t = this.t;
     String? note;
     var failed = false;
     try {
       note = await _backend.signInWithAccount!(context);
     } catch (e) {
-      note = '$e'.replaceFirst('Bad state: ', '');
+      note = shownError(t, e);
       failed = true;
     }
     if (!mounted || note == null) return;
@@ -705,7 +707,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
                       failed = null;
                     });
                   } catch (e) {
-                    if (ctx.mounted) setInner(() => failed = '$e');
+                    if (ctx.mounted) setInner(() => failed = shownError(t, e));
                   }
                 },
                 child: Text(t('Copy invite link')),

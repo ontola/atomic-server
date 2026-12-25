@@ -149,6 +149,64 @@ it('ignores a mismatch that finishes after a newer secret sign-in', async () => 
   expect(state.workspace).not.toHaveBeenCalled();
 });
 
+it('shows the app while the account does not answer, and still acts on a late answer', async () => {
+  vi.useFakeTimers();
+
+  try {
+    let answer: (result: IdentityReconcileResult) => void = () => undefined;
+    state.evaluate.mockReturnValue(
+      new Promise<IdentityReconcileResult>(resolve => {
+        answer = resolve;
+      }),
+    );
+    state.workspace.mockResolvedValue('none');
+    const mounted = render(<IdentityReconcileGate>app</IdentityReconcileGate>);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(mounted.container.textContent).toBe('');
+
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(mounted.container.textContent).toBe('app');
+
+    await act(async () => {
+      answer({
+        ok: false,
+        issue: {
+          managedAccountEmail: 'me@example.com',
+          localAgentSubject: 'did:ad:agent:old',
+          expectedAgentSubject: 'did:ad:agent:new',
+          reason: 'recovery_agent',
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(state.navigate).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the app hidden while a known mismatch is being resolved', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.evaluate.mockResolvedValue({
+      ok: false,
+      issue: {
+        managedAccountEmail: 'me@example.com',
+        localAgentSubject: 'did:ad:agent:old',
+        expectedAgentSubject: 'did:ad:agent:new',
+        reason: 'recovery_agent',
+      },
+    });
+    state.workspace.mockReturnValue(new Promise(() => undefined));
+    const mounted = render(<IdentityReconcileGate>app</IdentityReconcileGate>);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mounted.container.textContent).toBe('');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('ignores a pending workspace check after entering the unlock flow', async () => {
   const workspace = Promise.withResolvers<'none'>();
   state.evaluate.mockResolvedValue(mismatch);
