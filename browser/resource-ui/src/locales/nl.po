@@ -2705,11 +2705,11 @@ msgstr "Geen"
 
 #: ../data-browser/src/hooks/useDevDrive.ts
 msgid "Dev agent created — secret copied to clipboard"
-msgstr "Ontwikkelagent gemaakt — secret naar klembord gekopieerd"
+msgstr "Ontwikkelagent gemaakt: secret naar klembord gekopieerd"
 
 #: ../data-browser/src/hooks/useDevDrive.ts
 msgid "Dev agent created — secret available in localStorage (clipboard write blocked)"
-msgstr "Ontwikkelagent gemaakt — secret beschikbaar in localStorage (schrijven naar klembord geblokkeerd)"
+msgstr "Ontwikkelagent gemaakt: secret beschikbaar in localStorage (schrijven naar klembord geblokkeerd)"
 
 #: ../data-browser/src/routes/DevDriveRoute.tsx
 msgid "Setting up dev drive..."
@@ -4486,7 +4486,7 @@ msgstr "Dit overslaan?"
 
 #: ../data-browser/src/components/NewIdentitySection.tsx
 msgid "<0>Then it's all on you.</0> We'll show you your secret next — it's the only copy that will ever exist, nobody can reset it for you, and losing it means losing your account and everything in it. Fine if you'll genuinely keep it safe."
-msgstr "<0>Dan ben je zelf volledig verantwoordelijk.</0> Hierna tonen we je secret — dit is de enige kopie die ooit zal bestaan. Niemand kan deze voor je herstellen, en als je hem kwijtraakt, verlies je je account en alles erin. Prima als je hem echt veilig bewaart."
+msgstr "<0>Dan ben je zelf volledig verantwoordelijk.</0> Hierna tonen we je secret. Dit is de enige kopie die ooit zal bestaan. Niemand kan deze voor je herstellen, en als je hem kwijtraakt, verlies je je account en alles erin. Prima als je hem echt veilig bewaart."
 
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "We've replaced your old recovery password with a stronger generated code. Keep it somewhere safe — you'll need it, plus your email, to get back in. We can't show it again, but you can generate a new one from Settings any time."

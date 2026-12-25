@@ -435,6 +435,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   }
 
   Future<void> _signInWithAccount() async {
+    final t = this.t;
     String? note;
     var failed = false;
     try {

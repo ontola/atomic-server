@@ -438,6 +438,7 @@ class _PairDialogState extends State<_PairDialog> {
   }
 
   Future<void> _add() async {
+    final t = this.t;
     String note;
     try {
       if (PairingCode.parse(_field.text) == null) {
