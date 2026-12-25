@@ -39,6 +39,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Notifications: when you have both the private drive that belongs to your key and an older one, the Inbox in the first is used. In Flutter apps `Inbox.open` opens that one too, and `Inbox.addressElsewhere` tells the app to ask for your address again when it was set in the other drive.
 
+- `atomic_sync_web`: something followed on its own that was deleted, or no longer shared, while the page was offline now leaves the page after reconnecting. It stayed visible before.
+
 ## [v0.42.3] - 2026-12-25
 
 - My tasks in the desktop app no longer says that you have no tasks when a drive is on another server or not on this device yet. It asks the server that has the drive, and you can remove old drives whose server is gone from your list right there. See the [browser changelog](browser/CHANGELOG.md) ([#3218](https://github.com/ontola/atomic-server/pull/3218)).
