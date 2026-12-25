@@ -1750,7 +1750,9 @@ msgstr "Atomic Data naar deze resource importeren"
 msgid "Confirm Delete"
 msgstr "Verwijderen bevestigen"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Menu van {0} openen"
@@ -2421,6 +2423,7 @@ msgid "Link copied to clipboard"
 msgstr "Link naar klembord gekopieerd"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -6293,26 +6296,12 @@ msgstr "Hoe je het resultaat hebt geverifieerd"
 msgid "Record verified result and resume"
 msgstr "Geverifieerd resultaat vastleggen en hervatten"
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Creating automation…"
-msgstr "Automatisering maken…"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Create automation"
-msgstr "Automatisering maken"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../table-page/src/TablePage/TablePage.tsx
 msgid "Automations"
 msgstr "Automatiseringen"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Event"
-msgstr "Gebeurtenis"
 
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "Enable automatic execution"
@@ -6356,14 +6345,6 @@ msgstr "Sla je code op en voer deze uit op een overeenkomend record. Beoordeel d
 msgid "Test a sample and review its changes, then enable automatic execution. Until then, the next event waits for review."
 msgstr "Test een voorbeeld en beoordeel de wijzigingen. Schakel daarna automatisch uitvoeren in. Tot die tijd wacht de volgende gebeurtenis op beoordeling."
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Automation name"
-msgstr "Naam van automatisering"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "The next screen opens an editable JavaScript starter. Automatic execution stays off until you enable it."
-msgstr "Het volgende scherm opent een bewerkbaar JavaScript-startpunt. Automatisch uitvoeren blijft uit totdat je het inschakelt."
-
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "View or edit JavaScript"
 msgstr "JavaScript bekijken of bewerken"
@@ -6387,26 +6368,6 @@ msgstr "Vraag de Atomic-assistent"
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "Test before enabling"
 msgstr "Testen vóór inschakelen"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Describe what should happen and when."
-msgstr "Beschrijf wat er moet gebeuren en wanneer."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Build with Atomic assistant"
-msgstr "Bouwen met Atomic-assistent"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Let the Atomic assistant help build and test an automation. Your integration can keep syncing without one."
-msgstr "Laat de Atomic-assistent helpen een automatisering te bouwen en te testen. Je integratie kan ook zonder automatisering blijven synchroniseren."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "What would you like to automate?"
-msgstr "Wat wil je automatiseren?"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Advanced: write JavaScript yourself"
-msgstr "Geavanceerd: zelf JavaScript schrijven"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
@@ -14334,6 +14295,7 @@ msgstr "Opnieuw toegewezen"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Opnieuw toewijzen"
 
@@ -14706,6 +14668,7 @@ msgstr "Timer pauzeren · Alleen tijdregistratie"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Houd tijd bij en koppel wijzigingen in deze drive aan deze taak"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Gekoppelde wijzigingen bekijken"
@@ -18716,3 +18679,7 @@ msgstr "App <0/> maken"
 #: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
 msgid "Writing the app and checking it"
 msgstr "De app schrijven en controleren"
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Deadline…"

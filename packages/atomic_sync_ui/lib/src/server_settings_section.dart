@@ -102,7 +102,8 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
 
   /// The drive [_hosting] and [_holding] are about.
   String? _drive;
-  bool _switching = false;
+  /// The server the active drive is being moved to.
+  String? _movingTo;
 
   @override
   void initState() {
@@ -411,17 +412,19 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     }
   }
 
-  Future<void> _switchToProvider(String url, String name) async {
+  /// Makes [url], shown as [name], the server of the active drive.
+  Future<void> _moveDriveTo(String url, String name) async {
     if (_busy) return;
     final before = _driveServer;
     final wasActive = _active;
     setState(() {
-      _busy = _switching = true;
+      _busy = true;
+      _movingTo = url;
       _error = null;
     });
     Object? failure;
     try {
-      await widget.backend.servers!.switchToProvider(url);
+      await widget.backend.servers!.moveDriveTo(url);
     } catch (e) {
       failure = e;
     }
@@ -431,7 +434,8 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     if (!mounted) return;
     final own = _driveServer;
     setState(() {
-      _busy = _switching = false;
+      _busy = false;
+      _movingTo = null;
       if (failure != null) {
         _error = own != null && sameOrigin(own, before)
             ? t(
@@ -597,7 +601,8 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
               c,
               _driveServer == null
                   ? t('This drive has no server yet. Every drive has its own.')
-                  : t('Changes to this drive go to the server in use. Every drive has its own.')),
+                  : '${t('Changes to this drive go to the server in use. Every drive has its own.')} '
+                      '${t('Switching copies this drive to the new server.')}'),
           if (provider != _ProviderState.none) _providerCard(c, provider),
           for (final server in _servers)
             if (!_ofProvider(server)) _serverCard(c, server),
@@ -757,7 +762,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
               _ProviderState.checking => t(
                   'Checking whether this drive is on {provider}',
                   {'provider': name}),
-              _ProviderState.offer when _switching => t(
+              _ProviderState.offer when sameOrigin(offered!, _movingTo) => t(
                   'Moving this drive to {provider}. Keep the app open.',
                   {'provider': name}),
               _ProviderState.offer when own != null => [
@@ -777,7 +782,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
           ),
           if (offered != null) ...[
             const SizedBox(height: SyncGap.m),
-            if (_switching)
+            if (sameOrigin(offered, _movingTo))
               const Padding(
                 padding: EdgeInsets.only(bottom: SyncGap.m),
                 child: SizedBox(height: 2, child: LinearProgressIndicator()),
@@ -788,7 +793,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                 label: t('Switch to {provider}', {'provider': name}),
                 kind: SyncButtonKind.primary,
                 onPressed:
-                    _busy ? null : () => _switchToProvider(offered, name),
+                    _busy ? null : () => _moveDriveTo(offered, name),
               ),
             ),
           ],
@@ -970,6 +975,14 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                 style: SyncText.caption(c)
                     .copyWith(color: SyncTone.warning.color(c))),
           if (peer != null) _pairedLine(c, peer),
+          if (sameOrigin(server, _movingTo)) ...[
+            Text(
+                t('Moving this drive to {provider}. Keep the app open.',
+                    {'provider': serverLabel(server)}),
+                style: SyncText.caption(c)),
+            const SizedBox(height: SyncGap.s),
+            const SizedBox(height: 2, child: LinearProgressIndicator()),
+          ],
           Align(
             alignment: Alignment.centerRight,
             child: Wrap(
@@ -983,7 +996,11 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                 if (!isActive)
                   SyncTextAction(
                     label: isOwn ? t('Connect') : t('Switch to this'),
-                    onPressed: _busy ? null : () => _switchTo(server),
+                    onPressed: _busy
+                        ? null
+                        : () => isOwn
+                            ? _switchTo(server)
+                            : _moveDriveTo(server, serverLabel(server)),
                   ),
                 _removeButton(provider == null ? [server] : _providerServers),
               ],
@@ -1018,7 +1035,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   List<Widget> _activeDetails(AppColors c) {
     final labelStyle = SyncText.caption(c);
 
-    if (_busy && !_switching) {
+    if (_busy && _movingTo == null) {
       return const [
         SizedBox(height: SyncGap.s),
         SizedBox(height: 2, child: LinearProgressIndicator()),

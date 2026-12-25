@@ -252,7 +252,8 @@ browser builds the byte-identical string and hashes it with
   that follow immediately in the same response batch.
 - `remove`: subjects the receiver should delete locally. The sender holds a
   tombstone for them and they are absent from its version vectors. Without
-  this, a bulk reconcile resurrects deleted resources.
+  this, a bulk reconcile resurrects deleted resources. Between peers only an
+  entry with a signed destroy in `removeCommits` is applied.
 - `pullFrom`: for each `pull` subject, the sender's own version vector, so
   the receiver exports updates *since* that vector rather than a full
   snapshot. A subject absent from `pullFrom`, or mapped to `{}`, means "send
@@ -1090,11 +1091,12 @@ map of those envelopes; the receiver applies each as a peer `COMMIT`
 (signature + the signer's rights). The sender attaches envelopes only
 when the session may read the drive, and a receiver refuses a destroy
 it already holds, or one older than the resource's genesis, as a
-replay. Entries without an envelope stay on
-the unsigned path: the receiver applies them only if the sending identity
-is admitted for that subject's drive, the same drive-level write verdict,
-with the dial-side "trust owned" relaxation. A subject whose drive cannot
-be resolved locally is destroyed without that check. Full envelope-on-resource
+replay. An entry without an envelope deletes nothing between peers: a child of
+a destroyed resource goes when the receiver applies the parent's envelope, and
+any other entry only says that the sender no longer keeps the subject. A sender
+leaves out a subject it still stores, and one it replaced itself (an old chat
+message that is now an entry in a `ChatLog` page). When such replaced subjects
+are the only difference, it answers `SYNC_OK`. Full envelope-on-resource
 storage (`Tree::Envelopes`) is still the commit-retention floor; this is
 destroy-only evidence on the existing tombstone key.
 

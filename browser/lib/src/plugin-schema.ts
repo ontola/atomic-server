@@ -8,6 +8,7 @@ import {
   planOntology,
   readConstraintsValue,
   sortedJson,
+  type ConstraintInput,
   type OntologyInput,
   type OntologyPlan,
 } from './ontology-input.js';
@@ -247,20 +248,7 @@ async function ensureConstraints(
   for (const [classShortname, own] of Object.entries(plan.constraints)) {
     if (own === undefined) continue;
 
-    const desired: Record<string, JSONValue> = {};
-
-    for (const [property, keywords] of Object.entries(own)) {
-      const subject = canonicalizeScheme(terms.properties[property]);
-      const resolved: Record<string, JSONValue> = { ...keywords };
-      const target = keywords.class;
-
-      if (typeof target === 'string' && !target.includes(':')) {
-        resolved.class = canonicalizeScheme(terms.classes[target]);
-      }
-
-      desired[subject] = resolved;
-    }
-
+    const desired = constraintValues(own, terms);
     const klass = await store.getResource(terms.classes[classShortname]);
     const current = readConstraintsValue(
       klass.get(core.properties.constraints),
@@ -275,6 +263,83 @@ async function ensureConstraints(
     await klass.set(core.properties.constraints, desired);
     await klass.save();
   }
+}
+
+/** A class's `constraints` with subjects in the place of shortnames. */
+export function constraintValues(
+  own: Record<string, ConstraintInput>,
+  terms: EnsuredSchema,
+): Record<string, JSONValue> {
+  const values: Record<string, JSONValue> = {};
+
+  for (const [property, keywords] of Object.entries(own)) {
+    const subject = canonicalizeScheme(terms.properties[property]);
+    const resolved: Record<string, JSONValue> = { ...keywords };
+    const target = keywords.class;
+
+    if (typeof target === 'string' && !target.includes(':')) {
+      resolved.class = canonicalizeScheme(terms.classes[target]);
+    }
+
+    values[subject] = resolved;
+  }
+
+  return values;
+}
+
+const propertyTerm = (property: PropertySpec) => ({
+  isA: [core.classes.property],
+  propVals: {
+    [core.properties.shortname]: property.shortname,
+    [core.properties.name]: property.name,
+    [core.properties.description]: property.description,
+    [core.properties.datatype]: property.datatype,
+    ...(property.classtype
+      ? { [core.properties.classtype]: property.classtype }
+      : {}),
+  } as Record<string, JSONValue>,
+});
+
+/**
+ * Properties for an ontology that is still being made, not saved. The same
+ * ones {@link ensureOntology} would make, without looking for them first. The
+ * caller lists them on the ontology.
+ */
+export const newProperties = (
+  store: SchemaStore,
+  ontology: string,
+  specs: PropertySpec[],
+): Promise<SchemaResource[]> =>
+  Promise.all(
+    specs.map(spec => {
+      const { isA, propVals } = propertyTerm(spec);
+
+      return store.newResource({
+        parent: ontology,
+        isA,
+        propVals: {
+          ...propVals,
+          [core.properties.localId]: localIdFor(
+            core.properties.properties,
+            spec.shortname,
+          ),
+        },
+        contentAddressedProperty: true,
+      });
+    }),
+  );
+
+/** Creates or finds properties in an existing ontology and lists them there.
+ *  Returns shortname to subject. */
+export async function ensureProperties(
+  store: SchemaStore,
+  drive: string,
+  ontology: string,
+  specs: PropertySpec[],
+): Promise<Record<string, string>> {
+  const spec = { properties: specs, classes: [] };
+
+  return (await ensureTerms(store, drive, ontology, spec)).properties;
 }
 
 /** Creates or finds the properties and classes of a spec in an ontology. */
@@ -311,18 +376,7 @@ async function ensureTerms(
     recover,
     core.properties.properties,
     spec.properties,
-    property => ({
-      isA: [core.classes.property],
-      propVals: {
-        [core.properties.shortname]: property.shortname,
-        [core.properties.name]: property.name,
-        [core.properties.description]: property.description,
-        [core.properties.datatype]: property.datatype,
-        ...(property.classtype
-          ? { [core.properties.classtype]: property.classtype }
-          : {}),
-      },
-    }),
+    propertyTerm,
   );
 
   const classes = await ensureAll(
@@ -563,22 +617,29 @@ async function ensureAll<
   }
 
   if (added.length > 0) {
-    const current = asList(ontology.get(listProperty));
-    const missing = [...new Set(added)].filter(
-      subject => !current.includes(subject),
-    );
-
-    if (ontology.pushListItem) {
-      for (const subject of missing)
-        ontology.pushListItem(listProperty, subject);
-    } else {
-      await ontology.set(listProperty, [...current, ...missing]);
-    }
-
+    await appendMissing(ontology, listProperty, added);
     await ontology.save();
   }
 
   return result;
+}
+
+/** Adds what a list lacks, one by one where that merges with other edits. */
+export async function appendMissing(
+  resource: SchemaResource,
+  listProperty: string,
+  subjects: string[],
+): Promise<void> {
+  const current = asList(resource.get(listProperty));
+  const missing = [...new Set(subjects)].filter(
+    subject => !current.includes(subject),
+  );
+
+  if (resource.pushListItem) {
+    for (const subject of missing) resource.pushListItem(listProperty, subject);
+  } else {
+    await resource.set(listProperty, [...current, ...missing]);
+  }
 }
 
 /** What {@link bindOne} decided for a spec, before anything is written. */

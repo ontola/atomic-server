@@ -665,6 +665,13 @@ download overlaps the vocabulary, that a refused module leaves no app, and that 
 install that failed never says it is creating one. Not covered:
 the time an install takes against a real server.
 
+Columns an app declares (`app-schema`): `app-columns.test.ts` (lib) covers which schemas
+are refused, that installing looks nothing up and delivers the properties, and that an
+update adds columns before the code, requires none, keeps a person's own and completes
+after being cut off at any save. `catalog-app-columns.spec.ts` installs such an app in a
+drive with and one without a server and reads its columns in the table, and checks that
+the server still takes a row from before an update.
+
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
 covers PKCE, signed redemption and delegation, one-time handoff consumption,
 and frame-bound capabilities. `hostStore.test.ts` checks that the host relays
@@ -1424,6 +1431,7 @@ Two things worth knowing about the runners:
 | Attribution parse / version lookup / server+local merge | `browser/lib/src/history-attribution.test.ts` |
 | Engine-level two-store sync, private drives, blobs, live push | `lib/src/sync/tests.rs` |
 | Drive hashing; a filtered `SYNC` (`subjects`) diffs like the full one | `lib/src/sync/tests.rs` |
+| Deletions between devices over Iroh: an unsigned removal deletes nothing, a signed one takes what was under it, a dialer passes on its own, a held resource is not called deleted, an AI chat packed into log pages stays readable on both | `lib/src/sync/iroh_e2e.rs`, `peer.rs` (`initiator_trust_tests`) |
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
 | An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
@@ -4438,6 +4446,10 @@ the editor through a locator would give it focus and mask a regression.
 The checkbox tests verify hover feedback, a checked state during the exit
 animation and the reduced motion path. `IssueRow.test.tsx` covers repeated
 clicks during completion, read-only rows and ordinary issues.
+`TaskMenu.test.tsx` covers the entries of a row's menu, `useActionContext.test.tsx`
+trashing and restoring in the task's own drive, and `my-tasks.spec.ts` opening
+it by keyboard and right-click, the Trash of another unhosted drive, marking
+done and the single line on a phone. Not covered: a touch long press.
 `useTaskSearch.test.ts` covers assigned messages and checklist lines, project
 names and skipping source reads for empty queries. `TaskSchedule.test.tsx`
 covers future and overdue dates, calendar boundaries and daylight saving.

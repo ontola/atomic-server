@@ -11,6 +11,7 @@ import { Client } from '@tomic/react';
 import {
   ResourceContextMenuContext,
   ResourceContextMenuStateContext,
+  type ResourceMenuOptions,
   type ResourceMenuState,
 } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 
@@ -27,20 +28,33 @@ export function ResourceContextMenuProvider({
   const [state, setState] = useState<ResourceMenuState | undefined>();
   const openIdRef = useRef(0);
 
-  const openResourceMenu = useCallback((subject: string, event: MouseEvent) => {
-    if (!Client.isValidSubject(subject)) {
-      return;
-    }
+  const openResourceMenu = useCallback(
+    (subject: string, event: MouseEvent, options?: ResourceMenuOptions) => {
+      if (!Client.isValidSubject(subject)) {
+        return;
+      }
 
-    event.preventDefault();
-    event.stopPropagation();
-    openIdRef.current += 1;
-    setState({
-      subject,
-      point: { x: event.clientX, y: event.clientY },
-      openId: openIdRef.current,
-    });
-  }, []);
+      event.preventDefault();
+      event.stopPropagation();
+      openIdRef.current += 1;
+      // A press of Enter has no pointer position.
+      const opener =
+        event.type === 'click'
+          ? (event.currentTarget as HTMLElement)
+          : undefined;
+      const rect = opener?.getBoundingClientRect();
+      setState({
+        subject,
+        point: rect
+          ? { x: rect.left, y: rect.bottom }
+          : { x: event.clientX, y: event.clientY },
+        openId: openIdRef.current,
+        options,
+        opener,
+      });
+    },
+    [],
+  );
 
   // Stable so the (many) trigger consumers never re-render when a menu opens.
   const triggerValue = useMemo(

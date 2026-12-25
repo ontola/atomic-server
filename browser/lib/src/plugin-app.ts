@@ -7,6 +7,7 @@ import { getOrCreateDriveLocation } from './drive-location.js';
 import type { SaveOptions } from './resource.js';
 import type { Store } from './store.js';
 import {
+  constraintValues,
   ensureSchema,
   findSchema,
   type EnsuredSchema,
@@ -16,6 +17,14 @@ import {
 import { pluginSchema } from './plugin-log.js';
 import type { DestinationTable } from './plugin-destination.js';
 import type { JSONValue } from './value.js';
+import type { OntologyInput } from './ontology-input.js';
+import {
+  addColumns,
+  isOwnClass,
+  newColumns,
+  planRowSchema,
+  type RowSchemaPlan,
+} from './app-columns.js';
 
 /**
  * An app is a parent whose children are its parts.
@@ -42,6 +51,12 @@ export interface CreateAppOptions {
   building?: boolean;
   /** Reuse an existing class; its definition is never copied or edited. */
   rowClass?: string;
+  /**
+   * The columns of the app's rows: one class, whose properties become typed
+   * Properties in the app's own ontology. Not together with `rowClass`. The
+   * rows' `name` is there already, so it is not declared.
+   */
+  rowSchema?: OntologyInput;
   description?: string;
   /**
    * One emoji, shown wherever the app is listed.
@@ -104,10 +119,10 @@ export async function createApp(
   store: SchemaStore,
   options: CreateAppOptions,
 ): Promise<CreatedApp> {
-  const sharedClass = await sharedRowClass(store, options.rowClass);
+  const rows = await rowSource(store, options);
   const base = await createBase(store, options);
   const { app } = base;
-  const parts = await newTableParts(store, options, base, sharedClass);
+  const parts = await newTableParts(store, options, base, rows);
   const { ontology, entrypoint, rowClass, data } = parts;
   const key = await finishApp(
     store,
@@ -151,7 +166,7 @@ export async function createLocalFirstApp(
   options: CreateAppOptions,
 ): Promise<LocalFirstApp> {
   const save: SaveOptions = { localFirst: true };
-  const sharedClass = await sharedRowClass(store, options.rowClass);
+  const rows = await rowSource(store, options);
   // Not local-first: the drive has one of each of these, and only the server
   // knows whether another device made it. All there after the first app.
   const schema = await ensureSchema(store, options.drive, pluginSchema());
@@ -159,12 +174,7 @@ export async function createLocalFirstApp(
   // Reported by `deliver`, which awaits it.
   folder.catch(() => undefined);
   const app = await newApp(store, options, schema, { deferGenesis: true });
-  const parts = await newTableParts(
-    store,
-    options,
-    { schema, app },
-    sharedClass,
-  );
+  const parts = await newTableParts(store, options, { schema, app }, rows);
 
   // Named before the parts are saved, in the one commit that makes the app:
   // here they are stored a moment later, and the page opens after that.
@@ -189,8 +199,12 @@ export async function createLocalFirstApp(
     deliver: async () => {
       // An ordinary save of what is still queued ends when the server has it,
       // or throws its refusal. The first one sends all of them.
-      for (const subject of [...Object.values(made), await folder]) {
-        if (subject === sharedClass?.subject) continue;
+      for (const subject of [
+        ...Object.values(made),
+        ...parts.columns.map(column => column.subject),
+        await folder,
+      ]) {
+        if (subject === rows.sharedClass?.subject) continue;
         const part = await store.getResource(subject);
         if (part.error) throw part.error;
         await part.save();
@@ -208,19 +222,30 @@ export async function createLocalFirstApp(
   };
 }
 
-/** The class named by `rowClass`, checked to be one. */
-async function sharedRowClass(
+/** Where the class of the app's rows comes from, checked before anything is
+ *  made. Neither: a class with only a name. */
+interface RowSource {
+  /** The class named by `rowClass`. */
+  sharedClass?: SchemaResource;
+  /** What `rowSchema` describes. */
+  plan?: RowSchemaPlan;
+}
+
+async function rowSource(
   store: SchemaStore,
-  subject: string | undefined,
-): Promise<SchemaResource | undefined> {
-  if (!subject) return undefined;
+  { rowClass: subject, rowSchema }: CreateAppOptions,
+): Promise<RowSource> {
+  if (subject && rowSchema)
+    throw new Error('An app takes a rowClass or a rowSchema, not both');
+  if (rowSchema) return { plan: planRowSchema(rowSchema) };
+  if (!subject) return {};
   const shared = await store.getResource(subject);
   const classes = shared.get(core.properties.isA);
 
   if (!Array.isArray(classes) || !classes.includes(core.classes.class))
     throw new Error('rowClass must resolve to an Atomic Class');
 
-  return shared;
+  return { sharedClass: shared };
 }
 
 /** The parts of an app with a table, not saved yet, and what the app says of
@@ -229,7 +254,7 @@ async function newTableParts(
   store: SchemaStore,
   options: CreateAppOptions,
   base: Pick<AppBase, 'schema' | 'app'>,
-  sharedClass: SchemaResource | undefined,
+  { sharedClass, plan }: RowSource,
 ) {
   const { schema, app } = base;
 
@@ -238,21 +263,46 @@ async function newTableParts(
   // and display config, so the rows are sortable, filterable, editable and
   // exportable without the app implementing any of it, and someone who wants
   // the data rather than the app can just open it.
-  const rows = options.rowName ?? { singular: 'Item', plural: 'Items' };
+  const rows = options.rowName ?? {
+    singular: plan?.rowClass.name ?? 'Item',
+    plural: 'Items',
+  };
 
   const { ontology, entrypoint } = await newParts(store, options, base);
+  const columns = plan && (await newColumns(store, ontology.subject, plan));
   const rowClass =
     sharedClass ??
     (await store.newResource({
       parent: ontology.subject,
       isA: [core.classes.class],
       propVals: {
-        [core.properties.shortname]: slug(rows.singular),
+        [core.properties.shortname]:
+          plan?.rowClass.shortname ?? slug(rows.singular),
         [core.properties.name]: rows.singular,
-        [core.properties.description]: `A row in ${options.name}.`,
+        [core.properties.description]:
+          plan?.rowClass.description ?? `A row in ${options.name}.`,
         [core.properties.recommends]: [core.properties.name],
+        ...columns?.classValues,
       },
+      // Its constraints, which can name the class itself, go in the same commit.
+      ...(plan ? { deferGenesis: true } : {}),
     }));
+
+  if (plan && columns) {
+    if (Object.keys(plan.constraints).length > 0)
+      await rowClass.set(
+        core.properties.constraints,
+        constraintValues(plan.constraints, {
+          properties: columns.subjects,
+          classes: { [plan.rowClass.shortname]: rowClass.subject },
+        }),
+      );
+    await ontology.set(
+      core.properties.properties,
+      Object.values(columns.subjects),
+    );
+  }
+
   // Registered on the ontology, or it is a class the app's own vocabulary
   // does not list — and nothing that reads the ontology would find it.
   await ontology.set(core.properties.classes, [rowClass.subject]);
@@ -276,6 +326,7 @@ async function newTableParts(
     entrypoint,
     rowClass,
     ownsClass: !sharedClass,
+    columns: columns?.resources ?? [],
     data,
     values: {
       [server.properties.defaultOntology]: ontology.subject,
@@ -296,15 +347,22 @@ const saveParts = (
     entrypoint,
     rowClass,
     ownsClass,
+    columns,
     data,
   }: Awaited<ReturnType<typeof newTableParts>>,
   save?: SaveOptions,
 ) =>
   Promise.all([
-    // The class is under the ontology, so it can only follow it.
+    // These are under the ontology, so they can only follow it.
     ontology
       .save(save)
-      .then(() => (ownsClass ? rowClass.save(save) : undefined)),
+      .then(() =>
+        Promise.all(
+          [...columns, ...(ownsClass ? [rowClass] : [])].map(term =>
+            term.save(save),
+          ),
+        ),
+      ),
     entrypoint.save(save),
     data.save(save),
   ]);
@@ -957,6 +1015,34 @@ export async function updateApp(
   }
 
   return describeApp(store, drive, options.app);
+}
+
+/**
+ * Gives an app the columns `rowSchema` declares and it does not have yet, for
+ * a version of its code that needs them (see `addColumns`).
+ *
+ * An app whose rows are of a class it shares with other tables, or that has no
+ * table, is left alone: that class is not the app's to change. Its code then
+ * finds no such column in `getColumns`, as on a host that knows no schemas.
+ */
+export async function addAppColumns(
+  store: SchemaStore,
+  drive: string,
+  app: string,
+  rowSchema: OntologyInput,
+): Promise<void> {
+  const plan = planRowSchema(rowSchema);
+  const { data, rowClass } = await describeApp(store, drive, app);
+  if (!data) return;
+  // Not read is not the same as not there.
+  const read = await store.getResource(rowClass ?? data);
+  if (read.error) throw read.error;
+  const ontology = (await store.getResource(app)).get(
+    server.properties.defaultOntology,
+  );
+  if (!rowClass || typeof ontology !== 'string') return;
+  if (isOwnClass(read, ontology))
+    await addColumns(store, drive, { ontology, rowClass: read }, plan);
 }
 
 function asString(value: unknown): string | undefined {

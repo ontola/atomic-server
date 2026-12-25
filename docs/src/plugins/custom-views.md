@@ -274,7 +274,7 @@ for (const row of rows) if (!row.error) render(row.get(NAME));
 
 #### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
 
-What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out.
+What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
 
 ```js
 const { table, rowClass } = await store.getData();
