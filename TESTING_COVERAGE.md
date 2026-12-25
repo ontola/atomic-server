@@ -67,6 +67,13 @@ visit limits and removal. `launcher-bridge.spec.ts` checks both palettes
 with a local chat title against a date hit. `search.spec.ts` checks that
 opening a folder twice breaks a title tie across page loads.
 
+Frames in the desktop app. `desktop-frames.spec.ts` serves the built app from an
+origin that is no server, with the CSP of `desktop/tauri.conf.json`, and opens an
+app, a packaged view, a collection view and a server plugin's view of a hosted
+drive. `frameSource.test.ts`, `OpenAppGate.test.tsx` and `appFrameDocument.test.ts`
+cover which frame is chosen, the code it gets and the policy itself. Not covered:
+the WebView of the desktop app (WebKit on macOS and Linux).
+
 Desktop refresh. `desktopDrive.test.ts` covers a local miss followed by
 host discovery, a confirmed 404 and leaving the page or switching drives.
 `taskTimer.test.ts` checks private time log queries from a team drive.
