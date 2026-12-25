@@ -249,10 +249,16 @@ class Bridge {
             try {
               await this.fetch(store, subject);
             } catch (e) {
-              // Deleted, or no longer shared: nothing to wait for.
               const { kind } = asBridgeError(e);
-              if (kind === 'notFound' || kind === 'unauthorized') return;
-              throw e;
+              if (kind !== 'notFound' && kind !== 'unauthorized') throw e;
+
+              // Deleted, or no longer shared.
+              if (current()) {
+                this.followed.delete(subject);
+                this.drop(store, subject);
+              }
+
+              return;
             }
 
             await this.pull(subject);
@@ -996,6 +1002,14 @@ class Bridge {
     }
 
     this.stale.clear();
+  }
+
+  /** Takes `subject` and everything in it off the page. */
+  private drop(store: Store, subject: string): void {
+    this.relink();
+    const children = [...(this.children.get(subject) ?? [])];
+    store.evictResource(subject);
+    for (const child of children) this.drop(store, child);
   }
 
   private unlink(subject: string): void {
