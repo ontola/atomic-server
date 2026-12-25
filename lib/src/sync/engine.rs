@@ -2141,15 +2141,10 @@ pub async fn handle_sync_vv_reconcile(
     if partial {
         client_vvs.clear();
     }
-    let mut replaced = false;
     let mut remaining: Vec<_> = client_vvs.into_keys().collect();
     remaining.sort_unstable();
     for subject in remaining {
         if subjects.as_ref().is_some_and(|set| !set.contains(&subject)) {
-            continue;
-        }
-        if super::tombstones::is_replaced(store, &subject) {
-            replaced = true;
             continue;
         }
         if super::tombstones::is_tombstoned(store, &subject) {
@@ -2205,7 +2200,6 @@ pub async fn handle_sync_vv_reconcile(
                 );
                 pull.clear();
                 pull_from.clear();
-                replaced = false;
             }
         }
     }
@@ -2225,12 +2219,6 @@ pub async fn handle_sync_vv_reconcile(
         remove = remove.len(),
         elapsed_ms = started.elapsed().as_millis() as u64,
     );
-
-    // The only difference is what this device replaced by something the client
-    // has as well: nothing is left to exchange.
-    if replaced && pull.is_empty() && push_subjects.is_empty() && remove.is_empty() {
-        return vec![protocol::encode_sync_ok(&wire.subject(drive))];
-    }
 
     let mut frames = vec![protocol::encode_sync_diff(
         &wire.subject(drive),
@@ -2431,7 +2419,7 @@ fn may_admit_unknown_drive(
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
 ) -> bool {
-    if matches!(agent, crate::agents::ForAgent::Public) {
+    if matches!(agent, crate::agents::ForAgent::Public) || !store.keeps_drive(drive_subject) {
         return false;
     }
     let policy = store.sync_policy();
@@ -2452,7 +2440,7 @@ pub(crate) fn admit_unknown_drive(
     drive_subject: &str,
     agent: &crate::agents::ForAgent,
 ) -> bool {
-    if matches!(agent, crate::agents::ForAgent::Public) {
+    if matches!(agent, crate::agents::ForAgent::Public) || !store.keeps_drive(drive_subject) {
         return false;
     }
     let policy = store.sync_policy();

@@ -142,6 +142,7 @@
     - [IPFS](interoperability/ipfs.md)
     - [SQL](interoperability/sql.md)
     - [Graph Databases](interoperability/graph-database.md)
+    - [Publication feeds](interoperability/sync-feed.md)
 
 ---
 

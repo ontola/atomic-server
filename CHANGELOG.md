@@ -9,9 +9,29 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Tables made in a shared drive keep their columns and options on other people's devices. Tables that were made without them get them at the next sync, once both devices have this version. Restoring a drive from Cloud Vault brings them back too.
 
+- Flutter app: almost every screen is now translated into Dutch, German, French, Spanish and Indonesian, error messages included. **Settings** in the profile menu opens the settings instead of your user page. A document that takes a moment to open shows a spinner instead of an empty page.
+
+- Flutter app: every page you open now has a back arrow in the top left, also My tasks, Apps, documents and other resources, and also while a page loads or when it could not be opened.
+
+- The Create page lists Task and AI chat near the top, and lets you pick another drive there. See the [browser changelog](browser/CHANGELOG.md).
+
+- Publication feeds: a public `Feed` with `FeedEntry` children is served at `/sync-feed/{id}` as a snapshot plus a numbered feed with cursors, so other systems can follow published records without Atomic Sync. See the docs under Interoperability.
+
+- Choosing an AI provider takes one click, and an Ollama you set up is used right away. See the [browser changelog](browser/CHANGELOG.md). In the Flutter app, "Included AI" is now called "atomic.place (included)".
+
+- Installing with Nix (`nix run github:ontola/atomic-server`) builds again.
+
+- Sync between devices: a device that has something again after it was deleted no longer passes the old deletion on to your other devices.
+- After a server packs the old messages of a chat, browsers clean up their own copies of those messages again.
+- History keeps who signed a change that was made on top of edits from several devices at once. Another device could refuse that signature; the change itself did arrive.
+
 - Desktop app: after a restart or refresh, a drive that is on a server opens there again. Sometimes you got an older copy from this computer, without your latest work. What you made in that copy is now sent to the server, so it is not lost. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: AI Chats and other lists show all their items again when they are in a drive on another server than the drive you have open. Many showed "Resource not found" instead. See the [browser changelog](browser/CHANGELOG.md).
+
+- Plugins on a server: a scheduled or triggered run that takes longer than two minutes is stopped with an error, so it no longer keeps other schedules and triggers waiting. New options: `--plugin-memory-mb` for the most memory one run may use, `--plugin-runs-at-once` for how many runs work at the same time (8 by default; scheduled and triggered runs wait their turn, a request that waits too long is asked to try again), and `--disable-plugin-runs` to not run plugins on the server at all. When the server stops during a triggered run, the trigger waits until you turn it on again instead of repeating the run.
+
+- An app that works in one drive can keep only that drive on the device (`keep_only_drives` in `atomic_lib`, `drives.keepOnly` in `atomic_sync_flutter`), instead of copying all your drives with their files. Copies already there are removed from that device only; drives that are in none of your lists stay until you choose to remove them. If such a drive comes back later, its Cloud Vault is read again first, so a backup never reports it as deleted.
 
 ## [v0.42.4] - 2026-12-25
 

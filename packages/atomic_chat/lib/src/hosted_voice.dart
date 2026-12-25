@@ -39,17 +39,17 @@ const hostedMinRecording = Duration(milliseconds: 400);
 const hostedLanguageHintSupported = false;
 
 /// Languages offered as a hint for the account engine: (ISO-639-1, name).
-const hostedLanguages = <(String, String)>[
-  ('nl', 'Dutch'),
-  ('en', 'English'),
-  ('de', 'German'),
-  ('fr', 'French'),
-  ('es', 'Spanish'),
-  ('it', 'Italian'),
-  ('pt', 'Portuguese'),
-  ('tr', 'Turkish'),
-  ('ar', 'Arabic'),
-];
+List<(String, String)> hostedLanguages([shared.Translate t = shared.tEn]) => [
+      ('nl', t('Dutch')),
+      ('en', t('English')),
+      ('de', t('German')),
+      ('fr', t('French')),
+      ('es', t('Spanish')),
+      ('it', t('Italian')),
+      ('pt', t('Portuguese')),
+      ('tr', t('Turkish')),
+      ('ar', t('Arabic')),
+    ];
 
 /// Whether the account engine can be used now, and if not, why in a few words.
 class HostedAvailability {

@@ -629,6 +629,7 @@ describe('desktop drive routing after a reload', () => {
   // Its own origin: the client remembers an unreachable one for a while.
   const ASLEEP = 'https://asleep.example.com';
   const realTimeout = setTimeout;
+  const realNow = performance.now.bind(performance);
   const never = () => new Promise<Response>(() => undefined);
 
   /** The account service: what it lists, and what the directory names. */
@@ -929,6 +930,20 @@ describe('desktop drive routing after a reload', () => {
       }
     }
 
+    /** Like `pass`, until `count` merges were asked for. A busy machine gets
+     * more real time for the signing, but no more than `ms` on the clock. */
+    async function passUntilMerges(count: number, ms: number) {
+      const giveUp = realNow() + 10_000;
+
+      for (let done = 0; merges().length < count; done += 1_000) {
+        if (realNow() > giveUp) break;
+        if (done < ms) await vi.advanceTimersByTimeAsync(1_000);
+        await new Promise(resolve => realTimeout(resolve, 2));
+      }
+
+      expect(merges()).toHaveLength(count);
+    }
+
     it('asks the embedded node once, signed, when the drive opened there', async () => {
       await openedOnHost();
       await vi.waitFor(() => expect(merges()).toEqual(once));
@@ -971,7 +986,7 @@ describe('desktop drive routing after a reload', () => {
       expect(store.getServerUrl()).toBe(LOCAL);
       expect(merges()).toEqual([]);
       down.clear();
-      await pass(90_000);
+      await passUntilMerges(1, 90_000);
       expect(store.getServerUrl()).toBe(ASLEEP);
       expect(merges()).toEqual([{ ...once[0], target: ASLEEP }]);
     });
@@ -1002,14 +1017,10 @@ describe('desktop drive routing after a reload', () => {
           : answer(input, init),
       );
       store.setDrive(DRIVE);
-      await pass(5_000);
-      expect(merges()).toHaveLength(1);
-      await pass(3_600_000 / 4);
-      expect(merges().length).toBeGreaterThan(1);
-      expect(merges().length).toBeLessThan(6);
-      const tried = merges().length;
-      await pass(600_000);
-      expect(merges()).toHaveLength(tried);
+      await passUntilMerges(1, 5_000);
+      await passUntilMerges(4, 3_600_000);
+      await pass(900_000);
+      expect(merges()).toHaveLength(4);
       expect(warn).toHaveBeenCalled();
       expect(notified).not.toHaveBeenCalled();
       expect(store.getServerUrl()).toBe(HOST);

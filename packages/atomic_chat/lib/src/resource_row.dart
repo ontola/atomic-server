@@ -1,5 +1,11 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColorsExt, SectionHeaderStyle, atomicCheckboxTheme, tOf;
+    show
+        AppColorsExt,
+        SectionHeaderStyle,
+        Translate,
+        atomicCheckboxTheme,
+        tEn,
+        tOf;
 import 'package:flutter/material.dart';
 
 import 'app_shell.dart';
@@ -94,31 +100,29 @@ IconData iconForClass(String className) {
   };
 }
 
-const _classLabels = {
-  'document': 'Document',
-  'documentv2': 'Document',
-  'table': 'Table',
-  'folder': 'Folder',
-  'drive': 'Drive',
-  'chatroom': 'Chat',
-  'conversation': 'Chat',
-  'meeting': 'Meeting',
-  'aichat': 'AI chat',
-  'chatlog': 'AI chat',
-  'canvas': 'Canvas',
-  'bookmark': 'Bookmark',
-  'file': 'File',
-  'dashboard': 'Dashboard',
-  'tag': 'Tag',
-  'class': 'Class',
-  'property': 'Property',
-  'ontology': 'Ontology',
-  'formfield': 'Form field',
-  'form': 'Form',
-  'message': 'Message',
-  'article': 'Article',
-  'agent': 'Agent',
-};
+String? _classLabel(String key, Translate t) => switch (key) {
+      'document' || 'documentv2' => t('Document'),
+      'table' => t('Table'),
+      'folder' => t('Folder'),
+      'drive' => t('Drive'),
+      'chatroom' || 'conversation' => t('Chat'),
+      'meeting' => t('Meeting'),
+      'aichat' || 'chatlog' => t('AI chat'),
+      'canvas' => t('Canvas'),
+      'bookmark' => t('Bookmark'),
+      'file' => t('File'),
+      'dashboard' => t('Dashboard'),
+      'tag' => t('Tag'),
+      'class' => t('Class'),
+      'property' => t('Property'),
+      'ontology' => t('Ontology'),
+      'formfield' => t('Form field'),
+      'form' => t('Form'),
+      'message' => t('Message'),
+      'article' => t('Article'),
+      'agent' => t('Agent'),
+      _ => null,
+    };
 
 /// The key of a DID without its scheme: long, unbroken, with a digit.
 final _identifier = RegExp(r'^(?=.*\d)[\w-]{32,}$');
@@ -128,7 +132,7 @@ final _identifier = RegExp(r'^(?=.*\d)[\w-]{32,}$');
 /// shortname without a version suffix, hyphens and underscores as spaces and
 /// a capital (`web-page-v3` -> `Web page`). '' for an identifier (the subject
 /// of a class this device does not have): that is no name.
-String classLabel(String className) {
+String classLabel(String className, [Translate t = tEn]) {
   var name = className
           .trim()
           .split(RegExp(r'[/#]'))
@@ -138,8 +142,8 @@ String classLabel(String className) {
   if (name.isEmpty || name.contains(':') || _identifier.hasMatch(name)) {
     return '';
   }
-  final known =
-      _classLabels[name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), '')];
+  final known = _classLabel(
+      name.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]'), ''), t);
   if (known != null) return known;
   name = name
       .replaceFirst(RegExp(r'[-_ ]?v\d+$', caseSensitive: false), '')

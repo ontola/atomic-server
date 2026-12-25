@@ -535,8 +535,9 @@ fn copy_form_assets(dirs: &Dirs) -> std::io::Result<()> {
 /// Files of the browser that the server embeds too (`include_str!` from
 /// `ATOMIC_ASSETS_DIR`), by their name in `assets_tmp`. The browser file is the
 /// only source. A container that mounts a part of the repository needs these
-/// (`SERVER_SHARED_FILES` in `.dagger/src/index.ts`), and
-/// `scripts/package-server-crate.sh` stages them for the published crate.
+/// (`SERVER_SHARED_FILES` in `.dagger/src/index.ts`), so does the Nix build
+/// (`fileset` in `flake.nix`), and `scripts/package-server-crate.sh` stages
+/// them for the published crate.
 const SHARED_FILES: [(&str, &str); 4] = [
     // The store client an app gets, for `handlers/plugin_ui.rs`.
     (

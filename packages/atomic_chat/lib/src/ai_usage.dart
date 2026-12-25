@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 /// Credits as the person reads them: micros are thousandths of a credit, so
 /// a short answer is a fraction (`0.42 credits`), a long chat whole ones.
-String formatCredits(int micros) {
+String formatCredits(int micros, [shared.Translate t = shared.tEn]) {
   final credits = micros / 1000;
   final text = credits >= 10
       ? credits.round().toString()
@@ -11,15 +11,21 @@ String formatCredits(int micros) {
           .toStringAsFixed(2)
           .replaceFirst(RegExp(r'0+$'), '')
           .replaceFirst(RegExp(r'\.$'), '');
-  return '$text ${text == '1' ? 'credit' : 'credits'}';
+  return text == '1' ? t('1 credit') : t('{n} credits', {'n': text});
 }
 
 /// What the AI used, as the server reports it: `900 in, 40 out · 2 credits ·
 /// 3 requests`.
-String formatUsageTotal(shared.AtomicAiUsageTotal t) => [
-      '${t.promptTokens} in, ${t.completionTokens} out',
-      if (t.costMicros > 0) formatCredits(t.costMicros),
-      '${t.requests} ${t.requests == 1 ? 'request' : 'requests'}',
+String formatUsageTotal(shared.AtomicAiUsageTotal total,
+        [shared.Translate t = shared.tEn]) =>
+    [
+      t('{input} in, {output} out',
+          {'input': total.promptTokens, 'output': total.completionTokens}),
+      if (total.costMicros > 0) formatCredits(total.costMicros, t),
+      if (total.requests == 1)
+        t('1 request')
+      else
+        t('{n} requests', {'n': total.requests}),
     ].join(' · ');
 
 /// Asks which of [models] to use: a sheet with a row for each, the price
@@ -51,7 +57,7 @@ Future<shared.AtomicAiModel?> showAiModelPicker(
             if (loadAll != null)
               ListTile(
                 key: const Key('ai-model-all'),
-                title: const Text('All models…'),
+                title: Text(shared.tOf(sheet)('All models…')),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () async {
                   final picked = await Navigator.of(sheet).push(
@@ -92,6 +98,8 @@ class AllAiModelsPage extends StatefulWidget {
 }
 
 class _AllAiModelsPageState extends State<AllAiModelsPage> {
+  shared.Translate get t => shared.tOf(context);
+
   List<shared.AtomicAiModel>? _all;
   bool _failed = false;
   String _query = '';
@@ -123,7 +131,7 @@ class _AllAiModelsPageState extends State<AllAiModelsPage> {
           if (aiModelMatches(m, _query)) m,
     ];
     return Scaffold(
-      appBar: AppBar(title: const Text('All models')),
+      appBar: AppBar(title: Text(t('All models'))),
       body: Column(
         children: [
           Padding(
@@ -131,9 +139,9 @@ class _AllAiModelsPageState extends State<AllAiModelsPage> {
             child: TextField(
               key: const Key('ai-model-search'),
               autofocus: true,
-              decoration: const InputDecoration(
-                hintText: 'Search models',
-                prefixIcon: Icon(Icons.search),
+              decoration: InputDecoration(
+                hintText: t('Search models'),
+                prefixIcon: const Icon(Icons.search),
               ),
               onChanged: (v) => setState(() => _query = v),
             ),
@@ -142,7 +150,7 @@ class _AllAiModelsPageState extends State<AllAiModelsPage> {
             child: all == null && !_failed
                 ? const Center(child: shared.AtomicSpinner())
                 : _failed
-                    ? const Center(child: Text('Could not load the models.'))
+                    ? Center(child: Text(t('Could not load the models.')))
                     : ListView.builder(
                         itemCount: shown.length,
                         itemBuilder: (_, i) {

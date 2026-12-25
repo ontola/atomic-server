@@ -142,6 +142,19 @@ pub struct LaneState {
     /// lanes does not count as stored: this device ships it again in its own.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unsure_lanes: BTreeSet<String>,
+    /// This store let go of data it had read or written here
+    /// ([`super::lane::distrust_lanes`]), so its own lane is read like any
+    /// other, and covered only as far as [`Self::imported_lanes`] says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reread_own: bool,
+    /// How often that happened. A pass or an import that was under way then
+    /// saw data that is gone, and may not record what it did.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub resets: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// How many earlier checkpoints one checkpoint declares it contains
@@ -379,6 +392,19 @@ pub fn commit_lane_state(
     // Likewise held: the parked state adds the checkpoint this pass wrote.
     state.hold_checkpoints(committed.held_checkpoints);
     state.imported_lanes = committed.imported_lanes;
+    // A lane read back up to its head stays read with each segment it adds.
+    if state.reread_own && state.segments_since_checkpoint > 0 {
+        let read = state
+            .imported_lanes
+            .get(device_pubkey)
+            .copied()
+            .unwrap_or(0);
+        if read.checked_add(1) == Some(segment) {
+            state
+                .imported_lanes
+                .insert(device_pubkey.to_string(), segment);
+        }
+    }
     // The parked record adds one thing: the segment (or the checkpoint) this
     // pass stored its own tombstones in. Everything else is what the imports
     // recorded.
@@ -512,12 +538,16 @@ fn record_restore_progress(
     store: &Db,
     drive_pseudonym: &str,
     device_pubkey: &str,
+    resets: u32,
     progress: ImportProgress,
 ) -> AtomicResult<()> {
     use crate::db::trees::Tree;
 
     let _guard = lock_lane_state()?;
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
+    if state.resets != resets {
+        return Err("Data left this device during the import; read the vault again".into());
+    }
     for (lane, segment) in progress.checkpoint {
         let covered = state.imported_lanes.entry(lane).or_default();
         *covered = (*covered).max(segment);
@@ -1526,7 +1556,7 @@ pub(crate) async fn export_scoped(
         // Every other lane keeps its full history until its own device
         // publishes a checkpoint.
         let mut coverage = state.imported_lanes.clone();
-        if segment > 1 {
+        if segment > 1 && !state.reread_own {
             coverage.insert(device_pubkey.to_string(), segment - 1);
         }
         let observed = observed_lanes.clone();
@@ -1682,6 +1712,10 @@ pub(crate) async fn export_scoped(
     // this lane's progress official. Getting this wrong matters more now than
     // it did in Phase 1: an advanced cursor whose segment never landed leaves
     // ops that no future delta will ever ship again.
+    let guard = lock_lane_state()?;
+    if read_lane_state(store, drive_pseudonym, device_pubkey).resets != state.resets {
+        return Err("Data left this device during the backup; read the vault again".into());
+    }
     if let Ok(bytes) = serde_json::to_vec(&state) {
         let _ = store.kv.insert(
             crate::db::trees::Tree::PluginMeta,
@@ -1689,6 +1723,7 @@ pub(crate) async fn export_scoped(
             &bytes,
         );
     }
+    drop(guard);
 
     Ok(Some(BackupSummary {
         kind,
@@ -2403,6 +2438,7 @@ pub(crate) async fn import_scoped(
     let lane_state = drive_pseudonym
         .map(|(pseudonym, device)| read_lane_state(store, pseudonym, device))
         .unwrap_or_default();
+    let resets = lane_state.resets;
     // A checkpoint older than the newest one this device holds is a catch-up
     // ([`plan_pull`]), not an anchor: what is stored here is newer than it,
     // so it applies late, as if before everything else ([`Origin::late`]).
@@ -2904,7 +2940,7 @@ pub(crate) async fn import_scoped(
             let deletions = ledger.deleted_at.remove(&subject).unwrap_or_default();
             progress.deleted_at.insert(subject, deletions);
         }
-        record_restore_progress(store, pseudonym, device, progress)?;
+        record_restore_progress(store, pseudonym, device, resets, progress)?;
     }
 
     Ok(summary)
@@ -2994,7 +3030,7 @@ pub fn plan_pull(
     let mut plan = PullPlan::default();
     for (lane, head) in &heads {
         let have = state.imported_lanes.get(lane).copied().unwrap_or(0);
-        if lane == device_pubkey || *head <= have {
+        if (lane == device_pubkey && !state.reread_own) || *head <= have {
             continue;
         }
         plan.behind = true;
@@ -3806,6 +3842,7 @@ mod tests {
             &source,
             PSEUDONYM,
             DEVICE,
+            0,
             ImportProgress {
                 checkpoint: BTreeMap::from([(foreign_lane.clone(), 7)]),
                 tombstones: BTreeSet::from([deleted.to_string()]),

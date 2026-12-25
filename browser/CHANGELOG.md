@@ -5,6 +5,17 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Tables made in a shared drive keep their columns and options on other people's devices, also when you make the table right after opening the app. The table's row type is then listed in the drive's ontology as well. `@tomic/lib`: `store.newResource` loads the parent when it is not in memory, to find the drive the new item belongs to.
+
+- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places.
+
+- The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.
+
+- The "Create something new" page offers Task (assigned to you, in the tasks of the drive), and AI chat stands near the front. Plugin is gone from the list; searching for it still finds it. Click the drive name under the heading to create in another drive, without leaving the page or losing what you typed.
+
+- Choosing who answers in AI chats is one click: the AI settings start with atomic.place (included), Ollama and OpenRouter, and clicking one is the choice. "Included AI" is now called atomic.place. Clicking Ollama connects to the one on your computer and picks an installed model. The chat no longer says "Included AI isn't reachable" after you set up Ollama: it names the provider you use, and offers to switch to atomic.place when Ollama can't be reached. It notices by itself when you start Ollama or install a model. Chat titles follow the chosen provider, so their separate model setting is gone.
+
+- You can record a voice message in an AI chat while a reply is still being written. The message is sent as soon as that reply is finished. When you chose Ollama, Ollama now also answers voice messages; before, atomic.place answered them unless you had an OpenRouter key.
+
 - Desktop: the app remembers which server a drive is on. After a restart or refresh it goes straight there, also when atomic.place answers slowly or not at all. If the server can't be reached, you work with the copy on this computer until it answers again. What is only in that copy, such as items you made while the server was away or while an older version of the app showed you the copy, is then sent to the server, and the copy gets what was new there. Nothing is deleted on either side.
 - The chat you had open in the AI side panel is open again after you refresh the page. It stays closed if you closed the panel or started a new chat.
 - The page no longer stays empty while the account service does not answer: after four seconds the app opens without waiting for it.

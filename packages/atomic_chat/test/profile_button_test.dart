@@ -225,12 +225,14 @@ void _menuTests() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('Settings opens the user page like a tap', (tester) async {
+  testWidgets('Settings opens the settings, not the user page a tap opens', (tester) async {
     await open(tester,
         const ProfileIdentity(name: 'Joep', subject: 'did:ad:agent:abc'));
     final g = await hold(tester);
     await pick(tester, g, 'Settings');
-    expect(find.text('profile page'), findsOneWidget);
+    expect(find.text('profile page'), findsNothing);
+    final view = tester.widget<ResourceView>(find.byType(ResourceView));
+    expect(view.path, '/app/settings');
   });
 
   testWidgets('View profile opens the agent as a resource', (tester) async {

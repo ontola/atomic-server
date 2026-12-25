@@ -96,6 +96,8 @@ impl AppState {
         // Before anything reads or writes a secret, so nothing is stored in
         // the clear during startup and then silently left that way.
         store.set_node_key(crate::node_key::load_or_create(&config.config_dir)?);
+        // This server serves `/sync-feed`, so it keeps the publication feed logs.
+        store.set_serves_feeds(true);
 
         // `config.toml` holds this server's agent secret and was created
         // world-readable by every version before this one. Narrowed on every

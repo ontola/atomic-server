@@ -84,11 +84,11 @@ class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
             ),
             TextButton(
               onPressed: () => _set(_layout.reset()),
-              child: const Text('Reset to default'),
+              child: Text(tOf(context)('Reset to default')),
             ),
             TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Done'),
+              child: Text(tOf(context)('Done')),
             ),
             const SizedBox(width: 8),
           ]),

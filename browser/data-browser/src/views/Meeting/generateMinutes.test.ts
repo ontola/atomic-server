@@ -13,8 +13,7 @@ afterEach(() => {
 const settings = {
   enableAI: true,
   enableIncludedAI: vi.fn(async () => {}),
-  genFeaturesModel: { id: 'my/model', provider: AIProvider.OpenRouter },
-  defaultChatModel: { id: 'included/model', provider: AIProvider.Hosted },
+  genFeaturesModel: { id: 'included/model', provider: AIProvider.Hosted },
   isProviderAvailable: (provider: AIProvider) => provider === AIProvider.Hosted,
   openRouterApiKey: undefined,
   openRouterZdr: true,
@@ -43,7 +42,7 @@ function completion(content: string, finish = 'stop') {
   });
 }
 
-it('uses the hosted fallback, keeping notes and speech out of system instructions and disabling tools', async () => {
+it('uses the hosted model, keeping notes and speech out of system instructions and disabling tools', async () => {
   vi.mocked(managedFetch).mockResolvedValueOnce(
     completion('<think>test</think>\n## Acties\n- Sam koopt kaartjes.'),
   );
@@ -73,6 +72,7 @@ it('uses the configured personal model and privacy setting when available', asyn
     ...input,
     settings: {
       ...settings,
+      genFeaturesModel: { id: 'my/model', provider: AIProvider.OpenRouter },
       isProviderAvailable: () => true,
       openRouterApiKey: 'test-key',
     },

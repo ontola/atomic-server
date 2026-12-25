@@ -37,6 +37,8 @@ import { savedMessageId } from './chatConversionUtils';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
 import { useStore } from '@tomic/react';
 import { AIProvider } from '@components/AI/aiContstants';
+import { providerLabel } from '@components/AI/providerLabel';
+import { PRODUCT_NAME } from '@helpers/managed/product';
 import {
   AIAgent,
   type AIAtomicResourceMessageContext,
@@ -54,12 +56,6 @@ import { MicrophoneSelect } from '@components/AI/MicrophoneSelect';
 import { MessageContextItem } from './MessageContextItem';
 
 import { ComboBox } from '@components/ComboBox';
-import { effectFetch } from '@helpers/effectFetch';
-import {
-  ollamaModels as parseOllamaModels,
-  ollamaTagsUrl,
-  type OllamaModel,
-} from '@components/AI/ollamaTags';
 import { useProcessMessages } from './useProcessMessages';
 import { AISetupPanel } from './AISetupPanel';
 import { useOpenRouterModels } from './useOpenRouterModels';
@@ -166,6 +162,10 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     showTokenUsage,
     ollamaUrl,
     ollamaEndpoint,
+    ollamaStatus,
+    ollamaChecking,
+    configuredProviders,
+    effectiveModel,
     isProviderAvailable,
     hostedAI,
     enableIncludedAI,
@@ -191,25 +191,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     models: openRouterModels,
   } = useOpenRouterModels();
 
-  const [ollamaModels, setOllamaModels] = useState<OllamaModel[]>([]);
-
-  useEffect(() => {
-    if (!ollamaEndpoint) {
-      setOllamaModels([]);
-
-      return;
-    }
-
-    return effectFetch(ollamaTagsUrl(ollamaEndpoint))(
-      data => {
-        setOllamaModels(parseOllamaModels(data) ?? []);
-      },
-      e => {
-        console.error('Failed to fetch Ollama models:', e);
-        setOllamaModels([]);
-      },
-    );
-  }, [ollamaEndpoint]);
+  const ollamaModels = ollamaStatus.models;
 
   const currencyFormatter = useRef(
     new Intl.NumberFormat('en-US', {
@@ -249,7 +231,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       };
     });
 
-    const ollamaOptions = ollamaModels.map(model => {
+    const ollamaOptions = (ollamaModels ?? []).map(model => {
       const details = [
         'Ollama (local)',
         model.details?.parameter_size
@@ -272,14 +254,19 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     const hostedOptions = hostedAI?.enabled
       ? [
           {
-            label: 'Included AI',
+            label: providerLabel(AIProvider.Hosted),
             searchLabel: 'included hosted atomic ai',
             description: 'Uses your account credits',
             value: `hosted:${hostedAI.model}`,
           },
         ]
       : [];
-    const all = [...hostedOptions, ...openRouterOptions, ...ollamaOptions];
+    // Without a key there is nothing to choose from OpenRouter's public list.
+    const all = [
+      ...hostedOptions,
+      ...(openRouterApiKey ? openRouterOptions : []),
+      ...ollamaOptions,
+    ];
 
     // Surface recently used models at the top. With an empty query the ComboBox
     // shows the options in this order; once the user types, QuickScore re-ranks.
@@ -294,6 +281,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
 
     return [...recent, ...rest];
   }, [
+    openRouterApiKey,
     openRouterModels,
     ollamaModels,
     currencyFormatter,
@@ -313,7 +301,6 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   const [draggingFiles, setDraggingFiles] = useState(false);
   const fileDragDepth = useRef(0);
   const {
-    defaultChatModel,
     setDefaultChatModel,
     voiceEnabled,
     transcriptionModel,
@@ -323,15 +310,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   const [selectedAgent, setSelectedAgent] = useState<AIAgent>(
     getInitialAgent(!chatSubject, chatSubject),
   );
-  const [selectedModel, setActiveModel] = useState<AIModelIdentifier>(() => {
-    return selectedAgent.model ?? defaultChatModel;
-  });
-  // Old saved agents can name a BYOK model even though this SaaS account never
-  // configured a provider. They should work with the included default too.
-  const activeModel =
-    hostedAI?.enabled && !openRouterApiKey && !ollamaUrl
-      ? defaultChatModel
-      : selectedModel;
+  // An agent can name a model of a provider that is not set up (any more). It
+  // then works with the default model.
+  const activeModel = effectiveModel(selectedAgent.model);
   const modelContextLength = useModelContextLength(activeModel);
   const vectorIndexing = useVectorIndexStatus();
   const searchDependentIndexing =
@@ -368,14 +349,13 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   );
 
   /** Names the thing that didn't answer, since "no answer" alone helps nobody. */
-  const providerLabel =
+  const ollamaName = ollamaUrl ? `Ollama at ${ollamaUrl}` : 'Ollama';
+  const activeProviderName =
     activeModel.provider === AIProvider.Hosted
-      ? 'Included AI'
+      ? PRODUCT_NAME
       : activeModel.provider === AIProvider.Ollama
-        ? `Ollama${ollamaUrl ? ` at ${ollamaUrl}` : ''}`
-        : activeModel.provider === AIProvider.OpenRouter
-          ? 'OpenRouter'
-          : 'the model provider';
+        ? ollamaName
+        : providerLabel(activeModel.provider);
 
   // A hosted build includes AI. Telling its users to find an OpenRouter key
   // would be wrong while the account status is merely still loading or failed.
@@ -400,19 +380,30 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     }
   })();
 
-  const providerNotice = canUseInput
-    ? null
-    : activeModel.provider === AIProvider.Hosted
-      ? 'Included AI is unavailable or your credits have run out. Check your account allowance or use your own provider. There are no automatic extra charges.'
-      : activeModel.provider === AIProvider.Ollama
-        ? `Can't reach Ollama${ollamaUrl ? ` at ${ollamaUrl}` : ''}. Make sure it's running, or switch to a cloud model — you can keep typing in the meantime.`
-        : activeModel.provider === AIProvider.OpenRouter && accountServiceHost
-          ? `Sign in to ${accountServiceHost} to use the included AI, or set up a model of your own. You can keep typing in the meantime.`
-          : activeModel.provider === AIProvider.OpenRouter && hostedBuild
-            ? "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
-            : activeModel.provider === AIProvider.OpenRouter
-              ? 'The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime.'
-              : 'No AI model provider is available. Set one up to send — you can keep typing in the meantime.';
+  const nothingSetUp = configuredProviders.length === 0;
+  const needsProvider = !configuredProviders.includes(activeModel.provider);
+  const onlyHosted = configuredProviders.every(
+    provider => provider === AIProvider.Hosted,
+  );
+  const ollamaDown =
+    activeModel.provider === AIProvider.Ollama &&
+    !canUseInput &&
+    !needsProvider;
+
+  const providerNotice =
+    canUseInput || (ollamaDown && ollamaChecking)
+      ? null
+      : ollamaDown
+        ? ollamaModels
+          ? 'Ollama has no models installed yet.'
+          : `Can't reach ${ollamaName}. Make sure it is running.`
+        : !needsProvider
+          ? `Your ${PRODUCT_NAME} credits have run out. There are no automatic extra charges.`
+          : accountServiceHost
+            ? `Sign in to ${accountServiceHost} to use its AI, or choose another provider.`
+            : hostedBuild
+              ? `Can't reach ${PRODUCT_NAME} right now. Check your connection and sign-in, then reload.`
+              : 'Choose an AI provider to get an answer.';
 
   const creditPurchaseUrl =
     canPurchaseHostedAICredits(hostedAI) &&
@@ -434,12 +425,30 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     return navigate('/app/settings?q=ai');
   };
 
+  /** Saves the choice where this chat reads it, so new chats start with it. */
+  const setAgentModel = (model: AIModelIdentifier | undefined) => {
+    const updatedAgent = { ...selectedAgent, model };
+    setSelectedAgent(updatedAgent);
+    saveAgents(agents.map(a => (a.id === updatedAgent.id ? updatedAgent : a)));
+  };
+
+  const switchToHosted = () => {
+    if (!hostedAI) return;
+
+    setDefaultChatModel({ id: hostedAI.model, provider: AIProvider.Hosted });
+    if (selectedAgent.model) setAgentModel(undefined);
+  };
+
   // Bumped to move focus into the chat input (e.g. right after picking a model).
   const [inputFocusSignal, setInputFocusSignal] = useState(0);
 
   const { tools: atomicTools } = useAtomicMCPTools({
     editModel: activeModel,
-    hosted: liveActive && !openRouterApiKey,
+    // A voice task by someone who chose Ollama stays on Ollama, edits included.
+    hosted:
+      liveActive &&
+      !openRouterApiKey &&
+      activeModel.provider !== AIProvider.Ollama,
     onResourceEdited: reportAIEdit,
   });
 
@@ -787,7 +796,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
         setRequestError(
           error instanceof Error
             ? error.message
-            : 'Could not start included AI. Please try again.',
+            : 'Could not start. Please try again.',
         );
 
         return;
@@ -914,25 +923,15 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
   useOnValueChange(() => {
     if (!chatSubject) return;
 
-    const initialAgent = getInitialAgent(false, chatSubject);
-
-    setSelectedAgent(initialAgent);
-    setActiveModel(initialAgent.model ?? defaultChatModel);
-  }, [chatSubject, defaultChatModel]);
-
-  useOnValueChange(() => {
-    if (!selectedAgent.model) {
-      setActiveModel(defaultChatModel);
-    }
-  }, [defaultChatModel]);
+    setSelectedAgent(getInitialAgent(false, chatSubject));
+  }, [chatSubject]);
 
   // Settings can edit or delete an agent while this chat remains open.
   useOnValueChange(() => {
-    const agent =
+    setSelectedAgent(
       agents.find(item => item.id === selectedAgent.id) ??
-      getInitialAgent(!chatSubject, chatSubject);
-    setSelectedAgent(agent);
-    setActiveModel(agent.model ?? defaultChatModel);
+        getInitialAgent(!chatSubject, chatSubject),
+    );
   }, [JSON.stringify(agents)]);
 
   useOnValueChange(() => {
@@ -962,11 +961,6 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     handleSubmit(autoSubmitMessage);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoSubmitMessage]);
-
-  const handleSelectAgent = (agent: AIAgent) => {
-    setSelectedAgent(agent);
-    setActiveModel(agent.model ?? defaultChatModel);
-  };
 
   const isEmptyChat = messages.length === 0;
   const totalTokensUsed = usage.input + usage.output;
@@ -1072,8 +1066,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
               hostedAI &&
               !hostedAI.consent && (
                 <span>
-                  By sending, you enable included AI. Your messages and selected
-                  document context are sent through Atomic to its AI providers.
+                  By sending, you turn on {PRODUCT_NAME} AI. Your messages and
+                  selected document context go through Atomic to its AI
+                  providers.
                 </span>
               )}
             {providerNotice && !liveActive && (
@@ -1088,23 +1083,19 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                     Buy AI credits
                   </ButtonLink>
                 )}
-                {accountServiceHost &&
-                  activeModel.provider === AIProvider.OpenRouter && (
-                    <Button onClick={() => openSaveWorkDialog()}>
-                      Sign in
-                    </Button>
-                  )}
-                <Button onClick={openAISettings}>
-                  {hostedAI?.enabled
-                    ? 'Advanced AI settings'
-                    : 'Set up a model'}
-                </Button>
+                {accountServiceHost && needsProvider && (
+                  <Button onClick={() => openSaveWorkDialog()}>Sign in</Button>
+                )}
+                {ollamaDown && hostedAI?.enabled && (
+                  <Button onClick={switchToHosted}>Use {PRODUCT_NAME}</Button>
+                )}
+                <Button onClick={openAISettings}>AI settings</Button>
               </ProviderNotice>
             )}
             {requestError && (
               <ProviderNotice role='alert'>
                 <span>
-                  {`No answer from ${providerLabel}: ${requestError}`}
+                  {`No answer from ${activeProviderName}: ${requestError}`}
                 </span>
                 {requestDetail && (
                   <details>
@@ -1330,7 +1321,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                               const agent = agents.find(
                                 item => item.id === event.target.value,
                               );
-                              if (agent) handleSelectAgent(agent);
+                              if (agent) setSelectedAgent(agent);
                             }}
                           >
                             {agents.map(agent => (
@@ -1346,12 +1337,11 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                               <MicrophoneSelect />
                             </>
                           )}
-                          <ControlLabel>Model</ControlLabel>
-                          {hostedAI?.enabled &&
-                          !openRouterApiKey &&
-                          !ollamaUrl ? (
-                            <span>Included AI · model managed by Atomic</span>
-                          ) : (
+                          {!nothingSetUp && <ControlLabel>Model</ControlLabel>}
+                          {!nothingSetUp && onlyHosted && (
+                            <span>{providerLabel(AIProvider.Hosted)}</span>
+                          )}
+                          {!onlyHosted && (
                             <ModelSelectWrapper ref={modelSelectContainerRef}>
                               <ComboBox
                                 ariaLabel='Model'
@@ -1369,24 +1359,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                                         ? AIProvider.OpenRouter
                                         : AIProvider.Ollama;
                                   const newModel = { id, provider };
-                                  setActiveModel(newModel);
 
-                                  // Persist the choice to whichever source the chat reads
-                                  // on open (`agent.model ?? defaultChatModel`), so it
-                                  // survives refreshes and new chats.
                                   if (selectedAgent.model) {
-                                    const updatedAgent = {
-                                      ...selectedAgent,
-                                      model: newModel,
-                                    };
-                                    setSelectedAgent(updatedAgent);
-                                    saveAgents(
-                                      agents.map(a =>
-                                        a.id === updatedAgent.id
-                                          ? updatedAgent
-                                          : a,
-                                      ),
-                                    );
+                                    setAgentModel(newModel);
                                   } else {
                                     setDefaultChatModel(newModel);
                                   }
@@ -1449,8 +1424,11 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                           apiKey={openRouterApiKey}
                           onConfigure={() => openAISettings()}
                           messages={messages}
-                          busy={
-                            status === 'streaming' || status === 'submitted'
+                          isBusy={() =>
+                            status === 'streaming' ||
+                            status === 'submitted' ||
+                            isCompacting ||
+                            isCompactingRef.current
                           }
                           delegate={(history, signal) =>
                             transport.runLiveTask(history, signal)

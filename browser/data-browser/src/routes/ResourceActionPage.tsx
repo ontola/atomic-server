@@ -11,6 +11,7 @@ import { ErrorLook } from '../components/ErrorLook';
 import { Main } from '../components/Main';
 import { Spinner } from '../components/Spinner';
 import { constructOpenURL, constructURL } from '../helpers/navigation';
+import { hasEmbedBack } from '../helpers/embedMode';
 import { useCurrentSubject } from '../helpers/useCurrentSubject';
 import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
@@ -67,14 +68,16 @@ export function ResourceActionPage({
       ) : (
         <Layout key={subject}>
           <Header center gap='1ch'>
-            <IconButton
-              title={`Back to ${title}`}
-              size='1.4em'
-              edgeAlign='start'
-              onClick={goBack}
-            >
-              <FaArrowLeft />
-            </IconButton>
+            {!hasEmbedBack() && (
+              <IconButton
+                title={`Back to ${title}`}
+                size='1.4em'
+                edgeAlign='start'
+                onClick={goBack}
+              >
+                <FaArrowLeft />
+              </IconButton>
+            )}
             <Title
               resource={resource}
               prefix={prefix}

@@ -648,6 +648,8 @@ pub(crate) async fn drives_to_fetch(store: &Db, home: &str) -> Result<Vec<String
             // the connected node nor a peer serves: asking each of them for
             // every such drive was hundreds of dials at start-up, all refused.
             .filter(|d| !d.subject.starts_with("http://") && !d.subject.starts_with("https://"))
+            // An app that works in one drive does not copy the others.
+            .filter(|d| store.keeps_drive(&d.subject))
             .filter(|d| seen.insert(drive_key(&d.subject)) && !arrived(store, &d.subject))
             .map(|d| d.subject),
     );
