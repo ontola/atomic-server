@@ -24,6 +24,7 @@ import 'settings_backend.dart';
 import 'device_stats.dart';
 import 'server_info.dart';
 import 'server_url.dart';
+import 'error_texts.dart';
 import 'strings.dart';
 import 'sync_widgets.dart';
 import 'theme.dart';
@@ -353,7 +354,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = '$e';
+          _error = shownError(t, e);
         });
       }
     }
@@ -404,7 +405,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       await _readServers();
       if (!mounted) return;
       setState(() =>
-          _error = t('Connecting did not finish: {why}', {'why': '$e'}));
+          _error = t('Connecting did not finish: {why}', {'why': shownError(t, e)}));
       // Best effort: the card must not call a server that answers unreachable.
       await _loadActiveDetails().catchError((_) {});
     } finally {
@@ -443,10 +444,10 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                 {
                     'provider': name,
                     'server': serverLabel(own),
-                    'why': '$failure'
+                    'why': shownError(t, failure)
                   })
             : t('Switching to {provider} did not work. {why}',
-                {'provider': name, 'why': '$failure'});
+                {'provider': name, 'why': shownError(t, failure)});
       }
     });
     if (_active != wasActive) widget.onServerChanged?.call();
@@ -515,7 +516,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       await _readServers();
       await _loadActiveDetails();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = shownError(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -530,7 +531,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     try {
       await action();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = shownError(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -1245,7 +1246,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       await widget.backend.pair(context);
       if (mounted) await _load();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = shownError(t, e));
     }
   }
 
