@@ -142,9 +142,13 @@ ${data}<script type="module"${scriptAttributes}>
 const root = document.getElementById('root');
 try {
   const sources = ${sources};
-  const load = text => import(URL.createObjectURL(new Blob([text], { type: 'text/javascript' })));
-  const plugin = await load(sources.source);
-  const { store } = await load(sources.client);
+  const load = (text, name) => {
+    const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }));
+    window.__atomicModules.push([url, name]);
+    return import(url);
+  };
+  const plugin = await load(sources.source, 'app');
+  const { store } = await load(sources.client, 'store');
   if (typeof plugin.view !== 'function') {
     throw new Error('This app exports no view() function.');
   }
@@ -180,20 +184,45 @@ window.__atomicPost = function (message) {
   window.__atomicHostPort.then(function (port) { port.postMessage(message); });
 };
 
-window.__atomicReportError = function (error, phase) {
+// The address of a module is random and says nothing: a stack has its name.
+window.__atomicModules = [];
+window.__atomicReportError = function (error, phase, where) {
   var message = error && error.message ? error.message : String(error);
+  var stack = error && error.stack ? String(error.stack) : '';
+  // A syntax error's own stack does not name the line; the event does.
+  if (where && stack.indexOf(where) < 0) stack += (stack && '\\n') + '    at ' + where;
+  window.__atomicModules.forEach(function (module) {
+    stack = stack.split(module[0]).join(module[1]);
+  });
 
   window.__atomicPost({
     type: '__atomic_plugin_error',
     phase: phase || 'runtime',
     message: message,
-    stack: error && error.stack ? String(error.stack) : undefined,
+    stack: stack || undefined,
   });
 };
 
 window.addEventListener('error', function (e) {
-  window.__atomicReportError(e.error || e.message, 'runtime');
+  var where = e.filename && e.lineno ? e.filename + ':' + e.lineno + ':' + e.colno : undefined;
+  window.__atomicReportError(e.error || e.message, 'runtime', where);
 });
+
+// What an app logs as an error it caught itself. The host keeps it for the
+// app's author and shows nobody anything.
+var consoleError = console.error;
+console.error = function () {
+  consoleError.apply(console, arguments);
+  try {
+    window.__atomicPost({
+      type: '__atomic_plugin_console',
+      message: Array.prototype.map.call(arguments, function (value) {
+        if (value && value.message) return String(value.name || 'Error') + ': ' + value.message;
+        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+      }).join(' ').slice(0, 1000),
+    });
+  } catch (e) {}
+};
 
 window.addEventListener('unhandledrejection', function (e) {
   window.__atomicReportError(e.reason, 'runtime');

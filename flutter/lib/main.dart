@@ -17,6 +17,7 @@ import 'package:atomic_chat/atomic_chat.dart'
         ToastController,
         ToastHost,
         defaultAttachmentPicker;
+import 'languages.dart';
 import 'assistant/atomic_assistant_api.dart';
 import 'assistant/file_attachment_picker.dart';
 import 'atomic/account_store.dart';
@@ -36,6 +37,7 @@ import 'theme.dart';
 import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
 import 'atomic/device_data.dart';
+import 'atomic/drive_server.dart';
 import 'atomic/get_started.dart';
 import 'atomic/network_meter.dart';
 import 'atomic/peer_sync_host.dart';
@@ -214,6 +216,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     networkChannel.setMethodCallHandler((call) async {
       if (call.method != 'changed') return;
       AtomicClient.peerSearchAgain();
+      // A drive opened without a network is still on the previous server.
+      unawaited(connectDriveServer());
       unawaited(VaultBackupHost.instance.networkChanged());
     });
     // A cold start resumes in the sign-in screen (`_tryAutoLogin`); this one
@@ -540,6 +544,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
             Brightness.dark,
     };
     return MaterialApp(
+supportedLocales: appLocales,
+ localizationsDelegates: appLocalizations,
       scrollBehavior: const AppScrollBehavior(),
       navigatorKey: _navKey,
       builder: (context, child) => AtomicSystemBars(

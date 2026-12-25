@@ -14,9 +14,11 @@
 //! that table on the first Play; until then there is nothing to start here.
 
 mod add;
+mod list;
 mod routines;
 
 pub use add::{add_task, refine_task, Refinement};
+pub use list::{is_task, list_tasks, mark_done};
 
 use super::{
     create::{child_builder, create_and_push},
@@ -216,6 +218,35 @@ pub fn is_done(resource: &Resource, clock: Clock) -> bool {
 /// of a repeating one (`progress`) is met or skipped for this period.
 fn is_closed(resource: &Resource, progress: Option<&routines::Progress>, clock: Clock) -> bool {
     progress.map_or_else(|| is_done(resource, clock), |p| p.hidden())
+}
+
+/// Where a task stands for `agent` now.
+struct Standing {
+    progress: Option<routines::Progress>,
+    /// Nothing is left to do on it: see [`is_closed`] and [`tick_counts`].
+    closed: bool,
+    /// The task it is a subtask of.
+    parent: Option<Resource>,
+    /// The open subtask of a finished task is no work.
+    parent_closed: bool,
+}
+
+impl Standing {
+    async fn of(store: &Db, resource: &Resource, agent: &str, clock: Clock) -> Self {
+        let progress = routines::progress(resource, agent, clock);
+        let parent = parent_task(store, resource).await;
+        let closed = is_closed(resource, progress.as_ref(), clock)
+            && tick_counts(resource, parent.as_ref(), agent, clock);
+        let parent_closed = parent
+            .as_ref()
+            .is_some_and(|p| is_closed(p, routines::progress(p, agent, clock).as_ref(), clock));
+        Self {
+            progress,
+            closed,
+            parent,
+            parent_closed,
+        }
+    }
 }
 
 /// Whether a row with these class columns is a task (`isTaskRow`).
@@ -529,22 +560,14 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
             continue;
         };
         // The index can lag a change that unassigned it.
-        let progress = routines::progress(&resource, agent, clock);
         if !is_assigned_to(&resource, agent) {
             continue;
         }
-        let parent = parent_task(store, &resource).await;
-        if is_closed(&resource, progress.as_ref(), clock)
-            && tick_counts(&resource, parent.as_ref(), agent, clock)
-        {
+        let standing = Standing::of(store, &resource, agent, clock).await;
+        if standing.closed || standing.parent_closed {
             continue;
         }
-        // The open subtask of a finished task is no work.
-        if parent
-            .is_some_and(|p| is_closed(&p, routines::progress(&p, agent, clock).as_ref(), clock))
-        {
-            continue;
-        }
+        let progress = standing.progress;
         let link = task_link(store, &resource, &subject).await;
         let parent = text(&resource, urls::PARENT);
         let drive = drives.of(store, &resource);
@@ -626,13 +649,6 @@ pub async fn my_tasks(store: &Db, agent: &str, clock: Clock) -> AtomicResult<Vec
 /// turn a document or a message into one. A drive's own class can be missing on
 /// this device; then what the row holds decides.
 fn shows_as_task(resource: &Resource, class: Option<&Resource>) -> bool {
-    let has_column = |class: &Resource| {
-        text(class, urls::SHORTNAME) == "task"
-            || [urls::REQUIRES, urls::RECOMMENDS]
-                .iter()
-                .flat_map(|p| class.get_subjects(p))
-                .any(|p| p == STATUS || p == REPEAT)
-    };
     let has_status = || {
         let statuses = resource.get_subjects(STATUS);
         statuses
@@ -641,7 +657,7 @@ fn shows_as_task(resource: &Resource, class: Option<&Resource>) -> bool {
     };
     has_status()
         || match class {
-            Some(class) => has_column(class),
+            Some(class) => class_has_tasks(class),
             None => {
                 Subject::from(super::rows::first_class(resource).as_str()).is_did()
                     && [REPEAT, DUE_DATE, COMPLETED_AT]
@@ -649,6 +665,15 @@ fn shows_as_task(resource: &Resource, class: Option<&Resource>) -> bool {
                         .any(|p| resource.get(p).is_ok())
             }
         }
+}
+
+/// Whether the resources of `class` are tasks, see [`shows_as_task`].
+fn class_has_tasks(class: &Resource) -> bool {
+    text(class, urls::SHORTNAME) == "task"
+        || [urls::REQUIRES, urls::RECOMMENDS]
+            .iter()
+            .flat_map(|p| class.get_subjects(p))
+            .any(|p| p == STATUS || p == REPEAT)
 }
 
 /// Adds what a list shows of its tasks to `rows` ([`super::lists`]): `task`
@@ -934,13 +959,38 @@ async fn write_done(
     clock: Clock,
 ) -> AtomicResult<bool> {
     let store = node.db();
+    let actor = store.get_default_agent()?.subject.to_string();
+    let changed = mark(store, &mut resource, &actor, done, &check, clock).await?;
+    if changed {
+        super::save_and_push(node, pusher, &mut resource).await?;
+    }
+    if done && !check.skip {
+        let subject = resource.get_subject().to_string();
+        // The task is done whatever happens to its timer.
+        if let Err(e) = pause_timer_of(node, pusher, Some(&subject), check.at, clock).await {
+            tracing::warn!("Could not pause the timer of a finished task: {e}");
+        }
+    }
+    Ok(changed)
+}
+
+/// Writes done or open into `resource` as `actor`: a check-in of a repeating
+/// task, and what [`project_done`] makes the task show. Returns whether
+/// anything changed; saving is up to the caller.
+async fn mark(
+    store: &Db,
+    resource: &mut Resource,
+    actor: &str,
+    done: bool,
+    check: &routines::CheckIn<'_>,
+    clock: Clock,
+) -> AtomicResult<bool> {
     let mut changed = false;
     // What this makes of the task itself, and since when; a personal goal
     // leaves it as it is.
     let mut state = Some((done, check.at));
-    if frequency(&resource).is_some() {
-        let actor = store.get_default_agent()?.subject.to_string();
-        (changed, state) = match routines::check(&mut resource, &actor, clock, &check, done)? {
+    if frequency(resource).is_some() {
+        (changed, state) = match routines::check(resource, actor, clock, check, done)? {
             routines::Edit::Unchanged => (false, None),
             routines::Edit::Individual => (true, None),
             routines::Edit::Shared(completed) => (
@@ -952,25 +1002,14 @@ async fn write_done(
     // A tick from an earlier round of the parent is still on a subtask that is
     // open now: this one needs its own time.
     if done && resource.get(COMPLETED_AT).is_ok() {
-        let parent = parent_task(store, &resource).await;
-        let actor = store.get_default_agent()?.subject.to_string();
-        if !tick_counts(&resource, parent.as_ref(), &actor, clock) {
+        let parent = parent_task(store, resource).await;
+        if !tick_counts(resource, parent.as_ref(), actor, clock) {
             resource.set_unsafe(COMPLETED_AT.into(), Value::Timestamp(check.at))?;
             changed = true;
         }
     }
     if let Some((done, at)) = state {
-        changed |= project_done(store, &mut resource, done, at, clock).await?;
-    }
-    if changed {
-        super::save_and_push(node, pusher, &mut resource).await?;
-    }
-    if done && !check.skip {
-        let subject = resource.get_subject().to_string();
-        // The task is done whatever happens to its timer.
-        if let Err(e) = pause_timer_of(node, pusher, Some(&subject), check.at, clock).await {
-            tracing::warn!("Could not pause the timer of a finished task: {e}");
-        }
+        changed |= project_done(store, resource, done, at, clock).await?;
     }
     Ok(changed)
 }

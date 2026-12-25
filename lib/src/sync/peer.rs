@@ -76,8 +76,6 @@ pub fn get_node_id() -> Option<&'static str> {
     NODE_ID.get().map(|s| s.as_str())
 }
 
-/// Key used to persist the Iroh secret key in the DB.
-const IROH_SECRET_KEY: &[u8] = b"_iroh_secret_key";
 const DEVICE_NAME_KEY: &[u8] = b"_device_name";
 
 /// Get the persisted device name.
@@ -98,37 +96,6 @@ pub fn set_device_name(store: &Db, name: &str) {
         DEVICE_NAME_KEY,
         name.as_bytes(),
     );
-}
-
-/// Load or generate a persistent Iroh secret key.
-/// Stored in the DB so the NodeID survives app restarts.
-fn load_or_create_secret_key(store: &Db) -> iroh::SecretKey {
-    if let Ok(Some(bytes)) = store
-        .kv
-        .get(crate::db::trees::Tree::PluginMeta, IROH_SECRET_KEY)
-    {
-        if bytes.len() == 32 {
-            let mut arr = [0u8; 32];
-            arr.copy_from_slice(&bytes);
-            // Same 32-byte Ed25519 seed as iroh 0.35 wrote, so the NodeID
-            // (its public key) is unchanged across the upgrade.
-            return iroh::SecretKey::from_bytes(&arr);
-        }
-    }
-    // Generate and persist. Flush immediately: kv writes use Durability::None
-    // (no fsync per commit), which redb rolls back on an unclean kill unless a
-    // later durable commit lands. This node's identity is written exactly once
-    // and must survive the very next app kill — otherwise every restart mints a
-    // new NodeID, the paired server is effectively a stranger again, and the
-    // user has to re-scan the QR. A one-time fsync here is well worth that.
-    let key = iroh::SecretKey::generate();
-    let _ = store.kv.insert(
-        crate::db::trees::Tree::PluginMeta,
-        IROH_SECRET_KEY,
-        &key.to_bytes(),
-    );
-    let _ = store.flush();
-    key
 }
 
 // The endpoint is process-wide. Remember background startup even before
@@ -153,10 +120,24 @@ pub fn set_auto_connect_enabled(enabled: bool) {
 /// Waits for the relay connection to be established before returning,
 /// so that other peers can discover and connect to us immediately.
 /// After [`stop`] it opens a new endpoint under the same NodeID.
+///
+/// For a server: its NodeID goes wherever its store goes. An app on somebody's
+/// own computer calls [`start_on`].
 pub async fn start(store: Db) -> anyhow::Result<(NodeId, Router)> {
+    start_on(store, None).await
+}
+
+/// [`start`] on the computer `machine` ([`super::machine::fingerprint`]): a
+/// store that was copied from another computer gets a NodeID of its own. With
+/// `None` the NodeID always stays.
+pub async fn start_on(
+    store: Db,
+    machine: Option<super::machine::Fingerprint>,
+) -> anyhow::Result<(NodeId, Router)> {
     crate::client::install_default_crypto_provider();
     let _turn = LIFECYCLE.lock().await;
-    let secret_key = load_or_create_secret_key(&store);
+    let secret_key =
+        super::node_key::load(&store, machine, super::node_key::recently_published).await;
     // mDNS lookup is built here rather than handed to the builder, so
     // `local_directory::listen` can subscribe to what it hears.
     let mdns = iroh_mdns_address_lookup::MdnsAddressLookup::builder()
@@ -6717,9 +6698,14 @@ mod identity_format_tests {
     async fn a_stored_secret_key_keeps_its_node_id() {
         let db = Db::init_temp("identity_format_secret").await.unwrap();
         db.kv
-            .insert(crate::db::trees::Tree::PluginMeta, IROH_SECRET_KEY, &SEED)
+            .insert(
+                crate::db::trees::Tree::PluginMeta,
+                crate::sync::node_key::IROH_SECRET_KEY,
+                &SEED,
+            )
             .unwrap();
-        let key = load_or_create_secret_key(&db);
+        let key =
+            crate::sync::node_key::load(&db, None, crate::sync::node_key::recently_published).await;
         assert_eq!(key.to_bytes(), SEED, "the stored seed is used as is");
         assert_eq!(key.public().to_string(), NODE_ID);
         // The same public key ed25519-dalek 2 (iroh 0.35's) derives.

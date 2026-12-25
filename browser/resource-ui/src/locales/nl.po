@@ -13651,10 +13651,6 @@ msgstr "Openen in je browser"
 msgid "This app was signed in through another device, so it cannot do this. Open the link in a browser where you are signed in to your account."
 msgstr "Deze app is ingelogd via een ander apparaat en kan dit daarom niet doen. Open de link in een browser waarin je bent ingelogd op je account."
 
-#: ../data-browser/src/helpers/managed/vaultAutoBackup.ts
-msgid "Cloud Vault could only restore part of this workspace. Some history or files could not be opened."
-msgstr "Cloud Vault kon deze werkruimte maar gedeeltelijk herstellen. Een deel van de geschiedenis of bestanden kon niet worden geopend."
-
 #. 0: syncChange.progress.done.toLocaleString(); 1: syncChange.progress.total.toLocaleString()
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Downloading to this device: {0} of {1} items…"
@@ -18697,6 +18693,11 @@ msgstr "Deze app is bijgewerkt. Vernieuw om de nieuwe versie te gebruiken."
 msgid "Refresh"
 msgstr "Vernieuwen"
 
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "De server heeft de nieuwe app geweigerd, dus hij staat alleen op dit apparaat: {0}"
+
 #: ../data-browser/src/helpers/driveLoadReason.ts
 msgid "This drive isn’t on this device yet. Open it to restore or sync it."
 msgstr "Deze schijf staat nog niet op dit apparaat. Open de schijf om die te herstellen of te synchroniseren."
@@ -18793,3 +18794,15 @@ msgstr "De laatste wijziging die we kennen is van {0}."
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "We can't tell who changed it."
 msgstr "We weten niet wie hem heeft veranderd."
+
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "Putting your documents in place…"
+msgstr "Je documenten worden op hun plek gezet…"
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Some files could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Sommige bestanden konden niet worden hersteld. Er is niets uit je back-up verwijderd en je kunt veilig opnieuw herstellen."
+
+#: ../data-browser/src/helpers/managed/incompleteRestore.ts
+msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
+msgstr "Een deel van de geschiedenis van je documenten kon niet worden hersteld. Er is niets uit je back-up verwijderd en je kunt veilig opnieuw herstellen."

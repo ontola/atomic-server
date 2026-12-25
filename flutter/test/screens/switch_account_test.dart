@@ -138,7 +138,7 @@ void main() {
     await tester.tap(find.text('Sign in with a secret'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('signin-secret')), secret);
-    await tester.tap(find.text('Sign In'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
   }
 

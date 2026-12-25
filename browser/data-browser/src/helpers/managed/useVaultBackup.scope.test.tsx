@@ -2,7 +2,11 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { useVaultBackup } from './useVaultBackup';
-import { isBackedUpInVault, onVaultChanged } from './vaultAutoBackup';
+import {
+  followRestoredFiles,
+  isBackedUpInVault,
+  onVaultChanged,
+} from './vaultAutoBackup';
 import * as vault from './vault';
 import * as session from './session';
 
@@ -105,6 +109,18 @@ it.each([
       await hook.result.current.refresh();
     });
     expect(hook.result.current.missingFiles).toBe(expected * 2);
+
+    // After a restore they come in by themselves: not missing meanwhile.
+    const files = Promise.withResolvers<undefined>();
+    followRestoredFiles('atomic:files', 'atomic:agent:test', files.promise);
+    await act(async () => {
+      await hook.result.current.refresh();
+    });
+    expect(hook.result.current.missingFiles).toBe(0);
+    files.resolve(undefined);
+    await waitFor(() =>
+      expect(hook.result.current.missingFiles).toBe(expected * 2),
+    );
     hook.unmount();
     vi.restoreAllMocks();
   },

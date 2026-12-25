@@ -7,15 +7,14 @@ use super::{
     BLOCKED, DOING, DONE, DUE_DATE, REPEAT, REPEAT_ON, STATUS, TODO,
 };
 use crate::{
-    agents::Agent,
+    agents::{Agent, ForAgent},
     host::{onboarding::BOARD_ID, save_and_push},
     urls,
-    values::json_to_value,
+    verbs::{row_defaults, LocalStore, ROW_DEFAULTS},
 };
-use serde_json::{json, Value as Json};
+use serde_json::json;
 
 const BODY: &str = "https://atomicdata.dev/task/v1/body";
-const ROW_DEFAULTS: &str = "https://atomicdata.dev/properties/table-row-defaults";
 const MAX_TITLE: usize = 200;
 const DAY_MS: i64 = 86_400_000;
 
@@ -67,11 +66,13 @@ pub async fn add_task(
         None => create_task_table(node, pusher, &agent, &drive).await?,
     };
 
+    // Never fetched: what is not on this device is left out.
+    let local = LocalStore(store, ForAgent::Sudo);
     let mut row = child_builder(
         table.get_subject().as_str(),
         &text(&table, urls::CLASSTYPE_PROP),
     );
-    for (property, value) in row_defaults(store, &table).await {
+    for (property, value) in row_defaults(&local, &table).await {
         row.set(property, value);
     }
     let title = title_of(said);
@@ -251,31 +252,6 @@ async fn create_task_table(
     node.db().get_resource(&table.as_str().into()).await
 }
 
-/// What a new row of `table` starts with (`withTableRowDefaults`). One that
-/// can't be read is left out: it must not stop the task.
-async fn row_defaults(store: &Db, table: &Resource) -> Vec<(String, Value)> {
-    let defaults: Json = match table.get(ROW_DEFAULTS) {
-        Ok(Value::Json(map)) => map.clone(),
-        Ok(other) => serde_json::from_str(&other.to_string()).unwrap_or_default(),
-        Err(_) => return Vec::new(),
-    };
-    let mut out = Vec::new();
-    for (property, value) in defaults.as_object().cloned().unwrap_or_default() {
-        // Never fetched. A list without its property here is a list of
-        // subjects, such as the status.
-        let held = store.has_stored_resource(&Subject::from(property.as_str()));
-        let datatype = match held {
-            true => store.get_property(&property).await.map(|p| p.data_type),
-            false if value.is_array() => Ok(DataType::ResourceArray),
-            false => continue,
-        };
-        if let Ok(Ok(value)) = datatype.map(|datatype| json_to_value(value, &datatype)) {
-            out.push((property, value));
-        }
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::{add_subtask, my_tasks, set_done};
@@ -284,6 +260,7 @@ mod tests {
         test_support::{at, Device},
         NoPush,
     };
+    use serde_json::Value as Json;
 
     const NOW: i64 = 1_800_000_000_000;
 

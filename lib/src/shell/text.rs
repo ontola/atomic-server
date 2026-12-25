@@ -33,7 +33,7 @@ const COMMANDS: &[(&str, &str, Run)] = &[
     ("false", "false                         fail", |_, _| 1),
     ("grep", "grep [-ivcnoqwxEFP] [-m N] [-A N] [-B N] [-e] PATTERN [FILE...]   lines that match", grep),
     ("head", "head [-n N | -N | -c N] [FILE...]   the first lines (default 10); -n -N: all but the last N", head),
-    ("ls", "ls [-l] [PATH...]             scratch files (with a subject or no argument: the resources in a drive or folder)", ls),
+    ("ls", "ls [-l] [PATH...]             scratch files (with a subject or no path: the resources in a drive or folder)", ls),
     ("mkdir", "mkdir [-p] DIR...             accepted; the scratch space has no real directories", |_, _| 0),
     ("printf", "printf FORMAT [ARG...]        formatted text: %s %d %i %f %x %o %c %b %%, with width and precision", printf),
     ("rm", "rm [-rf] FILE...              remove scratch files", rm),

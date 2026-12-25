@@ -27,7 +27,39 @@ interface PendingKey {
 }
 type Delivered = Pick<PendingKey, 'drive' | 'app'>;
 const listeners = new WeakMap<Store, Set<(app: Delivered) => void>>();
+const working = new WeakMap<Store, Map<string, Promise<boolean>>>();
 const wakeups = new WeakMap<Store, () => void>();
+
+const workId = ({ drive, app }: Delivered) => JSON.stringify([drive, app]);
+
+/** What this page is doing to give the app a key, if anything. Resolves to
+ *  whether the server holds one then. */
+export function appKeyWork(
+  store: Store,
+  app: Delivered,
+): Promise<boolean> | undefined {
+  return working.get(store)?.get(workId(app));
+}
+
+/**
+ * Registers `work` as {@link appKeyWork}, so an app gets one key however many
+ * of its writes ask for it. Those writes wait for it, so a key delivered
+ * meanwhile does not reload the open app.
+ */
+export function trackAppKeyWork(
+  store: Store,
+  app: Delivered,
+  work: Promise<boolean>,
+): Promise<boolean> {
+  let all = working.get(store);
+  if (!all) working.set(store, (all = new Map()));
+  const requests = all;
+  const id = workId(app);
+  const tracked = work.finally(() => requests.delete(id));
+  requests.set(id, tracked);
+
+  return tracked;
+}
 
 function endpoint(store: Store): string {
   return `${store.getServerUrl().replace(/\/$/, '')}/app-agent`;
@@ -88,21 +120,15 @@ async function encryptionKey(raw: Uint8Array): Promise<CryptoKey> {
   );
 }
 
-/** Never a synced resource: only encrypted, owner-bound browser storage. */
+/**
+ * Never a synced resource: only encrypted, owner-bound browser storage.
+ * Resolves to whether the server took the key now; otherwise it is refused for
+ * good or `startAppKeyRecovery` tries again.
+ */
 export async function handOverAppKey(
   store: Store,
-  options: {
-    drive: string;
-    app: string;
-    secret: string;
-    /**
-     * Do not tell the subscribers, who reload an open app: it is in the middle
-     * of the write that this key is for. Only for this first attempt: a key that
-     * is delivered later does reload an open app, once.
-     */
-    quiet?: boolean;
-  },
-): Promise<void> {
+  options: { drive: string; app: string; secret: string },
+): Promise<boolean> {
   const owner = store.getAgent()?.subject;
   if (!owner) throw new Error('Sign in to give an app its key');
   const pending: PendingKey = {
@@ -126,7 +152,7 @@ export async function handOverAppKey(
   await set(pending.id, pending);
 
   try {
-    await deliver(store, pending, options.secret, true, options.quiet);
+    return await deliver(store, pending, options.secret, true);
   } finally {
     wakeups.get(store)?.();
   }
@@ -172,13 +198,13 @@ async function deliver(
   pending: PendingKey,
   secret: string,
   initial = false,
-  quiet = false,
 ): Promise<boolean> {
   if (!contextMatches(store, pending) || !ready(store)) return false;
   const agent = store.getAgent()!;
-  const capability = await probe(store, pending);
   // Old nodes silently ignore unknown POST fields. Never replay a secret to
-  // one: it could overwrite a replacement or resurrect a revoked identity.
+  // one: it could overwrite a replacement or resurrect a revoked identity. A
+  // key that was just made replaces none, so it goes without asking.
+  const capability = initial ? undefined : await probe(store, pending);
   if (capability?.handover !== PROTOCOL && !initial)
     throw new Error('Update this node to resume app identity handovers.');
   const appAgent = await Agent.fromSecret(secret);
@@ -226,15 +252,20 @@ async function deliver(
     );
   await del(pending.id);
 
-  if (!quiet && contextMatches(store, pending)) {
+  // Subscribers reload an open app, which is no use while its writes wait.
+  if (!appKeyWork(store, pending) && contextMatches(store, pending)) {
     for (const listener of listeners.get(store) ?? []) listener(pending);
   }
 
   return true;
 }
 
-/** Retry only the active owner's handovers to the node they selected at install. */
-export async function retryPendingAppKeys(store: Store): Promise<boolean> {
+/** Retry only the active owner's handovers to the node they selected at install,
+ *  of every app or of `only` one. Resolves to whether to try again later. */
+export async function retryPendingAppKeys(
+  store: Store,
+  only?: Delivered,
+): Promise<boolean> {
   if (!store.getAgent() || !ready(store)) return false;
   let retry = false;
 
@@ -244,7 +275,8 @@ export async function retryPendingAppKeys(store: Store): Promise<boolean> {
     if (
       pending.version !== 1 ||
       pending.id !== id ||
-      !contextMatches(store, pending)
+      !contextMatches(store, pending) ||
+      (only && workId(pending) !== workId(only))
     )
       continue;
 

@@ -592,6 +592,17 @@ pub fn latest_commit_id(store: &Db, subject: &str) -> Option<String> {
     Some(crate::identifiers::commit_subject(&signature))
 }
 
+/// When the newest retained envelope of a resource was made (ms), from the
+/// row key alone.
+pub fn latest_change_ms(store: &Db, subject: &str) -> Option<i64> {
+    let (key, _) = store
+        .kv
+        .scan_prefix(Tree::Envelopes, &prefix(subject))
+        .filter_map(|entry| entry.ok())
+        .last()?;
+    parse_key(&key).map(|(_, created_at, _)| created_at)
+}
+
 /// The id of the genesis commit of a resource whose id was derived from it
 /// (its row is kept; see [`genesis_envelope_from_row`]).
 pub fn genesis_commit_id(subject: &str) -> Option<String> {
@@ -744,7 +755,9 @@ pub async fn import_envelope_with(
     if actual != expected {
         return Err(format!("envelope is about {actual}, not {expected}").into());
     }
-    commit.validate_signature(store).await?;
+    // Looked up before the signature is checked, which is the costly part.
+    // Nothing is written for one that is here already or that a newer one
+    // replaced, so what it claims does not matter.
     let signature = commit
         .signature
         .as_deref()
@@ -785,6 +798,7 @@ pub async fn import_envelope_with(
             });
         }
     }
+    commit.validate_signature(store).await?;
     ops.push(Operation {
         tree: Tree::Envelopes,
         method: Method::Insert,

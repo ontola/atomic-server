@@ -456,7 +456,7 @@ Devices sync via [Iroh](https://iroh.computer) QUIC connections. The transport i
 ### Node identity
 
 - `did:ad:node:<hex>` — URI format for Iroh NodeIDs, used in QR codes and UI.
-- NodeIDs are persistent — derived from a secret key stored in redb (`Tree::PluginMeta`).
+- NodeIDs are persistent — derived from a secret key stored in redb (`Tree::PluginMeta`). Apps start with `peer::start_on(store, machine::fingerprint())`, so a store copied to another computer gets a new one; servers use `peer::start` and keep it (`lib/src/sync/node_key.rs`).
 - Known peers are also stored in `Tree::PluginMeta` as a JSON array.
 
 ## Testing

@@ -151,8 +151,8 @@ describe('installCatalogApp', () => {
     served();
     const { app } = await installing;
     expect(creating).toBe(true);
-    // Where it came from goes in the commit that finishes the app.
-    expect(saved.filter(subject => subject === app)).toHaveLength(2);
+    // Where it came from goes in the one commit that makes the app.
+    expect(saved.filter(subject => subject === app)).toHaveLength(1);
     expect(
       await readInstalledCatalogApps(store, 'drive', async property =>
         [...resources].filter(([, r]) => r[property]).map(([s]) => s),
