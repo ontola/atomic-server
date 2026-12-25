@@ -1116,6 +1116,10 @@ msgid "Changes to this drive go to the server in use. Every drive has its own."
 msgstr "Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive punya servernya sendiri."
 
 #: ../lib/src/server_settings_section.dart
+msgid "Switching copies this drive to the new server."
+msgstr "Saat beralih, drive ini disalin ke server baru."
+
+#: ../lib/src/server_settings_section.dart
 msgid "Connect by address"
 msgstr ""
 

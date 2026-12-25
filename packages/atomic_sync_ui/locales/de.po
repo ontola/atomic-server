@@ -1116,6 +1116,10 @@ msgid "Changes to this drive go to the server in use. Every drive has its own."
 msgstr "Änderungen an diesem Laufwerk gehen an den verwendeten Server. Jedes Laufwerk hat seinen eigenen."
 
 #: ../lib/src/server_settings_section.dart
+msgid "Switching copies this drive to the new server."
+msgstr "Beim Wechsel wird dieses Laufwerk auf den neuen Server kopiert."
+
+#: ../lib/src/server_settings_section.dart
 msgid "Connect by address"
 msgstr ""
 

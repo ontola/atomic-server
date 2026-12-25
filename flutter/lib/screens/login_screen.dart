@@ -271,8 +271,9 @@ class LoginScreenState extends State<LoginScreen> {
         _lookup = AtomicClient.discoveryLog.join('\n');
         if (found != null) {
           // Remember where it lives, so the next start reconnects there. Found,
-          // not chosen: the account's answer replaces it on a later start.
-          await AtomicSession.setActiveServer(found, chosen: false);
+          // not chosen: the account's answer replaces it on a later start. A
+          // server the person picked before stays a pick.
+          await AtomicSession.useDriveServer(found);
           await AtomicSession.saveDrive(wanted);
           if (await _driveReady()) {
             _done();

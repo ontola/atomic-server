@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/atomic/drive_server.dart';
-import 'package:atomic_app/atomic/provider_switch.dart';
+import 'package:atomic_app/atomic/move_drive.dart';
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,7 +56,7 @@ class _Bridge {
 
   Future<void> close() async => session = null;
 
-  Future<void> move([String url = _node]) => switchToProvider(url,
+  Future<void> move([String url = _node]) => moveDriveTo(url,
       answers: (url) async => !down.contains(url),
       open: open,
       push: push,
