@@ -162,4 +162,22 @@ describe('Ollama in a chat', () => {
     expect(text).toBe('Made.');
     expect(errors).toEqual([]);
   });
+
+  it('leaves out old tool output when the context fills up', async () => {
+    const steps = 12;
+    const { bodies } = await reply(
+      Array.from({ length: steps }, () => [calls('look', {}), done]),
+      {
+        look: tool({
+          inputSchema: z.object({}),
+          execute: async () => 'x'.repeat(9000),
+        }),
+      },
+      { contextLength: 16_000 },
+    );
+
+    expect(bodies).toHaveLength(steps + 1);
+    expect(Math.max(...bodies.map(body => body.length))).toBeLessThan(48_000);
+    expect(bodies.at(-1)).toContain('call look again');
+  });
 });

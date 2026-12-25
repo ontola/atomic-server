@@ -17,6 +17,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Ollama gets a context window that fits the assistant's instructions (up to 65,536 tokens, or what the model's own `num_ctx` says). Before, Ollama used its default and could silently drop the start of the conversation.
 - An app that writes the name of an option in a select column is told what to write instead, with the options to choose from. The assistant uses that to fix its app; before, the error only said "Not an array". It also sees more of what an app shows when it tries it, and when that text was cut off.
 - When Ollama breaks off a reply because it can't read what the model wrote, that step is tried once more by itself. If it fails again, the chat says why and **Try again** goes on from there. Before, the reply just stopped, as if it was finished.
+- A long reply of the assistant, such as one that builds an app in many steps, stays within what the model can remember. Old steps are sent in short form once it fills up. Before, a local model could forget the start of the conversation, or use more and more memory. What you see in the chat stays complete.
 - `@tomic/lib`: `createApp` works without `source`, `addAppTable` adds a table to the ones an app's view finds in `getData()`, and `appBuildingSince` and `setAppBuilding` read and set whether an app is still being built.
 
 - Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places.

@@ -513,6 +513,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     ollamaURL: ollamaEndpoint,
     selectedAgent,
     model: activeModel,
+    contextLength: modelContextLength,
     additionalSystemPrompt: selectedAgent.skillsEnabled
       ? getSkillsSystemPromptPart()
       : undefined,

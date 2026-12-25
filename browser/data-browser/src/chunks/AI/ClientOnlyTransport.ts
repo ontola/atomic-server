@@ -4,11 +4,13 @@ import {
   stepCountIs,
   streamText,
   type ChatTransport,
+  type PrepareStepFunction,
   type ToolSet,
   type UIMessageChunk,
 } from 'ai';
 import { modelMessagesWithToolRecovery } from './toolHistory';
 import { usageMetadata } from './usageMetadata';
+import { trimToContext, type Trimmed } from './trimToContext';
 import { AIProvider } from '@components/AI/aiContstants';
 import {
   type AIAgent,
@@ -35,6 +37,8 @@ export interface ClientOnlyTransportOptions {
   ollamaURL?: string;
   selectedAgent: AIAgent;
   model: AIModelIdentifier;
+  /** In tokens; undefined when it is not known. */
+  contextLength?: number;
   tools: ToolSet;
   addContextToMessages: (
     messages: AtomicUIMessage[],
@@ -49,6 +53,8 @@ export interface ClientOnlyTransportOptions {
  * A transport layer for the useChat hook that handles text streaming internally instead of relying on a server.
  */
 export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
+  private trimmed: Trimmed = new Map();
+
   public constructor(
     private options: ClientOnlyTransportOptions,
     private idGenerator: () => string,
@@ -73,6 +79,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     const prepared = await this.options.addContextToMessages(
       trimToLastSummary(messages),
     );
+    const system = `${await this._prepareSystemPrompt(this.options.selectedAgent.systemPrompt)}\nYou are handling a delegated request from a live voice conversation. Use the latest user request and its corrections. Perform only requested actions. Return a brief factual result suitable for speech, including whether actions actually succeeded.`;
     const result = await generateText({
       model:
         this.options.openRouterAPIKey ||
@@ -80,8 +87,9 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
           ? this.getModel(this.options.model)
           : hostedVoiceModel(),
       messages: await modelMessagesWithToolRecovery(prepared),
-      system: `${await this._prepareSystemPrompt(this.options.selectedAgent.systemPrompt)}\nYou are handling a delegated request from a live voice conversation. Use the latest user request and its corrections. Perform only requested actions. Return a brief factual result suitable for speech, including whether actions actually succeeded.`,
+      system,
       tools: this.options.tools,
+      prepareStep: await this.keepWithinContext(system),
       abortSignal,
       maxRetries: 0,
       stopWhen: stepCountIs(8),
@@ -107,17 +115,22 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     const maxSteps =
       this.options.model.provider === AIProvider.Hosted ? 8 : 1000;
 
+    const system = await this._prepareSystemPrompt(agent.systemPrompt);
+    const trim = await this.keepWithinContext(system);
+
     const result = streamText({
       messages: await modelMessagesWithToolRecovery(transformedMessages),
       model: this.getModel(this.options.model),
-      system: await this._prepareSystemPrompt(agent.systemPrompt),
+      system,
       tools: this.options.tools,
       abortSignal,
       stopWhen: stepCountIs(maxSteps),
       // Included AI stops after a few steps. A run that spent them all on tool
       // calls ended with no words at all, so the last step may only write.
-      prepareStep: ({ stepNumber }) =>
-        stepNumber >= maxSteps - 1 ? { toolChoice: 'none' } : undefined,
+      prepareStep: async step => ({
+        ...(await trim?.(step)),
+        ...(step.stepNumber >= maxSteps - 1 ? { toolChoice: 'none' } : {}),
+      }),
       maxRetries: this.options.model.provider === AIProvider.Hosted ? 0 : 2,
       ...this.getParameters(agent, this.options.model),
     });
@@ -142,6 +155,16 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
 
   public async reconnectToStream(): Promise<ReadableStream<UIMessageChunk> | null> {
     return null;
+  }
+
+  private async keepWithinContext(
+    system: string,
+  ): Promise<PrepareStepFunction | undefined> {
+    const { contextLength, tools } = this.options;
+
+    return contextLength
+      ? trimToContext(contextLength, { system, tools }, this.trimmed)
+      : undefined;
   }
 
   private getModel(model: AIModelIdentifier) {
