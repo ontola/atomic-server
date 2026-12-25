@@ -705,10 +705,6 @@ msgstr "Tidak ada `subject`, `path`, atau `href` yang diteruskan ke AtomicLink i
 msgid "Still loading…"
 msgstr "Masih memuat…"
 
-#: ../data-browser/src/views/ResourcePage.tsx
-msgid "Check the browser console for details, or try navigating back."
-msgstr "Periksa konsol browser untuk detailnya, atau coba kembali ke halaman sebelumnya."
-
 #: ../data-browser/src/routes/RootRoutes.tsx
 msgid "404 Not found"
 msgstr "404 Tidak ditemukan"
@@ -909,7 +905,7 @@ msgid "I already have an account"
 msgstr "Saya sudah memiliki akun"
 
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
-#: ../data-browser/src/views/ErrorPage.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
@@ -918,19 +914,9 @@ msgstr "Saya sudah memiliki akun"
 msgid "Retry"
 msgstr "Coba lagi"
 
-#. 0: label
-#: ../data-browser/src/views/ErrorPage.tsx
-msgid "Could not open {0}"
-msgstr "Tidak dapat membuka {0}"
-
-#: ../data-browser/src/views/ErrorPage.tsx
+#: ../data-browser/src/views/ResourceNotice.tsx
 msgid "Use proxy"
 msgstr "Gunakan proksi"
-
-#. 0: store.getServerUrl()
-#: ../data-browser/src/views/ErrorPage.tsx
-msgid "Fetches the URL from your current Atomic-Server ({0}), instead of from the actual URL itself. Can be useful if the URL is down, but the resource is cached in your server."
-msgstr "Mengambil URL dari Atomic-Server Anda saat ini ({0}), bukan langsung dari URL tersebut. Ini berguna jika URL tidak dapat diakses, tetapi sumber dayanya tersimpan dalam cache server Anda."
 
 #: ../data-browser/src/views/Card/MessageCard.tsx
 #: ../data-browser/src/views/MessagePage.tsx
@@ -1453,7 +1439,6 @@ msgstr "Kesalahan: Diharapkan atomic:node:<node-id>"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/helpers/managed/deviceLink.ts
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This device"
 msgstr "Perangkat ini"
 
@@ -3251,7 +3236,6 @@ msgid "Could not restore your account."
 msgstr "Tidak dapat memulihkan akun Anda."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring…"
 msgstr "Memulihkan…"
 
@@ -3510,10 +3494,6 @@ msgstr "Atomic Data Browser"
 #: ../data-browser/src/routes/PruneTestsRoute.tsx
 msgid "This removes drives created for automated tests or local dev: names containing <0/> (E2E), or descriptions containing{0} <1/> (from{1} <2/>)."
 msgstr "Ini menghapus drive yang dibuat untuk pengujian otomatis atau pengembangan lokal: nama yang mengandung <0/> (E2E), atau deskripsi yang mengandung{0} <1/> (dari{1} <2/>)."
-
-#: ../data-browser/src/views/ResourcePage.tsx
-msgid "The resource at <0/> hasn't loaded after 15 seconds. It may not exist, or the server may be unreachable."
-msgstr "Sumber daya di <0/> belum dimuat setelah 15 detik. Sumber daya mungkin tidak ada, atau server tidak dapat dihubungi."
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 msgid "This pre-selects a model for built-in agents and new custom agents. You can change each agent's model individually later."
@@ -3885,6 +3865,7 @@ msgstr "Memasangkan perangkat"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Try again"
 msgstr "Coba lagi"
@@ -5164,10 +5145,6 @@ msgstr "Chrome"
 msgid "Safari"
 msgstr "Safari"
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restore my workspace"
-msgstr "Pulihkan ruang kerja saya"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/helpers/managed/enrollment.ts
 msgid "Your {0} session expired. Sign in and retry."
@@ -5410,6 +5387,7 @@ msgid "Open a drive by URL or DID"
 msgstr "Buka drive berdasarkan URL atau DID"
 
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore from Cloud Vault"
 msgstr "Pulihkan dari Cloud Vault"
 
@@ -5544,16 +5522,8 @@ msgid "Connect a server that has it"
 msgstr "Hubungkan server yang memilikinya"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restore your workspace"
-msgstr "Pulihkan ruang kerja Anda"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Bring your data back"
 msgstr "Kembalikan data Anda"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "There’s an encrypted backup, sealed so only you can open it."
-msgstr "Ada cadangan terenkripsi, tersegel sehingga hanya Anda yang dapat membukanya."
 
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
@@ -5636,7 +5606,6 @@ msgid "Checking cloud…"
 msgstr "Memeriksa cloud…"
 
 #: ../data-browser/src/components/CreateKeyDialog.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Server"
 
@@ -6295,7 +6264,7 @@ msgstr "Terapkan eksekusi latar belakang tanpa bertanya kepada saya"
 msgid "This app has no entry point, so there is nothing to open."
 msgstr "Aplikasi ini tidak memiliki titik masuk, jadi tidak ada yang dapat dibuka."
 
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/AppPage/appCode.ts
 msgid "Sign in to open this app."
 msgstr "Masuk untuk membuka aplikasi ini."
 
@@ -8217,10 +8186,6 @@ msgstr "Masuk untuk menyelesaikan penghubungan akun ini."
 msgid "Installed {0}"
 msgstr "{0} diinstal"
 
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Installing…"
-msgstr "Menginstal…"
-
 #. 0: app.name
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Install {0}"
@@ -9820,46 +9785,16 @@ msgid "This device can't reach the drive's server, and it hasn't kept a copy of 
 msgstr "Perangkat ini tidak dapat menghubungi server drive dan belum menyimpan salinannya. Drive akan terbuka segera setelah server merespons."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "No server"
-msgstr "Tidak ada server"
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Your other devices"
-msgstr "Perangkat Anda yang lain"
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "No device with this drive is reachable."
-msgstr "Tidak ada perangkat dengan drive ini yang dapat dihubungi."
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "The server isn't reachable."
-msgstr "Server tidak dapat dihubungi."
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Mencoba lagi…"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Retry now"
-msgstr "Coba lagi sekarang"
-
-#. 0: ' '
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "<0/>{0} Retrying automatically every 10 seconds."
-msgstr "<0/>{0} Mencoba lagi secara otomatis setiap 10 detik."
-
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive isn't on this device yet"
 msgstr "Drive ini belum ada di perangkat ini"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "<0>Sync anytime with a server.</0> Once the drive's owner connects it to a server, it opens on any device, even when the others are closed."
-msgstr "<0>Sinkronkan kapan saja dengan server.</0> Setelah pemilik drive menghubungkannya ke server, drive dapat dibuka di perangkat apa pun, meskipun perangkat lain ditutup."
-
 #: ../data-browser/src/views/AgentPage.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/ResourceNotice.tsx
 msgid "Technical details"
 msgstr "Detail teknis"
 
@@ -10257,6 +10192,7 @@ msgid "Data"
 msgstr "Data"
 
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Get started"
@@ -10513,11 +10449,6 @@ msgstr "Gratis dengan akun"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turning on…"
 msgstr "Mengaktifkan…"
-
-#. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restoring… {0}%"
-msgstr "Memulihkan… {0}%"
 
 #: ../data-browser/src/components/Cloud/ServiceRow.tsx
 msgid "Offered"
@@ -11671,10 +11602,6 @@ msgstr "Item ini belum sampai ke perangkat ini"
 msgid "This device hasn't kept a copy of the drive and isn't connected to its server yet. It will open as soon as the server answers."
 msgstr "Perangkat ini belum menyimpan salinan drive dan belum terhubung ke servernya. Drive akan terbuka segera setelah server merespons."
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Not connected to the server yet."
-msgstr "Belum terhubung ke server."
-
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move to Trash"
 msgstr "Pindahkan ke Sampah"
@@ -11985,22 +11912,9 @@ msgstr "Tidak ada yang cocok"
 msgid "Removed from your messages"
 msgstr "Dihapus dari pesan Anda"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 msgid "Bringing this drive to this device"
 msgstr "Memindahkan drive ini ke perangkat ini"
-
-#. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "Restoring this drive… {0}%"
-msgstr "Memulihkan drive ini… {0}%"
-
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "Restoring this drive…"
-msgstr "Memulihkan drive ini…"
-
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "This drive has an encrypted backup in Cloud Vault."
-msgstr "Drive ini memiliki cadangan terenkripsi di Cloud Vault."
 
 #: ../data-browser/src/views/AgentPage.tsx
 msgid "Opening..."
@@ -13856,6 +13770,7 @@ msgid "Delete drive"
 msgstr "Hapus drive"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
 msgid "Remove from my list"
 msgstr "Hapus dari daftar saya"
 
@@ -13903,7 +13818,6 @@ msgstr "Memeriksa atomic.place untuk server cloud atau cadangan."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "Drive ini tidak dapat dimuat."
 
@@ -14501,10 +14415,6 @@ msgstr "Akses diberikan."
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Orang yang ditambahkan lewat ID Atomic tidak akan menerima email."
 
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "<0/> Show more"
-msgstr "<0/> Tampilkan lebih banyak"
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Komentari baris ini"
@@ -15049,10 +14959,6 @@ msgstr "Tambahkan tugas dengan tenggat {0}"
 msgid "Add task without a due date"
 msgstr "Tambahkan tugas tanpa tenggat"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Retrying automatically every 10 seconds."
-msgstr "Mencoba lagi secara otomatis setiap 10 detik."
-
 #: ../data-browser/src/components/Notifications/useOpenNotification.ts
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "Item ini tidak ditemukan di drive saat ini. Buka drive yang berisi item tersebut dan coba lagi."
@@ -15157,7 +15063,7 @@ msgstr "Masalah pemuatan lainnya ({0})"
 msgid "<0/> Retry"
 msgstr "<0/> Coba lagi"
 
-#. 0: driveName(drive)
+#. 0: shown
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t load tasks from {0}"
 msgstr "Tugas dari {0} tidak dapat dimuat"
@@ -17502,6 +17408,7 @@ msgid "No check-ins yet"
 msgstr "Belum ada catatan"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "Show more"
 msgstr "Tampilkan lebih banyak"
 
@@ -18493,6 +18400,23 @@ msgstr "- Tugas atas nama Anda juga ada di **Tugas saya**, di menu (☰)."
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Yang ditugaskan kepada Anda juga ada di **Tugas saya**, di menu (☰)."
 
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Could not open Contacts"
+msgstr "Tidak dapat membuka Kontak"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Contacts"
+msgstr "Kontak"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "People you invited by email"
+msgstr "Orang yang Anda undang lewat email"
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# row misses a required value and was left out."
+msgid_plural "# rows miss a required value and were left out."
+msgstr[0] "# baris tidak memiliki nilai wajib dan tidak dimasukkan."
+
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Experimental"
@@ -18545,14 +18469,6 @@ msgid "The backup file is saved."
 msgstr "File cadangan sudah disimpan."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Get changes from the backup"
-msgstr "Ambil perubahan dari cadangan"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-msgstr "Menambahkan yang dicadangkan perangkat Anda yang lain dan belum ada di perangkat ini. Yang dihapus di sana juga dihapus di sini."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
 msgstr "Pulihkan versi sebelumnya…"
 
@@ -18593,10 +18509,6 @@ msgid "Saving the backup file…"
 msgstr "Menyimpan file cadangan…"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Getting changes…"
-msgstr "Mengambil perubahan…"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"
 msgstr "Opsi lainnya"
 
@@ -18627,3 +18539,243 @@ msgstr "Ambil dari Cloud Vault"
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Sign in with {0}"
 msgstr "Masuk dengan {0}"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This drive could not be loaded"
+msgstr "Drive ini tidak dapat dimuat"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It opens as soon as its server answers."
+msgstr "Drive akan terbuka begitu servernya menjawab."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "The server did not answer"
+msgstr "Server tidak menjawab"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page is not stored on this device, and its server could not be reached. The app keeps trying, and the page opens as soon as the server answers."
+msgstr "Halaman ini tidak tersimpan di perangkat ini dan servernya tidak dapat dijangkau. Aplikasi terus mencoba, dan halaman terbuka begitu server menjawab."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page could not be found"
+msgstr "Halaman ini tidak ditemukan"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It may have been deleted, or it has not been synced to this device yet. The app keeps looking, and the page opens as soon as it is found."
+msgstr "Halaman mungkin sudah dihapus, atau belum disinkronkan ke perangkat ini. Aplikasi terus mencari, dan halaman terbuka begitu ditemukan."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It may have been deleted or moved to another address."
+msgstr "Halaman mungkin sudah dihapus atau dipindahkan ke alamat lain."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page could not be opened"
+msgstr "Halaman ini tidak dapat dibuka"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Something went wrong while loading it. The app keeps trying. You can report the error under Technical details."
+msgstr "Terjadi kesalahan saat memuatnya. Aplikasi terus mencoba. Anda dapat melaporkan kesalahan di Detail teknis."
+
+#. 0: store.getServerUrl()
+#: ../data-browser/src/views/ResourceNotice.tsx
+msgid "Asks your server ({0}) for its copy of this page, instead of the address itself."
+msgstr "Meminta salinan halaman ini dari server Anda ({0}), bukan dari alamatnya langsung."
+
+#: ../data-browser/src/views/ResourcePage.tsx
+msgid "This page has not loaded after 15 seconds. It may not exist, or the server may be unreachable. It opens by itself once it arrives."
+msgstr "Halaman ini belum dimuat setelah 15 detik. Halaman mungkin tidak ada, atau server tidak dapat dijangkau. Halaman terbuka sendiri begitu tiba."
+
+#. 0: percentage
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "Restoring from Cloud Vault: {0}%"
+msgstr "Memulihkan dari Cloud Vault: {0}%"
+
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "It opens by itself when it is ready."
+msgstr "Drive terbuka sendiri setelah siap."
+
+#. 0: name
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Bringing “{0}” to this device"
+msgstr "Membawa “{0}” ke perangkat ini"
+
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "There is an encrypted backup of it in Cloud Vault."
+msgstr "Ada cadangan terenkripsinya di Cloud Vault."
+
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "This drive could not be restored"
+msgstr "Drive ini tidak dapat dipulihkan"
+
+#. 0: name
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Drive “{0}” isn't on this device yet"
+msgstr "Drive “{0}” belum ada di perangkat ini"
+
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "Bringing your workspace to this device"
+msgstr "Memindahkan ruang kerja Anda ke perangkat ini"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your workspace could not be restored"
+msgstr "Ruang kerja Anda tidak dapat dipulihkan"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Which drive do you want to restore?"
+msgstr "Drive mana yang ingin Anda pulihkan?"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your encrypted backup is still in Cloud Vault."
+msgstr "Cadangan terenkripsi Anda masih ada di Cloud Vault."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "The drive that should open here has no backup of its own. These encrypted backups are in your Cloud Vault."
+msgstr "Drive yang seharusnya terbuka di sini tidak memiliki cadangan sendiri. Cadangan terenkripsi berikut ada di Cloud Vault Anda."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Unnamed drive"
+msgstr "Drive tanpa nama"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Its server did not answer. The drive opens by itself as soon as it does."
+msgstr "Servernya tidak menjawab. Drive akan terbuka sendiri begitu server menjawab."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Restore a backup from Cloud Vault"
+msgstr "Pulihkan cadangan dari Cloud Vault"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Waiting for the server. What is in this drive appears here once it answers."
+msgstr "Menunggu server. Isi drive ini akan muncul di sini begitu server menjawab."
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Loading app…"
+msgstr "Memuat aplikasi…"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "<0/> All apps"
+msgstr "<0/> Semua aplikasi"
+
+#. 0: missing
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "The app “{0}” was not found."
+msgstr "Aplikasi “{0}” tidak ditemukan."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Downloading…"
+msgstr "Mengunduh…"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Creating the app…"
+msgstr "Membuat aplikasi…"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app was updated. Refresh to use the new version."
+msgstr "Aplikasi ini telah diperbarui. Muat ulang untuk memakai versi baru."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Refresh"
+msgstr "Muat ulang"
+
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "Server menolak aplikasi baru ini, jadi aplikasi hanya ada di perangkat ini: {0}"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This drive isn’t on this device yet. Open it to restore or sync it."
+msgstr "Drive ini belum ada di perangkat ini. Buka untuk memulihkan atau menyinkronkannya."
+
+#. 0: shown; 1: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0} and {1} more"
+msgstr "Tugas dari {0} dan {1} lainnya tidak dapat dimuat"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owners to share them with you."
+msgstr "Akun ini tidak memiliki akses. Minta para pemilik untuk memberi Anda akses."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "These drives aren’t on this device yet. Open them to restore or sync them."
+msgstr "Drive-drive ini belum ada di perangkat ini. Buka untuk memulihkan atau menyinkronkannya."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync these drives. Check your sync settings."
+msgstr "Server ini belum disiapkan untuk menyinkronkan drive-drive ini. Periksa pengaturan sinkronisasi Anda."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drives to check whether their data is available."
+msgstr "Buka drive-drive tersebut untuk memeriksa apakah datanya tersedia."
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Remove from my list"
+msgstr "<0/> Hapus dari daftar saya"
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entry in your list goes. Nothing in the drive is deleted."
+msgstr "Hanya entri di daftar Anda yang hilang. Tidak ada isi drive yang dihapus."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entries in your list go. Nothing in the drives is deleted."
+msgstr "Hanya entri di daftar Anda yang hilang. Tidak ada isi drive yang dihapus."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove this drive from your list?"
+msgstr "Hapus drive ini dari daftar Anda?"
+
+#. 0: count
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove {0} drives from your list?"
+msgstr "Hapus {0} drive dari daftar Anda?"
+
+#. 0: host
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t reach {0}"
+msgstr "{0} tidak dapat dijangkau"
+
+#. 0: count
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there"
+msgstr "Ada {0} drive di sana"
+
+#. 0: count; 1: shown; 2: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1} and {2} more"
+msgstr "Ada {0} drive di sana: {1} dan {2} lainnya"
+
+#. 0: count; 1: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1}"
+msgstr "Ada {0} drive di sana: {1}"
+
+#. 0: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there: {0}"
+msgstr "Ada satu drive di sana: {0}"
+
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there"
+msgstr "Ada satu drive di sana"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open “{0}” again?"
+msgstr "Buka “{0}” lagi?"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "The code of this app changed since you last opened it."
+msgstr "Kode aplikasi ini berubah sejak terakhir kali Anda membukanya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
+msgstr "Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai orang yang mengubahnya."
+
+#. 0: name
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "The last edit we know of is by {0}."
+msgstr "Perubahan terakhir yang kami ketahui dibuat oleh {0}."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "We can't tell who changed it."
+msgstr "Kami tidak tahu siapa yang mengubahnya."

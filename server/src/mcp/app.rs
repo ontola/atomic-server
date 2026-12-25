@@ -36,7 +36,8 @@ use super::{
 };
 use crate::{
     appstate::AppState,
-    plugins::app_schema::{drive_terms, source_name, DriveTerms},
+    handlers::plugin_ui::code_hash,
+    plugins::app_schema::{drive_terms, DriveTerms},
 };
 
 /// In the list of commands of the tool and of `help`.
@@ -467,9 +468,17 @@ impl AppHost<'_> {
             .await
             .map_err(|_| ONLY_WRITERS)?;
 
-        let current = match app.resource.get(urls::RELEASE_ID) {
-            Ok(release) => Some(release.to_string()),
-            Err(_) => self.source(&app).await.ok().map(|s| source_name(&s)),
+        // What `/plugin-view-token` calls the code it hands out now.
+        let runs = match app.is_installed() {
+            true => Some(app.resource.clone()),
+            false => self.script(&app).await.ok().map(|(script, _)| script),
+        };
+        let current = match &runs {
+            Some(code) => code_hash(self.appstate, code)
+                .await
+                .ok()
+                .map(|hash| hash.to_hex().to_string()),
+            None => None,
         };
         let errors = self
             .appstate

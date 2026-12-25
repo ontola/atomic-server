@@ -4,14 +4,17 @@
     "windows": [
       {
         "title": "atomic.place",
-        "width": 800,
-        "height": 600,
+        "width": 1280,
+        "height": 800,
+        "center": true,
+        "preventOverflow": true,
         "minWidth": 400,
         "minHeight": 300,
         "resizable": true,
         "fullscreen": false,
         "decorations": false,
-        "shadow": true
+        "shadow": true,
+        "backgroundThrottling": "disabled"
       }
     ]
   }

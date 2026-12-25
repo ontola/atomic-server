@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   ai,
+  contacts,
   core,
   dataBrowser,
   DEFAULT_ONTOLOGY_DESCRIPTION,
@@ -12,6 +13,7 @@ import {
 import {
   isDuplicateStandardLocation,
   isHiddenFromChildLists,
+  isInviteContact,
   isItemTask,
   releasePackageFiles,
 } from './hiddenFromChildLists';
@@ -57,6 +59,19 @@ const res = (cls: string, props: Record<string, unknown> = {}) =>
     hasClasses: (c: string) => c === cls,
     get: (p: string) => props[p],
   }) as unknown as Resource;
+
+describe('isInviteContact', () => {
+  const invited = { [contacts.properties.invitedTo]: 'did:ad:abc' };
+
+  it('is a Contact with invitedTo, not one made by hand', () => {
+    const { contact } = contacts.classes;
+    expect(isInviteContact(res(contact, invited))).toBe(true);
+    expect(isInviteContact(res(contact))).toBe(false);
+    expect(isInviteContact(res(dataBrowser.classes.folder, invited))).toBe(
+      false,
+    );
+  });
+});
 
 describe('isItemTask', () => {
   const task = (classes: string[], ...props: string[]) =>
@@ -140,6 +155,18 @@ describe('isDuplicateStandardLocation, standard-named folders', () => {
 
   it('keeps a Trash whose count is unknown (loading)', () => {
     expect(isDuplicateStandardLocation(folder('Trash'))).toBe(false);
+  });
+
+  it('hides an empty copy of the Contacts table, not a table of your own', () => {
+    const table = (name: string) =>
+      res(dataBrowser.classes.table, {
+        [core.properties.name]: name,
+        [core.properties.classtype]: contacts.classes.contact,
+      });
+
+    expect(isDuplicateStandardLocation(table('Contacts'), 0)).toBe(true);
+    expect(isDuplicateStandardLocation(table('Contacts'), 1)).toBe(false);
+    expect(isDuplicateStandardLocation(table('Leads'), 0)).toBe(false);
   });
 
   it('keeps an empty folder with another name', () => {

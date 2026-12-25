@@ -71,6 +71,22 @@ export function useIsUnsavedDraft(resource: Resource): boolean {
   );
 }
 
+/**
+ * A draft with something in it that cannot be saved, because a value its class
+ * requires is missing.
+ */
+export function useIsIncompleteDraft(resource: Resource): boolean {
+  const store = useStore();
+
+  return useSyncExternalStore(
+    callback => store.subscribe(resource.subject, callback),
+    () =>
+      isUnsavedDraft(resource) &&
+      hasUserContent(resource) &&
+      !hasRequiredValues(resource, store),
+  );
+}
+
 /** A draft this session created that has since been saved. */
 export function isSavedDraft(resource: Resource): boolean {
   return !resource.new && isAtomicIdentifier(resource.subject);

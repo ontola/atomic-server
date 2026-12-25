@@ -1,7 +1,7 @@
-import { createApp, dataBrowser, type Store } from '@tomic/lib';
+import { createLocalFirstApp, dataBrowser, type Store } from '@tomic/lib';
 import { createPlugin } from '@chunks/PluginRuns/runScript';
 import { createWebsite, starterWebsite } from '@chunks/Website/websiteModel';
-import { handOverAppKey } from '@chunks/AppPage/appAgent';
+import { finishNewApp } from '@chunks/AppPage/appAgent';
 import { STARTER_APP_SOURCE } from '@chunks/AppPage/starter';
 import type { DriveCreation } from './creationCatalog';
 
@@ -31,23 +31,14 @@ export async function createDriveResource(
     }
 
     case 'app': {
-      const created = await createApp(store, {
+      const created = await createLocalFirstApp(store, {
         drive,
         name: 'New app',
         emoji: '🧩',
         source: STARTER_APP_SOURCE,
       });
 
-      // The app remains usable if handing its identity to the node fails.
-      try {
-        await handOverAppKey(store, {
-          drive,
-          app: created.app,
-          secret: created.secret,
-        });
-      } catch (error) {
-        store.notifyError(error);
-      }
+      await finishNewApp(store, drive, created);
 
       return created.app;
     }

@@ -154,7 +154,6 @@ it('refreshes rotated keys and keeps Vault actions scoped to the selected drive'
     agentSubject: 'atomic:agent:test',
     signer: {} as vault.VaultProofSigner,
     proofMessage: new Uint8Array([2]),
-    devicePubkey: 'device',
   };
   const hook = renderHook(
     ({ driveSubject }) => useVaultBackup({ ...props, driveSubject }),

@@ -724,7 +724,7 @@ async fn errors_are_reported_and_read_by_writers() {
     )
     .await;
     assert_eq!(status, 200, "{token}");
-    let source = token["source"].as_str().expect("the name of the source");
+    let source = token["codeHash"].as_str().expect("the hash of the code");
     let stack = format!(
         "TypeError: x\n    at view (http://localhost/plugin-ui?drive=a&token={}&format=js:3:5)",
         token["token"].as_str().unwrap()

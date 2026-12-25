@@ -83,11 +83,6 @@ pub async fn drive_terms(store: &Db, drive: &str) -> Option<DriveTerms> {
     Some(terms)
 }
 
-/// Names a source, so an error can be matched to the code it came from.
-pub fn source_name(source: &str) -> String {
-    blake3::hash(source.as_bytes()).to_hex()[..16].to_string()
-}
-
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppSchema {

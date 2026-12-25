@@ -705,10 +705,6 @@ msgstr "Aucun `subject`, `path` ou `href` n'a été transmis à cet AtomicLink."
 msgid "Still loading…"
 msgstr "Toujours en chargement…"
 
-#: ../data-browser/src/views/ResourcePage.tsx
-msgid "Check the browser console for details, or try navigating back."
-msgstr "Vérifiez la console du navigateur pour les détails, ou essayez de revenir en arrière."
-
 #: ../data-browser/src/routes/RootRoutes.tsx
 msgid "404 Not found"
 msgstr "404 Non trouvé"
@@ -909,7 +905,7 @@ msgid "I already have an account"
 msgstr "J'ai déjà un compte"
 
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
-#: ../data-browser/src/views/ErrorPage.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
@@ -918,19 +914,9 @@ msgstr "J'ai déjà un compte"
 msgid "Retry"
 msgstr "Réessayer"
 
-#. 0: label
-#: ../data-browser/src/views/ErrorPage.tsx
-msgid "Could not open {0}"
-msgstr "Impossible d'ouvrir {0}"
-
-#: ../data-browser/src/views/ErrorPage.tsx
+#: ../data-browser/src/views/ResourceNotice.tsx
 msgid "Use proxy"
 msgstr "Utiliser un proxy"
-
-#. 0: store.getServerUrl()
-#: ../data-browser/src/views/ErrorPage.tsx
-msgid "Fetches the URL from your current Atomic-Server ({0}), instead of from the actual URL itself. Can be useful if the URL is down, but the resource is cached in your server."
-msgstr "Récupère l'URL de votre Atomic-Server actuel ({0}), au lieu de l'URL réelle. Peut être utile si l'URL est hors service, mais que la ressource est mise en cache dans votre serveur."
 
 #: ../data-browser/src/views/Card/MessageCard.tsx
 #: ../data-browser/src/views/MessagePage.tsx
@@ -1453,7 +1439,6 @@ msgstr "Erreur : atomic:node:<node-id> attendu"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/helpers/managed/deviceLink.ts
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This device"
 msgstr "Cet appareil"
 
@@ -3253,7 +3238,6 @@ msgid "Could not restore your account."
 msgstr "Impossible de restaurer votre compte."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restoring…"
 msgstr "Restauration…"
 
@@ -3509,10 +3493,6 @@ msgstr "Navigateur de données atomiques"
 #: ../data-browser/src/routes/PruneTestsRoute.tsx
 msgid "This removes drives created for automated tests or local dev: names containing <0/> (E2E), or descriptions containing{0} <1/> (from{1} <2/>)."
 msgstr "Ceci supprime les lecteurs créés pour les tests automatisés ou le développement local : les noms contenant <0/> (E2E), ou les descriptions contenant{0} <1/> (de{1} <2/>)."
-
-#: ../data-browser/src/views/ResourcePage.tsx
-msgid "The resource at <0/> hasn't loaded after 15 seconds. It may not exist, or the server may be unreachable."
-msgstr "La ressource à <0/> n'a pas été chargée après 15 secondes. Elle pourrait ne pas exister, ou le serveur pourrait être inaccessible."
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 msgid "This pre-selects a model for built-in agents and new custom agents. You can change each agent's model individually later."
@@ -3881,6 +3861,7 @@ msgstr "Association de l’appareil"
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 #: ../data-browser/src/routes/NewDriveRoute.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Try again"
 msgstr "Réessayer"
@@ -5160,10 +5141,6 @@ msgstr "Chrome"
 msgid "Safari"
 msgstr "Safari"
 
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restore my workspace"
-msgstr "Restaurer mon espace de travail"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/helpers/managed/enrollment.ts
 msgid "Your {0} session expired. Sign in and retry."
@@ -5406,6 +5383,7 @@ msgid "Open a drive by URL or DID"
 msgstr "Ouvrir un lecteur par URL ou DID"
 
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Restore from Cloud Vault"
 msgstr "Restaurer depuis le coffre cloud"
 
@@ -5540,16 +5518,8 @@ msgid "Connect a server that has it"
 msgstr "Connecter un serveur qui le contient"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restore your workspace"
-msgstr "Restaurer votre espace de travail"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Bring your data back"
 msgstr "Récupérer vos données"
-
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "There’s an encrypted backup, sealed so only you can open it."
-msgstr "Il existe une sauvegarde chiffrée, que vous seul pouvez ouvrir."
 
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
@@ -5632,7 +5602,6 @@ msgid "Checking cloud…"
 msgstr "Vérification du cloud…"
 
 #: ../data-browser/src/components/CreateKeyDialog.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Server"
 msgstr "Serveur"
 
@@ -6291,7 +6260,7 @@ msgstr "Appliquer les exécutions en arrière-plan sans me demander"
 msgid "This app has no entry point, so there is nothing to open."
 msgstr "Cette application n’a pas de point d’entrée ; il n’y a donc rien à ouvrir."
 
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/AppPage/appCode.ts
 msgid "Sign in to open this app."
 msgstr "Connectez-vous pour ouvrir cette application."
 
@@ -8213,10 +8182,6 @@ msgstr "Connectez-vous pour terminer la connexion de ce compte."
 msgid "Installed {0}"
 msgstr "{0} installé"
 
-#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-msgid "Installing…"
-msgstr "Installation…"
-
 #. 0: app.name
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 msgid "Install {0}"
@@ -9817,46 +9782,16 @@ msgid "This device can't reach the drive's server, and it hasn't kept a copy of 
 msgstr "Cet appareil ne peut pas joindre le serveur du lecteur et n’en a pas conservé de copie. Le lecteur s’ouvrira dès que le serveur répondra."
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "No server"
-msgstr "Aucun serveur"
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Your other devices"
-msgstr "Vos autres appareils"
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "No device with this drive is reachable."
-msgstr "Aucun appareil possédant ce lecteur n’est joignable."
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "The server isn't reachable."
-msgstr "Le serveur n’est pas joignable."
-
-#: ../data-browser/src/views/DriveUnavailable.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "Retrying…"
 msgstr "Nouvelle tentative…"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Retry now"
-msgstr "Réessayer maintenant"
-
-#. 0: ' '
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "<0/>{0} Retrying automatically every 10 seconds."
-msgstr "<0/>{0} Nouvelle tentative automatique toutes les 10 secondes."
-
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive isn't on this device yet"
 msgstr "Ce lecteur n’est pas encore sur cet appareil"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "<0>Sync anytime with a server.</0> Once the drive's owner connects it to a server, it opens on any device, even when the others are closed."
-msgstr "<0>Synchronisez à tout moment avec un serveur.</0> Une fois que le propriétaire du lecteur le connecte à un serveur, il s’ouvre sur n’importe quel appareil, même lorsque les autres sont fermés."
-
 #: ../data-browser/src/views/AgentPage.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/ResourceNotice.tsx
 msgid "Technical details"
 msgstr "Détails techniques"
 
@@ -10254,6 +10189,7 @@ msgid "Data"
 msgstr "Données"
 
 #: ../data-browser/src/components/MetaSetter.tsx
+#: ../data-browser/src/routes/IntegrationStore.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Get started"
@@ -10510,11 +10446,6 @@ msgstr "Gratuit avec un compte"
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Turning on…"
 msgstr "Activation…"
-
-#. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
-msgid "Restoring… {0}%"
-msgstr "Restauration… {0} %"
 
 #: ../data-browser/src/components/Cloud/ServiceRow.tsx
 msgid "Offered"
@@ -11668,10 +11599,6 @@ msgstr "Cet élément n’est pas encore arrivé sur cet appareil"
 msgid "This device hasn't kept a copy of the drive and isn't connected to its server yet. It will open as soon as the server answers."
 msgstr "Cet appareil n’a pas conservé de copie du lecteur et n’est pas encore connecté à son serveur. Le lecteur s’ouvrira dès que le serveur répondra."
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Not connected to the server yet."
-msgstr "Pas encore connecté au serveur."
-
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Move to Trash"
 msgstr "Déplacer dans la corbeille"
@@ -11982,22 +11909,9 @@ msgstr "Aucun résultat"
 msgid "Removed from your messages"
 msgstr "Retiré de vos messages"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
 msgid "Bringing this drive to this device"
 msgstr "Transfert de ce lecteur vers cet appareil"
-
-#. 0: Math.round(vault.restoreProgress * 100)
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "Restoring this drive… {0}%"
-msgstr "Restauration de ce lecteur… {0} %"
-
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "Restoring this drive…"
-msgstr "Restauration de ce lecteur…"
-
-#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
-msgid "This drive has an encrypted backup in Cloud Vault."
-msgstr "Ce lecteur possède une sauvegarde chiffrée dans le coffre cloud."
 
 #: ../data-browser/src/views/AgentPage.tsx
 msgid "Opening..."
@@ -13861,6 +13775,7 @@ msgid "Delete drive"
 msgstr "Supprimer le lecteur"
 
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
 msgid "Remove from my list"
 msgstr "Retirer de ma liste"
 
@@ -13908,7 +13823,6 @@ msgstr "Vérification sur atomic.place d'un serveur cloud ou d'une sauvegarde."
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
-#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This drive could not be loaded."
 msgstr "Ce disque n'a pas pu être chargé."
 
@@ -14506,10 +14420,6 @@ msgstr "Accès accordé."
 msgid "People added by Atomic ID won't receive an email."
 msgstr "Les personnes ajoutées par identifiant Atomic ne recevront pas d’e-mail."
 
-#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
-msgid "<0/> Show more"
-msgstr "<0/> Afficher plus"
-
 #: ../table-page/src/TablePage/RowCommentButton.tsx
 msgid "Comment on this row"
 msgstr "Commenter cette ligne"
@@ -15054,10 +14964,6 @@ msgstr "Ajouter une tâche pour le {0}"
 msgid "Add task without a due date"
 msgstr "Ajouter une tâche sans échéance"
 
-#: ../data-browser/src/views/DriveUnavailable.tsx
-msgid "Retrying automatically every 10 seconds."
-msgstr "Nouvelle tentative automatique toutes les 10 secondes."
-
 #: ../data-browser/src/components/Notifications/useOpenNotification.ts
 msgid "This item was not found in the current drive. Open its drive and try again."
 msgstr "Cet élément est introuvable dans le disque actuel. Ouvrez le disque qui le contient et réessayez."
@@ -15162,7 +15068,7 @@ msgstr "Autres problèmes de chargement ({0})"
 msgid "<0/> Retry"
 msgstr "<0/> Réessayer"
 
-#. 0: driveName(drive)
+#. 0: shown
 #: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
 msgid "Couldn’t load tasks from {0}"
 msgstr "Impossible de charger les tâches de {0}"
@@ -17509,6 +17415,7 @@ msgid "No check-ins yet"
 msgstr "Aucune entrée pour le moment"
 
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
+#: ../data-browser/src/components/SideBar/SideBarMoreRow.tsx
 msgid "Show more"
 msgstr "Afficher plus"
 
@@ -18502,6 +18409,24 @@ msgstr "- Les devoirs à votre nom se trouvent aussi dans **Mes tâches**, dans 
 msgid "What is assigned to you is also in **My tasks**, in the menu (☰)."
 msgstr "Ce qui vous est attribué se trouve aussi dans **Mes tâches**, dans le menu (☰)."
 
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Could not open Contacts"
+msgstr "Impossible d'ouvrir les contacts"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Contacts"
+msgstr "Contacts"
+
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "People you invited by email"
+msgstr "Personnes que vous avez invitées par e-mail"
+
+#: ../table-page/src/TablePage/helpers/useHandlePaste.ts
+msgid "# row misses a required value and was left out."
+msgid_plural "# rows miss a required value and were left out."
+msgstr[0] "# ligne n'a pas toutes les valeurs obligatoires et a été ignorée."
+msgstr[1] "# lignes n'ont pas toutes les valeurs obligatoires et ont été ignorées."
+
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/PluginRuns/ProxyCatalogApps.tsx
 msgid "Experimental"
@@ -18554,14 +18479,6 @@ msgid "The backup file is saved."
 msgstr "Le fichier de sauvegarde est enregistré."
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Get changes from the backup"
-msgstr "Récupérer les changements de la sauvegarde"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too."
-msgstr "Ajoute ce que vos autres appareils ont sauvegardé et que cet appareil n’a pas encore. Ce qu’ils ont supprimé est aussi supprimé ici."
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Restore an earlier version…"
 msgstr "Restaurer une version antérieure…"
 
@@ -18602,10 +18519,6 @@ msgid "Saving the backup file…"
 msgstr "Enregistrement du fichier de sauvegarde…"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Getting changes…"
-msgstr "Récupération des changements…"
-
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "More options"
 msgstr "Plus d’options"
 
@@ -18639,3 +18552,243 @@ msgstr "Récupérer depuis le coffre cloud"
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Sign in with {0}"
 msgstr "Se connecter avec {0}"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This drive could not be loaded"
+msgstr "Ce disque n'a pas pu être chargé"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It opens as soon as its server answers."
+msgstr "Il s'ouvrira dès que son serveur répondra."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "The server did not answer"
+msgstr "Le serveur n'a pas répondu"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page is not stored on this device, and its server could not be reached. The app keeps trying, and the page opens as soon as the server answers."
+msgstr "Cette page n'est pas enregistrée sur cet appareil et son serveur est injoignable. L'application continue d'essayer et la page s'ouvrira dès que le serveur répondra."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page could not be found"
+msgstr "Cette page est introuvable"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It may have been deleted, or it has not been synced to this device yet. The app keeps looking, and the page opens as soon as it is found."
+msgstr "Elle a peut-être été supprimée, ou n'est pas encore synchronisée avec cet appareil. L'application continue de chercher et la page s'ouvrira dès qu'elle sera trouvée."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It may have been deleted or moved to another address."
+msgstr "Elle a peut-être été supprimée ou déplacée à une autre adresse."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "This page could not be opened"
+msgstr "Cette page n'a pas pu être ouverte"
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "Something went wrong while loading it. The app keeps trying. You can report the error under Technical details."
+msgstr "Une erreur s'est produite lors du chargement. L'application continue d'essayer. Vous pouvez signaler l'erreur sous Détails techniques."
+
+#. 0: store.getServerUrl()
+#: ../data-browser/src/views/ResourceNotice.tsx
+msgid "Asks your server ({0}) for its copy of this page, instead of the address itself."
+msgstr "Demande à votre serveur ({0}) sa copie de cette page, au lieu de l'adresse elle-même."
+
+#: ../data-browser/src/views/ResourcePage.tsx
+msgid "This page has not loaded after 15 seconds. It may not exist, or the server may be unreachable. It opens by itself once it arrives."
+msgstr "Cette page n'est toujours pas chargée après 15 secondes. Elle n'existe peut-être pas, ou le serveur est injoignable. Elle s'ouvrira d'elle-même dès son arrivée."
+
+#. 0: percentage
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "Restoring from Cloud Vault: {0}%"
+msgstr "Restauration depuis Cloud Vault : {0}%"
+
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "It opens by itself when it is ready."
+msgstr "Il s'ouvrira de lui-même lorsqu'il sera prêt."
+
+#. 0: name
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Bringing “{0}” to this device"
+msgstr "Récupération de « {0} » sur cet appareil"
+
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "There is an encrypted backup of it in Cloud Vault."
+msgstr "Une sauvegarde chiffrée existe dans Cloud Vault."
+
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "This drive could not be restored"
+msgstr "Ce disque n'a pas pu être restauré"
+
+#. 0: name
+#: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
+msgid "Drive “{0}” isn't on this device yet"
+msgstr "Le disque « {0} » n'est pas encore sur cet appareil"
+
+#: ../data-browser/src/components/Vault/RestoreProgress.tsx
+msgid "Bringing your workspace to this device"
+msgstr "Transfert de votre espace de travail vers cet appareil"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your workspace could not be restored"
+msgstr "Votre espace de travail n’a pas pu être restauré"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Which drive do you want to restore?"
+msgstr "Quel disque voulez-vous restaurer ?"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Your encrypted backup is still in Cloud Vault."
+msgstr "Votre sauvegarde chiffrée est toujours dans le coffre cloud."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "The drive that should open here has no backup of its own. These encrypted backups are in your Cloud Vault."
+msgstr "Le disque qui devrait s’ouvrir ici n’a pas de sauvegarde. Ces sauvegardes chiffrées se trouvent dans votre coffre cloud."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Unnamed drive"
+msgstr "Disque sans nom"
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Its server did not answer. The drive opens by itself as soon as it does."
+msgstr "Son serveur n’a pas répondu. Le disque s’ouvrira tout seul dès qu’il répondra."
+
+#: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
+msgid "Restore a backup from Cloud Vault"
+msgstr "Restaurer une sauvegarde depuis le coffre cloud"
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Waiting for the server. What is in this drive appears here once it answers."
+msgstr "En attente du serveur. Le contenu de ce drive apparaîtra ici dès qu’il répondra."
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "Loading app…"
+msgstr "Chargement de l’application…"
+
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "<0/> All apps"
+msgstr "<0/> Toutes les applications"
+
+#. 0: missing
+#: ../data-browser/src/routes/IntegrationStore.tsx
+msgid "The app “{0}” was not found."
+msgstr "L’application « {0} » est introuvable."
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Downloading…"
+msgstr "Téléchargement…"
+
+#: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
+msgid "Creating the app…"
+msgstr "Création de l’application…"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app was updated. Refresh to use the new version."
+msgstr "Cette application a été mise à jour. Actualisez pour utiliser la nouvelle version."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Refresh"
+msgstr "Actualiser"
+
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "Le serveur a refusé la nouvelle application, elle n’est donc que sur cet appareil : {0}"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This drive isn’t on this device yet. Open it to restore or sync it."
+msgstr "Ce lecteur n’est pas encore sur cet appareil. Ouvrez-le pour le restaurer ou le synchroniser."
+
+#. 0: shown; 1: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t load tasks from {0} and {1} more"
+msgstr "Impossible de charger les tâches de {0} et de {1} autres"
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This account doesn’t have access. Ask the owners to share them with you."
+msgstr "Ce compte n’a pas accès à ces données. Demandez aux propriétaires de vous accorder l’accès."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "These drives aren’t on this device yet. Open them to restore or sync them."
+msgstr "Ces lecteurs ne sont pas encore sur cet appareil. Ouvrez-les pour les restaurer ou les synchroniser."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "This server isn’t set up to sync these drives. Check your sync settings."
+msgstr "Ce serveur n’est pas configuré pour synchroniser ces lecteurs. Vérifiez les paramètres de synchronisation."
+
+#: ../data-browser/src/helpers/driveLoadReason.ts
+msgid "Open the drives to check whether their data is available."
+msgstr "Ouvrez les lecteurs pour vérifier si les données sont disponibles."
+
+#: ../data-browser/src/components/Drives/DriveLoadNotice.tsx
+msgid "<0/> Remove from my list"
+msgstr "<0/> Retirer de ma liste"
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entry in your list goes. Nothing in the drive is deleted."
+msgstr "Seule l’entrée dans votre liste disparaît. Rien n’est supprimé dans le lecteur."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Only the entries in your list go. Nothing in the drives is deleted."
+msgstr "Seules les entrées dans votre liste disparaissent. Rien n’est supprimé dans les lecteurs."
+
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove this drive from your list?"
+msgstr "Retirer ce lecteur de votre liste ?"
+
+#. 0: count
+#: ../data-browser/src/components/Drives/ForgetDrivesDialog.tsx
+msgid "Remove {0} drives from your list?"
+msgstr "Retirer {0} lecteurs de votre liste ?"
+
+#. 0: host
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "Couldn’t reach {0}"
+msgstr "Impossible de joindre {0}"
+
+#. 0: count
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there"
+msgstr "{0} lecteurs s’y trouvent"
+
+#. 0: count; 1: shown; 2: more
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1} and {2} more"
+msgstr "{0} lecteurs s’y trouvent : {1} et {2} autres"
+
+#. 0: count; 1: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "{0} drives there: {1}"
+msgstr "{0} lecteurs s’y trouvent : {1}"
+
+#. 0: shown
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there: {0}"
+msgstr "Un lecteur s’y trouve : {0}"
+
+#: ../data-browser/src/components/MyTasks/useAssignedTasks.ts
+msgid "One drive there"
+msgstr "Un lecteur s’y trouve"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Open “{0}” again?"
+msgstr "Ouvrir à nouveau « {0} » ?"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "The code of this app changed since you last opened it."
+msgstr "Le code de cette application a changé depuis la dernière fois que vous l’avez ouverte."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
+msgstr "Une fois ouverte, elle peut lire tout ce que vous pouvez lire, y compris dans vos autres lecteurs. Ne l’ouvrez que si vous faites confiance à la personne qui l’a modifiée."
+
+#. 0: name
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "The last edit we know of is by {0}."
+msgstr "La dernière modification connue est de {0}."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "We can't tell who changed it."
+msgstr "Nous ne savons pas qui l’a modifiée."

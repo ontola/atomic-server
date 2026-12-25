@@ -334,6 +334,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "webpki-roots",
+ "windows-registry",
  "x-wing",
  "x25519-dalek",
 ]

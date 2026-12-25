@@ -26,8 +26,7 @@ pub struct AppError {
     pub phase: String,
     pub message: String,
     pub stack: Option<String>,
-    /// Which source the app ran, as the server named it when it gave the
-    /// browser the app's code.
+    /// Hash of the code the app ran.
     pub source: Option<String>,
     pub count: u32,
     pub first: i64,

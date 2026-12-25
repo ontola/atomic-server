@@ -362,15 +362,19 @@ export async function setAppSource(page: Page, source: string) {
 
       if (!child) continue;
 
-      const sourceProp = Object.entries(child.getPropVals()).find(
-        ([, v]) =>
-          typeof v === 'string' && v.includes('export async function view'),
-      )?.[0];
+      const found = Object.entries(child.getPropVals()).find(
+        (entry): entry is [string, string] =>
+          typeof entry[1] === 'string' &&
+          entry[1].includes('export async function view'),
+      );
 
-      if (!sourceProp) continue;
+      if (!found) continue;
+
+      const [sourceProp, previous] = found;
 
       await child.set(sourceProp, next);
       await child.save();
+      await store.notifyAppCodeSaved(subject, next, previous);
 
       return;
     }

@@ -71,9 +71,11 @@ export interface EnsuredSchema {
 
 export interface SchemaResource {
   subject: string;
+  /** Why it could not be read, if so. */
+  error?: Error;
   get(property: string): unknown;
-  set(property: string, value: JSONValue): Promise<void>;
-  save(): Promise<unknown>;
+  set(property: string, value: JSONValue, validate?: boolean): Promise<void>;
+  save(options?: { localFirst?: boolean }): Promise<unknown>;
   pushListItem?(property: string, value: JSONValue): void;
   getPropVals?(): Record<string, unknown>;
 }
@@ -85,6 +87,10 @@ export interface SchemaStore {
     parent: string,
     localId: string,
   ): Promise<SchemaResource | undefined>;
+  /** The saved children of `parent`. With it, one question instead of a
+   *  {@link findByLocalId} per term tells that none is missing from the
+   *  ontology's lists. */
+  savedChildren?(drive: string, parent: string): Promise<string[]>;
   getResource(subject: string): Promise<SchemaResource>;
   newResource(opts: {
     parent: string;
@@ -93,12 +99,20 @@ export interface SchemaStore {
     /** Derive the subject from parent, shortname and datatype. */
     contentAddressedProperty?: boolean;
     contentAddressedLens?: boolean;
+    /** Sign the first commit at the first save, with what was set by then. */
+    deferGenesis?: boolean;
   }): Promise<SchemaResource>;
   /**
    * Makes a lens apply in this session. A real `Store` has it; a store without
    * it cannot carry values across a retyped property, so it never migrates one.
    */
   activateLens?(lens: never): Promise<void>;
+  /** See `Store.notifyAppCodeSaved`. */
+  notifyAppCodeSaved?(
+    app: string,
+    code: string,
+    previous?: string,
+  ): Promise<void>;
 }
 
 /**
@@ -270,11 +284,30 @@ async function ensureTerms(
   spec: SchemaSpec,
 ): Promise<EnsuredSchema> {
   const ontology = await store.getResource(ontologySubject);
+  const listed = [
+    ...asList(ontology.get(core.properties.properties)),
+    ...asList(ontology.get(core.properties.classes)),
+  ];
+  let unlisted: Promise<boolean> | undefined;
+
+  // Asked once, when the first term is missing from the lists.
+  const recover = async (localId: string) => {
+    unlisted ??= (async () => {
+      const children = await store.savedChildren?.(drive, ontology.subject);
+
+      return !children || children.some(child => !listed.includes(child));
+    })();
+
+    return (await unlisted)
+      ? store.findByLocalId(drive, ontology.subject, localId)
+      : undefined;
+  };
 
   const properties = await ensureAll(
     store,
     ontology,
     drive,
+    recover,
     core.properties.properties,
     spec.properties,
     property => ({
@@ -295,6 +328,7 @@ async function ensureTerms(
     store,
     ontology,
     drive,
+    recover,
     core.properties.classes,
     spec.classes,
     klass => ({
@@ -453,12 +487,16 @@ async function exportedClasses(
   return found;
 }
 
+/** Finds a saved term that the ontology does not list yet, by its localId. */
+type Recover = (localId: string) => Promise<SchemaResource | undefined>;
+
 async function ensureAll<
   T extends { shortname: string; subject?: string; exportedFrom?: string },
 >(
   store: SchemaStore,
   ontology: SchemaResource,
   drive: string,
+  recover: Recover,
   listProperty: string,
   specs: T[],
   build: (spec: T) => { isA: string[]; propVals: Record<string, JSONValue> },
@@ -479,16 +517,19 @@ async function ensureAll<
   // were created leaves orphans in the drive's ontology that no list points
   // at. The checks are independent reads, so they run together.
   const bindings = await inParallel(specs, spec =>
-    bindOne(store, ontology, drive, listProperty, spec, found, build),
+    bindOne(store, recover, listProperty, spec, found, build),
   );
 
   // Then the writes. Each new term is a save of its own and on a drive with no
   // schema every term needs one; in series that was most of the wait between
   // asking for a plugin and seeing its page. They write different resources
   // and none reads another's subject, so the order they land in does not
-  // matter.
-  const resolved = await inParallel(bindings, binding =>
-    writeOne(store, ontology, drive, binding),
+  // matter. More at once than reads: the outbox sends what is queued together
+  // as one run, and limits how many of those are in flight itself.
+  const resolved = await inParallel(
+    bindings,
+    binding => writeOne(store, ontology, drive, binding),
+    32,
   );
 
   const result: Record<string, string> = {};
@@ -575,8 +616,7 @@ type Binding =
  */
 async function bindOne<T extends { shortname: string; subject?: string }>(
   store: SchemaStore,
-  ontology: SchemaResource,
-  drive: string,
+  recover: Recover,
   listProperty: string,
   spec: T,
   /** Resolved once for the whole spec by {@link ensureAll}. */
@@ -602,9 +642,7 @@ async function bindOne<T extends { shortname: string; subject?: string }>(
   }
 
   const localId = localIdFor(listProperty, spec.shortname);
-  const orphan = found.has(spec.shortname)
-    ? undefined
-    : await store.findByLocalId(drive, ontology.subject, localId);
+  const orphan = found.has(spec.shortname) ? undefined : await recover(localId);
   const hit = found.get(spec.shortname) ?? orphan?.subject;
 
   if (hit) {

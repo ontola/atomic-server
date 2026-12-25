@@ -1752,8 +1752,8 @@ export class LocalOutbox {
         return;
       }
 
-      const out = [...this.entries.values()].map(toPersisted);
-      localStorage.setItem(this.activeKey, JSON.stringify(out));
+      const out = [...this.entries.values()].map(serializeEntry);
+      localStorage.setItem(this.activeKey, `[${out.join()}]`);
     } catch (e) {
       console.warn('[Outbox] persist failed:', e);
     }
@@ -1867,18 +1867,14 @@ export class LocalOutbox {
 
 /** The stored form of an entry: the fields a reload needs. Failure counts
  *  and backoff are per session. */
-function toPersisted(e: OutboxEntry): PersistedEntry {
+function toPersisted(
+  e: OutboxEntry,
+): Omit<PersistedEntry, 'signedGenesis' | 'signedDestroy'> {
   return {
     subject: e.subject,
     enqueuedAt: e.enqueuedAt,
     drive: e.drive,
     queuedFor: e.queuedFor,
-    signedGenesis: e.signedGenesis
-      ? commitToJsonADObject(e.signedGenesis)
-      : undefined,
-    signedDestroy: e.signedDestroy
-      ? commitToJsonADObject(e.signedDestroy)
-      : undefined,
     baseVersion: e.baseVersion,
     blockedNotified: e.blockedNotified ? true : undefined,
     serverLacks: e.serverLacks ? true : undefined,
@@ -1888,7 +1884,28 @@ function toPersisted(e: OutboxEntry): PersistedEntry {
 /** One database row: the same shape as an element of the localStorage blob,
  *  so both parse with {@link parseEntry}. */
 function serializeEntry(e: OutboxEntry): string {
-  return JSON.stringify(toPersisted(e));
+  let json = JSON.stringify(toPersisted(e)).slice(0, -1);
+  if (e.signedGenesis)
+    json += `,"signedGenesis":${serializeSigned(e.signedGenesis)}`;
+  if (e.signedDestroy)
+    json += `,"signedDestroy":${serializeSigned(e.signedDestroy)}`;
+
+  return `${json}}`;
+}
+
+/** Signed, so it never changes. Every write of the queue serializes every
+ *  entry, and an app's source in one of them takes tens of milliseconds. */
+const signedJson = new WeakMap<Commit, string>();
+
+function serializeSigned(commit: Commit): string {
+  let json = signedJson.get(commit);
+
+  if (json === undefined) {
+    json = JSON.stringify(commitToJsonADObject(commit));
+    signedJson.set(commit, json);
+  }
+
+  return json;
 }
 
 /** An entry from its stored form; `undefined` for garbage. */

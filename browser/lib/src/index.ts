@@ -38,6 +38,7 @@ export * from './ontologies/ai.js';
 export * from './ontologies/canvas.js';
 export * from './ontologies/forks.js';
 export * from './ontologies/notifications.js';
+export * from './ontologies/calendar.js';
 export * from './ontologies/contacts.js';
 export * from './ontologies/conversations.js';
 export * from './ontologies/i18n.js';
@@ -181,6 +182,7 @@ export {
   isNotEnrolledError,
   type OutboxEntry,
   type OutboxDrainContext,
+  isDefiniteRefusal,
 } from './local-outbox.js';
 export {
   perfMark,
@@ -299,6 +301,7 @@ export {
   schemaValue,
   createApp,
   createAppShell,
+  createLocalFirstApp,
   describeApp,
   reissueAppKey,
   setAppTables,
@@ -307,6 +310,7 @@ export {
   type CreateAppOptions,
   type CreatedApp,
   type CreatedAppShell,
+  type LocalFirstApp,
   type ReissuedAppKey,
 } from './plugin-app.js';
 export {

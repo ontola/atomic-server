@@ -249,8 +249,12 @@ String _vaultPseudonym(Object? value) {
 /// sees a drive key or plaintext. Mirrors `helpers/managed/vault.ts` of the web
 /// app. Every method throws [AtomicVaultException].
 class AtomicVaultClient {
-  AtomicVaultClient(this.account);
+  AtomicVaultClient(this.account, {this.silence = const Duration(minutes: 1)});
   final AtomicAccountClient account;
+
+  /// How long a download may bring nothing. Not how long it may take: that
+  /// depends on its size and the connection.
+  final Duration silence;
 
   /// The most objects one request may name.
   static const maxBatch = 64;
@@ -493,10 +497,11 @@ class AtomicVaultClient {
   }
 
   /// Storage requests carry no portal credentials and follow no redirect.
+  /// Without a [timeout] the answer may take as long as it keeps coming.
   Future<http.Response> _storage(
     String method,
     Uri url,
-    Duration timeout,
+    Duration? timeout,
     String what, {
     Map<String, String> headers = const {},
     Uint8List? bytes,
@@ -507,10 +512,19 @@ class AtomicVaultClient {
     if (bytes != null) request.bodyBytes = bytes;
     final http.Response response;
     try {
-      response = await (() async => http.Response.fromStream(
-                await account._http.send(request),
-              ))()
-          .timeout(timeout);
+      if (timeout == null) {
+        final answer = await account._http.send(request).timeout(silence);
+        // Ends the connection too when it goes quiet.
+        response = http.Response.bytes(
+          await http.ByteStream(answer.stream.timeout(silence)).toBytes(),
+          answer.statusCode,
+        );
+      } else {
+        response = await (() async => http.Response.fromStream(
+                  await account._http.send(request),
+                ))()
+            .timeout(timeout);
+      }
     } catch (e) {
       // The exception's text can carry the signed URL.
       throw AtomicVaultException(
@@ -609,7 +623,7 @@ class AtomicVaultClient {
             _storage(
               'GET',
               _storageUrl(urls[batch[coming.length].key]),
-              const Duration(minutes: 20),
+              null,
               'Downloading the backup',
               // Told when it is its turn.
             )..ignore(),

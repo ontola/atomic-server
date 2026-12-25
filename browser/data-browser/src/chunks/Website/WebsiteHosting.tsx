@@ -255,12 +255,12 @@ export function WebsiteHosting({
               </Field>
             )}
             {previous && status?.state?.versions?.[previous] && (
-              <SiteLink
+              <ButtonSubtle
                 as='a'
                 href={`/app/show?subject=${encodeURIComponent(project)}&view=website-version:${previous}`}
               >
                 Preview version
-              </SiteLink>
+              </ButtonSubtle>
             )}
             <Button
               subtle
@@ -311,10 +311,6 @@ export function WebsiteHosting({
     </Actions>
   );
 }
-
-const SiteLink = styled(ButtonSubtle)`
-  text-decoration: none;
-`;
 
 const Actions = styled.div`
   position: relative;

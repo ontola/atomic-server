@@ -1367,3 +1367,26 @@ async fn a_browser_writes_at_most_eight_parts() {
         Some(8.0 * 32.0 * 1024.0 * 1024.0)
     );
 }
+
+/// The database chooses the lane, keeps it while nobody else writes it, and
+/// takes another one when the vault holds a segment this database never sent.
+#[wasm_bindgen_test]
+async fn a_database_keeps_its_lane_until_somebody_else_writes_it() {
+    let db = ClientDb::new_in_memory(None).await.expect("in-memory db");
+    let ask = |heads: &[(&str, f64)]| {
+        let map = js_sys::Object::new();
+        for (lane, segment) in heads {
+            js_sys::Reflect::set(&map, &(*lane).into(), &(*segment).into()).unwrap();
+        }
+        let own = db.vault_lane(PSEUDONYM, map.into()).expect("lane");
+        js_sys::Reflect::get(&own, &"lane".into())
+            .unwrap()
+            .as_string()
+            .expect("a lane")
+    };
+
+    let lane = ask(&[(DEVICE, 4.0)]);
+    assert_eq!(lane.len(), 64);
+    assert_eq!(ask(&[(DEVICE, 5.0)]), lane);
+    assert_ne!(ask(&[(DEVICE, 5.0), (&lane, 1.0)]), lane);
+}

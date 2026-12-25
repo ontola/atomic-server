@@ -7,6 +7,7 @@ import {
   retryPendingAppKeys,
   startAppKeyRecovery,
   subscribeAppKeyHandover,
+  trackAppKeyWork,
 } from './appKeyHandover';
 
 const disk = vi.hoisted(() => new Map<string, unknown>());
@@ -204,7 +205,7 @@ it('preserves a normal online installation against an older node', async () => {
   );
   vi.stubGlobal('fetch', fetch);
   await handOverAppKey(fakeStore().store, options);
-  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(1);
   expect(disk.size).toBe(0);
 });
 
@@ -278,13 +279,17 @@ it('retries on reconnect after sync and signals only the recovered app', async (
   stop();
 });
 
-it('tells an open app about its key, unless asked not to', async () => {
+it('tells an open app about its key, unless its writes wait for it', async () => {
   responding();
   const { store } = fakeStore();
   const listener = vi.fn();
   subscribeAppKeyHandover(store, listener);
-  await handOverToServer(store, { ...options, quiet: true });
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  const work = trackAppKeyWork(store, options, promise);
+  await handOverToServer(store, options);
   expect(listener).not.toHaveBeenCalled();
+  resolve(true);
+  await work;
   await handOverToServer(store, options);
   expect(listener).toHaveBeenCalledTimes(1);
 });

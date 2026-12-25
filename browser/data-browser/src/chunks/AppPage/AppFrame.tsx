@@ -1,19 +1,9 @@
 import { HostError, isViewRequest } from '@tomic/plugin';
+import { appSourceOf } from '@tomic/lib';
 import { viewSession } from '@helpers/extensions/viewSession';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
-import {
-  core,
-  deviceReleaseSource,
-  errorMessageFromResponse,
-  server,
-  signRequest,
-  useCurrentAgent,
-  useResource,
-  useStore,
-  useTitle,
-} from '@tomic/react';
-import { appSourceOf, readSchema, schemaValue } from '@tomic/lib';
+import { useCurrentAgent, useResource, useStore, useTitle } from '@tomic/react';
 import {
   FrameBridge,
   type FrameSession,
@@ -45,13 +35,10 @@ import {
   type ProxyConnection,
 } from '@helpers/proxyConnections';
 import { NO_SERVER_APP_MESSAGE } from './noServer';
-import appFrameUrl from 'virtual:app-frame-url';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
-import {
-  appFrameDocument,
-  appFrameSources,
-  newFrameNonce,
-} from './appFrameDocument';
+import { appFrameSources } from './appFrameDocument';
+import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
+import { hashAppCode } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
@@ -69,84 +56,7 @@ import {
   type CollectionAppFrameProps,
 } from './CollectionAppFrame';
 
-/** Changing installation or destination must discard source tokens and pending replies. */
-export function AppFrame(
-  props: Parameters<typeof AppFrameSession>[0] | CollectionAppFrameProps,
-) {
-  if ('bundle' in props) return <CollectionAppFrame {...props} />;
-
-  return <InstalledAppFrame {...props} />;
-}
-
-function InstalledAppFrame(props: Parameters<typeof AppFrameSession>[0]) {
-  const store = useStore();
-  const [actor] = useCurrentAgent();
-  const [identityRevision, setIdentityRevision] = useState(0);
-  useEffect(
-    () =>
-      subscribeAppKeyHandover(store, recovered => {
-        if (recovered.app === props.app && recovered.drive === props.drive)
-          setIdentityRevision(revision => revision + 1);
-      }),
-    [store, props.app, props.drive],
-  );
-
-  const session = (
-    <AppFrameSession
-      key={JSON.stringify([
-        props.app,
-        props.drive,
-        props.table,
-        props.view,
-        props.resource,
-        identityRevision,
-        actor?.subject,
-      ])}
-      {...props}
-    />
-  );
-
-  // The automatic check, which nobody is there to answer for.
-  if (props.withoutData) return session;
-
-  return (
-    <OpenAppGate app={props.app} drive={props.drive}>
-      {session}
-    </OpenAppGate>
-  );
-}
-
-/**
- * Renders an app's view, which lives in the drive rather than on the server's
- * filesystem.
- *
- * The iframe is null-origin, so it cannot sign a request for its own source —
- * the authenticated page mints it a short-lived capability instead and puts it
- * in the URL. Loading via `src` rather than `srcdoc` matters for the same
- * reason it does for installed plugins: a `srcdoc`, `blob:` or `data:` frame
- * inherits this page's CSP and the app's script would be blocked.
- *
- * A page with no server (`store.noServer`, the embedded renderer) has nothing
- * to mint a token with or to load from. There the page already holds the
- * source, so it builds the same shell as a `srcdoc` (`appFrameDocument`), whose
- * meta CSP narrows the inherited one to the server's directives. Same sandbox,
- * so the frame is still null-origin. Writing as the app and calling other apps
- * still need a server.
- *
- * A drive no server hosts has no server to mint a token either, but the page
- * itself comes from one, whose CSP leaves a `srcdoc` app blank. There the frame
- * is a file of this build (`appFrameFile`), which the page posts the source to.
- */
-function AppFrameSession({
-  app,
-  drive,
-  table,
-  view,
-  resource: pageOf,
-  onOutcome,
-  silent,
-  withoutData,
-}: {
+interface AppFrameProps {
   app: string;
   drive: string;
   /**
@@ -185,17 +95,162 @@ function AppFrameSession({
    * runs code nobody has read yet.
    */
   withoutData?: boolean;
-}): React.JSX.Element {
+}
+
+/** Changing installation or destination must discard source tokens and pending replies. */
+export function AppFrame(props: AppFrameProps | CollectionAppFrameProps) {
+  if ('bundle' in props) return <CollectionAppFrame {...props} />;
+
+  return <InstalledAppFrame {...props} />;
+}
+
+function InstalledAppFrame(props: AppFrameProps) {
   const store = useStore();
   const [actor] = useCurrentAgent();
-  const [src, setSrc] = useState<string>();
-  const [srcDoc, setSrcDoc] = useState<string>();
-  // The app's code, when `src` is this build's own frame, which waits for it.
-  const [ownSource, setOwnSource] = useState<string>();
-  /** What the server calls the source it gave this frame. */
-  const sourceNameRef = useRef<string | undefined>(undefined);
-  const [entrypoint, setEntrypoint] = useState<string | null>();
-  const [problem, setProblem] = useState<string>();
+  // Another one starts the app again: with its new key, or its new source.
+  const [revision, setRevision] = useState(0);
+  useEffect(
+    () =>
+      subscribeAppKeyHandover(store, recovered => {
+        if (recovered.app === props.app && recovered.drive === props.drive)
+          setRevision(current => current + 1);
+      }),
+    [store, props.app, props.drive],
+  );
+
+  return (
+    <LoadedAppFrame
+      key={JSON.stringify([
+        props.app,
+        props.drive,
+        props.table,
+        props.view,
+        props.resource,
+        revision,
+        actor?.subject,
+      ])}
+      {...props}
+      onRefresh={() => setRevision(current => current + 1)}
+    />
+  );
+}
+
+interface RefreshProps {
+  /** Start over with the code this device has by then, through the gate again. */
+  onRefresh: () => void;
+}
+
+/** Finds the app's code, then runs exactly that once the gate lets it. */
+function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
+  const { app, drive, onOutcome } = props;
+  const store = useStore();
+  const [actor] = useCurrentAgent();
+  const [code, setCode] = useState<AppCode | NoAppCode>();
+  const [attempt, setAttempt] = useState(0);
+  const onOutcomeRef = useRef(onOutcome);
+  useEffect(() => {
+    onOutcomeRef.current = onOutcome;
+  }, [onOutcome]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    void loadAppCode(store, app, drive).then(found => {
+      if (!cancelled) setCode(found);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [store, app, drive, attempt]);
+
+  // The app never got as far as running: no token, no entry point, no source.
+  // Reported as a failure like any other, so a caller waiting on an outcome
+  // hears now rather than sitting out the timeout for a verdict of "unknown".
+  useEffect(() => {
+    if (code && 'problem' in code) {
+      onOutcomeRef.current?.({
+        ok: false,
+        phase: 'load',
+        message:
+          code.problem ??
+          /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.',
+      });
+    }
+  }, [code]);
+
+  if (!code) return <LoaderBlock />;
+
+  if ('problem' in code) {
+    return (
+      <Problem>
+        {code.problem ?? (
+          <>This app has no entry point, so there is nothing to open.</>
+        )}
+      </Problem>
+    );
+  }
+
+  const session = <AppFrameSession {...props} code={code} />;
+
+  // The automatic check, which nobody is there to answer for.
+  if (props.withoutData) return session;
+
+  return (
+    <OpenAppGate
+      // Other code is another question.
+      key={`${code.hash} ${code.src}`}
+      app={app}
+      drive={drive}
+      account={actor?.subject ?? ''}
+      code={code}
+      onExpired={() => {
+        setCode(undefined);
+        setAttempt(attempt + 1);
+      }}
+    >
+      {session}
+    </OpenAppGate>
+  );
+}
+
+/**
+ * Renders an app's view, which lives in the drive rather than on the server's
+ * filesystem.
+ *
+ * The iframe is null-origin, so it cannot sign a request for its own source —
+ * the authenticated page mints it a short-lived capability instead and puts it
+ * in the URL. Loading via `src` rather than `srcdoc` matters for the same
+ * reason it does for installed plugins: a `srcdoc`, `blob:` or `data:` frame
+ * inherits this page's CSP and the app's script would be blocked.
+ *
+ * A page with no server (`store.noServer`, the embedded renderer) has nothing
+ * to mint a token with or to load from. There the page already holds the
+ * source, so it builds the same shell as a `srcdoc` (`appFrameDocument`), whose
+ * meta CSP narrows the inherited one to the server's directives. Same sandbox,
+ * so the frame is still null-origin. Writing as the app and calling other apps
+ * still need a server.
+ *
+ * A drive no server hosts has no server to mint a token either, but the page
+ * itself comes from one, whose CSP leaves a `srcdoc` app blank. There the frame
+ * is a file of this build (`appFrameFile`), which the page posts the source to.
+ */
+function AppFrameSession({
+  app,
+  drive,
+  table,
+  view,
+  resource: pageOf,
+  onOutcome,
+  silent,
+  withoutData,
+  code: { hash, script, src, srcDoc, source: ownSource },
+  onRefresh,
+}: AppFrameProps & RefreshProps & { code: AppCode }): React.JSX.Element {
+  const store = useStore();
+  const [actor] = useCurrentAgent();
+  // This device got other code for the app than what is running.
+  const [outdated, setOutdated] = useState(false);
   const [appError, setAppError] = useState<AppError>();
   // An app asking to connect a proxy platform. Drawn by this page, not the
   // frame, so only a click the person makes here can navigate away.
@@ -235,123 +290,42 @@ function AppFrameSession({
   const { handle: handleUI, forwardKey } = hostUI;
   const colorScheme = useFrameColorScheme();
 
-  // Which plugin renders it. Resolved here rather than by each caller: a
-  // table tab and an app page both need it, and two copies would drift.
+  // The copy here can be behind, or the app changed on another device
+  // meanwhile. The person decides when to start over: the page cannot see
+  // what they were typing in the frame.
   useEffect(() => {
-    let cancelled = false;
-
-    (async () => {
-      const schema = await readSchema(store, drive);
-      // Read through the store rather than from a passed resource, so this
-      // depends on a subject string instead of a proxy whose identity churns.
-      const resource = await store.getResource(app);
-
-      // A packaged plugin's Installation is its own entry point: its code is
-      // the `ui.js` of the Release it pins, which every Installation of that
-      // Release shares, instead of a source string copied into the drive.
-      const classes = resource.get(core.properties.isA);
-
-      if (
-        Array.isArray(classes) &&
-        classes.includes(server.classes.installation)
-      ) {
-        if (!cancelled) setEntrypoint(app);
-
-        return;
-      }
-
-      const value = await schemaValue(store, schema, resource, 'entrypoint');
-      const found = typeof value === 'string' ? value : undefined;
-
-      if (!cancelled) setEntrypoint(found ?? null);
-    })().catch(e => {
-      console.warn('Could not read the entry point of', app, e);
-      if (!cancelled) setEntrypoint(null);
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [store, drive, app]);
-
-  useEffect(() => {
-    if (!entrypoint) return;
+    if (!script) return;
 
     let cancelled = false;
 
-    // No node holds an unhosted drive either, so its apps run from the
-    // source this device has.
-    if (store.noServer || store.isUnhostedDrive(drive)) {
-      // An Installation's code is on its Release, a drive app's on its script.
-      (entrypoint === app
-        ? deviceReleaseSource(store, app)
-        : appSourceOf(store, drive, entrypoint)
-      )
+    const compare = () => {
+      appSourceOf(store, drive, script)
         .then(source => {
-          if (cancelled) return;
-
-          if (source === undefined) {
-            setProblem(
-              /* @wc-ignore */ 'This app has no source, so there is nothing to run.',
-            );
-
-            return;
-          }
-
-          if (!store.noServer) {
-            setOwnSource(source);
-            setSrc(appFrameUrl);
-
-            return;
-          }
-
-          setSrcDoc(
-            appFrameDocument({
-              source,
-              client: VIEW_CLIENT_SOURCE,
-              nonce: newFrameNonce(),
-            }),
-          );
+          if (!cancelled && source) setOutdated(hashAppCode(source) !== hash);
         })
-        .catch((e: Error) => {
-          if (!cancelled) setProblem(e.message);
-        });
+        .catch(() => undefined);
+    };
 
-      return () => {
-        cancelled = true;
-      };
-    }
+    // It may also have changed while the question stood.
+    compare();
+    const unfollow = store.subscribe(script, compare);
 
-    mintViewToken(store, drive, entrypoint)
-      .then(result => {
-        if (cancelled) return;
-
-        if (!result.ok) {
-          setProblem(result.error);
-
-          return;
-        }
-
-        sourceNameRef.current = result.source;
-        const query = new URLSearchParams({
-          drive,
-          plugin: entrypoint,
-          token: result.token,
-          format: 'html',
-          // Ask for the shell that talks over a private port. A server that
-          // predates it ignores this and serves the window shell.
-          transport: 'port',
-        });
-        setSrc(`${store.getServerUrl()}/plugin-ui?${query.toString()}`);
-      })
-      .catch((e: Error) => {
-        if (!cancelled) setProblem(e.message);
-      });
+    // Only the open drive is kept in sync, so ask for this one itself.
+    const elsewhere =
+      !store.noServer &&
+      !store.isUnhostedDrive(drive) &&
+      store.normalizeSubject(drive) !==
+        store.normalizeSubject(store.getDrive() ?? '');
+    const letGo = elsewhere ? store.subscribeLive(script) : undefined;
+    if (elsewhere)
+      void store.fetchResourceFromServer(script).catch(() => undefined);
 
     return () => {
       cancelled = true;
+      unfollow();
+      letGo?.();
     };
-  }, [store, drive, entrypoint, app]);
+  }, [store, drive, script, hash]);
 
   // A layout effect: the bridge has to listen before the frame's document can
   // say anything, because the first ready message decides how it is heard.
@@ -378,7 +352,7 @@ function AppFrameSession({
             return postSigned(store, '/app-errors', {
               drive,
               app,
-              source: sourceNameRef.current,
+              source: hash,
               errors: batch,
             });
           });
@@ -617,6 +591,7 @@ function AppFrameSession({
       bridgeRef.current = undefined;
     };
   }, [
+    hash,
     store,
     app,
     drive,
@@ -635,38 +610,6 @@ function AppFrameSession({
   useEffect(() => {
     bridgeRef.current?.setStyle(`${resetCss}\n${stylesheet}`, colorScheme);
   }, [stylesheet, colorScheme, src, srcDoc]);
-
-  // The app never got as far as running: no token, no entry point, no source.
-  // Reported as a failure like any other, so a caller waiting on an outcome
-  // hears now rather than sitting out the timeout for a verdict of "unknown".
-  useEffect(() => {
-    if (problem !== undefined) {
-      onOutcomeRef.current?.({ ok: false, phase: 'load', message: problem });
-    } else if (entrypoint === null) {
-      onOutcomeRef.current?.({
-        ok: false,
-        phase: 'load',
-        message:
-          /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.',
-      });
-    }
-  }, [problem, entrypoint]);
-
-  if (problem !== undefined) {
-    return <Problem>{problem}</Problem>;
-  }
-
-  if (entrypoint === null) {
-    return (
-      <Problem>
-        This app has no entry point, so there is nothing to open.
-      </Problem>
-    );
-  }
-
-  if (src === undefined && srcDoc === undefined) {
-    return <LoaderBlock />;
-  }
 
   /** Answers `ask`, unless a newer ask took its place and answered it. */
   const finishAsk = (ask: ConnectAsk, used: ProxyConnection | undefined) => {
@@ -769,9 +712,9 @@ function AppFrameSession({
     <Wrapper>
       {appError && !silent && (
         <ErrorBar role='alert'>
-          <ErrorText>
+          <BarText>
             <strong>This app hit an error.</strong> {appError.message}
-          </ErrorText>
+          </BarText>
           <Row gap='0.5rem'>
             <Button onClick={fixIt}>Fix it</Button>
             <Button subtle onClick={() => setAppError(undefined)}>
@@ -779,6 +722,14 @@ function AppFrameSession({
             </Button>
           </Row>
         </ErrorBar>
+      )}
+      {outdated && !silent && (
+        <Bar role='status'>
+          <BarText>
+            This app was updated. Refresh to use the new version.
+          </BarText>
+          <Button onClick={onRefresh}>Refresh</Button>
+        </Bar>
       )}
       {hostUI.element}
       {connectAsk && (
@@ -981,55 +932,6 @@ interface ConnectAsk {
   existing?: ProxyConnection[];
 }
 
-type MintResult =
-  | { ok: true; token: string; source?: string }
-  | { ok: false; error: string };
-
-/**
- * Asking for the capability, shaped as a result rather than an exception: the
- * React Compiler cannot compile try/catch inside a component, and this is
- * called from one.
- */
-async function mintViewToken(
-  store: ReturnType<typeof useStore>,
-  drive: string,
-  plugin: string,
-): Promise<MintResult> {
-  const agent = store.getAgent();
-
-  if (!agent) return { ok: false, error: 'Sign in to open this app.' };
-
-  const url = `${store.getServerUrl()}/plugin-view-token`;
-
-  try {
-    const payload = JSON.stringify({ drive, plugin });
-    const headers = await signRequest(
-      url,
-      agent,
-      {},
-      { method: 'POST', body: payload },
-    );
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: payload,
-    });
-
-    if (!response.ok) {
-      return {
-        ok: false,
-        error: errorMessageFromResponse(await response.text(), response.status),
-      };
-    }
-
-    const body = (await response.json()) as { token: string; source?: string };
-
-    return { ok: true, ...body };
-  } catch (e) {
-    return { ok: false, error: (e as Error).message };
-  }
-}
-
 const Frame = styled.iframe`
   border: none;
   width: 100%;
@@ -1043,7 +945,7 @@ const Frame = styled.iframe`
   background: ${p => p.theme.colors.bg};
 `;
 
-/** Keeps the frame filling whatever is left once the error bar has taken its height. */
+/** Keeps the frame filling whatever is left once a bar has taken its height. */
 const Wrapper = styled.div`
   display: flex;
   flex-direction: column;
@@ -1056,20 +958,24 @@ const Wrapper = styled.div`
  * is usually still readable, and throwing away what the user can see is a
  * worse trade than showing a bar over it.
  */
-const ErrorBar = styled.div`
+const Bar = styled.div`
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
   flex-wrap: wrap;
   padding: 0.5rem 0.75rem;
-  border: 1px solid ${p => p.theme.colors.alert};
+  border: 1px solid ${p => p.theme.colors.bg2};
   border-radius: ${p => p.theme.radius};
   background-color: ${p => p.theme.colors.bg1};
   margin-bottom: 0.5rem;
 `;
 
-const ErrorText = styled.span`
+const ErrorBar = styled(Bar)`
+  border-color: ${p => p.theme.colors.alert};
+`;
+
+const BarText = styled.span`
   color: ${p => p.theme.colors.textLight};
   overflow-wrap: anywhere;
   min-width: 0;

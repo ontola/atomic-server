@@ -310,6 +310,44 @@ test('a service connector in the catalog offers the services without eligible Dr
   ).toBeVisible();
 });
 
+test('a link to an app shows only that app, experimental or not', async ({
+  page,
+}) => {
+  const P = 'https://atomicdata.dev/integrations/properties/';
+  await enableCatalogEntries(
+    page,
+    [],
+    ['learning', 'other'].map(id => ({
+      ...SERVICE_CONNECTOR,
+      [SHORTNAME]: id,
+      'https://atomicdata.dev/properties/name': `App ${id}`,
+      [`${P}listed`]: true,
+      [`${P}experimental`]: id === 'learning',
+      [`${P}app-module`]: `apps/${id}.js`,
+      [`${P}app-module-integrity`]: `sha384-${'A'.repeat(64)}`,
+    })),
+  );
+  const proxyRequests = await mockProxyCatalog(page);
+  const cards = page.locator('[data-catalog-app]');
+  await page.goto(new URL('/app/apps?app=learning', page.url()).href);
+  await expect(
+    page.getByRole('heading', { name: 'App learning' }),
+  ).toBeVisible();
+  await expect(cards).toHaveCount(1);
+  await expect(cards.getByText('Experimental')).toBeVisible();
+  await expect(page.getByRole('searchbox')).toHaveCount(0);
+  expect(proxyRequests).toHaveLength(0);
+
+  await page.getByRole('button', { name: 'All apps' }).click();
+  await expect(page).toHaveURL(url => !url.searchParams.has('app'));
+  await expect(page.getByRole('heading', { name: 'App other' })).toBeVisible();
+  await expect(cards).toHaveCount(1);
+
+  await page.goto(new URL('/app/apps?app=gone', page.url()).href);
+  await expect(page.getByText('The app “gone” was not found.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'App other' })).toBeVisible();
+});
+
 test('Settings offers the experimental toggle to everyone', async ({
   page,
 }) => {

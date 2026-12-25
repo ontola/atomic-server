@@ -12,6 +12,7 @@ use atomic_lib::{
     storelike::{Query, QueryResult, Storelike},
     vault::dek::DriveVaultKey,
     vault::keys::{argon2id_derive_key, Argon2Params},
+    vault::lane::begin_lane,
     vault::parts::{parse_part_key, ObjectSplit},
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
@@ -1708,6 +1709,14 @@ struct VaultImportResult {
     replaced_subjects: Vec<String>,
 }
 
+/// What `vaultLane` decided.
+#[derive(Serialize)]
+struct VaultLane {
+    lane: String,
+    /// The last segment of it this store saw confirmed. The next is one up.
+    segment: u32,
+}
+
 /// What `vaultPullPlan` decided.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -2124,6 +2133,26 @@ impl ClientDb {
         self.export_parts.borrow_mut().remove(object_key);
     }
 
+    /// The lane to pull, export and import under, for the vault as
+    /// `GET /state` just described it: `lane_heads` is its `{lane: newest
+    /// segment}` map. Ask before every pass, under the drive's lock and with
+    /// heads read after the last import. See `begin_lane` in
+    /// `lib/src/vault/lane.rs`.
+    #[wasm_bindgen(js_name = "vaultLane")]
+    pub fn vault_lane(
+        &self,
+        drive_pseudonym: &str,
+        lane_heads: JsValue,
+    ) -> Result<JsValue, JsError> {
+        let heads = serde_wasm_bindgen::from_value(lane_heads).map_err(to_js_err)?;
+        let own = begin_lane(self.db(), drive_pseudonym, &heads).map_err(to_js_err)?;
+        serde_wasm_bindgen::to_value(&VaultLane {
+            lane: own.lane,
+            segment: own.segment,
+        })
+        .map_err(to_js_err)
+    }
+
     /// Record that a sealed segment is durably in the vault.
     ///
     /// Sealing and storing are separate steps here: `vaultExport` produces
@@ -2425,9 +2454,9 @@ impl ClientDb {
                 status: "restored",
                 hash: Some(hash),
             },
-            BlobGroupOutcome::Unreferenced => VaultBlobRestoreResult {
+            BlobGroupOutcome::Unreferenced(hash) => VaultBlobRestoreResult {
                 status: "unreferenced",
-                hash: None,
+                hash: Some(hash),
             },
             BlobGroupOutcome::Unreadable => VaultBlobRestoreResult {
                 status: "unreadable",

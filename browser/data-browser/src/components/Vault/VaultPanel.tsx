@@ -3,7 +3,6 @@ import { styled } from 'styled-components';
 import {
   FaChartPie,
   FaChevronDown,
-  FaCloudArrowDown,
   FaCloudArrowUp,
   FaFileArrowDown,
   FaFileArrowUp,
@@ -44,19 +43,15 @@ export function VaultPanel({
   vault,
   onRestored,
   included = false,
-  mergeOnly = false,
+  canRollBack = true,
 }: {
   vault: UseVaultBackup;
   /** Called after a successful restore, so the host can refresh its view. */
   onRestored?: () => void;
   /** Cloud Server is on, so the vault is part of it rather than the plan. */
   included?: boolean;
-  /**
-   * A native node merges the latest state: point-in-time rollback needs the
-   * browser database. It also needs the click, because the automatic passes
-   * only back up there (`nodeVault` has no `vaultPullPlan`).
-   */
-  mergeOnly?: boolean;
+  /** Restoring an earlier version needs the browser database. */
+  canRollBack?: boolean;
 }) {
   const {
     status,
@@ -126,8 +121,6 @@ export function VaultPanel({
   // not list any (older, or unreachable just now) keeps the plain restore.
   async function handleRestoreClick() {
     if (status.state !== 'on') return;
-
-    if (mergeOnly) return handleRestore();
 
     const listed = await getVaultUsage(status.enrollment.drive_pseudonym)
       .then(usage => usage.snapshots ?? [])
@@ -319,24 +312,18 @@ export function VaultPanel({
   // Only "Back up now" is a button of its own. The rest is rarely needed, and
   // each label says what happens to the drive, the backup or the file.
   const options: DropdownItem[] = [
-    mergeOnly
-      ? {
-          id: 'vault-restore',
-          label: 'Get changes from the backup',
-          helper:
-            'Adds what your other devices backed up and this device does not have yet. What they deleted is deleted here too.',
-          icon: <FaCloudArrowDown />,
-          onClick: () => void handleRestoreClick(),
-          disabled: busy || empty,
-        }
-      : {
-          id: 'vault-restore',
-          label: 'Restore an earlier version…',
-          helper: 'Puts this drive back to how it was at an earlier moment.',
-          icon: <FaRotateLeft />,
-          onClick: () => void handleRestoreClick(),
-          disabled: busy || empty,
-        },
+    ...(canRollBack
+      ? [
+          {
+            id: 'vault-restore',
+            label: 'Restore an earlier version…',
+            helper: 'Puts this drive back to how it was at an earlier moment.',
+            icon: <FaRotateLeft />,
+            onClick: () => void handleRestoreClick(),
+            disabled: busy || empty,
+          },
+        ]
+      : []),
     {
       id: 'vault-download',
       label: 'Save backup as a file…',
@@ -398,11 +385,7 @@ export function VaultPanel({
                   tone: 'busy',
                   text: (
                     <span data-testid='vault-restore-progress'>
-                      {savingFile
-                        ? 'Saving the backup file…'
-                        : mergeOnly
-                          ? 'Getting changes…'
-                          : 'Restoring…'}{' '}
+                      {savingFile ? 'Saving the backup file…' : 'Restoring…'}{' '}
                       {Math.round(restoreProgress * 100)}%
                     </span>
                   ),

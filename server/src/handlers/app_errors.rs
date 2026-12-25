@@ -33,7 +33,7 @@ static LIMITER: LazyLock<WriteRateLimiter> = LazyLock::new(|| WriteRateLimiter::
 struct Body {
     drive: String,
     app: String,
-    /// Which source the page ran, as `/plugin-view-token` named it.
+    /// Hash of the code the page ran, as `/plugin-view-token` gives it.
     source: Option<String>,
     errors: Vec<Reported>,
 }

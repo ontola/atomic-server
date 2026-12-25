@@ -763,6 +763,9 @@ function EditableBreadcrumb({ resource }: { resource: Resource }) {
     }
   }, [original]);
 
+  // Its title is a raw id then; the page itself says what is wrong.
+  if (resource.error) return null;
+
   if (queryTitle || privateDrive || !canEdit)
     return <BreadCrumbCurrent>{queryTitle ?? text}</BreadCrumbCurrent>;
 

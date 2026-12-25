@@ -14,6 +14,7 @@ import { CellPasteData } from '@tomic/resource-ui/chunks/TableEditor/index';
 import { resolvePasteValue } from '../dataTypeMaps.js';
 import { rangeProblem } from '../useColumnConstraint.js';
 import { resolveSelectPaste } from './resolveSelectPaste.js';
+import { hasRequiredValues } from '../draftRow.js';
 import { withRowDefaults } from '../rowDefaults.js';
 import type { TableColumn } from '../useTableColumns.js';
 import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
@@ -65,6 +66,7 @@ export function useHandlePaste(
               row = await store.newResource({
                 isA: tableClass.subject,
                 parent: table.subject,
+                deferGenesis: true,
                 propVals: withRowDefaults(table, {
                   ...getFilterValues(),
                   [commits.properties.createdAt]: Date.now(),
@@ -136,7 +138,11 @@ export function useHandlePaste(
             }
           }
 
-          await row.save({ localFirst: true });
+          // The first save has to hold every required value, or the server
+          // refuses the row. The next cells may still bring them.
+          if (!row.new || hasRequiredValues(row, store)) {
+            await row.save({ localFirst: true });
+          }
         } catch (e) {
           console.warn('[paste] Could not paste into cell', cell.index, e);
         }
@@ -147,6 +153,19 @@ export function useHandlePaste(
           plural(outsideRange, [
             '# value is outside the range of its column and was left out.',
             '# values are outside the range of their column and were left out.',
+          ]),
+        );
+      }
+
+      const incomplete = [...resourceMemos.values()].filter(
+        row => row.new && !hasRequiredValues(row, store),
+      );
+
+      if (incomplete.length > 0) {
+        toast.error(
+          plural(incomplete.length, [
+            '# row misses a required value and was left out.',
+            '# rows miss a required value and were left out.',
           ]),
         );
       }

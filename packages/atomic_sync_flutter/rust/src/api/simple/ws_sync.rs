@@ -10,7 +10,7 @@ use atomic_lib::{
     client::ws::{WsClient, WsMessage},
     host::drive_sync,
     sync::{
-        outbox::{CommitTransport, Outbox},
+        outbox::{public_node_origin, CommitTransport, Outbox},
         protocol, ws_apply,
     },
     AtomicError, AtomicErrorType, Storelike,
@@ -86,12 +86,14 @@ pub fn server_origin_to_ws_url(origin: &str) -> Result<String, String> {
     }
 }
 
-/// The origin as `WsClient::origin` spells it, for comparing with a drive's
+/// The origin as `WsClient::origin` spells it, by its current name
+/// ([`public_node_origin`]), for comparing with a drive's
 /// recorded server.
 pub(crate) fn canonical_origin(origin: &str) -> String {
-    server_origin_to_ws_url(origin)
+    let origin = server_origin_to_ws_url(origin)
         .map(|url| atomic_lib::client::ws::http_origin_of_ws_url(&url))
-        .unwrap_or_else(|_| origin.to_string())
+        .unwrap_or_else(|_| origin.to_string());
+    public_node_origin(&origin).to_string()
 }
 
 /// Tell the person why queued edits do not go out while `origin` is the server
@@ -488,7 +490,7 @@ impl SyncSession {
         let identity = store.get_default_agent().map_err(err)?;
         let agent = identity.subject.to_string();
         let account = store.with_own_agent(Some(identity));
-        let origin = client.origin();
+        let origin = public_node_origin(client.origin());
         let elsewhere = |drive: &str| match Outbox::drive_server(&account, drive) {
             Ok(Some(host)) => format!("it is kept on {host}"),
             _ => "it is kept on another server".to_string(),
@@ -921,8 +923,11 @@ pub(crate) fn is_access_denied(message: &str) -> bool {
 
 fn host_of(subject: &str) -> Option<String> {
     let rest = subject.split_once("://")?.1;
-    let host = rest.split(['/', '?', '#']).next()?;
-    (!host.is_empty()).then(|| host.to_lowercase())
+    let host = rest.split(['/', '?', '#']).next()?.to_lowercase();
+    // One server under two names is one host.
+    let origin = format!("https://{host}");
+    let host = public_node_origin(&origin).strip_prefix("https://")?;
+    (!host.is_empty()).then(|| host.to_string())
 }
 
 /// A drive named by an http(s) URL is hosted at that URL's host; any other
@@ -1004,6 +1009,10 @@ mod denied_tests {
         assert!(drive_belongs_to_origin(d, "https://atomicdata.dev"));
         assert!(!drive_belongs_to_origin(d, "https://staging.atomicdata.dev/"));
         assert!(drive_belongs_to_origin("did:ad:abc", "https://staging.atomicdata.dev"));
+        // The same machine, under its old and its new name.
+        let old = "https://node1.atomicserver.eu";
+        assert!(drive_belongs_to_origin(&format!("{old}/drive/x"), "https://node1.atomic.place"));
+        assert_eq!(canonical_origin(&format!("{old}/")), "https://node1.atomic.place");
     }
 
     #[test]
