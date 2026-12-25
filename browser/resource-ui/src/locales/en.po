@@ -18697,6 +18697,11 @@ msgstr "This app was updated. Refresh to use the new version."
 msgid "Refresh"
 msgstr "Refresh"
 
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "The server refused the new app, so it is only on this device: {0}"
+
 #: ../data-browser/src/helpers/driveLoadReason.ts
 msgid "This drive isn’t on this device yet. Open it to restore or sync it."
 msgstr "This drive isn’t on this device yet. Open it to restore or sync it."

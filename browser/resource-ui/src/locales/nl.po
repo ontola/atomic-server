@@ -18697,6 +18697,11 @@ msgstr "Deze app is bijgewerkt. Vernieuw om de nieuwe versie te gebruiken."
 msgid "Refresh"
 msgstr "Vernieuwen"
 
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "De server heeft de nieuwe app geweigerd, dus hij staat alleen op dit apparaat: {0}"
+
 #: ../data-browser/src/helpers/driveLoadReason.ts
 msgid "This drive isn’t on this device yet. Open it to restore or sync it."
 msgstr "Deze schijf staat nog niet op dit apparaat. Open de schijf om die te herstellen of te synchroniseren."

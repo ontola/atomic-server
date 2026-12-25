@@ -4341,6 +4341,13 @@ earlier identities it replaces. The server's answers are faked there. The whole 
 (guest, Student starter, `promoteLocalDrive`, an answer, reload) was run by hand on a
 real build and is not in CI.
 
+An app that opens before the server has it (2026-12-24): `outbox-client-db.test.ts`
+(lib) makes one while every commit hangs, reads it back in a second tab, and checks the
+order of delivery, that the key comes last, and a refusal. `missingAppKey.test.ts` covers
+writes waiting for that one key, a reload halfway and the message for a refusal. A slow
+server (4 s each way), a reload halfway and a faked refusal were run by hand in a real
+browser and are not in CI.
+
 App identity handover recovery (2026-10-30):
 `browser/data-browser/src/chunks/AppPage/appKeyHandover.test.ts` reproduces a
 failed key handover losing its only copy, then covers an encrypted browser-local

@@ -1,12 +1,15 @@
 import {
   errorMessageFromResponse,
+  isDefiniteRefusal,
   requireActive,
   server,
   signRequest,
+  type LocalFirstApp,
   type Store,
 } from '@tomic/react';
 import { noServerHost } from './noServer';
 import { handOverAppKey as handOverServerAppKey } from './appKeyHandover';
+import { appDelivered, giveFirstAppKey } from './missingAppKey';
 
 /** Device-only apps keep their key in the host; server apps retain a retryable handover. */
 export async function handOverAppKey(
@@ -29,6 +32,65 @@ export async function handOverAppKey(
   if (store.isUnhostedDrive(options.drive)) return;
 
   await handOverServerAppKey(store, options);
+}
+
+/**
+ * Gives an app made by `createLocalFirstApp` its key. On a drive that a server
+ * hosts that happens in the background, so the app opens at once; its writes
+ * wait for it. The person is told when the server turns out to refuse the app.
+ *
+ * Waits, and rejects with that refusal, where it is likely (someone who may not
+ * write the drive), where every write is confirmed by the local node, and where
+ * no server is involved.
+ */
+export async function finishNewApp(
+  store: Store,
+  drive: string,
+  created: LocalFirstApp,
+): Promise<void> {
+  const { app } = created;
+
+  if (
+    store.noServer ||
+    store.isUnhostedDrive(drive) ||
+    store.requireOnlineWrites ||
+    !(await mayWrite(store, drive))
+  ) {
+    const { secret } = await created.deliver();
+
+    // The app remains usable when handing its identity to the node fails: that
+    // stays encrypted here and resumes when the node is reachable.
+    try {
+      await handOverAppKey(store, { drive, app, secret });
+    } catch (error) {
+      store.notifyError(error);
+    }
+
+    return;
+  }
+
+  giveFirstAppKey(store, drive, created).catch(error => {
+    // Anything else, such as a lost connection, is tried again.
+    if (!isDefiniteRefusal(error)) {
+      console.warn('The new app has no key yet', error);
+
+      return;
+    }
+
+    store.notifyError(
+      new Error(
+        `The server refused the new app, so it is only on this device: ${(error as Error).message}`,
+      ),
+    );
+  });
+}
+
+async function mayWrite(store: Store, drive: string): Promise<boolean> {
+  const [allowed] = await (
+    await store.getResource(drive)
+  ).canWrite(store.getAgent()?.subject);
+
+  return allowed;
 }
 
 /**
@@ -95,6 +157,8 @@ export async function appAgentOf(
     const agent = store.getAgent();
 
     if (!agent) throw new Error('Sign in to use integration connections.');
+    // Its key may still be on its way. What went wrong with that shows below.
+    await appDelivered(store, options).catch(() => undefined);
 
     const url = new URL('/app-agent', store.getServerUrl());
     url.searchParams.set('drive', options.drive);

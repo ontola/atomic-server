@@ -18678,6 +18678,11 @@ msgstr "Aplikasi ini telah diperbarui. Muat ulang untuk memakai versi baru."
 msgid "Refresh"
 msgstr "Muat ulang"
 
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "Server menolak aplikasi baru ini, jadi aplikasi hanya ada di perangkat ini: {0}"
+
 #: ../data-browser/src/helpers/driveLoadReason.ts
 msgid "This drive isn’t on this device yet. Open it to restore or sync it."
 msgstr "Drive ini belum ada di perangkat ini. Buka untuk memulihkan atau menyinkronkannya."

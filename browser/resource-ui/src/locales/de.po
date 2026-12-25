@@ -18694,6 +18694,11 @@ msgstr "Diese App wurde aktualisiert. Lade sie neu, um die neue Version zu verwe
 msgid "Refresh"
 msgstr "Neu laden"
 
+#. 0: (error as Error).message
+#: ../data-browser/src/chunks/AppPage/appAgent.ts
+msgid "The server refused the new app, so it is only on this device: {0}"
+msgstr "Der Server hat die neue App abgelehnt, sie ist daher nur auf diesem Gerät: {0}"
+
 #: ../data-browser/src/helpers/driveLoadReason.ts
 msgid "This drive isn’t on this device yet. Open it to restore or sync it."
 msgstr "Dieses Laufwerk ist noch nicht auf diesem Gerät. Öffne es, um es wiederherzustellen oder zu synchronisieren."

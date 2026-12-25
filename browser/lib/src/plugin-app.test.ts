@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   appSourceOf,
   createApp,
+  createLocalFirstApp,
   createAppShell,
   describeApp,
   reissueAppKey,
@@ -522,6 +523,19 @@ describe('describeApp / updateApp', () => {
 
     await updateApp(store, 'drive', { app, source: 'export {}' });
     expect(saved.slice(1)).toEqual([[app, 'export {}', SOURCE]]);
+  });
+
+  it('says so for an app that opens before the server has it', async () => {
+    const { store } = fakeStore();
+    const saved: unknown[] = [];
+    store.notifyAppCodeSaved = async (...args) => void saved.push(args);
+
+    const { app } = await createLocalFirstApp(store, {
+      drive: 'drive',
+      name: 'Habits',
+      source: SOURCE,
+    });
+    expect(saved).toEqual([[app, SOURCE]]);
   });
 
   it('names no earlier code when a whole version of the catalog is chosen', async () => {

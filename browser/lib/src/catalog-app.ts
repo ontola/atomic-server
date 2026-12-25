@@ -4,11 +4,12 @@ import { server } from './ontologies/server.js';
 import { Datatype } from './datatypes.js';
 import { isLoopbackHost } from './urls.js';
 import {
-  createApp,
+  createLocalFirstApp,
   describeApp,
+  savingLocally,
   updateApp,
   type AppDescription,
-  type CreatedApp,
+  type LocalFirstApp,
 } from './plugin-app.js';
 import { pluginSchema } from './plugin-log.js';
 import type { JSONValue } from './value.js';
@@ -27,7 +28,7 @@ import {
  * A catalog entry names one built, immutable ES module for exactly one
  * version, and the Subresource Integrity hash of its bytes. Installing fetches
  * those bytes, refuses them unless the hash matches, and hands them to
- * `createApp` as the entry point's source — the same app, ontology, table and
+ * `createLocalFirstApp` as the entry point's source — the same app, ontology, table and
  * identity the New menu makes. The app then records where it came from, so the
  * catalog can say which version is installed and offer the next one.
  *
@@ -308,10 +309,10 @@ const provenanceValues = (
 
 /**
  * Installs a catalog app into `drive`: downloads and verifies its module, then
- * creates the app, its ontology, row class, table, entry point and identity
- * through `createApp`. The returned secret is the app agent's, as from
- * `createApp`; the caller decides where it goes (the data-browser hands it to
- * the node).
+ * creates the app, its ontology, row class, table and entry point through
+ * `createLocalFirstApp`: it can be opened once this returns, and `deliver()`
+ * makes its identity when the server has it. The caller decides where that
+ * secret goes (the data-browser hands it to the node).
  *
  * The drive's plugin vocabulary is made while the module downloads. The app
  * itself waits until the module is verified, so a refused one leaves no app.
@@ -326,11 +327,11 @@ export async function installCatalogApp(
      *  called when the install failed before that. */
     onCreate?: () => void;
   },
-): Promise<CreatedApp> {
+): Promise<LocalFirstApp> {
   const { drive, app } = options;
   const [source, schema] = await Promise.all([
     fetchCatalogAppModule(app, options.transport),
-    ensureSchema(store, drive, {
+    ensureSchema(savingLocally(store), drive, {
       properties: [
         ...pluginSchema().properties,
         ...catalogAppSchema().properties,
@@ -340,7 +341,7 @@ export async function installCatalogApp(
   ]);
   options.onCreate?.();
 
-  return createApp(store, {
+  return createLocalFirstApp(store, {
     drive,
     name: app.name,
     emoji: app.emoji,
