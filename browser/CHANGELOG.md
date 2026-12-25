@@ -42,7 +42,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Deleting a resource now reaches everyone who has its drive open, live.
 - `@tomic/lib`: subscribes to and syncs a drive of which only a part is readable. (#2995)
 
-- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. In the desktop and Android apps, "Merge latest backup" is now **Get changes from the backup**. While a backup file is being saved, the row no longer says "Restoring".
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. While a backup file is being saved, the row no longer says "Restoring".
 
 - A card, row, calendar item, issue, timer entry or quick-added row made in a filtered view gets the value of that filter, so it stays in view. On a board filtered on an assignee a new card is assigned to that person, and a task list filtered on someone makes tasks for them. A filter that only compares or searches, such as “more than 3”, changes nothing.
 

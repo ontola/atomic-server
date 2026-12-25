@@ -42,7 +42,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Cloud Vault backups made in the browser include the plugins installed in the drive, and restoring a snapshot brings them back. (#3017)
 - Restoring a Cloud Vault snapshot no longer fails when something in it was permanently deleted since.
 
-- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. In the desktop and Android apps, "Merge latest backup" is now **Get changes from the backup**. While a backup file is being saved, the row no longer says "Restoring".
+- The Cloud Vault row on the Sync page shows only **Back up now**. The other actions are under **More options**, with names that say what they do: **Restore an earlier version**, **Save backup as a file** (was "Download backup"), **Restore from a backup file**, **Manage storage** and **Turn off and delete backups**. While a backup file is being saved, the row no longer says "Restoring".
 
 - A card or row added in a filtered view gets the value of that filter, such as the assignee, so it stays in view. See the [browser changelog](browser/CHANGELOG.md).
 
