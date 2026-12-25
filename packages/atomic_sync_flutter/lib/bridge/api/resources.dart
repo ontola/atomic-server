@@ -12,7 +12,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_vault.dart';
 import 'vault.dart';
 
-// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
+// These functions are ignored because they are not marked as `pub`: `atomic_to_sub_resource`, `atomic_to_value`, `build`, `drive_needs_sync`, `dropped`, `edit`, `forget_agent`, `from_row`, `global`, `list_to_propvals`, `list_waiting_drives`, `new_default`, `node`, `parse`, `pin_drive`, `propvals_to_list`, `pusher`, `scalar`, `sub_resource_to_value`, `switch_agent`, `value_to_atomic`, `work_in_private_drive`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// [`AtomicStore::get_resource_data`] on the default store.
@@ -217,6 +217,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// The drive this handle works in: the one set on it, else the store's
   /// active drive.
   String? drive();
+
+  /// Remove `drives` from this device only, as [`Self::keep_only_drives`]
+  /// does. For what [`Self::unlisted_drives`] found, once the person agreed.
+  Future<DroppedDrives> dropLocalDrives({required List<String> drives});
 
   /// Replace the text of this agent's own comment `id`.
   Future<void> editComment({required String id, required String text});
@@ -789,6 +793,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
 
   /// Takes back the skip `id`. False when there is none.
   Future<bool> undoSkipTask({required String subject, required String id});
+
+  /// Drives on this device that [`Self::keep_only_drives`] left because none
+  /// of the agent's lists name them: maybe the last copy there is.
+  Future<List<DriveSummary>> unlistedDrives();
 
   /// Keep `bytes` as a blob (named by its BLAKE3 hash) and create a `File`
   /// for them under `parent`, as the web app does: the data browser shows

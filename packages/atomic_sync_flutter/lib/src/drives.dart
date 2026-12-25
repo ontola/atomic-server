@@ -79,6 +79,15 @@ abstract interface class Drives {
   /// server took yet stays, see [DroppedDrives.skipped].
   Future<DroppedDrives> keepOnly(List<String> subjects);
 
+  /// Drives on this device that [keepOnly] left, because none of the agent's
+  /// lists name them. This may be the last copy there is: show them to the
+  /// person before passing them to [dropLocal].
+  Future<List<DriveInfo>> unlisted();
+
+  /// Removes the copies of [subjects] from this device only, as [keepOnly]
+  /// does. Drives that are kept, or have unsent edits, stay.
+  Future<DroppedDrives> dropLocal(List<String> subjects);
+
   /// Undoes [keepOnly]: every drive of the agent is fetched again.
   Future<void> keepAll();
 }
@@ -144,15 +153,23 @@ class BridgeDrives implements Drives {
   }
 
   @override
-  Future<DroppedDrives> keepOnly(List<String> subjects) async {
-    final d = await _guard(() => _handle.keepOnlyDrives(drives: subjects));
-    return DroppedDrives(
-        drives: d.drives,
-        resources: d.resources,
-        files: d.files,
-        fileKib: d.fileKib,
-        skipped: d.skipped);
-  }
+  Future<DroppedDrives> keepOnly(List<String> subjects) async =>
+      _dropped(await _guard(() => _handle.keepOnlyDrives(drives: subjects)));
+
+  @override
+  Future<List<DriveInfo>> unlisted() async =>
+      drivesFromBridge(await _guard(_handle.unlistedDrives));
+
+  @override
+  Future<DroppedDrives> dropLocal(List<String> subjects) async =>
+      _dropped(await _guard(() => _handle.dropLocalDrives(drives: subjects)));
+
+  static DroppedDrives _dropped(bridge.DroppedDrives d) => DroppedDrives(
+      drives: d.drives,
+      resources: d.resources,
+      files: d.files,
+      fileKib: d.fileKib,
+      skipped: d.skipped);
 
   @override
   Future<void> keepAll() => _guard(() => _handle.keepOnlyDrives());
