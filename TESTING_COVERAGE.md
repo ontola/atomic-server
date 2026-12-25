@@ -71,7 +71,9 @@ Frames in the desktop app. `desktop-frames.spec.ts` serves the built app from an
 origin that is no server, with the CSP of `desktop/tauri.conf.json`, and opens an
 app, a packaged view, a collection view and a server plugin's view of a hosted
 drive. `frameSource.test.ts`, `OpenAppGate.test.tsx` and `appFrameDocument.test.ts`
-cover which frame is chosen, the code it gets and the policy itself. Not covered:
+cover which frame is chosen, the code it gets and the policy itself. The same spec
+runs a script of the assistant (`run_code`) under that CSP; `codeMode.test.ts`
+covers the rest of `run_code` in Node, without the frame. Not covered:
 the WebView of the desktop app (WebKit on macOS and Linux).
 
 Desktop refresh. `desktopDrive.test.ts` covers a local miss followed by
@@ -3041,7 +3043,11 @@ across browsers remain outside the injected-failure test.
 Ollama in the AI settings is enough to chat with it, with an included atomic.place
 AI present: no localhost request before the click, an installed chat model picked,
 no notice in the chat, the choice kept after a reload, and the offer to switch to
-atomic.place when Ollama does not answer. Ollama itself is mocked.
+atomic.place when Ollama does not answer. It also lets Ollama break a reply off
+twice, and goes on from there. Ollama itself is mocked (`ollama-mock.ts`).
+`ClientOnlyTransport.test.ts` runs replies on a fake Ollama stream: a step broken
+off once, twice, and after a tool call. `trimToContext.test.ts` runs a reply of 120
+steps and checks its size, its call and result pairs, and what is never left out.
 `resolveChatModel.test.ts` covers which model is used for every combination of
 stored choice and configured providers; `ProviderPicker.test.tsx` runs the picker
 on the real settings context. The existing Vite-only Wuchale/React
@@ -4719,4 +4725,4 @@ Cloud Vault in the Flutter app: `packages/atomic_sync_flutter/rust/src/api/vault
 
 Building an app with the assistant: `chatWork.test.ts` covers when the person is taken along (not after they navigated, not with following off), which app a new table goes under and the `building-since` renewals of a reply; `placeTable.test.ts` a table under the app, under a given parent, and a repeated request for the same table; `useAppBuilding.test.tsx` the change from building to ready and to stopped. `app-building.spec.ts` runs a scripted Ollama against a drive without a server: create the app and a second table at once, the loading screen, broken code, working code, the full-page chat that moves to the sidebar, and a reply that is stopped. A real model is not tested.
 
-The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit); `appCheck.test.ts` which errors count against the app. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does).
+The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit); `appCheck.test.ts` which errors count against the app. `hostStoreSelect.test.ts` covers what an app hears that writes text in a select column, for real; `checkBridge.test.ts` does so in the check. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, a select option included, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does).

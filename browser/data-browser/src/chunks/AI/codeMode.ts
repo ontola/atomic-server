@@ -89,6 +89,15 @@ const defaultFrame = (): CodeFrame => {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** What a schema has against a value: the bare error of zod is JSON. */
+function problems(error: Error & { issues?: z.core.$ZodIssue[] }): string {
+  return (
+    error.issues
+      ?.map(issue => [...issue.path, issue.message].join(': '))
+      .join('; ') ?? error.message
+  );
+}
+
 async function callTool(
   tools: ToolSet,
   name: string,
@@ -99,11 +108,30 @@ async function callTool(
 
   if (!execute) throw new Error(`Unknown tool: ${name}`);
 
+  const schema = asSchema(inputSchema);
+  const { properties = {}, required = [] } = await schema.jsonSchema;
+  const [only, ...others] = required;
+
+  // Text alone is clear when a tool needs one text and nothing else.
+  if (
+    typeof args === 'string' &&
+    others.length === 0 &&
+    (properties[only] as { type?: string } | undefined)?.type === 'string'
+  )
+    args = { [only]: args };
+
   // The SDK validates a model's tool input before `execute`; the script's
   // arguments get the same check (and the schema's defaults and transforms).
-  const checked = await asSchema(inputSchema).validate?.(args);
+  const checked = await schema.validate?.(args);
 
-  if (checked && !checked.success) throw checked.error;
+  if (checked && !checked.success) {
+    const names = Object.keys(properties).map(key =>
+      required.includes(key) ? key : `${key}?`,
+    );
+    throw new Error(
+      `Call it as tools.${name}({ ${names.join(', ')} }). ${problems(checked.error)}`,
+    );
+  }
 
   let out = await execute((checked ? checked.value : args) as never, {
     toolCallId: `${RUN_CODE}-${id}`,
@@ -199,7 +227,7 @@ export function withCodeMode(tools: ToolSet): ToolSet {
   return {
     ...tools,
     [RUN_CODE]: tool({
-      description: `Run a short async JavaScript function body that calls the other tools and post-processes their results, in one step. Inside it, \`tools.<name>(args)\` returns a Promise of that tool's normal result (same arguments as the tool itself); an error thrown by a tool rejects the promise. Use Promise.all for independent calls. \`return\` a JSON-serialisable value: that is the result you get back; console.log output is returned as \`logs\`. There is no network, DOM or store access, calls are capped at ${MAX_TOOL_CALLS}, the result at ${MAX_RESULT_CHARS / 1000} KB, and the run at ${TIMEOUT_MS / 1000}s. Available tools: ${names.join(', ')}.`,
+      description: `Run a short async JavaScript function body that calls the other tools and post-processes their results, in one step. Inside it, \`tools.<name>({ ... })\` returns a Promise of that tool's normal result (same arguments as the tool itself); an error thrown by a tool rejects the promise. Use Promise.all for independent calls. \`return\` a JSON-serialisable value: that is the result you get back; console.log output is returned as \`logs\`. There is no network, DOM or store access, calls are capped at ${MAX_TOOL_CALLS}, the result at ${MAX_RESULT_CHARS / 1000} KB, and the run at ${TIMEOUT_MS / 1000}s. Available tools: ${names.join(', ')}.`,
       inputSchema: z.object({
         code: z
           .string()

@@ -3,6 +3,8 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test, expect } from './fixtures';
 import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
+import { sendChatMessage } from './ai-mock';
+import { fakeOllama, useModel } from './ollama-mock';
 import { desktopCsp, serveDesktopPage } from './desktop-page';
 import {
   before,
@@ -194,6 +196,41 @@ test.describe('frames in the desktop app', () => {
     await expect(
       desktop.page.getByRole('heading', { name: 'Select a folder' }),
     ).toBeVisible();
+  });
+
+  test('the assistant runs its scripts', async ({ page, browser }) => {
+    const code = `
+      const { length } = await tools.sh({ script: 'echo hello', description: 'Says hello' });
+      const said = await tools.sh('echo hello').catch(e => e.message);
+      const evaluated = (() => { try { return eval('1'); } catch { return 'refused'; } })();
+      return { length, said, evaluated };`;
+    const model = await fakeOllama([
+      () => ({ calls: [{ name: 'run_code', arguments: { code } }] }),
+      () => ({ text: 'Klaar.' }),
+    ]);
+
+    try {
+      const drive = await getCurrentSubject(page);
+      const desktop = await openDesktop(browser, await getDevDriveSecret(page));
+      await desktop.page.route(`${model.url}/**`, route => route.continue());
+      await useModel(desktop.page, model.url);
+      await desktop.open(drive);
+      await sendChatMessage(desktop.page, 'Run it');
+      await model.next();
+      await expect
+        .poll(() => model.requests.length, { timeout: 40_000 })
+        .toBe(2);
+      const ran = JSON.parse(model.requests[1].messages.at(-1)!.content);
+      expect(ran.result).toEqual({
+        length: 'hello\n'.length,
+        said: expect.stringContaining('tools.sh({ script, description })'),
+        evaluated: 'refused',
+      });
+      await model.next();
+      await expect(desktop.page.getByText('Klaar.')).toBeVisible();
+    } finally {
+      model.close();
+    }
   });
 
   test('an app frame stays in the app', async ({
