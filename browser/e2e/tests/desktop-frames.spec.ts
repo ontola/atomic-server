@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net';
 import { test, expect } from './fixtures';
 import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
 import { sendChatMessage } from './ai-mock';
-import { fakeOllama, useModel } from './ollama-mock';
+import { expectCodeFrame, fakeOllama, useModel } from './ollama-mock';
 import { desktopCsp, serveDesktopPage } from './desktop-page';
 import {
   before,
@@ -198,12 +198,17 @@ test.describe('frames in the desktop app', () => {
     ).toBeVisible();
   });
 
-  test('the assistant runs its scripts', async ({ page, browser }) => {
+  test('the assistant runs its scripts', async ({
+    page,
+    browser,
+    browserDiagnostics,
+  }) => {
+    expectCodeFrame(browserDiagnostics);
     const code = `
-      const { length } = await tools.sh({ script: 'echo hello', description: 'Says hello' });
+      const out = await tools.sh({ script: 'echo hello', description: 'Says hello' });
       const said = await tools.sh('echo hello').catch(e => e.message);
       const evaluated = (() => { try { return eval('1'); } catch { return 'refused'; } })();
-      return { length, said, evaluated };`;
+      return { answered: typeof out, said, evaluated };`;
     const model = await fakeOllama([
       () => ({ calls: [{ name: 'run_code', arguments: { code } }] }),
       () => ({ text: 'Klaar.' }),
@@ -213,6 +218,9 @@ test.describe('frames in the desktop app', () => {
       const drive = await getCurrentSubject(page);
       const desktop = await openDesktop(browser, await getDevDriveSecret(page));
       await desktop.page.route(`${model.url}/**`, route => route.continue());
+      await desktop.page.route('https://openrouter.ai/api/**', route =>
+        route.fulfill({ json: { data: [] } }),
+      );
       await useModel(desktop.page, model.url);
       await desktop.open(drive);
       await sendChatMessage(desktop.page, 'Run it');
@@ -222,12 +230,16 @@ test.describe('frames in the desktop app', () => {
         .toBe(2);
       const ran = JSON.parse(model.requests[1].messages.at(-1)!.content);
       expect(ran.result).toEqual({
-        length: 'hello\n'.length,
+        // Not what it printed: scripts of `sh` need the browser's own database,
+        // which the desktop app does not open.
+        answered: 'string',
         said: expect.stringContaining('tools.sh({ script, description })'),
         evaluated: 'refused',
       });
       await model.next();
       await expect(desktop.page.getByText('Klaar.')).toBeVisible();
+      // Before its server stops: it may still be loading something.
+      await desktop.page.close();
     } finally {
       model.close();
     }

@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures';
 import { openAISidebar, sendChatMessage } from './ai-mock';
-import { fakeOllama, useModel } from './ollama-mock';
+import { expectCodeFrame, fakeOllama, useModel } from './ollama-mock';
 import {
   before,
   enableFakeSentry,
@@ -153,7 +153,9 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
   await page.goto(drive);
   await sendChatMessage(page, 'Hello');
   const sidebar = page.getByTestId('ai-sidebar');
-  await expect(sidebar.getByText(REPLY)).toBeVisible();
+  await expect(
+    sidebar.getByTestId('ai-message-text').getByText(REPLY),
+  ).toBeVisible();
   await expect(
     sidebar.getByRole('button', { name: 'AI settings' }),
   ).toHaveCount(0);
@@ -181,7 +183,21 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
 
 test('a reply that Ollama breaks off says so, and can go on', async ({
   page,
+  browserDiagnostics,
 }) => {
+  expectCodeFrame(browserDiagnostics);
+  browserDiagnostics.expect(
+    'warning',
+    /^Failed to parse NDJSON line: ZodError/,
+    'The provider package reports the line with the error, twice.',
+    2,
+  );
+  browserDiagnostics.expect(
+    'error',
+    /Ollama could not read what the model wrote, or stopped halfway/,
+    'The AI SDK and the chat each log the failed reply.',
+    2,
+  );
   const broken = () => ({
     text: 'Now the table: ',
     error: 'XML syntax error on line 15: unexpected EOF',

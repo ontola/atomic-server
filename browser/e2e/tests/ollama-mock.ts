@@ -1,6 +1,7 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect, type Page } from '@playwright/test';
+import type { DiagnosticCollector } from './diagnostic-collector';
 
 export type Call = { name: string; arguments: Record<string, unknown> };
 type Message = { role: string; content: string };
@@ -109,4 +110,16 @@ export async function useModel(page: Page, url: string) {
     set('atomic.ai.defaultChatModel', { id: 'qwen:test', provider: 'ollama' });
     set('atomic.ai.shouldGenerateTitles', false);
   }, url);
+}
+
+/** What the frame of `run_code` logs, once per frame. */
+export function expectCodeFrame(diagnostics: {
+  expect: DiagnosticCollector['expect'];
+}) {
+  diagnostics.expect(
+    'error',
+    /^Unrecognized Content-Security-Policy directive 'webrtc'/,
+    'The policy of code-frame.html has a directive this browser does not know.',
+    1,
+  );
 }
