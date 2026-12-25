@@ -10,6 +10,7 @@ use atomic_lib::{
     client::ws::{WsClient, WsMessage},
     host::{drive_sync, Lookup},
     sync::{
+        first_transfer,
         outbox::{public_node_origin, CommitTransport, Outbox},
         protocol, ws_apply,
     },
@@ -676,9 +677,24 @@ impl SyncSession {
     ) -> Result<(), String> {
         while !states.is_empty() {
             let mut wanted = Vec::new();
+            let new: Vec<&String> = states
+                .iter()
+                .map(|(subject, _)| subject)
+                .filter(|s| !store.has_stored_resource(&s.as_str().into()))
+                .collect();
             ws_apply::apply_state_updates(store, &states, false)
                 .await
                 .map_err(err)?;
+            for subject in new {
+                // Of a drive only the root came along. Without this mark it
+                // would count as here, and the rest would not be looked for.
+                if store
+                    .get_resource_shallow(&subject.as_str().into())
+                    .is_ok_and(|r| r.has_class(atomic_lib::urls::DRIVE))
+                {
+                    first_transfer::started(store, subject).map_err(err)?;
+                }
+            }
             for (subject, _) in &states {
                 let Ok(resource) = store.get_resource_shallow(&subject.as_str().into()) else {
                     continue;

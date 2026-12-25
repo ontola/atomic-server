@@ -639,6 +639,31 @@ async fn a_missing_page_comes_from_its_drives_server_without_switching() {
     assert_eq!(ask(hidden, nobody).await, Lookup::Unreachable);
 }
 
+/// One page brings the root of its drive along. The rest of that drive still
+/// has to come, so the drive does not count as here.
+#[tokio::test]
+async fn a_drive_of_which_only_a_page_came_is_still_looked_for() {
+    use atomic_lib::{host::Lookup, sync::first_transfer};
+
+    let owner = open(&temp_dir("page-owner")).await;
+    let far = owner.setup("Owner".into()).await.unwrap().drive;
+    let page = owner.create_resource_with_values(folder("Page", &far)).await.unwrap();
+    let device = open(&temp_dir("page-device")).await;
+    let made = device.setup("Reader".into()).await.unwrap();
+    let mut root = owner.db.get_resource(&far.as_str().into()).await.unwrap();
+    let readers = vec![made.agent_subject.clone().into()];
+    root.set_unsafe(urls::READ.into(), atomic_lib::Value::ResourceArray(readers))
+        .unwrap();
+    owner.db.add_resource_opts(&root, false, true, true).await.unwrap();
+    let theirs = Hub::holding("page-hub", &owner, &[&far, &page]).await;
+
+    let server = Some(theirs.origin.as_str());
+    let answer = device.sync.fetch_missing(&device.db, &page, server).await;
+    assert_eq!(answer, Lookup::Found);
+    assert!(device.db.has_resource_locally(&far));
+    assert!(first_transfer::is_unfinished(&device.db, &far));
+}
+
 /// The old server accepted this edit, so it is in no queue any more. The new
 /// one has an older copy of the drive.
 #[tokio::test]
