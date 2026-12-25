@@ -1468,14 +1468,8 @@ async fn a_dialer_does_not_pass_on_a_deletion_of_what_it_holds() {
     assert!(pair.db_b.has_resource_locally(&page));
     assert!(tombstones::destroy_envelope(&pair.db_b, &page).is_some());
 
-    let _ = crate::sync::peer::sync_drive_with_peer_using(
-        &pair.ep_b,
-        &pair.node_id_a,
-        &pair.drive,
-        &pair.db_b,
-        true,
-    )
-    .await;
+    // Nothing else differs, and that is no failure.
+    sync_b_from_a(&pair).await;
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     assert!(pair.db_a.has_resource_locally(&page));
 }
