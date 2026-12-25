@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- An agent connected over MCP can build, test and debug an app: `app create`, `check`, `update`, `source`, `errors` and `open` in the `sh` tool, with the author's guide in `app --help`. `app check` runs the code on the server without data and names the line that is wrong. `app errors` shows what went wrong when people opened the app. A script may now be 256 KiB. See [Connect AI agents](docs/src/app/connect-ai-agents.md#build-an-app).
+- `POST /app-errors`: the web app reports errors of an app to the server that hosts its drive. The server keeps the last 50 per app for 30 days, without who ran into them, for those who may edit the app.
+
 - The desktop and Android apps, and a self-hosted server's web app, let you sign in to your account with your email or with one button for every other way, **Sign in with atomic.place**. Both open your browser. See the [browser changelog](browser/CHANGELOG.md).
 
 - Someone who can read only part of a drive, such as one shared folder, now gets that part synced and updated live. Nothing about the rest of the drive is sent. (#2995)

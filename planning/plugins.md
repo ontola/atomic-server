@@ -778,6 +778,11 @@ drive that contains an app must not run its code, and its handlers must not
 start firing, until someone on this node approves it. An app that runs because
 it arrived is a drive-shaped worm.
 
+An app can also be made, checked and debugged by an agent connected over MCP:
+`app` in the `sh` tool. It makes the same resources as `createApp`; errors
+people run into are kept by the server that hosts the drive. See "Apps" in
+[`mcp-endpoint.md`](./mcp-endpoint.md).
+
 #### What this changes about the build order
 
 An app opens by name, not by class. The existing plugin system has only the

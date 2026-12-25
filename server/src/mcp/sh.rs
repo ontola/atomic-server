@@ -52,8 +52,10 @@ const MAX_MILLIS: i64 = 10_000;
 /// about a second; a script that has not come back by then is left to
 /// finish by itself, and keeps its place until it does.
 const GRACE: Duration = Duration::from_secs(5);
-/// The longest script. The longest a bench run sent has 1.4 KB.
-const SCRIPT_BYTES: usize = 64 * 1024;
+/// The longest script. Most have one or two KB, but the source of an app
+/// comes in one (`app create`): a written one has 10 to 30 KB, a bundled one
+/// up to 180 KB. Longer ones go in parts, through a scratch file.
+const SCRIPT_BYTES: usize = 256 * 1024;
 /// The scratch files of one connection, and how many connections have some.
 /// A connection is its issued agent: one per grant. Only one script of an
 /// agent runs at a time (see [`Turn`]), so the files are taken out, used and
@@ -156,7 +158,8 @@ pub fn spec(write: bool) -> Value {
         rights,
         "$DRIVES every drive shared with this connection, $AGENT who you are.",
         true,
-    );
+    )
+    .replacen("\nText:", &format!("\n{}\nText:", super::app::OVERVIEW), 1);
     json!({
         "name": NAME,
         "title": "Shell",
@@ -368,7 +371,14 @@ async fn run(
         backend = backend.with_signer(grant.agent_key(appstate)?);
     }
 
-    let mut shell = Shell::new(ShellHost { backend }, limits())
+    let host = super::app::AppHost {
+        verbs: ShellHost { backend },
+        appstate,
+        origin,
+        grant,
+        drive: drive.clone(),
+    };
+    let mut shell = Shell::new(host, limits())
         .with_files(take_scratch(agent))
         .with_variable("DRIVE", drive.as_deref().unwrap_or_default())
         .with_variable("DRIVES", &drives.join(" "))
@@ -385,7 +395,7 @@ async fn run(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use atomic_lib::{urls, Storelike};
 
@@ -396,7 +406,7 @@ mod tests {
 
     const ORIGIN: &str = "http://localhost";
 
-    async fn appstate() -> AppState {
+    pub(in crate::mcp) async fn appstate() -> AppState {
         use clap::Parser;
         let unique = atomic_lib::utils::random_string(10);
         let opts = Opts::parse_from([
@@ -415,7 +425,7 @@ mod tests {
     }
 
     /// A connection of its own: each test gets another issued agent.
-    fn grant(appstate: &AppState, write: bool) -> Grant {
+    pub(in crate::mcp) fn grant(appstate: &AppState, write: bool) -> Grant {
         let nonce = atomic_lib::utils::random_string(8);
         let agent = issued_agent(appstate, "did:ad:person", "client", &nonce, None).unwrap();
 
@@ -429,7 +439,11 @@ mod tests {
     }
 
     /// A drive the agent may read, and write when `write`.
-    async fn shared_drive(appstate: &AppState, agent: &str, write: bool) -> String {
+    pub(in crate::mcp) async fn shared_drive(
+        appstate: &AppState,
+        agent: &str,
+        write: bool,
+    ) -> String {
         let drive = atomic_lib::test_utils::create_test_drive(&appstate.store)
             .await
             .unwrap();
@@ -454,7 +468,7 @@ mod tests {
         drive.to_string()
     }
 
-    async fn sh(appstate: &AppState, grant: &Grant, script: &str) -> Ran {
+    pub(in crate::mcp) async fn sh(appstate: &AppState, grant: &Grant, script: &str) -> Ran {
         call(appstate, ORIGIN, grant, &json!({ "script": script }))
             .await
             .expect("the script runs")

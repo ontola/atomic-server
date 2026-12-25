@@ -317,6 +317,16 @@ pub async fn submit_commit(
     commit: atomic_lib::Commit,
 ) -> Result<(), String> {
     check_keeps_sharing(&appstate.store, &commit).await?;
+    apply_commit(appstate, origin, commit).await
+}
+
+/// [`submit_commit`] without the look at who gets access. Only for the two
+/// commits that make an app's own agent (`mcp/app.rs`), which say so there.
+pub(super) async fn apply_commit(
+    appstate: &AppState,
+    origin: &str,
+    commit: atomic_lib::Commit,
+) -> Result<(), String> {
     let json = commit
         .into_resource(&appstate.store)
         .await
