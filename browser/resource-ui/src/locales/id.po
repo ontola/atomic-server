@@ -6037,7 +6037,7 @@ msgstr "Masukkan kode pemulihan untuk membuka cadangan Anda. Kode pemulihan yang
 msgid "Checking local copy…"
 msgstr "Memeriksa salinan lokal…"
 
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "In"
 msgstr "Di"
 
@@ -13672,6 +13672,7 @@ msgid "Could not add the task"
 msgstr "Tidak dapat menambahkan tugas"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Add a task assigned to you in this drive."
 msgstr "Tambahkan tugas yang ditugaskan kepada Anda di drive ini."
 
@@ -14512,6 +14513,7 @@ msgstr "Tidak ada ontologi di drive ini."
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Tugas"
@@ -18787,3 +18789,12 @@ msgstr "Beberapa file tidak dapat dipulihkan. Tidak ada yang dihapus dari cadang
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Sebagian riwayat dokumen Anda tidak dapat dipulihkan. Tidak ada yang dihapus dari cadangan Anda, dan Anda dapat memulihkan lagi dengan aman."
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "Buat di drive lain, sekarang {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "Buat di drive lain"

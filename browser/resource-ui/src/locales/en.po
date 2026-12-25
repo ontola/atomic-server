@@ -6039,7 +6039,7 @@ msgstr "Enter your recovery code to unlock your backup. Your existing recovery c
 msgid "Checking local copy…"
 msgstr "Checking local copy…"
 
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "In"
 msgstr "In"
 
@@ -13683,6 +13683,7 @@ msgid "Could not add the task"
 msgstr "Could not add the task"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Add a task assigned to you in this drive."
 msgstr "Add a task assigned to you in this drive."
 
@@ -14523,6 +14524,7 @@ msgstr "No ontologies in this drive."
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Task"
@@ -18806,3 +18808,12 @@ msgstr "Some files could not be restored. Nothing was removed from your backup, 
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "Create in another drive, now {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "Create in another drive"

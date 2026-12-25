@@ -18,6 +18,19 @@ export const BASIC_CREATIONS = [
     description: () => 'Write notes, plans or something worth sharing.',
   },
   {
+    // Not a class: a task is a row in the drive's task table (`useNewTask`).
+    action: 'task',
+    title: 'Task',
+    label: () => 'Task',
+    description: () => 'Add a task assigned to you in this drive.',
+  },
+  {
+    subject: ai.classes.aiChat,
+    title: 'AI chat',
+    label: () => 'AI chat',
+    description: () => 'Start a dedicated conversation with an assistant.',
+  },
+  {
     subject: dataBrowser.classes.folder,
     title: 'Folder',
     label: () => 'Folder',
@@ -59,21 +72,16 @@ export const BASIC_CREATIONS = [
     label: () => 'Form',
     description: () => 'Collect answers from anyone with a link, into a table.',
   },
-  {
-    subject: ai.classes.aiChat,
-    title: 'AI chat',
-    label: () => 'AI chat',
-    description: () => 'Start a dedicated conversation with an assistant.',
-  },
 ];
 
 /**
  * These classes are minted per drive, so they must be offered before they exist.
  *
- * `searchOnly` ones stay out of the Start blank grid. A blank Website or App is
- * only a starting point for the assistant: without it, an App's code cannot be
- * changed from its page and a Website's design cannot be changed at all. They
- * still turn up when searched for by name, so they can be made without AI.
+ * `searchOnly` ones stay out of the Start blank grid. A Plugin is a script,
+ * which few people come here to write. A blank Website or App is only a
+ * starting point for the assistant: without it, an App's code cannot be changed
+ * from its page and a Website's design cannot be changed at all. They still
+ * turn up when searched for by name, so they can be made without AI.
  */
 export const DRIVE_CREATIONS = [
   {
@@ -82,6 +90,7 @@ export const DRIVE_CREATIONS = [
     label: () => 'Plugin',
     description: () =>
       'Create a script or automation and review its proposed changes.',
+    searchOnly: true,
   },
   {
     shortname: 'website-project',
