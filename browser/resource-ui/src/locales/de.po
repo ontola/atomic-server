@@ -6041,7 +6041,7 @@ msgstr "Gib deinen Wiederherstellungscode ein, um deine Sicherung zu entsperren.
 msgid "Checking local copy…"
 msgstr "Lokale Kopie wird geprüft …"
 
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "In"
 msgstr "In"
 
@@ -13643,6 +13643,7 @@ msgid "Could not add the task"
 msgstr "Die Aufgabe konnte nicht hinzugefügt werden"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Add a task assigned to you in this drive."
 msgstr "Eine dir zugewiesene Aufgabe in diesem Drive hinzufügen."
 
@@ -14483,6 +14484,7 @@ msgstr "Keine Ontologien auf diesem Laufwerk."
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Aufgabe"
@@ -18772,3 +18774,12 @@ msgstr "Ein Teil des Verlaufs deiner Dokumente konnte nicht wiederhergestellt we
 #: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Due date…"
 msgstr "Fälligkeitsdatum…"
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "In einem anderen Laufwerk erstellen, jetzt {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "In einem anderen Laufwerk erstellen"
