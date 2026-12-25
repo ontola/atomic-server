@@ -205,6 +205,9 @@ void main() {
     await settle();
     expect(bridge.active, anyOf(_a, _b));
     expect(find.byType(AppShell), findsOneWidget);
+    // It can write: the bridge refuses here, not the account check.
+    await expectLater(
+        shell().api.runShell('ls'), throwsA(isNot(isA<StateError>())));
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(minutes: 5));

@@ -192,6 +192,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _accounts.busy.addListener(_dropFocus);
     _accountChanges = _accounts.changes.listen((account) {
       if (account == null) return _signedOut();
       _loggedIn ? _signedInAsOther(account) : _onLoggedIn();
@@ -261,6 +262,12 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }
   }
 
+  /// No typing while an account is being changed: the keyboard gets past the
+  /// [AbsorbPointer].
+  void _dropFocus() {
+    if (_accounts.busy.value) FocusManager.instance.primaryFocus?.unfocus();
+  }
+
   /// No way back while an account is being changed. This observer comes before
   /// the navigator's.
   @override
@@ -273,6 +280,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     unawaited(_accountChanges.cancel());
+    _accounts.busy.removeListener(_dropFocus);
     _watch.disconnect();
     unawaited(VaultBackupHost.instance.stop());
     BackgroundActivity.instance.hostPoller = null;
@@ -412,6 +420,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   }
 
   void _onLoggedIn() {
+    // The one made at sign-out belongs to no account.
+    if (!_loggedIn) _api = AtomicAssistantApi();
     Perf.once('session restored');
     // Signed in by hand, or past the notice about a damaged store.
     if (widget.storeRecovery != null ||
