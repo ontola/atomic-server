@@ -20,6 +20,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'app_sidebar_icons.dart';
 import 'app_top_bar.dart';
+import 'home_panels.dart';
 import 'home_sections.dart';
 import 'home_sections_dialog.dart';
 import 'my_tasks.dart';
@@ -363,8 +364,15 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// The most recent drive: the one the home opened on, else the first.
   String _drive = '';
 
-  /// Which sections show, in which order, and which are folded (per device).
+  /// Which sections show, in which order, and which are folded.
   HomeLayout _layout = HomeLayout.fresh;
+
+  /// Keeps which sections show on the private drive.
+  late final HomePanels _panels = HomePanels(widget.api, onChanged: () {
+    if (!mounted) return;
+    setState(() => _layout = _panels.apply(_layout));
+    _publishSections();
+  });
 
   /// The drive the person picked in the switcher (the store's active drive
   /// once set); [ChatsScreen.drive] until then.
@@ -392,7 +400,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _checkPractice();
       _openLinkedTask();
     });
-    HomeLayout.load().then((layout) {
+    _panels.load().then((layout) {
       if (mounted) setState(() => _layout = layout);
       _publishSections();
     });
@@ -524,8 +532,8 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 
   void _setLayout(HomeLayout layout) {
+    _panels.changed(_layout, layout);
     setState(() => _layout = layout);
-    layout.save();
     _publishSections();
   }
 
@@ -751,6 +759,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
 
   @override
   void dispose() {
+    _panels.dispose();
     widget.api.storeChanges?.removeListener(_storeChanged);
     BackgroundActivity.instance.removeListener(_syncChanged);
     widget.openTask?.removeListener(_openLinkedTask);

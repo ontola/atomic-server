@@ -1,6 +1,13 @@
 import { core, dataBrowser, taskSchema, urls } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
-import { before, openAccountMenu, reloadReconnected } from './test-utils';
+import {
+  before,
+  FRONTEND_URL,
+  getDevDriveSecret,
+  openAccountMenu,
+  openNewSubjectWindow,
+  reloadReconnected,
+} from './test-utils';
 
 async function narrowSidebar(page: Page) {
   const sidebar = page.getByTestId('sidebar');
@@ -253,6 +260,58 @@ test('right-clicking a panel title configures panels without following the title
       .getByRole('main')
       .getByRole('searchbox', { name: 'Search ontologies' }),
   ).toBeVisible();
+});
+
+test('hidden panels follow the account to another browser', async ({
+  page,
+  browser,
+}) => {
+  // Signs in a second browser context.
+  test.slow();
+  await before({ page });
+  const settings = `${FRONTEND_URL}/app/settings`;
+  const other = await openNewSubjectWindow(
+    browser,
+    settings,
+    await getDevDriveSecret(page),
+  );
+  const panel = (on: Page, name: string) =>
+    on.getByTestId('sidebar').getByTestId(`${name}-open-page`);
+  await expect(panel(other, 'messages')).toBeVisible();
+  await expect(panel(other, 'apps')).toBeVisible();
+
+  await page.goto(settings);
+  await page.getByPlaceholder('Search settings...').fill('panel');
+  await page.getByRole('checkbox', { name: 'Show Messages panel' }).uncheck();
+  await page.getByRole('checkbox', { name: 'Show Apps panel' }).uncheck();
+  await expect(panel(page, 'messages')).toHaveCount(0);
+
+  // The other browser follows without a reload.
+  await expect(panel(other, 'messages')).toHaveCount(0, { timeout: 20_000 });
+  await expect(panel(other, 'apps')).toHaveCount(0);
+  await expect(panel(other, 'favorites')).toBeVisible();
+
+  await reloadReconnected(other);
+  await expect(panel(other, 'favorites')).toBeVisible();
+  await expect(panel(other, 'messages')).toHaveCount(0);
+
+  // Also when this browser remembers nothing about panels.
+  await other.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (/^atomic\.sidebar-(hidden-)?panels/.test(key))
+        localStorage.removeItem(key);
+    }
+  });
+  await reloadReconnected(other);
+  await expect(panel(other, 'favorites')).toBeVisible();
+  await expect(panel(other, 'messages')).toHaveCount(0);
+  await expect(panel(other, 'apps')).toHaveCount(0);
+
+  // And back, from the other side.
+  await other.getByPlaceholder('Search settings...').fill('panel');
+  await other.getByRole('checkbox', { name: 'Show Messages panel' }).check();
+  await expect(panel(page, 'messages')).toBeVisible({ timeout: 20_000 });
+  await expect(panel(page, 'apps')).toHaveCount(0);
 });
 
 test('a checkbox completes a real assignment and the full My tasks page reflects the change', async ({

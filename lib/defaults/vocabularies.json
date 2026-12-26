@@ -282,6 +282,20 @@
     ]
   },
   {
+    "@id": "https://atomicdata.dev/preferences/v1/sidebar-panels",
+    "https://atomicdata.dev/properties/isA": [
+      "https://atomicdata.dev/classes/Property"
+    ],
+    "https://atomicdata.dev/properties/name": "Sidebar panels",
+    "https://atomicdata.dev/properties/shortname": "sidebar-panels",
+    "https://atomicdata.dev/properties/description": "Which panels the person turned on or off in the sidebar (web and desktop) and on the home screen of the mobile app. An object of panel name to true (shown) or false (hidden), such as {\"messages\": false, \"ontologies\": true}. A panel that is not named follows the app's default. Apps keep names they do not know when they write.",
+    "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/json",
+    "https://atomicdata.dev/properties/parent": "https://atomicdata.dev/preferences/v1",
+    "https://atomicdata.dev/properties/read": [
+      "https://atomicdata.dev/agents/publicAgent"
+    ]
+  },
+  {
     "@id": "https://atomicdata.dev/preferences/v1",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/class/ontology"
@@ -294,7 +308,8 @@
       "https://atomicdata.dev/preferences/v1/show-experimental-plugins",
       "https://atomicdata.dev/preferences/v1/onboarding-panel-open",
       "https://atomicdata.dev/preferences/v1/welcome-drive",
-      "https://atomicdata.dev/preferences/v1/desktop-download-opened"
+      "https://atomicdata.dev/preferences/v1/desktop-download-opened",
+      "https://atomicdata.dev/preferences/v1/sidebar-panels"
     ],
     "https://atomicdata.dev/properties/read": [
       "https://atomicdata.dev/agents/publicAgent"

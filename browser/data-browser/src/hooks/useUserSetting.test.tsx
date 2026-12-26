@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@tomic/react', () => ({
   useStore: () => ({
     getResource: async () => ({
+      get: () => mocks.remote,
       set: async (_: string, value: unknown) => mocks.setRemote(value),
       save: async () => undefined,
     }),
