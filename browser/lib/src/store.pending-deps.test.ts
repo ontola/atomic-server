@@ -373,11 +373,12 @@ describe('a resource the server does not have (Sentry ATOMIC-BROWSER-8K)', () =>
     await edit('two');
 
     assert(errors).toHaveLength(1);
-    assert(errors[0]).toContain('"Mine"');
-    assert(errors[0]).toContain('does not have this item');
-    assert(errors[0]).toContain('kept on this device');
-    assert(errors[0]).toContain('Sync page');
-    assert(errors[0]).not.toContain('drive');
+    // Shown once per drive, so it may not name one item.
+    assert(errors[0]).toBe(
+      'Some items in this drive could not be sent: the server does not have ' +
+        'them. The changes are kept on this device. You can discard them on ' +
+        'the Sync page.',
+    );
     assert(store.outbox.getEntry(subject)?.blocked).toBe(true);
   });
 });

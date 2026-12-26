@@ -5,7 +5,9 @@ import {
   getEffectiveConstraint,
   type Store,
 } from '@tomic/react';
+import { appSourceOf, isAtomicIdentifier } from '@tomic/lib';
 import type { CheckedApp } from './checkAnswers.js';
+import { entrypointOf } from './appCode';
 import { handleRequest, isWithinApp } from './hostStore';
 
 const { properties: p, classes } = core;
@@ -41,15 +43,19 @@ const FIELDS = {
   ],
 };
 
+/** Of the tables that the code of an app names. */
+const MOST_OUTSIDE = 5;
+const SUBJECT = /(?:atomic|did|https?):[^\s'"`<>()[\]{}\\,;]+/g;
+
 /**
  * Reads, outside the app, all that its check may know: where its tables are,
  * and how their rows are defined (row classes, their columns, the options of a
  * select column). An app looks those up before it draws anything.
  *
  * This is the boundary of the check, so it is a list of what goes in rather
- * than of what stays out. Never a row, a value, or a person. A table outside
- * the app's own subtree is named, as the app may know it, but not described.
- * And a definition only counts when it has the class of one: the lists it is
+ * than of what stays out. Never a row, a value, or a person, nor how many rows
+ * there are. A table outside the app's own subtree is only described when the
+ * code of the app names its subject, which whoever wrote it had to know. And a definition only counts when it has the class of one: the lists it is
  * found through can hold the subject of anything.
  */
 export async function readCheckedApp(
@@ -87,18 +93,14 @@ export async function readCheckedApp(
     op: 'data',
   })) as CheckedApp['data'];
 
-  for (const table of new Set([
-    ...(data ? [data.table] : []),
-    ...Object.values(data?.tables ?? {}).map(each => each.table),
-  ])) {
-    if (!(await isWithinApp(store, table, app).catch(() => false))) continue;
-
+  /** How the rows of a table are defined. Gives their class. */
+  const describe = async (table: string): Promise<string | undefined> => {
     const found = await add(table, 'table', dataBrowser.classes.table);
     const rowClass = found?.get(p.classtype);
-    if (typeof rowClass !== 'string') continue;
+    if (typeof rowClass !== 'string') return undefined;
 
     const definition = await add(rowClass, 'rowClass', classes.class);
-    if (!definition) continue;
+    if (!definition) return undefined;
 
     for (const column of [
       ...definition.getSubjects(p.requires),
@@ -112,7 +114,58 @@ export async function readCheckedApp(
         if (typeof option === 'string')
           await add(option, 'option', dataBrowser.classes.tag);
     }
+
+    return rowClass;
+  };
+
+  for (const table of new Set([
+    ...(data ? [data.table] : []),
+    ...Object.values(data?.tables ?? {}).map(each => each.table),
+  ]))
+    if (await isWithinApp(store, table, app).catch(() => false))
+      await describe(table);
+
+  const outside: CheckedApp['outside'] = [];
+
+  for (const table of await tablesInCode(store, app, drive, resources)) {
+    const rowClass = await describe(table);
+    if (!rowClass) continue;
+    const writable = await isWithinApp(store, table, app, drive).catch(
+      () => false,
+    );
+    outside.push({ table, rowClass, writable });
   }
 
-  return { app, data, resources };
+  return { app, data, resources, outside };
+}
+
+/** The tables that the code of the app names, but for those in `known`. */
+async function tablesInCode(
+  store: Store,
+  app: string,
+  drive: string,
+  known: CheckedApp['resources'],
+): Promise<string[]> {
+  const script = await entrypointOf(store, app, drive).catch(() => undefined);
+  // The code of a package is not in the drive, nor written for its tables.
+  if (!script || script === app) return [];
+  const code = await appSourceOf(store, drive, script).catch(() => undefined);
+  const found: string[] = [];
+
+  for (const subject of new Set(code?.match(SUBJECT))) {
+    if (found.length === MOST_OUTSIDE) break;
+    // Never asks another server for what the code of an app names.
+    if (
+      subject in known ||
+      !(
+        isAtomicIdentifier(subject) ||
+        subject.startsWith(`${store.getServerUrl()}/`)
+      )
+    )
+      continue;
+    const resource = await store.getResource(subject).catch(() => undefined);
+    if (resource?.hasClasses(dataBrowser.classes.table)) found.push(subject);
+  }
+
+  return found;
 }

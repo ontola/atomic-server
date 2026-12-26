@@ -27,6 +27,9 @@ pub const ONTOLOGY: &str = "https://atomicdata.dev/class/ontology";
 pub const ENDPOINT_RESPONSE: &str =
     "https://atomicdata.dev/ontology/server/class/endpoint-response";
 pub const TABLE: &str = "https://atomicdata.dev/classes/Table";
+pub const VIEW: &str = "https://atomicdata.dev/classes/View";
+pub const TABLE_VIEWS: &str = "https://atomicdata.dev/properties/table-views";
+pub const TABLE_DEFAULT_VIEW: &str = "https://atomicdata.dev/properties/table-default-view";
 pub const CONTACT: &str = "https://atomicdata.dev/classes/Contact";
 pub const PLUGIN: &str = "https://atomicdata.dev/classes/Plugin";
 pub const RELEASE: &str = "https://atomicdata.dev/classes/Release";

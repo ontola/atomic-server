@@ -2737,6 +2737,16 @@ export class AtomicServer {
         // playwright.config.ts starts testdata/atomic-plugins-mock/serve.mjs
         // (../../testdata from /app/e2e) as the suite's plugin catalog.
         .withDirectory('/testdata', this.source.directory('testdata'))
+        // desktop-frames.spec.ts serves the app with the desktop app's CSP.
+        .withFile(
+          '/desktop/tauri.conf.json',
+          this.source.file('desktop/tauri.conf.json'),
+        )
+        // ... and runs the script the desktop app puts in every frame.
+        .withFile(
+          '/desktop/src/frame_handles.js',
+          this.source.file('desktop/src/frame_handles.js'),
+        )
         // apps.spec.ts reads the app SDK with a plain `readFileSync` at
         // `../../data-browser/src/chunks/AppPage/viewClient.js`; this fresh
         // Playwright image copies only what is named, so mount that one file.

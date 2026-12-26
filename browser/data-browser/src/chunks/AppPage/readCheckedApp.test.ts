@@ -7,11 +7,21 @@ import {
   type JSONValue,
   type Store,
 } from '@tomic/react';
+import { newCheckHost } from './checkBridge';
 import { readCheckedApp } from './readCheckedApp';
+
+const code = vi.hoisted(() => ({ current: '' }));
 
 vi.mock('@tomic/lib', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/lib')>()),
-  readSchema: async () => ({ properties: { 'app-data': 'urn:app-data' } }),
+  readSchema: async () => ({
+    properties: {
+      'app-data': 'urn:app-data',
+      entrypoint: 'urn:entrypoint',
+      'plugin-source': 'urn:source',
+    },
+  }),
+  appSourceOf: async () => code.current,
 }));
 
 vi.mock('@tomic/react', async importOriginal => ({
@@ -34,6 +44,7 @@ const DRIVE: Record<string, Record<string, JSONValue>> = {
     [p.parent]: 'atomic:drive',
     [p.description]: 'Voor oma, wachtwoord 1234',
     'urn:app-data': 'atomic:games',
+    'urn:entrypoint': 'atomic:script',
   },
   'atomic:games': {
     [p.name]: 'Partijen',
@@ -82,6 +93,12 @@ const DRIVE: Record<string, Record<string, JSONValue>> = {
   'atomic:salary': {
     [p.shortname]: 'salaris',
     [p.isA]: [core.classes.class],
+    [p.recommends]: [p.name],
+  },
+  'atomic:salary-row': {
+    [p.name]: 'Oma: 1234 euro',
+    [p.isA]: ['atomic:salary'],
+    [p.parent]: 'atomic:salaries',
   },
 };
 
@@ -99,6 +116,7 @@ function driveStore() {
 
   // Nothing here can write: a check that tried would throw.
   return {
+    getServerUrl: () => 'https://home.example',
     getAgent: () => ({ subject: 'atomic:agent:me' }),
     getResource: async (subject: string) => wrap(subject),
     getResourceLoading: wrap,
@@ -146,4 +164,42 @@ it('hands over how the tables of an app are defined, and nothing else', async ()
     },
     'atomic:won': DRIVE['atomic:won'],
   });
+});
+
+it('describes a table its code names, and reads no row of it', async () => {
+  code.current = `
+    const table = 'atomic:salaries', row = "atomic:salary-row";
+    fetch('https://elsewhere.example/table'); const own = 'atomic:games';`;
+  const store = driveStore();
+  const read = vi.spyOn(store, 'getResource');
+  const known = await readCheckedApp(store, 'atomic:app', 'atomic:drive');
+  code.current = '';
+
+  expect(known.outside).toEqual([
+    { table: 'atomic:salaries', rowClass: 'atomic:salary', writable: false },
+  ]);
+  expect(known.resources['atomic:salaries']).toEqual({
+    [p.name]: 'Salarissen',
+    [p.isA]: [dataBrowser.classes.table],
+    [p.parent]: 'atomic:drive',
+    [p.classtype]: 'atomic:salary',
+  });
+  expect(known.resources['atomic:salary-row']).toBeUndefined();
+  expect(JSON.stringify(known)).not.toContain('1234');
+  expect(read.mock.calls.flat().join()).not.toContain('elsewhere');
+  // Nor in what the app then gets: only what was made up.
+  const host = newCheckHost(known);
+  const rows = host.answer({
+    __atomic: true,
+    id: 1,
+    op: 'query',
+    property: p.parent,
+    value: 'atomic:salaries',
+  }).result as string[];
+  expect(rows).toHaveLength(3);
+  expect(
+    JSON.stringify(
+      host.answer({ __atomic: true, id: 2, op: 'getMany', subjects: rows }),
+    ),
+  ).toContain('Example 3');
 });

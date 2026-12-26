@@ -6,6 +6,7 @@ import {
 } from '@tomic/plugin';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { ViewChanges } from '@helpers/extensions/viewApply';
+import { withCreatedBy } from '@helpers/extensions/createdBy';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import { viewSession } from '@helpers/extensions/viewSession';
 import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
@@ -702,7 +703,7 @@ export function resourceToUIPluginResource(
     subject: resource.subject,
     title: resource.title,
     loading: false,
-    props: entriesToJSONRecord(resource.getEntries()),
+    props: withCreatedBy(resource, entriesToJSONRecord(resource.getEntries())),
   };
 }
 

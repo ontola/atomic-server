@@ -171,6 +171,27 @@ async fn forget_agent(
   kept_agents::forget(node.require_config_file()?, &subject)
 }
 
+/// Run one script of the assistant on the embedded node, as the signed-in
+/// agent. The page has no local database to run it in, see
+/// `browser/data-browser/src/helpers/nodeShell.ts`. Who may run it, what it
+/// reaches and its limits are decided in `atomic_lib::host::shell`.
+///
+/// A Tauri command and not an HTTP endpoint, for the reason `adopt_agent`
+/// gives. Only for the main window: the launcher has no assistant.
+#[tauri::command]
+async fn run_script(
+  window: tauri::WebviewWindow,
+  call: atomic_lib::host::shell::PageScript,
+  node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
+) -> Result<atomic_lib::host::shell::Ran, String> {
+  if window.label() != "main" {
+    return Err("Only the main window can run scripts.".into());
+  }
+  let store = node.require_store()?;
+
+  atomic_lib::host::shell::run_for_page(&store, call).await
+}
+
 /// Look up and inspect a workspace without importing it or starting live sync.
 #[tauri::command]
 async fn discover_workspace(
@@ -696,6 +717,12 @@ pub fn run() {
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_opener::init())
+    // Frames get no handles of the shell.
+    .plugin(
+      tauri::plugin::Builder::<tauri::Wry>::new("frame-handles")
+        .js_init_script_on_all_frames(include_str!("frame_handles.js"))
+        .build(),
+    )
     // Only the Rust side draws dialogs (the MCP server confirmation). The
     // capability file grants the webview no `dialog:*` permission on purpose.
     .plugin(tauri_plugin_dialog::init())
@@ -748,6 +775,7 @@ pub fn run() {
     .manage(std::sync::Arc::new(vfs::VfsController::default()))
     .invoke_handler(tauri::generate_handler![
       adopt_agent,
+      run_script,
       adopt_kept_agent,
       forget_agent,
       discover_workspace,
@@ -787,6 +815,7 @@ pub fn run() {
   #[cfg(not(unix))]
   let builder = builder.invoke_handler(tauri::generate_handler![
     adopt_agent,
+    run_script,
     adopt_kept_agent,
     forget_agent,
     discover_workspace,
