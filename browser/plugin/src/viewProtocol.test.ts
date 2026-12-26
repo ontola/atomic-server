@@ -13,8 +13,9 @@ function frame() {
   const parent = { postMessage: vi.fn() };
   const window = {
     parent,
-    addEventListener: (_: string, listener: (typeof listeners)[number]) =>
-      listeners.push(listener),
+    addEventListener: (type: string, listener: (typeof listeners)[number]) => {
+      if (type === 'message') listeners.push(listener);
+    },
     removeEventListener: vi.fn(),
   };
   const reply = (data: unknown, source: unknown = parent) =>
@@ -551,13 +552,16 @@ it('keeps a value set while an earlier save is on its way for the next save', as
   reply({ subject: 'did:ad:card', title: 'Card', props: {} });
   const card = await loading;
 
-  const first = card.set('interval', 1).set('answered', true).save();
-  card.set('interval', 2);
+  const first = card
+    .set('atomic:interval', 1)
+    .set('atomic:answered', true)
+    .save();
+  card.set('atomic:interval', 2);
   reply({ subject: 'did:ad:card' });
   await first;
 
   const second = card.save();
-  expect(asked().args.propVals).toEqual({ interval: 2 });
+  expect(asked().args.propVals).toEqual({ 'atomic:interval': 2 });
   reply({ subject: 'did:ad:card' });
   await second;
 });

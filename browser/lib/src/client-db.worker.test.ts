@@ -4,6 +4,8 @@ const db = vi.hoisted(() => ({
   vaultCommitSegment: vi.fn(),
   vaultImport: vi.fn(),
   flush: vi.fn(),
+  free: vi.fn(),
+  putResource: vi.fn(),
 }));
 vi.mock('./client-db-open.js', () => ({
   openClientDb: async () => ({ db }),
@@ -411,4 +413,110 @@ it('stores pulled states now and then while reads keep coming', async () => {
     'states:200',
     ...reads(2),
   ]);
+});
+
+it.each([
+  ['', false],
+  [' while it still opens', true],
+])(
+  'closes the database behind the writes before it, then ends%s',
+  async (_name, opening) => {
+    const order: string[] = [];
+    const answers = new Map<number, (value: unknown) => void>();
+    const worker = {
+      onmessage: null as unknown as (event: unknown) => void,
+      postMessage: (value: { id: number; type: string }) => {
+        order.push(`${value.type} ${value.id}`);
+        answers.get(value.id)?.(value);
+      },
+      close: () => order.push('close'),
+    };
+    vi.stubGlobal('self', worker);
+    await import('./client-db.worker.js');
+
+    const send = (id: number, message: object) => {
+      const answer = new Promise(resolve => answers.set(id, resolve));
+      worker.onmessage({ data: { ...message, id } });
+
+      return answer;
+    };
+
+    db.putResource.mockImplementation(async () => order.push('put'));
+    db.flush.mockImplementation(() => order.push('flush'));
+    db.free.mockImplementation(() => order.push('free'));
+
+    const init = send(1, {
+      type: 'init',
+      wasmUrl: 'data:text/javascript,export default async function() {}',
+    });
+    if (!opening) await init;
+    void send(2, { type: 'putResource', jsonAd: '{}' });
+    await send(3, { type: 'release' });
+    await Promise.resolve();
+
+    expect(order).toEqual([
+      'ok 1',
+      'put',
+      'ok 2',
+      'flush',
+      'free',
+      'ok 3',
+      'close',
+    ]);
+  },
+);
+
+it('closes the database even when the last flush fails', async () => {
+  const worker = {
+    onmessage: null as unknown as (event: unknown) => void,
+    postMessage: vi.fn(),
+    close: vi.fn(),
+  };
+  vi.stubGlobal('self', worker);
+  await import('./client-db.worker.js');
+  db.flush.mockImplementation(() => {
+    throw new Error('disk unavailable');
+  });
+  worker.onmessage({
+    data: {
+      type: 'init',
+      id: 1,
+      wasmUrl: 'data:text/javascript,export default async function() {}',
+    },
+  });
+  worker.onmessage({ data: { type: 'release', id: 2 } });
+  await vi.waitFor(() => expect(worker.close).toHaveBeenCalled());
+  expect(db.free).toHaveBeenCalledOnce();
+});
+
+it('says when every write is on disk, also after the periodic flush', async () => {
+  vi.useFakeTimers();
+  const worker = {
+    onmessage: null as unknown as (event: unknown) => void,
+    postMessage: vi.fn(),
+  };
+  vi.stubGlobal('self', worker);
+  await import('./client-db.worker.js');
+
+  const send = async (id: number, message: object) => {
+    worker.onmessage({ data: { ...message, id } });
+    await vi.waitFor(() =>
+      expect(worker.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id }),
+      ),
+    );
+
+    return worker.postMessage.mock.lastCall![0];
+  };
+
+  const init = await send(1, {
+    type: 'init',
+    wasmUrl: 'data:text/javascript,export default async function() {}',
+  });
+  expect(init.clean).toBe(true);
+  const put = await send(2, { type: 'putResource', jsonAd: '{}' });
+  expect(put.clean).toBe(false);
+  await vi.advanceTimersByTimeAsync(1_000);
+  expect(db.flush).toHaveBeenCalledOnce();
+  expect(worker.postMessage).toHaveBeenLastCalledWith({ type: 'flushed' });
 });

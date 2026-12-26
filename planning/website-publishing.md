@@ -73,7 +73,11 @@ domain, configure wildcard DNS/TLS at your reverse proxy, and preserve Host when
 proxying to Atomic Server. The website domain must not overlap API or drive
 routing domains and must also be separate from any externally hosted editor.
 This does not implement domain acquisition, DNS provisioning or ACME wildcard
-certificate management. With the setting absent, publishing is disabled.
+certificate management. With the setting absent, publishing is disabled:
+the website page says so next to **Publish site**, without an error, and does the
+same for a drive that no server hosts (no request is made there). Editing and
+preview keep working. The hosting hint is left out on purpose: managed Cloud
+Servers do not publish websites yet.
 
 Create a website and click **Publish site**. Later edits go live with **Update
 site**. That single explicit action saves the draft snapshot, uploads it and

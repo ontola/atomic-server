@@ -20,6 +20,7 @@ import { parseDerivedColumnSpecs } from './derivedColumns.js';
 import {
   buildViewPropVals,
   pathFormulaNames,
+  refuseMultiple,
   createColumnOnClass,
   specRowDefaults,
   type TableColumnSpec,
@@ -333,6 +334,7 @@ export async function addTableColumns(
   columns: Record<string, string>;
   tags: Record<string, Record<string, string>>;
 }> {
+  refuseMultiple(opts.columns);
   const created: Record<string, string> = {};
   const tags: Record<string, Record<string, string>> = {};
 
