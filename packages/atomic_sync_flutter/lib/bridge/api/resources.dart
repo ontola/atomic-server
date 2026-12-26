@@ -596,6 +596,20 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// for a webview. Errors when no server is connected (`open_ws_sync`).
   String resourceWebUrl({required String subject});
 
+  /// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
+  /// on this handle's store and as its agent. `drive` is `$DRIVE`, where
+  /// commands work unless told otherwise; `drives` is `$DRIVES`. Without
+  /// `write` every change is refused. Answers `{text, exitCode, changed}`:
+  /// `text` is what the model reads. It runs on a thread of its own, within
+  /// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
+  /// is queued and pushed like any other local write. What the model is told
+  /// about it is [`shell_tool_description`].
+  Future<String> runShell(
+      {required String script,
+      String? drive,
+      required List<String> drives,
+      required bool write});
+
   /// Set the `changes` properties and remove the `remove` ones of an
   /// existing resource, as one signed commit by this handle's agent.
   Future<void> saveResourceChanges(
