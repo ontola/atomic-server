@@ -19,7 +19,8 @@ that no server hosts.
 | Variable        | Default                  |                                                |
 | --------------- | ------------------------ | ---------------------------------------------- |
 | `MODEL`         | none, required           | `fake` tries this suite itself, without Ollama |
-| `CASES`         | all of `cases.ts`        | some of them: `CASES=tafels,schaken`           |
+| `SET`           | both                     | `1` or `2`: one set of cases, see below        |
+| `CASES`         | all of the set           | some of them: `CASES=tafels,schaken`           |
 | `MINUTES`       | `10`                     | for each message, so twice with a follow-up    |
 | `TOTAL_MINUTES` | no limit                 | for the whole run, see below                   |
 | `STOP_FILE`     | none                     | no case starts while this file is there        |
@@ -27,6 +28,12 @@ that no server hosts.
 | `THINK`         | what the app asks for    | `1` makes the model think, `0` stops it        |
 | `OUT`           | `.e2e-runs/live-<time>`  | where the results go                           |
 | `OLLAMA`        | `http://127.0.0.1:11434` |                                                |
+
+`cases.ts` has two sets. The first is the one the assistant was improved on, so
+run the second as well: a change that only helps the first says little. A case
+with a `table` starts in a drive that already has that table. The summary says
+how many of its rows the app shows, and whether they were copied to a table of
+the app instead.
 
 `TOTAL_MINUTES` counts from the command on, so building is part of it. After
 that no case starts and a running one is cut off. What it made is still opened

@@ -62,6 +62,41 @@ const create = (): Reply => ({
   ],
 });
 
+/** An app on a table that was there, named by its subjects as `sh` gives them. */
+const onTable = (results: string[]): Reply => {
+  const { id, rowClass } = JSON.parse(
+    results.findLast(result => result.includes('"rowClass"'))!,
+  );
+
+  return {
+    calls: [
+      {
+        name: 'update_app',
+        arguments: {
+          app: appIn(results),
+          source: `export async function view({ root, store }) {
+  const plants = await store.getRows({ table: '${id}', rowClass: '${rowClass}' });
+  root.innerHTML = '<h1>Water</h1><ul></ul>';
+  root.querySelector('ul').textContent = plants.map(plant => plant.title).join(', ');
+}`,
+        },
+      },
+    ],
+  };
+};
+
+const findTable = (): Reply => ({
+  calls: [
+    {
+      name: 'sh',
+      arguments: {
+        script: `cat "$(query --class table | jq -r 'select(.name == "Mijn planten") | .["@id"]')" | jq -c '{id: .["@id"], rowClass: .classtype}'`,
+        description: 'Zoekt de tabel',
+      },
+    },
+  ],
+});
+
 /** Every way a case can end, to try the suite itself without a model. */
 const scripts = (
   freeze: () => Promise<void>,
@@ -88,10 +123,16 @@ const scripts = (
   [tables, () => ({ text: 'De tafelschikking is klaar.' })],
 ];
 
-/** `n`: which case of the run it answers. `freeze` makes its page hang. */
-export async function fakeModel(n: number, freeze: () => Promise<void>) {
+/** `n`: which case of the run it answers, or `table` when that starts from one.
+ *  `freeze` makes its page hang. */
+export async function fakeModel(
+  n: number | 'table',
+  freeze: () => Promise<void>,
+) {
   const model = await fakeOllama(
-    scripts(freeze)[n] ?? [() => ({ text: 'Klaar.' })],
+    n === 'table'
+      ? [create, findTable, onTable, () => ({ text: 'Klaar.' })]
+      : (scripts(freeze)[n] ?? [() => ({ text: 'Klaar.' })]),
   );
   const timer = setInterval(() => {
     if (model.waiting() > 0) void model.next();

@@ -15,6 +15,8 @@ export interface AppFound {
   name: string;
   opens: string;
   shows: string;
+  /** All of its text. */
+  all: string;
   rows: string[];
 }
 
@@ -22,6 +24,9 @@ export interface CaseResult {
   id: string;
   answers: Answer[];
   apps: AppFound[];
+  /** The table it started from: how many of its rows an app shows, and the
+   *  tables with the same rows or name that were made since. */
+  existing?: { name: string; rows: number; shown: number; copies: string[] };
   /** All there is in the drive, or nothing when that could not be read. */
   tree?: string[];
   /** What went wrong with the suite itself. */
@@ -90,7 +95,14 @@ function withoutApp(tree: string[] | undefined): string {
     : 'no app was made';
 }
 
-function caseLines({ id, answers, apps, tree, trouble }: CaseResult): string[] {
+function caseLines({
+  id,
+  answers,
+  apps,
+  existing,
+  tree,
+  trouble,
+}: CaseResult): string[] {
   const turns = answers.flatMap(each => each.turns);
   const results = answers
     .flatMap(each => each.results)
@@ -114,6 +126,11 @@ function caseLines({ id, answers, apps, tree, trouble }: CaseResult): string[] {
       app =>
         `- app "${short(app.name, 30)}": ${short(app.opens, 120)}; tables: ${app.rows.join(', ') || 'none'}; shows: "${short(app.shows, 300)}"`,
     ),
+    ...(existing
+      ? [
+          `- the table "${existing.name}" that was there: ${existing.shown} of its ${existing.rows} rows shown; copies: ${existing.copies.join(', ') || 'none'}`,
+        ]
+      : []),
     `- tools: ${counted(turns.flatMap(each => each.calls)) || 'none'}`,
     ...(ran.length
       ? [

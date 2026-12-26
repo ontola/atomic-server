@@ -7,7 +7,7 @@ import { test, expect } from '../tests/fixtures';
 import { before, currentDriveTitle, openSubject } from '../tests/test-utils';
 import { sendChatMessage } from '../tests/ai-mock';
 import { useModel } from '../tests/ollama-mock';
-import { CASES } from './cases';
+import { SETS, type Case } from './cases';
 import { fakeModel } from './fake';
 import { ollamaProxy } from './ollamaProxy';
 import {
@@ -37,6 +37,11 @@ const whyNotStart = () =>
     : Date.now() >= DEADLINE
       ? `the ${TOTAL_MINUTES} minutes were over`
       : undefined;
+
+const { SET } = process.env;
+const CASES = SET ? SETS[Number(SET) - 1] : SETS.flat();
+if (!CASES)
+  throw new Error(`No such set: ${SET}. There are: 1 to ${SETS.length}`);
 
 const wanted = process.env.CASES?.split(',').map(id => id.trim());
 const chosen = CASES.filter(({ id }) => !wanted || wanted.includes(id));
@@ -73,7 +78,7 @@ function inTime<T>(call: Promise<T>, ms = FROZEN_MS): Promise<T> {
   ]).finally(() => clearTimeout(timer));
 }
 
-for (const [n, { id, messages }] of chosen.entries())
+for (const [n, { id, messages, table }] of chosen.entries())
   test(id, async ({ page, browserDiagnostics }) => {
     test.skip(!MODEL, 'MODEL names no model to build apps with');
     test.setTimeout((MINUTES * messages.length + 5) * 60_000);
@@ -98,7 +103,9 @@ for (const [n, { id, messages }] of chosen.entries())
 
     const result: CaseResult = { id, answers: [], apps: [] };
     const fake =
-      MODEL === 'fake' ? await fakeModel(n, () => freeze(page)) : undefined;
+      MODEL === 'fake'
+        ? await fakeModel(table ? 'table' : n, () => freeze(page))
+        : undefined;
     const proxy = await ollamaProxy(fake?.url ?? OLLAMA, {
       folder,
       think: THINK ? THINK === '1' : undefined,
@@ -115,6 +122,7 @@ for (const [n, { id, messages }] of chosen.entries())
       await useModel(page, proxy.url, fake ? 'qwen:test' : MODEL);
       await before({ page });
       const drive = await newDrive(page);
+      if (table) await makeTable(page, drive, table);
       let shots = 0;
 
       for (const message of messages) {
@@ -153,7 +161,10 @@ for (const [n, { id, messages }] of chosen.entries())
           'what was made could not be opened, its code is in turn-*-answer.jsonl',
         );
       await shoot('end');
-      const { tree, apps } = await inTime(readDrive(page, drive), 90_000);
+      const { tree, apps, tables } = await inTime(
+        readDrive(page, drive),
+        90_000,
+      );
       writeFileSync(join(folder, 'drive.txt'), tree.join('\n'));
       result.tree = tree;
 
@@ -161,6 +172,24 @@ for (const [n, { id, messages }] of chosen.entries())
         writeFileSync(join(folder, `app-${i}.js`), app.source);
         result.apps.push(await inTime(openApp(page, app), 120_000));
         await shoot(`app-${i}`);
+      }
+
+      if (table) {
+        const names = table.rows.map(({ name }) => String(name));
+        const copies = tables.filter(
+          each =>
+            !(each.in === drive && each.name === table.name) &&
+            (each.name === table.name ||
+              each.rows.some(row => names.includes(row))),
+        );
+        result.existing = {
+          name: table.name,
+          rows: names.length,
+          shown: names.filter(name =>
+            result.apps.some(app => app.all.includes(name)),
+          ).length,
+          copies: copies.map(each => `${each.name} ${each.rows.length} rows`),
+        };
       }
 
       async function shoot(name: string) {
@@ -254,6 +283,38 @@ async function newDrive(page: Page): Promise<string> {
   return drive;
 }
 
+/** The table a case starts from, made as the app makes one, with a saved view
+ *  as most tables have. */
+const makeTable = (page: Page, drive: string, spec: Case['table'] & object) =>
+  page.evaluate(
+    async ({ parent, given }) => {
+      const { buildTableFromSpec, resolveOntologyParent } =
+        window.atomicE2E!.createTableFromSpec;
+      const store = window.store;
+      const ontology = await store.getResource(
+        await resolveOntologyParent(store, parent),
+      );
+      await buildTableFromSpec(
+        store,
+        { ...given, views: [{ name: 'Alles', kind: 'table', default: true }] },
+        {
+          parent,
+          driveSubject: parent,
+          addToOntology: async resource => {
+            await resource.save();
+            await ontology.push(
+              'https://atomicdata.dev/properties/classes',
+              [resource.subject],
+              true,
+            );
+            await ontology.save();
+          },
+        },
+      );
+    },
+    { parent: drive, given: spec },
+  );
+
 /** As an app of ours that is busy with something that never ends. */
 const freeze = (page: Page) =>
   page.evaluate(() => {
@@ -277,12 +338,20 @@ interface AppInDrive {
   rows: string[];
 }
 
+/** A table with the names of its rows. */
+interface TableInDrive {
+  in: string;
+  name: string;
+  rows: string[];
+}
+
 /** What is in the drive by name, and the apps in it with their code. */
 const readDrive = (page: Page, drive: string) =>
   page.evaluate(async root => {
     const store = window.store;
     const tree: string[] = [];
     const apps: AppInDrive[] = [];
+    const tables: TableInDrive[] = [];
 
     const under = async (value: string) =>
       (
@@ -315,6 +384,18 @@ const readDrive = (page: Page, drive: string) =>
           return value;
     };
 
+    /** Without the saved views, which are under the table too. */
+    const rowsOf = async (table: string) => {
+      const rowClass = (await store.getResource(table)).get(
+        'https://atomicdata.dev/properties/classtype',
+      );
+      const all = await Promise.all(
+        (await under(table)).map(each => store.getResource(each)),
+      );
+
+      return all.filter(row => row.hasClasses(String(rowClass)));
+    };
+
     const walk = async (subject: string, depth: number) => {
       for (const child of await under(subject)) {
         const { title } = await store.getResource(child);
@@ -322,12 +403,19 @@ const readDrive = (page: Page, drive: string) =>
         tree.push(`${'  '.repeat(depth)}${title} [${classes.join()}]`);
         const entrypoint = await valueOf(child, 'entrypoint');
 
+        if (classes.some(c => /^table$/i.test(c)))
+          tables.push({
+            in: subject,
+            name: title,
+            rows: (await rowsOf(child)).map(row => row.title),
+          });
+
         if (typeof entrypoint === 'string') {
           const rows: string[] = [];
           for (const table of await under(child))
             if ((await classesOf(table)).some(c => /^table$/i.test(c)))
               rows.push(
-                `${(await store.getResource(table)).title} ${(await under(table)).length} rows`,
+                `${(await store.getResource(table)).title} ${(await rowsOf(table)).length} rows`,
               );
           apps.push({
             subject: child,
@@ -343,12 +431,12 @@ const readDrive = (page: Page, drive: string) =>
 
     await walk(root, 0);
 
-    return { tree, apps };
+    return { tree, apps, tables };
   }, drive);
 
 /** Opens an app as the person would find it, and says what is there. */
 async function openApp(page: Page, app: AppInDrive): Promise<AppFound> {
-  const found = { name: app.name, rows: app.rows, shows: '' };
+  const found = { name: app.name, rows: app.rows, shows: '', all: '' };
 
   try {
     await openSubject(page, app.subject);
@@ -378,6 +466,7 @@ async function openApp(page: Page, app: AppInDrive): Promise<AppFound> {
     return {
       ...found,
       shows: shows.slice(0, 300),
+      all: shows,
       opens: finished ? opens : `unfinished, ${opens}`,
     };
   } catch (error) {
