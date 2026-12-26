@@ -303,7 +303,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
                     ? t('Add an API key')
                     : _keyUsage == null
                         ? t('Key saved')
-                        : '${t('Key saved')} · ${_keyUsage!.line}',
+                        : '${t('Key saved')} · ${_keyUsage!.line(t)}',
                 trailing: _radio(_own),
                 onTap: _useOwn,
               ),

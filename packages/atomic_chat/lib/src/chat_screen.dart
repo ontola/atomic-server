@@ -1,7 +1,7 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show ErrorText, ClickCursor, AtomicSpinner;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, Perf, shownError, tOf;
+    show AppColors, AppColorsExt, Perf, Translate, shownError, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
@@ -673,8 +673,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-            content: Text(
-                'Could not ${keep ? 'keep' : 'undo'} the changes. Try again.')));
+            content: Text(keep
+                ? t('Could not keep the changes. Try again.')
+                : t('Could not undo the changes. Try again.'))));
       }
     }
   }
@@ -684,20 +685,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final choice = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text(_pendingTitle(_pending.value.length)),
-        content: const Text(
+        title: Text(_pendingTitle(t, _pending.value.length)),
+        content: Text(t(
             'They are saved. Undo them now if you do not want them: that '
-            'is no longer offered when you come back.'),
+            'is no longer offered when you come back.')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Stay')),
+              child: Text(t('Stay'))),
           TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Undo all')),
+              child: Text(t('Undo all'))),
           FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Keep all')),
+              child: Text(t('Keep all'))),
         ],
       ),
     );
@@ -706,8 +707,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (mounted && _pending.value.isEmpty) Navigator.maybePop(context);
   }
 
-  static String _pendingTitle(int n) =>
-      n == 1 ? '1 change by AI' : '$n changes by AI';
+  static String _pendingTitle(Translate t, int n) =>
+      n == 1 ? t('1 change by AI') : t('{n} changes by AI', {'n': n});
 
   /// The list of changes, each with Keep and Undo.
   void _openReview() {
@@ -816,8 +817,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (chosen == null) return (engine: voiceEngineDevice, note: null);
     return (
       engine: voiceEngineDevice,
-      note: '${avail.reason ?? 'The account is not available.'} '
-          'Using this device instead.',
+      note: '${shownError(t, avail.reason ?? 'The account is not available.')} '
+          '${t('Using this device instead.')}',
     );
   }
 
@@ -1476,10 +1477,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   ToastController? _toasts;
 
+  /// For texts that may come after the screen has gone, as [_toasts].
+  late Translate t;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _toasts = ToastScope.maybeOf(context);
+    t = tOf(context);
     // Another page covers this one whole (a dialog or sheet does not): the
     // microphone may not stay on where nothing shows it.
     if (!TickerMode.valuesOf(context).enabled) _call?.hangUp();
@@ -1508,7 +1513,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           failure = e;
           debugPrint('[chat] persist $label failed (try ${attempt + 1}): $e');
           if (attempt == 0) {
-            _toasts?.show('chat-save', "Couldn't save the answer, retrying",
+            _toasts?.show('chat-save', t("Couldn't save the answer, retrying"),
                 severity: ToastSeverity.error);
           }
           if (attempt < saveBackoff.length) {
@@ -1522,9 +1527,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       } else {
         final error = failure;
         toasts?.dismiss('chat-save');
-        toasts?.show('chat-save', "Couldn't save the $label",
+        toasts?.show(
+            'chat-save',
+            switch (label) {
+              'user message' => t("Couldn't save the user message"),
+              'assistant message' => t("Couldn't save the assistant message"),
+              _ => t("Couldn't save the message"),
+            },
             severity: ToastSeverity.error,
-            actionLabel: 'Retry',
+            actionLabel: t('Retry'),
             duration: const Duration(seconds: 15),
             onAction: () => _persist(label, job));
         if (mounted) setState(() => _error = '$error');
@@ -1562,7 +1573,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final title = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rename chat'),
+        title: Text(t('Rename chat')),
         content: TextFormField(
           key: const Key('rename-field'),
           initialValue: _title,
@@ -1574,10 +1585,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(context),
-              child: const Text('Cancel')),
+              child: Text(t('Cancel'))),
           TextButton(
               onPressed: () => Navigator.pop(context, typed),
-              child: const Text('Save')),
+              child: Text(t('Save'))),
         ],
       ),
     );
@@ -1587,7 +1598,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     try {
       await _rename(name);
     } catch (e) {
-      _toasts?.show('chat-rename', "Couldn't rename the chat",
+      _toasts?.show('chat-rename', t("Couldn't rename the chat"),
           severity: ToastSeverity.error);
     }
   }
@@ -1645,16 +1656,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (text.isNotEmpty)
-              tile('message-copy', Icons.copy_rounded, 'Copy message',
+              tile('message-copy', Icons.copy_rounded, t('Copy message'),
                   onTap: () async {
                 await Clipboard.setData(ClipboardData(text: text));
-                _toasts?.show('chat-copied', 'Copied');
+                _toasts?.show('chat-copied', t('Copied'));
               }),
             if (last && m.role == 'assistant')
-              tile('message-regenerate', Icons.refresh, 'Regenerate response',
+              tile('message-regenerate', Icons.refresh,
+                  t('Regenerate response'),
                   onTap: _regenerate),
-            tile('message-hide', Icons.visibility_off_outlined, 'Hide message',
-                subtitle: 'Only on this screen; the chat keeps it',
+            tile('message-hide', Icons.visibility_off_outlined,
+                t('Hide message'),
+                subtitle: t('Only on this screen; the chat keeps it'),
                 onTap: () => _hide(m)),
             const SizedBox(height: 8),
           ],
@@ -1874,7 +1887,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             case AiUsage():
               break;
             case AiNotice(:final text):
-              parts.add(TextPart('_${text}_\n\n'));
+              parts.add(TextPart('_${shownError(t, text)}_\n\n'));
               _showNow(parts);
             case AiToolStarted(:final part):
               closing.clear();
@@ -2071,7 +2084,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   void _linkFailed(String url) {
     if (!mounted) return;
     ScaffoldMessenger.maybeOf(context)
-        ?.showSnackBar(SnackBar(content: Text('Could not open $url')));
+        ?.showSnackBar(SnackBar(
+            content: Text(t('Could not open {url}', {'url': url}))));
   }
 
   /// The chat exists now: in the shell this page is no longer the bar's
@@ -2124,7 +2138,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           if (widget.api.canOpenAiSettings)
                             IconButton(
                               key: const Key('chat-ai-button'),
-                              tooltip: 'AI',
+                              tooltip: t('AI'),
                               icon: const Icon(Icons.tune),
                               onPressed: _openAiSettings,
                             ),
@@ -2314,14 +2328,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (p is FilePart && !p.isImage)
           AttachmentChip(
             icon: Icons.description_outlined,
-            label: p.filename ?? 'Attached file',
+            label: p.filename ?? t('Attached file'),
             onMine: mine,
           ),
       for (final r in m.context)
         AttachmentChip(
           icon: iconForClass(r.className),
           emoji: r.emoji,
-          label: r.title.isEmpty ? 'Resource' : r.title,
+          label: r.title.isEmpty ? t('Resource') : r.title,
           onMine: mine,
           onTap: () => _openLink(r.subject),
         ),
@@ -2534,7 +2548,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         top: -6,
                         right: -6,
                         child: _removeDot(
-                            c, f.filename ?? 'image', () => _removeFile(f)),
+                            c, f.filename ?? t('image'), () => _removeFile(f)),
                       ),
                     ],
                   )
@@ -2542,7 +2556,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   AttachmentChip(
                     key: ValueKey(f),
                     icon: Icons.description_outlined,
-                    label: f.filename ?? 'File',
+                    label: f.filename ?? t('File'),
                     onRemove: () => _removeFile(f),
                   ),
               if (widget.pointer?.value case final at?)
@@ -2560,7 +2574,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   label: Text(a.title, overflow: TextOverflow.ellipsis),
                   visualDensity: VisualDensity.compact,
                   onDeleted: () => _toggle(a),
-                  deleteButtonTooltipMessage: 'Remove ${a.title}',
+                  deleteButtonTooltipMessage:
+                      t('Remove {name}', {'name': a.title}),
                 ),
             ],
           ),
@@ -2577,7 +2592,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           child: Padding(
             padding: const EdgeInsets.all(3),
             child: Icon(Icons.close,
-                size: 12, color: c.textPrimary, semanticLabel: 'Remove $name'),
+                size: 12,
+                color: c.textPrimary,
+                semanticLabel: t('Remove {name}', {'name': name})),
           ),
         ),
       );
@@ -2616,7 +2633,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         _ => await picker.pickFiles(),
       };
     } catch (e) {
-      if (mounted) setState(() => _error = "Couldn't attach: $e");
+      if (mounted) {
+        setState(() =>
+            _error = '${t("Couldn't attach")}: ${shownError(t, e)}');
+      }
       return;
     }
     await _addPickedFiles(files);
@@ -2629,7 +2649,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     String? problem;
     final parts = <FilePart>[];
     for (final f in files) {
-      final p = attachmentProblem(f, images: ai.acceptsImages, picker: picker);
+      final p = attachmentProblem(f,
+          images: ai.acceptsImages, picker: picker, t: t);
       if (p != null) {
         problem = p;
         continue;
@@ -2646,7 +2667,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// Looked up, and there is no AI to write to (no account on the device).
   bool get _noAi => _aiLooked && _ai == null;
 
-  static const _noAiTitle = 'AI chat needs an atomic.place account';
+  String get _noAiTitle => t('AI chat needs an atomic.place account');
 
   /// A sign-up link is mailed: the chat looks for the account until it is
   /// there.
@@ -2703,14 +2724,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       return FilledButton(
         key: const Key('connect-account'),
         onPressed: _connectAccount,
-        child: const Text('Sign in or create an account'),
+        child: Text(t('Sign in or create an account')),
       );
     }
     if (!widget.api.canSignUpForAi) return const SizedBox.shrink();
     return FilledButton(
       key: const Key('sign-up-open'),
       onPressed: _openSignUp,
-      child: const Text('Sign in or create an account'),
+      child: Text(t('Sign in or create an account')),
     );
   }
 
@@ -2735,10 +2756,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 8),
               Text(
-                _error ??
-                    'The AI runs on the account, and this device has none '
+                _error == null
+                    ? t('The AI runs on the account, and this device has none '
                         'linked. Your drives, documents and chat rooms work '
-                        'without one.',
+                        'without one.')
+                    : shownError(t, _error!),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.textSecondary, height: 1.4),
               ),
@@ -2803,7 +2825,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         key: const Key('chat-error'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          ErrorText(t('No answer from Included AI: {error}', {'error': error}),
+          ErrorText(
+              t('No answer from Included AI: {error}',
+                  {'error': shownError(t, error)}),
               color: c.alert, fontSize: ChatTextStyles.metaSize),
           if (HostedAi.isOutOfCredits(error))
             Text(_noCredits,
@@ -2826,6 +2850,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// saying so.
   Widget _composer(AppColors c) {
     final ai = _ai;
+    final t = tOf(context);
     Widget hint(String text) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
           child: Text(
@@ -2842,7 +2867,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (_messages.isEmpty) return const SizedBox.shrink();
       return SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          hint(_error ?? '$_noAiTitle.'),
+          hint(_error == null ? '$_noAiTitle.' : shownError(t, _error!)),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
             child: _signUpStep(c),
@@ -2851,7 +2876,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       );
     }
     if (ai != null && !ai.available) {
-      return SafeArea(child: hint('Included AI is not available.'));
+      return SafeArea(child: hint(t('Included AI is not available.')));
     }
     if (ai != null && !ai.consent) {
       return SafeArea(
@@ -2861,7 +2886,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                ai.consentText,
+                ai.consentTextIn(t),
                 key: const Key('ai-consent-text'),
                 style: TextStyle(
                     color: c.textSecondary,
@@ -2881,7 +2906,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         ),
       );
     }
-    final t = tOf(context);
     // A voice chat has one voice control, the call. The field comes under it
     // to go on after a call, and has the mic where no call can be had.
     final calls = widget.voiceMode && _noLive == null;
@@ -2903,7 +2927,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
-                _error!,
+                shownError(t, _error!),
                 style: TextStyle(
                     color: c.alert, fontSize: ChatTextStyles.metaSize),
               ),
@@ -3020,8 +3044,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text(
-                "Didn't hear anything. Check the language (long-press the "
-                'mic) and try again.',
+                t("Didn't hear anything. Check the language (long-press the "
+                    'mic) and try again.'),
                 key: const Key('voice-hint'),
                 style: TextStyle(
                     color: c.textSecondary, fontSize: ChatTextStyles.metaSize),
@@ -3155,8 +3179,9 @@ class _MicButtonState extends State<_MicButton>
             )
           else
             Tooltip(
-              message:
-                  widget.listening ? 'Stop voice input' : 'Start voice input',
+              message: widget.listening
+                  ? tOf(context)('Stop voice input')
+                  : tOf(context)('Start voice input'),
               // Long-press picks the language instead.
               triggerMode: TooltipTriggerMode.manual,
               child: GestureDetector(
@@ -3174,7 +3199,9 @@ class _MicButtonState extends State<_MicButton>
               bottom: 1,
               child: IgnorePointer(
                 child: Text(
-                  widget.transcribing ? 'transcribing…' : widget.locale!,
+                  widget.transcribing
+                      ? tOf(context)('transcribing…')
+                      : widget.locale!,
                   key: const Key('mic-locale'),
                   style: TextStyle(color: c.textSecondary, fontSize: 9),
                 ),
@@ -3241,6 +3268,7 @@ class _ReviewBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final t = tOf(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
       decoration: BoxDecoration(
@@ -3249,9 +3277,9 @@ class _ReviewBar extends StatelessWidget {
         Icon(Icons.auto_awesome_outlined, size: 18, color: c.textSecondary),
         const SizedBox(width: 8),
         Expanded(
-            child: Text(_ChatScreenState._pendingTitle(count),
+            child: Text(_ChatScreenState._pendingTitle(t, count),
                 style: TextStyle(color: c.textPrimary))),
-        TextButton(onPressed: onReview, child: const Text('Review')),
+        TextButton(onPressed: onReview, child: Text(t('Review'))),
       ]),
     );
   }
@@ -3269,6 +3297,7 @@ class _ReviewSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final t = tOf(context);
     return ValueListenableBuilder<List<PendingChange>>(
       valueListenable: pending,
       builder: (context, changes, _) {
@@ -3283,17 +3312,17 @@ class _ReviewSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 12, 8, 4),
               child: Row(children: [
                 Expanded(
-                    child: Text(_ChatScreenState._pendingTitle(changes.length),
+                    child: Text(_ChatScreenState._pendingTitle(t, changes.length),
                         style: TextStyle(
                             color: c.textPrimary,
                             fontSize: 16,
                             fontWeight: FontWeight.w600))),
                 TextButton(
                     onPressed: () => onDecide(false, null),
-                    child: const Text('Undo all')),
+                    child: Text(t('Undo all'))),
                 FilledButton(
                     onPressed: () => onDecide(true, null),
-                    child: const Text('Keep all')),
+                    child: Text(t('Keep all'))),
               ]),
             ),
             Flexible(
@@ -3306,10 +3335,10 @@ class _ReviewSheet extends StatelessWidget {
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       TextButton(
                           onPressed: () => onDecide(false, change.subject),
-                          child: const Text('Undo')),
+                          child: Text(t('Undo'))),
                       TextButton(
                           onPressed: () => onDecide(true, change.subject),
-                          child: const Text('Keep')),
+                          child: Text(t('Keep'))),
                     ]),
                   ),
               ]),
