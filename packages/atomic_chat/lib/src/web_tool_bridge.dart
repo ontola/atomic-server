@@ -226,6 +226,57 @@ class ChannelToolBridge implements WebToolBridge, ReviewableBridge {
       _parseChanges(await channel.call('revert', [subject]));
 }
 
+/// Only the tools [names] of [inner]: for a host that wants some of the web
+/// app's tools (the app builder, say) next to its own. The others are not
+/// listed, and refused when the model calls them all the same.
+///
+/// [prompt] stands in for the web app's system prompt: null keeps the web
+/// app's, an empty one drops it ([HostedAi] then uses its own).
+///
+/// Keep one for as long as [inner]: [HostedAi] remembers what it read per
+/// bridge. Closing [inner] stays with whoever made it.
+class SelectedToolBridge implements WebToolBridge, ReviewableBridge {
+  SelectedToolBridge(this.inner, {required Iterable<String> names, this.prompt})
+      : names = Set.unmodifiable(names);
+
+  final WebToolBridge inner;
+  final Set<String> names;
+  final String? prompt;
+
+  @override
+  Future<List<ToolDef>> listTools() async => [
+        for (final t in await inner.listTools())
+          if (names.contains(t.name)) t,
+      ];
+
+  @override
+  Future<String> systemPrompt() async => prompt ?? await inner.systemPrompt();
+
+  @override
+  Future<String> run(String name, Map<String, dynamic> args) async =>
+      names.contains(name)
+          ? inner.run(name, args)
+          : jsonEncode({'error': 'The tool $name is not available here.'});
+
+  ReviewableBridge? get _reviewer {
+    final bridge = inner;
+    return bridge is ReviewableBridge ? bridge as ReviewableBridge : null;
+  }
+
+  // Nothing is in review on a bridge without reviews.
+  @override
+  Future<List<PendingChange>> pendingChanges() async =>
+      await _reviewer?.pendingChanges() ?? const [];
+
+  @override
+  Future<List<PendingChange>> acceptChanges([String? subject]) async =>
+      await _reviewer?.acceptChanges(subject) ?? const [];
+
+  @override
+  Future<List<PendingChange>> revertChanges([String? subject]) async =>
+      await _reviewer?.revertChanges(subject) ?? const [];
+}
+
 /// The web app's tools in a hidden web view: the embedded page loaded as
 /// `?ai=1&drive=…`, which shows nothing and only offers its tools. It reads
 /// and writes this device's store through [api], like any embedded page. The

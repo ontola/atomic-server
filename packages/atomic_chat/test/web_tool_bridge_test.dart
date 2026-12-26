@@ -120,7 +120,105 @@ Future<List<AiEvent>> _run(_Fake fake,
         {WebToolBridge? bridge, List<AiTool> tools = const []}) =>
     fake.ai().run(_history, tools: tools, bridge: bridge).toList();
 
+class _Reviewed extends _Bridge implements ReviewableBridge {
+  final decided = <String>[];
+  static const _change = PendingChange(subject: 'did:ad:app', title: 'App');
+
+  @override
+  Future<List<PendingChange>> pendingChanges() async => const [_change];
+  @override
+  Future<List<PendingChange>> acceptChanges([String? subject]) async {
+    decided.add('keep $subject');
+    return const [];
+  }
+
+  @override
+  Future<List<PendingChange>> revertChanges([String? subject]) async {
+    decided.add('undo $subject');
+    return const [];
+  }
+}
+
 void main() {
+  group('SelectedToolBridge', () {
+    test('lists and runs only the named tools', () async {
+      final inner = _Bridge();
+      final some = SelectedToolBridge(inner, names: ['create_table', 'gone']);
+      expect([for (final t in await some.listTools()) t.name],
+          ['create_table']);
+      expect(await some.run('create_table', {'a': 1}), '{"ok":true}');
+      expect(jsonDecode(await some.run('semantic_search', {})),
+          {'error': 'The tool semantic_search is not available here.'});
+      expect([for (final r in inner.ran) r.$1], ['create_table']);
+    });
+
+    test('keeps, replaces or drops the web prompt, without a notice about '
+        'the search it leaves out', () async {
+      final own = SelectedToolBridge(_Bridge(), names: ['create_table']);
+      final mine = SelectedToolBridge(_Bridge()..promptError = 'not asked',
+          names: ['create_table'], prompt: 'HOUSE RULES');
+      final none =
+          SelectedToolBridge(_Bridge(), names: ['create_table'], prompt: '');
+      final systems = <String>[];
+      for (final bridge in [own, mine, none]) {
+        final fake = _Fake([
+          () => Stream.fromIterable([_text('Hi')])
+        ]);
+        final events = await _run(fake,
+            bridge: bridge, tools: [_local('house_state', [])]);
+        expect(events.whereType<AiNotice>(), isEmpty);
+        expect([
+          for (final t in fake.toolLists.single!)
+            (t['function'] as Map)['name'],
+        ], [
+          'create_table',
+          'house_state'
+        ]);
+        systems.add(fake.requests.single.first['content'] as String);
+      }
+      expect(systems.take(2), ['WEB PROMPT', 'HOUSE RULES']);
+      expect(systems.last, isNot(contains('WEB PROMPT')));
+      expect(systems.last, isNotEmpty);
+    });
+
+    test('says so when the page is unreachable, or search was asked for',
+        () async {
+      final previous = HostedAi.webRetryGrace;
+      HostedAi.webRetryGrace = Duration.zero;
+      addTearDown(() => HostedAi.webRetryGrace = previous);
+      Future<String> notice(WebToolBridge bridge) async {
+        final fake = _Fake([
+          () => Stream.fromIterable([_text('Hi')])
+        ]);
+        final events = await _run(fake, bridge: bridge);
+        return events.whereType<AiNotice>().single.text;
+      }
+
+      expect(
+          await notice(SelectedToolBridge(_Bridge()..listError = 'offline',
+              names: ['create_table'])),
+          HostedAi.webToolsUnavailableNotice);
+      expect(
+          await notice(SelectedToolBridge(_Bridge(),
+              names: ['create_table', HostedAi.webSearchTool])),
+          HostedAi.webUnavailableNotice);
+    });
+
+    test('passes the review of edits on, when there is one', () async {
+      final inner = _Reviewed();
+      final ReviewableBridge some = SelectedToolBridge(inner, names: const []);
+      expect((await some.pendingChanges()).single.subject, 'did:ad:app');
+      await some.acceptChanges('did:ad:app');
+      await some.revertChanges();
+      expect(inner.decided, ['keep did:ad:app', 'undo null']);
+      final ReviewableBridge plain =
+          SelectedToolBridge(_Bridge(), names: const []);
+      expect(await plain.pendingChanges(), isEmpty);
+      expect(await plain.acceptChanges(), isEmpty);
+      expect(await plain.revertChanges(), isEmpty);
+    });
+  });
+
   group('HostedAi.run with a web tool bridge', () {
     test('offers the web tools, sends {name, args} and feeds the text back',
         () async {

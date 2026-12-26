@@ -556,8 +556,11 @@ class HostedAi {
         // Not ready: wait a moment at most (a warm page answers at once).
         web = await webState.future.timeout(webGrace, onTimeout: () => null);
       }
-      final ownSearch = builtIn.any((t) => t.name == webSearchTool);
-      if (web != null && !_hasSearch(web) && !ownSearch) {
+      // The page's web search is not missed: the device has its own, or the
+      // host left it out.
+      final searchSettled = builtIn.any((t) => t.name == webSearchTool) ||
+          bridge is SelectedToolBridge && !bridge.names.contains(webSearchTool);
+      if (web != null && !_hasSearch(web) && !searchSettled) {
         // The page adds web search once its MCP server connects, which can
         // be after it was first read: read it again before going without.
         _refreshWeb(bridge!);
@@ -571,9 +574,9 @@ class HostedAi {
         usedWeb = true;
         webReady = true;
       }
-      if (web == null || !(_hasSearch(web) || ownSearch)) {
+      if (web == null || !(_hasSearch(web) || searchSettled)) {
         yield AiNotice(
-            ownSearch ? webToolsUnavailableNotice : webUnavailableNotice);
+            searchSettled ? webToolsUnavailableNotice : webUnavailableNotice);
       }
     }
     final system = [

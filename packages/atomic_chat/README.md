@@ -132,6 +132,24 @@ AI: read the saved session from your own storage and call
 atomic.place app's implementation is `flutter/lib/assistant/atomic_assistant_api.dart`
 (over the flutter_rust_bridge bindings, which stay in the app).
 
+**Some of the web app's tools.** `ChatScreen` takes the host's own tools
+(`tools`) and the web app's (`toolBridge`). With both, the web app's tools win on
+a name clash and its system prompt is used. A host with its own rules for
+changing data wraps the bridge, and passes its rules as the prompt:
+
+```dart
+final page = WebViewToolBridge(api: api, drive: () async => driveSubject);
+final bridge = SelectedToolBridge(page,
+    names: {'create_app', 'update_app', 'try_app', 'create_table',
+        'add_table_columns'},
+    prompt: houseRules); // null: the web app's prompt; '': none of either
+```
+
+The app builder reads code and data with the `sh` tool: keep the web app's by
+adding `'sh'`, or have your own in `tools` (`assistantTools` has it when the host
+runs scripts). Make both once per chat screen, not in `build`, and call `page.close()` when the
+screen goes. Reviewing edits (Keep, Undo) works as without the wrapper.
+
 **Host pages.** The user's page (agent, sync, account) belongs to the host:
 pass it as `AppShell.profile` (or `ChatsScreen.profile`). It pops with `true`
 when the person signed out, and the home then calls `onSignOut`. Without a
