@@ -5394,10 +5394,12 @@ export class Store {
           ErrorType.Transport,
         );
     } catch (e) {
+      // Nothing stays queued, so say why the server refused it.
+      const refusal = this.outbox.getEntry(drive.subject)?.lastAttemptFailure;
       this.outbox.discard(drive.subject);
       this.forgetDriveServer(key);
       this.removeResource(drive.subject);
-      throw e;
+      throw e instanceof SaveQueuedError && refusal ? refusal.cause : e;
     }
   }
 
