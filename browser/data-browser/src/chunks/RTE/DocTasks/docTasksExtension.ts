@@ -3,14 +3,16 @@ import { Extension, ReactRenderer, type Editor } from '@tiptap/react';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view';
-import { loroSyncPluginKey } from 'loro-prosemirror';
+import { loroSyncPluginKey, loroUndoPluginKey } from 'loro-prosemirror';
 import {
   ITEM_ID_ATTR,
   ITEM_TASK_ATTR,
   taskOfItem,
 } from '@tomic/resource-ui/chunks/RTE/assignableTaskItem';
 import {
+  assignedItems,
   checkedChanges,
+  findDocTaskItem,
   newItemId,
   sameTask,
 } from '../../../helpers/tasks/docTask';
@@ -19,6 +21,7 @@ import {
   docTaskHandlers,
   FROM_TASK_META,
   DocTaskHandlersRef,
+  type AssignableItem,
 } from './handlers';
 
 export interface DocTasksOptions {
@@ -178,6 +181,9 @@ export const DocTasks = Extension.create<DocTasksOptions>({
           },
         },
         appendTransaction: (transactions, oldState, newState) => {
+          if (loroUndoPluginKey.getState(newState)?.isUndoing.current)
+            followUndo(oldState.doc, newState.doc, handlers);
+
           const local = transactions.some(
             tr =>
               tr.docChanged &&
@@ -204,6 +210,28 @@ export const DocTasks = Extension.create<DocTasksOptions>({
     ];
   },
 });
+
+/** The tasks whose item undo or redo brought back or took away. */
+function followUndo(
+  before: PMNode,
+  after: PMNode,
+  handlers: DocTaskHandlersRef,
+): void {
+  const old = assignedItems(before);
+  const now = assignedItems(after);
+
+  const move = (task: string, present: boolean) => {
+    const text = findDocTaskItem(present ? after : before, task)?.node
+      .firstChild?.textContent;
+    // After the transaction, not inside it: the task is saved.
+    queueMicrotask(() =>
+      handlers.current?.assignmentMoved(task, present, text),
+    );
+  };
+
+  for (const task of old.keys()) if (!now.has(task)) move(task, false);
+  for (const task of now.keys()) if (!old.has(task)) move(task, true);
+}
 
 /** Highlights the item of `task` for a moment (or stops, with undefined). */
 export function setFocusedDocTask(
@@ -241,7 +269,7 @@ function itemAtSelection(
  */
 export function ensureAssignableItem(
   editor: Editor,
-): { itemId: string; task?: string } | undefined {
+): AssignableItem | undefined {
   let item = itemAtSelection(editor.state);
 
   if (!item) {
@@ -277,7 +305,7 @@ export function startDocAssign(editor: Editor): void {
 
   if (!item || !handlers) return;
 
-  const open = () => handlers.assign(editor, item.itemId, item.task);
+  const open = () => handlers.assign(editor, item);
 
   // After the editor's own focus (`focus()` in a command lands on the next
   // frame), so the picker's search box keeps it.

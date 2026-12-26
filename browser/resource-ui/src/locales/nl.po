@@ -13706,6 +13706,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Maak iemand hiervoor verantwoordelijk. Het verschijnt bij diegene in Mijn taken."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "Aan mij toewijzen"
@@ -13751,10 +13752,6 @@ msgstr "Toegewezen"
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Zoek personen"
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign me"
-msgstr "<0/> Wijs mij toe"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."
@@ -19182,3 +19179,11 @@ msgstr "Deze app kan in je account geen backup van je secret vinden. Log alleen 
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Back up my secret first"
 msgstr "Maak eerst een backup van mijn secret"
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> Aan mij toewijzen"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "Deze toewijzing is definitief verwijderd. Wijs het item opnieuw toe."

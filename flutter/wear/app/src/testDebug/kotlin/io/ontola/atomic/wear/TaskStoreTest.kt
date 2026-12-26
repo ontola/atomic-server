@@ -80,8 +80,9 @@ class TaskStoreTest {
     /** The cases of TaskSchedule.test.tsx in the web app. */
     @Test fun laterIsTheDateOfTheWebApp() {
         for ((today, due, week, expected) in listOf(
-            listOf("2026-12-13", "", true, "2026-12-14"),
-            listOf("2026-12-14", "", true, "2026-12-21"),
+            listOf("2026-12-26", "", true, "2027-01-02"),
+            listOf("2026-12-27", "", true, "2027-01-03"),
+            listOf("2026-12-28", "", true, "2027-01-04"),
             listOf("2026-12-31", "", false, "2027-01-01"),
             listOf("2026-12-31", "2026-12-01", true, "2027-01-07"),
             listOf("2028-02-28", "2028-02-28", false, "2028-02-29"),
