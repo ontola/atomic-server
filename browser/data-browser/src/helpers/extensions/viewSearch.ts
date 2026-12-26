@@ -4,7 +4,8 @@ import { Client, core, type Store } from '@tomic/react';
 /** A full-text search a view may run: `store.search` with bounded options. */
 export interface ViewSearch {
   text: string;
-  isA?: string;
+  /** Of any of these classes, or of any class when empty. */
+  isA: string[];
   parents: string[];
   limit: number;
 }
@@ -12,18 +13,23 @@ export interface ViewSearch {
 const MAX_TEXT = 500;
 const MAX_LIMIT = 50;
 const MAX_PARENTS = 10;
+const MAX_CLASSES = 10;
 
 export function parseViewSearch(args: Record<string, unknown>): ViewSearch {
-  const { text, isA, parents = [], limit = 20 } = args;
+  const { text, parents = [], limit = 20 } = args;
+  // One class, or a list as in `newResource`.
+  const isA = [args.isA ?? []].flat();
 
   if (typeof text !== 'string' || text.length > MAX_TEXT)
     throw new Error(`text must be at most ${MAX_TEXT} characters`);
 
   if (
-    isA !== undefined &&
-    (typeof isA !== 'string' || !Client.isValidSubject(isA))
+    isA.length > MAX_CLASSES ||
+    !isA.every(c => typeof c === 'string' && Client.isValidSubject(c))
   )
-    throw new Error('isA must be a class subject');
+    throw new Error(
+      `isA must be the subject of a class, or at most ${MAX_CLASSES}`,
+    );
 
   if (
     !Array.isArray(parents) ||
@@ -41,7 +47,7 @@ export function parseViewSearch(args: Record<string, unknown>): ViewSearch {
 
   return {
     text,
-    isA: isA as string | undefined,
+    isA: isA as string[],
     parents: parents as string[],
     limit: limit as number,
   };
@@ -52,9 +58,16 @@ export async function runViewSearch(
   store: Store,
   search: ViewSearch,
 ): Promise<string[]> {
-  return store.search(search.text, {
-    limit: search.limit,
-    ...(search.parents.length ? { parents: search.parents } : {}),
-    ...(search.isA ? { filters: { [core.properties.isA]: search.isA } } : {}),
-  });
+  // The index has no "or": one search for each class.
+  const found = await Promise.all(
+    (search.isA.length ? search.isA : [undefined]).map(isA =>
+      store.search(search.text, {
+        limit: search.limit,
+        ...(search.parents.length ? { parents: search.parents } : {}),
+        ...(isA ? { filters: { [core.properties.isA]: isA } } : {}),
+      }),
+    ),
+  );
+
+  return [...new Set(found.flat())].slice(0, search.limit);
 }

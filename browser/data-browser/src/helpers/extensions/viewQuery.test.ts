@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseViewQuery } from './viewQuery';
-import { parseViewSearch } from './viewSearch';
+import { parseViewSearch, runViewSearch } from './viewSearch';
 
 const parent = 'https://atomicdata.dev/properties/parent';
 
@@ -63,12 +63,38 @@ describe('parseViewSearch', () => {
   it('bounds a search', () => {
     expect(parseViewSearch({ text: 'tea' })).toEqual({
       text: 'tea',
-      isA: undefined,
+      isA: [],
       parents: [],
       limit: 20,
     });
+    // One class, or a list as `newResource` takes it.
+    const plant = 'https://x.dev/class/plant';
+    expect(parseViewSearch({ text: 'tea', isA: plant }).isA).toEqual([plant]);
+    expect(parseViewSearch({ text: 'tea', isA: [plant] }).isA).toEqual([plant]);
+    expect(() => parseViewSearch({ text: 'tea', isA: [plant, 'x'] })).toThrow(
+      'isA',
+    );
     expect(() => parseViewSearch({ text: 'tea', limit: 51 })).toThrow('limit');
     expect(() => parseViewSearch({ text: 'tea', isA: 'x' })).toThrow('isA');
     expect(() => parseViewSearch({})).toThrow('text');
+  });
+
+  it('finds what has any of the classes, each once', async () => {
+    const byClass: Record<string, string[]> = {
+      'https://x.dev/a': ['atomic:1', 'atomic:2'],
+      'https://x.dev/b': ['atomic:2', 'atomic:3'],
+    };
+    const search = vi.fn(async (_text: string, opts: object) =>
+      Object.values(
+        (opts as { filters: Record<string, string> }).filters,
+      ).flatMap(each => byClass[each]),
+    );
+
+    expect(
+      await runViewSearch(
+        { search } as never,
+        parseViewSearch({ text: 'tea', isA: Object.keys(byClass) }),
+      ),
+    ).toEqual(['atomic:1', 'atomic:2', 'atomic:3']);
   });
 });

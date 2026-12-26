@@ -468,7 +468,8 @@ export const store = {
     return send('query', { ...args });
   },
 
-  /** Full-text search: subjects, optionally of class `isA` or under `parents`. */
+  /** Full-text search: subjects, optionally of class `isA` (one or a list) or
+   *  under `parents`. */
   async search(text, { isA, parents, limit } = {}) {
     return send('search', { text, isA, parents, limit });
   },
