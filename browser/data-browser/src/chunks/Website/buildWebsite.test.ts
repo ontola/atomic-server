@@ -498,6 +498,15 @@ it('says in edit mode where everything came from, and changes just that text', a
   expect(change(1, '')).toBe(page(source.replace('more', '')));
 });
 
+it('gives pictures no name, which the document would answer to', async () => {
+  const { files } = await build(
+    '<img name="URL" alt=""><input type="radio" name="tab">',
+  );
+
+  expect(files['index.html']).not.toContain('name="URL"');
+  expect(files['index.html']).toContain('name="tab"');
+});
+
 it('decides itself what can be edited, whatever the page says', async () => {
   const { files } = await buildWebsite(
     store,

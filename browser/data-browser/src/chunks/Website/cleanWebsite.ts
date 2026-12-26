@@ -270,6 +270,8 @@ function cleanAttribute(element: Element, attr: Attr, ctx: CleanContext) {
   if (name.startsWith('on')) return drop('pages have no scripts.');
   if (/(?:^|;)(?:java|vb)script:/i.test(compact(attr.value)))
     return drop('pages have no scripts.');
+  // The document would answer to that name instead of to its own properties.
+  if (tag === 'img' && local === 'name') return drop('a picture needs none.');
   if (NEVER.has(local)) return drop('a page loads and sends nothing.');
   if (LOADING.has(local)) return keep(cleanSource(attr.value, ctx));
 
