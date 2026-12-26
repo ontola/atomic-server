@@ -18792,3 +18792,11 @@ msgstr "No está en este dispositivo ni en el servidor. Puede que se haya elimin
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "No está en este dispositivo y su unidad no tiene un servidor al que preguntar. Puede que se haya eliminado o que otro dispositivo aún tenga que sincronizarla."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "El código cambió después de activar esto, así que ya no se ejecuta solo. Revisa primero el código y luego apruébalo."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Aprobar el código actual"

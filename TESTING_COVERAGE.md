@@ -2747,6 +2747,12 @@ selection now includes the sandbox; the updated container gate has not been run.
 
 ### Background sync and independent JS automations (2026-09-06)
 
+- `handlers/plugin_approval_test.rs`, over HTTP: a schedule or trigger runs only the
+  code and schemas it was turned on with, turning it on again approves the current
+  ones, one stored before approvals keeps working. `plugins/scheduler.rs`
+  covers a run waiting for an integration action, `plugins/host_core.rs` that a
+  draft reads only its own drive and what is public, `CodeChanged.test.tsx` the
+  button on the plugin page. Not covered: that button in a browser test.
 - `plugins/triggers.rs`: transactional event backlog while no listener runs or a
   review is pending, preserving a waiting event when auto-execution is enabled,
   and subprocess termination/reopen before notification delivery. A run cut off

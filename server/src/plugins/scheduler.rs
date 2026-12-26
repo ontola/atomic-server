@@ -5,7 +5,8 @@
 use std::sync::Arc;
 
 use atomic_lib::agents::ForAgent;
-use atomic_lib::db::plugin_schedule::{AutoApplyGrant, PluginScheduleKey};
+use atomic_lib::db::plugin_schedule::{AutoApplyGrant, PluginScheduleKey, CODE_CHANGED};
+use atomic_lib::db::trees::Tree;
 use atomic_lib::{Db, Storelike};
 
 use crate::appstate::AppState;
@@ -358,9 +359,9 @@ pub(crate) struct PreparedRun {
     pub host: js_runtime::StoreHost,
 }
 
-/// `what` names the consumer ("trigger", "schedule") in the error shown when
-/// nobody authorized its reads. `place` is the run's own: reading the manifest
-/// runs the source too.
+/// `what` is the consumer ("trigger", "schedule"): its approved code is checked
+/// here, and the error shown when nobody authorized its reads names it.
+/// `place` is the run's own: reading the manifest runs the source too.
 pub(crate) async fn prepare_run(
     appstate: &AppState,
     place: &Place,
@@ -402,6 +403,16 @@ pub(crate) async fn prepare_run(
         .or_else(|| auto_apply.map(|g| &g.agent))
         .ok_or_else(|| format!("reactivate this {what} to authorize its reads"))?
         .clone();
+    let running = code_hash(&agent, Some(&source), &schemas);
+    match approved_code(&appstate.store, what, drive, plugin)? {
+        // Turned on before approvals were kept: what runs first is approved.
+        None => set_approved_code(&appstate.store, what, drive, plugin, &running)?,
+        // Auto-apply runs its own approved release, so that is not compared.
+        Some(approved) if auto_apply.is_none() && approved != running => {
+            return Err(CODE_CHANGED.into())
+        }
+        Some(_) => {}
+    }
     let host = js_runtime::StoreHost {
         db: Arc::new(appstate.store.clone()),
         plugin: plugin.to_string(),
@@ -416,6 +427,70 @@ pub(crate) async fn prepare_run(
         agent,
         host,
     })
+}
+
+/// Identifies what an unattended run executes, and whom it reads as.
+fn code_hash(
+    agent: &str,
+    source: Option<&str>,
+    schemas: &std::collections::BTreeMap<String, String>,
+) -> String {
+    let identity = serde_json::json!([agent, source, schemas]).to_string();
+    blake3::hash(identity.as_bytes()).to_hex().to_string()
+}
+
+/// Kept beside the schedule or trigger rather than in it, so an earlier server
+/// version can still read those. Stays when it is turned off; turning it on
+/// replaces it.
+fn approved_code_key(what: &str, drive: &str, plugin: &str) -> Vec<u8> {
+    format!(
+        "plugin-approved-code/v1/{}",
+        serde_json::json!([what, drive, plugin])
+    )
+    .into_bytes()
+}
+
+fn approved_code(
+    store: &Db,
+    what: &str,
+    drive: &str,
+    plugin: &str,
+) -> Result<Option<String>, String> {
+    let stored = store
+        .kv
+        .get(Tree::PluginMeta, &approved_code_key(what, drive, plugin))
+        .map_err(|e| e.to_string())?;
+    Ok(stored.map(|hash| String::from_utf8_lossy(&hash).into_owned()))
+}
+
+fn set_approved_code(
+    store: &Db,
+    what: &str,
+    drive: &str,
+    plugin: &str,
+    hash: &str,
+) -> Result<(), String> {
+    let key = approved_code_key(what, drive, plugin);
+    store
+        .kv
+        .insert(Tree::PluginMeta, &key, hash.as_bytes())
+        .map_err(|e| e.to_string())
+}
+
+/// Records that `agent` turned a schedule or trigger (`what`) on with the code
+/// and schemas the plugin has now. Later runs execute only that. Call it before
+/// storing the schedule or trigger itself.
+pub(crate) async fn approve_code(
+    store: &Db,
+    what: &str,
+    drive: &str,
+    plugin: &str,
+    agent: &str,
+) -> Result<(), String> {
+    let source = plugin_source(store, drive, plugin).await;
+    let schemas = plugin_schema_bindings(store, drive, plugin).await?;
+    let hash = code_hash(agent, source.as_deref(), &schemas);
+    set_approved_code(store, what, drive, plugin, &hash)
 }
 
 async fn run_one(
@@ -715,10 +790,11 @@ mod tests {
         assert_eq!(run_due(&f.appstate).await, 0);
     }
 
-    #[actix_rt::test]
-    async fn integration_approval_resumes_same_scheduled_run_without_repeating_write() {
+    /// A scheduled run that waited for an integration action, which a person
+    /// has approved by now, and how often that action was sent.
+    async fn approved_action(name: &str, auto_apply: bool) -> (Fixture, PluginScheduleKey, usize) {
         use atomic_lib::Value;
-        let mut f = fixture("scheduled_action_continuation").await;
+        let mut f = fixture(name).await;
         write_plugin(&mut f, "After approval").await;
         let original = plugin_source(&f.appstate.store, &f.drive, &f.plugin)
             .await
@@ -765,7 +841,7 @@ mod tests {
             )
             .unwrap();
         plugin.save(&f.appstate.store).await.unwrap();
-        let key = arm(&f, true).await;
+        let key = arm(&f, auto_apply).await;
         assert_eq!(run_due(&f.appstate).await, 1);
         assert_eq!(children_named(&f, &f.drive, "After approval").await, 0);
         assert!(super::super::actions::waits(
@@ -822,9 +898,36 @@ mod tests {
         )
         .await
         .unwrap();
+        (f, key, provider.0)
+    }
+
+    #[actix_rt::test]
+    async fn a_waiting_run_continues_only_with_the_code_it_started_with() {
+        let (f, key, _) = approved_action("scheduled_action_changed", false).await;
+        let store = &f.appstate.store;
+        let mut plugin = store.get_resource(&f.plugin.as_str().into()).await.unwrap();
+        plugin
+            .set_unsafe(
+                f.terms.property("plugin-source").unwrap().into(),
+                atomic_lib::Value::String("export function run() { return {}; }".into()),
+            )
+            .unwrap();
+        plugin.save(store).await.unwrap();
+        run_due(&f.appstate).await;
+        let schedule = store.get_plugin_schedule(&key).unwrap().unwrap();
+        assert!(
+            super::super::actions::waits(schedule.pending_verdict.as_deref().unwrap()).is_some()
+        );
+        let error = schedule.last_error.unwrap();
+        assert!(error.contains("turn it on again"), "{error}");
+    }
+
+    #[actix_rt::test]
+    async fn integration_approval_resumes_same_scheduled_run_without_repeating_write() {
+        let (f, key, writes) = approved_action("scheduled_action_continuation", true).await;
         run_due(&f.appstate).await;
         run_due(&f.appstate).await;
-        assert_eq!(provider.0, 1);
+        assert_eq!(writes, 1);
         assert!(f
             .appstate
             .store
