@@ -74,6 +74,8 @@ test.describe('sync page devices', () => {
           : answer(401);
       }
 
+      if (path === '/api/agent-link') return answer(200, null);
+
       if (path === '/api/auth/providers')
         return answer(200, { google: true, apple: false, github: false });
 
@@ -197,7 +199,10 @@ test.describe('sync page devices', () => {
         ? accountConnected
           ? route.fulfill({ json: { email: 'sync-account@example.com' } })
           : route.fulfill({ status: 204 })
-        : route.fulfill({ json: [] });
+        : // An account without an identity: no backup and no link.
+          path === '/api/recovery-secret'
+          ? route.fulfill({ status: 204 })
+          : route.fulfill({ json: path === '/api/agent-link' ? null : [] });
     });
     await gotoAccount(page);
     await expect.poll(() => managedInfoRequests).toBeGreaterThan(0);

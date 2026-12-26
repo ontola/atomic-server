@@ -153,6 +153,15 @@ Sidebar timer. `sidebar-shortcuts.spec.ts` checks that hover and keyboard
 focus reveal Pause in the collapsed header. Pausing stops task attribution
 without expanding the panel or navigating away, and the full page can resume.
 
+A timed task that is not on this device. `host/tasks.rs` tests that its timer has the
+name and drive kept on the interval, `useTaskLink.test.tsx` that the web list and
+sidebar show that name, and `my_tasks_section_test.dart` that the pinned row opens
+in the task's own drive. Opening it: `host/embed.rs` covers each `fetchMissing`
+answer and which server is asked, `session_tests.rs` in the Flutter bridge fetches
+from a second server without switching the session, `client-db.native.test.ts` shares
+one request, and `DriveUnavailable.test.tsx` checks the text per answer. Gap: no test
+on a real phone, and no real server that refuses the account.
+
 Resource assignments. `table-row-comments.spec.ts` assigns a newly saved
 row from the context menu and checks the avatar, empty discussion, switching
 rows, reload and first comment count. `task-list-view.spec.ts` checks the same
@@ -718,7 +727,7 @@ checks that no plugin, app or commit request reaches the server. `app-discovery.
 connects a service from the New page's search in such a drive, checks that it is
 listed only for a search by its name and marked Experimental, and that the Get
 started task "Connect an app" opens the Apps page with the experimental apps in
-view without changing the setting; `newPageApps.test.ts` covers which catalog
+view without changing the setting; `creationApps.test.ts` covers which catalog
 apps and services that search finds. Not covered: whether that task ticks itself
 off after a connect (only `deriveAdvancedSteps` in `useOnboardingProgress.test.ts`). `syncables-connect.spec.ts` does the
 same with the real Syncables package, but only when `SYNCABLES_ZIP` is set, so
@@ -2675,8 +2684,9 @@ product bug it is kept and marked (`#[ignore = "known bug: ..."]`,
 | Two devices edit the same subject while apart, then reconcile (diverged version vectors, `pull` + `pullFrom`) | `lib/src/sync/engine.rs::diverged_reconcile_tests` | green |
 | After linking, the reconcile gate backs the personal drive up in Cloud Vault (not after a refused link) | `IdentityReconcileGate.test.tsx`; the journey (a fresh browser sees the drive) is saas `email-only-round-trip.spec.ts` | green |
 | Guest Save row says "Only saved on this device" only for an unhosted drive (the sidebar's condition), not while the drive is on the server | `get-started.spec.ts`, `GettingStartedPanel.test.tsx` | green |
-| Every Get started task opens its dialog, page or panel in one click on its line in the Start here document and ticks itself off there and in My tasks when done, in order, as a guest in the hosted app (register by email, Cloud Vault backup, invite link, form, table, timer); a phone starts in the menu, a tap on a task opens it without the keyboard and a tap beside its words edits it; Register and Invite on a phone | `onboarding-journey.spec.ts` (`@signin`, account service mocked in the test), routing per task in `onboardingGuide.test.ts`, making and finding the tasks (document, and the table of older accounts) in `onboardingBoard.test.ts` and `lib/src/host/onboarding.rs`, pressing an item in `docTasksExtension.test.ts`. Send a message offers to invite while you are alone (`NewMessageDialog.test.tsx`). Gaps: finishing Send a message, the AI tasks and the desktop install (click only) | green |
-| Sidebar "Only on this device" shows exactly for an unhosted drive, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
+| Every Get started task opens its dialog, page or panel in one click on its line in the Start here document and ticks itself off there and in My tasks when done, in order, as a guest in the hosted app (register by email, Cloud Vault backup, invite link, form, table, timer); a phone starts on the document with the menu closed, a tap on a task opens it without the keyboard and a tap beside its words edits it; Register and Invite on a phone | `onboarding-journey.spec.ts` (`@signin`, account service mocked in the test), routing per task in `onboardingGuide.test.ts`, making and finding the tasks (document, and the table of older accounts) in `onboardingBoard.test.ts` and `lib/src/host/onboarding.rs`, pressing an item in `docTasksExtension.test.ts`. Send a message offers to invite while you are alone (`NewMessageDialog.test.tsx`). Gaps: finishing Send a message, the AI tasks and the desktop install (click only) | green |
+| Get started while signed in to an account with an identity elsewhere opens the sign-in step and makes no new identity; a failed lookup changes nothing about the account; a guest never silently replaces the account's agent | `onboarding-journey.spec.ts`, `GettingStartedFlow.test.tsx`, `IdentityReconcileGate.test.tsx`, `reconcile.test.ts`; the refusal by the account service in saas `agent_links.rs` | new |
+| Sidebar "No confirmed backup" shows exactly for an unhosted drive older than ten minutes, leads to the sync settings, goes after promotion | `get-started.spec.ts` | new |
 | The signup check takes only the key just made: another agent's valid key, or text that is no secret, shows an error, saves and opens nothing, and can be retried; the settings recovery check does the same for the signed-in agent, keeps no key and leaves the session alone | `NewIdentitySection.verify.test.tsx`, `RecoveryCheck.test.tsx`, `verifyAgentSecret.test.ts`; the right key in a browser: `onboarding.spec.ts` | green |
 | `from_portal` link in a browser that holds an identity: keeps it and opens the app (cold load); a different `#secret=` asks first; no identity still creates one | `GettingStartedFlow.test.tsx`, `get-started.spec.ts` (`@signin`, no account service: the gate's adoption is covered in `IdentityReconcileGate.test.tsx` and saas `identity-reconcile.spec.ts`) | green |
 

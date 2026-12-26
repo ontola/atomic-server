@@ -1,7 +1,7 @@
 // @wc-ignore-file
 import { describe, expect, it } from 'vitest';
 import type { CatalogEntry } from '../../chunks/PluginRuns/pluginCatalog';
-import { newPageCatalogApps, newPageServices } from './newPageApps';
+import { newPageCatalogApps, newPageServices } from './creationApps';
 
 const base = {
   experimental: false,

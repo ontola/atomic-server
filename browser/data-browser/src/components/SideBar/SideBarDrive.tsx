@@ -44,6 +44,7 @@ import { useSharedPartName } from '../../hooks/useSharedPartName';
 import { useHiddenDriveSubjects } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
+import { useNewWithoutBackup } from '../../hooks/useNewWithoutBackup';
 
 interface SideBarDriveProps {
   onItemClick: () => unknown;
@@ -95,6 +96,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
   // A saved pairing alone does not confirm a second copy.
   const backedUp = useVaultBackedUp(syncStatus.drive, unhosted);
+  const isNew = useNewWithoutBackup(driveResource);
 
   useEffect(() => {
     store.getResourceAncestry(currentResource.stable).then(result => {
@@ -125,7 +127,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
           </div>
         </UiHint>
       </SideBarHeader>
-      {unhosted && backedUp === false && (
+      {unhosted && backedUp === false && !isNew && (
         <UnhostedNote
           clean
           data-testid='sidebar-unhosted'
