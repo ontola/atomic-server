@@ -1238,8 +1238,9 @@ class _SearchScreenState extends State<SearchScreen> {
     _Item i, {
     required bool top,
   }) {
-    final details = resourceDetails(context, i.className, i.picture,
-        drive: _driveName(i.shown));
+    final drive = _driveName(i.shown);
+    final details =
+        resourceDetails(context, i.className, i.picture, drive: drive);
     final row = ResourceRow(
       subject: i.subject,
       icon: iconForClass(i.className),
@@ -1252,7 +1253,7 @@ class _SearchScreenState extends State<SearchScreen> {
       taskDone: i.picture?.task?.done,
       title: i.title.isEmpty ? tOf(context)('Untitled') : i.title,
       detail: details.join(' · '),
-      detailWidget: resourceDetailLine(details, i.picture),
+      detailWidget: resourceDetailLine(details, i.picture, drive: drive),
       onTap: () => _open(i.drive, i.subject, i.title, i.classUrl),
       trailing: _isDrive(i.subject, i.className)
           ? IconButton(

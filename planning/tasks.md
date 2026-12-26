@@ -325,7 +325,7 @@ the list of one person.
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
 - [x] Flutter: subtasks (2026-12-24). The count is in the task's detail line
-  (`taskDetails`), after the project, with the web's icon to keep it apart from
+  (`taskDetails`), after the drive and the project, with the web's icon to keep it apart from
   a routine's own `1/2`. It unfolds them in place (`SubtaskUnfold`, a 44 px
   target over the row), to tick, reopen, open or add one. A third button would
   leave about 20 characters of a title at 360 px. Only a desktop sidebar, which

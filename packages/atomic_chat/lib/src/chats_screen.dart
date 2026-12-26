@@ -1163,8 +1163,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ? _unfolded.remove(task.subject)
             : _unfolded.add(task.subject));
         final elsewhere = driveKey(task.drive) != driveKey(_drive);
-        final details = taskDetails(context, task,
-            subtasks: subtasks, drive: elsewhere ? task.driveName : '');
+        final drive = elsewhere ? task.driveName : '';
+        final details =
+            taskDetails(context, task, subtasks: subtasks, drive: drive);
         final timerButton = TaskTimerButton(
           key: ValueKey('task-timer-${task.subject}'),
           timer: timer,
@@ -1195,6 +1196,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               detailWidget: details.isEmpty
                   ? null
                   : taskDetailLine(details,
+                      drive: drive,
                       project: task.parentName,
                       count: count,
                       restShare: elsewhere ? 0.75 : 1),
