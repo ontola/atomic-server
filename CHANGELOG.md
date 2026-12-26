@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- For Flutter apps built on Atomic Data: `packages/atomic_chat_store` gives an app with its own store the AI chat, lists and app builder of atomic.place, and the chat can undo what the app's own AI tools changed.
+
 ## [v0.42.6] - 2026-12-26
 
 - **Sync & devices** has much less text, and offers Cloud Server once, with what it adds and the price. See the [browser changelog](browser/CHANGELOG.md).
