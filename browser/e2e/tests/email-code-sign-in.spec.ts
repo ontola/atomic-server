@@ -54,7 +54,10 @@ test(
     const code = page.getByLabel('Code from the email');
     await expect(code).toBeFocused();
     await code.pressSequentially('111111');
-    await expect(page.getByRole('alert')).toHaveText('That code is not right.');
+    // The app's own text, in the person's language, not the server's.
+    await expect(page.getByRole('alert')).toHaveText(
+      'That code is not right. Check the email and try again.',
+    );
 
     // The refused code is selected: typing replaces it, and the sixth digit
     // signs in.
