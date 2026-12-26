@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { core, server } from '@tomic/react';
+import { INSTALLED } from '@helpers/extensions/installed';
 import { LegacyViewAdapter } from './legacyViewAdapter';
 
 function fixture() {
@@ -25,6 +26,7 @@ function fixture() {
     title: subject,
     get: () => undefined,
     getEntries: () => [[core.properties.name, subject]],
+    getPropVals: (): Record<string, unknown> => ({}),
     getCreatedBy: () => undefined,
     hasClasses: (klass: string) =>
       subject === 'plugin' && klass === server.classes.plugin,
@@ -138,6 +140,92 @@ it("leaves an app's own rights and origin to the person", async () => {
     commit: { subject: 'app', set: { [core.properties.name]: 'Mine' } },
   });
   await vi.waitFor(() => expect(f.rows.get('app')!.save).toHaveBeenCalled());
+  f.adapter.stopServer();
+});
+
+it.each([
+  ...INSTALLED,
+  core.properties.isA,
+  core.properties.read,
+  core.properties.write,
+  core.properties.parent,
+  'did:ad:p-catalog',
+])("leaves an app's own %s to the person", async property => {
+  const f = fixture();
+  f.permission.mockResolvedValue(true);
+  const app = f.rows.get('app')!;
+  const stored: Record<string, unknown> = { [property]: ['stored'] };
+  app.get = ((p: string) => stored[p]) as never;
+  app.getPropVals = () => stored;
+  f.rows.set('did:ad:p-catalog', {
+    ...f.rows.get('outside')!,
+    get: ((p: string) =>
+      p === core.properties.shortname ? 'app-catalog-id' : undefined) as never,
+  });
+  let id = 0;
+
+  const ask = async (op: string, args: unknown) => {
+    f.wire({ type: 'atomic.view.request', version: 1, id: ++id, op, args });
+
+    return await vi.waitFor(() => {
+      const reply = f.target.postMessage.mock.calls
+        .map(([each]) => each)
+        .find(each => each.id === id);
+      expect(reply).toBeDefined();
+
+      return reply as { error?: string };
+    });
+  };
+
+  for (const [op, args] of [
+    ['save', { subject: 'app', propVals: { [property]: ['other'] } }],
+    ['save', { subject: 'app', remove: [property] }],
+    ['patch', { commit: { subject: 'app', set: { [property]: ['other'] } } }],
+    ['patch', { commit: { subject: 'app', remove: [property] } }],
+  ] as const)
+    expect((await ask(op, args)).error, op).toBeTruthy();
+  expect(app.save).not.toHaveBeenCalled();
+
+  // Sent back as it was, it changes nothing.
+  const same = { subject: 'app', propVals: { [property]: ['stored'] } };
+  expect((await ask('save', same)).error).toBeUndefined();
+  expect(app.save).toHaveBeenCalledTimes(1);
+  f.adapter.stopServer();
+});
+
+it('neither deletes nor moves what holds the app, nor installs one', async () => {
+  const f = fixture();
+  f.permission.mockResolvedValue(true);
+  f.rows.get('app')!.get = ((p: string) =>
+    p === core.properties.parent ? 'outside' : undefined) as never;
+  const isA = [server.classes.installation];
+
+  for (const [id, op, args] of [
+    [1, 'destroy', { subject: 'outside' }],
+    [
+      2,
+      'save',
+      { subject: 'outside', propVals: { [core.properties.parent]: 'x' } },
+    ],
+    [
+      3,
+      'save',
+      { subject: 'outside', propVals: { [core.properties.isA]: isA } },
+    ],
+    [4, 'create', { parent: 'outside', isA }],
+  ] as const) {
+    f.wire({ type: 'atomic.view.request', version: 1, id, op, args });
+    await vi.waitFor(() =>
+      expect(f.target.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id,
+          error: expect.stringContaining('app resources'),
+        }),
+        '*',
+      ),
+    );
+  }
+
   f.adapter.stopServer();
 });
 

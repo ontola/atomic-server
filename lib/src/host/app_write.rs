@@ -20,8 +20,8 @@
 //! bounds an Installation by its `writeScope`; an app made on this device has
 //! none, so only the two rights apply here. Outside its own data (the app's
 //! subtree) the app changes data only, never `write`, `read` or `parent`, and
-//! those of the app itself only the person changes: the rule every app write
-//! path shares (`crate::app_rights`).
+//! what the app itself may do only the person changes: the rule every app
+//! write path shares (`crate::app_rights`).
 //!
 //! Only DID resources are written: an app on the phone lives in a DID drive,
 //! and saving a URL subject would post the commit to the server it names.
@@ -29,8 +29,8 @@
 use crate::{
     agents::{Agent, ForAgent},
     app_rights::{
-        changed_properties, moved_to, refuse_app_itself, refuse_rights_outside_own_data,
-        refuse_table_itself, within, AppOwnData,
+        as_stored, as_stored_for_removal, changed_properties, changes, moved_to, new_place,
+        refuse_installed, refuse_rights_outside_own_data, refuse_table_itself, within, AppOwnData,
     },
     commit::CommitResponse,
     db::app_agent::AppAgentKey,
@@ -143,21 +143,29 @@ impl Writer<'_> {
         }
     }
 
-    /// `may_change` for a create or save that sets `prop_vals` on `place`,
-    /// whose parent is `current`.
-    async fn may_set(
-        &self,
-        place: &str,
-        current: &str,
-        prop_vals: &[(String, Json)],
-    ) -> Result<(), String> {
-        let moved = moved_to(prop_vals.iter().map(|(k, v)| (k.as_str(), v)), current);
+    /// The shared rules for `before` becoming `after` (nothing, when it is
+    /// deleted): what is installed, then rights and moves.
+    async fn may_become(&self, before: &Resource, after: Option<&Resource>) -> Result<(), String> {
+        self.may_install(Some(before), after).await?;
+        let Some(after) = after else {
+            return Ok(());
+        };
+        let changed = changes(before, after);
         self.may_change(
-            place,
-            changed_properties(prop_vals.iter().map(|(k, _)| k.as_str()), moved.is_some()),
-            moved,
+            &before.get_subject().to_string(),
+            changed.iter().map(String::as_str),
+            new_place(before, after).as_deref(),
         )
         .await
+    }
+
+    async fn may_install(
+        &self,
+        before: Option<&Resource>,
+        after: Option<&Resource>,
+    ) -> Result<(), String> {
+        let own = [Subject::from(self.root).pure_id()];
+        refuse_installed(self.store, &own, self.app.subject.as_str(), before, after).await
     }
 
     /// Refuses unless the person and the app's agent may both write `subject`.
@@ -216,7 +224,14 @@ impl Writer<'_> {
     async fn create(&self, request: &Request<'_>, parent: &str) -> Result<CommitResponse, String> {
         refuse_url_subject(parent)?;
         self.may_write(parent).await?;
-        self.may_set(parent, parent, &request.prop_vals).await?;
+        let prop_vals = || request.prop_vals.iter().map(|(k, v)| (k.as_str(), v));
+        let moved = moved_to(prop_vals(), parent);
+        self.may_change(
+            parent,
+            changed_properties(prop_vals().map(|(k, _)| k), moved.is_some()),
+            moved,
+        )
+        .await?;
 
         let mut resource = Resource::new(format!(
             "_new:{}",
@@ -252,6 +267,7 @@ impl Writer<'_> {
                 .await?;
             resource.set_unsafe(property.clone(), value).map_err(err)?;
         }
+        self.may_install(None, Some(&resource)).await?;
 
         // Signed by the app: under a DID parent the signature is the subject.
         resource
@@ -263,25 +279,7 @@ impl Writer<'_> {
     async fn save(&self, request: &Request<'_>, subject: &str) -> Result<CommitResponse, String> {
         let mut resource = self.load(subject).await?;
         self.may_edit(&resource, subject).await?;
-        let current = resource
-            .get(urls::PARENT)
-            .map(|p| p.to_string())
-            .unwrap_or_default();
-        self.may_set(subject, &current, &request.prop_vals).await?;
-        let moved = moved_to(
-            request.prop_vals.iter().map(|(k, v)| (k.as_str(), v)),
-            &current,
-        );
-        refuse_app_itself(
-            self.store,
-            self.root,
-            &resource,
-            changed_properties(
-                request.prop_vals.iter().map(|(k, _)| k.as_str()),
-                moved.is_some(),
-            ),
-        )
-        .await?;
+        let before = as_stored(&resource);
 
         for (property, value) in &request.prop_vals {
             let value = self
@@ -289,6 +287,7 @@ impl Writer<'_> {
                 .await?;
             resource.set_unsafe(property.clone(), value).map_err(err)?;
         }
+        self.may_become(&before, Some(&resource)).await?;
 
         resource
             .save_as(&self.app, self.store)
@@ -299,19 +298,12 @@ impl Writer<'_> {
     async fn remove(&self, request: &Request<'_>, subject: &str) -> Result<CommitResponse, String> {
         let mut resource = self.load(subject).await?;
         self.may_edit(&resource, subject).await?;
-        self.may_change(subject, request.properties.iter().map(String::as_str), None)
-            .await?;
-        refuse_app_itself(
-            self.store,
-            self.root,
-            &resource,
-            request.properties.iter().map(String::as_str),
-        )
-        .await?;
+        let before = as_stored_for_removal(&resource, &request.properties);
 
         for property in &request.properties {
             resource.remove_propval(property).map_err(err)?;
         }
+        self.may_become(&before, Some(&resource)).await?;
 
         resource
             .save_as(&self.app, self.store)
@@ -322,6 +314,7 @@ impl Writer<'_> {
     async fn destroy(&self, subject: &str) -> Result<CommitResponse, String> {
         let mut resource = self.load(subject).await?;
         self.may_edit(&resource, subject).await?;
+        self.may_become(&resource, None).await?;
 
         resource
             .destroy_as(&self.app, self.store)

@@ -12,10 +12,17 @@ import { viewSession } from '@helpers/extensions/viewSession';
 import { storedValues } from '@helpers/extensions/computedValues';
 import {
   canViewAccess,
-  INSTALLED,
   RIGHTS,
   type ViewPolicy,
 } from '@helpers/extensions/viewPolicy';
+import {
+  changedProperties,
+  changesOrigin,
+  holdsApp,
+  INSTALLED,
+  isInstalled,
+  namesInstalled,
+} from '@helpers/extensions/installed';
 import { sameSubject } from '@chunks/AppPage/tableQuestions';
 import { PLACE_AND_RIGHTS } from '@chunks/AppPage/checkAnswers.js';
 // @wc-ignore-file
@@ -28,7 +35,6 @@ import {
   Client,
   core,
   server,
-  type JSONArray,
   type JSONValue,
   type ApplyHost,
   type Resource,
@@ -128,18 +134,30 @@ export class LegacyViewAdapter {
       authorize: async (subject, changes = []) => {
         const target = await this.store.getResource(subject);
 
-        if (
-          target.hasClasses(server.classes.plugin) ||
-          changes.some(
-            ({ op, properties }) =>
-              op !== 'create' &&
-              this.changesInstalled(
-                target,
-                op === 'destroy' ? undefined : properties.map(p => p.property),
-              ),
-          )
-        )
+        if (target.hasClasses(server.classes.plugin))
           throw new Error('App cannot edit app resources');
+
+        for (const { op, properties } of changes) {
+          if (op === 'create') continue;
+          const set = Object.fromEntries(
+            properties
+              .filter(({ to }) => to !== undefined)
+              .map(({ property, to }) => [property, to]),
+          );
+          const remove = properties
+            .filter(({ to }) => to === undefined)
+            .map(({ property }) => property);
+
+          if (
+            await this.commitChangesPlugin(
+              op === 'destroy'
+                ? { subject, destroy: true }
+                : { subject, set, remove },
+              target,
+            )
+          )
+            throw new Error('App cannot edit app resources');
+        }
 
         await this.ensureWrite(subject);
       },
@@ -297,7 +315,7 @@ export class LegacyViewAdapter {
           ? args.isA.filter((c): c is string => typeof c === 'string')
           : [];
 
-        if (isA.includes(server.classes.plugin))
+        if (namesInstalled(isA))
           throw new Error('App cannot create app resources');
 
         const propVals = (args.propVals ?? {}) as Record<string, JSONValue>;
@@ -343,7 +361,7 @@ export class LegacyViewAdapter {
                   : undefined,
               };
 
-        if (this.commitChangesPlugin(commit, resource))
+        if (await this.commitChangesPlugin(commit, resource))
           throw new Error('App cannot edit app resources');
 
         await this.ensureWrite(subject);
@@ -493,7 +511,7 @@ export class LegacyViewAdapter {
 
     const resource = await this.store.getResource(commit.subject);
 
-    if (this.commitChangesPlugin(commit, resource)) {
+    if (await this.commitChangesPlugin(commit, resource)) {
       this.sendError(
         message,
         'unauthorized',
@@ -691,73 +709,42 @@ export class LegacyViewAdapter {
   }
 
   /**
-   * Whether changing `properties` of `resource` (none: deleting it) changes
-   * what a person installed: this app itself or another one. Its rights and its
-   * agent are among that, and are changed only by the person.
+   * Whether the commit changes what a person installed: this app itself or
+   * another one. What it may do is among that, and is changed only by them.
    */
-  private changesInstalled(resource: Resource, properties?: string[]): boolean {
-    const isInstalled =
-      sameSubject(resource.subject, this.pluginResource.subject) ||
-      resource.hasClasses(server.classes.installation) ||
-      resource.hasClasses(server.classes.release);
-
-    return (
-      isInstalled &&
-      (!properties ||
-        properties.some(property =>
-          [...RIGHTS, ...INSTALLED, core.properties.isA].includes(property),
-        ))
-    );
-  }
-
-  /**
-   * Check if the commit changes a plugin resource to prevent plugins from updating themselves or other plugins.
-   */
-  private commitChangesPlugin(
+  private async commitChangesPlugin(
     commit: PluginCommit,
     resource: Resource,
-  ): boolean {
-    if (resource.hasClasses(server.classes.plugin)) {
-      return true;
-    }
+  ): Promise<boolean> {
+    if (resource.hasClasses(server.classes.plugin)) return true;
+    const app = this.pluginResource.subject;
+    const installed =
+      sameSubject(resource.subject, app) || isInstalled(resource);
 
-    const set = commit.set ?? {};
-    const changed = Object.keys(set).filter(
-      property =>
-        JSON.stringify(set[property]) !==
-        JSON.stringify(resource.get(property)),
+    if (commit.destroy)
+      return installed || (await holdsApp(this.store, resource.subject, app));
+
+    if (
+      namesInstalled(commit.push?.[core.properties.isA]) ||
+      (!installed && namesInstalled(commit.set?.[core.properties.isA]))
+    )
+      return true;
+    const changed = changedProperties(
+      property => resource.get(property),
+      commit.set,
+      commit.remove as string[] | undefined,
     );
+    if (!installed)
+      return (
+        changed.includes(core.properties.parent) &&
+        (await holdsApp(this.store, resource.subject, app))
+      );
 
-    if (
-      this.changesInstalled(
-        resource,
-        commit.destroy ? undefined : [...changed, ...(commit.remove ?? [])],
-      )
-    ) {
-      return true;
-    }
-
-    if (
-      commit.set &&
-      Array.isArray(commit.set[core.properties.isA]) &&
-      (commit.set[core.properties.isA] as JSONArray).includes(
-        server.classes.plugin,
-      )
-    ) {
-      return true;
-    }
-
-    if (
-      commit.push &&
-      Array.isArray(commit.push[core.properties.isA]) &&
-      (commit.push[core.properties.isA] as JSONArray).includes(
-        server.classes.plugin,
-      )
-    ) {
-      return true;
-    }
-
-    return false;
+    return (
+      changed.some(property =>
+        [...RIGHTS, ...INSTALLED, core.properties.isA].includes(property),
+      ) || (await changesOrigin(this.store, changed))
+    );
   }
 }
 
@@ -828,7 +815,7 @@ function makesPlugin(intents: unknown): boolean {
       ...((values?.[core.properties.isA] as unknown[] | undefined) ?? []),
     ];
 
-    return isA.includes(server.classes.plugin);
+    return namesInstalled(isA);
   });
 }
 

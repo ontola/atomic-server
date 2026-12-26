@@ -275,7 +275,11 @@ impl BrowserPeerSession {
                 // Apply signed parents before considering cascaded tombstones.
                 for subject in &diff.remove {
                     if let Some(envelope) = diff.remove_commits.get(subject) {
-                        self.apply_commit(db, envelope, &mut out).await?;
+                        super::ws_apply::passed_on(
+                            self.agent.clone(),
+                            self.apply_commit(db, envelope, &mut out),
+                        )
+                        .await?;
                     }
                 }
                 for subject in &diff.remove {

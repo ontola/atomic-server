@@ -1,11 +1,18 @@
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import {
   canViewAccess,
-  INSTALLED,
   namesAgent,
   RIGHTS,
   type ViewPolicy,
 } from '@helpers/extensions/viewPolicy';
+import {
+  changedProperties,
+  changesOrigin,
+  holdsApp,
+  INSTALLED,
+  INSTALLED_MESSAGE,
+  namesInstalled,
+} from '@helpers/extensions/installed';
 import {
   server,
   type NativeAppWrite,
@@ -44,11 +51,7 @@ import { appDelivered, giveMissingAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { isOnDevice, tableAgentOf } from './appTableAccess';
-import {
-  catalogProperty,
-  sameSubject,
-  type TableQuestions,
-} from './tableQuestions';
+import { sameSubject, type TableQuestions } from './tableQuestions';
 import { withCreatedBy } from '@helpers/extensions/createdBy';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import {
@@ -953,7 +956,7 @@ async function writeAsApp(
   request: NativeAppWrite,
 ): Promise<{ subject: string }> {
   refuseNoProperty(request.propVals);
-  await refuseAppItself(store, drive, app, request);
+  await refuseAppItself(store, app, request);
 
   // No server: the device's host holds the app's key and signs the write.
   if (store.noServer) {
@@ -974,34 +977,37 @@ async function writeAsApp(
 
 /**
  * What only the person changes on the app itself: who may read and write it,
- * where it is, and the catalog entry it came from, which decides what it may
- * ask for (`questionAbout`). The same rule as `refuse_app_itself` in
- * `atomic_lib::app_rights`.
+ * where it is, what was approved when it was installed and what it was
+ * installed from. Deleting it, or something it is in, is theirs too.
  */
 async function refuseAppItself(
   store: Store,
-  drive: string,
   app: string,
-  { subject, propVals = {}, properties = [] }: NativeAppWrite,
+  { op, subject, propVals, properties }: NativeAppWrite,
 ): Promise<void> {
+  if (!subject) return;
+
+  if (op === 'destroy') {
+    if (await holdsApp(store, subject, app)) throw new Error(INSTALLED_MESSAGE);
+
+    return;
+  }
+
   if (!sameSubject(subject, app)) return;
   const resource = await store.getResource(app);
-  // A view that sends the same value back changes nothing.
-  const changed = [
-    ...properties,
-    ...Object.keys(propVals).filter(
-      property =>
-        JSON.stringify(propVals[property]) !==
-        JSON.stringify(resource.get(property)),
-    ),
-  ];
-  if (changed.length === 0) return;
+  const changed = changedProperties(
+    property => resource.get(property),
+    propVals,
+    properties,
+  );
   const right = changed.find(property => RIGHTS.includes(property));
   if (right) throw new Error(ownRightsMistake(right));
 
-  const origin = await catalogProperty(store, drive, app);
-  if (origin && changed.includes(origin))
-    throw new Error('An app may not change what is installed.');
+  if (
+    changed.some(property => INSTALLED.includes(property)) ||
+    (await changesOrigin(store, changed))
+  )
+    throw new Error(INSTALLED_MESSAGE);
 }
 
 /** From the server's `app_write.rs`, for an app it holds no key for. */
@@ -1155,15 +1161,6 @@ function optionalText(value: unknown, name: string): Record<string, string> {
   return value === '' ? {} : { [name]: value };
 }
 
-/** As the server's `PROTECTED_CLASSES`: changed by people, not by their apps. */
-const PROTECTED: string[] = [
-  server.classes.installation,
-  server.classes.release,
-];
-
-const namesProtected = (classes: unknown) =>
-  [classes].flat().some(c => typeof c === 'string' && PROTECTED.includes(c));
-
 /**
  * The server's rule for app writes (`atomic_lib::app_rights`), for a drive
  * with no server to apply it: outside its own data an app changes data, never
@@ -1192,23 +1189,17 @@ async function refuseRightsOnDevice(
       : property === core.properties.parent
         ? place
         : undefined;
-  const changed = [
-    ...Object.keys(values).filter(
-      property =>
-        JSON.stringify(values[property]) !== JSON.stringify(current(property)),
-    ),
-    ...(request.properties ?? []),
-  ];
+  const changed = changedProperties(current, values, request.properties);
 
   if (
     changed.some(property => INSTALLED.includes(property)) ||
-    namesProtected(request.isA) ||
+    namesInstalled(request.isA) ||
     (changed.includes(core.properties.isA) &&
-      (namesProtected(isA) || namesProtected(values[core.properties.isA]))) ||
-    (namesProtected(isA) && request.op === 'destroy') ||
+      (namesInstalled(isA) || namesInstalled(values[core.properties.isA]))) ||
+    (namesInstalled(isA) && request.op === 'destroy') ||
     [isA].flat().includes(server.classes.release)
   ) {
-    throw new Error('An app may not change what is installed.');
+    throw new Error(INSTALLED_MESSAGE);
   }
 
   await refuseAppClass(store, drive, app, request, changed);
@@ -1248,7 +1239,7 @@ async function refuseAppClass(
   const place = op === 'create' ? parent : subject;
 
   if (op !== 'create' && sameSubject(subject, app)) {
-    if (!isApp) throw new Error('An app may not change what is installed.');
+    if (!isApp) throw new Error(INSTALLED_MESSAGE);
   } else if (isApp && !(await isWithinApp(store, place!, app)))
     throw new Error('An app may only make another app in its own data');
 }

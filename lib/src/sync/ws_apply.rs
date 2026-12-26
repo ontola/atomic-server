@@ -41,6 +41,21 @@ tokio::task_local! {
     static IMPORT_SCOPE: ImportScope;
 }
 
+tokio::task_local! {
+    /// Who passes on the deletions the current task is applying, if anyone.
+    static PASSED_ON_BY: crate::agents::ForAgent;
+}
+
+/// Run `f`, which applies signed deletions that `by` passes on from what it
+/// already holds (`SYNC_DIFF.removeCommits`).
+pub(crate) async fn passed_on<F: Future>(by: crate::agents::ForAgent, f: F) -> F::Output {
+    PASSED_ON_BY.scope(by, f).await
+}
+
+pub(crate) fn passed_on_by() -> Option<crate::agents::ForAgent> {
+    PASSED_ON_BY.try_with(Clone::clone).ok()
+}
+
 /// Run `f` as an import from `source` (the peer id, when the transport knows
 /// one). Inside it, [`is_importing`] is true and [`current_import_source`]
 /// returns `source`, for this task only.
@@ -105,7 +120,14 @@ pub(crate) async fn apply_server_removals(
             }),
         };
         if let Err(e) = IMPORT_SCOPE
-            .scope(scope, ingest_commit(store, json, &opts))
+            .scope(
+                scope,
+                // The drive's own server.
+                passed_on(
+                    crate::agents::ForAgent::Sudo,
+                    ingest_commit(store, json, &opts),
+                ),
+            )
             .await
         {
             tracing::warn!(%subject, "Skipping server removal: {e}");
@@ -707,11 +729,20 @@ impl ResolvedUpdate {
         &self.resource
     }
 
-    /// [`super::engine::check_pushed_identity`] for an update of `subject`.
+    /// [`super::engine::check_pushed_identity`] for an update of `subject`,
+    /// and what `agent` may send of an app.
     #[cfg(feature = "iroh")]
-    pub(crate) async fn check_identity(&self, store: &Db, subject: &str) -> AtomicResult<()> {
+    pub(crate) async fn check_identity(
+        &self,
+        store: &Db,
+        subject: &str,
+        agent: &crate::agents::ForAgent,
+    ) -> AtomicResult<()> {
         let subject = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
         let existing = store.get_resource(&subject).await.ok();
+        store
+            .refuse_app_state(agent, existing.as_ref(), Some(&self.resource))
+            .await?;
         super::engine::check_pushed_identity(&subject.pure_id(), &self.resource, existing.as_ref())
     }
 }
@@ -750,7 +781,7 @@ pub async fn resolve_update(
 /// A delta every op of which waits for a base this store lacks, with the drive
 /// to run the admission check on before [`park_resolved`] keeps it.
 pub struct ParkedUpdate {
-    key: String,
+    pub(super) key: String,
     update: Vec<u8>,
     /// The drive of the already stored resource, never read from the delta.
     pub drive_subject: String,

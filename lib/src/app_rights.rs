@@ -12,22 +12,38 @@
 //! class, deleting it) and its views stay the person's, except the view that is
 //! the app's own tab there ([`refuse_table_itself`]).
 //!
-//! On the app itself, what says who may do what, where it lives and which
-//! catalog entry it came from is the person's too ([`refuse_app_itself`]).
+//! What an app or Installation may do is changed only by a person: its rights,
+//! its place, what was approved when it was installed and which release it is
+//! ([`refuse_installed`]). Deleting it is such a change too.
 //!
 //! Every path that writes as an app follows this one rule: the server's
 //! `StoreApplyHost` (`/app-write`, `apply`, triggers, schedules, sync) and the
 //! device's `host::app_write`. Each says what its app's own data is
-//! ([`AppOwnData`]); the rule is the same.
+//! ([`AppOwnData`]); the rule is the same. What is installed is also checked on
+//! every commit that is applied and on state a peer sends
+//! (`Db::refuse_app_commit`, `Db::refuse_app_state`), whichever way it came.
 
 use std::future::Future;
 
 use serde_json::Value as Json;
 
-use crate::{agents::same_agent, urls, Resource, Storelike, Subject};
+use crate::{agents::same_agent, urls, Resource, Storelike, Subject, Value};
 
 /// The properties that decide who may do what, and where a resource sits.
 pub const RIGHTS_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::PARENT];
+
+/// What a person approved when they installed something: what it may do and
+/// which release it is.
+pub const INSTALLATION_PROPERTIES: [&str; 8] = [
+    urls::GRANTS,
+    urls::READ_SCOPE,
+    urls::WRITE_SCOPE,
+    urls::CALL_SCOPE,
+    urls::INSTALLATION_STATUS,
+    urls::RELEASE_PROP,
+    urls::RELEASE_ID,
+    urls::PLUGIN_AGENT,
+];
 
 /// Whether `resource` is one of `roots` or below one, by its parents. No roots
 /// means no limit.
@@ -106,36 +122,167 @@ pub async fn refuse_rights_outside_own_data<'a>(
     }
 }
 
-/// The shortname of the property that names the catalog entry an app was
-/// installed from. Each drive has its own property for it (`catalog-app.ts`).
-const CATALOG_ID: &str = "app-catalog-id";
+/// The shortnames of the properties that bind an app to what it was installed
+/// from: its catalog entry, that entry's version and download, and the release
+/// of a connection. Each drive has its own properties for them
+/// (`catalog-app.ts`, `release_binding.rs`).
+pub const ORIGIN_SHORTNAMES: [&str; 5] = [
+    "app-catalog-id",
+    "app-version",
+    "app-module",
+    "app-module-integrity",
+    "plugin-connection",
+];
 
-/// Refuses a change to `write`, `read`, `parent` or the catalog entry (among
-/// `touched`) of `app` itself: those are changed only by the person. What the
-/// app has under it stays its own.
-pub async fn refuse_app_itself<'a>(
+/// A value as plain JSON in one spelling, whichever way it was stored: a
+/// client that knows no datatype writes JSON as text, and an identifier has an
+/// older scheme.
+fn plain(value: &Value) -> Json {
+    fn canonical(json: Json) -> Json {
+        match json {
+            Json::String(text) => Json::String(crate::identifiers::canonicalize_scheme(&text)),
+            Json::Array(items) => items.into_iter().map(canonical).collect(),
+            other => other,
+        }
+    }
+    let json = crate::serialize::val_to_serde(value.clone(), "", false)
+        .unwrap_or_else(|_| Json::String(value.to_string()));
+    canonical(match json {
+        Json::String(text) if text.starts_with(['[', '{']) => {
+            serde_json::from_str(&text).unwrap_or(Json::String(text))
+        }
+        other => other,
+    })
+}
+
+fn same_value(a: Option<&Value>, b: Option<&Value>) -> bool {
+    a == b || matches!((a, b), (Some(a), Some(b)) if plain(a) == plain(b))
+}
+
+/// The resource as it is now, without its history, to compare a change with.
+pub fn as_stored(resource: &Resource) -> Resource {
+    Resource::from_propvals(
+        resource.get_propvals().clone(),
+        resource.get_subject().clone(),
+    )
+}
+
+/// [`as_stored`], to compare a removal of `properties` with. That always counts
+/// as a change, also of one that is absent here: another device may have set it.
+pub fn as_stored_for_removal(resource: &Resource, properties: &[String]) -> Resource {
+    let mut propvals = resource.get_propvals().clone();
+    for property in properties {
+        propvals
+            .entry(property.clone())
+            .or_insert_with(|| Value::String(String::new()));
+    }
+    Resource::from_propvals(propvals, resource.get_subject().clone())
+}
+
+/// The properties that differ between the two. One that is sent back with the
+/// value it had is no change; one that is gone is.
+pub fn changes(before: &Resource, after: &Resource) -> Vec<String> {
+    let gone = before
+        .get_propvals()
+        .keys()
+        .filter(|p| after.get(p).is_err());
+    after
+        .get_propvals()
+        .keys()
+        .filter(|p| !same_value(before.get(p).ok(), after.get(p).ok()))
+        .chain(gone)
+        .cloned()
+        .collect()
+}
+
+/// Where `after` is, when that is somewhere else than `before`.
+pub fn new_place(before: &Resource, after: &Resource) -> Option<String> {
+    let place = after.get(urls::PARENT).ok()?;
+    (!same_value(before.get(urls::PARENT).ok(), Some(place))).then(|| place.to_string())
+}
+
+const NOT_INSTALLED_BY_AN_APP: &str = "An app may not change what is installed.";
+
+/// Refuses a change by the agent of an app (`apps`, the pure ids of what it is
+/// the agent of) that only a person makes: to the rights, the place, the
+/// approval or the release of the app itself or of any Installation, to
+/// install one, or to delete or move one along with what it is in.
+///
+/// `before` is absent for something new, `after` for a deletion. Only the two
+/// are compared, so it does not matter how the change was made or which right
+/// allowed it.
+pub async fn refuse_installed(
     store: &impl Storelike,
-    app: &str,
-    resource: &Resource,
-    touched: impl Iterator<Item = &'a str> + Send,
+    apps: &[String],
+    agent: &str,
+    before: Option<&Resource>,
+    after: Option<&Resource>,
 ) -> Result<(), String> {
-    if resource.get_subject().pure_id() != pure(app) {
+    let refused = || Err(NOT_INSTALLED_BY_AN_APP.to_string());
+    let is_installation = |r: Option<&Resource>| r.is_some_and(|r| r.has_class(urls::INSTALLATION));
+    let installation = is_installation(before) || is_installation(after);
+    let Some(before) = before else {
+        return if installation { refused() } else { Ok(()) };
+    };
+    let subject = before.get_subject().pure_id();
+    let itself = apps.contains(&subject);
+
+    let stays = after.is_some_and(|after| {
+        same_value(before.get(urls::PARENT).ok(), after.get(urls::PARENT).ok())
+    });
+    if !stays && !itself {
+        let roots = [subject];
+        for app in apps {
+            // An app that is gone is in nothing.
+            let Ok(app) = store.get_resource(&app.as_str().into()).await else {
+                continue;
+            };
+            if within(store, &app, Some(&roots)).await {
+                return refused();
+            }
+        }
+    }
+    if !itself && !installation {
         return Ok(());
     }
-    for property in touched {
-        if RIGHTS_PROPERTIES.contains(&property) {
-            return Err(format!(
+    let Some(after) = after else {
+        return refused();
+    };
+
+    let differs = |property: &str| !same_value(before.get(property).ok(), after.get(property).ok());
+    if let Some(property) = RIGHTS_PROPERTIES.into_iter().find(|p| differs(p)) {
+        return if itself {
+            Err(format!(
                 "An app may not change its own {property}: only the person does"
-            ));
-        }
-        let is_origin = match store.get_resource(&property.into()).await {
+            ))
+        } else {
+            refused()
+        };
+    }
+    // A view that sends everything back also sends what the server fills in:
+    // which agent this is.
+    let names_itself = || {
+        before.get(urls::PLUGIN_AGENT).is_err()
+            && after
+                .get(urls::PLUGIN_AGENT)
+                .is_ok_and(|named| same_agent(&named.to_string(), agent))
+    };
+    if INSTALLATION_PROPERTIES
+        .into_iter()
+        .any(|p| differs(p) && !(p == urls::PLUGIN_AGENT && names_itself()))
+        || (installation && differs(urls::IS_A))
+    {
+        return refused();
+    }
+    for property in changes(before, after) {
+        let is_origin = match store.get_resource(&property.as_str().into()).await {
             Ok(term) => term
                 .get(urls::SHORTNAME)
-                .is_ok_and(|name| name.to_string() == CATALOG_ID),
+                .is_ok_and(|name| ORIGIN_SHORTNAMES.contains(&name.to_string().as_str())),
             Err(_) => false,
         };
         if is_origin {
-            return Err("An app may not change what is installed.".into());
+            return refused();
         }
     }
     Ok(())
@@ -185,6 +332,9 @@ pub async fn refuse_table_itself(
 fn pure(subject: &str) -> String {
     Subject::from(subject).pure_id()
 }
+
+#[cfg(all(test, feature = "db"))]
+mod applied_tests;
 
 #[cfg(test)]
 mod tests {
@@ -244,5 +394,63 @@ mod tests {
         )
         .await
         .unwrap_err();
+    }
+
+    fn resource(values: &[(&str, Value)]) -> Resource {
+        let mut resource = Resource::new("did:ad:installation".into());
+        for (property, value) in values {
+            resource
+                .set_unsafe(property.to_string(), value.clone())
+                .unwrap();
+        }
+        resource
+    }
+
+    #[test]
+    fn a_value_sent_back_is_no_change_however_it_is_written() {
+        let text = |s: &str| Value::String(s.into());
+        let list = serde_json::json!(["did:ad:a", "did:ad:b"]);
+        for (property, stored, sent) in [
+            (
+                urls::GRANTS,
+                text(r#"["storage"]"#),
+                Value::Json(serde_json::json!(["storage"])),
+            ),
+            (
+                urls::WRITE_SCOPE,
+                Value::ResourceArray(vec!["atomic:a".into(), "atomic:b".into()]),
+                Value::Json(list),
+            ),
+            (
+                urls::PARENT,
+                Value::AtomicUrl("did:ad:drive".into()),
+                text("atomic:drive"),
+            ),
+        ] {
+            let before = resource(&[(property, stored)]);
+            assert!(changes(&before, &resource(&[(property, sent)])).is_empty());
+            assert_eq!(changes(&before, &resource(&[])), [property]);
+            assert_eq!(changes(&resource(&[]), &before), [property]);
+        }
+        // An empty scope allows nothing, and none limits nothing.
+        let empty = resource(&[(urls::READ_SCOPE, Value::ResourceArray(vec![]))]);
+        assert_eq!(changes(&empty, &resource(&[])), [urls::READ_SCOPE]);
+    }
+
+    /// The browser holds to the same lists, on a drive no server hosts.
+    #[test]
+    fn the_browser_has_the_same_lists() {
+        let theirs: Json = serde_json::from_str(include_str!(
+            "../../browser/data-browser/src/helpers/extensions/installed.json"
+        ))
+        .unwrap();
+        assert_eq!(
+            theirs["properties"],
+            serde_json::json!(INSTALLATION_PROPERTIES)
+        );
+        assert_eq!(
+            theirs["originShortnames"],
+            serde_json::json!(ORIGIN_SHORTNAMES)
+        );
     }
 }

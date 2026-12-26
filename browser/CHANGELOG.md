@@ -25,7 +25,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - An app you made, yourself or with the assistant, can change a table you already have. Atomic asks you once per table whether the app may add, change and delete rows in it. An app that reads the table as well asks for both at once. This works in drives without a server too.
 - An app that is a tab on a table can change the rows of that table, but no longer the table itself or its other views.
 - What you let an app read and change is in one list under **What it can read and change** in the menu of the app, where you can take it back. When that list cannot be loaded, it says so and you can try again.
-- Only you change who may read and write an app, where it is, and which catalog it came from. The app itself changes the rest of its own data.
+- Only you change what an app may do: who may read and write it, where it is, its grants and scopes, whether it is active, and which release or catalog it came from. Only you delete it. The app itself changes the rest of its own data.
 - For app authors: `propVals` in `store.ui.form` can have a value that is no column: the person sees it in the form. A property that has no field, such as `drive`, `localId` or a calculated column, is refused.
 - Plugins: when the code changed after you turned on a schedule or trigger, the plugin page says so right away and has one button to approve the current code. It also says when the code changes again before you approve it, and when a waiting run has to be discarded first.
 - The website preview no longer runs scripts. A table with search shows all its rows and a note that search works on the published site. Published and downloaded websites stay the same.

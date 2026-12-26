@@ -2057,14 +2057,13 @@ mod tests {
             (urls::WRITE, json!([person])),
             (urls::READ, json!([person])),
         ] {
-            for request in [
-                json!({"op": "save", "subject": app.subject, "propVals": {property: value}}),
-                json!({"op": "remove", "subject": app.subject, "properties": [property]}),
-            ] {
-                let err = write(request).await.unwrap_err();
-                assert!(err.contains("only the person does"), "{err}");
-            }
+            let save = json!({"op": "save", "subject": app.subject, "propVals": {property: value}});
+            let err = write(save).await.unwrap_err();
+            assert!(err.contains("only the person does"), "{err}");
         }
+        let remove = json!({"op": "remove", "subject": app.subject, "properties": [urls::WRITE]});
+        let err = write(remove).await.unwrap_err();
+        assert!(err.contains("only the person does"), "{err}");
         write(json!({"op": "remove", "subject": app.subject, "properties": [urls::PARENT]}))
             .await
             .unwrap_err();
@@ -2084,6 +2083,68 @@ mod tests {
             .to_string()
             .contains(&app.agent.subject.to_string()));
         assert!(now.get(urls::READ).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_installation_on_this_device_does_not_change_what_it_may_do() {
+        use crate::{app_rights::INSTALLATION_PROPERTIES, Value};
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let mut resource = d
+            .store
+            .get_resource(&app.subject.as_str().into())
+            .await
+            .unwrap();
+        let text = |s: &str| Value::String(s.into());
+        for (property, value) in [
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::INSTALLATION.into()]),
+            ),
+            (urls::RELEASE_PROP, Value::AtomicUrl("atomic:one".into())),
+            (urls::RELEASE_ID, text("blake3:one")),
+            (urls::INSTALLATION_STATUS, text("active")),
+            (urls::GRANTS, Value::Json(json!(["storage"]))),
+        ] {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource.save(&d.store).await.unwrap();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+        let value = |property: &str| match property {
+            urls::GRANTS | urls::CALL_SCOPE => json!(["other"]),
+            urls::READ_SCOPE | urls::WRITE_SCOPE => json!([d.drive]),
+            urls::IS_A => json!([urls::FOLDER]),
+            urls::INSTALLATION_STATUS => json!("draft"),
+            _ => json!("atomic:another"),
+        };
+
+        let mut let_through = Vec::new();
+        for property in INSTALLATION_PROPERTIES.into_iter().chain([urls::IS_A]) {
+            let set = write(json!({
+                "op": "save", "subject": app.subject,
+                "propVals": { property: value(property) },
+            }))
+            .await;
+            let removed = write(json!({
+                "op": "remove", "subject": app.subject, "properties": [property],
+            }))
+            .await;
+            if set.is_ok() {
+                let_through.push(format!("set {property}"));
+            }
+            if removed.is_ok() {
+                let_through.push(format!("remove {property}"));
+            }
+        }
+        if write(json!({"op": "destroy", "subject": app.subject}))
+            .await
+            .is_ok()
+        {
+            let_through.push("destroy".into());
+        }
+        assert!(let_through.is_empty(), "let through: {let_through:#?}");
     }
 
     /// The same rule as the server's `StoreApplyHost`: a table outside the

@@ -1,6 +1,6 @@
 // @wc-ignore-file
 import { canonicalizeScheme } from '@tomic/lib';
-import { core, server, urls, type Resource, type Store } from '@tomic/react';
+import { core, urls, type Resource, type Store } from '@tomic/react';
 import { sameAgentKey } from '../verifyAgentSecret';
 
 /** Host-selected, never accepted from iframe request arguments. */
@@ -22,15 +22,6 @@ export const RIGHTS: string[] = [
   core.properties.write,
   core.properties.read,
   core.properties.parent,
-];
-
-/** What a person approved when they installed an app. */
-export const INSTALLED: string[] = [
-  server.properties.pluginAgent,
-  server.properties.release,
-  server.properties.releaseId,
-  server.properties.grants,
-  server.properties.installationStatus,
 ];
 
 /** Whether `writers` (a `write` value) names `agent`, in either spelling. */

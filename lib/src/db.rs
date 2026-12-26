@@ -469,6 +469,9 @@ pub const DURABLE_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::fro
 
 type PendingBlobRequests = HashMap<[u8; 32], (String, web_time::Instant)>;
 
+/// The apps (pure ids) each agent key is the agent of.
+type AppsByAgent = HashMap<String, Vec<String>>;
+
 /// **Internal:** embedded Atomic Data storage with indexed queries and persistence.
 ///
 /// This implementation remains reachable as `atomic_lib::Db` for first-party
@@ -541,6 +544,10 @@ pub struct Db {
     /// a commit and a sync apply cannot replace each other's snapshot. Per
     /// store, not global — see [`crate::subject_lock`].
     pub(crate) subject_locks: crate::subject_lock::SubjectLocks,
+    /// Per app agent (its key), the apps it is the agent of: `Tree::AppAgent`
+    /// the other way round. Read once, then kept by the two writers of that
+    /// tree, so asking whether a signer is an app costs no store read.
+    app_agents: Arc<RwLock<Option<AppsByAgent>>>,
     plugin_locks: crate::subject_lock::SubjectLocks,
     /// One query index build at a time per filter, keyed by query id.
     query_build_locks: crate::subject_lock::SubjectLocks,
@@ -735,6 +742,7 @@ impl Db {
             watched_queries_by_drive: Arc::new(RwLock::new(HashMap::new())),
             filter_drive_roots: Arc::new(RwLock::new(HashMap::new())),
             subject_locks: Default::default(),
+            app_agents: Default::default(),
             plugin_locks: Default::default(),
             query_build_locks: Default::default(),
             drive_event_seq: Default::default(),
@@ -4025,9 +4033,168 @@ impl Db {
         stored.secret = self.wrap_secret(&agent.secret)?;
         stored.revoked = false;
 
-        self.kv
-            .insert(Tree::AppAgent, &key.encode()?, &stored.encode()?)?;
+        self.put_app_agent(key, stored)
+    }
+
+    fn put_app_agent(&self, key: &AppAgentKey, mut stored: AppAgent) -> AtomicResult<()> {
+        let mut index = self.app_agents.write().map_err(|e| e.to_string())?;
+        let key = key.encode()?;
+        stored.former = match self.kv.get(Tree::AppAgent, &key)? {
+            Some(bin) => {
+                let last = AppAgent::from_bytes(&bin)?;
+                let mut former = last.former;
+                former.push(last.agent);
+                former.retain(|agent| !agent.is_empty() && *agent != stored.agent);
+                former
+            }
+            None => Vec::new(),
+        };
+        self.kv.insert(Tree::AppAgent, &key, &stored.encode()?)?;
+        *index = None;
         Ok(())
+    }
+
+    /// As on a node that never had a key for this app.
+    #[cfg(test)]
+    pub(crate) fn forget_app_agent(&self, key: &AppAgentKey) -> AtomicResult<()> {
+        self.kv.remove(Tree::AppAgent, &key.encode()?)?;
+        *self.app_agents.write().map_err(|e| e.to_string())? = None;
+        Ok(())
+    }
+
+    /// What `agent` is the app agent of on this node, by pure id. A revoked
+    /// or replaced identity stays one. Empty for a person.
+    pub fn apps_of_agent(&self, agent: &str) -> AtomicResult<Vec<String>> {
+        let Some(wanted) = crate::agents::agent_key(agent) else {
+            return Ok(Vec::new());
+        };
+        {
+            let index = self.app_agents.read().map_err(|e| e.to_string())?;
+            if let Some(index) = index.as_ref() {
+                return Ok(index.get(&wanted).cloned().unwrap_or_default());
+            }
+        }
+        let mut slot = self.app_agents.write().map_err(|e| e.to_string())?;
+        let mut index = AppsByAgent::new();
+        for row in self.kv.scan_prefix(Tree::AppAgent, b"") {
+            let (key, bin) = row?;
+            let app = key.splitn(2, |b| *b == 0).nth(1).unwrap_or_default();
+            let (Ok(app), Ok(stored)) = (std::str::from_utf8(app), AppAgent::from_bytes(&bin))
+            else {
+                continue;
+            };
+            let app = Subject::from(app).pure_id();
+            for agent in stored.former.iter().chain([&stored.agent]) {
+                if let Some(agent) = crate::agents::agent_key(agent) {
+                    index.entry(agent).or_default().push(app.clone());
+                }
+            }
+        }
+        let found = index.get(&wanted).cloned().unwrap_or_default();
+        *slot = Some(index);
+        Ok(found)
+    }
+
+    /// What `agent` is the agent of, going by this node and by `resource`,
+    /// which names its own agent on a drive no server hosts.
+    fn apps_of(&self, agent: &str, resource: Option<&Resource>) -> AtomicResult<Vec<String>> {
+        let mut apps = self.apps_of_agent(agent)?;
+        if let Some(resource) = resource {
+            let named = resource
+                .get(urls::PLUGIN_AGENT)
+                .is_ok_and(|named| crate::agents::same_agent(&named.to_string(), agent));
+            let subject = resource.get_subject().pure_id();
+            if named && !apps.contains(&subject) {
+                apps.push(subject);
+            }
+        }
+        Ok(apps)
+    }
+
+    /// What an app may do is changed only by a person, whichever way the
+    /// commit came ([`crate::app_rights::refuse_installed`]). Nothing is read
+    /// from the store for a commit that is not signed by an app.
+    ///
+    /// Not asked of a copy of what another node accepted: a local cache, which
+    /// checks nothing, and a deletion passed on by someone who may delete it.
+    async fn refuse_app_commit(
+        &self,
+        response: &crate::commit::CommitResponse,
+        opts: &CommitOpts,
+    ) -> AtomicResult<()> {
+        if !(opts.validate_signature || opts.validate_rights || opts.validate_schema) {
+            return Ok(());
+        }
+        let commit = &response.commit;
+        let before = response.resource_old.as_ref();
+        let apps = self.apps_of(commit.signer.as_str(), before)?;
+        if apps.is_empty() {
+            return Ok(());
+        }
+        let after = response
+            .resource_new
+            .as_ref()
+            .filter(|_| commit.destroy != Some(true));
+        let Err(refusal) =
+            crate::app_rights::refuse_installed(self, &apps, commit.signer.as_str(), before, after)
+                .await
+        else {
+            return Ok(());
+        };
+        if let (None, Some(before), Some(by)) =
+            (after, before, crate::sync::ws_apply::passed_on_by())
+        {
+            let is_app = match &by {
+                ForAgent::AgentSubject(agent) => !self.apps_of(agent.as_str(), None)?.is_empty(),
+                _ => false,
+            };
+            if !is_app
+                && crate::hierarchy::check_write(self, before, &by)
+                    .await
+                    .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        Err(AtomicError::unauthorized(refusal)
+            .with_code(crate::sync::protocol::error_code::UNAUTHORIZED_WRITE))
+    }
+
+    /// The same for state that `agent` sends without a commit. Such state does
+    /// not say who made it, so of what is installed an app's agent sends none:
+    /// `after` is absent while that is not known yet.
+    pub(crate) async fn refuse_app_state(
+        &self,
+        agent: &ForAgent,
+        before: Option<&Resource>,
+        after: Option<&Resource>,
+    ) -> AtomicResult<()> {
+        let ForAgent::AgentSubject(agent) = agent else {
+            return Ok(());
+        };
+        let apps = self.apps_of(agent.as_str(), before)?;
+        if apps.is_empty() {
+            return Ok(());
+        }
+        if before.is_some_and(|before| {
+            before.has_class(urls::INSTALLATION) || apps.contains(&before.get_subject().pure_id())
+        }) {
+            return Err(AtomicError::unauthorized(
+                "An app sends changes to what is installed as commits.".into(),
+            ));
+        }
+        match after {
+            Some(after) => crate::app_rights::refuse_installed(
+                self,
+                &apps,
+                agent.as_str(),
+                before,
+                Some(after),
+            )
+            .await
+            .map_err(AtomicError::unauthorized),
+            None => Ok(()),
+        }
     }
 
     /// Which DID an app writes as, without opening its key.
@@ -4127,11 +4294,15 @@ impl Db {
 
     pub fn delete_app_agent(&self, key: &AppAgentKey) -> AtomicResult<()> {
         // Replace the encrypted key and state in one KV write. Keep no secret,
-        // but remember that this installation must not use the legacy signer.
-        let mut tombstone = AppAgent::new(String::new(), String::new(), 0);
+        // but remember that this installation must not use the legacy signer,
+        // and whose identity it was.
+        let agent = match self.kv.get(Tree::AppAgent, &key.encode()?)? {
+            Some(bin) => AppAgent::from_bytes(&bin)?.agent,
+            None => String::new(),
+        };
+        let mut tombstone = AppAgent::new(agent, String::new(), 0);
         tombstone.revoked = true;
-        self.kv
-            .insert(Tree::AppAgent, &key.encode()?, &tombstone.encode()?)?;
+        self.put_app_agent(key, tombstone)?;
         self.flush()?;
         Ok(())
     }
@@ -5837,6 +6008,7 @@ impl Db {
         }
 
         let commit_response = commit.validate_and_build_response(opts, store).await?;
+        store.refuse_app_commit(&commit_response, opts).await?;
 
         if let Some(old) = &commit_response.resource_old {
             if old.get(crate::urls::IMPORT_RESOLUTION).is_ok() {

@@ -2886,6 +2886,15 @@ pub async fn import_sync_push(
                 }
             }
 
+            // Before anything of it is kept.
+            if let Err(e) = store
+                .refuse_app_state(for_agent, existing_resource, None)
+                .await
+            {
+                tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
+                break 'entry;
+            }
+
             let staged_snapshot = prior.and_then(|(_, snapshot)| snapshot.as_deref());
             let Some((resource, snapshot)) = prepared
                 .remove(&idx)
@@ -3019,6 +3028,14 @@ pub async fn import_sync_push(
             }
 
             if let Err(e) = check_pushed_identity(snapshot_key, &resource, existing_resource) {
+                tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
+                break 'entry;
+            }
+
+            if let Err(e) = store
+                .refuse_app_state(for_agent, existing_resource, Some(&resource))
+                .await
+            {
                 tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
                 break 'entry;
             }

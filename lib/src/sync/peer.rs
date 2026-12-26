@@ -1612,6 +1612,8 @@ async fn park_live_update(
     {
         return Ok(false);
     }
+    let stored = store.get_resource(&parked.key.as_str().into()).await.ok();
+    store.refuse_app_state(agent, stored.as_ref(), None).await?;
     super::ws_apply::park_resolved(store, parked)?;
     Ok(true)
 }
@@ -1622,15 +1624,22 @@ async fn park_live_update(
 /// under a destroyed resource goes with it. Any other entry says that the peer
 /// no longer keeps the subject, not that somebody deleted it, so it stays here
 /// (`ws_apply::apply_server_removals` and `browser_peer` have the same rule).
-async fn apply_peer_removals(store: &Db, remove: &[String], envelopes: &HashMap<String, String>) {
+async fn apply_peer_removals(
+    store: &Db,
+    agent: &ForAgent,
+    remove: &[String],
+    envelopes: &HashMap<String, String>,
+) {
     for subject in remove {
         let Some(json) = envelopes.get(subject) else {
             continue;
         };
-        if let Err(e) =
-            super::engine::ingest_commit_json(store, json, &super::engine::CommitIngestOpts::peer())
-                .await
-        {
+        let opts = super::engine::CommitIngestOpts::peer();
+        let applied = super::ws_apply::passed_on(
+            agent.clone(),
+            super::engine::ingest_commit_json(store, json, &opts),
+        );
+        if let Err(e) = applied.await {
             tracing::warn!(
                 "[sync] rejected signed SYNC_DIFF remove for {}: {e}",
                 crate::utils::truncate_string(subject, 30)
@@ -2225,7 +2234,9 @@ fn register_live_peer(
                             super::ws_apply::LiveUpdate::Nothing => None,
                         };
                         if let Some(resolved) = resolved {
-                            if let Err(e) = resolved.check_identity(&store, &decoded.subject).await
+                            if let Err(e) = resolved
+                                .check_identity(&store, &decoded.subject, &agent)
+                                .await
                             {
                                 tracing::warn!(
                                     "[live] rejected UPDATE for {} from {}: {e}",
@@ -3029,7 +3040,8 @@ async fn dial_and_sync(
                         &diff.pull_from,
                     );
                     told_removals = !diff.remove.is_empty();
-                    apply_peer_removals(store, &diff.remove, &diff.remove_commits).await;
+                    apply_peer_removals(store, &remote_agent, &diff.remove, &diff.remove_commits)
+                        .await;
                     pull_subjects = diff.pull;
                     // With no incoming chunks the peer is already waiting for our reply.
                     if diff.push.is_empty() {
@@ -4888,7 +4900,13 @@ mod initiator_trust_tests {
         db.set_default_agent(alice.clone());
         let (_drive, child) = private_drive_with_child(&db, &alice).await;
 
-        apply_peer_removals(&db, std::slice::from_ref(&child), &HashMap::new()).await;
+        apply_peer_removals(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&child),
+            &HashMap::new(),
+        )
+        .await;
 
         assert!(db.get_resource(&child.as_str().into()).await.is_ok());
         assert!(!crate::sync::tombstones::is_tombstoned(&db, &child));
@@ -4916,7 +4934,13 @@ mod initiator_trust_tests {
             .unwrap();
 
         let envelopes = HashMap::from([(child.clone(), commit_json)]);
-        apply_peer_removals(&db, std::slice::from_ref(&child), &envelopes).await;
+        apply_peer_removals(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&child),
+            &envelopes,
+        )
+        .await;
 
         assert!(
             db.get_resource(&subject).await.is_err(),
@@ -4953,7 +4977,13 @@ mod initiator_trust_tests {
         let tampered = json.to_string();
 
         let envelopes = HashMap::from([(child.clone(), tampered)]);
-        apply_peer_removals(&db, std::slice::from_ref(&child), &envelopes).await;
+        apply_peer_removals(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&child),
+            &envelopes,
+        )
+        .await;
 
         assert!(
             db.get_resource(&subject).await.is_ok(),

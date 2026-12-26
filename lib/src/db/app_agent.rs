@@ -58,6 +58,9 @@ pub struct AppAgent {
     /// Durable tombstone: deleting a key must not restore legacy signing.
     #[serde(default)]
     pub revoked: bool,
+    /// The agents it had before this one. They stay an app's, not a person's.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub former: Vec<String>,
 }
 
 impl AppAgent {
@@ -67,6 +70,7 @@ impl AppAgent {
             secret,
             created_at,
             revoked: false,
+            former: Vec::new(),
         }
     }
 

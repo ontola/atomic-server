@@ -12,6 +12,9 @@ use atomic_lib::{
 
 pub struct Installation {
     pub signing_as: Option<AppAgentKey>,
+    /// The nearest resource of class Installation, whether or not this node
+    /// holds a key for it.
+    pub installation: Option<String>,
 }
 
 /// What an Installation's agent may reach, as its resource lists it.
@@ -148,6 +151,7 @@ pub async fn resolve(db: &Db, drive: &str, entrypoint: &str) -> Result<Installat
         .map_err(|e| e.to_string())?;
     let mut seen = std::collections::HashSet::new();
     let mut signing_as = None;
+    let mut installation = None;
     let mut identities = None;
     loop {
         if seen.len() >= 64 {
@@ -160,6 +164,9 @@ pub async fn resolve(db: &Db, drive: &str, entrypoint: &str) -> Result<Installat
             return Err(format!(
                 "this installation is {status}, not active, so it does not run"
             ));
+        }
+        if installation.is_none() && current.has_class(urls::INSTALLATION) {
+            installation = Some(current.get_subject().to_string());
         }
         if signing_as.is_none() {
             let key = AppAgentKey::new(drive, &current.get_subject().to_string());
@@ -190,7 +197,10 @@ pub async fn resolve(db: &Db, drive: &str, entrypoint: &str) -> Result<Installat
             }
         }
         if current.get_subject().pure_id() == expected {
-            return Ok(Installation { signing_as });
+            return Ok(Installation {
+                signing_as,
+                installation,
+            });
         }
         current = current
             .get_parent(db)
