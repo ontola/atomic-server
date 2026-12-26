@@ -248,6 +248,16 @@ async fn a_script_stays_inside_the_agents_rights() {
     );
     assert_eq!(ran["commits"].as_array().unwrap().len(), 0);
 
+    // The pages of a website change with the tools that check them.
+    let pages = format!("set {folder} '{}={{}}'", atomic_lib::website::DESIGN);
+    let ran = sh(&w, &w.owner, true, &pages).await;
+    assert_ne!(ran["exitCode"], 0, "{ran}");
+    assert!(
+        ran["stderr"].as_str().unwrap().contains("update_website"),
+        "{ran}"
+    );
+    assert_eq!(ran["commits"].as_array().unwrap().len(), 0);
+
     let ran = sh(&w, &w.owner, false, &format!("cat {folder} | jq -r .name")).await;
     assert_eq!(ran["stdout"], "Private\n", "{ran}");
 }
