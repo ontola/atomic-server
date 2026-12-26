@@ -138,7 +138,8 @@ describe('an app the server holds no key for', () => {
   // These go to the node by another way than an ordinary write.
   it.each([
     ['setMarkdown', { subject: 'did:ad:row', markdown: '# Hi' }],
-    ['importFile', { url: 'https://files.example/a.png' }],
+    // On the drive's own server, so without a question about another one.
+    ['importFile', { url: 'https://node.test/a.png' }],
   ])('gets one at its first %s too', async (op, extra) => {
     const store = fakeStore();
     await expect(

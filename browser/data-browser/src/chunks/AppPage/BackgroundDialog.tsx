@@ -17,6 +17,8 @@ export interface BackgroundDeclaration {
   intervalSeconds: number;
   reason: string;
   proxy?: { writeReason?: string };
+  /** The hosts it may copy files from. */
+  importHosts?: string[];
 }
 
 interface BackgroundDialogProps {
@@ -140,6 +142,12 @@ export function BackgroundDialog({
             <li>
               It reaches {platform} through {proxySite} and never sees your
               password.
+            </li>
+          )}
+          {!!declared.importHosts?.length && (
+            <li>
+              It can contact {declared.importHosts.join(', ')}, to copy files
+              into this drive.
             </li>
           )}
           <li>

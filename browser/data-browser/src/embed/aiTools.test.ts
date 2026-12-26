@@ -105,6 +105,20 @@ describe('aiRunTool', () => {
     expect(await error('echo', '[1]')).toMatch(/JSON object/);
   });
 
+  it('points to the web app for a plugin, where the person can be asked', async () => {
+    const run = vi.fn();
+    register({
+      run_plugin: { execute: run },
+      schedule_plugin: { execute: run },
+    });
+
+    for (const name of ['run_plugin', 'schedule_plugin'])
+      expect(JSON.parse(await aiRunTool(name, '{}')).error).toMatch(
+        /open the plugin in the web app/,
+      );
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('reports a tool that moved the page as failed', async () => {
     register({ moves: navigates });
 

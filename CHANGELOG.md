@@ -7,6 +7,18 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Plugins: a schedule or trigger runs the code you approved when you turned it on. When the code or schemas change, it waits until you approve them on the plugin page. Another interval or other settings do not approve new code. Existing schedules and triggers keep working: the code of their first run after this update counts as approved.
+- Plugins: a draft reads only its own drive and what is public. An installed app runs only the version that is installed, and requests to outside services need a release that the plugin uses.
+- The website preview shows tables without search. Search works on the published site. See the [browser changelog](browser/CHANGELOG.md).
+- Flutter app: search and the AI chat are now fully in your language. Some buttons, notices and errors there, and on the home screen, were still in English.
+- Connected AI agents (MCP): an agent such as Claude or ChatGPT can make a website in your drive, with `website create` and `website update`: pages in HTML and CSS that show your tables, documents and pictures. It is told about links that lead nowhere and columns that do not exist. Only you can put it online, with the Publish button.
+- You are asked before an app, or a plugin the assistant wrote, contacts another server. See the [browser changelog](browser/CHANGELOG.md).
+- Looking something up in the database on your device only looks there. The app itself decides when it asks another server. `atomic_lib`: `Db::get_held_resource`.
+- `/plugin-run`, `/plugin-schedule`, `/plugin-trigger` and `/plugin-auto-apply` accept `contacts`, the origins you allowed for a plugin that is still being written. The server refuses one that names another origin. Without the field they work as before.
+- For plugin developers: a background run downloads files (`store.files.importFromUrl`) only from the hosts in `background.importHosts` of `plugin.json`, which the person sees when they turn it on. A plugin that was already on has none: add the hosts to a new release and let people turn it on again. An import follows a redirect to another host only when that host was allowed too. Servers 0.42.3 to 0.42.5 refuse a package with this field, so update your server before you install or update such a plugin.
+- Published websites (self-hosted): a website gets a readable address with its name in it, such as `my-bakery-3fa91c.sites.example.net`. It stays the same when you rename the website, and addresses you shared before keep working. You can also keep updating a website: after 20 versions the oldest one that is not live is removed, where publishing used to stop. A website that you delete or move to the Trash goes offline; restoring it from the Trash puts it back online.
+- Websites are ordinary HTML and CSS pages, which the Assistant writes and which show your tables and documents. See the [browser changelog](browser/CHANGELOG.md).
+
 ## [v0.42.6] - 2026-12-26
 
 - **Sync & devices** has much less text, and offers Cloud Server once, with what it adds and the price. See the [browser changelog](browser/CHANGELOG.md).

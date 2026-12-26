@@ -1,0 +1,344 @@
+[
+  {
+    "name": "a website of two pages and a stylesheet",
+    "files": {
+      "index.html": "<title>Shop</title><link rel=stylesheet href=/style.css><h1>Shop</h1><a href=/about/>About</a> <a href=/about>About</a> <a href=about/index.html#team>Team</a> <a href=#top>Top</a> <a href=mailto:hello@shop.example>Mail</a> <a href=https://shop.example/>Elsewhere</a>",
+      "about/index.html": "<title>About</title><link rel=stylesheet href=../style.css><h1 id=team>Team</h1><a href=/>Home</a><img alt='' src='data:image/gif;base64,R0lGODlhAQABAAAAACw='>",
+      "style.css": "h1 { background: url(\"data:image/svg+xml,<svg/>\"); color: green }"
+    },
+    "problems": []
+  },
+  {
+    "name": "no home page",
+    "files": { "about/index.html": "<title>About</title><h1>About</h1>" },
+    "problems": [
+      { "level": "error", "file": "index.html", "says": "index.html" }
+    ]
+  },
+  {
+    "name": "links that lead nowhere",
+    "files": {
+      "index.html": "<title>Shop</title><a href=/bread/>Bread</a><a href=/nope.html>Nope</a>",
+      "about/index.html": "<title>About</title><a href=../contact/>Contact</a>"
+    },
+    "problems": [
+      { "level": "error", "file": "index.html", "says": "/bread/" },
+      { "level": "error", "file": "index.html", "says": "/nope.html" },
+      { "level": "error", "file": "about/index.html", "says": "../contact/" }
+    ]
+  },
+  {
+    "name": "links to something in the drive, and to a strange address",
+    "files": {
+      "index.html": "<title>Shop</title><a href=atomic:abc>Row</a><a href=did:ad:def>Row</a><a href=ftp://shop.example/list>List</a>"
+    },
+    "problems": [
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "visitors cannot open"
+      },
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "visitors cannot open"
+      },
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "ftp://shop.example/list"
+      }
+    ]
+  },
+  {
+    "name": "files that are not there",
+    "files": {
+      "index.html": "<title>Shop</title><link rel=stylesheet href=/main.css><img alt='' src=/photo.jpg>",
+      "style.css": "h1 { background: url(/paper.png) }"
+    },
+    "problems": [
+      { "level": "error", "file": "index.html", "says": "/main.css" },
+      { "level": "error", "file": "index.html", "says": "/photo.jpg" },
+      { "level": "error", "file": "style.css", "says": "/paper.png" }
+    ]
+  },
+  {
+    "name": "what a page loads from elsewhere",
+    "files": {
+      "index.html": "<title>Shop</title><link rel=stylesheet href=https://fonts.example/a.css><img alt='' src=https://cdn.example/b.png><p style='background:url(//cdn.example/c.png)'>Hi</p>",
+      "style.css": "@import url(https://fonts.example/d.css); h1 { background: url('https://cdn.example/e.png') }"
+    },
+    "problems": [
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "https://fonts.example/a.css"
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "https://cdn.example/b.png"
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "//cdn.example/c.png"
+      },
+      { "level": "warning", "file": "style.css", "says": "@import" },
+      {
+        "level": "warning",
+        "file": "style.css",
+        "says": "https://cdn.example/e.png"
+      }
+    ]
+  },
+  {
+    "name": "scripts, frames and forms",
+    "files": {
+      "index.html": "<title>Shop</title><script>alert(1)</script><iframe src=https://shop.example/></iframe><form action=/send><input name=q></form><button onclick='go()'>Go</button><a href='javascript:go()'>Go</a><noscript>No</noscript>"
+    },
+    "problems": [
+      { "level": "warning", "file": "index.html", "says": "<script>" },
+      { "level": "warning", "file": "index.html", "says": "<iframe>" },
+      { "level": "warning", "file": "index.html", "says": "<form>" },
+      { "level": "warning", "file": "index.html", "says": "<noscript>" },
+      { "level": "warning", "file": "index.html", "says": "onclick" },
+      { "level": "warning", "file": "index.html", "says": "href" }
+    ]
+  },
+  {
+    "name": "no title and a picture without alt",
+    "files": {
+      "index.html": "<h1>Shop</h1><img src='data:image/png;base64,AAAA'>"
+    },
+    "problems": [
+      { "level": "warning", "file": "index.html", "says": "<title>" },
+      { "level": "warning", "file": "index.html", "says": "alt" }
+    ]
+  },
+  {
+    "name": "data in the wrong place",
+    "files": {
+      "index.html": "<title>Shop</title><p data-field=Price></p><template><b>Hi</b></template>"
+    },
+    "problems": [
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "data-field=\"Price\""
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "<template> without data-each"
+      }
+    ]
+  },
+  {
+    "name": "attributes that send or load something",
+    "files": {
+      "index.html": "<title>Shop</title><img alt='' srcset='https://cdn.example/a.png 2x'><a ping=https://count.example/ href=/>Home</a><meta http-equiv=refresh content='0;url=/'>"
+    },
+    "problems": [
+      { "level": "warning", "file": "index.html", "says": "srcset" },
+      { "level": "warning", "file": "index.html", "says": "ping" },
+      { "level": "warning", "file": "index.html", "says": "meta" }
+    ]
+  },
+  {
+    "name": "elements that are removed, with what is in them",
+    "files": {
+      "index.html": "<title>Shop</title><form><a href=/nope/>Send</a></form><object data=/a.pdf></object><base href=/shop/><template><a href=/nope/>Row</a></template>"
+    },
+    "problems": [
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "<form>"
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "<object>"
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "<base>"
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "<template>"
+      }
+    ]
+  },
+  {
+    "name": "what is wrong in what gives way to a value",
+    "files": {
+      "index.html": "<title>Shop</title><p data-field=Name><a href=/nope/>Bread</a><img src=/photo.jpg></p>"
+    },
+    "problems": [
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "data-field=\"Name\""
+      }
+    ]
+  },
+  {
+    "name": "a link that is filled in keeps what is in it",
+    "files": {
+      "index.html": "<title>Shop</title><a data-field=Link><img alt='' src=/photo.jpg></a>"
+    },
+    "problems": [
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "data-field=\"Link\""
+      },
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "/photo.jpg"
+      }
+    ]
+  },
+  {
+    "name": "a picture that is filled in without alt",
+    "files": {
+      "index.html": "<title>Shop</title><img data-field=Photo>"
+    },
+    "problems": [
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "data-field=\"Photo\""
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "alt"
+      }
+    ]
+  },
+  {
+    "name": "other files a page loads",
+    "files": {
+      "index.html": "<title>Shop</title><video poster=https://cdn.example/a.png></video><svg><image href=https://cdn.example/b.png /><use href=#shape /><rect fill='url(https://cdn.example/c.svg)' /></svg>"
+    },
+    "problems": [
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "https://cdn.example/a.png"
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "https://cdn.example/b.png"
+      },
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "https://cdn.example/c.svg"
+      }
+    ]
+  },
+  {
+    "name": "links in the head",
+    "files": {
+      "index.html": "<title>Shop</title><link rel=canonical href=https://shop.example/><link rel=icon href='data:image/png;base64,AAAA'><link rel=preload href=https://cdn.example/a.css>"
+    },
+    "problems": [
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "https://cdn.example/a.css"
+      }
+    ]
+  },
+  {
+    "name": "styles in the page",
+    "files": {
+      "index.html": "<title>Shop</title><style>/* url(/a.png) */ p::before { content: 'url(/b.png)' } p { background: url(/c.png) }</style>"
+    },
+    "problems": [
+      {
+        "level": "error",
+        "file": "index.html",
+        "says": "/c.png"
+      }
+    ]
+  },
+  {
+    "name": "styles written with escapes",
+    "files": {
+      "index.html": "<title>Shop</title>",
+      "style.css": "p { background: u\\72l(https://cdn.example/a.png) } b { background: \\75 rl(https://cdn.example/b.png) } @\\69 mport 'https://cdn.example/c.css';",
+      "more.css": "@i\\6dport 'https://cdn.example/d.css';"
+    },
+    "problems": [
+      {
+        "level": "warning",
+        "file": "style.css",
+        "says": "https://cdn.example/a.png"
+      },
+      {
+        "level": "warning",
+        "file": "style.css",
+        "says": "https://cdn.example/b.png"
+      },
+      {
+        "level": "warning",
+        "file": "style.css",
+        "says": "in a file of the website"
+      },
+      {
+        "level": "warning",
+        "file": "more.css",
+        "says": "in a file of the website"
+      }
+    ]
+  },
+  {
+    "name": "a set of pictures in the styles",
+    "files": {
+      "index.html": "<title>Shop</title>",
+      "style.css": "p { background: image-set('https://cdn.example/a.png' 1x) }"
+    },
+    "problems": [
+      {
+        "level": "warning",
+        "file": "style.css",
+        "says": "image-set"
+      }
+    ]
+  },
+  {
+    "name": "a picture with a name",
+    "files": {
+      "index.html": "<title>Shop</title><img alt='' name=logo src='data:image/png;base64,AAAA'>"
+    },
+    "problems": [
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "name"
+      }
+    ]
+  },
+  {
+    "name": "an animation of an address",
+    "files": {
+      "index.html": "<title>Shop</title><svg><a><animate attributeName=href values=/nope/ /></a></svg>"
+    },
+    "problems": [
+      {
+        "level": "warning",
+        "file": "index.html",
+        "says": "<animate>"
+      }
+    ]
+  }
+]

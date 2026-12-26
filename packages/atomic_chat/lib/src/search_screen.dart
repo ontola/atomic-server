@@ -3,7 +3,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, Perf, tOf;
+    show AppColors, AppColorsExt, Perf, Translate, tOf;
 import 'package:flutter/foundation.dart' show kReleaseMode, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -24,19 +24,29 @@ import 'new_document_sheet.dart';
 
 /// What a search looks for: anything, or one kind (a home section's search).
 enum SearchKind {
-  any('', 'Search', 'Recently opened'),
-  drives('Drives', 'Search drives', 'Drives'),
-  chats('AI chats', 'Search AI chats', 'AI chats'),
-  messages('Messages', 'Search messages', 'Messages');
+  any,
+  drives,
+  chats,
+  messages;
 
   /// The chip next to the field; empty for [any].
-  final String label;
-  final String hint;
+  String label(Translate t) => switch (this) {
+        any => '',
+        drives => t('Drives'),
+        chats => t('AI chats'),
+        messages => t('Messages'),
+      };
+
+  String hint(Translate t) => switch (this) {
+        any => t('Search'),
+        drives => t('Search drives'),
+        chats => t('Search AI chats'),
+        messages => t('Search messages'),
+      };
 
   /// The heading over what is listed before anything is typed.
-  final String heading;
-
-  const SearchKind(this.label, this.hint, this.heading);
+  String heading(Translate t) =>
+      this == any ? t('Recently opened') : label(t);
 
   /// The classes the host's search keeps for this kind (see
   /// [AssistantApi.searchClasses]); empty for [any].
@@ -146,7 +156,7 @@ Future<void> showSearchPalette({
   shell.searching.value = true;
   try {
     await Navigator.of(context, rootNavigator: true).push(_PaletteRoute(
-      barrierLabel: 'Close search',
+      barrierLabel: tOf(context)('Close search'),
       pageBuilder: (dialog, _, __) => ShellScope(
         controller: shell,
         layout: ShellLayout.split,
@@ -660,6 +670,7 @@ class _SearchScreenState extends State<SearchScreen> {
   /// typed.
   Future<void> _loadKind() async {
     final kind = _model.kind;
+    final t = tOf(context);
     try {
       final List<_Item> items = switch (kind) {
         SearchKind.any => const [],
@@ -669,14 +680,14 @@ class _SearchScreenState extends State<SearchScreen> {
                 drive: d.subject,
                 shown: '',
                 subject: d.subject,
-                title: d.name.isEmpty ? 'Untitled drive' : d.name,
+                title: d.name.isEmpty ? t('Untitled drive') : d.name,
                 className: 'Drive',
                 classUrl: '',
                 emoji: d.emoji,
                 picture: d.picture
               )
           ],
-        SearchKind.chats => await _loadChats(kind),
+        SearchKind.chats => await _loadChats(kind, t),
         SearchKind.messages => [
             for (final c in await widget.api.conversations())
               (
@@ -701,7 +712,7 @@ class _SearchScreenState extends State<SearchScreen> {
 
   /// Every AI chat, newest first: the first page shows at once, the rest
   /// joins it as the pages arrive (a thousand chats are twenty pages).
-  Future<List<_Item>> _loadChats(SearchKind kind) async {
+  Future<List<_Item>> _loadChats(SearchKind kind, Translate t) async {
     final items = <_Item>[];
     final known = <String>{};
     while (true) {
@@ -713,7 +724,7 @@ class _SearchScreenState extends State<SearchScreen> {
           drive: widget.drive,
           shown: '',
           subject: c.subject,
-          title: c.name.isEmpty ? 'Untitled chat' : c.name,
+          title: c.name.isEmpty ? t('Untitled chat') : c.name,
           className: 'ai-chat',
           classUrl: aiChatClass,
           emoji: c.emoji,
@@ -919,13 +930,14 @@ class _SearchScreenState extends State<SearchScreen> {
   /// `In: <drive>` with a way back to every drive, while scoped; the kind
   /// looked for (`Drives`) with a way back to everything.
   Widget _scopeLabel(BuildContext context) {
+    final t = tOf(context);
     final scope = _model.scope;
     final kind = _model.kind;
     if (kind != SearchKind.any) {
       return _chip(context,
           key: const Key('search-kind'),
-          text: kind.label,
-          clear: 'Search everything',
+          text: kind.label(t),
+          clear: t('Search everything'),
           onClear: _clearKind);
     }
     if (scope == null) return const SizedBox.shrink();
@@ -934,11 +946,11 @@ class _SearchScreenState extends State<SearchScreen> {
             .map((d) => d.name)
             .where((n) => n.isNotEmpty)
             .firstOrNull ??
-        'this drive';
+        t('this drive');
     return _chip(context,
         key: const Key('search-scope'),
-        text: 'In: $name',
-        clear: 'Search all drives',
+        text: t('In: {name}', {'name': name}),
+        clear: t('Search all drives'),
         onClear: _clearScope);
   }
 
@@ -995,11 +1007,11 @@ class _SearchScreenState extends State<SearchScreen> {
               duration: const Duration(milliseconds: 120),
               child: Semantics(
                 button: true,
-                label: 'Clear search',
+                label: tOf(context)('Clear search'),
                 excludeSemantics: true,
                 child: IconButton(
                   key: const Key('search-clear'),
-                  tooltip: 'Clear search',
+                  tooltip: tOf(context)('Clear search'),
                   icon: Icon(Icons.close, size: 20, color: c.textSecondary),
                   onPressed: _clearText,
                 ),
@@ -1036,13 +1048,13 @@ class _SearchScreenState extends State<SearchScreen> {
             children: [
               if (back)
                 Semantics(
-                  label: 'Back',
+                  label: tOf(context)('Back'),
                   excludeSemantics: true,
                   button: true,
                   child: IconButton(
                     key: const Key('search-back'),
                     icon: const Icon(Icons.arrow_back, size: 24),
-                    tooltip: 'Back',
+                    tooltip: tOf(context)('Back'),
                     constraints:
                         const BoxConstraints(minWidth: 48, minHeight: 48),
                     padding: const EdgeInsets.all(12),
@@ -1072,7 +1084,7 @@ class _SearchScreenState extends State<SearchScreen> {
                             onSubmitted: (_) => _openBest(),
                             onChanged: _changed,
                             decoration: InputDecoration(
-                              hintText: kind.hint,
+                              hintText: kind.hint(tOf(context)),
                               filled: true,
                               fillColor: c.bg1,
                               border: OutlineInputBorder(
@@ -1142,7 +1154,7 @@ class _SearchScreenState extends State<SearchScreen> {
             return Padding(
               padding: EdgeInsets.fromLTRB(
                   palette ? 32 : 16, palette ? 4 : 12, 16, 4),
-              child: Text(_model.kind.heading,
+              child: Text(_model.kind.heading(tOf(context)),
                   style: TextStyle(
                       color: c.textSecondary,
                       fontSize: 13,
@@ -1166,8 +1178,17 @@ class _SearchScreenState extends State<SearchScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Nothing found for “${_model.query}”'
-                '${_model.kind != SearchKind.any ? ' in ${_model.kind.label}' : _model.scope == null ? '' : ' in this drive'}',
+                _model.kind != SearchKind.any
+                    ? tOf(context)('Nothing found for “{query}” in {kind}', {
+                        'query': _model.query,
+                        'kind': _model.kind.label(tOf(context))
+                      })
+                    : _model.scope == null
+                        ? tOf(context)('Nothing found for “{query}”',
+                            {'query': _model.query})
+                        : tOf(context)(
+                            'Nothing found for “{query}” in this drive',
+                            {'query': _model.query}),
                 key: const Key('search-nothing-found'),
                 textAlign: TextAlign.center,
                 style: TextStyle(color: c.textSecondary),
@@ -1175,7 +1196,7 @@ class _SearchScreenState extends State<SearchScreen> {
               if (_model.scope != null)
                 TextButton(
                   onPressed: _clearScope,
-                  child: const Text('Search all drives'),
+                  child: Text(tOf(context)('Search all drives')),
                 ),
             ],
           ),
@@ -1209,7 +1230,7 @@ class _SearchScreenState extends State<SearchScreen> {
       // The phone has no bar: its back arrow sits left of the field.
       appBar: sidebar
           ? AppTopBar(
-              title: 'Search',
+              title: tOf(context)('Search'),
               leading:
                   BackButton(onPressed: () => _shell!.showList(ShellPage.home)),
             )
@@ -1259,7 +1280,9 @@ class _SearchScreenState extends State<SearchScreen> {
           ? IconButton(
               key: Key('search-in-drive-${i.subject}'),
               icon: const Icon(Icons.manage_search),
-              tooltip: 'Search in ${i.title.isEmpty ? 'this drive' : i.title}',
+              tooltip: i.title.isEmpty
+                  ? tOf(context)('Search in this drive')
+                  : tOf(context)('Search in {name}', {'name': i.title}),
               constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
               onPressed: () => _searchInDrive(i.subject),
             )

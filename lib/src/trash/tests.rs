@@ -189,6 +189,37 @@ async fn is_trashed_is_direct_by_default_and_walks_ancestors_when_deep() {
     ));
 }
 
+/// The Trash that counts is that of the drive a resource is in now.
+#[tokio::test]
+#[timeout(120000)]
+async fn is_in_trash_follows_a_folder_to_another_drive() {
+    let (store, drive) = setup("moved").await;
+    let other = crate::test_utils::create_test_drive(&store)
+        .await
+        .unwrap()
+        .to_string();
+    let outer = folder(&store, &drive, "Outer").await;
+    let leaf = folder(&store, &outer, "Leaf").await;
+    let in_trash = async || is_in_trash(&store, &get(&store, &leaf).await);
+
+    assert!(!in_trash().await);
+    assert!(trash(&store, &outer, &drive).await.unwrap());
+    assert!(in_trash().await);
+    restore(&store, &outer, &drive).await.unwrap();
+    assert!(!in_trash().await);
+
+    let mut moved = get(&store, &outer).await;
+    apply_restore(&mut moved, &other).unwrap();
+    moved.save(&store).await.unwrap();
+    assert!(!in_trash().await);
+    assert!(trash(&store, &outer, &other).await.unwrap());
+    assert!(in_trash().await);
+
+    let folder = peek_trash_folder(&store, &other).unwrap();
+    assert!(!is_in_trash(&store, &get(&store, &folder).await));
+    assert!(!is_in_trash(&store, &get(&store, &other).await));
+}
+
 #[tokio::test]
 #[timeout(120000)]
 async fn is_trashed_survives_parent_cycles() {

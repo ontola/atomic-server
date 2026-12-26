@@ -5,6 +5,7 @@ import {
   core,
   dataBrowser,
   forms,
+  NativeClientDb,
   Resource,
   server,
   Store,
@@ -113,6 +114,7 @@ beforeEach(() => {
 function person(allow: string[] = []) {
   const granted: string[] = [];
   const asked: string[] = [];
+  const contacts: string[] = [];
   const consent = readConsent(
     () => granted,
     async root => {
@@ -121,9 +123,18 @@ function person(allow: string[] = []) {
 
       return allow.includes(root);
     },
+    {
+      granted: () => contacts,
+      ask: async origin => {
+        asked.push(origin);
+        if (allow.includes(origin)) contacts.push(origin);
+
+        return allow.includes(origin);
+      },
+    },
   );
 
-  return { consent, granted, asked };
+  return { consent, granted, asked, contacts };
 }
 
 const run = (
@@ -398,6 +409,151 @@ it('an Installation on a server does not name its own agent for reads', async ()
   });
   add(TABLE, { [parent]: OTHER_DRIVE, [write]: ['atomic:agent:someoneElse'] });
   await expect(run('get', { subject: ROW })).rejects.toThrow();
+});
+
+describe.each([false, true])('another server, unhosted: %s', without => {
+  const API = 'https://api.example.com';
+  const requested = () =>
+    vi
+      .mocked(store.getResource)
+      .mock.calls.map(([subject]) => subject)
+      .filter(subject => !subject.startsWith('atomic:'));
+
+  beforeEach(() => {
+    unhosted = without;
+  });
+
+  it.each<[string, object]>([
+    ['get', { subject: `${API}/a` }],
+    ['get', { subject: `http://localhost:9883/path?path=${API}/a` }],
+    ['getMany', { subjects: [`${API}/a`, `${API}/b`] }],
+    ['readFile', { subject: `${API}/a` }],
+    ['getMarkdown', { subject: `${API}/a` }],
+    ['readMarkdown', { subject: `${API}/a` }],
+    ['query', { property: parent, value: `${API}/a` }],
+    ['query', { property: `${API}/a`, value: 'x' }],
+    ['query', { filters: [{ property: `${API}/a`, value: 'x' }] }],
+    ['query', { class: `${API}/a` }],
+    ['search', { text: 'x', parents: [`${API}/a`] }],
+    ['create', { isA: [`${API}/a`], propVals: {} }],
+    ['create', { propVals: { [`${API}/a`]: 'x' } }],
+    ['save', { subject: MINE, propVals: { [`${API}/a`]: 'x' } }],
+    ['apply', { intents: [{ op: 'create', set: { [`${API}/a`]: 'x' } }] }],
+  ])('%s %j asks before anything is fetched', async (op, args) => {
+    const { consent, asked } = person();
+    const answer = await run(op, args, consent).catch(e => e);
+
+    if (op === 'getMany')
+      expect(answer).toEqual([
+        expect.objectContaining({ error: expect.stringContaining('contact') }),
+        expect.objectContaining({ error: expect.stringContaining('contact') }),
+      ]);
+    else expect(answer).toMatchObject({ code: 'forbidden' });
+    expect(asked).toEqual([API]);
+    expect(requested()).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('takes an address without a scheme for what it is', async () => {
+    const { consent, asked } = person();
+
+    await expect(
+      run('get', { subject: '//api.example.com/a' }, consent),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(asked).toEqual(['http://api.example.com']);
+  });
+
+  it('writes nowhere there, so that is no question', async () => {
+    const { consent, asked } = person();
+
+    for (const [op, args] of [
+      ['save', { subject: `${API}/a`, propVals: { [name]: 'x' } }],
+      ['create', { parent: `${API}/a`, propVals: { [name]: 'x' } }],
+    ] as const)
+      await expect(run(op, args, consent)).rejects.toThrow();
+    expect(asked).toEqual([]);
+    expect(requested()).toEqual([]);
+  });
+
+  it('asks once for each host, and again when it is taken back', async () => {
+    const { consent, asked, contacts } = person([API, `${API}/a`]);
+
+    await expect(run('get', { subject: `${API}/a` }, consent)).rejects.toThrow(
+      'Not found',
+    );
+    await run('get', { subject: `${API}/b?q=1` }, consent).catch(() => {});
+    expect(asked).toEqual([API]);
+    expect(requested()).toContain(`${API}/a`);
+
+    contacts.length = 0;
+    await run('get', { subject: `${API}/a` }, consent).catch(() => {});
+    expect(asked).toEqual([API, API]);
+  });
+
+  it('does not ask for what needs no other server', async () => {
+    const { consent, asked } = person();
+    add(`${API}/stored`, { [parent]: APP });
+
+    await run('get', { subject: `${API}/stored` }, consent);
+    // Terms in this build, and an id that only says which drive it is in.
+    for (const subject of [
+      name,
+      dataBrowser.classes.table,
+      `did:ad:gone?drive=${API}/drive`,
+      'http://localhost:9883/gone',
+    ])
+      await run('get', { subject }, consent).catch(() => {});
+    expect(asked).toEqual([]);
+  });
+
+  it('asks in the Flutter app too, before the host contacts a server', async () => {
+    const lookups: unknown[] = [];
+    const db = new NativeClientDb({
+      call: async (method, args) => {
+        if (method === 'init') return true;
+        if (method === 'getResourcesWithSnapshots')
+          return (args[0] as string[]).map(() => ({}));
+        if (method === 'outboxEntries') return [];
+        if (method === 'fetchMissing') lookups.push(args[0]);
+
+        return null;
+      },
+    });
+    store = new Store({
+      serverUrl: 'https://embed.invalid',
+      connect: false,
+      noServer: true,
+    });
+    store.setClientDb(db);
+    await db.waitForInit();
+    add(DRIVE, { [isA]: [server.classes.drive], [write]: [ME] });
+    add(APP, { [parent]: DRIVE, [name]: 'App' });
+
+    const refusing = person();
+    await expect(
+      run('get', { subject: `${API}/a?q=1` }, refusing.consent),
+    ).rejects.toThrow('has not allowed');
+    expect(refusing.asked).toEqual([API]);
+    expect(lookups).toEqual([]);
+
+    const allowing = person([API]);
+    await run('get', { subject: `${API}/a?q=1` }, allowing.consent).catch(
+      () => {},
+    );
+    expect(lookups).toEqual([`${API}/a?q=1`]);
+  });
+
+  it('asks for a shared vocabulary beyond what is in this build', async () => {
+    const { consent, asked } = person();
+
+    await run('get', { subject: `${name}?q=1` }, consent).catch(() => {});
+    await run(
+      'get',
+      { subject: 'https://atomicdata.dev/not/in/this/build' },
+      consent,
+    ).catch(() => {});
+    expect(asked).toEqual(['https://atomicdata.dev']);
+  });
 });
 
 describe('readConsent', () => {

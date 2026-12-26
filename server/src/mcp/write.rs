@@ -65,7 +65,9 @@ impl<'a> Writer<'a> {
     }
 
     async fn submit(&self, commit: atomic_lib::Commit) -> Result<(), String> {
-        submit_commit(self.appstate, self.origin, commit).await
+        check_change(&self.appstate.store, &commit).await?;
+        check_is_hosted(&self.appstate.store, &commit).await?;
+        apply_commit(self.appstate, self.origin, commit).await
     }
 
     /// The drive a resource lives in: the top of its parent chain.
@@ -331,6 +333,28 @@ pub async fn check_keeps_sharing(
         Err(e) => Err(e.to_string()),
     }
 }
+
+/// [`check_keeps_sharing`], and the files of a website only change with the
+/// `website` command, which checks them first.
+pub async fn check_change(
+    store: &atomic_lib::Db,
+    commit: &atomic_lib::Commit,
+) -> Result<(), String> {
+    let change = atomic_lib::verbs::change_of(store, commit)
+        .await
+        .map_err(|e| e.to_string())?;
+    if change.shares {
+        return Err(SHARING_REFUSED.into());
+    }
+    if change.touches(atomic_lib::website::DESIGN) {
+        return Err(WEBSITE_REFUSED.into());
+    }
+    Ok(())
+}
+
+/// What a connection is told when it writes the files of a website itself.
+const WEBSITE_REFUSED: &str = "The pages of a website cannot be written like this. \
+     Use website create or website update in sh, which also check them: website --help.";
 
 /// A write to a drive this server does not host is refused before it reaches
 /// the store, in words a model can act on. The store refuses it too, but with

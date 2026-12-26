@@ -202,9 +202,28 @@ pub const WEB_SHARING_REFUSED: &str = "A script cannot change the grants of a re
 /// tidying up. The rights check still decides whether the agent may write
 /// in both places.
 pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
+    Ok(change_of(db, commit).await?.shares)
+}
+
+/// What a commit would change.
+#[derive(Default)]
+pub struct Change {
+    properties: HashSet<String>,
+    /// See [`changes_sharing`].
+    pub shares: bool,
+}
+
+impl Change {
+    /// Whether the value of this property changes.
+    pub fn touches(&self, property: &str) -> bool {
+        self.properties.contains(property)
+    }
+}
+
+pub async fn change_of(db: &Db, commit: &Commit) -> AtomicResult<Change> {
     // A destroy changes no grant; the store's rights check decides it.
     if commit.destroy == Some(true) && commit.loro_update.is_none() {
-        return Ok(false);
+        return Ok(Change::default());
     }
     let classes = |resource: &Resource| {
         resource
@@ -219,21 +238,22 @@ pub async fn changes_sharing(db: &Db, commit: &Commit) -> AtomicResult<bool> {
     };
     let was_drive = classes(&before).iter().any(|c| c == urls::DRIVE);
     let applied = commit.apply_changes(before).await?;
-    let changes = |property: &str| {
-        applied.changed_props.contains(property)
-            || applied.changed_property_keys.iter().any(|k| k == property)
-    };
-    if [urls::READ, urls::WRITE, urls::APPEND]
-        .into_iter()
-        .any(changes)
-    {
-        return Ok(true);
-    }
+    let properties: HashSet<String> = applied
+        .changed_props
+        .iter()
+        .chain(&applied.changed_property_keys)
+        .cloned()
+        .collect();
+    let changes = |property: &str| properties.contains(property);
     let is_drive = was_drive
         || classes(&applied.resource_new)
             .iter()
             .any(|c| c == urls::DRIVE);
-    Ok(is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes))
+    let shares = [urls::READ, urls::WRITE, urls::APPEND]
+        .into_iter()
+        .any(changes)
+        || (is_drive && [urls::PARENT, urls::DRIVE_PROP].into_iter().any(changes));
+    Ok(Change { properties, shares })
 }
 
 /// A script with the short refs an assistant is given (`#<start of a

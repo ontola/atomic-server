@@ -13,6 +13,7 @@ import {
   withoutEarlierThinking,
 } from './toolHistory';
 import { batchDeltas } from './batchDeltas';
+import { withCurrentTime } from './currentTime';
 import { usageMetadata } from './usageMetadata';
 import { trimToContext, type Trimmed } from './trimToContext';
 import { AIProvider } from '@components/AI/aiContstants';
@@ -90,7 +91,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
         this.options.model.provider === AIProvider.Ollama
           ? this.getModel(this.options.model)
           : hostedVoiceModel(),
-      messages: await modelMessagesWithToolRecovery(prepared),
+      messages: await this.modelMessages(prepared),
       system,
       tools: this.options.tools,
       prepareStep: await this.keepWithinContext(system),
@@ -122,7 +123,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     const system = await this._prepareSystemPrompt(agent.systemPrompt);
     const trim = await this.keepWithinContext(system);
 
-    const messages = await modelMessagesWithToolRecovery(transformedMessages);
+    const messages = await this.modelMessages(transformedMessages);
 
     const result = streamText({
       messages:
@@ -164,6 +165,15 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
 
   public async reconnectToStream(): Promise<ReadableStream<UIMessageChunk> | null> {
     return null;
+  }
+
+  /** The history for the model, with the time unless the prompt gives it. */
+  private async modelMessages(messages: AtomicUIMessage[]) {
+    const history = await modelMessagesWithToolRecovery(messages);
+
+    return this.options.selectedAgent.systemPrompt.includes('{{timestamp}}')
+      ? history
+      : withCurrentTime(history);
   }
 
   private async keepWithinContext(

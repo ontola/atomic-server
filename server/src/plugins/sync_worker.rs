@@ -154,6 +154,7 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
                 .map_err(|e| e.to_string())?
                 .manifest,
         )?,
+        contacts: None,
     };
     host.validate_binding().await?;
     // Before anything is saved, and before `plugin-sync/*` is locked.
@@ -285,6 +286,7 @@ export async function run(ctx) {{
             plugin: f.plugin.clone(),
             for_agent: ForAgent::AgentSubject(actor.as_str().into()),
             manifest: Manifest::parse(declaration).unwrap(),
+            contacts: None,
         };
         let preview =
             sync_session::preview(db, &f.drive, &f.plugin, &release, json!({}), host.clone())
@@ -403,6 +405,7 @@ export async function run(ctx) {{
             for_agent: ForAgent::AgentSubject(actor.as_str().into()),
             manifest: Manifest::parse(json!({"schemaVersion":1,"secrets":[],"operations":[]}))
                 .unwrap(),
+            contacts: None,
         };
         let preview =
             sync_session::preview(db, &f.drive, &f.plugin, &release, json!({}), host.clone())
