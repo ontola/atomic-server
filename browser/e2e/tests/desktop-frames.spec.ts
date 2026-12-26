@@ -34,6 +34,7 @@ const BOOKMARK = 'https://atomicdata.dev/class/Bookmark';
  */
 test.describe('frames in the desktop app', () => {
   const servers: Server[] = [];
+  const pages: Page[] = [];
 
   test.beforeEach(async ({ page }, testInfo) => {
     test.setTimeout(240_000);
@@ -42,6 +43,9 @@ test.describe('frames in the desktop app', () => {
   });
 
   test.afterEach(async () => {
+    // Before its server stops: it may still be loading something.
+    for (const page of pages.splice(0)) await page.close();
+
     for (const server of servers.splice(0)) {
       server.closeAllConnections();
       server.close();
@@ -57,6 +61,7 @@ test.describe('frames in the desktop app', () => {
     const { origin, server } = await serveDesktopPage(csp);
     servers.push(server);
     const page = await (await browser.newContext()).newPage();
+    pages.push(page);
     await page.route('**/api/**', route => route.fulfill({ status: 204 }));
     await pretendToBeTheApp(page);
     await page.addInitScript(catalog => {
@@ -238,8 +243,6 @@ test.describe('frames in the desktop app', () => {
       });
       await model.next();
       await expect(desktop.page.getByText('Klaar.')).toBeVisible();
-      // Before its server stops: it may still be loading something.
-      await desktop.page.close();
     } finally {
       model.close();
     }
