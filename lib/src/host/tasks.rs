@@ -17,7 +17,9 @@ mod add;
 mod list;
 mod routines;
 
-pub use add::{add_task, refine_task, Refinement};
+pub use add::{
+    add_task, add_to_drive, refine_task, schedule_values, Added, NewTable, NewTask, Refinement,
+};
 pub use list::{is_task, list_tasks, mark_done};
 
 use super::{

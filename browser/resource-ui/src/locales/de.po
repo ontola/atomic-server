@@ -843,6 +843,7 @@ msgstr "Konto erstellen und annehmen"
 msgid "I already have an account"
 msgstr "Ich habe bereits ein Konto"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -1781,6 +1782,7 @@ msgstr "Wert bearbeiten"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
@@ -3011,14 +3013,14 @@ msgstr "Änderungen konnten nicht gespeichert werden"
 msgid "Review Edits"
 msgstr "Änderungen prüfen"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "Änderung"
 msgstr[1] "Änderungen"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "{0} {1} prüfen"
 
@@ -9302,6 +9304,7 @@ msgstr "Dein Konto konnte diese Sicherung nicht entsperren."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "Diese Anmeldung ist abgelaufen. Wähle eine Option, um erneut zu beginnen."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "Dein Konto ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut."
@@ -12698,6 +12701,7 @@ msgid "The model finished without writing an answer."
 msgstr "Das Modell wurde beendet, ohne eine Antwort zu schreiben."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Details"
@@ -18772,6 +18776,31 @@ msgstr "In einem anderen Laufwerk erstellen, jetzt {0}"
 msgid "Create in another drive"
 msgstr "In einem anderen Laufwerk erstellen"
 
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "Diese App wurde gerade geändert. Lade neu, um sie zu öffnen."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama konnte nicht lesen, was das Modell geschrieben hat, oder hat mittendrin aufgehört ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Die App wird ausprobiert"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "Sie konnte nicht geöffnet werden."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "Was du gerade getan hast, hat vielleicht nicht funktioniert."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Das Modell wurde mittendrin gestoppt, weil die Antwort zu lang wurde."
+
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "Du brauchst das Secret dieser Identität oder ein Gerät, auf dem sie vorhanden ist."
@@ -18795,3 +18824,63 @@ msgstr "Sie ist weder auf diesem Gerät noch auf dem Server. Möglicherweise wur
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Sie ist nicht auf diesem Gerät, und ihr Laufwerk hat keinen Server, der gefragt werden kann. Möglicherweise wurde sie gelöscht, oder ein anderes Gerät muss sie noch synchronisieren."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
+msgstr "Kein Server hostet dieses Laufwerk, daher kann diese Website nicht veröffentlicht werden. Du kannst sie weiterhin bearbeiten und in der Vorschau ansehen."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
+msgstr "Das Veröffentlichen von Websites ist auf diesem Server nicht eingeschaltet. Du kannst diese Website weiterhin bearbeiten und in der Vorschau ansehen."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert, und ihr Server ist nicht erreichbar. Versuche es erneut, sobald du verbunden bist."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert, und ihr Laufwerk hat keinen Server, der gefragt werden kann. Ein anderes Gerät muss ihn noch synchronisieren."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert, und dieses Konto kann ihn nicht lesen. Bitte um Freigabe."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert und wurde nicht gefunden. Möglicherweise wurde er gelöscht."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Diese App ist noch nicht vollständig auf diesem Gerät"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Code aus der E-Mail"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Anmeldung läuft"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "Wir haben eine E-Mail an <0/> gesendet. Öffne den Link darin oder gib hier den Code ein. Der Code gilt 10 Minuten."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Sending"
+msgstr "Wird gesendet"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Neue E-Mail senden"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Dieser Code ist nicht richtig. Sieh in der E-Mail nach und versuche es erneut."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "Die Anmeldung mit dem Code ist fehlgeschlagen. Versuche es erneut."

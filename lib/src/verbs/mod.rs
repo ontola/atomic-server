@@ -34,6 +34,7 @@ pub use call::{build_args, call, call_body, list_exports};
 #[cfg(feature = "db")]
 pub use db::{
     changes_sharing, classes_in, expand_refs, CommitGate, DbBackend, Exports, LocalStore,
+    WEB_DESTROY_REFUSED, WEB_SHARING_REFUSED,
 };
 pub use history::{iso_time, log, parse_version, revert, versions, Version};
 #[cfg(feature = "shell")]
@@ -47,7 +48,7 @@ pub use read::{
 pub use tasks::{tasks, TaskFilter, TaskList, TasksOpts};
 pub use write::{
     create, destroy, expects, fetch, json_value, pairs, parse_value, property_value, remove,
-    row_defaults, set, share, subject_arg, CreateOpts, ShareOpts, ROW_DEFAULTS,
+    row_defaults, set, share, subject_arg, typed_values, CreateOpts, ShareOpts, ROW_DEFAULTS,
 };
 
 /// Where the verbs read and write.

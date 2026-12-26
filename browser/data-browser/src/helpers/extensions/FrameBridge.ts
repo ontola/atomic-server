@@ -110,6 +110,11 @@ export class FrameBridge {
     );
   }
 
+  /** Says something to the frame that is no answer. */
+  post(message: unknown): void {
+    this.session().post(message);
+  }
+
   private session(): FrameSession {
     const generation = this.generation;
     const target = this.frame.contentWindow;

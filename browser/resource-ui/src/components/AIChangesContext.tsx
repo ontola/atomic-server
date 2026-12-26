@@ -13,6 +13,8 @@ export type AIChangesContextType = {
   revertResource: (subject: string) => void;
   /** Keep: ends the review of this resource. */
   acceptChanges: (resource: Resource) => Promise<void>;
+  /** Opens the dialog with all edits that are in review. */
+  showReview: () => void;
 };
 
 export const defaultAIChangesValue: AIChangesContextType = {
@@ -22,6 +24,7 @@ export const defaultAIChangesValue: AIChangesContextType = {
   reportAIEdit: () => {},
   revertResource: () => {},
   acceptChanges: () => Promise.resolve(),
+  showReview: () => {},
 };
 
 export const AIChangesContext = createContext<AIChangesContextType>(

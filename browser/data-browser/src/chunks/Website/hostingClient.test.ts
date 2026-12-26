@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { hostingRequest, sameWebsiteOutput } from './hostingClient';
 import { signRequest, type Store } from '@tomic/lib';
-vi.mock('@tomic/lib', () => ({
+vi.mock('@tomic/lib', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tomic/lib')>()),
   signRequest: vi.fn(async () => ({ 'x-atomic-signature': 'proof' })),
   errorMessageFromResponse: (body: string) => body,
 }));
@@ -12,6 +13,7 @@ afterEach(() => {
 const store = {
   getServerUrl: () => 'https://atomic.example',
   getDrive: () => 'did:ad:drive',
+  isUnhostedDrive: () => false,
   getAgent: () => ({ subject: 'owner', privateKey: 'secret' }),
 } as unknown as Store;
 describe('hosting control requests', () => {
