@@ -801,8 +801,9 @@ function AppFrameSession({
         sandbox={check ? 'allow-scripts' : 'allow-scripts allow-modals'}
         // So an app can go full screen (`element.requestFullscreen()`); a
         // frame is not allowed to without it. `allow` alone: Chrome warns
-        // that it overrides a legacy `allowfullscreen` next to it.
-        allow={check ? undefined : 'fullscreen'}
+        // that it overrides a legacy `allowfullscreen` next to it. With `*`,
+        // because the origin of a sandboxed frame is never that of its `src`.
+        allow={check ? undefined : 'fullscreen *'}
         title='App'
       />
     </Wrapper>

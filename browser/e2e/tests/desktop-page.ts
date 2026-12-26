@@ -78,6 +78,8 @@ export async function serveDesktopPage(
       response.writeHead(502).end();
     }
   });
+  // Node closes an idle connection after 5 s, just as the browser may reuse it.
+  server.keepAliveTimeout = 0;
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
 
