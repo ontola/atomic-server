@@ -1188,6 +1188,7 @@ msgstr "Document"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
 msgstr "Synchroniser"
 
@@ -4407,6 +4408,7 @@ msgstr "Plus de champs de profil"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Sign out"
 msgstr "Se déconnecter"
 
@@ -5860,10 +5862,12 @@ msgstr "Impossible de mettre à jour votre clé d’accès. Veuillez réessayer.
 msgid "Use another account"
 msgstr "Utiliser un autre compte"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This account does not have access"
 msgstr "Ce compte n’a pas accès"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you."
 msgstr "Vous êtes connecté, mais ce compte ne peut pas lire cette ressource. Ouvrez-la avec le compte de son propriétaire ou demandez-lui de la partager avec vous."
@@ -8141,6 +8145,7 @@ msgstr "{0} · Déplacé depuis le {1}"
 msgid "Moved from {0}"
 msgstr "Déplacé depuis le {0}"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Cette page n’existe plus"
@@ -8920,6 +8925,7 @@ msgstr "Formulaires"
 msgid "Tag name"
 msgstr "Nom de l’étiquette"
 
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Aucun serveur connecté"
@@ -12051,6 +12057,7 @@ msgstr "Ne pas ajouter, conserver uniquement dans ce navigateur"
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Les scripts s’exécutent sur un serveur, et cet appareil n’en a pas. Ouvrez ce lecteur sur un serveur pour l’exécuter."
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "It was deleted on this device."
 msgstr "Il a été supprimé sur cet appareil."
@@ -14266,6 +14273,7 @@ msgstr "Aucune ontologie dans ce lecteur."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -18311,6 +18319,8 @@ msgstr "Cette page n'est pas enregistrée sur cet appareil et son serveur est in
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This page could not be found"
 msgstr "Cette page est introuvable"
 
@@ -18784,3 +18794,26 @@ msgstr "Ce que vous venez de faire n’a peut-être pas fonctionné."
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "The model was stopped halfway, because its answer got too long."
 msgstr "Le modèle a été arrêté en cours de route, car sa réponse devenait trop longue."
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "You need the secret of that identity, or a device that has it."
+msgstr "Il vous faut le secret de cette identité, ou un appareil qui la possède."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Your account could not be changed. Try again."
+msgstr "Votre compte n'a pas pu être modifié. Réessayez."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Use this browser identity for my account"
+msgstr "Utiliser l'identité de ce navigateur pour mon compte"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Replaces the identity your account has now. Choose this only if the drives in this browser are the ones you want to keep."
+msgstr "Remplace l'identité actuelle de votre compte. Choisissez cette option uniquement si vous voulez garder les drives de ce navigateur."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and the server does not have it either. It may have been deleted."
+msgstr "Elle n’est ni sur cet appareil ni sur le serveur. Elle a peut-être été supprimée."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+msgstr "Elle n’est pas sur cet appareil et son lecteur n’a pas de serveur à interroger. Elle a peut-être été supprimée, ou un autre appareil doit encore la synchroniser."

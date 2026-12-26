@@ -67,6 +67,7 @@ mod val_prop_sub_index;
 pub mod version_vectors;
 
 use std::{
+    borrow::Cow,
     collections::{HashMap, HashSet},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -939,8 +940,9 @@ impl Db {
             let mut transaction = Transaction::new();
             let built = self
                 .build_projection_tx(
-                    &resource,
+                    &mut Cow::Owned(resource),
                     ProjectionOptions::REPLICA,
+                    None,
                     snapshot,
                     &mut transaction,
                 )
@@ -1133,8 +1135,15 @@ impl Db {
                     },
                     ..ProjectionOptions::REPLICA
                 };
+                let mut resource = Cow::Owned(resource);
                 let changed = self
-                    .build_projection_tx(&resource, options, snapshot, &mut transaction)
+                    .build_projection_tx(
+                        &mut resource,
+                        options,
+                        admitted_drive,
+                        snapshot,
+                        &mut transaction,
+                    )
                     .await?;
                 if let Some(changed) = changed {
                     events.extend(
@@ -1148,7 +1157,7 @@ impl Db {
                         .await,
                     );
                 }
-                batched.push(resource);
+                batched.push(resource.into_owned());
             }
             if !batched.is_empty() {
                 self.apply_transaction_with_source(&mut transaction, None, events, false)?;
@@ -1201,9 +1210,10 @@ impl Db {
         snapshot: Option<Vec<u8>>,
     ) -> AtomicResult<()> {
         let mut transaction = Transaction::new();
+        let mut resource = Cow::Borrowed(resource);
         let changed = self
             .build_projection_tx(
-                resource,
+                &mut resource,
                 ProjectionOptions {
                     check_required_props,
                     overwrite_existing,
@@ -1213,10 +1223,12 @@ impl Db {
                         ProjectionIndex::Skip
                     },
                 },
+                None,
                 snapshot,
                 &mut transaction,
             )
             .await?;
+        let resource = &*resource;
         let event = match changed {
             Some(changed) => drive_events::PendingEvent::new(self, resource, false, changed).await,
             None => None,
@@ -1246,11 +1258,14 @@ impl Db {
 
     /// Everything [`Self::persist_resource_projection`] writes for one
     /// resource, appended to `transaction` instead of applied: the index
-    /// entries, the Loro snapshot and the row.
+    /// entries, the Loro snapshot and the row. The row gets the drive the
+    /// resource is in, also when its document has an older one
+    /// ([`Self::drive_past_stamp`]); `resource` is left as the row is.
     async fn build_projection_tx(
         &self,
-        resource: &Resource,
+        resource: &mut Cow<'_, Resource>,
         options: ProjectionOptions,
+        admitted_drive: Option<&str>,
         snapshot: Option<Vec<u8>>,
         transaction: &mut Transaction,
     ) -> AtomicResult<Option<std::collections::BTreeSet<String>>> {
@@ -1258,6 +1273,16 @@ impl Db {
         // However, add_atom uses set_propvals, which skips the validation.
         let subject = self.normalize_subject(resource.get_subject());
         let subject_str = subject.pure_id();
+        let existing = self
+            .get_propvals_canonical(&subject_str)
+            .ok()
+            .map(|(_, pv)| pv);
+        if let Some(drive) = self.drive_past_stamp(resource, existing.as_ref(), admitted_drive) {
+            resource
+                .to_mut()
+                .insert_propval_raw(urls::DRIVE_PROP.into(), Value::AtomicUrl(drive.into()));
+        }
+        let resource: &Resource = resource;
         // Lenses derive values the doc does not hold; the stored row and the
         // indexes carry them like real ones. Only a resource that holds a lens
         // property is copied.
@@ -1276,10 +1301,6 @@ impl Db {
         } else {
             resource
         };
-        let existing = self
-            .get_propvals_canonical(&subject_str)
-            .ok()
-            .map(|(_, pv)| pv);
         if !options.overwrite_existing && existing.is_some() {
             return Err(format!(
                 "Failed to add: '{}', already exists, should not be overwritten.",
@@ -1376,6 +1397,43 @@ impl Db {
         // commit makes.
         self.add_resource_tx(resource, transaction)?;
         Ok(changed)
+    }
+
+    /// The drive a replicated resource is in, when its `drive` stamp names
+    /// another. Moving a folder to another drive leaves the stamps of what is
+    /// in it, until each gets its next commit. Lists, search and rights go by
+    /// the row, so the row gets the right drive now. The document is not
+    /// touched: that would be an edit by this device, which nobody signed and
+    /// every other device would have to take over.
+    ///
+    /// `admitted` is the drive an import found the resource to be in. A later
+    /// write without one keeps the drive of the row for as long as the parents
+    /// still lead there.
+    fn drive_past_stamp(
+        &self,
+        resource: &Resource,
+        existing: Option<&PropVals>,
+        admitted: Option<&str>,
+    ) -> Option<String> {
+        use crate::sync::engine::{chain_to_drive, pure_value, Chain};
+        let stamp = pure_value(self, resource, urls::DRIVE_PROP)?;
+        if stamp == self.normalize_subject(resource.get_subject()).pure_id() {
+            return None;
+        }
+        let drive = match (admitted, existing) {
+            (Some(admitted), _) => admitted.to_string(),
+            (None, Some(row)) => row.get(urls::DRIVE_PROP)?.to_string(),
+            (None, None) => return None,
+        };
+        let drive = self.normalize_subject(&drive.into()).pure_id();
+        let in_drive = || {
+            admitted.is_some()
+                || pure_value(self, resource, urls::PARENT).is_some_and(|parent| {
+                    let chain = chain_to_drive(self, parent, &drive, &|_| None);
+                    matches!(chain, Chain::InDrive)
+                })
+        };
+        (drive != stamp && in_drive()).then_some(drive)
     }
 
     /// Install a sync admission/quota policy (managed nodes). The default is
@@ -6366,6 +6424,8 @@ impl Storelike for Db {
             // id of the envelope the last signed commit kept. Re-applying the
             // doc below rebuilds the propvals, so hold it aside.
             let stored_last_commit = propvals.get(urls::LAST_COMMIT).cloned();
+            // Nor is a `drive` the document is behind on, see `drive_past_stamp`.
+            let stored_drive = propvals.get(urls::DRIVE_PROP).cloned();
             let mut resource = Resource::from_propvals(propvals, res_subject);
             // Authoritative merged CRDT state (full oplog) lives in LoroSnapshots.
             // Propvals may carry a smaller incremental `loroUpdate` from the last commit.
@@ -6391,6 +6451,10 @@ impl Storelike for Db {
                                 error = %e,
                                 "Failed to apply stored Loro snapshot; serving the stored propvals instead"
                             );
+                        }
+                        if let (Some(drive), Ok(_)) = (stored_drive, resource.get(urls::DRIVE_PROP))
+                        {
+                            resource.insert_propval_raw(urls::DRIVE_PROP.into(), drive);
                         }
                     }
                     Err(e) => tracing::warn!(

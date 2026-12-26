@@ -41,7 +41,11 @@ import {
   syncOnboardingBoard,
 } from '../../helpers/tasks/onboardingBoard';
 
-const { start: startProp, end: endProp } = workSchema.properties;
+const {
+  start: startProp,
+  end: endProp,
+  project: projectProp,
+} = workSchema.properties;
 
 const ACTIVE_INTERVAL = 'atomic.taskTimer.localInterval';
 
@@ -184,6 +188,8 @@ function useIntervalState(latest?: string) {
   const row = useResource(latest ?? unknownSubject);
   const [task] = useString(row, dataBrowser.properties.about);
   const [table] = useString(row, core.properties.parent);
+  const [name] = useString(row, core.properties.name);
+  const [drive] = useString(row, projectProp);
   const [startedAt] = useNumber(row, startProp);
   const [endedAt] = useNumber(row, endProp);
   const resource = useResource(task ?? unknownSubject);
@@ -195,6 +201,9 @@ function useIntervalState(latest?: string) {
   return {
     row,
     task,
+    /** What the interval kept of the task, which may not be on this device. */
+    name,
+    drive,
     resource,
     table,
     startedAt,

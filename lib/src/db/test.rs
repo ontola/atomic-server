@@ -6239,8 +6239,9 @@ mod lenses {
         let subject = stored.get_subject().clone();
         let mut transaction = Transaction::new();
         db.build_projection_tx(
-            &Resource::from_propvals(row, subject.clone()),
+            &mut std::borrow::Cow::Owned(Resource::from_propvals(row, subject.clone())),
             crate::db::ProjectionOptions::REPLICA,
+            None,
             db.get_loro_snapshot_bytes(subject.as_str()),
             &mut transaction,
         )
