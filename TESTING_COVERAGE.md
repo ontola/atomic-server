@@ -581,6 +581,14 @@ Save acknowledgement: `browser/lib/src/save-acknowledgement.test.ts` reproduces
 an online genesis POST failure reported as persisted. It verifies pending/backoff
 saves return offline and a later acknowledged retry preserves the subject.
 
+Offline edits in the desktop app on another server than its own node
+(2026-12-26): `browser/lib/src/outbox-client-db.test.ts` ("a native shell with a
+client database") covers queueing, delivery on reconnect and after a restart,
+never sending to the embedded node, a commit without an answer (Chromium and
+WebKit wording), a database that is still opening, and a refused edit that is not
+stored. `native-offline-writes.test.ts` keeps the refusal without a database.
+The database is a fake: the packaged app with a stopped server is a manual check.
+
 Installation prerequisites: `browser/lib/src/plugin-installation.test.ts` checks
 unhosted rejection without a server call, missing server resources, network
 failure and successful server visibility. The provider setup browser flows
