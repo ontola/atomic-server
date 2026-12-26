@@ -23,7 +23,10 @@ test('selected private image renders in a published gallery', async ({
       drive,
     );
     const config = starterWebsite('Bakery gallery');
-    config.pages[0].media = [{ subject: photo, alt: 'Fresh bread' }];
+    config.files['index.html'] = config.files['index.html'].replace(
+      '</main>',
+      `<img data-file="${photo}" alt="Fresh bread"></main>`,
+    );
     const website = await createWebsite(store, drive, config);
 
     return website.subject;

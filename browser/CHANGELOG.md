@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Websites are ordinary HTML and CSS pages. The Assistant writes them in any design, and they show your tables, documents and pictures as they are now, also in a drive without a server. It checks its work: links and columns that do not exist, pictures without a description, pages too wide for a phone. Existing websites keep their pages and show the same content; the search box above a table is gone. What is already published stays as it is until you publish again.
+
 - Websites: **Publish** puts your website online in one click and then shows its link, to copy, open or scan. **Online** shows that link again, and **Update** appears when you changed something. In a drive without a server, or on a server that cannot publish websites, **Publish** explains what is needed. **Prepare release**, **Show release** and **View site** are gone; **Download website** downloads what you see now.
 
 - **Assign to me** is now also next to the Assignees of an opened task, and above its comments when only someone else is assigned. One click adds you. The button in the property table has the same name; it was called "Assign me".

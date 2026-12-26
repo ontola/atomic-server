@@ -45,6 +45,7 @@ cp "$app_page/checkAnswers.js" "$server/assets_tmp/check-answers.js"
 cp "$app_page/checkDriver.js" "$server/assets_tmp/check-driver.js"
 cp "$app_page/appTrySteps.js" "$server/assets_tmp/app-try-steps.js"
 cp "$app_page/appGuide.md" "$server/assets_tmp/app-guide.md"
+cp "$repo/browser/data-browser/src/chunks/Website/websiteGuide.md" "$server/assets_tmp/website-guide.md"
 cp "$repo/browser/lib/src/plugin-schema-terms.json" "$server/assets_tmp/plugin-schema-terms.json"
 
 # Left out of the archive:

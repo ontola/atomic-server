@@ -117,60 +117,22 @@ test('Assistant creates and redesigns a website using existing table content', a
   page,
 }) => {
   test.slow();
-  let tableSubject = '';
   let rowSubject = '';
   let otherSubject = '';
   let documentSubject = '';
-  const config = () => ({
-    version: 1,
-    title: 'Field notes',
-    description: 'Ideas for small gardens',
-    language: 'en',
-    accent: '#315c49',
-    background: '#f5f3eb',
-    font: 'serif',
-    css: 'header{padding:1.5rem 0}.intro{position:sticky;top:2rem}main{padding-top:3rem}h1{font-family:Georgia,serif;font-weight:400}.garden-notes{border-top:4px solid var(--accent);padding-top:1rem}.card{box-shadow:0 6px 24px #20302008}body{background:radial-gradient(ellipse at top left,#e4ebd7,transparent 55%),var(--paper)}',
-    pages: [
-      {
-        path: '/',
-        title: 'Home',
-        sections: [
-          { kind: 'intro', index: 0, span: 'half', className: 'garden-intro' },
-          { kind: 'table', index: 0, span: 'half', className: 'garden-notes' },
-        ],
-        documents: [],
-        tables: [
-          {
-            table: tableSubject,
-            title: 'Growing notes',
-            layout: 'grid',
-            search: true,
-            rows: [rowSubject, otherSubject],
-            columns: [
-              {
-                property: 'https://atomicdata.dev/properties/name',
-                label: 'Note',
-              },
-            ],
-          },
-        ],
-      },
-      {
-        path: '/about/',
-        title: 'About the garden',
-        documents: [documentSubject],
-        tables: [],
-        sections: [
-          { kind: 'intro', index: 0, span: 'half', className: 'about-garden' },
-          {
-            kind: 'document',
-            index: 0,
-            span: 'half',
-            className: 'garden-story',
-          },
-        ],
-      },
-    ],
+  const pageOf = (title: string, main: string) =>
+    `<!doctype html><html lang="en"><head><title>${title}</title><link rel="stylesheet" href="/style.css"></head><body><nav><a href="/">Home</a> <a href="/about/">About the garden</a></nav><main>${main}</main></body></html>`;
+  const sources = () => ({
+    'index.html': pageOf(
+      'Field notes',
+      `<h1>Field notes</h1><p data-resource="${rowSubject}"><span data-field="Name"></span></p><p data-resource="${otherSubject}"><span data-field="Name"></span></p>`,
+    ),
+    'about/index.html': pageOf(
+      'About the garden',
+      `<h1>About the garden</h1><article data-document="${documentSubject}"></article>`,
+    ),
+    'style.css':
+      'body { margin: 0; padding: 1.5rem; color: #23301f; background: #f5f3eb; font-family: Georgia, serif; }',
   });
 
   const websiteFrom = (results: string[]) => {
@@ -185,7 +147,11 @@ test('Assistant creates and redesigns a website using existing table content', a
   const state = await setupScriptedToolCallMocks(
     page,
     [
-      { tool: 'create_website', args: () => ({ config: config() }) },
+      { tool: 'create_website', args: () => ({ name: 'Field notes' }) },
+      {
+        tool: 'update_website',
+        args: results => ({ website: websiteFrom(results), files: sources() }),
+      },
       {
         tool: 'describe_website',
         args: results => ({ website: websiteFrom(results) }),
@@ -194,12 +160,14 @@ test('Assistant creates and redesigns a website using existing table content', a
         tool: 'update_website',
         args: results => ({
           website: websiteFrom(results),
-          config: {
-            ...config(),
-            title: 'The garden notebook',
-            accent: '#a64427',
-            font: 'sans',
-          },
+          edits: [
+            {
+              file: 'index.html',
+              old: '<h1>Field notes</h1>',
+              new: '<h1>The garden notebook</h1>',
+            },
+          ],
+          name: 'The garden notebook',
         }),
       },
     ],
@@ -251,9 +219,8 @@ test('Assistant creates and redesigns a website using existing table content', a
     });
     await other.save();
 
-    return { table: table.subject, row: row.subject, other: other.subject };
+    return { row: row.subject, other: other.subject };
   });
-  tableSubject = fixture.table;
   rowSubject = fixture.row;
   otherSubject = fixture.other;
   // No chat was open in this tab yet, so the panel has to be opened before the
@@ -266,8 +233,7 @@ test('Assistant creates and redesigns a website using existing table content', a
   await expect(
     page.getByText('The website design is ready to preview.'),
   ).toBeVisible({ timeout: 60000 });
-  expect(state.toolResults.join('\n')).toContain('checkedPages');
-  expect(state.toolResults.join('\n')).toContain('updated');
+  expect(state.toolResults.at(-1)).toContain('"status":"ok"');
   const subject = await page.evaluate(() => {
     let found = '';
     window.store.resources.forEach(resource => {
@@ -304,10 +270,6 @@ test('Assistant creates and redesigns a website using existing table content', a
     preview.getByRole('heading', { name: 'The garden notebook', exact: true }),
   ).toBeVisible();
   await expect(preview.getByText('Sow spinach in September')).toBeVisible();
-  // The table is there in full; searching it is for the published site.
-  const searchNote = preview.getByText('Search works on the published site.');
-  await expect(searchNote).toBeVisible();
-  await expect(preview.locator('iframe')).toHaveCount(0);
   await expect(preview.getByText('PRIVATE FIELD MUST NOT EXPORT')).toHaveCount(
     0,
   );
@@ -319,7 +281,7 @@ test('Assistant creates and redesigns a website using existing table content', a
     preview.getByRole('heading', { name: 'About the garden', exact: true }),
   ).toBeVisible();
   await preview.getByRole('link', { name: 'Home', exact: true }).click();
-  await expect(searchNote).toBeVisible();
+  await expect(preview.getByText('Sow spinach in September')).toBeVisible();
   await publishWebsite(page);
   // What the public gets, read from the server: the chosen rows and fields only.
   const publicFiles = await page.evaluate(async () => {

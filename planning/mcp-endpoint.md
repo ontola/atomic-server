@@ -374,6 +374,37 @@ What stays: who may write an app may report errors on it, so the text in
 `app errors` can be made up, also to talk to the agent that reads it. It is
 data, not instructions, and the command says so. Reports are limited to 20 a minute per agent.
 
+## Websites (built)
+
+The verb `website` of the `sh` tool (`server/src/mcp/website.rs`): `create`,
+`update`, `source`, `check`, `open`, and `--help` with `websiteGuide.md`, the
+guide the assistant in the app has too (`SHARED_FILES`). What is stored is in
+[`website-pages.md`](./website-pages.md).
+
+- **Files** come from the script's scratch space, by name or as a directory
+  (`website update SITE site`), or one from stdin with `--file`. A command of
+  the host could not read those files before; `Host::run_with_files` in
+  `lib/src/shell` hands them over, to read only.
+- **Short refs** in the reference attributes are written out before saving, as
+  `atomic:…` and as the assistant's `#…`. (`app` does not do this for sources.)
+- **One commit per command.** The check runs on the files before they are
+  saved, so what is saved already says whether it is finished
+  (`buildingSince`). A broken website is saved, files that cannot be a website
+  (a wrong path, too large) are not.
+- **The check** (`website_check.rs`) parses with html5ever and follows the rules
+  of the app's build (`cleanWebsite.ts`, `buildWebsite.ts`); a rule that changes
+  there has to change here. It reads no rows, so an address in a row that is
+  no address, or a table with more than 500 rows, is only noticed in the app.
+  Neither does it see `image-set()` or escapes in CSS. Parts of a page
+  that a link names and that are not there are only reported here.
+  The parser gets the page in parts and reads the script's clock in between:
+  deeply nested elements would keep it busy for minutes.
+- **Never public.** Publishing takes a request signed by a person, for which
+  there is no command. `create` and `update` refuse a place whose `read` or
+  `write` has the public agent, also when a parent higher up does.
+- **Version 1** and websites on a drive's own terms are not converted here: the
+  person opens and changes them in the app once.
+
 ## Behind a gateway: one address for a provider
 
 A hosting provider wants one MCP address for every customer (directory

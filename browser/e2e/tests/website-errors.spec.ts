@@ -17,12 +17,10 @@ test('unreadable website content reports an error, stops loading and recovers', 
     const { createWebsite, starterWebsite } = window.atomicE2E.websiteModel;
     const store = window.store;
     const config = starterWebsite('Preview error recovery');
-    config.pages[0].media = [
-      {
-        subject: `${store.getServerUrl()}/missing-website-image`,
-        alt: 'Missing photo',
-      },
-    ];
+    config.files['index.html'] = config.files['index.html'].replace(
+      '</main>',
+      `<img data-file="${store.getServerUrl()}/missing-website-image" alt="Missing photo"></main>`,
+    );
 
     return (await createWebsite(store, store.getDrive()!, config)).subject;
   });
@@ -54,12 +52,16 @@ test('unreadable website content reports an error, stops loading and recovers', 
     page.getByRole('button', { name: 'Retry preview', exact: true }),
   ).toBeVisible();
   await page.evaluate(async site => {
-    const { readWebsite, updateWebsite } = window.atomicE2E.websiteModel;
+    const { updateWebsite } = window.atomicE2E.websiteModel;
     const store = window.store;
     const resource = await store.getResource(site);
-    const { config } = await readWebsite(store, store.getDrive()!, resource);
-    config.pages[0].media = [];
-    await updateWebsite(store, store.getDrive()!, resource, config);
+    await updateWebsite(store, store.getDrive()!, resource, config => ({
+      ...config,
+      files: {
+        ...config.files,
+        'index.html': config.files['index.html'].replace(/<img[^>]*>/, ''),
+      },
+    }));
   }, subject);
   await expect(
     page.getByRole('button', { name: 'Publish', exact: true }),
@@ -147,8 +149,7 @@ test('a preview that failed on a slow read comes back without being asked', asyn
   const site = await page.evaluate(async document => {
     const { createWebsite, starterWebsite } = window.atomicE2E.websiteModel;
     const store = window.store;
-    const config = starterWebsite('Recovery bakery');
-    config.pages[0].documents = [document];
+    const config = starterWebsite('Recovery bakery', document);
 
     return (await createWebsite(store, store.getDrive()!, config)).subject;
   }, documentSubject);

@@ -4,6 +4,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const MAX_BYTES: usize = 5_000_000;
+/// The class of a website, and the property with its source as JSON
+/// (`planning/website-pages.md`). Terms of the `website/v1` vocabulary.
+pub const PROJECT_CLASS: &str = "https://atomicdata.dev/website/v1/website-project";
+pub const DESIGN: &str = "https://atomicdata.dev/website/v1/website-design";
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WebsitePackage {

@@ -12,7 +12,7 @@ import { useStore, type Resource } from '@tomic/react';
 import { Button, ButtonSubtle } from '@tomic/ui/components/Button';
 import Field from '@tomic/resource-ui/components/forms/Field';
 import { ShareLink } from '@components/ShareLink';
-import type { WebsiteArtifact } from './renderWebsite';
+import type { WebsiteArtifact } from './websiteExport';
 import { saveWebsiteRelease } from './websiteExport';
 import { WebsiteNeedsHosting } from './WebsiteNeedsHosting';
 import {

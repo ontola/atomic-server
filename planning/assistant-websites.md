@@ -1,3 +1,5 @@
+> Replaced: websites are HTML and CSS files now, see [Websites as ordinary pages](./website-pages.md). The fixed config, the search view and its runtime described below are gone.
+>
 > Follow-up: [Website publishing](./website-publishing.md) adds opt-in self-hosted publication. The prototype results below describe the earlier export-only slice. Managed SaaS activation remains pending.
 
 # Assistant-authored websites: first implementation and abstraction review

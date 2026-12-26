@@ -39,6 +39,7 @@ The assistant (`create_website`, `update_website`, `describe_website`) and conne
 ## Progress
 
 - [x] One Publish button, link in view, readable address
-- [ ] Pages: model, build, conversion of version 1, assistant tools, page view and editing
-- [ ] Commands for connected agents
+- [x] Pages: model, build, conversion of version 1, assistant tools
+- [ ] Pages: page view and editing (`buildWebsite` has an edit mode, `replaceSourceText` changes one text)
+- [x] Commands for connected agents (`server/src/mcp/website.rs`, see `mcp-endpoint.md`)
 - [ ] atomic.place: domain, certificate, settings (atomic-saas)

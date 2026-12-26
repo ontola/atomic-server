@@ -7,9 +7,9 @@ import {
   readWebsiteExport,
   readWebsiteVersion,
   downloadWebsite,
+  type WebsiteArtifact,
 } from './websiteExport';
 import { HostingUnavailableError } from './hostingClient';
-import type { WebsiteArtifact } from './renderWebsite';
 import { WebsitePreview } from './WebsitePreview';
 
 export function WebsiteExportPage({
@@ -53,7 +53,7 @@ export function WebsiteExportPage({
         <>
           <header>
             <div>
-              <h1>{artifact.config.title}</h1>
+              <h1>{artifact.title}</h1>
               <p>
                 Saved version · {new Date(artifact.createdAt).toLocaleString()}
               </p>
@@ -67,7 +67,7 @@ export function WebsiteExportPage({
                 value={pagePath}
                 onChange={event => setPagePath(event.target.value)}
               >
-                {artifact.config.pages.map(page => (
+                {artifact.pages.map(page => (
                   <option key={page.path} value={page.path}>
                     {page.title}
                   </option>

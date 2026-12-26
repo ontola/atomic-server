@@ -1,6 +1,7 @@
 import { createLocalFirstApp, dataBrowser, type Store } from '@tomic/lib';
 import { createPlugin } from '@chunks/PluginRuns/runScript';
-import { createWebsite, starterWebsite } from '@chunks/Website/websiteModel';
+import { starterWebsite } from '@chunks/Website/starterWebsite';
+import { createWebsite } from '@chunks/Website/websiteModel';
 import { finishNewApp } from '@chunks/AppPage/appAgent';
 import { STARTER_APP_SOURCE } from '@chunks/AppPage/starter';
 import type { DriveCreation } from './creationCatalog';

@@ -12,12 +12,9 @@ import {
   useStore,
   type Resource,
 } from '@tomic/react';
-import type { WebsiteArtifact } from './renderWebsite';
-import {
-  commitWebsiteField,
-  pageFields,
-  type WebsiteField,
-} from './websiteInlineEditing';
+import { EDIT } from './buildWebsite';
+import type { WebsiteArtifact } from './websiteExport';
+import { commitWebsiteField, type WebsiteField } from './websiteInlineEditing';
 import { assertPrivateWebsiteParent } from './websiteModel';
 
 const CollaborativeEditor = lazy(() => import('../RTE/CollaborativeEditor'));
@@ -45,14 +42,6 @@ export function WebsiteInlinePreview({
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const page =
-    artifact.config.pages.find(candidate => candidate.path === pagePath) ??
-    artifact.config.pages[0];
-  // The sandbox blocks scripts anyway; dropping the runtime tag avoids a console error per load.
-  const html = artifact.files[`${page.path.slice(1)}index.html`].replace(
-    '<script src="website-runtime.js" defer></script>',
-    '',
-  );
 
   const setup = async (frame: HTMLIFrameElement) => {
     const doc = frame.contentDocument;
@@ -63,22 +52,17 @@ export function WebsiteInlinePreview({
     });
     const style = doc.createElement('style');
     style.textContent =
-      '.tomic-editable{display:inline-block;min-width:1ch;outline:1px dashed var(--accent);outline-offset:3px;cursor:text}.tomic-editable:focus{outline:2px solid var(--accent)}';
+      '.tomic-editable{display:inline-block;min-width:1ch;outline:1px dashed currentColor;outline-offset:3px;cursor:text}.tomic-editable:focus{outline:2px solid currentColor}';
     doc.head.appendChild(style);
-    doc.querySelectorAll('.snapshot-view').forEach(view => view.remove());
     const next: Target[] = [];
 
-    for (const binding of pageFields(page)) {
-      const section = doc.querySelector(
-        `[data-website-table="${binding.tableIndex}"]`,
-      );
-      const rows = section?.querySelectorAll(
-        binding.layout === 'grid' ? 'dl.card' : 'tbody > tr',
-      );
-      const element = rows?.[binding.rowIndex]?.querySelectorAll(
-        binding.layout === 'grid' ? 'dd' : 'td',
-      )[binding.columnIndex];
-      if (!element) continue;
+    for (const element of doc.querySelectorAll(
+      `[${EDIT.property}]:not(a, img)`,
+    )) {
+      const binding = {
+        subject: element.getAttribute(EDIT.resource)!,
+        property: element.getAttribute(EDIT.property)!,
+      };
       const resource = await store.getResource(binding.subject);
       const property = await store.getResource(binding.property);
       const agent = store.getAgent();
@@ -99,11 +83,7 @@ export function WebsiteInlinePreview({
       }
 
       const original = resource.get(binding.property) ?? '';
-      if (
-        !['string', 'number'].includes(typeof original) ||
-        element.textContent !== String(original)
-      )
-        continue;
+      if (!['string', 'number'].includes(typeof original)) continue;
       next.push({
         element,
         field: { ...binding, original: original as string | number },
@@ -112,11 +92,8 @@ export function WebsiteInlinePreview({
 
     const documentTargets: DocumentTarget[] = [];
 
-    for (const [index, subject] of page.documents.entries()) {
-      const element =
-        doc.querySelector(`[data-website-document="${index}"]`) ??
-        doc.querySelectorAll('article')[index];
-      if (!element) continue;
+    for (const element of doc.querySelectorAll(`[${EDIT.document}]`)) {
+      const subject = element.getAttribute(EDIT.document)!;
       const resource = await store.getResource(subject);
       const agent = store.getAgent();
       if (
@@ -152,7 +129,7 @@ export function WebsiteInlinePreview({
     setSaving(true);
     setError('');
     setSaved(false);
-    commitWebsiteField(store, artifact.project, binding.field, value)
+    commitWebsiteField(store, binding.field, value)
       .then(parsed => {
         setTargets(current =>
           current.map(item =>
@@ -169,7 +146,7 @@ export function WebsiteInlinePreview({
       .finally(() => setSaving(false));
   };
 
-  const previewHtml = useWebsitePreviewHtml(html, artifact);
+  const previewHtml = useWebsitePreviewHtml(artifact, pagePath);
 
   if (previewHtml.error)
     return (

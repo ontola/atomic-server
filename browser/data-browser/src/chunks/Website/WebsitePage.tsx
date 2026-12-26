@@ -1,38 +1,44 @@
 import { useCustomContextItems } from '@components/ResourceContextMenu';
 import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
 import styled from 'styled-components';
-import {
-  dataBrowser,
-  useCanWrite,
-  useStore,
-  type Resource,
-} from '@tomic/react';
+import { useCanWrite, useStore, type Resource } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Row, Column } from '@tomic/ui/components/Row';
 import { ResourceRow } from '@tomic/resource-ui/views/ResourceRow';
 import Field from '@tomic/resource-ui/components/forms/Field';
-import { FaPencil, FaPlus } from 'react-icons/fa6';
+import { FaPencil } from 'react-icons/fa6';
 import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
 import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
-import { ResourceSelector } from '@tomic/resource-ui/components/forms/ResourceSelector/index';
 import { useAISidebar, newContextItem } from '@components/AI/AISidebarContext';
 import type { AIAtomicResourceMessageContext } from '@chunks/AI/types';
+import type { WebsiteProblem } from './cleanWebsite';
 import {
   readWebsite,
-  updateWebsite,
   websiteTermValue,
   type WebsiteConfig,
 } from './websiteModel';
 import {
   buildWebsiteArtifact,
   downloadWebsite,
-  selectedSubjects,
+  type WebsiteArtifact,
+  type WebsiteDraft,
 } from './websiteExport';
-import type { WebsiteArtifact } from './renderWebsite';
+import { watchSources } from './websiteContent';
+import { pageFile, referencedSubjects } from './websiteSource';
 import { WebsiteHosting } from './WebsiteHosting';
 import { retryDelayMs } from '@helpers/retryBackoff';
 import { WebsitePreview } from './WebsitePreview';
 import { WebsiteInlinePreview } from './WebsiteInlinePreview';
+
+function assertNoErrors(problems: WebsiteProblem[]) {
+  const errors = problems.filter(({ level }) => level === 'error');
+  if (errors.length > 0)
+    throw new Error(
+      errors
+        .map(({ file, message }) => (file ? `${file}: ${message}` : message))
+        .join('\n'),
+    );
+}
 
 export function WebsitePage({ resource }: { resource: Resource }) {
   const store = useStore();
@@ -40,7 +46,8 @@ export function WebsitePage({ resource }: { resource: Resource }) {
   const canWrite = useCanWrite(resource);
   const { askAI } = useAISidebar();
   const [config, setConfig] = useState<WebsiteConfig>();
-  const [draft, setDraft] = useState<WebsiteArtifact>();
+  const [draft, setDraft] = useState<WebsiteDraft>();
+  const [sources, setSources] = useState<WebsiteDraft['sources']>();
   const [inlineArtifact, setInlineArtifact] = useState<WebsiteArtifact>();
   const [pagePath, setPagePath] = useState('/');
   const [problem, setProblem] = useState('');
@@ -61,8 +68,6 @@ export function WebsitePage({ resource }: { resource: Resource }) {
    * it ends.
    */
   const [refreshing, setRefreshing] = useState(true);
-  const [document, setDocument] = useState<string>();
-  const [addingContent, setAddingContent] = useState(false);
 
   useEffect(() => {
     let previous: string | undefined;
@@ -116,12 +121,16 @@ export function WebsitePage({ resource }: { resource: Resource }) {
     let retry: ReturnType<typeof setTimeout> | undefined;
 
     const build = async () => {
+      // While the assistant is still writing it, errors are to be expected.
+      let unfinished = false;
+
       try {
         const result = await readWebsite(store, drive, resource);
 
         if (!active) return;
 
         setConfig(result.config);
+        unfinished = result.config.buildingSince !== undefined;
         const next = await buildWebsiteArtifact(
           store,
           resource.subject,
@@ -130,15 +139,20 @@ export function WebsitePage({ resource }: { resource: Resource }) {
 
         if (!active) return;
 
-        attempts = 0;
-        reportedProblem.current = '';
-        setProblem('');
         setDraft(previous =>
           previous?.digest === next.digest &&
-          JSON.stringify(previous.config) === JSON.stringify(next.config)
+          JSON.stringify([previous.config, previous.problems]) ===
+            JSON.stringify([next.config, next.problems])
             ? previous
             : next,
         );
+        setSources(next.sources);
+
+        assertNoErrors(next.problems);
+
+        attempts = 0;
+        reportedProblem.current = '';
+        setProblem('');
         setRefreshing(false);
       } catch (error) {
         if (!active) return;
@@ -150,7 +164,7 @@ export function WebsitePage({ resource }: { resource: Resource }) {
         );
         setProblem(failure.message);
 
-        if (reportedProblem.current !== failure.message) {
+        if (!unfinished && reportedProblem.current !== failure.message) {
           reportedProblem.current = failure.message;
           store.notifyError(failure);
         }
@@ -178,7 +192,6 @@ export function WebsitePage({ resource }: { resource: Resource }) {
       clearTimeout(retry);
     };
   }, [store, drive, resource, refresh]);
-  const subjects = config ? JSON.stringify(selectedSubjects(config)) : '[]';
   // Inline editing shows a frozen snapshot, and every keystroke commits. Rebuilding
   // the whole draft on each one starves the editor, so defer until editing ends.
   const inlineEditing = !!inlineArtifact;
@@ -193,25 +206,24 @@ export function WebsitePage({ resource }: { resource: Resource }) {
     }
   }, [inlineEditing]);
   useEffect(() => {
+    if (!sources) return;
     let timer: ReturnType<typeof setTimeout>;
-    const unsubs = (JSON.parse(subjects) as string[]).map(subject =>
-      store.subscribe(subject, () => {
-        if (inlineEditingRef.current) {
-          pendingRefresh.current = true;
+    const stop = watchSources(store, sources, () => {
+      if (inlineEditingRef.current) {
+        pendingRefresh.current = true;
 
-          return;
-        }
+        return;
+      }
 
-        clearTimeout(timer);
-        timer = setTimeout(() => setRefresh(n => n + 1), 150);
-      }),
-    );
+      clearTimeout(timer);
+      timer = setTimeout(() => setRefresh(n => n + 1), 150);
+    });
 
     return () => {
       clearTimeout(timer);
-      unsubs.forEach(unsub => unsub());
+      stop();
     };
-  }, [store, subjects]);
+  }, [store, sources]);
 
   const perform = useCallback(
     async (action: () => Promise<unknown>) => {
@@ -232,7 +244,7 @@ export function WebsitePage({ resource }: { resource: Resource }) {
     () =>
       askAI({
         prompt:
-          /* @wc-ignore */ 'Help me design this website. Read it with describe_website, ask what I want to change, then use update_website. Keep content in its existing Atomic documents and tables.',
+          /* @wc-ignore */ 'Help me design this website. Read it with describe_website, ask what I want to change, then use update_website.',
         context: [
           newContextItem<AIAtomicResourceMessageContext>({
             type: 'atomic-resource',
@@ -264,15 +276,10 @@ export function WebsitePage({ resource }: { resource: Resource }) {
   );
   useCustomContextItems(exportActions);
 
-  const change = (next: WebsiteConfig) =>
-    perform(async () => {
-      await updateWebsite(store, drive, resource, next);
-      setRefresh(n => n + 1);
-    });
-  const currentPage =
-    config?.pages.find(page => page.path === pagePath) ?? config?.pages[0];
-  const file = `${pagePath.slice(1)}index.html`;
-  const html = draft?.files[file] ?? draft?.files['index.html'];
+  const file = pageFile(pagePath);
+  const content = config?.files[file]
+    ? referencedSubjects({ [file]: config.files[file] })
+    : [];
 
   return (
     <Workspace>
@@ -287,9 +294,20 @@ export function WebsitePage({ resource }: { resource: Resource }) {
           <Button
             subtle
             disabled={!draft || busy || !!problem}
-            onClick={() =>
-              setInlineArtifact(inlineArtifact ? undefined : draft)
-            }
+            onClick={() => {
+              if (inlineArtifact) setInlineArtifact(undefined);
+              else if (config)
+                void perform(async () =>
+                  setInlineArtifact(
+                    await buildWebsiteArtifact(
+                      store,
+                      resource.subject,
+                      config,
+                      { edit: true },
+                    ),
+                  ),
+                );
+            }}
           >
             <FaPencil aria-hidden />{' '}
             <span>{inlineArtifact ? 'Done editing' : 'Page edit'}</span>
@@ -325,14 +343,14 @@ export function WebsitePage({ resource }: { resource: Resource }) {
       )}
       <Layout>
         <Controls role='region' aria-label='Website content'>
-          {config && (
+          {draft && (
             <Field label='Page' fieldId='website-page'>
               <select
                 id='website-page'
                 value={pagePath}
                 onChange={event => setPagePath(event.target.value)}
               >
-                {config.pages.map(page => (
+                {draft.pages.map(page => (
                   <option key={page.path} value={page.path}>
                     {page.title}
                   </option>
@@ -340,70 +358,9 @@ export function WebsitePage({ resource }: { resource: Resource }) {
               </select>
             </Field>
           )}
-          {currentPage?.documents.map(subject => (
+          {content.map(subject => (
             <ResourceRow key={subject} subject={subject} clickable />
           ))}
-          {currentPage?.tables.map(table => (
-            <ResourceRow key={table.table} subject={table.table} clickable />
-          ))}
-          {currentPage?.media?.map(media => (
-            <ResourceRow
-              key={media.subject}
-              subject={media.subject}
-              clickable
-            />
-          ))}
-          {canWrite && (
-            <>
-              <Button
-                subtle
-                onClick={() => setAddingContent(true)}
-                disabled={addingContent}
-              >
-                <FaPlus aria-hidden /> <span>Add content</span>
-              </Button>
-              {addingContent && (
-                <Column>
-                  <Field label='Add a document' fieldId='website-document'>
-                    <ResourceSelector
-                      id='website-document'
-                      isA={dataBrowser.classes.documentV2}
-                      value={document}
-                      setSubject={setDocument}
-                      hideCreateOption
-                    />
-                  </Field>
-                  <Button
-                    subtle
-                    disabled={!document || !config || busy}
-                    onClick={() => {
-                      if (!document || !config || !currentPage) return;
-                      void change({
-                        ...config,
-                        pages: config.pages.map(page =>
-                          page.path === currentPage.path
-                            ? {
-                                ...page,
-                                documents: [
-                                  ...new Set([...page.documents, document]),
-                                ],
-                              }
-                            : page,
-                        ),
-                      });
-                      setDocument(undefined);
-                      setAddingContent(false);
-                    }}
-                  >
-                    Add to page
-                  </Button>
-                  <Button subtle onClick={() => setAddingContent(false)}>
-                    Cancel
-                  </Button>
-                </Column>
-              )}
-            </>
-          )}
         </Controls>
         <Preview>
           {refreshing && draft && (
@@ -417,7 +374,7 @@ export function WebsitePage({ resource }: { resource: Resource }) {
               artifact={inlineArtifact}
               pagePath={pagePath}
             />
-          ) : draft && html ? (
+          ) : draft ? (
             <WebsitePreview
               key={`${draft.digest}:${pagePath}`}
               artifact={draft}

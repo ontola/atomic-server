@@ -161,4 +161,36 @@ For a drive that no server hosts nothing is sent.
 An app you make this way has an identity of its own that may only change what is inside the app.
 The agent cannot give anyone else access, and never sees the key of the app.
 
+### Build a website
+
+An agent that may edit a drive can also make a website in it, with the command `website` of the `sh` tool: "make a website for my bakery that shows the menu".
+A website is a set of HTML and CSS files. It can show the rows of a table, the text of a document and pictures from the drive, so what changes often is still changed there.
+
+| Command | What it does |
+| --- | --- |
+| `website --help` | How a website is written |
+| `website create --name "My bakery"` | Makes the website. Whoever opens it sees that it is still being built |
+| `website update SITE index.html style.css` | Adds or replaces files, and checks the whole website. With the name of a directory it takes every `.html` and `.css` file in it, and `--remove PATH` takes a file away |
+| `website source SITE`, `website source SITE --file index.html` | Lists the files, or prints one |
+| `website check SITE` | Says whether the website is `ok` or `broken`, and why |
+| `website open SITE` | The address to open it at |
+
+The files are first written to the scratch space of the script, which is kept between calls:
+
+```sh
+cat > index.html <<'EOF'
+<!doctype html>
+<html lang="en"><head><title>My bakery</title></head>
+<body><ul><template data-each="atomic:<table>"><li data-field="Name"></li></template></ul></body></html>
+EOF
+website update atomic:<website> index.html
+```
+
+The check finds links to pages that are not there, tables, columns and pictures that do not exist or that the agent may not read, and names what is removed from a page, such as scripts and forms.
+It reads the files and does not draw them: whether a page looks right, on a phone too, is for you to see.
+
+The agent cannot put a website online. You do that with the **Publish** button on its page, where you can also click on any text to change it.
+A website lives in a private drive or folder. In a public one the agent is refused, because everyone could read the pages before you publish them.
+A website from before pages were files has to be opened in Atomic once, and changed there, before an agent can work on it.
+
 See [`planning/mcp-endpoint.md`](https://github.com/ontola/atomic-server/blob/develop/planning/mcp-endpoint.md) for how the endpoint works.

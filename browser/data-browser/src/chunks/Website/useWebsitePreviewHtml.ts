@@ -1,56 +1,52 @@
 import { useEffect, useState } from 'react';
 import { useStore } from '@tomic/react';
-import type { WebsiteArtifact } from './renderWebsite';
-import { readWebsiteAsset } from './websiteAssets';
+import { previewHtml } from './previewHtml';
+import { websiteAssetUrls } from './websiteAssetUrls';
+import type { WebsiteArtifact } from './websiteExport';
+import { pageFile } from './websiteSource';
 
-/** Blob URLs are transient preview handles, never stored in HTML releases. */
-export function useWebsitePreviewHtml(html: string, artifact: WebsiteArtifact) {
+/** A page of a built website, ready for the `srcDoc` of a preview frame. */
+export function useWebsitePreviewHtml(
+  artifact: WebsiteArtifact,
+  pagePath: string,
+) {
   const store = useStore();
-  const [resolved, setResolved] = useState<{ html: string; result: string }>();
-  const [failure, setFailure] = useState<{ html: string; message: string }>();
+  const [resolved, setResolved] = useState<{ key: string; html: string }>();
+  const [failure, setFailure] = useState<{ key: string; message: string }>();
   const [attempt, setAttempt] = useState(0);
-  const project = artifact.project;
-  const assetsKey = JSON.stringify(artifact.assets ?? {});
+  const file = Object.hasOwn(artifact.files, pageFile(pagePath))
+    ? pageFile(pagePath)
+    : 'index.html';
+  const key = `${artifact.project} ${artifact.digest} ${file}`;
   useEffect(() => {
     let cancelled = false;
-    const urls: string[] = [];
-    void (async () => {
-      let result = html;
-
-      for (const [path, asset] of Object.entries(
-        JSON.parse(assetsKey) as NonNullable<WebsiteArtifact['assets']>,
-      )) {
-        const blob = await readWebsiteAsset(store, project, asset);
-        if (cancelled) return;
-        const url = URL.createObjectURL(blob);
-        urls.push(url);
-        result = result.replaceAll(`src="/${path}"`, `src="${url}"`);
-      }
-
-      if (!cancelled) {
-        setResolved({ html, result });
+    let revoke = () => {};
+    websiteAssetUrls(store, artifact)
+      .then(assets => {
+        if (cancelled) return assets.revoke();
+        revoke = assets.revoke;
+        setResolved({ key, html: previewHtml(artifact, file, assets.urls) });
         setFailure(undefined);
-      }
-    })().catch(error => {
-      if (!cancelled) {
+      })
+      .catch(error => {
+        if (cancelled) return;
         const cause = new Error(
           `Website preview assets failed: ${String(error)}`,
           { cause: error },
         );
-        setFailure({ html, message: cause.message });
+        setFailure({ key, message: cause.message });
         store.notifyError(cause);
-      }
-    });
+      });
 
     return () => {
       cancelled = true;
-      urls.forEach(url => URL.revokeObjectURL(url));
+      revoke();
     };
-  }, [store, html, project, assetsKey, attempt]);
+  }, [store, artifact, file, key, attempt]);
 
   return {
-    html: resolved?.html === html ? resolved.result : '',
-    error: failure?.html === html ? failure.message : undefined,
+    html: resolved?.key === key ? resolved.html : '',
+    error: failure?.key === key ? failure.message : undefined,
     retry: () => setAttempt(n => n + 1),
   };
 }

@@ -9,12 +9,16 @@ import {
 import {
   createWebsite,
   migrateWebsiteTerms,
-  starterWebsite,
+  setWebsiteBuilding,
   updateWebsite,
+  websiteBuildingSince,
+  websiteConfigSchema,
   websiteTermValue,
   websiteTerms,
   readWebsite,
 } from './websiteModel';
+import { starterWebsite } from './starterWebsite';
+import type { WebsiteConfigV1 } from './convertWebsite';
 
 const DRIVE = 'did:ad:drive';
 const ONTOLOGY = 'did:ad:ontology';
@@ -38,6 +42,7 @@ function fakeResource(subject: string, props: Record<string, unknown> = {}) {
   const values = new Map<string, unknown>(Object.entries(props));
   const resource = {
     subject,
+    stable: {},
     error: undefined,
     loading: false,
     get: (prop: string) => values.get(prop),
@@ -171,10 +176,10 @@ describe('migrate on write', () => {
     const store = asStore(fakeStore());
     const site = legacySite();
 
-    await updateWebsite(store, DRIVE, as(site), {
-      ...config,
+    await updateWebsite(store, DRIVE, as(site), current => ({
+      ...current,
       title: 'Renamed',
-    });
+    }));
 
     expect(site.save).toHaveBeenCalledTimes(1);
     expect(site.getClasses()).toEqual([websiteSchema.classes.project]);
@@ -270,5 +275,104 @@ describe('createWebsite', () => {
     expect(Object.keys(site.getPropVals())).toEqual(
       expect.not.arrayContaining([legacy.design]),
     );
+  });
+});
+
+describe('the files of a website', () => {
+  const withFiles = (files: Record<string, string>) =>
+    websiteConfigSchema.safeParse({ ...config, files }).success;
+
+  it('takes only pages and styles with plain addresses', () => {
+    for (const path of ['index.html', 'our-team/anna/index.html', 'css/a_b.css'])
+      expect(withFiles({ [path]: '' }), path).toBe(true);
+    for (const path of [
+      'about.html',
+      'About/index.html',
+      '../index.html',
+      '/index.html',
+      'a//index.html',
+      'app.js',
+      '.css',
+      '%2e/index.html',
+    ])
+      expect(withFiles({ [path]: '' }), path).toBe(false);
+  });
+
+  it('has limits', () => {
+    const many = (count: number) =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, i) => [`p${i}/index.html`, '']),
+      );
+    expect(withFiles(many(60))).toBe(true);
+    expect(withFiles(many(61))).toBe(false);
+    expect(withFiles({ 'index.html': 'é'.repeat(500_001) })).toBe(false);
+  });
+});
+
+describe('writing', () => {
+  const v1: WebsiteConfigV1 = {
+    version: 1,
+    title: 'Bakery',
+    description: '',
+    language: 'en',
+    accent: '#000000',
+    background: '#ffffff',
+    font: 'sans',
+    css: '',
+    pages: [{ path: '/', title: 'Home', documents: [], tables: [] }],
+  };
+  const siteWith = (design: unknown) =>
+    fakeResource('did:ad:site', {
+      [core.properties.isA]: [websiteSchema.classes.project],
+      [websiteSchema.properties.design]: JSON.stringify(design),
+    });
+  const stored = (site: ReturnType<typeof fakeResource>) =>
+    JSON.parse(String(site.get(websiteSchema.properties.design)));
+
+  it('reads an old design as files and stores that on the next write', async () => {
+    const store = asStore(fakeStore());
+    const site = siteWith(v1);
+    const { config: read } = await readWebsite(store, DRIVE, as(site));
+
+    expect(read.version).toBe(2);
+    expect(Object.keys(read.files)).toEqual(['index.html', 'style.css']);
+    expect(site.set).not.toHaveBeenCalled();
+
+    await updateWebsite(store, DRIVE, as(site), c => c);
+    expect(site.save).not.toHaveBeenCalled();
+    await updateWebsite(store, DRIVE, as(site), c => ({ ...c, title: 'Two' }));
+    expect(stored(site)).toEqual({ ...read, title: 'Two' });
+  });
+
+  it('keeps both of two changes made at once', async () => {
+    const store = asStore(fakeStore());
+    const site = siteWith(config);
+    const add = (file: string) =>
+      updateWebsite(store, DRIVE, as(site), c => ({
+        ...c,
+        files: { ...c.files, [file]: '' },
+      }));
+    await Promise.all([add('a.css'), add('b.css')]);
+
+    expect(Object.keys(stored(site).files)).toEqual(
+      expect.arrayContaining(['a.css', 'b.css']),
+    );
+  });
+
+  it('says how long a website is being made, until it is finished', async () => {
+    const site = siteWith({ ...config, buildingSince: 5 });
+    const store = asStore({ getResource: async () => as(site) });
+    const since = () => websiteBuildingSince(store, DRIVE, site.subject);
+
+    expect(await since()).toBe(5);
+    await setWebsiteBuilding(store, DRIVE, site.subject, 0);
+    expect(await since()).toBe(0);
+    await setWebsiteBuilding(store, DRIVE, site.subject, undefined);
+    expect(await since()).toBeUndefined();
+    expect(stored(site)).not.toHaveProperty('buildingSince');
+
+    // Finished stays finished.
+    await setWebsiteBuilding(store, DRIVE, site.subject, 9);
+    expect(await since()).toBeUndefined();
   });
 });

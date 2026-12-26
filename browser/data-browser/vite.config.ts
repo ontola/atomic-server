@@ -17,7 +17,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
-import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
 import {
   appFramePlugin,
   collectionFramePlugin,
@@ -298,20 +297,6 @@ export default defineConfig(({ mode }) => {
       collectionFramePlugin(collectionFrameShell),
       appFramePlugin(),
       pluginFramePlugin(),
-      {
-        // `src/chunks/Website/runtime/{search-view.html,website-runtime.min.js}`
-        // are gitignored bundles of the runtime's `.ts` sources. `config` runs
-        // for dev, build and vitest alike, so every consumer finds them fresh.
-        name: 'website-runtime',
-        async config() {
-          await buildWebsiteRuntime();
-        },
-        async handleHotUpdate({ file }) {
-          if (/Website\/runtime\/[^/]+\.ts$/.test(file)) {
-            await buildWebsiteRuntime();
-          }
-        },
-      },
       {
         // mdast-util-gfm-autolink-literal finds emails with a lookbehind,
         // which Safari before 16.4 rejects (see the check below). Its

@@ -66,20 +66,11 @@ test('inline website editing saves rich documents and typed prices to Atomic', a
       propVals: { [core.properties.name]: 'Sourdough', [price.subject]: 4.5 },
     });
     await row.save();
-    const config = starterWebsite('Inline bakery');
-    config.pages[0].documents = [document];
-    config.pages[0].tables = [
-      {
-        table: table.subject,
-        title: 'Products',
-        layout: 'grid',
-        rows: [row.subject],
-        columns: [
-          { property: core.properties.name, label: 'Product' },
-          { property: price.subject, label: 'Price' },
-        ],
-      },
-    ];
+    const config = starterWebsite('Inline bakery', document);
+    config.files['index.html'] = config.files['index.html'].replace(
+      '</main>',
+      `<dl data-resource="${row.subject}"><dt>Product</dt><dd data-field="${core.properties.name}"></dd><dt>Price</dt><dd data-field="${price.subject}"></dd></dl></main>`,
+    );
     const site = await createWebsite(store, store.getDrive()!, config);
 
     return { subject: site.subject, row: row.subject, price: price.subject };

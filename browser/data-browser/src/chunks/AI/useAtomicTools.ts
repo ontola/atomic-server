@@ -670,7 +670,11 @@ export function useAtomicMCPTools({
       : '';
   };
 
-  const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
+  const { describe_website, ...websiteWriteTools } = websiteTools(
+    store,
+    drive,
+    work,
+  );
 
   // The agent shell of `atomic_lib`: the one tool that reads and changes
   // data. It runs in the local database as the signed-in agent, so it needs
@@ -1216,7 +1220,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         }) => {
           try {
             const make = async () => {
-              const unfinished = await work?.unfinishedApp();
+              const unfinished = await work?.unfinished('app');
 
               // Asked again, a model tends to start over: two apps, one of
               // them left half done.

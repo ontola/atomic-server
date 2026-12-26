@@ -549,8 +549,7 @@ publishes it, and checks decoded image dimensions and a separate HTTP asset as a
 anonymous visitor. A browser test optimizes a 6.55 MB JPEG without changing its
 source. The object-store adapter test checks blob storage, project isolation and
 publication gating; this is not a live S3 bucket test.
-Unit tests cover gallery/File-cell image packaging, unselected relationship
-exclusion, media limits, reference reload persistence and batch row save failures.
+Unit tests cover image packaging, document pictures, media limits, reference reload persistence and batch row save failures.
 
 Website publishing UX follow-up (2026-09-15): the Chromium publishing E2E now
 uses one-click Publish / Update and the link in the dialog, checks a single primary
@@ -573,36 +572,29 @@ publication path. `hostingClient.test.ts` checks trusted-origin signing, no key
 in the payload and conflict refusal without retry. SaaS deployment, production
 TLS/DNS, load testing and full-suite/CI validation remain outside these checks.
 
-Website composition and snapshot views: the focused website/FrameBridge set has
-16 passing tests, including invalid layout references and a host that refuses
-non-snapshot operations and foreign frames. `website.spec.ts` exercises a two-page
-Assistant-authored document/table site, the table with a note instead of search,
-navigation, source inline edits and an unchanged published version.
-`website-export.spec.ts` takes WEBSITE_EXPORT_URL pointing at the actual extracted
-archive; navigation, search and mobile width pass with non-site requests blocked
-and Atomic stopped (1 passed, 807ms). It skips without that explicit fixture.
-`WebsitePreview.test.tsx` checks the preview's sandbox and that note. Search itself
-is only covered on the exported site.
-The model is scripted. Third-party plugin loading, production build and public
-SaaS activation are not covered. Runtime assets regenerate via build/dev/start.
+Websites as HTML and CSS files (2026-12-26), vitest in `chunks/Website`:
+`buildWebsite.test.ts` builds from a real `Store` (rows, sorting, filtering, the
+500 row cap, documents, pictures, relative links, what is removed from html, svg
+and css, the problems, edit mode, and the changes that ask for a new build; the
+table query itself is mocked). `websiteSource.test.ts` covers changing one text in
+the source, `convertWebsite.test.ts` and `websiteModel.test.ts` the conversion of
+version 1, limits and the building mark, `websiteTools.test.ts` the Assistant's
+tools, `previewHtml.test.ts` and `websiteExport.test.ts` both renderers.
+`websiteWidth.test.ts` has made-up sizes: the check at 390 pixels has not run in a
+browser. The website E2E specs were moved to the new files but not run since.
+Not covered: a drive without a server, end to end.
+`website-export.spec.ts` takes WEBSITE_EXPORT_URL pointing at the extracted
+archive of `website.spec.ts`, and skips without it.
 
-Inline website editing (2026-09-13): `websiteInlineEditing.test.ts` adds four
-passing boundary tests (12 website unit tests total): current selection, source
+Inline website editing (2026-09-13): `websiteInlineEditing.test.ts` covers source
 rights/private ancestry, text type, changed source value and pending-save failure.
 The website Assistant E2E now uses the real shared `@tomic/edit-mode` controls,
 checks original-record writes, field clearing, reload and the published version.
 The model is scripted; rich-text inline editing and arbitrary plugin HTML are
 outside this coverage. Source stale-value detection is optimistic client-side.
 
-Website prototype (2026-09-12): `chunks/Website/renderWebsite.test.ts` has eight
-focused passing tests for rich-text escaping, rejected media/active links,
-path/CSS validation, portable HTML, grid output, deterministic hashes, inherited
-private permissions and pending-save refusal. `e2e/tests/website.spec.ts` has two
-passing Chromium cases (1 worker, 16.6s): document-to-website preview, publish
-and download, independent drafts and reload; actual Assistant tools with a
-scripted model, existing table binding, design updates and omitted private data.
-This is private authoring/static export coverage, not public SaaS publication or
-live-model quality. See `planning/assistant-websites.md` for limits.
+`renderWebsite.test.ts` covers rich-text escaping, rejected media and links,
+deterministic hashes, inherited private permissions and pending-save refusal.
 
 App runner production regression (2026-09-12): `plugins.spec.ts` exercises
 release publishing, manual preview/apply, missing-target refusal and manifest
@@ -3822,6 +3814,12 @@ Not covered in CI: the whole way in a browser (connect, create, open in the fram
 ## Agent shell in the desktop app
 
 `a_script_for_the_page_*` in `lib/src/host/shell.rs`: only as the node's own agent, the commits come back and are announced once and queued nowhere, the refusals, and nothing outside the drives the page names. `nodeShell.test.ts` (data-browser) checks the page side with a fake `invoke`, `desktopDrive.test.ts` which drives count as shown from this computer. `browser/lib/tests/shell.integration.test.ts` runs a page without a local database against a real server that already has the script's commits: shown, not sent again, undone. Not covered: the Tauri command `run_script` itself (CI only compiles the desktop app for a release) and the whole route in the app's WebView.
+
+## Websites over MCP (`website` in the `sh` tool)
+
+`server/src/mcp/website_tests.rs` runs the commands as scripts of a connection: made empty, updated from scratch files with a broken page and then a good one, a file by stdin, renamed, removed and read back; tables, columns, options, documents, pictures and somebody else's resource in a page; short refs written out; refused for a stranger, a reader, a read-only connection, a drive that is not hosted here and a public place; no way to publish; version 1 and a drive's own old terms. `server/src/mcp/website_check.rs` has the check itself, and that deeply nested HTML does not outlast the script's time.
+
+Not covered: that the check and the app's build (`buildWebsite.ts`, `cleanWebsite.ts`) agree. They are two implementations of the same rules without a shared fixture.
 
 ## Agent shell and the `sh` MCP tool (Rust)
 

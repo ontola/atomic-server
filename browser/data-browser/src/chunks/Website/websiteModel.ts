@@ -7,128 +7,55 @@ import {
   type Resource,
   type Store,
 } from '@tomic/lib';
+import { serially } from '@tomic/resource-ui/helpers/serially';
+import { convertWebsite, websiteConfigV1Schema } from './convertWebsite';
 
-const resourceSubject = z.string().min(1).max(2048);
-const route = z
-  .string()
-  .regex(
-    /^\/(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)*$/,
-    'Use / or lowercase paths with a trailing slash, such as /about/.',
-  );
+/** At most this many source files, with this many bytes together. */
+export const MAX_FILES = 60;
+export const MAX_SOURCE_BYTES = 1_000_000;
+
+// Within what `valid_path` in `lib/src/website.rs` accepts.
+const HTML_PATH = /^(?:[a-z0-9]+(?:-[a-z0-9]+)*\/)*index\.html$/;
+const CSS_PATH = /^(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9_.-]*\.css$/;
 
 export const websiteConfigSchema = z
   .object({
-    version: z.literal(1),
-    title: z.string().min(1).max(120),
-    description: z.string().max(400),
-    language: z.string().regex(/^[a-z]{2,3}(?:-[A-Z]{2})?$/),
-    accent: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-    background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
-    font: z.enum(['sans', 'serif']),
-    // Design only. Content is always resolved from explicitly selected resources.
-    css: z
-      .string()
-      .max(20000)
-      .refine(
-        value => !/[<\\]|@import|url\s*\(/i.test(value),
-        'CSS cannot contain markup, escaped tokens or external resources.',
-      ),
-    pages: z
-      .array(
-        z
-          .object({
-            path: route,
-            title: z.string().min(1).max(120),
-            documents: z.array(resourceSubject).max(30),
-            media: z
-              .array(
-                z
-                  .object({
-                    subject: resourceSubject,
-                    alt: z.string().max(400),
-                    caption: z.string().max(400).optional(),
-                  })
-                  .strict(),
-              )
-              .max(30)
-              .optional(),
-            sections: z
-              .array(
-                z
-                  .object({
-                    kind: z.enum(['intro', 'document', 'table', 'gallery']),
-                    index: z.number().int().min(0).max(29),
-                    span: z.enum(['full', 'half', 'third']),
-                    className: z.string().regex(/^[a-zA-Z0-9 _-]{0,120}$/),
-                  })
-                  .strict(),
-              )
-              .min(1)
-              .max(60)
-              .optional(),
-            tables: z
-              .array(
-                z
-                  .object({
-                    table: resourceSubject,
-                    title: z.string().max(120),
-                    layout: z.enum(['grid', 'table']),
-                    search: z.boolean().optional(),
-                    // Explicit rows prevent newly added private records entering a release.
-                    rows: z.array(resourceSubject).max(200),
-                    columns: z
-                      .array(
-                        z.object({
-                          property: resourceSubject,
-                          label: z.string().max(120),
-                        }),
-                      )
-                      .min(1)
-                      .max(20),
-                  })
-                  .strict(),
-              )
-              .max(10),
-          })
-          .strict(),
-      )
-      .min(1)
-      .max(30),
+    version: z.literal(2),
+    title: z.string().trim().min(1).max(120),
+    files: z.record(z.string(), z.string()),
+    /** When it was last worked on, while it is not finished (0: stopped). */
+    buildingSince: z.number().int().min(0).optional(),
   })
   .strict()
-  .superRefine((config, ctx) => {
-    if (new Set(config.pages.map(p => p.path)).size !== config.pages.length)
-      ctx.addIssue({ code: 'custom', message: 'Page paths must be unique.' });
+  .superRefine(({ files }, ctx) => {
+    const issue = (message: string) =>
+      ctx.addIssue({ code: 'custom', message, path: ['files'] });
+    const paths = Object.keys(files);
 
-    for (const page of config.pages) {
-      const seen = new Set<string>();
+    for (const path of paths)
+      if (path.length > 240 || !(HTML_PATH.test(path) || CSS_PATH.test(path)))
+        issue(
+          `"${path}" is not a file a website can have. A page is index.html or about/index.html, a style file is style.css: lowercase letters, digits and hyphens.`,
+        );
 
-      for (const section of page.sections ?? []) {
-        const key = `${section.kind}:${section.index}`;
-        if (
-          seen.has(key) ||
-          (section.kind === 'document' &&
-            section.index >= page.documents.length) ||
-          (section.kind === 'table' && section.index >= page.tables.length) ||
-          (section.kind === 'intro' && section.index !== 0) ||
-          (section.kind === 'gallery' &&
-            (section.index !== 0 || !page.media?.length))
-        )
-          ctx.addIssue({
-            code: 'custom',
-            message: 'Sections must reference valid content once per page.',
-          });
-        seen.add(key);
-      }
-    }
-
-    if (!config.pages.some(p => p.path === '/'))
-      ctx.addIssue({
-        code: 'custom',
-        message: 'A website needs a home page at /.',
-      });
+    if (paths.length > MAX_FILES)
+      issue(`A website has at most ${MAX_FILES} files.`);
+    const size = new TextEncoder().encode(
+      Object.entries(files).flat().join(''),
+    ).byteLength;
+    if (size > MAX_SOURCE_BYTES)
+      issue('The files of a website are at most 1 MB together.');
   });
 export type WebsiteConfig = z.infer<typeof websiteConfigSchema>;
+
+/** A stored design, also one from before websites were made of files. */
+export function parseWebsite(design: string): WebsiteConfig {
+  const stored = JSON.parse(design) as { version?: unknown };
+
+  return stored.version === 1
+    ? { version: 2, ...convertWebsite(websiteConfigV1Schema.parse(stored)) }
+    : websiteConfigSchema.parse(stored);
+}
 
 /**
  * Legacy per-drive website terms, created before `website/v1`: the shortnames
@@ -255,29 +182,6 @@ export async function migrateWebsiteTerms(
   ]);
 }
 
-export function starterWebsite(
-  title = 'My website',
-  document?: string,
-): WebsiteConfig {
-  return {
-    version: 1,
-    title,
-    description: 'Made with Atomic',
-    language: 'en',
-    accent: '#315c49',
-    background: '#f5f3eb',
-    font: 'serif',
-    css: '',
-    pages: [
-      {
-        path: '/',
-        title: 'Home',
-        documents: document ? [document] : [],
-        tables: [],
-      },
-    ],
-  };
-}
 export async function createWebsite(
   store: Store,
   drive: string,
@@ -307,24 +211,70 @@ export async function readWebsite(
   const property = websiteSchema.properties.design;
   const design = websiteTermValue(resource, terms, 'design');
   if (design === undefined) throw new Error('Website schema is missing.');
-  const config = websiteConfigSchema.parse(JSON.parse(String(design)));
 
-  return { config, terms, property };
+  return { config: parseWebsite(String(design)), terms, property };
 }
+/**
+ * Writes `change` of the website as it is when its turn comes. All changes are
+ * made here, one after the other, so none of them undoes another.
+ */
 export async function updateWebsite(
   store: Store,
   drive: string,
   resource: Resource,
-  config: WebsiteConfig,
-) {
-  const parsed = websiteConfigSchema.parse(config);
-  await assertPrivateWebsiteParent(store, resource.subject);
-  const { terms, property } = await readWebsite(store, drive, resource);
-  // A write is the moment an old website moves to the fixed terms.
-  await migrateWebsiteTerms(resource, terms);
-  await resource.set(property, JSON.stringify(parsed));
-  await resource.set(core.properties.name, parsed.title);
-  await saveWebsiteResource(resource);
+  change: (config: WebsiteConfig) => WebsiteConfig,
+): Promise<WebsiteConfig> {
+  return serially(resource.stable, async () => {
+    await assertPrivateWebsiteParent(store, resource.subject);
+    const { config, terms, property } = await readWebsite(
+      store,
+      drive,
+      resource,
+    );
+    const next = change(config);
+    if (next === config) return config;
+    const parsed = websiteConfigSchema.parse(next);
+    // A write is the moment an old website moves to the fixed terms.
+    await migrateWebsiteTerms(resource, terms);
+    await resource.set(property, JSON.stringify(parsed));
+    if (parsed.title !== resource.get(core.properties.name))
+      await resource.set(core.properties.name, parsed.title);
+    await saveWebsiteResource(resource);
+
+    return parsed;
+  });
+}
+
+/** When a website that is not finished was last worked on (0: that stopped),
+ *  or undefined for any other resource. */
+export async function websiteBuildingSince(
+  store: Store,
+  drive: string,
+  subject: string,
+): Promise<number | undefined> {
+  const resource = await store.getResource(subject);
+  if (!resource.hasClasses(websiteSchema.classes.project)) return undefined;
+
+  return (await readWebsite(store, drive, resource)).config.buildingSince;
+}
+
+/**
+ * Says of a website that is being made when it was last worked on, or with
+ * `undefined` that it is finished. Leaves a finished one alone.
+ */
+export async function setWebsiteBuilding(
+  store: Store,
+  drive: string,
+  subject: string,
+  since: number | undefined,
+): Promise<void> {
+  if ((await websiteBuildingSince(store, drive, subject)) === undefined) return;
+
+  await updateWebsite(store, drive, await store.getResource(subject), config =>
+    config.buildingSince === undefined
+      ? config
+      : { ...config, buildingSince: since },
+  );
 }
 
 /** Confidential authoring cannot inherit public rights from a parent. */

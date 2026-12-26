@@ -6,7 +6,7 @@ import { ThemeProvider } from 'styled-components';
 import { StoreContext, type Resource, type Store } from '@tomic/react';
 import { DialogGlobalContextProvider } from '@components/Dialog/DialogGlobalContextProvider';
 import { buildTheme } from '../../styling';
-import type { WebsiteArtifact } from './renderWebsite';
+import type { WebsiteArtifact } from './websiteExport';
 
 const app = vi.hoisted(() => ({
   service: 'https://account.example' as string | null,

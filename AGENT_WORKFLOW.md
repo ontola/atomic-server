@@ -89,8 +89,7 @@ Follow that section once it lands rather than repeating it here.
 - Set `ATOMICSERVER_SKIP_JS_BUILD=true` for Rust runs that don't need the
   frontend.
 - The build rewrites `browser/data-browser/src/chunks/Website/runtime/` there;
-  revert that churn before committing. On `develop` those bundles are
-  gitignored.
+  revert that churn before committing. On `develop` that folder is gone.
 
 **Both lines:**
 
