@@ -4,6 +4,7 @@ import 'dart:ui' show PlatformDispatcher;
 import 'package:flutter/material.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'account_store.dart';
+import 'accounts.dart';
 import 'atomic_client.dart';
 import 'drive_server.dart';
 import 'own_profile.dart';
@@ -194,11 +195,23 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
   @override
   shared.AtomicServerBackend get servers => AppServerBackend();
   @override
-  Future<void> Function() get signOut => () async {
-        await AtomicClient.clearAgent();
-        await AccountStore.clear();
-        await AtomicSession.clear();
-      };
+  Future<void> Function() get signOut =>
+      () => Accounts.instance.signOut(keep: false);
+  @override
+  Future<void> Function() get signOutAndKeep =>
+      () => Accounts.instance.signOut(keep: true);
+  @override
+  Future<List<shared.AtomicIdentity>> otherAccounts() =>
+      Accounts.instance.others();
+  @override
+  Future<void> Function(String subject) get switchAccount =>
+      Accounts.instance.switchTo;
+  @override
+  Future<void> Function(String subject) get forgetAccount =>
+      Accounts.instance.forget;
+  @override
+  Future<String> exportAccountSecret(String subject) =>
+      Accounts.instance.secretOf(subject);
 }
 
 class AppServerBackend extends shared.AtomicServerBackend {

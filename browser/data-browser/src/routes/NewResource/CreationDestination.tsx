@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { createContext, useContext, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { LuChevronsUpDown } from 'react-icons/lu';
 import { Row } from '@tomic/ui/components/Row';
@@ -6,21 +6,26 @@ import { ButtonClean } from '@tomic/ui/components/Button';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
 import { DriveSwitcher } from '../../components/SideBar/DriveSwitcher';
 import { useDrivePresentation } from '../../components/Drives/useDrivePresentation';
-import { useSettings } from '../../helpers/AppSettings';
 import { sameDrive } from '../../helpers/driveSubjects';
 import { isEmbedded } from '../../helpers/embedMode';
 import { ResourceInline } from '../../views/ResourceInline';
+
+/** For the trigger, which the menu renders itself. */
+const ShownDrive = createContext('');
 
 /** Where the new thing goes: the drive, which can be switched here, and the
  * folder or other parent inside it. */
 export function CreationDestination({
   destination,
+  drive,
   onDriveChange,
 }: {
   destination: string;
+  /** The drive `destination` is in, not always the open one. Undefined while
+   * it is being looked up. */
+  drive: string | undefined;
   onDriveChange: (drive: string) => void;
 }): JSX.Element {
-  const { drive } = useSettings();
   // The Flutter app has a drive picker of its own.
   const canSwitch = !!drive && !isEmbedded();
 
@@ -28,7 +33,9 @@ export function CreationDestination({
     <Destination>
       <span>In</span>
       {canSwitch && (
-        <DriveSwitcher Trigger={DriveTrigger} onSelect={onDriveChange} />
+        <ShownDrive value={drive}>
+          <DriveSwitcher Trigger={DriveTrigger} onSelect={onDriveChange} />
+        </ShownDrive>
       )}
       {canSwitch && !sameDrive(destination, drive) && (
         <span aria-hidden>/</span>
@@ -47,8 +54,7 @@ function DriveTrigger({
   ref,
   id,
 }: DropdownTriggerProps) {
-  const { drive } = useSettings();
-  const { label } = useDrivePresentation(drive);
+  const { label } = useDrivePresentation(useContext(ShownDrive));
 
   return (
     <DriveButton

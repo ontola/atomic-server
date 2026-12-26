@@ -96,6 +96,12 @@
       "name": "Data",
       "description": "The table this app's rows live in. A table rather than a folder so the rows are sortable, filterable and editable without the app implementing any of that — and so they can be opened directly when the app is not what someone wants.",
       "datatype": "https://atomicdata.dev/datatypes/atomicURL"
+    },
+    {
+      "shortname": "building-since",
+      "name": "Building since",
+      "description": "Set while this app is still being built: when somebody last worked on it, or 0 once they stopped before it was finished. Gone when the app is ready to open. A time rather than a yes or no, so that nobody waits forever for work that stopped.",
+      "datatype": "https://atomicdata.dev/datatypes/timestamp"
     }
   ],
   "classes": [
@@ -117,7 +123,7 @@
       "shortname": "app",
       "name": "App",
       "description": "A parent whose children are its parts: its own ontology, the plugin that renders it, and any handlers that run on a schedule or a query edge. Sharing the app means sharing the subtree, which drive rights already do.",
-      "recommends": ["entrypoint", "app-data", "renders"]
+      "recommends": ["entrypoint", "app-data", "renders", "building-since"]
     }
   ]
 }

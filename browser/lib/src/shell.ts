@@ -27,6 +27,8 @@ export interface ShellResult {
   truncated: boolean;
   /** The resources the script created or changed. All of it is saved. */
   changed: string[];
+  /** Those of `changed` that the script made. */
+  created: string[];
 }
 
 export interface RunShellOptions {
@@ -125,11 +127,11 @@ export async function runShell(
       drive: opts.drive,
       drives: opts.drives?.join(' '),
     }),
-  ) as Omit<ShellResult, 'changed'> & { commits: string[] };
+  ) as Omit<ShellResult, 'changed' | 'created'> & { commits: string[] };
 
   return {
     ...ran,
-    changed: await adopt(store, commits.map(parseCommitJSON), opts.onEdit),
+    ...(await adopt(store, commits.map(parseCommitJSON), opts.onEdit)),
   };
 }
 
@@ -145,7 +147,7 @@ async function adopt(
   store: Store,
   commits: Commit[],
   onEdit: RunShellOptions['onEdit'],
-): Promise<string[]> {
+): Promise<Pick<ShellResult, 'changed' | 'created'>> {
   const created = new Set<string>();
   /** Per edited resource: the script's edits, and where the open copy was saved to. */
   const edited = new Map<string, { updates: Uint8Array[]; saved?: string }>();
@@ -214,7 +216,10 @@ async function adopt(
   // What cannot be sent now stays in the outbox, which tries again.
   if (commits.length > 0) await store.syncDirtyResources().catch(() => {});
 
-  return [...new Set([...created, ...edited.keys()])];
+  return {
+    changed: [...new Set([...created, ...edited.keys()])],
+    created: [...created],
+  };
 }
 
 /**

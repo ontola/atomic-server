@@ -11,7 +11,11 @@ import {
   optionOverrideOf,
   readOptionOverrides,
 } from '@tomic/resource-ui/components/Tag/optionOverrides';
-import { normalizeViewKind, type ViewKind } from './tableViewKinds.js';
+import {
+  DEFAULT_VIEW_KIND,
+  normalizeViewKind,
+  type ViewKind,
+} from './tableViewKinds.js';
 import { parseDerivedColumnSpecs } from './derivedColumns.js';
 import {
   buildViewPropVals,
@@ -152,9 +156,54 @@ export async function readTableViews(
   return views;
 }
 
+/** The view a table opens with as long as none was saved (`useTableView`). */
+export function defaultViewName(): string {
+  return 'Default View';
+}
+
+export const defaultViewPropVals = (): Record<string, JSONValue> => ({
+  [core.properties.name]: defaultViewName(),
+  [dataBrowser.properties.viewKind]: DEFAULT_VIEW_KIND,
+});
+
+const savingDefaultView = new Map<string, Promise<Resource>>();
+
+/**
+ * Saves the view a table opens with, for a table nobody opened yet. The page
+ * then finds it saved and makes none itself; asked twice at the same time, it
+ * is made once.
+ */
+async function saveDefaultView(
+  store: Store,
+  table: Resource,
+): Promise<Resource> {
+  const saving = savingDefaultView.get(table.subject);
+  if (saving) return saving;
+
+  const save = async () => {
+    const view = await store.newResource({
+      parent: table.subject,
+      isA: dataBrowser.classes.view,
+      propVals: defaultViewPropVals(),
+    });
+    await view.save();
+    await table.push(dataBrowser.properties.tableViews, [view.subject], true);
+    await table.set(dataBrowser.properties.tableDefaultView, view.subject);
+    await table.save();
+
+    return view;
+  };
+
+  const made = save().finally(() => savingDefaultView.delete(table.subject));
+  savingDefaultView.set(table.subject, made);
+
+  return made;
+}
+
 /**
  * Finds a view by name (case-insensitive) or subject. Falls back to the default
- * view when no reference is given, which is what "the view" usually means.
+ * view when no reference is given, which is what "the view" usually means. A
+ * table without saved views gets that one saved.
  */
 export async function resolveView(
   store: Store,
@@ -164,9 +213,20 @@ export async function resolveView(
   const views = await readTableViews(store, table);
 
   if (views.length === 0) {
-    throw new Error(
-      'This table has no saved views yet. Open it once, or create the view with create_table.',
-    );
+    // What the table opens with is only saved once it is changed.
+    const isDefault =
+      !reference ||
+      [/* @wc-ignore */ 'Default View', defaultViewName()].some(
+        name => name.toLowerCase() === reference.toLowerCase(),
+      );
+
+    if (!isDefault) {
+      throw new Error(
+        `Unknown view "${reference}". This table only has its "${defaultViewName()}": leave out the view to change that one.`,
+      );
+    }
+
+    return await saveDefaultView(store, table);
   }
 
   if (!reference) {

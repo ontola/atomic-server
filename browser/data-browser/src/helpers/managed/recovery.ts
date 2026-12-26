@@ -2131,7 +2131,7 @@ async function storeAccountBackup(
   }
 
   if (existing) {
-    await forgetSecretForBackup().catch(() => undefined);
+    await forgetSecretForBackup(subject).catch(() => undefined);
 
     return 'exists';
   }
@@ -2155,7 +2155,7 @@ async function storeAccountBackup(
     return 'failed';
   }
 
-  await forgetSecretForBackup().catch(() => undefined);
+  await forgetSecretForBackup(subject).catch(() => undefined);
 
   return 'saved';
 }

@@ -12,6 +12,7 @@ import { useLocalNetworkBlocked } from '@helpers/localNetworkAccess';
 import { useLocalStorage } from '../../hooks/useLocalStorage';
 import { AIProvider } from './aiContstants';
 import type { AIModelIdentifier, MCPServer } from '@chunks/AI/types';
+import { useAgentSetting } from '@helpers/agentSettings';
 import { isRunningInTauri } from '@helpers/tauri';
 import { listStdioServers } from '@helpers/mcpStdio';
 import {
@@ -202,7 +203,7 @@ export const AISettingsContextProvider = (
   // The app's web view has no AI of its own; see `showWebAI`.
   const hostedBuild = isHostedDistribution();
   const signedIn = useSignedIn();
-  const [storedMcpServers, setStoredMcpServers] = useLocalStorage<MCPServer[]>(
+  const [storedMcpServers, setStoredMcpServers] = useAgentSetting<MCPServer[]>(
     'atomic.ai.mcpServers',
     defaultMCPServers,
   );
@@ -231,7 +232,7 @@ export const AISettingsContextProvider = (
     'atomic.ai.showTokenUsage',
     true,
   );
-  const [openRouterApiKey, storeOpenRouterApiKey] = useLocalStorage<
+  const [openRouterApiKey, storeOpenRouterApiKey] = useAgentSetting<
     string | undefined
   >('atomic.ai.openrouter-api-key', undefined);
 

@@ -4,6 +4,12 @@ import { StoreContext, Store, enableLoro, Client } from '@tomic/react';
 import { isDev, isE2E } from './config';
 import { saveBeforeLeaving } from './helpers/saveBeforeLeaving';
 import { registerHandlers } from './handlers';
+import {
+  followAccountSwitches,
+  lockKeptAccounts,
+  realignNode,
+} from './helpers/accountSwitch';
+import { claimSignedOutSettings } from './helpers/agentSettings';
 import { getAgentFromIDB, saveAgentToIDB } from './helpers/agentStorage';
 import { shouldLock } from './helpers/deviceLock';
 import { registerCustomCreateActions } from './components/forms/NewForm/CustomCreateActions';
@@ -143,6 +149,9 @@ const storedAgent = await getAgentFromIDB();
 // them back in.
 const locked = shouldLock(storedAgent?.subject);
 
+// Also when locked: they are this account's, not of who signs in next.
+if (storedAgent?.subject) claimSignedOutSettings(storedAgent.subject);
+
 if (locked) {
   // A locked identity must not restore and subscribe its private drive anonymously.
   driveStorage.set('');
@@ -158,6 +167,11 @@ const store = new Store({
   connect: !isOriginWithoutNode(serverUrl),
   requireOnlineWrites: isRunningInTauri(),
 });
+
+void realignNode();
+// Before anything renders: the lock's clocks start again with the first screen.
+void lockKeptAccounts(store, locked ? 'all' : undefined);
+followAccountSwitches(store);
 
 // The server puts the opened resource in the page when anyone may read it.
 // First, so the drive can be adopted from it below without a request.
