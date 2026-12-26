@@ -1756,6 +1756,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           fold: fold,
           future: _tasks,
           empty: tOf(context)('No open tasks assigned to you'),
+          failed: tOf(context)('Could not load all tasks'),
           // The timed task does not take one of the others' places.
           items: _homeItems + (_pinned == null ? 0 : 1),
           rows: (list) => [for (final task in list) _taskRow(task)],
@@ -2241,6 +2242,10 @@ class _Section<T> extends StatefulWidget {
   final Future<List<T>> future;
   final String empty;
 
+  /// One quiet line, like [empty], for when the first load failed; null shows
+  /// the error itself.
+  final String? failed;
+
   /// A row to show in place of [empty] while the list is empty.
   final Widget Function()? emptyRow;
   final List<Widget> Function(List<T>) rows;
@@ -2275,6 +2280,7 @@ class _Section<T> extends StatefulWidget {
     required this.fold,
     required this.future,
     required this.empty,
+    this.failed,
     this.emptyRow,
     required this.rows,
     required this.onShowAll,
@@ -2595,10 +2601,12 @@ class _SectionState<T> extends State<_Section<T>>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (error != null)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: ErrorText('$error', color: c.alert),
-          )
+          widget.failed == null
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: ErrorText('$error', color: c.alert),
+                )
+              : _Empty(widget.failed!, c)
         else if (list == null)
           const _Loading()
         else if (list.isEmpty)

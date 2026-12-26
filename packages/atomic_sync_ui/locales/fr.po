@@ -1395,6 +1395,10 @@ msgid "No open tasks assigned to you"
 msgstr "Aucune tâche ouverte ne vous est attribuée"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not load all tasks"
+msgstr "Impossible de charger toutes les tâches"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "No drives yet"
 msgstr "Aucun lecteur pour le moment"
