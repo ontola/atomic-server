@@ -11,7 +11,7 @@ import type { HostRequest } from './hostStore';
 /** What a store needs to say which server it would ask. */
 type ServerStore = Pick<
   Store,
-  'getServerUrl' | 'getLocalResource' | 'getResource' | 'noServer'
+  'getServerUrl' | 'getLocalResource' | 'getResource'
 >;
 
 /** A URL anywhere in a value of a query string. */
@@ -19,7 +19,8 @@ const URLS = /https?:\/\/[^\s"'<>\\\]},]+/gi;
 
 /**
  * The servers that reading `subject` contacts, as origins, other than those the
- * person uses already. One on this device needs none. An `atomic:` or `did:ad:`
+ * person uses already. Also in the Flutter app, where the host contacts it for
+ * the page. One on this device needs none. An `atomic:` or `did:ad:`
  * id never does either: the person's own server or devices have it or not, and
  * a `?drive=` in it only says which drive it is in.
  */
@@ -28,7 +29,6 @@ export async function otherServersFor(
   drive: string,
   subject: string,
 ): Promise<string[]> {
-  if (store.noServer) return [];
   // As `Store.normalizeSubject` does, so `//host/x` is another server too.
   const url = URL.parse(subject) ?? URL.parse(subject, store.getServerUrl());
   if (!url || !isHttp(url)) return [];

@@ -5,6 +5,7 @@ import {
   core,
   dataBrowser,
   forms,
+  NativeClientDb,
   Resource,
   server,
   Store,
@@ -503,6 +504,43 @@ describe.each([false, true])('another server, unhosted: %s', without => {
     ])
       await run('get', { subject }, consent).catch(() => {});
     expect(asked).toEqual([]);
+  });
+
+  it('asks in the Flutter app too, before the host contacts a server', async () => {
+    const lookups: unknown[] = [];
+    const db = new NativeClientDb({
+      call: async (method, args) => {
+        if (method === 'init') return true;
+        if (method === 'getResourcesWithSnapshots')
+          return (args[0] as string[]).map(() => ({}));
+        if (method === 'outboxEntries') return [];
+        if (method === 'fetchMissing') lookups.push(args[0]);
+
+        return null;
+      },
+    });
+    store = new Store({
+      serverUrl: 'https://embed.invalid',
+      connect: false,
+      noServer: true,
+    });
+    store.setClientDb(db);
+    await db.waitForInit();
+    add(DRIVE, { [isA]: [server.classes.drive], [write]: [ME] });
+    add(APP, { [parent]: DRIVE, [name]: 'App' });
+
+    const refusing = person();
+    await expect(
+      run('get', { subject: `${API}/a?q=1` }, refusing.consent),
+    ).rejects.toThrow('has not allowed');
+    expect(refusing.asked).toEqual([API]);
+    expect(lookups).toEqual([]);
+
+    const allowing = person([API]);
+    await run('get', { subject: `${API}/a?q=1` }, allowing.consent).catch(
+      () => {},
+    );
+    expect(lookups).toEqual([`${API}/a?q=1`]);
   });
 
   it('asks for a shared vocabulary beyond what is in this build', async () => {
