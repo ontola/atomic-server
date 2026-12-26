@@ -7,6 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop app on a Mac: the local database keeps working after the app loads another page. It stayed off until you restarted the app. See the [browser changelog](browser/CHANGELOG.md).
+- Desktop app, when you chose another server than the one in the app: you can keep editing while that server cannot be reached. Your changes are sent once it is back. See the [browser changelog](browser/CHANGELOG.md).
+- With several tabs open, a tab that takes over the local database from one that hangs no longer fails with "ClientDb leader changed". See the [browser changelog](browser/CHANGELOG.md).
+
 - Flutter app: a server's updates are applied only to the drives it hosts. A drive that is on another server, or on no server, stays as it is on your device. A page that someone moves to a drive on another server follows, going by the author's signed change.
 
 - Accepting an invite on a server in owner mode (`ATOMIC_HOST_MODE=owner`) keeps the drive you were invited to selected and in your list of drives, also for an invite to a folder. Such a server does not host your private drive, so it is now kept in this browser (and in Cloud Vault, or on your paired devices) instead of waiting for a server that refuses it. (#3162)

@@ -4,6 +4,14 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.
+- Desktop app, when you chose another server than the one in the app: you can keep editing while that server cannot be reached. Changes wait on your device, also after a restart, and are sent once the server is back. They used to be refused, but were still shown after a restart, so the app and the server stayed different. When a change really cannot be kept, you get a message and it is no longer shown as saved.
+- `@tomic/lib`: with `requireOnlineWrites`, a save is only refused when the Store has no usable client database. The message now says "The server is not connected".
+- With the app open in several tabs, a tab that stops answering no longer causes "ClientDb leader changed; please retry the operation" in the others. A tab that takes over the local database could take it from itself, and then failed everything that was waiting for it. Now it takes over once, and reads that were waiting are answered by the tab that has the database. You only get a message when no tab can open it.
+- When another tab takes the local database over while the built-in definitions are being stored, they are stored again on the next start. They used to count as stored.
+- When the local database crashes again while it restarts, the tab keeps its hold on it, so no other tab opens the same database at the same time.
+- When a server does not have some items of a drive, the message now speaks of all of them. It named one item, and was not shown for the next.
+
 - Accepting an invite on a server in owner mode keeps the invited drive selected and saved in your drives, also for a folder invite. Your private drive, which such a server refuses to host, is kept in this browser instead (Cloud Vault and paired devices still sync it). `@tomic/lib`: `createDrive` keeps a private drive the server refuses as a drive no server hosts, and the owner-mode refusals count as "not enrolled" (`isNotEnrolledRefusal`), so the app can move other refused drives to this browser too. (#3162)
 - Plugin views and drive apps can tell who created a resource: the resources they read (`getResource`, `getMany`) now have `createdBy`, taken from the genesis signature, also when the resource has no such property. (#3273)
 - A link in a Markdown text to another resource, such as `[Plan](atomic:…)` or `[Plan](did:ad:…)`, opens that resource in the app. The editor now lets you make such a link and keeps it when you edit the text; before, it refused those schemes, and a shown link led nowhere. (#3275)

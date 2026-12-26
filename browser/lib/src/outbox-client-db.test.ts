@@ -11,7 +11,9 @@ import { server } from './ontologies/server.js';
 import { createLocalFirstApp, describeApp } from './plugin-app.js';
 import { ensureSchema, type SchemaStore } from './plugin-schema.js';
 import { pluginSchema } from './plugin-log.js';
-import { Store } from './store.js';
+import { Store, type StoreOpts } from './store.js';
+import { testStore } from './test-store.js';
+import { LoroDoc } from 'loro-crdt';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -173,8 +175,9 @@ async function tab(
   db: FakeClientDb,
   connected: boolean,
   waitForHydration = true,
+  opts: StoreOpts = {},
 ) {
-  const store = new Store({ serverUrl: 'https://example.com' });
+  const store = new Store({ serverUrl: 'https://example.com', ...opts });
   store.setServerConnected(connected);
   store.setAgent(agent);
 
@@ -1084,3 +1087,234 @@ function nameIn(db: FakeClientDb, subject: string): string {
 
   return row.includes('First') ? 'First' : '';
 }
+
+/**
+ * The desktop app, connected to another server than its own embedded node: it
+ * has a client database then, so an edit can wait there like in a browser.
+ */
+describe('a native shell with a client database', () => {
+  const EMBEDDED = 'http://localhost:9892';
+
+  const shell = (
+    agent: Agent,
+    db: FakeClientDb,
+    connected: boolean,
+    opts: StoreOpts = {},
+  ) => tab(agent, db, connected, true, { requireOnlineWrites: true, ...opts });
+
+  class DurableClientDb extends FakeClientDb {
+    supportsDurablePersistence = true;
+    openState: 'pending' | 'open' | 'unavailable' = 'open';
+  }
+
+  /** A document the server has, and an edit saved while it was down. */
+  async function editedOffline(db: FakeClientDb) {
+    const agent = await newAgent();
+    const session = await shell(agent, db, true);
+    const drive = await session.store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save();
+    session.posted.length = 0;
+    session.store.setServerConnected(false);
+    await drive.set(core.properties.name, 'Edited offline', false);
+    const status = await drive.save();
+
+    return { ...session, agent, drive, status };
+  }
+
+  const deliveredName = (posted: Commit[]) => {
+    const doc = new LoroDoc();
+    for (const { loroUpdate } of posted) doc.import(loroUpdate!);
+
+    return doc.getMap('properties').get(core.properties.name);
+  };
+
+  it('queues an offline edit and sends it when the server is back', async () => {
+    const db = new DurableClientDb();
+    const { store, posted, agent, drive, status } = await editedOffline(db);
+
+    expect(status).toBe('offline');
+    expect(posted).toHaveLength(0);
+    expect(db.queued(agent.subject!)).toHaveLength(1);
+
+    store.setServerConnected(true);
+    await store.syncDirtyResources();
+
+    expect(posted).toHaveLength(1);
+    expect(store.outbox.hasPending(drive.subject)).toBe(false);
+    await vi.waitFor(() => expect(db.queued(agent.subject!)).toHaveLength(0));
+  });
+
+  it('sends the queued edit after a restart', async () => {
+    const db = new DurableClientDb();
+    const { agent, drive } = await editedOffline(db);
+    localStorage.clear();
+
+    const next = await shell(agent, db, true);
+    await next.store.syncDirtyResources();
+
+    expect(next.posted.map(c => c.subject)).toEqual([drive.subject]);
+    expect(next.store.outbox.hasPending(drive.subject)).toBe(false);
+  });
+
+  it('keeps the queued edit from the embedded node until its server is chosen', async () => {
+    const db = new DurableClientDb();
+    const { agent, drive } = await editedOffline(db);
+    localStorage.clear();
+
+    const { store, posted } = await shell(agent, db, true, {
+      serverUrl: EMBEDDED,
+    });
+    await store.syncDirtyResources();
+
+    expect(posted).toHaveLength(0);
+    expect(store.outbox.hasPending(drive.subject)).toBe(true);
+
+    store.setServerUrl('https://example.com');
+    store.setServerConnected(true);
+    await store.syncDirtyResources();
+
+    expect(posted.map(c => c.subject)).toEqual([drive.subject]);
+  });
+
+  // Chromium and WebKit (the Mac and Linux apps) word a failed request apart.
+  it.each(['Failed to fetch', 'Load failed'])(
+    'queues an edit whose commit got no answer: %s',
+    async reason => {
+      const db = new DurableClientDb();
+      const agent = await newAgent();
+      const { store, posted, postCommitSpy } = await shell(agent, db, true);
+      const drive = await store.newResource({
+        isA: server.classes.drive,
+        noParent: true,
+      });
+      await drive.save();
+      posted.length = 0;
+
+      postCommitSpy.mockRejectedValueOnce(
+        new AtomicError(`Posting Commit failed: TypeError: ${reason}`),
+      );
+      await drive.set(core.properties.name, 'No answer', false);
+
+      expect(await drive.save()).toBe('offline');
+      expect(db.queued(agent.subject!)).toHaveLength(1);
+
+      const next = await shell(agent, db, true);
+      await next.store.syncDirtyResources();
+      expect(next.posted.map(c => c.subject)).toEqual([drive.subject]);
+    },
+  );
+
+  it('waits for a database that is still opening', async () => {
+    const agent = await newAgent();
+    const db = new DurableClientDb();
+    const { store } = await shell(agent, db, true);
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save();
+
+    store.setServerConnected(false);
+    db.isOpen = false;
+    db.openState = 'pending';
+    await drive.set(core.properties.name, 'Early', false);
+    let settled = false;
+    const saving = drive.save().finally(() => {
+      settled = true;
+    });
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(settled).toBe(false);
+
+    db.openState = 'open';
+    db.finishOpening();
+    expect(await saving).toBe('offline');
+    expect(db.queued(agent.subject!)).toHaveLength(1);
+  });
+
+  it('refuses without storing the edit when the database is unavailable', async () => {
+    const agent = await newAgent();
+    const db = new DurableClientDb();
+    const { store, posted } = await shell(agent, db, true);
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save();
+    db.putCalls.length = 0;
+
+    store.setServerConnected(false);
+    db.openState = 'unavailable';
+    await drive.set(core.properties.name, 'Refused', false);
+
+    await expect(drive.save()).rejects.toThrow('this change was not saved');
+    expect(drive.commitError).toBeDefined();
+    expect(drive.hasUnsavedChanges()).toBe(true);
+    expect(store.outbox.hasPending(drive.subject)).toBe(false);
+    // Not as if it was saved: a page load would show it, and nothing sends it.
+    expect(db.putCalls).toHaveLength(0);
+
+    // Neither when something else hands the resource to the store later on.
+    store.setServerConnected(true);
+    store.addResource(drive, { skipCommitCompare: true });
+    expect(db.putCalls).toHaveLength(0);
+
+    // The next save gets an answer, and takes the refused edit along.
+    await drive.set(core.properties.description, 'Later', false);
+    expect(await drive.save()).toBe('persisted');
+    expect(deliveredName(posted)).toBe('Refused');
+  });
+
+  it('refuses without storing the edit when no database arrives in time', async () => {
+    const agent = await newAgent();
+    const { store } = await testShellWithoutDatabase(agent);
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save();
+
+    vi.useFakeTimers();
+    store.expectClientDb();
+    store.setServerConnected(false);
+    await drive.set(core.properties.name, 'Refused', false);
+    const refused = expect(drive.save()).rejects.toThrow(
+      'this change was not saved',
+    );
+    await vi.advanceTimersByTimeAsync(11_000);
+    await refused;
+    vi.useRealTimers();
+
+    const db = new DurableClientDb();
+    store.setClientDb(db as unknown as ClientDbWorker);
+    await store.outbox.whenHydrated();
+    expect(db.putCalls).toHaveLength(0);
+  });
+
+  async function testShellWithoutDatabase(agent: Agent) {
+    const session = await testStore({ requireOnlineWrites: true });
+    session.store.setAgent(agent);
+
+    return session;
+  }
+
+  it('finishes a local-first save once the edit is stored', async () => {
+    const db = new DurableClientDb();
+    const agent = await newAgent();
+    const { store, postCommitSpy } = await shell(agent, db, true);
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save();
+    postCommitSpy.mockImplementation(() => new Promise<never>(() => undefined));
+    await drive.set(core.properties.name, 'Local first', false);
+
+    expect(await drive.saveWithReceipt({ localFirst: true })).toEqual({
+      status: 'persisted',
+      boundary: 'local-checkpoint',
+    });
+  });
+});
