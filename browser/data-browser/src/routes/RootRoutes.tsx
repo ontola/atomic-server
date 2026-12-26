@@ -26,6 +26,7 @@ import { fetchPrivateDriveSubject } from '../helpers/privateDrive';
 import { constructOpenURL } from '../helpers/navigation';
 import { getHomeDrive } from '../helpers/homeDrive';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
+import { PluginContactQuestion } from '../chunks/PluginRuns/PluginContactQuestion';
 
 export const appRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -69,6 +70,8 @@ export const rootRoute = createRootRoute({
         {/* Explains, before the browser asks, why something on screen wants
             to reach the person's own computer or home network. */}
         <HeldLocalNetworkNotice />
+        {/* Asks before a plugin contacts another server. */}
+        <PluginContactQuestion />
         {/* These three have nothing to do for the first screen; mounting them
             after the first paint keeps their work out of it. */}
         <Deferred>

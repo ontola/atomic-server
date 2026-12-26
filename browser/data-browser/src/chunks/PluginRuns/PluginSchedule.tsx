@@ -3,7 +3,7 @@ import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { FaClock } from 'react-icons/fa6';
 import { useStore } from '@tomic/react';
-import { setPluginSchedule } from './runScript';
+import { requirePluginContacts, setPluginSchedule } from './runScript';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
@@ -98,14 +98,7 @@ export function PluginSchedule({
 
   const setAutoApply = useCallback(
     async (enabled: boolean) => {
-      const result = await request(
-        store,
-        `${store.getServerUrl()}/plugin-auto-apply`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ drive, plugin, enabled }),
-        },
-      );
+      const result = await attemptAutoApply(store, { drive, plugin }, enabled);
 
       if (!result.ok) {
         toast.error(result.error);
@@ -278,6 +271,26 @@ async function attemptSchedule(
     await setPluginSchedule(store, target, intervalSeconds, approveCode);
 
     return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** The same for automatic writes, which also approve the code. */
+async function attemptAutoApply(
+  store: ReturnType<typeof useStore>,
+  target: { plugin: string; drive: string },
+  enabled: boolean,
+): ReturnType<typeof request> {
+  try {
+    const contacts = enabled
+      ? await requirePluginContacts(store, target)
+      : undefined;
+
+    return await request(store, `${store.getServerUrl()}/plugin-auto-apply`, {
+      method: 'POST',
+      body: JSON.stringify({ ...target, enabled, contacts }),
+    });
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }

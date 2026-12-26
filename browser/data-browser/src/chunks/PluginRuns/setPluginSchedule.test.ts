@@ -3,7 +3,20 @@ import type { Store } from '@tomic/react';
 import { fetchPlugin } from './pluginRequest';
 import { setPluginSchedule } from './runScript';
 
-vi.mock('./pluginRequest', () => ({ fetchPlugin: vi.fn() }));
+// What a plugin contacts is tested in `pluginContacts.test.tsx`.
+vi.mock('./pluginContacts', () => ({
+  declaredOrigins: () => [],
+  requireContacts: async () => [],
+}));
+vi.mock('@tomic/react', async original => ({
+  ...(await original<typeof import('@tomic/react')>()),
+  findSchema: async () => ({}),
+  signRequest: async () => ({}),
+}));
+vi.mock('./pluginRequest', () => ({
+  fetchPlugin: vi.fn(),
+  pluginUrl: (url: string) => url,
+}));
 
 const store = {
   getServerUrl: () => 'https://node.test',
@@ -22,7 +35,12 @@ it('approves code only when it is told which', async () => {
       JSON.parse((init as { body: string }).body),
     );
   expect(bodies).toEqual([
-    { ...target, intervalSeconds: 900 },
-    { ...target, intervalSeconds: 900, approveCode: 'shown' },
+    { ...target, intervalSeconds: 900, contacts: [] },
+    {
+      ...target,
+      intervalSeconds: 900,
+      approveCode: 'shown',
+      contacts: [],
+    },
   ]);
 });

@@ -45,6 +45,10 @@ pub struct SetTriggerBody {
     /// keeps what was approved before.
     #[serde(default)]
     pub approve_code: Option<String>,
+    /// The origins the person allowed for this plugin. When present, a draft
+    /// that names another one is refused.
+    #[serde(default)]
+    pub contacts: Option<Vec<String>>,
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -92,6 +96,8 @@ pub async fn handle_set_trigger(
     )
     .await?;
 
+    let contacts = code.allowed_contacts(body.contacts).await?;
+
     let query = QueryFilter {
         filters: filters
             .iter()
@@ -134,7 +140,7 @@ pub async fn handle_set_trigger(
         // Turning it on approves the code, and so does the review behind
         // automatic writes. Changing it does not.
         Some(previous) if body.approve_code.is_none() && trigger.auto_apply.is_none() => {
-            if code.hand_over(previous.run_as.as_ref(), &agent)? {
+            if code.hand_over(previous.run_as.as_ref(), &agent, contacts.as_deref())? {
                 trigger.run_as = Some(agent);
             } else {
                 trigger.run_as = previous.run_as;
@@ -142,7 +148,7 @@ pub async fn handle_set_trigger(
             }
         }
         _ => {
-            code.approve(&agent)?;
+            code.approve(&agent, contacts.as_deref())?;
             trigger.run_as = Some(agent);
         }
     }

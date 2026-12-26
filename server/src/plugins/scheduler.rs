@@ -13,7 +13,9 @@ use crate::appstate::AppState;
 use crate::errors::{AtomicServerError, AtomicServerResult};
 pub use crate::plugins::app_schema::{drive_terms, DriveTerms};
 use crate::plugins::apply::ApplyOptions;
+use crate::plugins::installation::pinned_release;
 use crate::plugins::js_runtime;
+use crate::plugins::manifest::Manifest;
 use crate::plugins::plan::plan_verdict;
 use crate::plugins::run_log;
 use crate::plugins::run_places::{Place, WithoutHost};
@@ -428,12 +430,20 @@ pub(crate) async fn prepare_run(
         }
         Some(_) => {}
     }
+    let manifest = js_runtime::describe_manifest(WithoutHost::In(place), &source).await?;
+    // The code is the approved one, but what it declares is worked out again.
+    let contacts = approved_contacts(&appstate.store, what, drive, plugin)?;
+    if let Some(contacts) = &contacts {
+        Manifest::check_contacts(manifest.as_ref(), contacts)
+            .map_err(|e| format!("{e}; turn this {what} on again to allow it"))?;
+    }
     let host = js_runtime::StoreHost {
         db: Arc::new(appstate.store.clone()),
         plugin: plugin.to_string(),
         drive: drive.to_string(),
         for_agent: ForAgent::AgentSubject(agent.as_str().into()),
-        manifest: js_runtime::describe_manifest(WithoutHost::In(place), &source).await?,
+        manifest,
+        contacts,
     };
     host.validate_binding().await?;
     Ok(PreparedRun {
@@ -491,6 +501,33 @@ fn set_approved_code(
         .kv
         .insert(Tree::PluginMeta, &key, hash.as_bytes())
         .map_err(|e| e.to_string())
+}
+
+/// The origins the person allowed when they approved the code. Beside that
+/// approval, for the same reason. None from a client that did not send them.
+fn approved_contacts_key(what: &str, drive: &str, plugin: &str) -> Vec<u8> {
+    format!(
+        "plugin-approved-contacts/v1/{}",
+        serde_json::json!([what, drive, plugin])
+    )
+    .into_bytes()
+}
+
+fn approved_contacts(
+    store: &Db,
+    what: &str,
+    drive: &str,
+    plugin: &str,
+) -> Result<Option<Vec<String>>, String> {
+    store
+        .kv
+        .get(
+            Tree::PluginMeta,
+            &approved_contacts_key(what, drive, plugin),
+        )
+        .map_err(|e| e.to_string())?
+        .map(|stored| serde_json::from_slice(&stored).map_err(|e| e.to_string()))
+        .transpose()
 }
 
 /// The code and schemas of one schedule or trigger (`what`), read once, to
@@ -570,24 +607,82 @@ impl<'a> Code<'a> {
         )
     }
 
-    /// Records that `agent` approved this code. Later runs execute only that,
-    /// as `agent`. Call it before storing the schedule or trigger itself.
-    pub(crate) fn approve(&self, agent: &str) -> Result<(), String> {
+    /// Records that `agent` approved this code, and which origins it may
+    /// contact when the person was asked. Later runs execute only that, as
+    /// `agent`. Call it before storing the schedule or trigger itself.
+    pub(crate) fn approve(&self, agent: &str, contacts: Option<&[String]>) -> Result<(), String> {
+        self.set_contacts(contacts)?;
         let hash = self.hash_for(Some(agent));
         set_approved_code(self.store, self.what, self.drive, self.plugin, &hash)
     }
 
+    /// Replaces the origins this approved code may contact.
+    pub(crate) fn set_contacts(&self, contacts: Option<&[String]>) -> Result<(), String> {
+        let key = approved_contacts_key(self.what, self.drive, self.plugin);
+        match contacts {
+            Some(contacts) => {
+                let list = serde_json::to_vec(contacts).map_err(|e| e.to_string())?;
+                self.store.kv.insert(Tree::PluginMeta, &key, &list)
+            }
+            None => self.store.kv.remove(Tree::PluginMeta, &key).map(|_| ()),
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    /// The origins that bind this code, of those a request says the person
+    /// allowed. Refuses when the code names another. An Installation was
+    /// approved as a whole, so none bind it.
+    pub(crate) async fn allowed_contacts(
+        &self,
+        contacts: Option<Vec<String>>,
+    ) -> AtomicServerResult<Option<Vec<String>>> {
+        let Some(contacts) = binding_contacts(self.store, self.plugin, contacts).await? else {
+            return Ok(None);
+        };
+        if let Some(source) = &self.source {
+            let manifest = js_runtime::describe_manifest(WithoutHost::Check, source)
+                .await
+                .map_err(AtomicServerError::bad_request)?;
+            Manifest::check_contacts(manifest.as_ref(), &contacts)
+                .map_err(AtomicServerError::bad_request)?;
+        }
+        Ok(Some(contacts))
+    }
+
     /// `agent` changed the settings: code that is still approved then runs as
-    /// `agent`. False for other code, which keeps waiting as it was.
-    pub(crate) fn hand_over(&self, run_as: Option<&String>, agent: &str) -> Result<bool, String> {
+    /// `agent`, with the origins allowed now if they were sent. False for other
+    /// code, which keeps waiting as it was.
+    pub(crate) fn hand_over(
+        &self,
+        run_as: Option<&String>,
+        agent: &str,
+        contacts: Option<&[String]>,
+    ) -> Result<bool, String> {
         if self.changed(run_as)? {
             return Ok(false);
         }
         if approved_code(self.store, self.what, self.drive, self.plugin)?.is_some() {
-            self.approve(agent)?;
+            let hash = self.hash_for(Some(agent));
+            set_approved_code(self.store, self.what, self.drive, self.plugin, &hash)?;
+        }
+        if contacts.is_some() {
+            self.set_contacts(contacts)?;
         }
         Ok(true)
     }
+}
+
+/// `contacts`, unless `plugin` is an Installation: that runs the release that
+/// was approved when it was installed.
+pub(crate) async fn binding_contacts(
+    store: &Db,
+    plugin: &str,
+    contacts: Option<Vec<String>>,
+) -> AtomicServerResult<Option<Vec<String>>> {
+    if contacts.is_none() || pinned_release(&store.get_resource(&plugin.into()).await?).is_some() {
+        return Ok(None);
+    }
+    Ok(contacts)
 }
 
 /// Whether `last_error` is a refusal that no longer holds: the plugin has its
@@ -977,6 +1072,7 @@ mod tests {
                     .clone(),
             ),
             manifest: None,
+            contacts: None,
         };
         let p = super::super::actions::proposals(&host)
             .await
@@ -1033,7 +1129,8 @@ mod tests {
         // Approving the new code does not drop the run: a new one would not
         // know which action was already carried out.
         let code = Code::current(store, "schedule", &key.drive, &key.plugin).await;
-        code.approve(schedule.run_as.as_ref().unwrap()).unwrap();
+        code.approve(schedule.run_as.as_ref().unwrap(), None)
+            .unwrap();
         run_due(&f.appstate).await;
         let schedule = store.get_plugin_schedule(&key).unwrap().unwrap();
         assert_eq!(

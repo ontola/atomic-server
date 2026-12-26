@@ -149,6 +149,15 @@ A view gets what a resource stores, not what the server computes when it answers
 
 The person takes a permission back under **What it can read** in the menu of the app.
 
+#### Other servers
+
+The person is also asked before an app makes Atomic contact a server that is not their own: the drive's server and the one the Data Browser uses. The question names the host, and is asked once for each host. It comes before anything is fetched, for:
+
+- a resource with an `http(s):` subject on another server, in any call that takes a subject, and also when it is named as a parent, a class or a property
+- `store.files.importFromUrl`
+
+There is no question for a resource that is already on the device, for an `atomic:` or `did:ad:` subject, or for the classes and properties that ship with Atomic. Any other subject on `atomicdata.dev` is asked about like the rest. A refusal rejects with the code `forbidden`, counts among the three above, and is taken back in the same menu.
+
 Adding a drive app as a tab on a table outside the app puts the app's agent on that table's `write` rights, so the app may write the table and its rows; removing the table's last tab of that app takes it off again.
 
 ### Host UI
@@ -244,6 +253,7 @@ Not kept when reading a body back: text alignment, underline and colours, image 
 - Every address the host resolves to must be public: loopback, private, link-local, carrier-grade NAT and cloud metadata addresses are refused, also after each redirect (at most four).
 - At most 50 MB (50,000,000 bytes) and 45 seconds per file. A larger or slower download fails; nothing is stored.
 - Imports count towards the server's per-account write rate limit, like uploads.
+- The person is asked about the host first (see [Other servers](#other-servers)). A redirect is only followed to the same host, or to one the person allowed this app too. Otherwise the import fails with an error that names the host: import the file from its address there instead.
 
 The request carries no cookies or credentials, so a URL has to be readable by anyone who has it, such as a signed download link. Import it soon after you get it: such links usually expire.
 

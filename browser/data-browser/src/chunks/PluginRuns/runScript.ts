@@ -30,6 +30,11 @@ import PluginWorker from '@tomic/lib/plugin-run.worker.js?worker';
 import { useEffect, useState } from 'react';
 import { signRequest } from '@tomic/react';
 import { fetchPlugin, pluginUrl } from './pluginRequest';
+import {
+  declaredOrigins,
+  requireContacts,
+  type StartedBy,
+} from './pluginContacts';
 
 /**
  * Running a plugin and applying what it proposed are separate calls on purpose.
@@ -305,12 +310,16 @@ export interface PreparedRun {
  * The source is expected to already be an ES module exporting `run`; a builder
  * arrives with the plugin project format, and until then a plugin is written as
  * plain JS.
+ *
+ * On the server a plugin can contact others, so there the person is asked about
+ * each it declares first (`requireContacts`).
  */
 export async function prepareRun(
   store: Store,
   source: string,
   trigger: RunTrigger,
   target?: { plugin: string; drive: string },
+  by: StartedBy = 'person',
 ): Promise<PreparedRun> {
   // A plugin that reaches the network or spends a credential cannot run in the
   // browser: the sandbox has no I/O, and a secret the page could read would not
@@ -352,11 +361,20 @@ export async function prepareRun(
     timedOut: false,
   };
 
+  const contacts =
+    serverPlaced && misconfigured.length === 0
+      ? await requirePluginContacts(store, target!, by, declaration)
+      : undefined;
+
   const { verdict, timedOut } =
     misconfigured.length > 0
       ? stopped
       : serverPlaced
-        ? await runOnServer(store, source, trigger, target!, schemas, config)
+        ? await runOnServer(store, source, trigger, target!, {
+            schemas,
+            config,
+            contacts,
+          })
         : await runPlugin(
             source,
             { trigger, schemas, config },
@@ -382,9 +400,59 @@ async function needsServer(
   const integrations =
     refs && (await store.getResource(target.plugin)).get(refs);
   if (Array.isArray(integrations) && integrations.length > 0) return true;
+
+  return (await storedSecrets(store, target)).length > 0;
+}
+
+/**
+ * Asks the person about each server that the plugin declares, or has a secret
+ * for. Before anything lets it run on the server: a run, a schedule, a trigger.
+ * That request sends what this returns along as `contacts`.
+ */
+export async function requirePluginContacts(
+  store: Store,
+  target: { plugin: string; drive: string },
+  by: StartedBy = 'person',
+  declared?: PluginManifest,
+): Promise<string[] | undefined> {
+  const manifest = declared ?? (await savedManifest(store, target));
+  const secrets = await storedSecrets(store, target);
+
+  return requireContacts(
+    store,
+    target,
+    [
+      ...declaredOrigins(manifest),
+      ...secrets.flatMap(secret => secret.origins),
+    ],
+    by,
+  );
+}
+
+async function savedManifest(
+  store: Store,
+  target: { plugin: string; drive: string },
+): Promise<PluginManifest> {
+  const { properties } = await findSchema(store, target.drive, pluginSchema());
+  const property = properties?.['plugin-source'];
+  const source =
+    property && (await store.getResource(target.plugin)).get(property);
+
+  return typeof source === 'string'
+    ? describePlugin(source, {
+        createWorker: () => new PluginWorker() as never,
+      })
+    : { secrets: [] };
+}
+
+/** The plugin's secrets, without their values. */
+async function storedSecrets(
+  store: Store,
+  target: { plugin: string; drive: string },
+): Promise<{ origins: string[] }[]> {
   const agent = store.getAgent();
 
-  if (!agent) return false;
+  if (!agent) return [];
 
   const url = pluginUrl(
     `${store.getServerUrl()}/plugin-secret`,
@@ -397,15 +465,17 @@ async function needsServer(
       headers: await signRequest(url, agent, {}),
     });
 
-    if (!response.ok) return false;
+    if (!response.ok) return [];
 
-    const view = (await response.json()) as { secrets?: unknown[] };
+    const view = (await response.json()) as {
+      secrets?: { origins: string[] }[];
+    };
 
-    return (view.secrets?.length ?? 0) > 0;
+    return view.secrets ?? [];
   } catch {
     // Unreachable server: fall back to the browser, where the plugin will fail
     // on its own terms rather than on a failed capability probe.
-    return false;
+    return [];
   }
 }
 
@@ -415,13 +485,20 @@ async function runOnServer(
   source: string,
   trigger: RunTrigger,
   target: { plugin: string; drive: string },
-  schemas?: Record<string, string>,
-  config?: JSONObject,
+  {
+    contacts,
+    ...input
+  }: {
+    schemas?: Record<string, string>;
+    config?: JSONObject;
+    contacts?: string[];
+  },
 ): Promise<{ verdict: Verdict; timedOut: boolean }> {
   const body = await executeServerPlugin(store, {
     ...target,
     source,
-    input: { trigger, schemas, config },
+    input: { trigger, ...input },
+    contacts,
   });
 
   if (body.error || !body.verdict) {
@@ -509,10 +586,16 @@ export async function setPluginSchedule(
   target: { plugin: string; drive: string },
   intervalSeconds: number | null,
   approveCode?: string,
+  by: StartedBy = 'person',
 ): Promise<void> {
   const agent = store.getAgent();
 
   if (!agent) throw new Error('Not signed in');
+
+  const contacts =
+    intervalSeconds !== null
+      ? await requirePluginContacts(store, target, by)
+      : undefined;
 
   const url = `${store.getServerUrl()}/plugin-schedule`;
   const payload = JSON.stringify({
@@ -520,6 +603,7 @@ export async function setPluginSchedule(
     plugin: target.plugin,
     intervalSeconds,
     approveCode,
+    contacts,
   });
   const response = await fetchPlugin(agent, url, {
     method: 'POST',

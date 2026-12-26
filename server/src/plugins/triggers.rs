@@ -1073,6 +1073,7 @@ mod tests {
                     .clone(),
             ),
             manifest: None,
+            contacts: None,
         };
         let p = super::super::actions::proposals(&host)
             .await

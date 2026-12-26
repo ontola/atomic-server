@@ -260,6 +260,7 @@ msgstr "Ringkas percakapan secara otomatis saat token input melebihi persentase 
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -2108,10 +2109,12 @@ msgid "Write Request"
 msgstr "Permintaan tulis"
 
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Deny"
 msgstr "Tolak"
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Allow"
 msgstr "Izinkan"
@@ -18471,6 +18474,30 @@ msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah d
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
 
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "Kode berubah setelah ini diaktifkan, jadi tidak lagi berjalan sendiri. Periksa kodenya dulu, lalu setujui."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Setujui kode saat ini"
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "Kode berubah lagi. Periksa sekali lagi."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "Saya sudah memeriksa kode baru"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Eksekusi dengan kode sebelumnya sedang menunggu tindakan integrasi. Eksekusi itu tidak dapat dilanjutkan dengan kode baru. Tinggalkan dulu eksekusi itu di riwayat tindakan integrasi."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Eksekusi dengan kode sebelumnya sedang menunggu tindakan integrasi. Eksekusi itu tidak dapat dilanjutkan dengan kode baru. Buang dulu eksekusi itu."
+
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 msgid "Fill in both a start and an end."
 msgstr "Isi waktu mulai dan waktu selesai."
@@ -18569,22 +18596,6 @@ msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan servernya tid
 msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
 msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Perangkat lain masih harus menyinkronkannya."
 
-#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
-msgid "The code changed again. Check it once more."
-msgstr "Kode berubah lagi. Periksa sekali lagi."
-
-#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
-msgid "I checked the new code"
-msgstr "Saya sudah memeriksa kode baru"
-
-#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
-msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
-msgstr "Eksekusi dengan kode sebelumnya sedang menunggu tindakan integrasi. Eksekusi itu tidak dapat dilanjutkan dengan kode baru. Tinggalkan dulu eksekusi itu di riwayat tindakan integrasi."
-
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
-msgstr "Eksekusi dengan kode sebelumnya sedang menunggu tindakan integrasi. Eksekusi itu tidak dapat dilanjutkan dengan kode baru. Buang dulu eksekusi itu."
-
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
 msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan akun ini tidak dapat membacanya. Minta pemiliknya membagikannya kepada Anda."
@@ -18666,14 +18677,6 @@ msgstr "Situs web membutuhkan server yang selalu menyala. Drive ini belum memili
 msgid "Connect or self-host a server in Sync settings to publish it."
 msgstr "Hubungkan atau jalankan server sendiri di pengaturan Sinkronisasi untuk menerbitkannya."
 
-#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
-msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
-msgstr "Kode berubah setelah ini diaktifkan, jadi tidak lagi berjalan sendiri. Periksa kodenya dulu, lalu setujui."
-
-#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
-msgid "Approve current code"
-msgstr "Setujui kode saat ini"
-
 #. 0: title
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 msgid "What “{0}” can read"
@@ -18730,6 +18733,7 @@ msgstr "“{0}” ingin membaca seluruh drive “{1}”, beserta semua isinya."
 msgid "“{0}” wants to read “{1}” and everything in it."
 msgstr "“{0}” ingin membaca “{1}” beserta semua isinya."
 
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read” in the menu of the app."
 msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca aplikasi” di menu aplikasi."
@@ -19075,6 +19079,29 @@ msgstr "Tidak dapat membacanya dari server. Periksa koneksi Anda dan coba lagi."
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Beralih ke drive ini"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it contact these servers:"
+msgstr "Anda mengizinkannya menghubungi server ini:"
+
+#. 0: declared.importHosts.join(', ')
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It can contact {0}, to copy files into this drive."
+msgstr "Ini dapat menghubungi {0}, untuk menyalin file ke drive ini."
+
+#. 0: app; 1: serverName(asked)
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "Let “{0}” contact {1}?"
+msgstr "Izinkan “{0}” menghubungi {1}?"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "It can send that server what it knows."
+msgstr "Aplikasi ini dapat mengirimkan apa yang diketahuinya ke server itu."
+
+#. 0: host
+#: ../data-browser/src/chunks/PluginRuns/pluginContacts.ts
+msgid "You have not allowed this app to contact {0}."
+msgstr "Anda belum mengizinkan aplikasi ini menghubungi {0}."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This drive is only on this device. There is no backup."

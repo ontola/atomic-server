@@ -84,13 +84,13 @@ fn subject_of(store: &Db, raw: &str) -> Subject {
 /// A resource from the local store as JSON-AD under the subject it was asked
 /// by, plus its Loro snapshot. Reads the stored row first, like the browser's
 /// database does: decoding the whole CRDT history only to serialise it again
-/// is the slow way.
+/// is the slow way. A miss never contacts another server.
 async fn read_local(store: &Db, raw: &str) -> Json {
     let subject = subject_of(store, raw);
     let origin = origin(store);
     let resource: Option<Resource> = match store.get_resource_shallow(&subject) {
         Ok(r) => Some(r),
-        Err(_) => store.get_resource(&subject).await.ok(),
+        Err(_) => store.get_held_resource(&subject).await.ok(),
     };
     let json_ad = resource.and_then(|r| r.to_json_ad(Some(&origin)).ok());
     let snapshot = json_ad

@@ -31,6 +31,10 @@ pub struct SetScheduleBody {
     /// keeps what was approved before.
     #[serde(default)]
     pub approve_code: Option<String>,
+    /// The origins the person allowed for this plugin. When present, a draft
+    /// that names another one is refused.
+    #[serde(default)]
+    pub contacts: Option<Vec<String>>,
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -60,6 +64,7 @@ pub async fn handle_set_schedule(
         None => appstate.store.delete_plugin_schedule(&key)?,
         Some(interval) => {
             refuse_if_unattended_is_impossible(&appstate, &body.drive, &body.plugin).await?;
+            let contacts = code.allowed_contacts(body.contacts).await?;
 
             // A new schedule rather than a reset: changing the interval should
             // not discard a verdict nobody has reviewed yet.
@@ -70,10 +75,10 @@ pub async fn handle_set_schedule(
             // Turning it on approves the code. Changing it does not.
             let approved = match &existing {
                 Some(previous) if body.approve_code.is_none() => {
-                    code.hand_over(previous.run_as.as_ref(), &agent)?
+                    code.hand_over(previous.run_as.as_ref(), &agent, contacts.as_deref())?
                 }
                 _ => {
-                    code.approve(&agent)?;
+                    code.approve(&agent, contacts.as_deref())?;
                     true
                 }
             };
@@ -146,6 +151,10 @@ pub struct AutoApplyBody {
     pub drive: String,
     pub plugin: String,
     pub enabled: bool,
+    /// The origins the person allowed for this plugin. When present, a draft
+    /// that names another one is refused.
+    #[serde(default)]
+    pub contacts: Option<Vec<String>>,
 }
 
 /// Lets a scheduled run write without anyone looking at the diff first.
@@ -180,15 +189,17 @@ pub async fn handle_set_auto_apply(
         return Ok(HttpResponse::Ok().json(read(&appstate, &key).await?));
     }
 
+    let current = Code::current(&appstate.store, "schedule", &body.drive, &body.plugin).await;
+    let contacts = current.allowed_contacts(body.contacts).await?;
     let grant = build_auto_apply_grant(&appstate, &agent, &body.drive, &body.plugin).await?;
     // The grant rests on a review of this code, so that is approved with it and
     // goes on when the grant is taken back. New code runs as who approved it.
-    let code = Code::current(&appstate.store, "schedule", &body.drive, &body.plugin)
-        .await
-        .reviewed(&grant)?;
+    let code = current.reviewed(&grant)?;
     if schedule.run_as.is_none() || code.changed(schedule.run_as.as_ref())? {
-        code.approve(&grant.agent)?;
+        code.approve(&grant.agent, contacts.as_deref())?;
         schedule.run_as = Some(grant.agent.clone());
+    } else if contacts.is_some() {
+        code.set_contacts(contacts.as_deref())?;
     }
     schedule.last_error = schedule.last_error.filter(|e| e != CODE_CHANGED);
     schedule.auto_apply = Some(grant);

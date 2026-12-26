@@ -260,6 +260,7 @@ msgstr "Compacte automatiquement la conversation lorsque les jetons d'entrée d�
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -2108,10 +2109,12 @@ msgid "Write Request"
 msgstr "Demande d'écriture"
 
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Deny"
 msgstr "Refuser"
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Allow"
 msgstr "Autoriser"
@@ -18485,6 +18488,30 @@ msgstr "Elle n’est ni sur cet appareil ni sur le serveur. Elle a peut-être é
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Elle n’est pas sur cet appareil et son lecteur n’a pas de serveur à interroger. Elle a peut-être été supprimée, ou un autre appareil doit encore la synchroniser."
 
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "Le code a changé après l'activation, donc rien ne s'exécute plus tout seul. Vérifiez d'abord le code, puis approuvez-le."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Approuver le code actuel"
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "Le code a encore changé. Vérifiez-le à nouveau."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "J’ai vérifié le nouveau code"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Une exécution avec l’ancien code attend une action d’intégration. Elle ne peut pas continuer avec le nouveau code. Abandonnez d’abord cette exécution dans l’historique des actions de l’intégration."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Une exécution avec l’ancien code attend une action d’intégration. Elle ne peut pas continuer avec le nouveau code. Abandonnez d’abord cette exécution."
+
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 msgid "Fill in both a start and an end."
 msgstr "Indiquez un début et une fin."
@@ -18583,22 +18610,6 @@ msgstr "Une partie de cette application n’est pas enregistrée sur cet apparei
 msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
 msgstr "Une partie de cette application n’est pas enregistrée sur cet appareil et son lecteur n’a pas de serveur à interroger. Un autre appareil doit encore la synchroniser."
 
-#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
-msgid "The code changed again. Check it once more."
-msgstr "Le code a encore changé. Vérifiez-le à nouveau."
-
-#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
-msgid "I checked the new code"
-msgstr "J’ai vérifié le nouveau code"
-
-#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
-msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
-msgstr "Une exécution avec l’ancien code attend une action d’intégration. Elle ne peut pas continuer avec le nouveau code. Abandonnez d’abord cette exécution dans l’historique des actions de l’intégration."
-
-#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
-msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
-msgstr "Une exécution avec l’ancien code attend une action d’intégration. Elle ne peut pas continuer avec le nouveau code. Abandonnez d’abord cette exécution."
-
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
 msgstr "Une partie de cette application n’est pas enregistrée sur cet appareil et ce compte ne peut pas la lire. Demandez à son propriétaire de la partager avec vous."
@@ -18680,14 +18691,6 @@ msgstr "Un site web a besoin d’un serveur toujours allumé. Ce lecteur n’a p
 msgid "Connect or self-host a server in Sync settings to publish it."
 msgstr "Connectez ou auto-hébergez un serveur dans les paramètres de synchronisation pour le publier."
 
-#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
-msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
-msgstr "Le code a changé après l'activation, donc rien ne s'exécute plus tout seul. Vérifiez d'abord le code, puis approuvez-le."
-
-#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
-msgid "Approve current code"
-msgstr "Approuver le code actuel"
-
 #. 0: title
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 msgid "What “{0}” can read"
@@ -18744,6 +18747,7 @@ msgstr "« {0} » veut lire tout le drive « {1} », avec tout son contenu."
 msgid "“{0}” wants to read “{1}” and everything in it."
 msgstr "« {0} » veut lire « {1} » et tout son contenu."
 
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read” in the menu of the app."
 msgstr "Vous pouvez retirer cette autorisation plus tard : choisissez « Ce que l'application peut lire » dans le menu de l'application."
@@ -19089,6 +19093,29 @@ msgstr "Impossible de les lire depuis le serveur. Vérifiez votre connexion et r
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Basculer vers ce lecteur"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it contact these servers:"
+msgstr "Vous l’autorisez à contacter ces serveurs :"
+
+#. 0: declared.importHosts.join(', ')
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It can contact {0}, to copy files into this drive."
+msgstr "Il peut contacter {0}, pour copier des fichiers dans ce drive."
+
+#. 0: app; 1: serverName(asked)
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "Let “{0}” contact {1}?"
+msgstr "Autoriser « {0} » à contacter {1} ?"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "It can send that server what it knows."
+msgstr "Elle peut envoyer à ce serveur ce qu’elle sait."
+
+#. 0: host
+#: ../data-browser/src/chunks/PluginRuns/pluginContacts.ts
+msgid "You have not allowed this app to contact {0}."
+msgstr "Vous n’avez pas autorisé cette application à contacter {0}."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This drive is only on this device. There is no backup."

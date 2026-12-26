@@ -178,6 +178,7 @@ async fn schema_renames_sync_both_directions_without_rebinding() {
             plugin: f.plugin.clone(),
             for_agent: agent.clone(),
             manifest: None,
+            contacts: None,
         }),
         provider: provider.clone(),
     };

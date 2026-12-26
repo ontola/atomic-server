@@ -288,6 +288,7 @@ impl ClientDb {
     }
 
     /// Get a resource by its subject URL. Returns JSON-AD string or null.
+    /// Only from this database: a miss never contacts another server.
     #[wasm_bindgen(js_name = "getResource")]
     pub async fn get_resource(&self, subject: &str) -> Result<JsValue, JsError> {
         // Localized in, localized out: the caller addresses resources by the
@@ -295,7 +296,7 @@ impl ClientDb {
         // `Subject::from` drops the base domain and would look up an
         // `External` subject that does not exist here.
         let subject = Subject::from_raw(subject, self.db().get_base_domain().as_deref());
-        match self.db().get_resource(&subject).await {
+        match self.db().get_held_resource(&subject).await {
             Ok(resource) => {
                 let json = resource_to_json_ad(&resource, &self.origin())?;
                 Ok(JsValue::from_str(&json))
@@ -319,7 +320,7 @@ impl ClientDb {
         let subject = Subject::from_raw(subject, db.get_base_domain().as_deref());
         let json = match db.get_resource_shallow(&subject) {
             Ok(resource) => Some(resource_to_json_ad(&resource, &self.origin())?),
-            Err(_) => match db.get_resource(&subject).await {
+            Err(_) => match db.get_held_resource(&subject).await {
                 Ok(resource) => Some(resource_to_json_ad(&resource, &self.origin())?),
                 Err(_) => None,
             },

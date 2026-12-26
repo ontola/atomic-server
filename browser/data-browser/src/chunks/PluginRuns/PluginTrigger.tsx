@@ -4,6 +4,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { Card } from '@tomic/ui/components/Card';
 import { CodeChanged } from './CodeChanged';
+import { requirePluginContacts } from './runScript';
 import { fetchPlugin, otherError, pluginUrl } from './pluginRequest';
 
 interface TriggerInfo {
@@ -68,6 +69,10 @@ export function PluginTrigger({
     setError(undefined);
 
     try {
+      const contacts =
+        enabled || approveCode
+          ? await requirePluginContacts(store, { plugin, drive })
+          : undefined;
       const payload = JSON.stringify({
         drive,
         plugin,
@@ -79,6 +84,7 @@ export function PluginTrigger({
         onLeave: trigger.onLeave,
         autoApply: enabled,
         approveCode,
+        contacts,
       });
       const response = await fetchPlugin(store.getAgent()!, endpoint, {
         method: 'POST',
