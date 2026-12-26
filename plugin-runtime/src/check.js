@@ -17,6 +17,9 @@ globalThis.__check = (function () {
   const ROOT_ID = 'root';
   /** Who follows a try (`try.js`), when somebody uses the app here. */
   const desk = g.__desk;
+  // The app gets no hold of it, nor of what it says: that goes as JSON.
+  delete g.__desk;
+  const { parse, stringify } = JSON;
 
   // ---- What this page lacks ----
 
@@ -92,7 +95,7 @@ globalThis.__check = (function () {
       uncaught(error);
     }
   }
-  const uncaught = error => desk.threw(JSON.stringify(judge(error, 'view')), String(error?.message ?? error));
+  const uncaught = error => desk.threw(stringify(judge(error, 'view')), String(error?.message ?? error));
 
   class EventTarget {
     addEventListener(type, listener, options) {
@@ -1350,7 +1353,7 @@ globalThis.__check = (function () {
         continue;
       }
       rest = rest.slice(tag[0].length);
-      const inSvg = top().node.namespaceURI?.endsWith('svg') && top().name !== 'foreignObject';
+      const inSvg = top().node instanceof Element && top().node.namespaceURI.endsWith('svg') && top().name !== 'foreignObject';
       const name = inSvg ? tag[1] : tag[1].toLowerCase();
       const namespace = inSvg || name === 'svg' ? 'http://www.w3.org/2000/svg' : HTML_NS;
       if (CLOSES[name]) closeTo(...CLOSES[name]);
@@ -1545,8 +1548,12 @@ globalThis.__check = (function () {
   const BLOCKS = new Set(
     'address article aside blockquote body caption dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr legend li main menu nav ol option p pre section summary table tbody td tfoot th thead tr ul'.split(' '),
   );
-  /** A rule that hides something, and that this cannot read. */
+  const SHOWS =
+    /(?:^|[;{\s])(?:display\s*:\s*(?!none)[a-z-]|visibility\s*:\s*visible)/i;
+  /** A rule that hides something, and one that shows something, that this
+   *  cannot read. */
   let unreadStyle;
+  let unreadShow;
   const IMPORTANT = 1e9;
 
   /** `display` and `visibility` in a stylesheet: `[{ property, value, weight, test }]`. */
@@ -1562,12 +1569,15 @@ globalThis.__check = (function () {
 
       if (/^@(media|supports|layer|container|scope)\b/i.test(head)) {
         const on = /^@media/i.test(head) ? mediaApplies(head) : /^@layer/i.test(head) || undefined;
-        if (on !== false) readStyles(body, applies && on, found);
+        if (on !== false) readStyles(body, !!(applies && on), found);
         continue;
       }
       if (head[0] === '@' || /::|:(before|after)\b/.test(head)) continue;
       const tests = split(head).map(one => [one, one && !body.includes('{') ? compileOne(one) : undefined]);
-      if (HIDES.test(body) && (!applies || tests.some(([, test]) => !test))) unreadStyle = head;
+      if (!applies || tests.some(([, test]) => !test)) {
+        if (HIDES.test(body)) unreadStyle = head;
+        if (SHOWS.test(body)) unreadShow = head;
+      }
       for (const [, property, value] of body.matchAll(/(?:^|[;\s])(display|visibility)\s*:\s*([^;}]+)/gi))
         for (const [one, test] of tests)
           if (test && applies)
@@ -2162,12 +2172,12 @@ globalThis.__check = (function () {
       // is not there yet: waiting takes no time here, but each look does.
       if (message?.type === '__atomic_check_wait')
         return start(() => tell({ type: '__atomic_check_waited' }), 100, [], false);
-      desk?.hears(message);
+      desk?.hears(stringify(message) ?? 'null');
       if (message?.type !== 'atomic.view.request') return;
       const { id, op, args } = message;
       const answer = hosted().answer({ ...args, id, op });
       // A copy: the app gets no hold of what the store keeps.
-      tell({ type: 'atomic.view.response', ...JSON.parse(JSON.stringify(answer)) });
+      tell({ type: 'atomic.view.response', ...parse(stringify(answer)) });
     },
   });
 
@@ -2266,7 +2276,7 @@ globalThis.__check = (function () {
       if (handled) rejections.delete(promise);
       else rejections.set(promise, reason);
     },
-    judge: (error, phase) => JSON.stringify(judge(error, phase)),
+    judge: (error, phase) => stringify(judge(error, phase)),
 
     // ---- For a try ----
 
@@ -2279,11 +2289,27 @@ globalThis.__check = (function () {
       return reasons.length > 0;
     },
     now: () => now,
-    after: (ms, callback) => start(callback, ms, [], false),
-    tell,
+    after: (ms, callback) => start(() => callback(), ms, [], false),
+    tell: message => tell(parse(message)),
     missed: () => [...missed],
     plainly,
     unreadStyle: () => unreadStyle,
+    /** The rule that may show `text` in a browser, when it is in the page and
+     *  hidden here. */
+    mayShow(text) {
+      const plain = value => String(value ?? '').replace(/\s+/g, ' ').trim().toLowerCase();
+      const has = value => plain(value).includes(plain(text));
+      if (!unreadShow) return undefined;
+      const hidden = document.body._all().some(
+        element =>
+          !NOT_DRAWN.has(element.localName) &&
+          !(lookOf(element).rendered && lookOf(element).visible) &&
+          (has(element.textContent) ||
+            has(element.value) ||
+            ['aria-label', 'title', 'alt', 'placeholder', 'name', 'id'].some(name => has(element.getAttribute(name)))),
+      );
+      return hidden ? unreadShow : undefined;
+    },
 
     noView: () =>
       JSON.stringify({

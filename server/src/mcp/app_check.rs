@@ -79,7 +79,7 @@ pub async fn try_steps(source: String, mut page: Value, steps: Value, left: i64)
 }
 
 #[cfg(feature = "wasm-plugins")]
-const NO_TIME: &str = "There was no time left to run the app. Do it again, in a script of its own.";
+const NO_TIME: &str = "There was no time left to run the app, or others were first. Do it again in a moment, in a script of its own.";
 
 /// Runs `source` in the page of `input.check` and returns what comes out, or
 /// why nothing did, which is never the app's fault for sure.
@@ -93,9 +93,9 @@ async fn run(source: String, mut page: Value, left: i64) -> Result<String, Strin
     const MOST: Duration = Duration::from_secs(5);
 
     // A try ends itself, with a report on what it did by then.
-    let most = match page["most"].as_u64() {
-        Some(most) => Duration::from_millis(most + 2000),
-        None => MOST,
+    let (place, most) = match page["most"].as_u64() {
+        Some(most) => (WithoutHost::Try, Duration::from_millis(most + 2000)),
+        None => (WithoutHost::Check, MOST),
     };
     page["answers"] = json!(ANSWERS);
     let input = json!({
@@ -111,7 +111,7 @@ async fn run(source: String, mut page: Value, left: i64) -> Result<String, Strin
             .map_err(|e| e.to_string())?
             .map_err(|e| e.to_string())?;
         runtime
-            .run_without_host(WithoutHost::Check, &source, &input, most)
+            .run_without_host(place, &source, &input, most)
             .await
             .map_err(|e| e.to_string())
     });

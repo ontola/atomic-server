@@ -307,9 +307,15 @@ what was not saved. A wait moves the page's own clock and takes no time.
   on the screen), and an error or a missing text after the app used something
   the stand-in lacks, is `unknown`, with the reason. `failed` is only for what
   is certain.
+- The report is for the author of the app: the driver lives in the page with it,
+  so an app can make its own steps look good. `ok` is no judgement on somebody
+  else's app.
 - A handler that keeps the page busy for 0.7 seconds is stopped and reported.
   All steps together get 6 seconds, or what is left of the script.
-- An app that uses up the runtime's fuel gives `unknown` without its steps.
+- Its time ends a try, not the runtime's fuel, so the steps taken by then are
+  always reported.
+- A text or button that is in the app but hidden, while a style the stand-in
+  cannot read may show it (`:has`, nesting), is `unknown`.
 
 **Errors of people who opened the app** go from the frame to the page
 (`appErrorReporter.ts`: failed loads, uncaught errors, unhandled rejections and

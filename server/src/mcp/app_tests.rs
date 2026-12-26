@@ -871,6 +871,35 @@ async fn a_try_says_what_it_could_not_tell() {
             );
         }
     }
+    // A style that this cannot read may show what is hidden here.
+    for style in [
+        ".t:has(b) .p { display: block }",
+        ".t:has(#one:checked) .p { visibility: visible; display: flex }",
+        ".t { & .p { display: block } }",
+        ".p:nth-child(even) { display: block }",
+        ".p:last-of-type { display: block }",
+        "@container (width > 1px) { .p { display: block } }",
+        "@media (orientation: landscape) { .p { display: block } }",
+    ] {
+        let source = format!("export function view({{ root }}) {{ root.innerHTML = `<style>.p {{ display: none }} {style}</style><div class=\"t\"><b>Tab</b><input type=\"checkbox\" id=\"one\" checked><div class=\"p\">Balance <button>Pay</button><input placeholder=\"Amount\"></div></div>`; }}");
+        for steps in [
+            json!([{"see": "balance"}]),
+            json!([{"press": "Pay"}]),
+            json!([{"type": "5", "into": "Amount"}]),
+        ] {
+            let report = try_source(&appstate, &grant, "", &source, steps).await;
+            assert_eq!(report["tried"], "unknown", "{style}: {report:#}");
+            assert!(
+                report.to_string().contains("may show it"),
+                "{style}: {report:#}"
+            );
+        }
+        // What is nowhere in the app is not there, whatever the style.
+        for steps in [json!([{"see": "Total"}]), json!([{"press": "Refund"}])] {
+            let report = try_source(&appstate, &grant, "", &source, steps).await;
+            assert_eq!(report["tried"], "failed", "{style}: {report:#}");
+        }
+    }
     // Dragging what the browser itself drags needs no layout.
     let dragged = app("const [card, done] = [root.querySelector('#a'), root.querySelector('#b')];
   card.draggable = true;
@@ -879,6 +908,30 @@ async fn a_try_says_what_it_could_not_tell() {
   done.ondrop = event => { done.textContent = `Done: ${event.dataTransfer.getData('text/plain')}`; };");
     let steps = json!([{"drag": "Card", "to": "Done"}, {"see": "Done: Card"}]);
     let report = try_source(&appstate, &grant, "", &dragged, steps).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+
+    // Markup that is added is no reason for a doubt.
+    let added = app("root.insertAdjacentHTML('beforeend', '<svg><g></g></svg><i>More</i>');");
+    let report = try_source(&appstate, &grant, "", &added, json!([{"see": "More"}])).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+    let report = try_source(&appstate, &grant, "", &added, json!([{"see": "Less"}])).await;
+    assert_eq!(report["tried"], "failed", "{report:#}");
+
+    // Much work in many small parts: time ends it, with what was done by then.
+    let busy = app("setInterval(() => { for (let i = 0; i < 20000; i++) Math.sqrt(i); }, 10);");
+    let mut steps = vec![json!({"wait": 3600}); 30];
+    steps.insert(0, json!({"press": "Go"}));
+    let steps = Json::Array(steps);
+    let report = try_source(&appstate, &grant, "", &busy, steps).await;
+    assert_eq!(report["tried"], "unknown", "{report:#}");
+    assert_eq!(step(&report, 0), "1. press \"Go\": done", "{report:#}");
+
+    // The app and what writes the report share no objects.
+    let apart = app("globalThis.__atomicHostPort.then(port => port.addEventListener('message', ({ data }) => {
+    if (data.step) root.querySelector('p').textContent = `${typeof globalThis.__desk} ${data.step.constructor === Object}`;
+  }));");
+    let steps = json!([{"press": "Go"}, {"see": "undefined true"}]);
+    let report = try_source(&appstate, &grant, "", &apart, steps).await;
     assert_eq!(report["tried"], "ok", "{report:#}");
 
     let steps = Json::Array(vec![json!({"press": "Go"}); 42]);

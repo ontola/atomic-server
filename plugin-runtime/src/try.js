@@ -26,6 +26,17 @@ globalThis.__try = (function () {
   };
   const isLayout = what => what.startsWith('layout');
 
+  const hiddenBy = rule =>
+    `Whether that can be seen: it is in the app and hidden here, but a style that this check cannot read may show it (${rule}).`;
+  /** Why something that a step needs may be there for a person. */
+  function maybeShown({ press, into, drag, to }) {
+    for (const label of [press, into, drag, to]) {
+      // Without the number of "Save (2)".
+      const rule = label && page.mayShow(label.replace(/ \(\d+\)$/, ''));
+      if (rule) return hiddenBy(rule);
+    }
+  }
+
   const frame = {
     open() {
       lacking();
@@ -37,10 +48,12 @@ globalThis.__try = (function () {
       const before = lacking().filter(isLayout).length;
       const went = await new Promise(resolve => {
         answered = resolve;
-        page.tell({ type: '__atomic_check_step', step });
+        page.tell(JSON.stringify({ type: '__atomic_check_step', step }));
       });
       // Less time passed than was asked, so what should have come may still.
       if (step.wait !== undefined && went?.note) missed.add(`the time to wait ${step.wait} seconds`);
+      const shows = went?.problem && maybeShown(step);
+      if (shows) return { ...went, problem: `${went.problem}. ${shows}`, unsure: true };
       if (!went || step.drag === undefined || went.problem) return went;
       if (lacking().filter(isLayout).length === before) return went;
       return {
@@ -60,6 +73,8 @@ globalThis.__try = (function () {
           page.unreadStyle() &&
           `Whether all of the text can be seen: a style hides something in a way this check cannot read (${page.unreadStyle()}).`
         );
+      const shows = page.mayShow(wanted);
+      if (shows) return hiddenBy(shows);
       if (words || (numbers && /\d/.test(wanted)))
         return 'Whether a text would be there as a browser writes dates and numbers: this check writes them plainly, in no language.';
     },
@@ -118,8 +133,9 @@ globalThis.__try = (function () {
           if (opened) settle(reason);
           else steps.threw(message, reason);
         },
-        hears(message) {
+        hears(said) {
           if (!mine()) return;
+          const message = JSON.parse(said);
           const { type, op, args } = message ?? {};
           if (type === '__atomic_check_stepped') answered?.(message);
           if (type === '__atomic_check_told') steps.tells(String(message.text));

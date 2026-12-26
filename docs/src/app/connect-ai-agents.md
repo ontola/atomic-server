@@ -149,6 +149,7 @@ It is not a real browser: it finds code that does not run, not a screen that loo
 
 `app try` uses the app in that same stand-in, and answers `ok`, `failed` with the step that went wrong, or `unknown` when only a real browser can tell, as with a drawing on a canvas.
 What the app saves in a try is not kept in your drive.
+Both help the author of an app. An `ok` proves nothing about an app that somebody else made.
 
 An app you open can still go wrong later.
 If you may edit the app, your browser then sends the error, with the place in the code, to the server that hosts the drive, and to nobody else.
