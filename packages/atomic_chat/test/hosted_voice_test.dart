@@ -384,7 +384,6 @@ void main() {
         api: FakeApi(ai: account()),
         speechInput: device,
         hostedSpeechInput: hosted,
-        speechOutput: null,
       )));
       await tester.pumpAndSettle();
     }
@@ -451,7 +450,6 @@ void main() {
         api: api,
         speechInput: FakeSpeechInput(),
         hostedSpeechInput: hosted,
-        speechOutput: null,
       )));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Hello');
@@ -490,7 +488,6 @@ void main() {
         api: api,
         speechInput: FakeSpeechInput(),
         hostedSpeechInput: hosted,
-        speechOutput: null,
       )));
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.mic));
@@ -594,7 +591,6 @@ void main() {
         api: api,
         speechInput: FakeSpeechInput(),
         hostedSpeechInput: FakeHostedSpeechInput(),
-        speechOutput: null,
       )));
       await tester.pumpAndSettle();
       await tester.longPress(find.byIcon(Icons.mic));

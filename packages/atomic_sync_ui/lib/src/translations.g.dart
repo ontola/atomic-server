@@ -5,6 +5,8 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Photo library': 'Fotobibliotheek',
+    'File': 'Bestand',
     'Received {received}, sent {sent}':
         '{received} ontvangen, {sent} verstuurd',
     '1 resource received': '1 item ontvangen',
@@ -113,9 +115,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Sluit de app in de appkiezer om het af te ronden. Als je hem weer opent, begint hij als nieuw.',
     'Close the app': 'App sluiten',
-    'Profile': 'Profiel',
     'Change photo': 'Foto wijzigen',
     'Add photo': 'Foto toevoegen',
+    'Profile': 'Profiel',
     'Remove photo': 'Foto verwijderen',
     'Name': 'Naam',
     'Description': 'Beschrijving',
@@ -132,6 +134,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Vul je e-mailadres in.',
     'Could not send the email. Try again.':
         'De e-mail kon niet worden verstuurd. Probeer het opnieuw.',
+    'Could not sign in with the code': 'Kon niet inloggen met de code',
     'Add account': 'Account toevoegen',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Je gegevens blijven op dit apparaat.\nJe synchroniseert pas met anderen als jij dat wilt.',
@@ -141,8 +144,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'We maken je identiteit en een drive om in rond te kijken.',
     'Email address': 'E-mailadres',
-    'Sign in with email': 'Inloggen met e-mail',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'We hebben een e-mail gestuurd naar {address}. Vul hier de code uit de e-mail in, of open de link erin op dit apparaat. De code werkt 10 minuten.',
     'Resend email': 'E-mail opnieuw versturen',
+    'Sign in with email': 'Inloggen met e-mail',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Open op dit apparaat de link die naar {address} is gestuurd. Opent op Android de browser, kies dan Android-app openen.',
     'Sign in with atomic.place': 'Inloggen met atomic.place',
@@ -281,6 +286,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'New': 'Nieuw',
     'New drive': 'Nieuwe drive',
     'New chat room': 'Nieuwe chatroom',
+    'New task': 'Nieuwe taak',
     'AI voice': 'AI-gesprek',
     'Document': 'Document',
     'Other…': 'Anders…',
@@ -309,9 +315,7 @@ const Map<String, Map<String, String>> kTranslations = {
         '{name} is te groot (hooguit 200 KB tekst).',
     'Not available in this app yet': 'Nog niet beschikbaar in deze app',
     'The included AI reads text only': 'De inbegrepen AI leest alleen tekst',
-    'Photo library': 'Fotobibliotheek',
     'Camera': 'Camera',
-    'File': 'Bestand',
     'From my drive': 'Uit mijn drive',
     'Untitled': 'Naamloos',
     'Recent': 'Recent',
@@ -345,6 +349,24 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Nog niets gebruikt',
     'Could not load the usage: {why}':
         'Het verbruik kon niet worden geladen: {why}',
+    'Leave the meeting call first, then start a voice call.':
+        'Verlaat eerst de vergadering en bel dan de assistent.',
+    'Voice chat': 'AI-gesprek',
+    'New chat': 'Nieuwe chat',
+    'Untitled chat': 'Naamloze chat',
+    'AI assistant': 'AI-assistent',
+    'Add context?': 'Context toevoegen?',
+    'Next: {message}': 'Hierna: {message}',
+    'your attachment': 'je bijlage',
+    'Edit before it is sent': 'Bewerken voordat het wordt verzonden',
+    'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
+        'De inbegrepen AI is niet beschikbaar of je credits zijn op. Bekijk het tegoed van je account. Er worden nooit automatisch extra kosten in rekening gebracht.',
+    'No answer from Included AI: {error}':
+        'Geen antwoord van de inbegrepen AI: {error}',
+    'Turn on AI': 'AI aanzetten',
+    'Attach': 'Bijvoegen',
+    'Stop': 'Stoppen',
+    'Stop and send': 'Stoppen en verzenden',
     'Jan': 'jan',
     'Feb': 'feb',
     'Mar': 'mrt',
@@ -366,7 +388,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Nog geen favorieten',
     'Syncing drives…': 'Drives synchroniseren…',
     'Loading drives…': 'Drives laden…',
-    'Untitled chat': 'Naamloze chat',
     'Mark done': 'Markeer als afgerond',
     'Reassign': 'Opnieuw toewijzen',
     'Subtasks': 'Subtaken',
@@ -382,6 +403,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add subtask': 'Subtaak toevoegen',
     'No open tasks assigned to you':
         'Er zijn geen open taken aan jou toegewezen',
+    'Could not load all tasks': 'Niet alle taken konden worden geladen',
     'No drives yet': 'Nog geen drives',
     'Nothing changed yet': 'Nog niets gewijzigd',
     'No activity from others yet': 'Nog geen activiteit van anderen',
@@ -447,6 +469,63 @@ const Map<String, Map<String, String>> kTranslations = {
     'Portuguese': 'Portugees',
     'Turkish': 'Turks',
     'Arabic': 'Arabisch',
+    'Voice call with the assistant': 'Gesprek met de assistent',
+    'The microphone is on': 'De microfoon staat aan',
+    'Hang up': 'Ophangen',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter rekent het gesprek af via je eigen sleutel.',
+    'A call uses your account\'s AI credits.':
+        'Een gesprek gebruikt de AI-credits van je account.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Een gesprek kost {credits} credits per minuut, plus de gewone credits als de assistent iets opzoekt.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Je stem en recente berichten uit deze chat gaan naar OpenAI.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Je stem en recente berichten uit deze chat gaan via OpenRouter naar OpenAI.',
+    'Allow the microphone in the system settings to call.':
+        'Sta de microfoon toe in de systeeminstellingen om te bellen.',
+    'The call ended: another app is using the sound.':
+        'Het gesprek is gestopt: een andere app gebruikt het geluid.',
+    'The microphone or speaker could not be used for a call.':
+        'De microfoon of luidspreker werkte niet voor een gesprek.',
+    'OpenRouter rejected your key.': 'OpenRouter weigerde je sleutel.',
+    'Sign in to your account again to call.':
+        'Log opnieuw in op je account om te bellen.',
+    'Your OpenRouter balance is too low for a call.':
+        'Je tegoed bij OpenRouter is te laag voor een gesprek.',
+    'Your AI credits are used up, so the call ended.':
+        'Je AI-credits zijn op, dus het gesprek is gestopt.',
+    'Another voice call is on with your account. End that one first.':
+        'Er loopt al een gesprek met je account. Beëindig dat eerst.',
+    'Live voice is not available right now. Try again later.':
+        'Live spraak is nu niet beschikbaar. Probeer het later opnieuw.',
+    'The call ended because nobody said anything.':
+        'Het gesprek is gestopt omdat niemand iets zei.',
+    'The call reached its longest time. Start another to go on.':
+        'Het gesprek bereikte de maximale duur. Bel opnieuw om verder te gaan.',
+    'The connection was lost, so the call ended.':
+        'De verbinding viel weg, dus het gesprek is gestopt.',
+    'The voice service ended the call.':
+        'De spraakdienst heeft het gesprek beëindigd.',
+    'The call stopped working. Try again.':
+        'Het gesprek werkte niet meer. Probeer het opnieuw.',
+    'Your OpenRouter key has no access to live voice.':
+        'Je OpenRouter-sleutel heeft geen toegang tot live spraak.',
+    'Live voice is not available for your account yet.':
+        'Live spraak is nog niet beschikbaar voor je account.',
+    'Live voice is not available on this device.':
+        'Live spraak is niet beschikbaar op dit apparaat.',
+    'Could not reach the voice service.': 'De spraakdienst is niet bereikbaar.',
+    'You can type or dictate your message.':
+        'Je kunt je bericht typen of dicteren.',
+    'Connecting…': 'Verbinden…',
+    'Call': 'Bellen',
+    'Speaking…': 'Aan het praten…',
+    'Working on it…': 'Mee bezig…',
+    'Microphone off': 'Microfoon uit',
+    'Listening…': 'Luistert…',
+    'Turn microphone on': 'Microfoon aanzetten',
+    'Turn microphone off': 'Microfoon uitzetten',
     'Live meeting': 'Live vergadering',
     'Open': 'Openen',
     'Join': 'Deelnemen',
@@ -701,6 +780,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': '{provider} openen',
     'Sending…': 'Verzenden…',
     'Send confirmation email': 'Bevestigingsmail verzenden',
+    'Code from the email': 'Code uit de e-mail',
+    'Signing in': 'Bezig met inloggen',
     'That code expired. Start again.': 'Deze code is verlopen. Begin opnieuw.',
     'This is not a whole secret key. Copy it again and paste it here.':
         'Dit is geen hele secret. Kopieer hem opnieuw en plak hem hier.',
@@ -758,6 +839,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Log eerst in',
     'This sign-in link has expired or was already used':
         'Deze inloglink is verlopen of al gebruikt',
+    'That code is not right. Check the email and try again.':
+        'Die code klopt niet. Kijk in de e-mail en probeer het opnieuw.',
+    'This code no longer works. Ask for a new email.':
+        'Deze code werkt niet meer. Vraag een nieuwe e-mail aan.',
     'Could not send the email': 'Kon de e-mail niet versturen',
     'Could not start the sign-up': 'Kon het aanmelden niet starten',
     'Could not create the account': 'Kon het account niet maken',
@@ -1097,6 +1182,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invite someone': 'Iemand uitnodigen',
   },
   'de': {
+    'Photo library': 'Fotomediathek',
+    'File': 'Datei',
     'Received {received}, sent {sent}': '{received} empfangen, {sent} gesendet',
     '1 resource received': '1 Element empfangen',
     '{n} resources received': '{n} Elemente empfangen',
@@ -1204,9 +1291,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Schließe die App in der App-Übersicht, um den Vorgang abzuschließen. Beim nächsten Öffnen startet sie wie neu.',
     'Close the app': 'App schließen',
-    'Profile': 'Profil',
     'Change photo': 'Foto ändern',
     'Add photo': 'Foto hinzufügen',
+    'Profile': 'Profil',
     'Remove photo': 'Foto entfernen',
     'Name': 'Name',
     'Description': 'Beschreibung',
@@ -1223,6 +1310,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Gib deine E-Mail-Adresse ein.',
     'Could not send the email. Try again.':
         'Die E-Mail konnte nicht gesendet werden. Versuche es noch einmal.',
+    'Could not sign in with the code':
+        'Die Anmeldung mit dem Code ist fehlgeschlagen',
     'Add account': 'Konto hinzufügen',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Deine Daten bleiben auf diesem Gerät.\nDu synchronisierst mit anderen, wann du willst.',
@@ -1232,8 +1321,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'Deine Identität und ein Laufwerk zum Umsehen werden erstellt.',
     'Email address': 'E-Mail-Adresse',
-    'Sign in with email': 'Mit E-Mail anmelden',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'Wir haben eine E-Mail an {address} gesendet. Gib hier den Code daraus ein oder öffne den Link darin auf diesem Gerät. Der Code gilt 10 Minuten.',
     'Resend email': 'E-Mail erneut senden',
+    'Sign in with email': 'Mit E-Mail anmelden',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Öffne auf diesem Gerät den Link, der an {address} gesendet wurde. Wenn sich unter Android der Browser öffnet, wähle Android-App öffnen.',
     'Sign in with atomic.place': 'Mit atomic.place anmelden',
@@ -1374,6 +1465,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'New': 'Neu',
     'New drive': 'Neues Laufwerk',
     'New chat room': 'Neuer Chatraum',
+    'New task': 'Neue Aufgabe',
     'AI voice': 'KI-Gespräch',
     'Document': 'Dokument',
     'Other…': 'Andere …',
@@ -1402,9 +1494,7 @@ const Map<String, Map<String, String>> kTranslations = {
         '{name} ist zu groß (höchstens 200 KB Text).',
     'Not available in this app yet': 'In dieser App noch nicht verfügbar',
     'The included AI reads text only': 'Die enthaltene KI liest nur Text',
-    'Photo library': 'Fotomediathek',
     'Camera': 'Kamera',
-    'File': 'Datei',
     'From my drive': 'Aus meinem Laufwerk',
     'Untitled': 'Unbenannt',
     'Recent': 'Zuletzt verwendet',
@@ -1438,6 +1528,24 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Noch nichts verbraucht',
     'Could not load the usage: {why}':
         'Der Verbrauch konnte nicht geladen werden: {why}',
+    'Leave the meeting call first, then start a voice call.':
+        'Verlasse zuerst die Besprechung und starte dann einen Sprachanruf.',
+    'Voice chat': 'KI-Gespräch',
+    'New chat': 'Neuer Chat',
+    'Untitled chat': 'Unbenannter Chat',
+    'AI assistant': 'KI-Assistent',
+    'Add context?': 'Kontext hinzufügen?',
+    'Next: {message}': 'Danach: {message}',
+    'your attachment': 'dein Anhang',
+    'Edit before it is sent': 'Vor dem Senden bearbeiten',
+    'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
+        'Die enthaltene KI ist nicht verfügbar oder deine Credits sind aufgebraucht. Prüfe das Guthaben deines Kontos. Es entstehen keine automatischen Zusatzkosten.',
+    'No answer from Included AI: {error}':
+        'Keine Antwort von der enthaltenen KI: {error}',
+    'Turn on AI': 'KI einschalten',
+    'Attach': 'Anhängen',
+    'Stop': 'Stoppen',
+    'Stop and send': 'Stoppen und senden',
     'Jan': 'Jan.',
     'Feb': 'Feb.',
     'Mar': 'März',
@@ -1460,7 +1568,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Noch keine Favoriten',
     'Syncing drives…': 'Laufwerke werden synchronisiert …',
     'Loading drives…': 'Laufwerke werden geladen …',
-    'Untitled chat': 'Unbenannter Chat',
     'Mark done': 'Als erledigt markieren',
     'Reassign': 'Neu zuweisen',
     'Subtasks': 'Unteraufgaben',
@@ -1476,6 +1583,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add subtask': 'Unteraufgabe hinzufügen',
     'No open tasks assigned to you':
         'Dir sind keine offenen Aufgaben zugewiesen',
+    'Could not load all tasks': 'Nicht alle Aufgaben konnten geladen werden',
     'No drives yet': 'Noch keine Laufwerke',
     'Nothing changed yet': 'Noch nichts geändert',
     'No activity from others yet': 'Noch keine Aktivität von anderen',
@@ -1543,6 +1651,65 @@ const Map<String, Map<String, String>> kTranslations = {
     'Portuguese': 'Portugiesisch',
     'Turkish': 'Türkisch',
     'Arabic': 'Arabisch',
+    'Voice call with the assistant': 'Sprachanruf mit dem Assistenten',
+    'The microphone is on': 'Das Mikrofon ist an',
+    'Hang up': 'Auflegen',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter rechnet den Anruf über deinen eigenen Schlüssel ab.',
+    'A call uses your account\'s AI credits.':
+        'Ein Anruf verbraucht die KI-Credits deines Kontos.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Ein Anruf kostet {credits} Credits pro Minute, dazu die üblichen Credits, wenn der Assistent etwas nachschlägt.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Deine Stimme und aktuelle Nachrichten aus diesem Chat gehen an OpenAI.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Deine Stimme und aktuelle Nachrichten aus diesem Chat gehen über OpenRouter an OpenAI.',
+    'Allow the microphone in the system settings to call.':
+        'Erlaube das Mikrofon in den Systemeinstellungen, um anzurufen.',
+    'The call ended: another app is using the sound.':
+        'Der Anruf wurde beendet: Eine andere App verwendet den Ton.',
+    'The microphone or speaker could not be used for a call.':
+        'Mikrofon oder Lautsprecher konnten für einen Anruf nicht verwendet werden.',
+    'OpenRouter rejected your key.':
+        'OpenRouter hat deinen Schlüssel abgelehnt.',
+    'Sign in to your account again to call.':
+        'Melde dich erneut bei deinem Konto an, um anzurufen.',
+    'Your OpenRouter balance is too low for a call.':
+        'Dein OpenRouter-Guthaben reicht für einen Anruf nicht aus.',
+    'Your AI credits are used up, so the call ended.':
+        'Deine KI-Credits sind aufgebraucht, daher wurde der Anruf beendet.',
+    'Another voice call is on with your account. End that one first.':
+        'Mit deinem Konto läuft bereits ein Sprachanruf. Beende ihn zuerst.',
+    'Live voice is not available right now. Try again later.':
+        'Live-Sprache ist gerade nicht verfügbar. Versuche es später erneut.',
+    'The call ended because nobody said anything.':
+        'Der Anruf wurde beendet, weil niemand etwas gesagt hat.',
+    'The call reached its longest time. Start another to go on.':
+        'Der Anruf hat die Höchstdauer erreicht. Starte einen neuen, um fortzufahren.',
+    'The connection was lost, so the call ended.':
+        'Die Verbindung ist abgebrochen, daher wurde der Anruf beendet.',
+    'The voice service ended the call.':
+        'Der Sprachdienst hat den Anruf beendet.',
+    'The call stopped working. Try again.':
+        'Der Anruf funktioniert nicht mehr. Versuche es erneut.',
+    'Your OpenRouter key has no access to live voice.':
+        'Dein OpenRouter-Schlüssel hat keinen Zugriff auf Live-Sprache.',
+    'Live voice is not available for your account yet.':
+        'Live-Sprache ist für dein Konto noch nicht verfügbar.',
+    'Live voice is not available on this device.':
+        'Live-Sprache ist auf diesem Gerät nicht verfügbar.',
+    'Could not reach the voice service.':
+        'Der Sprachdienst ist nicht erreichbar.',
+    'You can type or dictate your message.':
+        'Du kannst deine Nachricht tippen oder diktieren.',
+    'Connecting…': 'Verbindung wird hergestellt …',
+    'Call': 'Anrufen',
+    'Speaking…': 'Spricht…',
+    'Working on it…': 'Ist dran…',
+    'Microphone off': 'Mikrofon aus',
+    'Listening…': 'Hört zu…',
+    'Turn microphone on': 'Mikrofon einschalten',
+    'Turn microphone off': 'Mikrofon ausschalten',
     'Live meeting': 'Live-Besprechung',
     'Open': 'Öffnen',
     'Join': 'Teilnehmen',
@@ -1801,6 +1968,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': '{provider} öffnen',
     'Sending…': 'Wird gesendet …',
     'Send confirmation email': 'Bestätigungs-E-Mail senden',
+    'Code from the email': 'Code aus der E-Mail',
+    'Signing in': 'Anmeldung läuft',
     'That code expired. Start again.':
         'Dieser Code ist abgelaufen. Fang noch einmal an.',
     'This is not a whole secret key. Copy it again and paste it here.':
@@ -1859,6 +2028,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Melde dich zuerst an',
     'This sign-in link has expired or was already used':
         'Dieser Anmeldelink ist abgelaufen oder wurde schon verwendet',
+    'That code is not right. Check the email and try again.':
+        'Dieser Code ist nicht richtig. Sieh in der E-Mail nach und versuche es erneut.',
+    'This code no longer works. Ask for a new email.':
+        'Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an.',
     'Could not send the email': 'Die E-Mail konnte nicht gesendet werden',
     'Could not start the sign-up':
         'Die Registrierung konnte nicht gestartet werden',
@@ -2207,6 +2380,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invite someone': 'Jemanden einladen',
   },
   'fr': {
+    'Photo library': 'Photothèque',
+    'File': 'Fichier',
     'Received {received}, sent {sent}': '{received} reçus, {sent} envoyés',
     '1 resource received': '1 élément reçu',
     '{n} resources received': '{n} éléments reçus',
@@ -2315,9 +2490,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Fermez l’application dans le sélecteur d’applications pour terminer. À la prochaine ouverture, elle repartira de zéro.',
     'Close the app': 'Fermer l’application',
-    'Profile': 'Profil',
     'Change photo': 'Changer la photo',
     'Add photo': 'Ajouter une photo',
+    'Profile': 'Profil',
     'Remove photo': 'Supprimer la photo',
     'Name': 'Nom',
     'Description': 'Description',
@@ -2334,6 +2509,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Saisissez votre adresse e-mail.',
     'Could not send the email. Try again.':
         'L’e-mail n’a pas pu être envoyé. Réessayez.',
+    'Could not sign in with the code':
+        'Impossible de se connecter avec le code',
     'Add account': 'Ajouter un compte',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Vos données restent sur cet appareil.\nSynchronisez avec d’autres quand vous le souhaitez.',
@@ -2343,8 +2520,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'Création de votre identité et d’un lecteur à explorer.',
     'Email address': 'Adresse e-mail',
-    'Sign in with email': 'Se connecter par e-mail',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'Nous avons envoyé un e-mail à {address}. Saisissez ici le code qu’il contient, ou ouvrez le lien sur cet appareil. Le code est valable 10 minutes.',
     'Resend email': 'Renvoyer l’e-mail',
+    'Sign in with email': 'Se connecter par e-mail',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Ouvrez sur cet appareil le lien envoyé à {address}. Sur Android, si le navigateur s’ouvre, choisissez Ouvrir l’application Android.',
     'Sign in with atomic.place': 'Se connecter avec atomic.place',
@@ -2483,6 +2662,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'New': 'Nouveau',
     'New drive': 'Nouveau lecteur',
     'New chat room': 'Nouveau salon de discussion',
+    'New task': 'Nouvelle tâche',
     'AI voice': 'Conversation IA',
     'Document': 'Document',
     'Other…': 'Autre…',
@@ -2512,9 +2692,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Not available in this app yet':
         'Pas encore disponible dans cette application',
     'The included AI reads text only': 'L’IA incluse ne lit que du texte',
-    'Photo library': 'Photothèque',
     'Camera': 'Appareil photo',
-    'File': 'Fichier',
     'From my drive': 'Depuis mon lecteur',
     'Untitled': 'Sans titre',
     'Recent': 'Récents',
@@ -2548,6 +2726,24 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Rien utilisé pour le moment',
     'Could not load the usage: {why}':
         'L’utilisation n’a pas pu être chargée : {why}',
+    'Leave the meeting call first, then start a voice call.':
+        'Quittez d’abord la réunion, puis lancez un appel vocal.',
+    'Voice chat': 'Conversation IA',
+    'New chat': 'Nouvelle discussion',
+    'Untitled chat': 'Chat sans titre',
+    'AI assistant': 'Assistant IA',
+    'Add context?': 'Ajouter du contexte ?',
+    'Next: {message}': 'Ensuite : {message}',
+    'your attachment': 'votre pièce jointe',
+    'Edit before it is sent': 'Modifier avant l’envoi',
+    'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
+        'L’IA incluse n’est pas disponible ou vos crédits sont épuisés. Vérifiez le solde de votre compte. Aucun supplément n’est facturé automatiquement.',
+    'No answer from Included AI: {error}':
+        'Pas de réponse de l’IA incluse : {error}',
+    'Turn on AI': 'Activer l’IA',
+    'Attach': 'Joindre',
+    'Stop': 'Arrêter',
+    'Stop and send': 'Arrêter et envoyer',
     'Jan': 'janv.',
     'Feb': 'févr.',
     'Mar': 'mars',
@@ -2570,7 +2766,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Aucun favori pour le moment',
     'Syncing drives…': 'Synchronisation des lecteurs…',
     'Loading drives…': 'Chargement des lecteurs…',
-    'Untitled chat': 'Chat sans titre',
     'Mark done': 'Marquer comme terminé',
     'Reassign': 'Réattribuer',
     'Subtasks': 'Sous-tâches',
@@ -2586,6 +2781,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add subtask': 'Ajouter une sous-tâche',
     'No open tasks assigned to you':
         'Aucune tâche ouverte ne vous est attribuée',
+    'Could not load all tasks': 'Impossible de charger toutes les tâches',
     'No drives yet': 'Aucun lecteur pour le moment',
     'Nothing changed yet': 'Aucune modification pour le moment',
     'No activity from others yet': 'Aucune activité des autres pour le moment',
@@ -2652,6 +2848,64 @@ const Map<String, Map<String, String>> kTranslations = {
     'Portuguese': 'Portugais',
     'Turkish': 'Turc',
     'Arabic': 'Arabe',
+    'Voice call with the assistant': 'Appel vocal avec l’assistant',
+    'The microphone is on': 'Le micro est activé',
+    'Hang up': 'Raccrocher',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter facture l’appel sur votre propre clé.',
+    'A call uses your account\'s AI credits.':
+        'Un appel utilise les crédits IA de votre compte.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Un appel coûte {credits} crédits par minute, plus les crédits habituels quand l’assistant fait une recherche.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Votre voix et les messages récents de ce chat sont envoyés à OpenAI.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Votre voix et les messages récents de ce chat passent par OpenRouter vers OpenAI.',
+    'Allow the microphone in the system settings to call.':
+        'Autorisez le micro dans les réglages du système pour appeler.',
+    'The call ended: another app is using the sound.':
+        'L’appel est terminé : une autre application utilise le son.',
+    'The microphone or speaker could not be used for a call.':
+        'Le micro ou le haut-parleur n’a pas pu être utilisé pour un appel.',
+    'OpenRouter rejected your key.': 'OpenRouter a refusé votre clé.',
+    'Sign in to your account again to call.':
+        'Reconnectez-vous à votre compte pour appeler.',
+    'Your OpenRouter balance is too low for a call.':
+        'Votre solde OpenRouter est trop faible pour un appel.',
+    'Your AI credits are used up, so the call ended.':
+        'Vos crédits IA sont épuisés, l’appel est donc terminé.',
+    'Another voice call is on with your account. End that one first.':
+        'Un autre appel vocal est en cours avec votre compte. Terminez-le d’abord.',
+    'Live voice is not available right now. Try again later.':
+        'La voix en direct n’est pas disponible pour le moment. Réessayez plus tard.',
+    'The call ended because nobody said anything.':
+        'L’appel est terminé car personne ne parlait.',
+    'The call reached its longest time. Start another to go on.':
+        'L’appel a atteint sa durée maximale. Démarrez-en un autre pour continuer.',
+    'The connection was lost, so the call ended.':
+        'La connexion a été perdue, l’appel est donc terminé.',
+    'The voice service ended the call.':
+        'Le service vocal a mis fin à l’appel.',
+    'The call stopped working. Try again.':
+        'L’appel a cessé de fonctionner. Réessayez.',
+    'Your OpenRouter key has no access to live voice.':
+        'Votre clé OpenRouter n’a pas accès à la voix en direct.',
+    'Live voice is not available for your account yet.':
+        'La voix en direct n’est pas encore disponible pour votre compte.',
+    'Live voice is not available on this device.':
+        'La voix en direct n’est pas disponible sur cet appareil.',
+    'Could not reach the voice service.':
+        'Impossible de joindre le service vocal.',
+    'You can type or dictate your message.':
+        'Vous pouvez taper ou dicter votre message.',
+    'Connecting…': 'Connexion…',
+    'Call': 'Appeler',
+    'Speaking…': 'Parle…',
+    'Working on it…': 'En cours…',
+    'Microphone off': 'Micro coupé',
+    'Listening…': 'Écoute…',
+    'Turn microphone on': 'Activer le micro',
+    'Turn microphone off': 'Couper le micro',
     'Live meeting': 'Réunion en direct',
     'Open': 'Ouvrir',
     'Join': 'Rejoindre',
@@ -2910,6 +3164,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': 'Ouvrir {provider}',
     'Sending…': 'Envoi…',
     'Send confirmation email': 'Envoyer l’e-mail de confirmation',
+    'Code from the email': 'Code reçu par e-mail',
+    'Signing in': 'Connexion en cours',
     'That code expired. Start again.': 'Ce code a expiré. Recommencez.',
     'This is not a whole secret key. Copy it again and paste it here.':
         'Ce secret n’est pas complet. Copiez-le à nouveau et collez-le ici.',
@@ -2967,6 +3223,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Connectez-vous d’abord',
     'This sign-in link has expired or was already used':
         'Ce lien de connexion a expiré ou a déjà été utilisé',
+    'That code is not right. Check the email and try again.':
+        'Ce code n’est pas le bon. Vérifiez l’e-mail et réessayez.',
+    'This code no longer works. Ask for a new email.':
+        'Ce code ne fonctionne plus. Demandez un nouvel e-mail.',
     'Could not send the email': 'Impossible d’envoyer l’e-mail',
     'Could not start the sign-up': 'Impossible de démarrer l’inscription',
     'Could not create the account': 'Impossible de créer le compte',
@@ -3311,6 +3571,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invite someone': 'Inviter quelqu’un',
   },
   'es': {
+    'Photo library': 'Fototeca',
+    'File': 'Archivo',
     'Received {received}, sent {sent}': '{received} recibidos, {sent} enviados',
     '1 resource received': '1 elemento recibido',
     '{n} resources received': '{n} elementos recibidos',
@@ -3419,9 +3681,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Cierra la aplicación en el selector de aplicaciones para terminar. Cuando la abras de nuevo, empezará desde cero.',
     'Close the app': 'Cerrar la aplicación',
-    'Profile': 'Perfil',
     'Change photo': 'Cambiar foto',
     'Add photo': 'Añadir foto',
+    'Profile': 'Perfil',
     'Remove photo': 'Quitar foto',
     'Name': 'Nombre',
     'Description': 'Descripción',
@@ -3438,6 +3700,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Introduce tu correo electrónico.',
     'Could not send the email. Try again.':
         'No se pudo enviar el correo. Inténtalo de nuevo.',
+    'Could not sign in with the code':
+        'No se pudo iniciar sesión con el código',
     'Add account': 'Añadir cuenta',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Tus datos se quedan en este dispositivo.\nSincroniza con otros cuando tú quieras.',
@@ -3447,8 +3711,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'Creando tu identidad y una unidad para explorar.',
     'Email address': 'Correo electrónico',
-    'Sign in with email': 'Iniciar sesión con correo',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'Hemos enviado un correo a {address}. Escribe aquí el código que contiene o abre el enlace en este dispositivo. El código funciona durante 10 minutos.',
     'Resend email': 'Reenviar correo',
+    'Sign in with email': 'Iniciar sesión con correo',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Abre en este dispositivo el enlace enviado a {address}. En Android, si se abre el navegador, elige Abrir la aplicación de Android.',
     'Sign in with atomic.place': 'Iniciar sesión con atomic.place',
@@ -3586,6 +3852,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'New': 'Nuevo',
     'New drive': 'Nueva unidad',
     'New chat room': 'Nueva sala de chat',
+    'New task': 'Nueva tarea',
     'AI voice': 'Voz con IA',
     'Document': 'Documento',
     'Other…': 'Otro…',
@@ -3614,9 +3881,7 @@ const Map<String, Map<String, String>> kTranslations = {
         '{name} es demasiado grande (200 KB de texto como máximo).',
     'Not available in this app yet': 'Aún no disponible en esta aplicación',
     'The included AI reads text only': 'La IA incluida solo lee texto',
-    'Photo library': 'Fototeca',
     'Camera': 'Cámara',
-    'File': 'Archivo',
     'From my drive': 'Desde mi unidad',
     'Untitled': 'Sin título',
     'Recent': 'Recientes',
@@ -3649,6 +3914,24 @@ const Map<String, Map<String, String>> kTranslations = {
     'Join call': 'Unirse a la llamada',
     'Nothing used yet': 'Aún no se ha usado nada',
     'Could not load the usage: {why}': 'No se pudo cargar el uso: {why}',
+    'Leave the meeting call first, then start a voice call.':
+        'Sal primero de la reunión y luego inicia una llamada de voz.',
+    'Voice chat': 'Voz con IA',
+    'New chat': 'Chat nuevo',
+    'Untitled chat': 'Chat sin título',
+    'AI assistant': 'Asistente de IA',
+    'Add context?': '¿Añadir contexto?',
+    'Next: {message}': 'Después: {message}',
+    'your attachment': 'tu archivo adjunto',
+    'Edit before it is sent': 'Editar antes de enviar',
+    'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
+        'La IA incluida no está disponible o se agotaron tus créditos. Revisa el saldo de tu cuenta. No hay cargos adicionales automáticos.',
+    'No answer from Included AI: {error}':
+        'La IA incluida no respondió: {error}',
+    'Turn on AI': 'Activar la IA',
+    'Attach': 'Adjuntar',
+    'Stop': 'Detener',
+    'Stop and send': 'Detener y enviar',
     'Jan': 'ene',
     'Feb': 'feb',
     'Mar': 'mar',
@@ -3671,7 +3954,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Aún no hay favoritos',
     'Syncing drives…': 'Sincronizando unidades…',
     'Loading drives…': 'Cargando unidades…',
-    'Untitled chat': 'Chat sin título',
     'Mark done': 'Marcar como hecho',
     'Reassign': 'Reasignar',
     'Subtasks': 'Subtareas',
@@ -3686,6 +3968,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Start task timer': 'Iniciar el temporizador de la tarea',
     'Add subtask': 'Añadir subtarea',
     'No open tasks assigned to you': 'No tienes tareas pendientes asignadas',
+    'Could not load all tasks': 'No se pudieron cargar todas las tareas',
     'No drives yet': 'Aún no hay unidades',
     'Nothing changed yet': 'Aún no ha cambiado nada',
     'No activity from others yet': 'Aún no hay actividad de otras personas',
@@ -3752,6 +4035,64 @@ const Map<String, Map<String, String>> kTranslations = {
     'Portuguese': 'Portugués',
     'Turkish': 'Turco',
     'Arabic': 'Árabe',
+    'Voice call with the assistant': 'Llamada de voz con el asistente',
+    'The microphone is on': 'El micrófono está activado',
+    'Hang up': 'Colgar',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter cobra la llamada a tu propia clave.',
+    'A call uses your account\'s AI credits.':
+        'Una llamada usa los créditos de IA de tu cuenta.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Una llamada cuesta {credits} créditos por minuto, más los créditos habituales cuando el asistente busca algo.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Tu voz y los mensajes recientes de este chat van a OpenAI.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Tu voz y los mensajes recientes de este chat van a OpenAI a través de OpenRouter.',
+    'Allow the microphone in the system settings to call.':
+        'Permite el micrófono en los ajustes del sistema para llamar.',
+    'The call ended: another app is using the sound.':
+        'La llamada terminó: otra aplicación está usando el sonido.',
+    'The microphone or speaker could not be used for a call.':
+        'No se pudo usar el micrófono o el altavoz para una llamada.',
+    'OpenRouter rejected your key.': 'OpenRouter rechazó tu clave.',
+    'Sign in to your account again to call.':
+        'Vuelve a iniciar sesión en tu cuenta para llamar.',
+    'Your OpenRouter balance is too low for a call.':
+        'Tu saldo de OpenRouter es demasiado bajo para una llamada.',
+    'Your AI credits are used up, so the call ended.':
+        'Se agotaron tus créditos de IA, así que la llamada terminó.',
+    'Another voice call is on with your account. End that one first.':
+        'Hay otra llamada de voz en curso con tu cuenta. Termínala primero.',
+    'Live voice is not available right now. Try again later.':
+        'La voz en vivo no está disponible ahora. Inténtalo más tarde.',
+    'The call ended because nobody said anything.':
+        'La llamada terminó porque nadie decía nada.',
+    'The call reached its longest time. Start another to go on.':
+        'La llamada alcanzó su duración máxima. Inicia otra para seguir.',
+    'The connection was lost, so the call ended.':
+        'Se perdió la conexión, así que la llamada terminó.',
+    'The voice service ended the call.':
+        'El servicio de voz terminó la llamada.',
+    'The call stopped working. Try again.':
+        'La llamada dejó de funcionar. Inténtalo de nuevo.',
+    'Your OpenRouter key has no access to live voice.':
+        'Tu clave de OpenRouter no tiene acceso a la voz en vivo.',
+    'Live voice is not available for your account yet.':
+        'La voz en vivo aún no está disponible para tu cuenta.',
+    'Live voice is not available on this device.':
+        'La voz en vivo no está disponible en este dispositivo.',
+    'Could not reach the voice service.':
+        'No se pudo contactar con el servicio de voz.',
+    'You can type or dictate your message.':
+        'Puedes escribir o dictar tu mensaje.',
+    'Connecting…': 'Conectando…',
+    'Call': 'Llamar',
+    'Speaking…': 'Hablando…',
+    'Working on it…': 'Trabajando en ello…',
+    'Microphone off': 'Micrófono apagado',
+    'Listening…': 'Escuchando…',
+    'Turn microphone on': 'Activar el micrófono',
+    'Turn microphone off': 'Desactivar el micrófono',
     'Live meeting': 'Reunión en directo',
     'Open': 'Abrir',
     'Join': 'Unirse',
@@ -4009,6 +4350,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': 'Abrir {provider}',
     'Sending…': 'Enviando…',
     'Send confirmation email': 'Enviar correo de confirmación',
+    'Code from the email': 'Código del correo',
+    'Signing in': 'Iniciando sesión',
     'That code expired. Start again.':
         'Ese código ha caducado. Empieza de nuevo.',
     'This is not a whole secret key. Copy it again and paste it here.':
@@ -4067,6 +4410,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Primero inicia sesión',
     'This sign-in link has expired or was already used':
         'Este enlace de inicio de sesión ha caducado o ya se ha usado',
+    'That code is not right. Check the email and try again.':
+        'Ese código no es correcto. Revisa el correo e inténtalo de nuevo.',
+    'This code no longer works. Ask for a new email.':
+        'Este código ya no funciona. Pide un correo nuevo.',
     'Could not send the email': 'No se pudo enviar el correo',
     'Could not start the sign-up': 'No se pudo iniciar el registro',
     'Could not create the account': 'No se pudo crear la cuenta',
@@ -4413,6 +4760,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invite someone': 'Invitar a alguien',
   },
   'id': {
+    'Photo library': 'Galeri foto',
+    'File': 'File',
     'Received {received}, sent {sent}': '{received} diterima, {sent} dikirim',
     '1 resource received': '1 item diterima',
     '{n} resources received': '{n} item diterima',
@@ -4520,9 +4869,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Close the app in the app switcher to finish. When you open it again, it starts as new.':
         'Tutup aplikasi di pengalih aplikasi untuk menyelesaikan. Saat dibuka lagi, aplikasi mulai dari awal.',
     'Close the app': 'Tutup aplikasi',
-    'Profile': 'Profil',
     'Change photo': 'Ganti foto',
     'Add photo': 'Tambah foto',
+    'Profile': 'Profil',
     'Remove photo': 'Hapus foto',
     'Name': 'Nama',
     'Description': 'Deskripsi',
@@ -4539,6 +4888,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Masukkan alamat emailmu.',
     'Could not send the email. Try again.':
         'Email tidak dapat dikirim. Coba lagi.',
+    'Could not sign in with the code': 'Tidak dapat masuk dengan kode',
     'Add account': 'Tambah akun',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Datamu tetap di perangkat ini.\nSinkronkan dengan orang lain kapan pun kamu mau.',
@@ -4548,8 +4898,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'Membuat identitasmu dan sebuah drive untuk dijelajahi.',
     'Email address': 'Alamat email',
-    'Sign in with email': 'Masuk dengan email',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'Kami telah mengirim email ke {address}. Ketik kode dari email itu di sini, atau buka tautannya di perangkat ini. Kode berlaku selama 10 menit.',
     'Resend email': 'Kirim ulang email',
+    'Sign in with email': 'Masuk dengan email',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Buka tautan yang dikirim ke {address} di perangkat ini. Di Android, pilih Buka aplikasi Android jika browser terbuka.',
     'Sign in with atomic.place': 'Masuk dengan atomic.place',
@@ -4687,6 +5039,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'New': 'Baru',
     'New drive': 'Drive baru',
     'New chat room': 'Ruang obrolan baru',
+    'New task': 'Tugas baru',
     'AI voice': 'Suara AI',
     'Document': 'Dokumen',
     'Other…': 'Lainnya…',
@@ -4715,9 +5068,7 @@ const Map<String, Map<String, String>> kTranslations = {
         '{name} terlalu besar (teks maksimal 200 KB).',
     'Not available in this app yet': 'Belum tersedia di aplikasi ini',
     'The included AI reads text only': 'AI bawaan hanya membaca teks',
-    'Photo library': 'Galeri foto',
     'Camera': 'Kamera',
-    'File': 'File',
     'From my drive': 'Dari drive saya',
     'Untitled': 'Tanpa judul',
     'Recent': 'Terbaru',
@@ -4750,6 +5101,24 @@ const Map<String, Map<String, String>> kTranslations = {
     'Join call': 'Gabung panggilan',
     'Nothing used yet': 'Belum ada yang dipakai',
     'Could not load the usage: {why}': 'Pemakaian tidak dapat dimuat: {why}',
+    'Leave the meeting call first, then start a voice call.':
+        'Tinggalkan dulu panggilan rapat, lalu mulai panggilan suara.',
+    'Voice chat': 'Suara AI',
+    'New chat': 'Obrolan baru',
+    'Untitled chat': 'Obrolan tanpa judul',
+    'AI assistant': 'Asisten AI',
+    'Add context?': 'Tambahkan konteks?',
+    'Next: {message}': 'Berikutnya: {message}',
+    'your attachment': 'lampiran Anda',
+    'Edit before it is sent': 'Edit sebelum dikirim',
+    'Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges.':
+        'AI bawaan tidak tersedia atau kredit Anda sudah habis. Periksa jatah akun Anda. Tidak ada biaya tambahan otomatis.',
+    'No answer from Included AI: {error}':
+        'Tidak ada jawaban dari AI bawaan: {error}',
+    'Turn on AI': 'Aktifkan AI',
+    'Attach': 'Lampirkan',
+    'Stop': 'Hentikan',
+    'Stop and send': 'Berhenti dan kirim',
     'Jan': 'Jan',
     'Feb': 'Feb',
     'Mar': 'Mar',
@@ -4771,7 +5140,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'No favorites yet': 'Belum ada favorit',
     'Syncing drives…': 'Menyinkronkan drive…',
     'Loading drives…': 'Memuat drive…',
-    'Untitled chat': 'Obrolan tanpa judul',
     'Mark done': 'Tandai selesai',
     'Reassign': 'Alihkan',
     'Subtasks': 'Subtugas',
@@ -4787,6 +5155,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add subtask': 'Tambah subtugas',
     'No open tasks assigned to you':
         'Tidak ada tugas terbuka yang diberikan kepada Anda',
+    'Could not load all tasks': 'Tidak dapat memuat semua tugas',
     'No drives yet': 'Belum ada drive',
     'Nothing changed yet': 'Belum ada perubahan',
     'No activity from others yet': 'Belum ada aktivitas dari orang lain',
@@ -4853,6 +5222,63 @@ const Map<String, Map<String, String>> kTranslations = {
     'Portuguese': 'Portugis',
     'Turkish': 'Turki',
     'Arabic': 'Arab',
+    'Voice call with the assistant': 'Panggilan suara dengan asisten',
+    'The microphone is on': 'Mikrofon menyala',
+    'Hang up': 'Tutup',
+    'OpenRouter bills the call to your own key.':
+        'OpenRouter menagih panggilan ini ke kunci Anda sendiri.',
+    'A call uses your account\'s AI credits.':
+        'Panggilan memakai kredit AI akun Anda.',
+    'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
+        'Panggilan memakan {credits} kredit per menit, ditambah kredit biasa saat asisten mencari sesuatu.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Suara Anda dan pesan terbaru di chat ini dikirim ke OpenAI.',
+    'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
+        'Suara Anda dan pesan terbaru di chat ini dikirim ke OpenAI melalui OpenRouter.',
+    'Allow the microphone in the system settings to call.':
+        'Izinkan mikrofon di pengaturan sistem untuk menelepon.',
+    'The call ended: another app is using the sound.':
+        'Panggilan berakhir: aplikasi lain sedang memakai suara.',
+    'The microphone or speaker could not be used for a call.':
+        'Mikrofon atau pengeras suara tidak dapat dipakai untuk panggilan.',
+    'OpenRouter rejected your key.': 'OpenRouter menolak kunci Anda.',
+    'Sign in to your account again to call.':
+        'Masuk lagi ke akun Anda untuk menelepon.',
+    'Your OpenRouter balance is too low for a call.':
+        'Saldo OpenRouter Anda terlalu rendah untuk panggilan.',
+    'Your AI credits are used up, so the call ended.':
+        'Kredit AI Anda habis, jadi panggilan berakhir.',
+    'Another voice call is on with your account. End that one first.':
+        'Ada panggilan suara lain dengan akun Anda. Akhiri dulu yang itu.',
+    'Live voice is not available right now. Try again later.':
+        'Suara langsung sedang tidak tersedia. Coba lagi nanti.',
+    'The call ended because nobody said anything.':
+        'Panggilan berakhir karena tidak ada yang berbicara.',
+    'The call reached its longest time. Start another to go on.':
+        'Panggilan mencapai durasi maksimum. Mulai yang baru untuk melanjutkan.',
+    'The connection was lost, so the call ended.':
+        'Koneksi terputus, jadi panggilan berakhir.',
+    'The voice service ended the call.': 'Layanan suara mengakhiri panggilan.',
+    'The call stopped working. Try again.':
+        'Panggilan berhenti berfungsi. Coba lagi.',
+    'Your OpenRouter key has no access to live voice.':
+        'Kunci OpenRouter Anda tidak punya akses ke suara langsung.',
+    'Live voice is not available for your account yet.':
+        'Suara langsung belum tersedia untuk akun Anda.',
+    'Live voice is not available on this device.':
+        'Suara langsung tidak tersedia di perangkat ini.',
+    'Could not reach the voice service.':
+        'Tidak dapat menghubungi layanan suara.',
+    'You can type or dictate your message.':
+        'Anda bisa mengetik atau mendiktekan pesan Anda.',
+    'Connecting…': 'Menghubungkan…',
+    'Call': 'Telepon',
+    'Speaking…': 'Berbicara…',
+    'Working on it…': 'Sedang dikerjakan…',
+    'Microphone off': 'Mikrofon mati',
+    'Listening…': 'Mendengarkan…',
+    'Turn microphone on': 'Nyalakan mikrofon',
+    'Turn microphone off': 'Matikan mikrofon',
     'Live meeting': 'Rapat langsung',
     'Open': 'Buka',
     'Join': 'Gabung',
@@ -5107,6 +5533,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': 'Buka {provider}',
     'Sending…': 'Mengirim…',
     'Send confirmation email': 'Kirim email konfirmasi',
+    'Code from the email': 'Kode dari email',
+    'Signing in': 'Sedang masuk',
     'That code expired. Start again.':
         'Kode itu sudah kedaluwarsa. Mulai lagi.',
     'This is not a whole secret key. Copy it again and paste it here.':
@@ -5165,6 +5593,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Masuk dulu',
     'This sign-in link has expired or was already used':
         'Tautan masuk ini sudah kedaluwarsa atau sudah dipakai',
+    'That code is not right. Check the email and try again.':
+        'Kode itu salah. Periksa emailnya dan coba lagi.',
+    'This code no longer works. Ask for a new email.':
+        'Kode ini tidak berlaku lagi. Minta email baru.',
     'Could not send the email': 'Tidak dapat mengirim email',
     'Could not start the sign-up': 'Tidak dapat memulai pendaftaran',
     'Could not create the account': 'Tidak dapat membuat akun',

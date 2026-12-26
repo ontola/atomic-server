@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import {
+  shortnameOf,
+  stringToSlug,
+} from '@tomic/resource-ui/helpers/stringToSlug';
+import { Datatype, validateDatatype } from '@tomic/react';
 
 describe('stringToSlug', () => {
   it('lowercases and joins words with single dashes', () => {
@@ -22,5 +26,26 @@ describe('stringToSlug', () => {
 
   it('keeps digits and existing dashes', () => {
     expect(stringToSlug('Plan B2 - final')).toBe('plan-b2-final');
+  });
+});
+
+describe('shortnameOf', () => {
+  it('is the slug of a name that has one', () => {
+    expect(shortnameOf('Meat & fish')).toBe('meat-fish');
+  });
+
+  it('is valid, and another one for each name, without letters or numbers', () => {
+    const names = ['½-½', '½', '👍', '👎', '状态', '+', '-', '???'];
+    const shortnames = names.map(shortnameOf);
+
+    expect(shortnames[0]).toBe('ubd-u2d-ubd');
+    expect(new Set(shortnames).size).toBe(names.length);
+
+    for (const shortname of shortnames)
+      expect(() => validateDatatype(shortname, Datatype.SLUG)).not.toThrow();
+  });
+
+  it('is empty for an empty name', () => {
+    expect(shortnameOf('  ')).toBe('');
   });
 });

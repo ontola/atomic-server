@@ -11,6 +11,7 @@ import {
   useStore,
   withDeadline,
   withinTime,
+  type Resource,
   type Store,
 } from '@tomic/react';
 import { useContext, useEffect, useMemo, useState } from 'react';
@@ -19,6 +20,7 @@ import { useSettings } from '../helpers/AppSettings';
 import { distinctDrives, sameDrive } from '../helpers/driveSubjects';
 import { locateDesktopDrive } from '../helpers/managed/desktopDrive';
 import { getHomeDrive } from '../helpers/homeDrive';
+import { loadedAncestors } from '../helpers/tasks/loadedAncestors';
 import { agentSpellings, isAssignedTo } from '../helpers/tasks/myTasks';
 import { useAllDrives } from './useAllDrives';
 
@@ -225,6 +227,26 @@ async function readAssignments(
   return subjects;
 }
 
+/** What this device holds of the drive, such as a task that waits to be sent:
+ * the server does not know it yet, which is no reason to leave it out. */
+async function localAssignments(
+  store: Store,
+  drive: string,
+  value: string,
+  deadline: number,
+) {
+  const property = taskSchema.properties.assignees;
+  const result = await withDeadline(
+    store
+      .waitForClientDb()
+      .then(() => store.queryLocalDb({ drive, property, value })),
+    deadline,
+    null,
+  );
+
+  return result?.subjects ?? [];
+}
+
 function assignmentQuery(
   store: Store,
   drive: string,
@@ -249,13 +271,7 @@ async function readFromServer(
   value: string,
   confirmEmpty?: () => Promise<void>,
 ) {
-  const property = taskSchema.properties.assignees;
-  // What this device holds of the drive, such as a task that waits to be sent.
-  const local = withDeadline(
-    store.queryLocalDb({ drive, property, value }),
-    LOCAL_DEADLINE_MS,
-    null,
-  ).then(result => result?.subjects ?? []);
+  const local = localAssignments(store, drive, value, LOCAL_DEADLINE_MS);
 
   try {
     const remote = await withinTime(
@@ -293,6 +309,7 @@ function watchTasks(
   const rejected = new Map<AssignmentRead, Rejection>();
   const queue: { job: AssignmentRead; once: Once }[] = [];
   const active = new Set<AssignmentRead>();
+  let localReads = 0;
   const values = agentSpellings(me);
   let workers = 0;
   let done: ReturnType<typeof perfSpan> | undefined;
@@ -339,7 +356,8 @@ function watchTasks(
       publish({
         subjects: [...driveBySubject.keys()],
         driveBySubject: new Map(driveBySubject),
-        loading: active.size > 0,
+        // Nothing found is only an answer once this device was asked too.
+        loading: active.size > 0 || (localReads > 0 && !driveBySubject.size),
         // In the order of the list, not of which server answered first.
         failures: drives.flatMap(drive => failures.get(drive) ?? []),
         retry,
@@ -351,26 +369,58 @@ function watchTasks(
     if (driveBySubject.delete(canonicalizeScheme(subject))) report();
   };
 
-  const offUpdate = store.on(StoreEvents.ResourceUpdated, resource => {
-    if (resource.loading || resource.error || resource.new) return;
-    recover();
+  // Tasks to look at again once this parent is loaded.
+  const waiting = new Map<string, Set<string>>();
+
+  const check = (resource: Resource) => {
     const subject = canonicalizeScheme(resource.subject);
     const stamp = resource.get(DRIVE);
     const drive =
       typeof stamp === 'string' ? stamp : store.driveOfSubject(subject);
-    // A new query leaves out what is in the Trash.
-    const assigned =
-      isAssignedTo(resource.get(taskSchema.properties.assignees), me) &&
-      !store.isTrashed(resource, drive);
+    const assigned = isAssignedTo(
+      resource.get(taskSchema.properties.assignees),
+      me,
+    );
 
     if (!assigned && !driveBySubject.has(subject)) return;
     const source = selected.get(canonicalizeScheme(drive));
+    if (!assigned || !source) return remove(subject);
+    // Read first, so that the Trash is looked for on the right server.
+    const last = loadedAncestors(store, resource, source).at(-1);
+    // A new query leaves out what is in the Trash, also deeper inside it.
+    if (store.isTrashed(resource, source, { deep: true }))
+      return remove(subject);
 
-    if (!assigned || !source) {
-      remove(subject);
-    } else if (driveBySubject.get(subject) !== source) {
+    if (last?.loading) {
+      const parent = canonicalizeScheme(last.subject);
+      waiting.set(parent, (waiting.get(parent) ?? new Set()).add(subject));
+      // The query may have left it out for being in the Trash.
+      if (!driveBySubject.has(subject)) return;
+    }
+
+    if (driveBySubject.get(subject) !== source) {
       driveBySubject.set(subject, source);
       report();
+    }
+  };
+
+  const offUpdate = store.on(StoreEvents.ResourceUpdated, resource => {
+    if (resource.loading || resource.new) return;
+
+    if (!resource.error) {
+      recover();
+      check(resource);
+    }
+
+    // A parent that can't be read says nothing about the Trash.
+    if (!waiting.size) return;
+    const subject = canonicalizeScheme(resource.subject);
+    const tasks = waiting.get(subject);
+    waiting.delete(subject);
+
+    for (const task of tasks ?? []) {
+      const row = store.resources.get(store.normalizeSubject(task));
+      if (row && !row.loading && !row.error) check(row);
     }
   });
   const offRemove = store.on(StoreEvents.ResourceRemoved, remove);
@@ -390,6 +440,27 @@ function watchTasks(
 
     const free = Math.min(PARALLEL_QUERIES - workers, queue.length);
     for (let i = 0; i < free; i++) void work();
+  }
+
+  /** Right after a page load the server can lack what this device still has to
+   * send, and the local database takes seconds to answer. So its rows are added
+   * when they come, and do not hold up those of the server. */
+  async function addLocal({ drive, value }: AssignmentRead) {
+    localReads++;
+    const rows = await localAssignments(
+      store,
+      drive,
+      value,
+      OWN_SERVER_DEADLINE_MS,
+    ).catch(() => []);
+    localReads--;
+    if (cancelled) return;
+
+    for (const subject of rows) {
+      driveBySubject.set(canonicalizeScheme(subject), drive);
+    }
+
+    report();
   }
 
   async function work() {
@@ -425,7 +496,20 @@ function watchTasks(
     workers--;
   }
 
-  run(drives.flatMap(drive => values.map(value => ({ drive, value }))));
+  const reads = drives.flatMap(drive =>
+    values.map(value => ({ drive, value })),
+  );
+  run(reads);
+
+  for (const read of reads) {
+    const { drive } = read;
+    // These are read from this device already.
+    const isLocal =
+      store.noServer ||
+      store.isUnhostedDrive(drive) ||
+      store.hasCompletedDriveSyncFor(drive);
+    if (!isLocal) void addLocal(read);
+  }
 
   return () => {
     cancelled = true;

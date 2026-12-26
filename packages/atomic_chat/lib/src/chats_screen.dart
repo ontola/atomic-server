@@ -1,7 +1,6 @@
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show ErrorText, AtomicSpinner;
 import 'dart:async';
-import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
@@ -151,7 +150,16 @@ class _ChatsScreenState extends State<ChatsScreen> {
     } catch (_) {}
   }
 
+  /// The choice on a My tasks page the shell opened (New task).
+  void _onTaskScope() {
+    final all = _shell?.allTaskDrives.value;
+    if (all != null) _setAllDrives(all);
+  }
+
   void _setAllDrives(bool all) {
+    if (!mounted) return;
+    // So the same choice on the next New task page is a change again.
+    _shell?.allTaskDrives.value = all;
     if (all == _allDrives) return;
     setState(() {
       _allDrives = all;
@@ -695,9 +703,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
       _shell?.removeListener(_onShellChanged);
       _shell?.sectionRequest.removeListener(_onSectionRequest);
       _shell?.drive.removeListener(_onShellDrive);
+      _shell?.allTaskDrives.removeListener(_onTaskScope);
       shell?.addListener(_onShellChanged);
       shell?.sectionRequest.addListener(_onSectionRequest);
       shell?.drive.addListener(_onShellDrive);
+      shell?.allTaskDrives.addListener(_onTaskScope);
       _handledRequest = shell?.sectionRequest.value?.n ?? 0;
     }
     _shell = shell;
@@ -757,6 +767,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     _driveRefresh?.cancel();
     _driveSearch.dispose();
     _shell?.drive.removeListener(_onShellDrive);
+    _shell?.allTaskDrives.removeListener(_onTaskScope);
     _shell?.removeListener(_onShellChanged);
     _shell?.sectionRequest.removeListener(_onSectionRequest);
     _shell?.homeSections.value = const [];
@@ -941,24 +952,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
     if (mounted) _reload();
   }
 
-  /// The calls of a section's page. `taskDrives` is what My tasks looks
-  /// through on "all drives", the open one first: "New task" writes there.
-  /// `taskScope` is the choice between that and the open drive, when the page
-  /// opens and when it changes.
-  Future<String> _pageCall(String method, String args) async {
-    if (method == 'taskScope') {
-      if (mounted) _setAllDrives((jsonDecode(args) as List).first == 'all');
-      return 'true';
-    }
-    if (method != 'taskDrives') return widget.api.embedCall(method, args);
-    final drive = _drive;
-    final drives = await _drives.catchError((_) => _driveList);
-    return jsonEncode([
-      if (drive.isNotEmpty) drive,
-      for (final d in drives)
-        if (d.subject.isNotEmpty && d.subject != drive) d.subject,
-    ]);
-  }
+  Future<String> _pageCall(String method, String args) =>
+      panelPageCall(widget.api, method, args,
+          drive: _drive,
+          drives: () => _drives.catchError((_) => _driveList),
+          onTaskScope: _setAllDrives);
 
   Widget? _driveStatus(AsyncSnapshot<List<DriveInfo>> snapshot) {
     if (_syncingDrives) return DriveProgress(tOf(context)('Syncing drives…'));
@@ -1165,8 +1163,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ? _unfolded.remove(task.subject)
             : _unfolded.add(task.subject));
         final elsewhere = driveKey(task.drive) != driveKey(_drive);
-        final details = taskDetails(context, task,
-            subtasks: subtasks, drive: elsewhere ? task.driveName : '');
+        final drive = elsewhere ? task.driveName : '';
+        final details =
+            taskDetails(context, task, subtasks: subtasks, drive: drive);
         final timerButton = TaskTimerButton(
           key: ValueKey('task-timer-${task.subject}'),
           timer: timer,
@@ -1197,6 +1196,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
               detailWidget: details.isEmpty
                   ? null
                   : taskDetailLine(details,
+                      drive: drive,
                       project: task.parentName,
                       count: count,
                       restShare: elsewhere ? 0.75 : 1),
@@ -1756,6 +1756,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           fold: fold,
           future: _tasks,
           empty: tOf(context)('No open tasks assigned to you'),
+          failed: tOf(context)('Could not load all tasks'),
           // The timed task does not take one of the others' places.
           items: _homeItems + (_pinned == null ? 0 : 1),
           rows: (list) => [for (final task in list) _taskRow(task)],
@@ -2241,6 +2242,10 @@ class _Section<T> extends StatefulWidget {
   final Future<List<T>> future;
   final String empty;
 
+  /// One quiet line, like [empty], for when the first load failed; null shows
+  /// the error itself.
+  final String? failed;
+
   /// A row to show in place of [empty] while the list is empty.
   final Widget Function()? emptyRow;
   final List<Widget> Function(List<T>) rows;
@@ -2275,6 +2280,7 @@ class _Section<T> extends StatefulWidget {
     required this.fold,
     required this.future,
     required this.empty,
+    this.failed,
     this.emptyRow,
     required this.rows,
     required this.onShowAll,
@@ -2595,10 +2601,12 @@ class _SectionState<T> extends State<_Section<T>>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (error != null)
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: ErrorText('$error', color: c.alert),
-          )
+          widget.failed == null
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: ErrorText('$error', color: c.alert),
+                )
+              : _Empty(widget.failed!, c)
         else if (list == null)
           const _Loading()
         else if (list.isEmpty)

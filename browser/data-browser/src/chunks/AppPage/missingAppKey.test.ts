@@ -116,7 +116,7 @@ const save = (store: Store) =>
     id: 1,
     op: 'save',
     subject: 'did:ad:row',
-    propVals: { x: 1 },
+    propVals: { 'did:ad:x': 1 },
   });
 
 describe('an app the server holds no key for', () => {

@@ -10,6 +10,7 @@ import {
   newCanvasElementId,
   server,
   localNetworkSafeUrl,
+  resolveDownloadUrl,
   parseCanvasStrokes,
   ResourceEvents,
   strokeToJson,
@@ -172,7 +173,7 @@ async function resolveImageUrl(
   const url = file.get(server.properties.downloadUrl);
 
   return typeof url === 'string'
-    ? localNetworkSafeUrl(url, store.getServerUrl())
+    ? localNetworkSafeUrl(resolveDownloadUrl(store, url), store.getServerUrl())
     : undefined;
 }
 

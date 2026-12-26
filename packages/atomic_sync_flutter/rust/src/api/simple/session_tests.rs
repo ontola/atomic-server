@@ -551,6 +551,7 @@ async fn a_document_cannot_claim_a_drive_of_the_guest() {
         .await
         .unwrap_err();
     assert!(bob.sync.follow_drive(&bob.db, &bait).await.is_err());
+    assert!(!bob.db.has_resource_locally(&bait), "nothing stays of it");
     assert_eq!(server_of(&bob, &drive), None);
     assert!(!bob.push_pending().await);
     assert!(!hub.has(&private).await);
@@ -637,6 +638,49 @@ async fn a_missing_page_comes_from_its_drives_server_without_switching() {
     assert_eq!(ask("atomic:nowhere".into(), server).await, Lookup::NotFound);
     let nobody = Some("http://127.0.0.1:9".to_string());
     assert_eq!(ask(hidden, nobody).await, Lookup::Unreachable);
+}
+
+/// An app's values are kept under hashed Properties. The definition that names
+/// one can be missing on a device that holds only part of the drive.
+#[tokio::test]
+async fn a_missing_property_definition_comes_from_the_drives_server() {
+    use atomic_lib::{property_identity::property_id, sync::outbox::Outbox, Value};
+
+    let owner = open(&temp_dir("term-owner")).await;
+    let drive = owner.setup("Owner".into()).await.unwrap().drive;
+    let id = property_id(&drive, "entrypoint", urls::ATOMIC_URL).unwrap();
+    let mut term = atomic_lib::Resource::new(id.clone());
+    for (property, value) in [
+        (urls::PARENT, Value::AtomicUrl(drive.as_str().into())),
+        (urls::DRIVE_PROP, Value::AtomicUrl(drive.as_str().into())),
+        (urls::SHORTNAME, Value::Slug("entrypoint".into())),
+        (urls::DATATYPE_PROP, Value::AtomicUrl(urls::ATOMIC_URL.into())),
+    ] {
+        term.set_unsafe(property.into(), value).unwrap();
+    }
+    owner.db.add_resource_opts(&term, false, true, true).await.unwrap();
+    let theirs = Hub::holding("term-hub", &owner, &[&drive, &id]).await;
+
+    let device = open(&temp_dir("term-device")).await;
+    device.setup("Reader".into()).await.unwrap();
+    Outbox::confirm_server(&device.db, &drive, &theirs.origin, true)
+        .await
+        .unwrap();
+    assert!(!device.db.has_resource_locally(&id));
+
+    let answer = device
+        .embed_call("fetchMissing".into(), serde_json::json!([id, drive]).to_string())
+        .await
+        .unwrap();
+    assert_eq!(answer, "\"found\"");
+    let read = device
+        .embed_call(
+            "getResourcesWithSnapshots".into(),
+            serde_json::json!([[id]]).to_string(),
+        )
+        .await
+        .unwrap();
+    assert!(read.contains("entrypoint"), "{read}");
 }
 
 /// One page brings the root of its drive along. The rest of that drive still
@@ -760,4 +804,231 @@ async fn a_followed_document_does_not_move_a_drive_the_guest_lacks() {
         .await;
     assert!(bob.sync.follow_drive(&bob.db, &doc).await.is_err());
     assert_eq!(server_of(&bob, &drive).as_ref(), Some(&first.origin));
+    assert!(bob.db.has_resource_locally(&doc), "it was here before");
+
+    // Someone who knows the drive's server, but has nothing of it yet.
+    let carol = open(&temp_dir("two-hosts-other")).await;
+    carol.setup("Carol".into()).await.unwrap();
+    atomic_lib::sync::outbox::Outbox::confirm_server(&carol.db, &drive, &first.origin, true)
+        .await
+        .unwrap();
+    let _ = carol.open_ws_sync(second.origin.clone(), false).await;
+    assert!(carol.sync.follow_drive(&carol.db, &doc).await.is_err());
+    assert!(!carol.db.has_resource_locally(&doc));
+    let _ = carol.open_ws_sync(first.origin.clone(), false).await;
+    carol.sync.follow_drive(&carol.db, &doc).await.unwrap();
+    assert!(carol.db.has_resource_locally(&doc));
+}
+
+/// Another device renames `subject` on the server.
+async fn rename_at(hub: &Hub, subject: &str, name: &str) {
+    let resource = hub.store.db.get_resource(&subject.into()).await.unwrap();
+    let state = resource.materialized_state().unwrap();
+    let doc = atomic_lib::loro::AtomicLoroDoc::from_snapshot(&state).unwrap();
+    doc.set_property(urls::NAME, &atomic_lib::Value::String(name.into()))
+        .unwrap();
+    doc.commit();
+    atomic_lib::sync::ws_apply::apply_state_update(&hub.store.db, subject, &doc.export_snapshot())
+        .await
+        .unwrap();
+}
+
+async fn name_of(store: &AtomicStore, subject: &str) -> String {
+    let resource = store.db.get_resource(&subject.into()).await.unwrap();
+    resource.get(urls::NAME).unwrap().to_string()
+}
+
+/// Following a drive that is here already brings what changed on its server:
+/// the root at once, the rest with the catch-up.
+#[tokio::test]
+async fn a_followed_drive_catches_up_with_its_server() {
+    let device = open(&temp_dir("catch-up")).await;
+    let drive = device.setup("Alice".into()).await.unwrap().drive;
+    let page = device.create_resource_with_values(folder("Page", &drive)).await.unwrap();
+    let hub = Hub::holding("catch-up-hub", &device, &[&drive, &page]).await;
+    rename_at(&hub, &drive, "Renamed drive").await;
+    rename_at(&hub, &page, "Renamed page").await;
+
+    device.open_ws_sync(hub.origin.clone(), false).await.unwrap();
+    assert_eq!(name_of(&device, &drive).await, "Renamed drive");
+    device.sync.follow_and_catch_up(&device.db, &drive).await.unwrap();
+    for _ in 0..200 {
+        if name_of(&device, &page).await == "Renamed page" {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the catch-up did not arrive");
+}
+
+/// What was found in a drive nobody follows here is refreshed when it is
+/// fetched again, also when this account cannot read the drive itself. A page
+/// of a drive without a server stays as it is.
+#[tokio::test]
+async fn fetching_again_refreshes_what_came_from_that_server() {
+    use atomic_lib::host::Lookup;
+
+    let device = open(&temp_dir("again")).await;
+    let made = device.setup("Reader".into()).await.unwrap();
+    let kept = device.create_resource_with_values(folder("Kept", &made.drive)).await.unwrap();
+    let readers = || atomic_lib::Value::ResourceArray(vec![made.agent_subject.clone().into()]);
+    for root_is_readable in [true, false] {
+        let owner = open(&temp_dir("again-owner")).await;
+        let far = owner.setup("Owner".into()).await.unwrap().drive;
+        let page = owner.create_resource_with_values(folder("Page", &far)).await.unwrap();
+        let shared = if root_is_readable { &far } else { &page };
+        let mut resource = owner.db.get_resource(&shared.as_str().into()).await.unwrap();
+        resource.set_unsafe(urls::READ.into(), readers()).unwrap();
+        owner.db.add_resource_opts(&resource, false, true, true).await.unwrap();
+        let hub = Hub::holding("again-hub", &owner, &[&far, &page]).await;
+        let fetch = |subject: String| {
+            let (device, server) = (&device, hub.origin.as_str());
+            async move { device.sync.fetch_missing(&device.db, &subject, Some(server)).await }
+        };
+
+        assert_eq!(fetch(page.clone()).await, Lookup::Found);
+        assert_eq!(device.db.has_resource_locally(&far), root_is_readable);
+        assert_eq!(server_of(&device, &far), None, "edits do not go there");
+        rename_at(&hub, &page, "Renamed").await;
+        assert_eq!(fetch(page.clone()).await, Lookup::Found);
+        assert_eq!(name_of(&device, &page).await, "Renamed");
+
+        // The rest of the drive arrives in another way, without a server.
+        if !root_is_readable {
+            let root = owner.db.get_resource(&far.as_str().into()).await.unwrap();
+            let root = root.materialized_state().unwrap();
+            atomic_lib::sync::ws_apply::apply_state_update(&device.db, &far, &root)
+                .await
+                .unwrap();
+        }
+        atomic_lib::sync::first_transfer::completed(&device.db, &far, "", true).unwrap();
+        rename_at(&hub, &page, "Renamed again").await;
+        fetch(page.clone()).await;
+        // Its server is known once it answers for the drive itself.
+        let (name, server) = match root_is_readable {
+            true => ("Renamed again", Some(&hub.origin)),
+            false => ("Renamed", None),
+        };
+        assert_eq!(name_of(&device, &page).await, name);
+        assert_eq!(server_of(&device, &far).as_ref(), server);
+
+        let mut copy = device.db.get_resource(&kept.as_str().into()).await.unwrap();
+        copy.set_unsafe(urls::READ.into(), readers()).unwrap();
+        hub.store.db.add_resource_opts(&copy, false, true, true).await.unwrap();
+        rename_at(&hub, &kept, "Something else").await;
+        fetch(kept.clone()).await;
+        assert_eq!(name_of(&device, &kept).await, "Kept");
+        assert_eq!(server_of(&device, &made.drive), None);
+    }
+}
+
+/// A drive of which a part is here, from before servers were recorded. What is
+/// missing comes from the server in use when that has the drive.
+#[tokio::test]
+async fn a_missing_part_of_a_drive_without_a_recorded_server_arrives() {
+    use atomic_lib::host::Lookup;
+
+    let device = open(&temp_dir("part")).await;
+    let made = device.setup("Reader".into()).await.unwrap();
+    let owner = open(&temp_dir("part-owner")).await;
+    let far = owner.setup("Owner".into()).await.unwrap().drive;
+    let here = owner.create_resource_with_values(folder("Here", &far)).await.unwrap();
+    let list = owner.create_resource_with_values(folder("List", &far)).await.unwrap();
+    let page = owner.create_resource_with_values(folder("Page", &list)).await.unwrap();
+    let mut root = owner.db.get_resource(&far.as_str().into()).await.unwrap();
+    let readers = vec![made.agent_subject.clone().into()];
+    root.set_unsafe(urls::READ.into(), atomic_lib::Value::ResourceArray(readers))
+        .unwrap();
+    owner.db.add_resource_opts(&root, false, true, true).await.unwrap();
+    for subject in [&far, &here] {
+        let resource = owner.db.get_resource(&subject.as_str().into()).await.unwrap();
+        device.db.add_resource_opts(&resource, false, true, true).await.unwrap();
+    }
+
+    // The server in use has a page of the drive, but not the drive.
+    let other = Hub::holding("part-other", &owner, &[&page]).await;
+    let mut shared = other.store.db.get_resource(&page.as_str().into()).await.unwrap();
+    let readers = vec![made.agent_subject.clone().into()];
+    shared
+        .set_unsafe(urls::READ.into(), atomic_lib::Value::ResourceArray(readers))
+        .unwrap();
+    other.store.db.add_resource_opts(&shared, false, true, true).await.unwrap();
+    device.open_ws_sync(other.origin.clone(), true).await.ok();
+    device.sync.fetch_missing(&device.db, &page, None).await;
+    assert_eq!(server_of(&device, &far), None);
+
+    let hub = Hub::holding("part-hub", &owner, &[&far, &here, &list, &page]).await;
+    device.open_ws_sync(hub.origin.clone(), true).await.ok();
+    assert_eq!(server_of(&device, &far), None, "nobody opened the drive yet");
+    let args = serde_json::json!([list, far]).to_string();
+    let answer = device.embed_call("fetchMissing".into(), args).await.unwrap();
+    assert_eq!(answer, "\"found\"");
+    let answer = device.sync.fetch_missing(&device.db, &page, None).await;
+    assert_eq!(answer, Lookup::Found);
+    assert!(device.db.has_resource_locally(&list));
+    assert_eq!(server_of(&device, &far).as_ref(), Some(&hub.origin));
+}
+
+/// Someone moves a page to a drive on another server. The session is on one
+/// server at a time; the page follows once it is on the new one.
+#[tokio::test]
+async fn a_page_moved_to_a_drive_on_another_server_arrives() {
+    use atomic_lib::sync::outbox::Outbox;
+
+    let owner = open(&temp_dir("move-owner")).await;
+    let from = owner.setup("Owner".into()).await.unwrap().drive;
+    let to = owner.db.create_drive("To").await.unwrap();
+    let page = owner.create_resource_with_values(folder("Page", &from)).await.unwrap();
+    let device = open(&temp_dir("move-reader")).await;
+    let reader = device.setup("Reader".into()).await.unwrap().agent_subject;
+    for drive in [&from, &to] {
+        let mut root = owner.db.get_resource(&drive.as_str().into()).await.unwrap();
+        let readers = atomic_lib::Value::ResourceArray(vec![reader.clone().into()]);
+        root.set_unsafe(urls::READ.into(), readers).unwrap();
+        owner.db.add_resource_opts(&root, false, true, true).await.unwrap();
+    }
+    let old = Hub::holding("move-old", &owner, &[&from]).await;
+    let new = Hub::holding("move-new", &owner, &[&to]).await;
+    let parent = || async {
+        let page = device.db.get_resource(&page.as_str().into()).await.ok()?;
+        Some(page.get(urls::PARENT).unwrap().to_string())
+    };
+    let sync = |hub: &Hub, drive: &str| {
+        let (origin, drive) = (hub.origin.clone(), drive.to_string());
+        let device = &device;
+        async move {
+            // The reader's own drive is on neither.
+            let _ = device.open_ws_sync(origin, false).await;
+            device.sync.follow_and_catch_up(&device.db, &drive).await.unwrap();
+        }
+    };
+    let parent = &parent;
+    let arrives = |drive: String| async move {
+        for _ in 0..200 {
+            if parent().await.as_ref() == Some(&drive) {
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        false
+    };
+    owner.open_ws_sync(old.origin.clone(), true).await.unwrap();
+    assert!(old.receives(&page).await);
+    assert!(owner.push_pending().await);
+    sync(&old, &from).await;
+    assert!(arrives(from.clone()).await);
+
+    Outbox::confirm_server(&owner.db, &to, &new.origin, true).await.unwrap();
+    let parent_is = vec![folder("Page", &to).swap_remove(2)];
+    owner.save_resource_changes(page.clone(), parent_is, vec![]).await.unwrap();
+    owner.close_ws_sync().await;
+    let _ = owner.open_ws_sync(new.origin.clone(), false).await;
+    assert!(new.receives(&page).await);
+
+    sync(&new, &to).await;
+    assert!(arrives(to.clone()).await);
+    // The old server was never told.
+    sync(&old, &from).await;
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(arrives(to).await);
 }

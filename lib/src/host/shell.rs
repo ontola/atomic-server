@@ -17,6 +17,10 @@
 //! A script is written by a model, so it may not delete and may not change
 //! a grant (`verbs::changes_sharing`): both stay with the person, in the app.
 //!
+//! The desktop app uses this too ([`run_for_page`]). There the store is a
+//! server and the web app its client: nothing is queued or pushed, the page
+//! gets the commits back, and only the drives it names are in reach.
+//!
 //! One script runs at a time, on a thread of its own, so the caller's thread
 //! (the UI's) is never held. There is no counting allocator in an app, so the
 //! shell's memory limit does not apply; its per-value limits and the deadline
@@ -38,7 +42,7 @@ use crate::{
     shell::{Files, Limits, Shell},
     verbs::{
         changes_sharing, expand_refs, tool_description, CommitGate, DbBackend, LocalStore,
-        ShellHost,
+        ShellHost, WEB_DESTROY_REFUSED, WEB_SHARING_REFUSED,
     },
     Commit, Db, Resource, Storelike,
 };
@@ -115,6 +119,8 @@ pub struct Script {
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Ran {
+    pub stdout: String,
+    pub stderr: String,
     /// Stdout and stderr in the order they were written, cut to the output
     /// limit with a notice.
     pub output: String,
@@ -122,6 +128,9 @@ pub struct Ran {
     pub truncated: bool,
     /// The resources the script created or changed.
     pub changed: Vec<String>,
+    /// The commits the script made, in order, as JSON-AD. Only for a page
+    /// ([`run_for_page`]).
+    pub commits: Vec<String>,
 }
 
 impl Ran {
@@ -146,6 +155,7 @@ impl Ran {
 /// applying each commit returned, for the outbox and the pusher.
 struct Gate<'a> {
     db: &'a Db,
+    for_page: bool,
     applied: Arc<Mutex<Vec<CommitResponse>>>,
 }
 
@@ -153,10 +163,18 @@ struct Gate<'a> {
 impl CommitGate for Gate<'_> {
     async fn before(&self, commit: &Commit) -> AtomicResult<()> {
         if commit.destroy == Some(true) {
-            return Err(DESTROY_REFUSED.into());
+            return Err(if self.for_page {
+                WEB_DESTROY_REFUSED.into()
+            } else {
+                DESTROY_REFUSED.into()
+            });
         }
         if changes_sharing(self.db, commit).await? {
-            return Err(SHARING_REFUSED.into());
+            return Err(if self.for_page {
+                WEB_SHARING_REFUSED.into()
+            } else {
+                SHARING_REFUSED.into()
+            });
         }
         // Checked against a view of the store that has no agent of its own,
         // so the grants in the data decide, not "this is my device".
@@ -195,6 +213,64 @@ pub async fn run(
     pusher: Arc<dyn LocalWritePusher>,
     call: Script,
 ) -> Result<Ran, String> {
+    start(node, pusher, call, false).await
+}
+
+/// One call of the tool by the web app in the desktop app's window.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PageScript {
+    pub script: String,
+    /// Who is signed in on the page.
+    pub agent: String,
+    /// `$DRIVE`.
+    pub drive: String,
+    /// `$DRIVES`. The script reaches these and `drive`, and nothing else:
+    /// the page names the drives it shows from this node.
+    pub drives: Vec<String>,
+    pub write: bool,
+}
+
+/// Runs a script for the page of an app that has this store as its server,
+/// as [`run`] does, with these differences:
+///
+/// - Only for the agent this node acts as. The page and the node are signed
+///   in separately, and a script must not write as somebody else.
+/// - Only in the drives the page names. The node can hold an older copy of a
+///   drive that the page shows from another server.
+/// - What it wrote is stored and announced by this server like a commit the
+///   page sends, so it is not queued here. The commits are returned.
+pub async fn run_for_page(db: &Db, call: PageScript) -> Result<Ran, String> {
+    let key = |agent: &str| crate::identifiers::agent_public_key(agent).map(str::to_string);
+    let own = db
+        .get_default_agent()
+        .ok()
+        .filter(|own| key(&call.agent).is_some_and(|key| key == own.public_key))
+        .ok_or(
+            "Scripts cannot run: this computer's node is not signed in as the person using the app. \
+             Sign out and in again with the secret to fix that.",
+        )?;
+    // Frozen: another sign-in while the script runs does not change who it is.
+    let node = AtomicNode::from_db(db.with_own_agent(Some(own)));
+    let mut drives = call.drives;
+    if !drives.contains(&call.drive) {
+        drives.insert(0, call.drive.clone());
+    }
+    let script = Script {
+        script: call.script,
+        drive: Some(call.drive),
+        drives,
+        write: call.write,
+    };
+    start(&node, Arc::new(super::NoPush), script, true).await
+}
+
+async fn start(
+    node: &AtomicNode,
+    pusher: Arc<dyn LocalWritePusher>,
+    call: Script,
+    for_page: bool,
+) -> Result<Ran, String> {
     let turn = Turn::take()?;
     let applied = Arc::new(Mutex::new(Vec::new()));
     let handle = tokio::runtime::Handle::current();
@@ -203,24 +279,35 @@ pub async fn run(
     let script = tokio::task::spawn_blocking(move || {
         // On a stack sized for the shell's depth limit, and off the runtime's
         // async threads: the shell's futures are not `Send`.
-        crate::shell::on_stack(|| handle.block_on(run_script(&script_node, script_applied, &call)))
+        crate::shell::on_stack(|| {
+            handle.block_on(run_script(&script_node, script_applied, &call, for_page))
+        })
     });
     // What the script wrote was queued with each commit. It is sent on
     // whether the script ended well, failed or outlived its caller.
+    let db = node.db().clone();
     let finished = tokio::spawn(async move {
         let _turn = turn;
         let ran = script.await;
         let responses = std::mem::take(&mut *applied.lock().unwrap_or_else(|e| e.into_inner()));
         let mut changed: Vec<String> = Vec::new();
+        let mut commits: Vec<String> = Vec::new();
         for response in &responses {
             pusher.push(response).await;
+            if for_page {
+                commits.push(commit_json(&db, &response.commit).await?);
+            }
             let subject = response.commit.subject.to_string();
             if !changed.contains(&subject) {
                 changed.push(subject);
             }
         }
+        if !commits.is_empty() {
+            db.flush().map_err(|e| e.to_string())?;
+        }
         let mut ran = ran.map_err(|_| "The script stopped unexpectedly.".to_string())???;
         ran.changed = changed;
+        ran.commits = commits;
         Ok::<Ran, String>(ran)
     });
     let most = Duration::from_millis(MAX_MILLIS.unsigned_abs()).saturating_add(GRACE);
@@ -230,10 +317,18 @@ pub async fn run(
     }
 }
 
+async fn commit_json(db: &Db, commit: &Commit) -> Result<String, String> {
+    let resource = commit.into_resource(db).await.map_err(|e| e.to_string())?;
+    resource
+        .to_json_ad(Some(&db.get_server_url()))
+        .map_err(|e| e.to_string())
+}
+
 async fn run_script(
     node: &AtomicNode,
     applied: Arc<Mutex<Vec<CommitResponse>>>,
     call: &Script,
+    for_page: bool,
 ) -> Result<Ran, String> {
     let db = node.db();
     let signer = node
@@ -243,16 +338,27 @@ async fn run_script(
     let origin = db
         .get_base_domain()
         .unwrap_or_else(|| "http://localhost".to_string());
-    let gate = Gate { db, applied };
+    let gate = Gate {
+        db,
+        for_page,
+        applied,
+    };
     // A script's commit lands together with its outbox entry, so an applied
     // write cannot stay on the device unqueued.
-    let local = db.for_local_write(signer.clone());
+    let local = if for_page {
+        db.clone()
+    } else {
+        db.for_local_write(signer.clone())
+    };
     // A device holds copies of drives that servers host, as a browser does.
     let mut backend = DbBackend::new(&local, &agent, &origin)
         .as_replica()
         .with_drive(call.drive.clone())
         .with_drives(call.drives.clone())
         .with_commit_gate(&gate);
+    if for_page {
+        backend = backend.with_only_drives(&call.drives);
+    }
     if call.write {
         backend = backend.with_signer(signer);
     }
@@ -281,10 +387,13 @@ async fn run_script(
     *SCRATCH.lock().unwrap_or_else(|e| e.into_inner()) = Some((agent, files));
 
     Ok(Ran {
+        stdout: result.stdout,
+        stderr: result.stderr,
         output: result.output,
         exit_code: result.exit_code,
         truncated: result.truncated,
         changed: Vec::new(),
+        commits: Vec::new(),
     })
 }
 
@@ -499,6 +608,202 @@ mod tests {
         assert!(second.unwrap_err().contains("still running"));
         drop(turn);
         assert_eq!(sh(&device, &pusher, "echo hi", false).await.output, "hi\n");
+    }
+
+    fn page_script(device: &Device, script: &str) -> PageScript {
+        PageScript {
+            script: script.to_string(),
+            agent: device.node.agent().unwrap().subject.to_string(),
+            drive: device.drive.clone(),
+            drives: Vec::new(),
+            write: true,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_script_for_the_page_returns_its_commits_and_queues_nothing() {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        let mut device = Device::new().await;
+        let announced = Arc::new(Mutex::new(Vec::new()));
+        let heard = announced.clone();
+        // How a server tells its clients.
+        device.store.set_handle_commit(Box::new(move |response| {
+            heard
+                .lock()
+                .unwrap()
+                .push(response.commit.signature.clone().unwrap());
+        }));
+
+        let ran = run_for_page(
+            &device.store,
+            page_script(
+                &device,
+                "id=$(create --class folder name=Fennec | jq -r '.\"@id\"')\n\
+                 set $id name=Fennecs >/dev/null\n\
+                 cat $id | jq -r .name; echo oops >&2",
+            ),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            (ran.exit_code, ran.stdout.as_str(), ran.stderr.as_str()),
+            (0, "Fennecs\n", "oops\n"),
+        );
+
+        // The signed commits, in order: another store takes them as they are.
+        let elsewhere = Db::init_redb(None).await.unwrap();
+        let commits: Vec<serde_json::Value> = ran
+            .commits
+            .iter()
+            .map(|json| serde_json::from_str(json).unwrap())
+            .collect();
+        assert_eq!(commits.len(), 2);
+        assert_eq!(commits[0][urls::IS_GENESIS], true);
+        let agent = device.node.agent().unwrap().subject.to_string();
+        for (commit, json) in commits.iter().zip(&ran.commits) {
+            assert_eq!(commit[urls::SIGNER], agent);
+            assert_eq!(commit[urls::SUBJECT], ran.changed[0]);
+            let commit = Commit::from_json_ad(json).unwrap();
+            elsewhere
+                .apply_commit(commit, &crate::host::own_commit_opts())
+                .await
+                .unwrap();
+        }
+        let subject = Subject::from(ran.changed[0].as_str());
+        for store in [&device.store, &elsewhere] {
+            let made = store.get_resource(&subject).await.unwrap();
+            assert_eq!(made.get(urls::NAME).unwrap().to_string(), "Fennecs");
+        }
+        // This node is the server: told to its clients once, queued nowhere.
+        assert_eq!(announced.lock().unwrap().len(), 2);
+        assert!(!device.node.outbox().has_pending(&subject.pure_id()));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_script_for_the_page_runs_only_as_the_agent_of_the_node() {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        let device = Device::new().await;
+        let own = device.node.agent().unwrap();
+        for stranger in [
+            crate::agents::Agent::new(None).unwrap().subject.to_string(),
+            "https://example.com/agent".into(),
+            String::new(),
+        ] {
+            let mut call = page_script(&device, "create --class folder name=No");
+            call.agent = stranger;
+            let refused = run_for_page(&device.store, call).await.unwrap_err();
+            assert!(refused.contains("not signed in as"), "{refused}");
+        }
+        // Both spellings of the same agent.
+        for prefix in ["atomic:agent:", "did:ad:agent:"] {
+            let mut call = page_script(&device, "echo hi");
+            call.agent = format!("{prefix}{}", own.public_key);
+            let ran = run_for_page(&device.store, call).await.unwrap();
+            assert_eq!(ran.output, "hi\n");
+        }
+        let call = page_script(&device, "ls");
+        device.store.clear_default_agent();
+        assert!(run_for_page(&device.store, call).await.is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_script_for_the_page_keeps_the_refusals() {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        let device = Device::new().await;
+        let sh = |script: String, write: bool| {
+            let mut call = page_script(&device, &script);
+            call.write = write;
+            async { run_for_page(&device.store, call).await.unwrap() }
+        };
+        let made = sh("create --class folder name=Kept".into(), true).await;
+        let subject = made.changed[0].clone();
+        let other = crate::agents::Agent::new(None).unwrap().subject;
+
+        for (script, write, said) in [
+            (format!("destroy {subject}"), true, "Use delete_resource"),
+            (
+                format!("share {subject} --read {other}"),
+                true,
+                "open_share_settings",
+            ),
+            (
+                format!("set {} parent={subject}", device.drive),
+                true,
+                "move a drive",
+            ),
+            (format!("set {subject} name=No"), false, "read-only"),
+            ("create --class folder name=No".into(), false, "read-only"),
+        ] {
+            let ran = sh(script.clone(), write).await;
+            assert_ne!(ran.exit_code, 0, "{script}");
+            assert!(ran.stderr.contains(said), "{script}: {}", ran.stderr);
+            assert!(ran.commits.is_empty(), "{script}");
+        }
+        let names = sh("ls | jq -r .name".into(), false).await;
+        assert!(names.stdout.contains("Kept"), "{}", names.stdout);
+        assert!(!names.stdout.contains("No\n"), "{}", names.stdout);
+    }
+
+    /// The node holds a copy of a drive that the page shows from elsewhere.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_script_for_the_page_stays_in_the_drives_it_names() {
+        let _turn = ONE_AT_A_TIME.lock().await;
+        let device = Device::new().await;
+        let hosted = device.store.create_drive("Hosted").await.unwrap();
+        let old = device
+            .store
+            .create_resource(urls::FOLDER, &hosted, "Old copy", None)
+            .await
+            .unwrap();
+        let mine = device
+            .store
+            .create_resource(urls::FOLDER, &device.drive, "Mine", None)
+            .await
+            .unwrap();
+        let sh = |script: String, drives: Vec<String>| {
+            let mut call = page_script(&device, &script);
+            call.drives = drives;
+            async { run_for_page(&device.store, call).await.unwrap() }
+        };
+
+        for script in [
+            format!("cat {old}"),
+            format!("cat {hosted}"),
+            format!("log {old}"),
+            format!("ls {hosted}"),
+            format!("query --class folder --drive {hosted}"),
+            format!("query --class folder --parent {old}"),
+            format!("search copy --parent {hosted}"),
+            format!("tasks --drive {hosted}"),
+            format!("set {old} name=Changed"),
+            format!("create --class folder --parent {old} name=New"),
+            format!("create --class folder --parent {hosted} name=New"),
+            format!("set {mine} parent={old}"),
+        ] {
+            let ran = sh(script.clone(), Vec::new()).await;
+            assert_ne!(ran.exit_code, 0, "{script}: {}", ran.output);
+            assert!(
+                ran.stderr.contains("not in a drive that scripts can use"),
+                "{script}: {}",
+                ran.output
+            );
+            assert_eq!(ran.stdout, "", "{script}");
+            assert!(ran.commits.is_empty(), "{script}");
+        }
+
+        // What has no drive of its own to be behind on.
+        for script in [
+            format!("cat {}", urls::FOLDER),
+            "cat $AGENT".to_string(),
+            format!("cat {mine}"),
+        ] {
+            let ran = sh(script.clone(), Vec::new()).await;
+            assert_eq!(ran.exit_code, 0, "{script}: {}", ran.output);
+        }
+
+        // Named by the page, so shown from this node.
+        let ran = sh(format!("cat {old} | jq -r .name"), vec![hosted.clone()]).await;
+        assert_eq!(ran.output, "Old copy\n");
     }
 
     #[test]

@@ -26,6 +26,7 @@ import { useSettings } from '../../helpers/AppSettings';
 import { useKeptAccounts } from '../../hooks/useKeptAccounts';
 import { listKeptAccounts } from '../../helpers/accountSwitch';
 import { KeptAccountList } from '../../components/KeptAccounts';
+import { pickAccountAddress } from '../../components/SideBar/accountRowName';
 import { useAISettings } from '../../components/AI/AISettingsContext';
 import { practiceTasks } from '../../components/SideBar/GettingStartedPanel';
 import { saveAgentToIDB } from '../../helpers/agentStorage';
@@ -714,7 +715,13 @@ export function GettingStartedFlow({
   const identityElsewhere =
     restore.phase === 'no-backup' &&
     !inviteToken &&
-    (restore.elsewhere || !store.getAgent()?.subject);
+    (restore.elsewhere || !store.getAgent()?.subject) &&
+    // Kept on this device after all: the list of kept accounts opens it.
+    !keptAccounts.some(
+      ({ details }) =>
+        restore.email ===
+        pickAccountAddress(details?.address, details?.binding?.owner_email),
+    );
 
   const accountOffered =
     !!knownPortalUrl &&

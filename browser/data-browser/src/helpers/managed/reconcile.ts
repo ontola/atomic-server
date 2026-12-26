@@ -105,7 +105,7 @@ export async function evaluateIdentityReconciliation(
 
   const [identity, enrollments] = await Promise.all([
     accountIdentity(),
-    getManagedEnrollments().catch(() => [] as ManagedEnrollmentSummary[]),
+    getManagedEnrollments(true).catch(() => undefined),
   ]);
 
   const binding = readManagedAccountBinding();
@@ -118,7 +118,7 @@ export async function evaluateIdentityReconciliation(
     clearManagedAccountBinding();
   }
 
-  const enrollmentAgents = activeEnrollmentAgents(enrollments);
+  const enrollmentAgents = activeEnrollmentAgents(enrollments ?? []);
 
   if (!localAgentSubject) {
     return { ok: true, managedAccount };
@@ -160,7 +160,9 @@ export async function evaluateIdentityReconciliation(
     return { ok: true, managedAccount };
   }
 
-  if (identity.status === 'unknown') return mismatch('unknown', null);
+  if (identity.status === 'unknown' || !enrollments) {
+    return mismatch('unknown', null);
+  }
 
   if (enrollmentAgents.length > 0) {
     return mismatch('enrollment_agent', enrollmentAgents[0]);

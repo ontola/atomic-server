@@ -313,8 +313,16 @@ is linked to (`signInAccountWithAgent`, `POST /api/auth/agent`; only a proven
 agent link counts). The desktop and Android apps ask for the session as a token
 (`bearer=true`) and keep it like a device link's. No link: the account stays
 signed out, without an error. The Sync page's account row opens the same
-sign-in dialog (`openSaveWorkDialog('sign-in')`), secret included, rather than
-a form of its own.
+sign-in dialog (`openSaveWorkDialog('sign-in')`) rather than a form of its own.
+That dialog first tries the identity in use (`signInWithIdentity`) and only
+opens when that did not sign in. After a verified "no account" it offers no
+secret field for that same identity; another secret, the QR code and adding a
+server are under "Advanced". When the service gave no answer it says so.
+
+What the app says about the account comes from one hook, `useAccountState`:
+checking, signed in, a known account without a session ("Sign in again"), not
+reachable, or none. Do not read the session or the local binding for display
+anywhere else, or two places can contradict each other.
 
 ### Registering a Get started identity (2026-12-04)
 
@@ -642,7 +650,7 @@ counts as unknown, so automatic sync still tries it.
 ### Drive list loading
 
 The picker and drive settings show “Loading drives…” while reading the list
-and “Syncing drives…” while a sync can add entries. Keep search and any
+and the shared sync status while a sync can add entries. Keep search and any
 available rows usable. Hold back empty results and starter content until the
 relevant work settles. An offline device can still show its local drives.
 
@@ -652,6 +660,16 @@ desktop wait for both the private drive and its saved list. They track
 WebSocket sync per drive, desktop pairing and manual sync, and Cloud Vault
 restores. Background reconnects inside the native daemon have no webview
 event. Ordinary saves and avatar loads do not start a drive spinner.
+
+On the web and desktop one hook, `useSyncActivity`
+(`components/SideBar/syncStatus.tsx`), combines the store's status, the
+transfers in `helpers/driveTransfers.ts` and a local database that another tab
+holds. Every place shows it through `SyncStatusLink`
+(`components/SideBar/SyncStatusLink.tsx`): the same icon, words and colours, as
+a row in the sidebar, a line in the drive menu or on a page, or only the icon at
+the bottom of the sidebar. It links to the Sync settings, where the counts, the
+progress and the failures with “Try again” are. The Flutter app does not have this
+summary yet.
 
 ### Background sync on the phone (2026-12-03)
 
@@ -697,6 +715,28 @@ gets it first, the portal offers Open Android app before using the link.
 After account confirmation Flutter recovers the identity and opens its drive.
 An account without assisted recovery still needs its secret. Browser pairing
 remains available as a separate sign-in method.
+
+### The code in the sign-in email (2026-12-26)
+
+The sign-in email has a 6-digit code next to the link: 10 minutes, one use, and
+only usable where the email was asked for. A client asks for it with
+`code: true` in `POST /api/signup`; the answer then has a `code_request`. That
+is a secret: with the code it opens a session, so it stays in memory and is
+never logged or stored. `POST /api/login/code` takes both and answers like
+`POST /api/login`: 401 is a wrong code (try again), 410 a code that is no use
+anymore (ask for a new email). A service that knows no codes sends no
+`code_request`, and the screen shows only the link text.
+
+- **Web** (`AccountSignInPanel`): the field is `EmailCodeForm` from
+  `@tomic/service-ui`, which the portal uses too. The poll for the link keeps
+  running next to it; whichever finds the session first continues, once.
+  `AccountSignInViaBrowser` is unchanged: the portal page it opens has the field.
+- **Flutter login screen** (`EmailCodeField`): the code signs in through
+  `AccountStore.redeemEmailCode` and `finishEmailSignIn`, as an opened link
+  does. Another address drops the request. Asking for a code is opt-in:
+  `requestEmailCode`. `requestEmailSignIn`, for an app without a field, mails
+  only a link.
+- **Flutter AI sign-up** (`signUpWithAgent`) mails only a link.
 
 ### When only the portal may mail the link (2026-12-22)
 

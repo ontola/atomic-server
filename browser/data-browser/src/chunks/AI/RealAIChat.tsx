@@ -41,6 +41,7 @@ import { ButtonLink } from '@tomic/resource-ui/components/ButtonLink';
 import { FaXmark, FaPaperclip, FaFile, FaSliders } from 'react-icons/fa6';
 import { useChatFind } from '@components/ChatFind';
 import { savedMessageId } from './chatConversionUtils';
+import { saveProgress } from './saveProgress';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
 import { useStore } from '@tomic/react';
 import { AIProvider } from '@components/AI/aiContstants';
@@ -83,6 +84,7 @@ import { useRAG } from './useRAG';
 import { useOnValueChange } from '@tomic/ui/helpers/useOnValueChange';
 import { transition } from '@tomic/ui/helpers/transition';
 import { useAIChanges } from '@tomic/resource-ui/components/AIChangesContext';
+import { ReviewEditsButton } from '@components/AI/AIChanges/ReviewEditsButton';
 import { useVectorIndexStatus } from '@hooks/useVectorIndexStatus';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 import { Spinner } from '@components/Spinner';
@@ -513,6 +515,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     ollamaURL: ollamaEndpoint,
     selectedAgent,
     model: activeModel,
+    contextLength: modelContextLength,
     additionalSystemPrompt: selectedAgent.skillsEnabled
       ? getSkillsSystemPromptPart()
       : undefined,
@@ -542,6 +545,8 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     messages: _messages,
   }) => {
     work.end();
+    // It reached the most a model may write in one answer.
+    const cutOff = message.metadata?.finishReason === 'length';
 
     if (isError) {
       message.metadata = {
@@ -550,14 +555,17 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       };
     } else if (
       message.role === 'assistant' &&
-      !message.parts.some(
-        part => part.type === 'text' && part.text.trim().length > 0,
-      )
+      (cutOff ||
+        !message.parts.some(
+          part => part.type === 'text' && part.text.trim().length > 0,
+        ))
     ) {
       // The model stopped after thinking or calling tools without writing a
-      // reply. Without this the chat just ends, which reads as "nothing
-      // happened".
-      const reason = 'The model finished without writing an answer.';
+      // reply, or halfway. Without this the chat just ends, which reads as
+      // "nothing happened".
+      const reason = cutOff
+        ? 'The model was stopped halfway, because its answer got too long.'
+        : 'The model finished without writing an answer.';
       const tools = message.parts
         .filter(
           part => part.type.startsWith('tool-') || part.type === 'dynamic-tool',
@@ -583,13 +591,15 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       message.metadata = { ...message.metadata, error: reason };
       setRequestError(reason);
       setRequestDetail(detail);
-      reportUserFacingFailure(
-        /* @wc-ignore */ 'AI finished without an answer',
-        {
-          detail,
-          provider: activeModel.provider,
-        },
-      );
+
+      if (!cutOff)
+        reportUserFacingFailure(
+          /* @wc-ignore */ 'AI finished without an answer',
+          {
+            detail,
+            provider: activeModel.provider,
+          },
+        );
     } else {
       message.metadata = { ...message.metadata, error: undefined };
       setRequestError(undefined);
@@ -694,18 +704,11 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
 
   useEffect(() => {
     if (status !== 'streaming') return;
-    let lastSaved = '';
-    const timer = setInterval(() => {
-      const latest = checkpointRef.current.messages.at(-1);
-      if (!latest || latest.role !== 'assistant' || latest.parts.length === 0)
-        return;
-      const fingerprint = JSON.stringify(latest);
-      if (fingerprint === lastSaved) return;
-      lastSaved = fingerprint;
-      checkpointRef.current.onNewMessage(structuredClone(latest));
-    }, 1000);
 
-    return () => clearInterval(timer);
+    return saveProgress(
+      () => checkpointRef.current.messages.at(-1),
+      message => checkpointRef.current.onNewMessage(message),
+    );
   }, [status]);
 
   const [isCompacting, setIsCompacting] = useState(false);
@@ -1168,7 +1171,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
             {requestError && (
               <ProviderNotice role='alert'>
                 <span>
-                  {`No answer from ${activeProviderName}: ${requestError}`}
+                  {messages.at(-1)?.metadata?.finishReason === 'length'
+                    ? requestError
+                    : `No answer from ${activeProviderName}: ${requestError}`}
                 </span>
                 {requestDetail && (
                   <details>
@@ -1204,6 +1209,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                 </Button>
               </ProviderNotice>
             )}
+            <ReviewEditsButton />
             <ChatInputWrapper
               data-testid='assistant-file-dropzone'
               onDragEnterCapture={event => {

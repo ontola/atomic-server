@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `AtomicAccountClient.requestEmailCode` and `loginWithEmailCode`: sign in with
+  the 6-digit code in the sign-in email, next to its link. `EmailCodeField` is
+  the field for it. `requestEmailSignIn` still asks for an email with only the
+  link, so an app without the field needs no change.
 * Removing an account from the device says that its data stays there.
 * `AtomicUserPanel.addAccount`: "Add account", below the accounts of the
   device, which now show their picture (`AccountRow`, `SyncRow.leading`) or,

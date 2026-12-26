@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from './agent.js';
 import { decodeB64 } from './base64.js';
+import { bytesToHex } from './value.js';
 import {
   NativeClientDb,
   NativeCryptoProvider,
   type NativeChannel,
 } from './client-db.native.js';
-import type { ClientDbWorker } from './client-db.js';
 import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
@@ -19,7 +19,7 @@ import { Store } from './store.js';
  * transport, a page like that never saved an edit anywhere the host kept:
  * typed text was gone once the page closed.
  */
-async function embeddedStore({ transport = true } = {}) {
+async function embeddedStore({ transport = true, noServer = false } = {}) {
   const keys = await Agent.generateKeyPair();
   const agentDID = `did:ad:agent:${keys.publicKey}`;
   const key = new JSCryptoProvider(keys.privateKey);
@@ -62,10 +62,11 @@ async function embeddedStore({ transport = true } = {}) {
   const store = new Store({
     serverUrl: 'https://embed.invalid',
     connect: false,
+    noServer,
     agent: new Agent(new NativeCryptoProvider(channel), agentDID),
     commitTransport: transport ? db.commitTransport : undefined,
   });
-  store.setClientDb(db as unknown as ClientDbWorker);
+  store.setClientDb(db);
   await db.waitForInit();
 
   vi.spyOn(store, 'getProperty').mockRejectedValue(
@@ -194,5 +195,78 @@ describe('a commit transport', () => {
       expect(store.getSyncStatus().pendingDirtyCount).toBe(0),
     );
     expect(applied[0][commits.properties.subject]).toBe(doc.subject);
+  });
+});
+
+// Seen in the Flutter app: every upload in an embedded page failed with
+// "a.blake3Hash is not a function".
+describe('an upload in the embedded page', () => {
+  const ABC_HASH =
+    '6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85';
+  const picture = () => new File(['abc'], 'cover.png', { type: 'image/png' });
+
+  async function upload(optimistic: boolean) {
+    const embed = await embeddedStore({ noServer: true });
+    const drive = await named(embed.store, 'Photos');
+    await drive.save();
+    const [subject] = await embed.store.uploadFiles(
+      [picture()],
+      drive.subject,
+      { optimistic },
+    );
+
+    return { ...embed, drive, subject };
+  }
+
+  it.each([false, true])(
+    'gives the host the bytes, then the File (optimistic: %s)',
+    async optimistic => {
+      const { store, calls, applied, drive, subject, fetch } =
+        await upload(optimistic);
+      await vi.waitFor(() => expect(applied).toHaveLength(2));
+
+      const puts = calls.filter(([method]) => method === 'putBlob');
+      expect(puts).toHaveLength(1);
+      const [hash, bytes] = puts[0][1] as [string, string];
+      expect(bytesToHex(decodeB64(hash))).toBe(ABC_HASH);
+      expect(new TextDecoder().decode(decodeB64(bytes))).toBe('abc');
+
+      const file = store.getResourceLoading(subject);
+      expect(file.getClasses()).toEqual([server.classes.file]);
+      expect(file.get(core.properties.parent)).toBe(drive.subject);
+      expect(file.get('https://atomicdata.dev/properties/drive')).toBe(
+        drive.subject,
+      );
+      expect(file.get(server.properties.filename)).toBe('cover.png');
+      expect(file.get(server.properties.filesize)).toBe(3);
+      expect(file.get(server.properties.mimetype)).toBe('image/png');
+      expect(file.get('https://atomicdata.dev/properties/blob')).toBe(
+        `atomic:blob:${ABC_HASH}`,
+      );
+      // Synced to other devices, so never the origin this page was made with.
+      expect(file.get(server.properties.downloadUrl)).toBe(
+        `/download/files/${ABC_HASH}`,
+      );
+
+      const genesis = applied[1];
+      expect(genesis[commits.properties.isGenesis]).toBe(true);
+      expect(genesis[commits.properties.subject]).toBe(subject);
+      expect(calls.findIndex(([m]) => m === 'putBlob')).toBeLessThan(
+        calls.findLastIndex(([m]) => m === 'applyCommit'),
+      );
+      expect(JSON.stringify(calls)).not.toContain('embed.invalid');
+      await vi.waitFor(() =>
+        expect(store.outbox.hasPending(subject)).toBe(false),
+      );
+      expect(fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  it('says so when the host cannot do what only a page database can', async () => {
+    const { store, drive } = await upload(false);
+
+    await expect(store.exportCsv(drive.subject)).rejects.toThrow(
+      'This app cannot export a table yet.',
+    );
   });
 });

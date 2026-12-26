@@ -3,13 +3,20 @@ import { appSourceOf } from '@tomic/lib';
 import { viewSession } from '@helpers/extensions/viewSession';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
-import { useCurrentAgent, useResource, useStore, useTitle } from '@tomic/react';
+import {
+  useCurrentAgent,
+  useResource,
+  useStore,
+  useTitle,
+  type NativeLookup,
+} from '@tomic/react';
 import {
   FrameBridge,
   type FrameSession,
 } from '@helpers/extensions/FrameBridge';
 import {
   appChanges,
+  appReads,
   handleRequest,
   isHostRequest,
   isWithinApp,
@@ -27,7 +34,10 @@ import {
   useCreateThemeVars,
   useFrameColorScheme,
 } from '@views/PluginView/useCreateThemeVars';
+import { PillButton, Subtitle } from '@views/getting-started/chrome';
+import { ResourceNotice } from '@views/ResourceNotice';
 import { driveHasServer } from '@helpers/driveData';
+import { isRunningInTauri } from '@helpers/tauri';
 import { getIntegrationProxy } from '@helpers/integrationProxy';
 import {
   isPlatformId,
@@ -38,7 +48,7 @@ import { NO_SERVER_APP_MESSAGE } from './noServer';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
 import { appFrameSources } from './appFrameDocument';
 import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
-import { hashAppCode } from './openedApps';
+import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
@@ -49,8 +59,10 @@ import {
   BackgroundDialog,
   type BackgroundDeclaration,
 } from './BackgroundDialog';
-import { CHECK_CLIENT, type AppCheck } from './appCheck';
+import { checkClient, type FrameCheck } from './appCheck';
 import { appErrorReporter } from './appErrorReporter';
+import { useAppReadConsent } from './useAppReadConsent';
+import { isReadableById, type AppPlace, type ReadConsent } from './appReads';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
 import {
@@ -86,7 +98,7 @@ interface AppFrameProps {
    * to the check alone: nothing it asks reaches the store or the host's UI,
    * as nobody has read its code yet.
    */
-  check?: AppCheck;
+  check?: FrameCheck;
 }
 
 /** Changing installation or destination must discard source tokens and pending replies. */
@@ -169,7 +181,7 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
   useEffect(() => {
     let cancelled = false;
 
-    void loadAppCode(store, app, drive, check ? CHECK_CLIENT : undefined).then(
+    void loadAppCode(store, app, drive, check && checkClient(check)).then(
       found => {
         if (!cancelled) setCode(found);
       },
@@ -187,14 +199,24 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
     if (code && 'problem' in code) {
       check?.failed(
         code.problem ??
-          /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.',
+          (code.missing
+            ? /* @wc-ignore */ `Part of this app is not on this device (${code.missing}), so there is nothing to run.`
+            : /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.'),
       );
     }
   }, [check, code]);
 
   if (!code) return <LoaderBlock />;
 
+  const reload = () => {
+    setCode(undefined);
+    setAttempt(attempt + 1);
+  };
+
   if ('problem' in code) {
+    if (code.missing)
+      return <IncompleteApp app={app} why={code.missing} onRetry={reload} />;
+
     return (
       <Problem>
         {code.problem ?? (
@@ -215,15 +237,50 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
       key={`${code.hash} ${code.src}`}
       app={app}
       drive={drive}
+      place={props.table ?? props.resource}
       account={actor?.subject ?? ''}
       code={code}
-      onExpired={() => {
-        setCode(undefined);
-        setAttempt(attempt + 1);
-      }}
+      onExpired={reload}
     >
       {session}
     </OpenAppGate>
+  );
+}
+
+/** For an app this device holds only part of, which its server did not bring. */
+function IncompleteApp({
+  app,
+  why,
+  onRetry,
+}: {
+  app: string;
+  why: NativeLookup;
+  onRetry: () => void;
+}): React.JSX.Element {
+  const explanation = (() => {
+    if (why === 'unreachable') {
+      return 'Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected.';
+    }
+
+    if (why === 'noServer') {
+      return 'Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it.';
+    }
+
+    if (why === 'refused') {
+      return 'Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you.';
+    }
+
+    return 'Part of this app is not stored on this device, and could not be found. It may have been deleted.';
+  })();
+
+  return (
+    <ResourceNotice
+      title="This app isn't complete on this device yet"
+      subject={app}
+      actions={<PillButton onClick={onRetry}>Retry</PillButton>}
+    >
+      <Subtitle>{explanation}</Subtitle>
+    </ResourceNotice>
   );
 }
 
@@ -247,6 +304,8 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
  * A drive no server hosts has no server to mint a token either, but the page
  * itself comes from one, whose CSP leaves a `srcdoc` app blank. There the frame
  * is a file of this build (`appFrameFile`), which the page posts the source to.
+ * So it is when the server is another origin than the page, as in the desktop
+ * app: the page gets the source from it, and shows no frame of another origin.
  */
 function AppFrameSession({
   app,
@@ -278,9 +337,17 @@ function AppFrameSession({
   // Subject to the store's unsubscribe, so a view that re-renders does not
   // accumulate a listener per render and get told about one change N times.
   const bridgeRef = useRef<FrameBridge | undefined>(undefined);
+  /** Set while the frame is asked whether somebody is typing in it. */
+  const startOverRef = useRef<(() => void) | undefined>(undefined);
   const stylesheet = useCreateThemeVars();
+  const {
+    consent,
+    allow,
+    dialog: readDialog,
+  } = useAppReadConsent(app, drive, appTitle);
   const hostUI = useHostUI({
     writeRoot: app,
+    onPicked: allow,
     mayWriteUnder: async subject => {
       await refuseInactive(store, { drive, app });
 
@@ -331,6 +398,22 @@ function AppFrameSession({
       letGo?.();
     };
   }, [store, drive, script, hash]);
+
+  // The assistant changed it for the person, who should not have to ask for
+  // that. Unless they are typing in it, which only the frame knows.
+  useEffect(() => {
+    if (!script || check) return;
+
+    return onCheckedApp(app, () => {
+      appSourceOf(store, drive, script)
+        .then(source => {
+          if (!source || hashAppCode(source) === hash) return;
+          startOverRef.current = onRefresh;
+          bridgeRef.current?.post({ type: 'atomic.view.typing', version: 1 });
+        })
+        .catch(() => undefined);
+    });
+  }, [store, app, drive, script, hash, check, onRefresh]);
 
   // A layout effect: the bridge has to listen before the frame's document can
   // say anything, because the first ready message decides how it is heard.
@@ -393,6 +476,14 @@ function AppFrameSession({
 
       if (message.type === '__atomic_plugin_console') {
         errors?.report({ phase: 'console', message: String(message.message) });
+
+        return;
+      }
+
+      if (message.type === 'atomic.view.typing') {
+        const startOver = startOverRef.current;
+        startOverRef.current = undefined;
+        if (message.typing === false) startOver?.();
 
         return;
       }
@@ -530,14 +621,47 @@ function AppFrameSession({
         return;
       }
 
+      const place: AppPlace = { app, drive, table, pageOf };
+      // The frame gives up on a request after a while, but not on a person.
+      const asking: ReadConsent = {
+        ...consent,
+        ask: root => {
+          originalSession.post({
+            type: 'atomic.view.waiting',
+            version: 1,
+            id: data.id,
+          });
+
+          return consent.ask(root);
+        },
+      };
+
       if (data.op === 'subscribe' && typeof data.subject === 'string') {
         const subject = data.subject;
-        session.watch(subject, () =>
-          store.subscribe(subject, () =>
-            session.post({ __atomicChanged: subject }),
-          ),
-        );
-        session.post({ id: data.id, result: true });
+
+        // A change says that something is there, so the app must be allowed to
+        // read it, and still be when the change comes.
+        const changed = async () => {
+          const resource = await store.getResource(subject);
+          if (
+            isReadableById(resource) ||
+            (await appReads(store, place, consent).allows(subject))
+          )
+            session.post({ __atomicChanged: subject });
+          else session.unwatch(subject);
+        };
+
+        appReads(store, place, asking)
+          .read(subject)
+          .then(
+            () => {
+              session.watch(subject, () =>
+                store.subscribe(subject, () => void changed().catch(() => {})),
+              );
+              session.post({ id: data.id, result: true });
+            },
+            (e: Error) => session.post(failure(data.id, e)),
+          );
 
         return;
       }
@@ -557,6 +681,7 @@ function AppFrameSession({
         data,
         session.post,
         changes,
+        asking,
         view,
         pageOf,
       );
@@ -573,7 +698,7 @@ function AppFrameSession({
         frame.contentWindow?.postMessage(
           appFrameSources({
             source: ownSource,
-            client: check ? CHECK_CLIENT : VIEW_CLIENT_SOURCE,
+            client: check ? checkClient(check) : VIEW_CLIENT_SOURCE,
           }),
           '*',
         );
@@ -602,6 +727,7 @@ function AppFrameSession({
     forwardKey,
     check,
     frameOwner,
+    consent,
   ]);
 
   useEffect(() => {
@@ -710,7 +836,14 @@ function AppFrameSession({
       {appError && (
         <ErrorBar role='alert'>
           <BarText>
-            <strong>This app hit an error.</strong> {appError.message}
+            <strong>This app hit an error.</strong>{' '}
+            {appError.phase === 'load'
+              ? 'It could not open.'
+              : 'What you just did may not have worked.'}
+            <details>
+              <summary>Details</summary>
+              <pre>{appError.message}</pre>
+            </details>
           </BarText>
           <Row gap='0.5rem'>
             <Button onClick={fixIt}>Fix it</Button>
@@ -729,6 +862,7 @@ function AppFrameSession({
         </Bar>
       )}
       {hostUI.element}
+      {readDialog}
       {connectAsk && (
         <ConnectDialog
           app={appTitle}
@@ -766,8 +900,10 @@ function AppFrameSession({
         sandbox={check ? 'allow-scripts' : 'allow-scripts allow-modals'}
         // So an app can go full screen (`element.requestFullscreen()`); a
         // frame is not allowed to without it. `allow` alone: Chrome warns
-        // that it overrides a legacy `allowfullscreen` next to it.
-        allow={check ? undefined : 'fullscreen'}
+        // that it overrides a legacy `allowfullscreen` next to it. Not in the
+        // desktop app: nothing there says that an app fills the screen, so it
+        // could pass for Atomic itself and ask for a secret.
+        allow={check || isRunningInTauri() ? undefined : 'fullscreen'}
         title='App'
       />
     </Wrapper>
@@ -814,6 +950,7 @@ async function answer(
   request: Parameters<typeof handleRequest>[3],
   post: (reply: HostReply) => void,
   changes: ViewChanges,
+  consent: ReadConsent,
   view?: string,
   resource?: string,
 ): Promise<void> {
@@ -830,16 +967,19 @@ async function answer(
         changes,
         view,
         resource,
+        consent,
       ),
     });
   } catch (e) {
-    post({
-      id: request.id,
-      error: (e as Error).message,
-      ...(e instanceof HostError ? { code: e.code } : {}),
-    });
+    post(failure(request.id, e as Error));
   }
 }
+
+const failure = (id: number | string, e: Error): HostReply => ({
+  id,
+  error: e.message,
+  ...(e instanceof HostError ? { code: e.code } : {}),
+});
 
 /** The configured proxy, managed with the signed-in user's key. */
 function proxyConnections(store: ReturnType<typeof useStore>) {
@@ -968,10 +1108,18 @@ const ErrorBar = styled(Bar)`
   border-color: ${p => p.theme.colors.alert};
 `;
 
-const BarText = styled.span`
+const BarText = styled.div`
   color: ${p => p.theme.colors.textLight};
   overflow-wrap: anywhere;
   min-width: 0;
+  flex: 1 1 20rem;
+
+  pre {
+    margin: 0;
+    max-height: 10rem;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
 `;
 
 const Problem = styled.p`

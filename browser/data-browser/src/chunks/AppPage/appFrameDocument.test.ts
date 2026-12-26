@@ -1,8 +1,13 @@
 // @wc-ignore-file
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { appFrameDocument, appFrameFile } from './appFrameDocument';
+import {
+  appFrameDocument,
+  appFrameFile,
+  cspOf,
+  pluginFrameFile,
+} from './appFrameDocument';
 
 describe('appFrameDocument', () => {
   it('carries the CSP and no connect-src', () => {
@@ -28,6 +33,50 @@ describe('appFrameDocument', () => {
     expect(block).not.toContain('<');
     expect(JSON.parse(block)).toEqual({ source, client: 'c' });
   });
+});
+
+// The client of a check sets the clock and chance, also for the app's top level.
+it('loads the client before the app', async () => {
+  const html = appFrameDocument({
+    source: 'APP',
+    client: 'CLIENT',
+    nonce: 'N',
+  });
+  const [, script] = html.match(
+    /<script type="module"[^>]*>([\s\S]*?)<\/script>/,
+  )!;
+  const loaded: string[] = [];
+  const run = new Function(
+    'document',
+    'window',
+    'URL',
+    'Blob',
+    'importFrom',
+    `return (async () => {${script.replace('import(url)', 'importFrom(url)')}})()`,
+  );
+
+  await run(
+    {
+      getElementById: (id: string) =>
+        id === 'root'
+          ? { childElementCount: 0 }
+          : {
+              textContent: JSON.stringify({ source: 'APP', client: 'CLIENT' }),
+            },
+    },
+    { __atomicModules: [], __atomicPost: () => undefined },
+    { createObjectURL: ([[text]]: string[][]) => text },
+    Array,
+    async (text: string) => {
+      // A turn later, as a real import: only what is awaited comes first.
+      await undefined;
+      loaded.push(text);
+
+      return { store: {}, view: () => undefined };
+    },
+  );
+
+  expect(loaded).toEqual(['CLIENT', 'APP']);
 });
 
 describe('appFrameFile', () => {
@@ -75,6 +124,46 @@ describe('appFrameFile', () => {
   });
 });
 
+describe('pluginFrameFile', () => {
+  const sha256 = (text: string) =>
+    createHash('sha256').update(text).digest('base64');
+  const html = pluginFrameFile(sha256);
+  const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(
+    m => m[1],
+  );
+
+  it('has the CSP of an app frame, with its own script by hash', () => {
+    expect(scripts).toHaveLength(1);
+    expect(html).toContain(
+      `content="${cspOf(`'sha256-${sha256(scripts[0])}'`)}"`,
+    );
+  });
+
+  it('does nothing unless its origin is opaque', () => {
+    const run = (origin: string) => {
+      const window = {
+        origin,
+        addEventListener: vi.fn(),
+        parent: { postMessage: vi.fn() },
+      };
+
+      try {
+        new Function('window', scripts[0])(window);
+      } catch {
+        // Refused.
+      }
+
+      return [
+        window.addEventListener.mock.calls.length,
+        window.parent.postMessage.mock.calls.length,
+      ];
+    };
+
+    expect(run('https://atomic.place')).toEqual([0, 0]);
+    expect(run('null')).toEqual([1, 1]);
+  });
+});
+
 describe('errors from the frame', () => {
   it('name the module instead of its random address', () => {
     const [, script] = [
@@ -112,6 +201,20 @@ const tauriConf = new URL(
 );
 
 describe('desktop CSP', () => {
+  // Frames come from the app itself, so the page names no address to load one
+  // from (`framesComeFromPage`).
+  it.skipIf(!existsSync(tauriConf))(
+    'names no remote origin in frame-src',
+    () => {
+      const conf = JSON.parse(readFileSync(tauriConf, 'utf8'));
+
+      expect(conf.app.security.csp['frame-src'].split(' ').sort()).toEqual([
+        "'self'",
+        'blob:',
+      ]);
+    },
+  );
+
   // The frame is a `srcdoc`, so it inherits the page's CSP. In the desktop app
   // that is `desktop/tauri.conf.json`, which has no nonce for the frame's two
   // inline scripts: without their hashes (and `blob:` for the imports) every

@@ -30,7 +30,9 @@ export type { CheckedApp } from './checkAnswers.js';
  *
  * An app's first render asks where its rows live and which columns they have,
  * and then lists them. Those get true answers, and an empty list, as a new app
- * with no rows would see. What the app writes goes into a store of its own
+ * with no rows would see. A table that is not the app's, which its code names,
+ * has rows made up from the definitions of its columns: never a real one, a
+ * value of one, or how many there are. What the app writes goes into a store of its own
  * that lives as long as the check, so saving and reading back work too, and
  * fail for the reasons they would fail for real. Anything else (another
  * resource, a file, another service) is refused, with a message that tells
@@ -53,6 +55,8 @@ export function newCheckHost(
 
   return {
     limited: host.limited,
+    madeUp: host.madeUp,
+    made: host.made,
     answer(request) {
       try {
         ASKED_AS_FOR_REAL[request.op]?.(

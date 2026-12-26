@@ -240,6 +240,7 @@ const bundledSubjects = bootstrap(store);
 // The Sync page's local database toggle overrides the platform default.
 import { initClientDb } from './helpers/initClientDb';
 import { isClientDbEnabled } from './helpers/clientDbMode';
+import { runScriptsOnNode } from './helpers/nodeShell';
 
 if (isClientDbEnabled()) {
   initClientDb(store, {
@@ -249,6 +250,8 @@ if (isClientDbEnabled()) {
     // cost a second worker and WebAssembly start.
     deferAnonymous: window.location.pathname === '/app/dev-drive',
   });
+} else if (isRunningInTauri()) {
+  runScriptsOnNode(store);
 }
 
 // Ask for the stored drive now instead of when the sidebar first renders. The

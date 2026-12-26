@@ -1,5 +1,9 @@
 `GettingStartedFlow.test.tsx` covers a delayed account response, retry and an unreadable hosted drive. `ConnectDeviceStep.test.tsx` covers the automatic Cloud Vault restore (once, the missing drive first, asking between several backups, a failure, skipping, and waiting for the server of a hosted drive), explicit peer discovery and distinct states for failed checks and transfers. `desktop-hosted-sign-in.spec.ts` signs into a simulated empty desktop, delays account login past a local miss and tests retry after a service outage. It runs with desktop drive routing and requires the hosted child to appear without peer discovery, a Vault import, a new drive or a persisted server switch.
 
+Sync status while drives are fetched. `AccountMenu.test.tsx` covers that the sync button spins during a restore on an origin without a node, that it opens Sync, and that another identity's transfers never show. `SyncActivity.test.tsx` covers the counts, no made-up percentage, a failure with its retry, and the notice about another tab. `syncStatus.test.tsx` covers offline against no server at all, `SyncStatusLink.test.tsx` that every place shows the same icon, words and link, `DriveSwitcher.test.tsx` and `DrivePage.test.tsx` that the drive menu and the drive page use it, and `vaultAutoBackup.test.ts` the plan, progress, failures and the automatic retry once the database is free. `client-db-handoff.test.ts` covers a database that is busy with a long import (not taken over), one that hangs, and the blocked state. Checked once by hand in Chromium, not in a spec: a sign-in with five vault drives and failing downloads, and a second tab whose main thread hangs. Not covered: Firefox on Android, and listed drives whose restore was cut off by closing the app (they are fetched when opened).
+
+Account state. `useAccountState.test.tsx` covers the one answer behind the sidebar, the profile and the Sync page: a session, a known account without one, a service that does not answer, no account, and that two readers never differ. `AccountMenu.test.tsx` and `SyncProviderAccount.test.tsx` cover what each state shows. `SaveWorkDialog.test.tsx` covers signing in: the identity in use is tried first and accepted, unknown to the service (no secret field) or not checked, another secret, and the collapsed Advanced part. `account-state.spec.ts` runs the first two in a browser against a mocked account service, and `sync-devices.spec.ts` the sign-in from another origin. Signing out: `signOut.test.ts` covers when an identity counts as backed up, `useSignOutGuard.test.tsx` the question for a guest and for an account without a backup, and `account-state.spec.ts` that question in the settings and on `/app/sign-out`. Not covered: the same flow in the desktop app, and against the real service.
+
 A drive that is still being fetched. `DriveLoading.test.tsx` covers when an empty list proves an empty drive, `useSidebarChildren.test.tsx` that the list asks again when the server connects, and `desktop-cloud-drive.spec.ts` a desktop whose node answers late: it waits, never offers the empty-drive starters, and then shows the items. Not covered: a real desktop restart, and a browser with a local database that misses the items.
 
 Search while typing. `prefix_scans_match_exhaustive_postings` compares the
@@ -16,7 +20,9 @@ ends to check that the first and last messages clear the faded edges.
 Assigning people. `recentPeople.test.ts` covers membership, account and
 drive boundaries. `comment-assign.spec.ts` checks that the next assignment
 offers the last successful pick once. `doc-assign.spec.ts` and
-`table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
+`table-row-comments.spec.ts` check initial focus. `doc-assign.spec.ts` also
+opens an item's task and undoes a removal; `slashMenuKeys.test.ts` and
+`assignment.test.ts` cover Enter in the menus and undo with a real Loro doc. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
 Tasks in search. `lib/src/host/tasks.rs` covers the state and details of a
@@ -66,6 +72,15 @@ and original highlight offsets. `recentResources.test.ts` covers per-account
 visit limits and removal. `launcher-bridge.spec.ts` checks both palettes
 with a local chat title against a date hit. `search.spec.ts` checks that
 opening a folder twice breaks a title tie across page loads.
+
+Frames in the desktop app. `desktop-frames.spec.ts` serves the built app from an
+origin that is no server, with the CSP of `desktop/tauri.conf.json`, and opens an
+app, a packaged view, a collection view and a server plugin's view of a hosted
+drive. `frameSource.test.ts`, `OpenAppGate.test.tsx` and `appFrameDocument.test.ts`
+cover which frame is chosen, the code it gets and the policy itself. The same spec
+runs a script of the assistant (`run_code`) under that CSP; `codeMode.test.ts`
+covers the rest of `run_code` in Node, without the frame. Not covered:
+the WebView of the desktop app (WebKit on macOS and Linux).
 
 Desktop refresh. `desktopDrive.test.ts` covers a local miss followed by
 host discovery, a confirmed 404 and leaving the page or switching drives.
@@ -162,6 +177,10 @@ from a second server without switching the session, `client-db.native.test.ts` s
 one request, and `DriveUnavailable.test.tsx` checks the text per answer. Gap: no test
 on a real phone, and no real server that refuses the account.
 
+An app this device holds only part of. `incompleteApp.test.tsx` opens one in the
+embedded store with a fake host: missing definitions and script are fetched, and
+the page says why when they stay away. Gap: no test on a real phone.
+
 Resource assignments. `table-row-comments.spec.ts` assigns a newly saved
 row from the context menu and checks the avatar, empty discussion, switching
 rows, reload and first comment count. `task-list-view.spec.ts` checks the same
@@ -177,7 +196,7 @@ Tasks and row discussions. `sidebar-shortcuts.spec.ts` checks the drive scroll a
 
 Welcome and sidebar. `get-started.spec.ts` checks the first three tasks, profile focus, independent completion for profile and drive names, and an existing named agent. It exercises mobile profile navigation and task scope from More. `myTasks.test.ts` covers older practice lists without moving personal, dated or completed tasks. `sidebar-shortcuts.spec.ts` checks empty panels, hiding and restoring a panel across reload, opening hidden panels without pinning them, and account alignment at 200px. `notifications.spec.ts` checks that the inbox and unread count move between the panel and More without duplicates.
 
-`textFilter.test.ts` covers word matching across fields, blank queries and order. `chatMatches.test.ts` checks name priority and keeps matches within one message or member name. `useConversationMemberships.test.ts` checks that concurrent readers share a single refresh, stop on unmount and isolate late results after account or server changes.
+`textFilter.test.ts` covers word matching across fields, blank queries and order. `chatMatches.test.ts` checks name priority and keeps matches within one message or member name. `conversations.desktop.test.ts` checks, with a real Store and simulated servers, that the desktop app finds conversations on every trusted server, reads and posts them there, and copes with a server that is down: it keeps what that server listed before and tells a failure from an empty list (the live 15-second refresh of an open conversation on another server is not covered). `notificationTarget.desktop.test.ts` checks in the same way that a notification about an item in a drive on another server opens it there, with its drive, parents and messages, and that only trusted servers are asked. Lists other than messages, such as the rows of a table on another server, are not covered. `useConversationMemberships.test.ts` checks that concurrent readers share a single refresh, stop on unmount and isolate late results after account or server changes.
 
 Full-page sidebar panels. `sidebar-shortcuts.spec.ts`, `ai-chat-discovery.spec.ts`, `conversations.spec.ts`, `notifications.spec.ts`, `my-tasks.spec.ts`, `integration-visibility.spec.ts` and `integration-store-install.spec.ts` cover local filters, clearing and refocusing, creation during search, keyboard quick add, navigation, compact panel independence and narrow screens.
 
@@ -228,7 +247,7 @@ test opens a private inbox notification before and after the chat is available.
 `useAtomicTools.hosts.test.tsx` captures the first Build Drive app request
 with a simulated provider and checks the tool schemas on the wire.
 
-A hosted drive whose copy is merged with its host: `server/tests/it/replicate.rs` (two servers, wrong and signed deletion marks on each side) and `lib/src/sync/replicate.rs` (only items of the drive are sent). Tried by hand in the Linux desktop app with a stub account service (25 Dec 2026); there is no automated test in the Tauri app.
+A hosted drive whose copy is merged with its host: `server/tests/it/replicate.rs` (two servers, wrong and signed deletion marks on each side, and items in the Trash of each side with one or two Trash folders; `lib/src/trash/tests.rs` covers joining two Trash folders) and `lib/src/sync/replicate.rs` (only items of the drive are sent). Tried by hand in the Linux desktop app with a stub account service (25 Dec 2026); there is no automated test in the Tauri app.
 
 `desktopDrive.test.ts` verifies signed genesis certificates for pkarr
 candidates, ignores stale answers and respects explicitly selected servers.
@@ -355,8 +374,18 @@ without retries. `ai-live.spec.ts` runs the actual chat controls with mocked med
 and OpenRouter responses: record, transcribe, hosted AI reply and speech playback,
 without a personal API key. SaaS `ai::voice` validates input bounds and model pinning;
 shared AI tests cover credit reservations and settlement. Real microphone/provider
-quality remains unverified without the SaaS OpenRouter key. The earlier GPT-Live
-lifecycle tests remain for its retained, separate backend implementation.
+quality remains unverified without the SaaS OpenRouter key.
+
+Live voice calls (Flutter): `packages/atomic_chat/test/live_call_test.dart` runs a
+whole call on a fake socket and fake audio (start frame, transcript to messages,
+delegation, progress during long work, a correction during work, failure, interruption, mute, every refusal
+and error code, end with and without confirmation, audio let go on every exit) and
+the real `WebSocket` client against a local server. `live_chat_test.dart` covers the
+chat screen: the cost line, the chat's own answer with its tools, leaving, a page
+over it, the background, and what it says, with the microphone off, where
+no call can be had. Not covered: the native
+audio (`LiveAudio.kt`, `LiveAudio.swift`, the foreground service), echo
+cancellation, and anything against the real provider; all need a device.
 
 Plugin configuration: hook tests retain a release's validation schema when a save
 receipt omits computed metadata, and clear it when the release or installation
@@ -493,6 +522,10 @@ Website publication state: browser coverage verifies unchanged output after publ
 and reload, pending document edits, and pending changes after rollback. Unit tests
 compare page bytes and image hashes, including removed files and entry ordering.
 
+Website hosting not available: `WebsiteHosting.test.tsx` covers a drive without a
+server (no request at all) and a server without `ATOMIC_WEBSITE_ORIGIN`: no toast,
+and a plain line in place. A 503 still reports an error.
+
 Website error recovery: Chromium verifies an unreadable selected image emits the
 Store toast and console error, replaces the loading placeholder, disables publication,
 and recovers after repairing the selection. Explicit retry is available.
@@ -582,6 +615,14 @@ handling, not OPFS crash durability or independent replica coverage.
 Save acknowledgement: `browser/lib/src/save-acknowledgement.test.ts` reproduces
 an online genesis POST failure reported as persisted. It verifies pending/backoff
 saves return offline and a later acknowledged retry preserves the subject.
+
+Offline edits in the desktop app on another server than its own node
+(2026-12-26): `browser/lib/src/outbox-client-db.test.ts` ("a native shell with a
+client database") covers queueing, delivery on reconnect and after a restart,
+never sending to the embedded node, a commit without an answer (Chromium and
+WebKit wording), a database that is still opening, and a refused edit that is not
+stored. `native-offline-writes.test.ts` keeps the refusal without a database.
+The database is a fake: the packaged app with a stopped server is a manual check.
 
 Installation prerequisites: `browser/lib/src/plugin-installation.test.ts` checks
 unhosted rejection without a server call, missing server resources, network
@@ -1474,6 +1515,7 @@ Two things worth knowing about the runners:
 | The same live over a real server: edits, creations, destroys and cascades of the readable part arrive, those of the rest leave no frame; rights taken away or given while subscribed; a stranger's `SUB` | `server/tests/it/ws_partial_drive.rs`. Browser side (subscribe, sync, refusal, revocation): `browser/lib/src/websockets.test.ts` ("a drive whose root did not load"). Not covered: a browser against a real server |
 | Missing-drive bootstrap (OQ5): `Public` never creates a drive, Owner mode enrolls only the owner, open node admits an authenticated first-sync | `lib/src/sync/engine.rs` (`bootstrap_and_sub_tests`), `peer.rs` (`live_write_admission_tests`) |
 | Engine-owned `SUB`/`UNSUB`: granted `SUB` is a session command, unreadable `SUB` answers `ERROR UNAUTHORIZED_READ` | `lib/src/sync/engine.rs` (`bootstrap_and_sub_tests`) |
+| A server's updates are applied only to the drives it hosts: live updates, catch-up batches and deletions for a drive here, on another server and on no server; a drive that switches servers; new resources by the drive they end up in, whatever the order in the batch; moves; deltas that wait for their base, or arrive before the first copy during a catch-up; a shared document whose drive is not readable; the account of the connection; completing a first transfer and the home; a page that someone moved to a drive on another server, in either order of the two servers, by its signed commit and not without one, also when it was edited after the move (it stays where it was when the server is too old to have kept that commit); a found page until its drive arrives; the limit on edits kept during a catch-up. Not covered: a drive switched while a batch is being written; the request for the commit after a live update, over a real socket | `lib/src/client/ws/replica.rs` |
 | Signed `SYNC_DIFF.removeCommits`: envelope applies regardless of connection agent, tampered envelope does not delete, envelope only handed to drive readers, replay after re-creation refused | `lib/src/sync/peer.rs` (`initiator_trust_tests`), `engine.rs` (`bootstrap_and_sub_tests`), `tombstones.rs`, `protocol.rs` |
 | A WebSocket catch-up with only a signed removal applies it once. Unrequested, malformed or out-of-drive deletions and cascades with a queued edit are skipped. | `lib/src/client/ws/replica.rs` |
 | `SyncSession` over an in-process `AtomicTransport` holds `AUTH` across frames | `lib/src/sync/session.rs` |
@@ -1485,6 +1527,8 @@ Two things worth knowing about the runners:
 | Engine-level two-store sync, private drives, blobs, live push | `lib/src/sync/tests.rs` |
 | Drive hashing; a filtered `SYNC` (`subjects`) diffs like the full one | `lib/src/sync/tests.rs` |
 | Deletions between devices over Iroh: an unsigned removal deletes nothing, a signed one takes what was under it, a dialer passes on its own, a held resource is not called deleted nor its old deletion passed on, an AI chat packed into log pages stays readable on both | `lib/src/sync/iroh_e2e.rs`, `peer.rs` (`initiator_trust_tests`); between browsers `browser_peer.rs` |
+| Which deletions a reconcile names: a device only signed ones (`SYNC_OK` when nothing else differs, "not held here" when the whole drive is gone), a server names the others too, over the WebSocket only | `engine.rs` (`a_device_only_names_signed_deletions`), `iroh_e2e.rs`; WebSocket `server/tests/it/ws_destroy.rs` |
+| A peer that refuses a drive (not readable, not held, push refused) is not dialled for it again by the app itself until the wait is over; an asked dial is not held back | `peer.rs` (`a_drive_that_the_peer_does_not_share_…`, `a_refused_push_…`), `dial_gate.rs`. Not covered: the bridge's background search end to end |
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
 | An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
@@ -1557,11 +1601,13 @@ Both matter because `iroh_transport` holds the router and node identity in
 | An invite link names the inviter's devices, a stopped fake peer | `packages/atomic_sync_flutter/test/node_parts_test.dart` | |
 | Signing out cancels a stalled upgrade. A rejected sign-in keeps the previous session | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | Loopback TCP listener, per-handle recorder |
 | The account or the person moves a drive to another server, a found server does not; a server without the drive is an error; edits in one shared document reach its server; a document cannot claim a drive of the guest | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | In-process WebSocket server on the shared sync engine |
+| Following a drive that is here already brings the root and the catch-up of its server. A page fetched again from the server it came from is refreshed, with or without a readable drive; a page of a drive without a server is not, and neither is one whose drive arrived in another way. A document that this server may not serve leaves nothing behind. A page moved to a drive on another server arrives over the session with that server. A missing part of a drive that is partly here without a recorded server comes from the server in use when that has the drive, which is then recorded. Not covered: the same through a server search (needs HTTP; `server_tests.rs` searches twice, without a change in between) | `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | In-process WebSocket server on the shared sync engine |
 | An own device takes every drive over a live link, another agent only what it may read | `lib/src/sync/peer.rs` | Registered links, no network |
 | WebSocket authentication distinguishes a server refusal from a transport error | `lib/src/client/ws.rs` | Loopback WebSocket |
 | Bridge round trip with a real server, including restart, automatic delivery of an offline edit and recovery of live subscriptions | `packages/atomic_sync_flutter/rust/src/api/simple/server_tests.rs` | `flutterTest` mounts the slim `atomic-server` build as `ATOMIC_SERVER_BIN`; under `CI` a missing binary fails the test instead of skipping. The PR workflow (`atomic-flutter.yml` `bridge-rust`) skips it by name |
 | Sign-in with a secret (`resume_app_session`): private drive found on the device that made it (`ok`), a new device works on the private drive and needs a sync, a wrapped secret, a drive hint not on the device, a second secret leaves the previous drive, localhost skipped, a wrong secret refused | `packages/atomic_sync_flutter/rust/src/api/simple/resume_tests.rs` | own temp stores, no server; the background Iroh start after `ok` is not run |
 | A pasted secret as it arrives (wrapped lines, CRLF, quotes, zero-width characters, URL-safe, the JSON) signs in as the same agent | `lib/src/agents.rs` `from_secret_accepts_a_pasted_secret_as_it_arrives` | every host reads secrets here |
+| Sign-in with the 6-digit code from the email: typed, pasted, wrong, spent, another address, the link opened meanwhile, a service without codes | `browser/e2e/tests/email-code-sign-in.spec.ts` (`@signin`), `AccountSignInPanel.test.tsx`, `accountProviders.test.ts`, `flutter/test/screens/login_screen_test.dart`, `packages/atomic_sync_ui/test/{account,email_code_field}_test.dart` | the account service is a mock everywhere; the real one is tested in atomic-saas |
 | App sign-in through the real secret field and Paste button, with wrapped, quoted, labelled, unpadded and JSON secrets; what is not a secret is refused in words before reaching the host | `flutter/test/screens/login_screen_test.dart` (`signing in with a pasted secret`) | `activate` is a fake that accepts only the exact secret |
 | Signing in on a second device with the account's secret brings every drive over, complete, without a server, and neither device loses a drive from its stored list (used before as another agent; new, with gone devices in the record; already connected through another drive) | `packages/atomic_sync_flutter/rust/src/api/simple/second_device_tests.rs` | Two real processes over Iroh; files stand in for pkarr. Not covered: a real pkarr relay, and two devices that both change the list while apart (the last write wins) |
 | A drive list survives a sign-in before the first sync; drives wait for the private drive; a new offline account lists its drives at once | `lib/src/db/test.rs` (`a_drive_list_survives_a_sign_in_before_the_first_sync` and the tests after it) | |
@@ -1892,6 +1938,7 @@ vector (`personal_drive_cross_lang_vector`) pins the nonce, signature, and DID.
 | Shortcuts overlay / `/app/shortcuts` list equals `appActions` + `resourceActions` that carry a shortcut | glue | `browser/data-browser/src/actions/catalog.test.ts` |
 | `asTool` verbs derive AI tools; `execute` calls `run` and respects `available` | glue | `browser/data-browser/src/actions/deriveTools.test.ts` |
 | ⌘K shows a matching action and runs it; a resource-name query shows none | flow | `browser/e2e/tests/command-palette-actions.spec.ts` |
+| ⌘K lists another drive above resources that match partly, and Enter switches to it, hosted and unhosted. Not covered: the pick from the desktop search window, and a drive only known from the account catalog. `conversations.spec.ts` checks that picking a direct message keeps the current drive | flow | `browser/e2e/tests/command-palette-actions.spec.ts`, ranking in `rankSearchHits.test.ts` |
 | `?` overlay lists registry shortcuts; `\` toggles the sidebar | flow | `browser/e2e/tests/shortcuts.spec.ts` |
 | ⌘M searchable menu + ⌘↑ parent from the registry | flow | `browser/e2e/tests/resource-context-menu.spec.ts` |
 | Parent action stays available on a non-drive stub and fetches parent at run | glue | `browser/data-browser/src/actions/resourceActions.parent.test.ts` |
@@ -2178,6 +2225,17 @@ whose schema is unavailable.
   saves against browser OPFS and checks acceptance after reconnecting.
   `client-db.test.ts` covers online saves when Web Locks are unavailable.
   The interrupted-save scenarios do not exercise leader handoff.
+- Back/forward cache (2026-12-26): `client-db-handoff.test.ts` sends a page into
+  the cache (`pagehide` with `persisted`) and back, as leader, as follower and
+  while still opening: queued writes go out first, the next page leads, calls in
+  flight settle, and a destroyed database stays closed. Together with a takeover:
+  a returning page announces that it opens the database, a lock stolen while it
+  is away or just back leaves one worker, and a lock granted as it leaves is
+  given back.
+  `client-db.worker.test.ts` checks the order of flush, close and end.
+  `wasm/tests/panic.rs` checks which `InvalidStateError` counts as a file in use.
+  Not covered: WebKit itself, where the bug was; a one-off Chromium script went
+  through a real cache restore with a plain and an encrypted file.
 - Slow database startup: `client-db.test.ts`, `outbox-client-db.test.ts`, and
   `local-outbox-database.test.ts` distinguish the short read fallback from write
   readiness. Parked-worker regressions cover 20/40-second opening, no send or
@@ -2313,6 +2371,13 @@ whose schema is unavailable.
   follower calls and unacknowledged writes during lock handoff, plus a failed
   replacement worker. `client-db-locks.spec.ts` exercises the pending-call
   handoff with real tabs in Chromium and Firefox.
+- `client-db-handoff.test.ts` runs several tabs on a Web Locks mock that follows
+  the spec (queue, steal, AbortError for the holder) and a file only one worker
+  can open. It covers reads that time out together (one steal), a lock stolen
+  while a tab still opens the database or restarts a crashed worker, which calls
+  go to the new leader and which are rejected, when the person is told, and that
+  no tab holds the lock without a worker. Not covered with real tabs: a leader
+  whose worker hangs.
 - `store.private-drive.test.ts` verifies that linking a private drive on a
   nodeless origin preserves the local profile without fetching it from the SPA.
 
@@ -3060,7 +3125,12 @@ across browsers remain outside the injected-failure test.
 Ollama in the AI settings is enough to chat with it, with an included atomic.place
 AI present: no localhost request before the click, an installed chat model picked,
 no notice in the chat, the choice kept after a reload, and the offer to switch to
-atomic.place when Ollama does not answer. Ollama itself is mocked.
+atomic.place when Ollama does not answer. It also lets Ollama break a reply off
+twice, and goes on from there. The same for an answer that reached the limit of one
+answer, which is not asked again by itself. An edit that waits for a review leaves the input and its buttons free, on a desktop and a phone. Ollama itself is mocked (`ollama-mock.ts`).
+`ClientOnlyTransport.test.ts` runs replies on a fake Ollama stream: a step broken
+off once, twice, and after a tool call. `trimToContext.test.ts` runs a reply of 120
+steps and checks its size, its call and result pairs, and what is never left out: the question, the last step and that a script ran. `ClientOnlyTransport.test.ts` also checks the room for an answer, and the message for a model whose context is too small.
 `resolveChatModel.test.ts` covers which model is used for every combination of
 stored choice and configured providers; `ProviderPicker.test.tsx` runs the picker
 on the real settings context. The existing Vite-only Wuchale/React
@@ -3513,6 +3583,16 @@ through their real entry points. Packaged installation uses the bundled fixture
 and real server; its unrelated SaaS `/api/me` probe is explicitly stubbed to the
 supported 204 no-account response.
 
+What a drive app may read: `appReads.test.ts` runs each read of the host store
+(get, getMany, file, Markdown, query, search, data) on something in another drive,
+hosted and not, with a person who refuses, allows and takes it back, and checks
+that an app cannot widen its reach by its own table setting, links or agent, that
+one question covers a table, and that a person who refuses is left alone.
+`AppFrameReads.test.tsx` has the dialog in an open frame, two questions in a row and
+a subscription that ends when the permission does. `app-read-access.spec.ts` does it with a real
+app in the browser. Not covered: a permission taken back in another tab, and an
+app whose Installation names an agent in a drive without a server.
+
 `viewPolicy.test.ts` covers host-selected scopes, inherited public/agent grants,
 deep packaged ancestry, bounded app writes, cycles and unavailable ancestors.
 `viewSession.test.ts` checks canonical resource/error replies. The actual packaged
@@ -3736,6 +3816,10 @@ Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI t
 `server/src/mcp/app_tests.rs` runs the commands as scripts of a connection: `app create` against `lib/tests/fixtures/app-create.json` (written by `browser/lib/src/plugin-app.test.ts` from `createApp`, so the two cannot drift apart), `--fields`, a source out, changed and in again, 180 KB at once and 400 KB in parts, the verdicts of `app check` (syntax, no `view`, own mistakes with their line, a missing browser API, an endless loop, no way to the store or the network), the rights (read-only connection, a drive shared for reading or adding only, every way to name another agent, the shape `grants_only` lets through, the key never in the output) and errors from `POST /app-errors` to `app errors`, refused for who may only read the app. `browser/data-browser/src/chunks/AppPage/appErrorReporter.test.ts` covers collecting and sending; `lib/src/db/app_errors.rs` the bounds.
 
 Not covered in CI: the whole way in a browser (connect, create, open in the frame, click something that throws, read it back). It was run by hand with Playwright when this was built. The Dagger change for the shared files is untested outside CI.
+
+## Agent shell in the desktop app
+
+`a_script_for_the_page_*` in `lib/src/host/shell.rs`: only as the node's own agent, the commits come back and are announced once and queued nowhere, the refusals, and nothing outside the drives the page names. `nodeShell.test.ts` (data-browser) checks the page side with a fake `invoke`, `desktopDrive.test.ts` which drives count as shown from this computer. `browser/lib/tests/shell.integration.test.ts` runs a page without a local database against a real server that already has the script's commits: shown, not sent again, undone. Not covered: the Tauri command `run_script` itself (CI only compiles the desktop app for a release) and the whole route in the app's WebView.
 
 ## Agent shell and the `sh` MCP tool (Rust)
 
@@ -4740,6 +4824,12 @@ Cloud Vault from Flutter (December 2026, `planning/flutter-vault-backup.md`): `l
 
 Cloud Vault in the Flutter app: `packages/atomic_sync_flutter/rust/src/api/vault.rs` reconciles two stores that both have the drive, with an edit, a new resource and a deletion on one side and an unsent edit on the other. `packages/atomic_sync_flutter/test/vault_backup_test.dart` covers the service, `vault_backup_rows_test.dart` its settings rows, and `flutter/test/atomic/vault_backup_host_test.dart` when the app starts and stops it and when files may go. Not covered: a real portal, a real phone, and the native side of `isMetered`.
 
-Building an app with the assistant: `chatWork.test.ts` covers when the person is taken along (not after they navigated, not with following off), which app a new table goes under and the `building-since` renewals of a reply; `placeTable.test.ts` a table under the app, under a given parent, and a repeated request for the same table; `useAppBuilding.test.tsx` the change from building to ready and to stopped. `app-building.spec.ts` runs a scripted Ollama against a drive without a server: create the app and a second table at once, the loading screen, broken code, working code, the full-page chat that moves to the sidebar, and a reply that is stopped. A real model is not tested.
+Building an app with the assistant: `chatWork.test.ts` covers when the person is taken along (not after they navigated, not with following off), which app a new table goes under and the `building-since` renewals of a reply; `placeTable.test.ts` a table under the app, under a given parent, and a repeated request for the same table; `useAppBuilding.test.tsx` the change from building to ready and to stopped. `app-building.spec.ts` runs a scripted Ollama against a drive without a server: create the app and a second table at once, the loading screen, broken code, working code, the full-page chat that moves to the sidebar, a reply that is stopped, and a new version that opens by itself unless somebody is typing in the app (`viewClient.test.js` covers what counts as typing). A real model is not tested.
 
-The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit); `appCheck.test.ts` which errors count against the app. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does).
+Trying out an app (`try_app`): `appTry.test.ts` covers the order of steps, what counts as failed or as unknown, waiting for a text, opening again on the same store, telling a `subscribe` of a change, the time limit, Stop, and the saved rows by name; `checkDriver.test.ts` finding buttons and fields by label, typing, keys, handlers in the HTML that never run, and what cannot be done, also a moment later. `useAtomicTools.tryApp.test.tsx` covers the count of failed tries of the same code. In a real frame, `app-building.spec.ts` saves in two tables and opens again, finds an app that forgets, drags with pointer capture, with drag and drop, and over a canvas, and answers a question of chance against the clock. `checkClock.test.ts` covers the numbers that are the same in every try and the time that can be skipped. `appFrameDocument.test.ts` checks that the client loads before the app. `noServerApp.test.tsx` checks that an app may go full screen on the web and not in the desktop app; going full screen itself is not tested. Not covered: touch events, Safari and Firefox. The same steps on the server (`app try`) are in `server/src/mcp/app_tests.rs`; not covered: the same app side by side in a browser and on the server.
+
+`browser/e2e/live/` lets a real model in Ollama build apps (`pnpm test-live-ai`) and is no test: it never runs in `test-e2e` or CI. `MODEL=fake` tries the suite itself, also the case that starts from a table that is there.
+
+What the assistant's table and dashboard tools refuse before anything is made: `tableSpecErrors.test.ts` and `createDashboardFromSpec.test.ts`. A relation column to several rows: `sharedVocabulary.test.ts`.
+
+The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused and the names `getColumns` knows a column by; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit), naming those that stayed hidden or disabled, and styles for classes that no element has (once in a real frame, in `app-building.spec.ts`); `appCheck.test.ts` which errors count against the app. `useAtomicTools.appSource.test.tsx` covers the short refs a model copies into its code (`source`, both sides of `edits`), `sourceEdits.test.ts` what must stay as it is. `hostStoreSelect.test.ts` covers what an app hears that writes text in a select column, for real, that a refused write leaves no row or half a change, and that nothing is stored under a name that is no property, with a server and without; `checkBridge.test.ts` does so in the check. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, a select option included, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does). Rows of a table outside the app are made up: `checkBridge.test.ts` covers a value per datatype and the refusal to write there, `readCheckedApp.test.ts` that only a table named in the code is described and that no row of it is read. `viewClientForms.test.ts` covers `submit` in a form, and `app-building.spec.ts` both in a real frame. Not covered: such a table on a drive with a server.

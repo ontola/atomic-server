@@ -152,7 +152,11 @@ async function link(
   if (current.status === 401) return 'skipped';
   if (!current.ok) return 'failed';
 
-  const existing = (await current.json()) as ManagedAgentLink | null;
+  // 204: no link.
+  const existing =
+    current.status === 204
+      ? null
+      : ((await current.json()) as ManagedAgentLink | null);
 
   if (existing && sameKey(existing.agent_subject, subject)) {
     return 'already_linked';

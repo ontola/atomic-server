@@ -8,6 +8,7 @@ export 'src/server_url.dart';
 
 export 'src/account/client.dart';
 export 'src/account/delete_account_dialog.dart';
+export 'src/account/email_code_field.dart';
 export 'src/account/hosted_drive.dart';
 export 'src/account/identity_handback.dart';
 export 'src/account/link_dialog.dart';

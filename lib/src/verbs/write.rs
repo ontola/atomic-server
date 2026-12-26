@@ -436,8 +436,14 @@ pub async fn row_defaults(store: &impl Storelike, table: &Resource) -> Vec<(Stri
         Ok(other) => serde_json::from_str(&other.to_string()).unwrap_or_default(),
         Err(_) => return Vec::new(),
     };
+    typed_values(store, defaults).await
+}
+
+/// `{property: value}` as values of each property's datatype. What does not fit
+/// its property, or has an unknown one, is left out.
+pub async fn typed_values(store: &impl Storelike, values: Value) -> Vec<(String, AtomicValue)> {
     let mut out = Vec::new();
-    for (property, value) in defaults.as_object().cloned().unwrap_or_default() {
+    for (property, value) in values.as_object().cloned().unwrap_or_default() {
         let datatype = match store.get_property(&property).await {
             Ok(property) => property.data_type,
             // A list without its property here is a list of subjects, such

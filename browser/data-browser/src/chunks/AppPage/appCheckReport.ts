@@ -1,5 +1,6 @@
 // @wc-ignore-file
 import type { AppVerdict } from './appCheck';
+import { madeUpNote, unsavedNote } from './appTrySteps.js';
 
 /**
  * Turns the result of running an app into something a model will act on.
@@ -13,13 +14,34 @@ import type { AppVerdict } from './appCheck';
 export function appCheckReport(
   check: AppVerdict,
 ): Record<string, string | string[]> {
+  const madeUp: Record<string, string> = check.madeUp
+    ? { madeUp: madeUpNote(check.madeUp) }
+    : {};
+
   if (check.verdict === 'unknown') {
-    return { ran: 'unknown', note: check.message };
+    return { ran: 'unknown', note: check.message, ...madeUp };
   }
+
+  const notPressed = [
+    ...(check.hidden?.length
+      ? [`Never shown: ${check.hidden.join(', ')}.`]
+      : []),
+    ...(check.disabled?.length
+      ? [`Always disabled: ${check.disabled.join(', ')}.`]
+      : []),
+  ];
 
   const seen = {
     ...(check.shows ? { shows: check.shows } : {}),
     ...(check.said?.length ? { said: check.said } : {}),
+    ...madeUp,
+    ...(check.unsaved?.length ? { notSaved: unsavedNote(check.unsaved) } : {}),
+    ...(check.style ? { style: check.style } : {}),
+    ...(notPressed.length
+      ? {
+          notPressed: `${notPressed.join(' ')} That may be right: use try_app to do what makes them available, and press them.`,
+        }
+      : {}),
     ...(check.unsure?.length
       ? {
           couldNotTell: [
@@ -50,7 +72,7 @@ export function appCheckReport(
 
   return {
     ran: 'ok',
-    checked: `It opened${check.pressed ? `, and pressing ${check.pressed === 1 ? 'its button' : `${check.pressed} buttons`} once threw nothing${check.left ? ` (${check.left} more not pressed)` : ''}` : '; no button was pressed'}. Nothing was typed into it. Whether it does what was asked is for you to judge: compare \`shows\` and your code with the request.`,
+    checked: `It opened${check.pressed ? `, and pressing ${check.pressed === 1 ? 'its button' : `${check.pressed} buttons`} once threw nothing${check.left ? ` (${check.left} more not pressed)` : ''}` : '; no button was pressed'}. That says little: now do the main thing the user asked with try_app.`,
     ...seen,
   };
 }

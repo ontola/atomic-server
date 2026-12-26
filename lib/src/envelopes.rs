@@ -33,7 +33,8 @@ use crate::{commit::CommitResponse, Db};
 /// Which envelopes a node keeps per resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EnvelopeRetention {
-    /// One row per resource: the envelope that produced the current state.
+    /// One row per resource: the envelope that produced the current state. One
+    /// that came from another server also keeps the commit it arrived with.
     /// Attribution of the current state stays verifiable; older edits are
     /// visible in the Loro oplog but unattributed.
     #[default]
@@ -405,26 +406,34 @@ pub fn record_ops(
     }
 
     if !audited {
-        // The one envelope this one supersedes. Rows written under audit,
-        // before a lowering, stay.
-        let superseded = store
-            .kv
-            .scan_prefix(Tree::Envelopes, &prefix(subject))
-            .last();
-        if let Some(existing) = superseded {
-            let (old_key, old_val) = existing?;
-            // A newest row that cannot be read is not the one to supersede:
-            // it stays until someone can say what it was.
-            if old_key != new_key
-                && matches!(decode(store, &old_key, old_val), Some(Decoded::Row(_)))
-            {
+        let found = envelopes_checked(store, subject);
+        // A newest row that cannot be read is not the one to supersede:
+        // it stays until someone can say what it was.
+        if !found.newest_unreadable {
+            let destroy = response.commit.destroy == Some(true);
+            let arrived = arrived_with(store, subject)?;
+            let dropped = superseded(&found.rows, arrived.as_deref(), destroy).map(row_key);
+            transaction.extend(dropped.filter(|key| *key != new_key).map(delete_row));
+            if destroy && arrived.is_some() {
                 transaction.push(Operation {
-                    tree: Tree::Envelopes,
+                    tree: Tree::PluginMeta,
                     method: Method::Delete,
-                    key: old_key,
+                    key: arrival_key(subject),
                     val: None,
                 });
             }
+        }
+        let arrives = response.resource_old.is_none()
+            && response.resource_new.is_some()
+            && response.commit.is_genesis != Some(true)
+            && genesis_signature(subject).is_some_and(|genesis| genesis != signature);
+        if arrives {
+            transaction.push(Operation {
+                tree: Tree::PluginMeta,
+                method: Method::Insert,
+                key: arrival_key(subject),
+                val: Some(signature.as_bytes().to_vec()),
+            });
         }
     }
 
@@ -447,6 +456,50 @@ pub fn record_ops(
         val: Some(val),
     });
     Ok(())
+}
+
+/// The rows, oldest first, that a newer commit replaces under
+/// [`EnvelopeRetention::Latest`]: the newest one. Rows written under audit,
+/// before a lowering, stay. So does the commit a resource `arrived` with, for
+/// as long as the resource exists.
+fn superseded<'a>(
+    rows: &'a [StoredEnvelope],
+    arrived: Option<&'a [u8]>,
+    destroy: bool,
+) -> impl Iterator<Item = &'a StoredEnvelope> {
+    let is_arrival = move |row: &StoredEnvelope| arrived == Some(row.signature.as_bytes());
+    // By clock an edit can be older than the arrival, so this looks past it.
+    let newest = rows.iter().rposition(|row| !is_arrival(row));
+    rows.iter().enumerate().filter_map(move |(i, row)| {
+        let dropped = Some(i) == newest || (destroy && is_arrival(row));
+        dropped.then_some(row)
+    })
+}
+
+/// Where the signature is noted of the commit that brought a resource which
+/// was made elsewhere. A device that has the resource in the drive it came
+/// from needs that commit to follow the move, also after later edits
+/// (`ws_apply::apply_server_push`).
+fn arrival_key(subject: &str) -> Vec<u8> {
+    let subject = crate::Subject::from_raw(subject, None).pure_id();
+    format!("arrived-with:{subject}").into_bytes()
+}
+
+fn arrived_with(store: &Db, subject: &str) -> AtomicResult<Option<Vec<u8>>> {
+    store.kv.get(Tree::PluginMeta, &arrival_key(subject))
+}
+
+fn row_key(row: &StoredEnvelope) -> Vec<u8> {
+    key(&row.subject, row.created_at, &row.signature)
+}
+
+fn delete_row(key: Vec<u8>) -> Operation {
+    Operation {
+        tree: Tree::Envelopes,
+        method: Method::Delete,
+        key,
+        val: None,
+    }
 }
 
 /// What a scan of a resource's envelope rows found.
@@ -576,31 +629,43 @@ pub fn latest_envelope(store: &Db, subject: &str) -> Option<StoredEnvelope> {
         tracing::warn!("{subject}: the newest kept commit row could not be read");
         return None;
     }
-    found.rows.into_iter().last()
+    match newest_key(store, subject) {
+        Some((_, newest)) => found.rows.into_iter().rfind(|row| row.signature == newest),
+        // A genesis that is read from the commit row.
+        None => found.rows.into_iter().last(),
+    }
+}
+
+/// The `createdAt` and signature of the newest retained envelope, from the row
+/// keys alone. The commit a resource arrived with counts only when it is the
+/// only one, also when its author's clock was ahead.
+fn newest_key(store: &Db, subject: &str) -> Option<(i64, String)> {
+    let mut keys: Vec<_> = store
+        .kv
+        .scan_prefix(Tree::Envelopes, &prefix(subject))
+        .filter_map(|entry| parse_key(&entry.ok()?.0))
+        .map(|(_, created_at, signature)| (created_at, signature))
+        .collect();
+    if keys.len() > 1 {
+        if let Ok(Some(arrived)) = arrived_with(store, subject) {
+            keys.retain(|(_, signature)| signature.as_bytes() != arrived);
+        }
+    }
+    keys.pop()
 }
 
 /// The commit id of the newest retained envelope, read from the row key
 /// alone (no row is decoded). The id `lastCommit` is served as when the
 /// stored row does not carry it.
 pub fn latest_commit_id(store: &Db, subject: &str) -> Option<String> {
-    let (key, _) = store
-        .kv
-        .scan_prefix(Tree::Envelopes, &prefix(subject))
-        .filter_map(|entry| entry.ok())
-        .last()?;
-    let (_, _, signature) = parse_key(&key)?;
+    let (_, signature) = newest_key(store, subject)?;
     Some(crate::identifiers::commit_subject(&signature))
 }
 
 /// When the newest retained envelope of a resource was made (ms), from the
 /// row key alone.
 pub fn latest_change_ms(store: &Db, subject: &str) -> Option<i64> {
-    let (key, _) = store
-        .kv
-        .scan_prefix(Tree::Envelopes, &prefix(subject))
-        .filter_map(|entry| entry.ok())
-        .last()?;
-    parse_key(&key).map(|(_, created_at, _)| created_at)
+    newest_key(store, subject).map(|(created_at, _)| created_at)
 }
 
 /// The id of the genesis commit of a resource whose id was derived from it
@@ -660,6 +725,16 @@ fn expand_reference(mut fields: Fields, doc: &crate::loro::AtomicLoroDoc) -> Opt
         return None;
     }
     serde_json::to_string(&fields).ok()
+}
+
+/// The commit JSON-AD of an envelope that travelled with a push. `doc` holds
+/// the history that came with it, for one that arrived as a reference.
+#[cfg(feature = "ws")]
+pub(crate) fn whole(json: &str, doc: &crate::loro::AtomicLoroDoc) -> Option<String> {
+    match reference_fields(json) {
+        Some(fields) => expand_reference(fields, doc),
+        None => Some(json.to_owned()),
+    }
 }
 
 /// The reference for an envelope, when expanding it from `doc` gives back
@@ -791,13 +866,11 @@ pub async fn import_envelope_with(
             // history this node chose not to keep.
             return Ok(());
         }
-        if let Some(old) = existing.last().filter(|_| !found.newest_unreadable) {
-            ops.push(Operation {
-                tree: Tree::Envelopes,
-                method: Method::Delete,
-                key: key(&old.subject, old.created_at, &old.signature),
-                val: None,
-            });
+        if !found.newest_unreadable {
+            let arrived = arrived_with(store, commit.subject.as_str())?;
+            let destroy = commit.destroy == Some(true);
+            let dropped = superseded(&existing, arrived.as_deref(), destroy);
+            ops.extend(dropped.map(row_key).map(delete_row));
         }
     }
     commit.validate_signature(store).await?;
@@ -825,6 +898,7 @@ pub fn clear_envelopes(store: &Db, subject: &str) {
     {
         let _ = store.kv.remove(Tree::Envelopes, &k);
     }
+    let _ = store.kv.remove(Tree::PluginMeta, &arrival_key(subject));
 }
 
 /// The genesis change's message is the creator's agent subject (written by
@@ -1368,6 +1442,40 @@ mod tests {
             .unwrap()
             .to_string();
         assert_eq!(latest.commit_id(), stamp, "the kept envelope is lastCommit");
+    }
+
+    /// The author of the arrival had a clock that was ahead of the editors'.
+    #[tokio::test]
+    async fn an_edit_with_an_older_time_than_the_arrival_is_the_newest() {
+        let db = Db::init_temp("envelopes_arrival").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let subject = "atomic:page";
+        let row = |created_at: i64, signature: &str| StoredEnvelope {
+            subject: subject.into(),
+            created_at,
+            signature: signature.into(),
+            json: "{}".into(),
+        };
+        let (arrival, edit) = (row(9, "arrival"), row(5, "edit"));
+        for row in [&arrival, &edit] {
+            db.kv
+                .insert(Tree::Envelopes, &row_key(row), row.json.as_bytes())
+                .unwrap();
+        }
+        db.kv
+            .insert(Tree::PluginMeta, &arrival_key(subject), b"arrival")
+            .unwrap();
+
+        assert_eq!(latest_envelope(&db, subject), Some(edit.clone()));
+        assert_eq!(latest_change_ms(&db, subject), Some(5));
+        let rows = envelopes(&db, subject);
+        let dropped = |destroy| -> Vec<_> {
+            superseded(&rows, Some(b"arrival"), destroy)
+                .cloned()
+                .collect()
+        };
+        assert_eq!(dropped(false), std::slice::from_ref(&edit));
+        assert_eq!(dropped(true), [edit, arrival]);
     }
 
     #[tokio::test]

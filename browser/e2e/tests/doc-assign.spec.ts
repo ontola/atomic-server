@@ -168,4 +168,76 @@ test.describe('assign a line of a document', () => {
 
     await guestContext.close();
   });
+
+  test('assign to me on a checklist item, open the task, and undo a removal', async ({
+    page,
+  }) => {
+    await newResource('document', page);
+    await editTitle('Charging point', page);
+    const editor = page.getByLabel('Rich Text Editor');
+    await editor.click();
+    await page.keyboard.type('[ ] Buy it');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Install it /as');
+    const menu = page.getByTestId('rte-command-list');
+    await expect(menu.getByRole('button')).toHaveText([
+      'Assign',
+      'Assign to me',
+      'Task List',
+    ]);
+
+    // Enter picks the option. It used to start a new checklist item.
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.getByRole('heading', { name: 'Assign' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(editor.locator('li[data-checked]')).toHaveCount(2);
+
+    const item = editor.locator('li[data-checked]', { hasText: 'Install it' });
+    await item.locator('p').click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('/assign');
+    await expect(menu.getByRole('button')).toHaveCount(2);
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    const chip = item.getByTestId('doc-task-chip');
+    await expect(chip).toBeVisible();
+    const assigned = await item.getAttribute('data-task');
+
+    // The cross, and Cmd/Ctrl+Z without clicking in the text first.
+    await item.hover();
+    await chip.getByRole('button', { name: 'Remove assignment' }).click();
+    await expect(chip).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(chip).toBeVisible();
+    await expect(item).toHaveAttribute('data-task', assigned!);
+    await page.keyboard.press('ControlOrMeta+Shift+z');
+    await expect(chip).toHaveCount(0);
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect(chip).toBeVisible();
+
+    // The task's own page, and back to the item.
+    await item.hover();
+    await expect(item.locator('.doc-task-words')).toHaveCSS(
+      'color',
+      await editor
+        .locator('li[data-checked]', { hasText: 'Buy it' })
+        .locator('p')
+        .evaluate(p => getComputedStyle(p).color),
+    );
+    await chip.getByTestId('doc-task-page').click();
+    const main = page.getByRole('main');
+    await expect(
+      main.getByRole('heading', { name: 'Install it', level: 1 }),
+    ).toBeVisible();
+    await expect(main.getByTestId('task-details')).toBeVisible();
+    await main.getByRole('link', { name: 'Charging point' }).click();
+    await expect(item).toHaveClass(/doc-task-focused/);
+
+    await page.goto(new URL('/app/my-tasks', FRONTEND_URL).href);
+    await expect(
+      main.getByTestId('issue-row').filter({ hasText: 'Install it' }),
+    ).toBeVisible();
+  });
 });

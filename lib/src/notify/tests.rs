@@ -1574,6 +1574,58 @@ async fn an_assigned_document_item_names_the_document_and_the_item() {
 }
 
 #[tokio::test]
+async fn a_person_and_a_document_without_a_name_are_not_told_by_id() {
+    let w = World::new().await;
+    let team = team(&w, &[&w.anna, &w.bert]).await;
+    let document = create_as(
+        &w.store,
+        &w.bert,
+        urls::DOCUMENT_V2,
+        Some(&team),
+        "",
+        vec![],
+    )
+    .await;
+    w.store.remove_resource(&w.bert.subject).await.unwrap();
+    let n = w.notifier();
+    assert!(n.tick(crate::utils::now()).await.unwrap().is_empty());
+
+    assign_doc_item(&w, &w.bert, &document, "- [ ] One", &[&w.anna], false).await;
+    let d = n.tick(later()).await.unwrap();
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].title, "Someone assigned you something in an item");
+
+    let owner = n.owners().await.remove(&pure(&w.inbox)).unwrap();
+    let mut q = Queued {
+        agent: owner.agent.clone(),
+        about: pure(&document),
+        kind: "changed".into(),
+        first_at: 1,
+        last_at: 1,
+        count: 1,
+        actors: vec![w.bert.subject.to_string()],
+        // A property this server does not hold.
+        props: [format!("atomic:prop:{}", "a".repeat(43))].into(),
+        source: None,
+        action_required: false,
+        title: None,
+        body: None,
+        item: None,
+    };
+    assert_eq!(
+        n.texts(&owner, &q).await,
+        ("Changed: an item".into(), "1 change by Someone".into())
+    );
+    q.kind = "created".into();
+    let mut owner = owner;
+    owner.prefs.language = "nl".into();
+    assert_eq!(
+        n.texts(&owner, &q).await,
+        ("Nieuw: een item".into(), "Toegevoegd door Iemand".into())
+    );
+}
+
+#[tokio::test]
 async fn an_assigned_document_item_in_dutch() {
     let w = World::new().await;
     edit_as(

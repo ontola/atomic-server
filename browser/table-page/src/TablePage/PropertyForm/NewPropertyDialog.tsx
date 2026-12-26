@@ -9,7 +9,7 @@ import {
   useStore,
 } from '@tomic/react';
 import { useCallback, useEffect, useState, type JSX } from 'react';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import { shortnameOf } from '@tomic/resource-ui/helpers/stringToSlug';
 import { PropertyFormCategory } from './categories.js';
 import {
   copyablePropertyFields,
@@ -162,7 +162,7 @@ export function NewPropertyDialog({
   const createProperty = useCallback(
     async (draft: Resource) => {
       const name = (draft.get(core.properties.name) as string) ?? '';
-      const shortname = stringToSlug(name.trim()) || 'column';
+      const shortname = shortnameOf(name) || 'column';
       const datatype = draft.get(core.properties.datatype) as Datatype;
       // A new column is always a new property: never reuse another column's.
       const naming = { name, shortname, reuse: false };

@@ -11,6 +11,7 @@ import {
   server,
   taskSchema,
 } from '@tomic/lib';
+import { isProfilePicture } from '@tomic/resource-ui/helpers/profilePicture';
 
 /**
  * Classes kept out of child lists (the AI sidebar reaches them), with the
@@ -59,7 +60,8 @@ export function releasePackageFiles(
 
 /**
  * Is a resource hidden from child lists? True for the classes above and for a
- * PlainText about an agent (a private note on that agent, see agentNotes.ts).
+ * PlainText (a private note, see agentNotes.ts) or a File (a profile picture)
+ * about an agent. `is_about_an_agent` in `lib/src/host/lists.rs` is the twin.
  * Any other `about` stays visible: users can set it on their own documents.
  */
 export function isHiddenFromChildLists(
@@ -69,9 +71,10 @@ export function isHiddenFromChildLists(
   if (classes.some(c => c in HIDDEN_CLASS_LABELS)) return true;
 
   return (
-    !!about &&
-    isAgentSubject(about) &&
-    classes.includes(dataBrowser.classes.plainText)
+    isProfilePicture(classes, about) ||
+    (!!about &&
+      isAgentSubject(about) &&
+      classes.includes(dataBrowser.classes.plainText))
   );
 }
 

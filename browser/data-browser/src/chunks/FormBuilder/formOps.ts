@@ -41,7 +41,7 @@ import {
   isLayoutType,
   type AddableFieldType,
 } from './fieldTypes';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import { shortnameOf } from '@tomic/resource-ui/helpers/stringToSlug';
 
 const nameSchema = z.string().trim().min(1);
 const patchSchema = z
@@ -795,7 +795,7 @@ export async function configureFormField(store: Store, input: FieldConfig) {
             isA: dataBrowser.classes.tag,
             propVals: {
               [core.properties.shortname]:
-                stringToSlug(choice.label) || 'option',
+                shortnameOf(choice.label) || 'option',
               [core.properties.name]: choice.label,
             },
           });

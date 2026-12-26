@@ -313,6 +313,82 @@ void main() {
       });
   });
 
+  group('the code in the sign-in email', () {
+    /// A portal that mails a code and answers the code with [status].
+    AtomicAccountClient portal(List<http.Request> seen,
+            {String signup = '{"code_request":"CR","code":"123456"}',
+            int status = 200,
+            String body = '{"email":"me@example.com"}'}) =>
+        AtomicAccountClient('https://provider.example',
+            client: MockClient((request) async {
+          seen.add(request);
+          return request.url.path == '/api/signup'
+              ? http.Response(signup, 200)
+              : http.Response(body, status, headers: {
+                  if (status == 200)
+                    'set-cookie': 'session_token=sess7; Path=/; HttpOnly',
+                });
+        }));
+
+    test('is asked for, and keeps the session as the link does', () async {
+      final seen = <http.Request>[];
+      final client = portal(seen);
+      final request = await client.requestEmailCode(' me@example.com ');
+      expect(jsonDecode(seen.single.body),
+          {'email': 'me@example.com', 'code': true});
+      expect('$request', isNot(contains('CR')));
+
+      await client.loginWithEmailCode(request!, '123456');
+      expect(seen.last.url.toString(),
+          'https://provider.example/api/login/code');
+      expect(jsonDecode(seen.last.body),
+          {'code_request': 'CR', 'code': '123456'});
+      expect(client.sessionCookie, 'sess7');
+    });
+
+    test('is not asked for by an app without a field', () async {
+      final seen = <http.Request>[];
+      await portal(seen).requestEmailSignIn('me@example.com');
+      expect(jsonDecode(seen.single.body), {'email': 'me@example.com'});
+    });
+
+    test('an older portal mails only the link', () async {
+      for (final signup in ['{"status":"sent"}', '']) {
+        expect(await portal([], signup: signup).requestEmailCode('a@b.c'),
+            isNull);
+      }
+    });
+
+    test('a wrong code can be tried again, a spent one cannot', () async {
+      Future<Object> refusal(int status, String body) async {
+        final client = portal([], status: status, body: body);
+        final request = await client.requestEmailCode('a@b.c');
+        try {
+          await client.loginWithEmailCode(request!, '111111');
+        } catch (e) {
+          expect(client.linked, isFalse);
+          return e;
+        }
+        return fail('accepted');
+      }
+
+      expect(
+          await refusal(401, '{"error":"Wrong code."}'),
+          isA<StateError>()
+              .having((e) => e.message, 'message',
+                  'That code is not right. Check the email and try again.')
+              .having((e) => e is AtomicEmailCodeSpent, 'spent', isFalse));
+      expect(
+          await refusal(410, '{"error":"Too many tries."}'),
+          isA<AtomicEmailCodeSpent>().having((e) => e.message, 'message',
+              'This code no longer works. Ask for a new email.'));
+      expect(
+          await refusal(502, '<html>'),
+          isA<StateError>().having((e) => e.message, 'message',
+              'Could not sign in with the code'));
+    });
+  });
+
   group('livekit token', () {
     AtomicAccountClient signedIn(MockClient http) =>
         AtomicAccountClient('https://provider.example', client: http)

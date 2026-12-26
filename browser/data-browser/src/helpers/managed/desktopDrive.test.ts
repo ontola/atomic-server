@@ -22,6 +22,7 @@ import { logoutManagedSession, noteManagedSessionChanged } from './session';
 import {
   desktopDriveRoute,
   installDesktopDriveRouting,
+  isDriveOnThisComputer,
   prepareDesktopDrive,
   rememberDesktopDriveServer,
   rememberDesktopHosting,
@@ -179,6 +180,39 @@ describe('desktop drive routing', () => {
     remember();
     store.setDrive(DRIVE);
     expect(store.getServerUrl()).toBe(HOST);
+  });
+
+  it.each(['https://b.example.com', LOCAL])(
+    'keeps an edit for the server it waits for when %s is chosen after it',
+    next => {
+      serverURLStorage.set(HOST, true);
+      store.setServerUrl(HOST);
+      store.outbox.markDirty(HOME);
+      expect(store.outbox.getEntry(HOME)?.queuedFor).toBe(HOST);
+
+      serverURLStorage.set(next, true);
+      store.setServerUrl(next);
+      expect(store.canCommitSubject(HOME)).toBe(false);
+
+      // The window goes to a third server, where this drive was made.
+      rememberDesktopDriveServer(store, DRIVE, OTHER);
+      store.setDrive(DRIVE);
+      expect(store.getServerUrl()).toBe(OTHER);
+      expect(store.serverForSubject(HOME)).toBe(HOST);
+    },
+  );
+
+  it('keeps an edit of the personal drive for the server it waits for', async () => {
+    const home = await store.privateDriveSubject();
+    store.setDrive(home);
+    store.setServerUrl(HOST);
+    store.outbox.markDirty(home);
+    expect(store.outbox.getEntry(home)?.queuedFor).toBe(HOST);
+
+    rememberDesktopDriveServer(store, DRIVE, OTHER);
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(OTHER);
+    expect(store.serverForSubject(home)).toBe(HOST);
   });
 
   it('needs no record for a drive on its own node', () => {
@@ -411,6 +445,74 @@ describe('desktop drive routing', () => {
     ).toEqual([]);
   });
 
+  it('prefers the copy on this device over a server that only the public record names', async () => {
+    const drive = await signedDrive();
+    let localAnswer: 'down' | 'missing' | 'found' = 'missing';
+    const app = () =>
+      store.injectFetch(async input => {
+        const url = new URL(String(input));
+        const subject = url.searchParams.get('subject');
+
+        if (url.origin === LOCAL) {
+          if (localAnswer === 'down') throw new TypeError('Failed to fetch');
+          if (localAnswer === 'missing')
+            return new Response('DID Resource not found locally', {
+              status: 404,
+            });
+          // Slower than the account, as while the app starts.
+          await new Promise(resolve => setTimeout(resolve, 600));
+        }
+
+        return Response.json(root(subject!));
+      });
+    vi.mocked(resolveDriveOrigins).mockResolvedValue([HOST]);
+    requests.mockImplementation(async input => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/me')
+        return Response.json({ email: 'test@example.com' });
+      if (url.pathname === '/api/sync-enrollments') return Response.json([]);
+      if (url.pathname === '/genesis')
+        return Response.json({ [GENESIS]: drive.genesis });
+
+      return new Response(null, { status: 204 });
+    });
+    const settled = () =>
+      vi.waitFor(
+        () => {
+          const route = desktopDriveRoute(store, drive.subject);
+          expect(route?.pending || route?.looking).toBeFalsy();
+        },
+        { timeout: 5000 },
+      );
+
+    // Found with a slow answer here: the old copy elsewhere is not opened.
+    localAnswer = 'found';
+    app();
+    store.setDrive(drive.subject);
+    await settled();
+    expect(origins).toEqual([]);
+
+    // Not on this device: that server is all there is, also after a reload.
+    for (let start = 1; start <= 2; start++) {
+      localAnswer = 'missing';
+      reload();
+      app();
+      store.setDrive(drive.subject);
+      await settled();
+      expect(store.getServerUrl()).toBe(HOST);
+    }
+
+    // The drive came to this device since, from a phone for example.
+    localAnswer = 'found';
+    reload();
+    app();
+    store.setDrive(drive.subject);
+    await settled();
+    expect(origins).toEqual([]);
+    expect(store.getServerUrl(drive.subject)).toBe(LOCAL);
+    expect(localStorage.getItem('desktopDriveHosts')).not.toContain(HOST);
+  });
+
   it('resolves a classless placeholder and stays local if no node can prove the drive', async () => {
     const drive = await signedDrive();
     const other = await signedDrive();
@@ -614,6 +716,83 @@ describe('desktop drive routing', () => {
       expect(resolveDriveOrigins).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('which drives are shown from this computer', () => {
+  const LAPTOP = 'atomic:laptop';
+
+  /** The embedded node has a copy of every drive. */
+  function nodeHasAll() {
+    const reads: string[] = [];
+    store.injectFetch(async input => {
+      const url = new URL(String(input));
+      reads.push(url.origin);
+
+      return Response.json(root(url.searchParams.get('subject')!));
+    });
+
+    return reads;
+  }
+
+  it('the open drive, by the server the page uses for it', async () => {
+    nodeHasAll();
+    store.setDrive(LAPTOP);
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(true);
+
+    remember();
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(HOST);
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+    expect(await isDriveOnThisComputer(store, 'did:ad:team')).toBe(false);
+  });
+
+  it('another drive only when it is certain, whatever copy the node holds', async () => {
+    const reads = nodeHasAll();
+    store.setDrive(HOME);
+    remember();
+    // The account hosts it. The node is not even asked.
+    store.setDriveServer(DRIVE, LOCAL);
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+    // The app knows another server for it.
+    store.setDriveServer(DRIVE, OTHER);
+    reads.length = 0;
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+    expect(reads).toEqual([]);
+
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(true);
+    expect(await isDriveOnThisComputer(store, `${OTHER}/drive/1`)).toBe(false);
+  });
+
+  it('not when the account could not be read', async () => {
+    nodeHasAll();
+    requests.mockRejectedValue(new TypeError('Failed to fetch'));
+    store.setDrive(HOME);
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(false);
+  });
+
+  it('not when it was on another server before a restart', async () => {
+    remember();
+    reload();
+    requests.mockImplementation(
+      async () => new Response(null, { status: 401 }),
+    );
+    nodeHasAll();
+    store.setDrive(HOME);
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(true);
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+  });
+
+  it('none on a server that the person chose', async () => {
+    nodeHasAll();
+    serverURLStorage.set(OTHER, true);
+    stop();
+    startApp(store.getAgent()!);
+    store.setServerUrl(OTHER);
+    nodeHasAll();
+    store.setDrive(LAPTOP);
+    expect(await isDriveOnThisComputer(store, LAPTOP)).toBe(false);
+    expect(await isDriveOnThisComputer(store, DRIVE)).toBe(false);
+  });
 });
 
 describe('desktop drive routing after a reload', () => {

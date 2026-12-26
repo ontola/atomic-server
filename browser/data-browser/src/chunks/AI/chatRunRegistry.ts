@@ -2,6 +2,7 @@ import { Chat } from '@ai-sdk/react';
 import type { ChatTransport } from 'ai';
 import type { AtomicUIMessage } from './types';
 import type { ChatWork } from './chatWork';
+import { saveProgress } from './saveProgress';
 
 export type ChatRunHandlers = {
   onFinish: (arg: {
@@ -23,7 +24,8 @@ export interface ChatRun {
   transport: ChatTransport<AtomicUIMessage>;
   work: ChatWork;
   mounts: number;
-  detachedTimer?: ReturnType<typeof setInterval>;
+  /** While it is saved without a page. */
+  stopSaving?: () => void;
 }
 
 const runs = new Map<string, ChatRun>();
@@ -99,27 +101,15 @@ export function attachRun(run: ChatRun) {
 export function detachRun(run: ChatRun) {
   run.mounts = Math.max(0, run.mounts - 1);
 
-  if (run.mounts > 0 || !isRunning(run) || run.detachedTimer) return;
+  if (run.mounts > 0 || !isRunning(run) || run.stopSaving) return;
 
-  let lastSaved = '';
-  run.detachedTimer = setInterval(() => {
-    if (!isRunning(run)) return stopDetachedSaving(run);
-
-    const latest = run.chat.messages.at(-1);
-
-    if (!latest || latest.role !== 'assistant' || latest.parts.length === 0)
-      return;
-
-    const fingerprint = JSON.stringify(latest);
-
-    if (fingerprint === lastSaved) return;
-
-    lastSaved = fingerprint;
-    void run.handlers.save(structuredClone(latest));
-  }, 1000);
+  run.stopSaving = saveProgress(
+    () => run.chat.messages.at(-1),
+    message => run.handlers.save(message),
+  );
 }
 
 function stopDetachedSaving(run: ChatRun) {
-  clearInterval(run.detachedTimer);
-  run.detachedTimer = undefined;
+  run.stopSaving?.();
+  run.stopSaving = undefined;
 }

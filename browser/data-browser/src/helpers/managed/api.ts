@@ -164,6 +164,7 @@ export function rememberManagedPortalUrl(url: string | null | undefined): void {
     return;
   }
 
+  const before = apiBaseOrNone();
   rememberedPortalUrl = safe;
 
   try {
@@ -171,6 +172,25 @@ export function rememberManagedPortalUrl(url: string | null | undefined): void {
   } catch {
     // Storage disabled (private mode) — the in-memory copy still serves this session.
   }
+
+  tellApiChanged(before);
+}
+
+const apiListeners = new Set<() => void>();
+const apiBaseOrNone = () => (hasManagedApi() ? getManagedApiBase() : null);
+
+/** Runs when this page starts talking to an account service, or to another
+ * one: a node named it, or a flow engaged it. */
+export function onManagedApiChanged(listener: () => void): () => void {
+  apiListeners.add(listener);
+
+  return () => {
+    apiListeners.delete(listener);
+  };
+}
+
+function tellApiChanged(before: string | null): void {
+  if (apiBaseOrNone() !== before) apiListeners.forEach(listener => listener());
 }
 
 /**
@@ -208,7 +228,9 @@ let engagedService: string | null = null;
  * that succeeds records its own portal.
  */
 export function engageAccountService(url: string | null | undefined): void {
+  const before = apiBaseOrNone();
   engagedService = safePortalUrl(url) ?? engagedService;
+  tellApiChanged(before);
 }
 
 /**

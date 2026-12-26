@@ -36,7 +36,7 @@ import { useVisibleDriveChildren } from './useVisibleDriveChildren';
 import { canonicalizeScheme } from '@tomic/lib';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { useDriveChats } from '@components/SideBar/AIPanel';
-import { useIsLinkedToAccount } from './useIsLinkedToAccount';
+import { useAccountState } from './useAccountState';
 import { pendingInviteQuery } from '../helpers/pendingInvites';
 import { usePrivateDrive } from './usePrivateDrive';
 import { usePrivateDriveSync } from './usePrivateDriveSync';
@@ -335,7 +335,7 @@ export function useOnboardingProgress(
 
     return () => window.removeEventListener('appinstalled', onInstall);
   }, [installed]);
-  const accountLinked = useIsLinkedToAccount();
+  const accountLinked = useAccountState().linked;
   const onlyOnThisDevice = useOnlyOnThisDevice(drive);
   const { subjects } = useVisibleDriveChildren(drive);
   // The Welcome template fills its drive; anything past that is the person's.

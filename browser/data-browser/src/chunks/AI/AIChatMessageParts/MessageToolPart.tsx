@@ -116,6 +116,7 @@ const getIcon = (toolName: string) => {
     case TOOL_NAMES.QUERY:
       return FaDatabase;
     case TOOL_NAMES.GET_ATOMIC_RESOURCE:
+    case TOOL_NAMES.TRY_APP:
       return FaEye;
     case TOOL_NAMES.READ_SKILL:
     case TOOL_NAMES.READ_SKILL_REFERENCE:
@@ -227,6 +228,10 @@ const ToolTitle = ({
 
   if (toolName === TOOL_NAMES.UPDATE_APP) {
     return <span>Writing the app and checking it</span>;
+  }
+
+  if (toolName === TOOL_NAMES.TRY_APP) {
+    return <span>Trying out the app</span>;
   }
 
   if (toolName === TOOL_NAMES.READ_SKILL && isReadSkillArgs(args)) {

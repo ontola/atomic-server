@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import {
-  createFromCatalog,
   before,
+  newApp,
+  setAppSource,
   sidebarResourceLink,
   sidebarResourceRow,
   waitForSynced,
@@ -223,7 +224,11 @@ test.describe('apps', () => {
     await page.reload();
 
     const alert = main.getByRole('alert');
-    await expect(alert).toContainText('kaboom');
+    await expect(alert).toContainText('It could not open.');
+    // The technical part is there for who asks for it.
+    await expect(alert.getByText('kaboom')).toBeHidden();
+    await alert.getByText('Details').click();
+    await expect(alert.getByText('kaboom')).toBeVisible();
 
     // The whole point of reporting it: somewhere to go next.
     await expect(alert.getByRole('button', { name: 'Fix it' })).toBeVisible();
@@ -540,116 +545,6 @@ async function openAppTable(page: import('@playwright/test').Page) {
     );
   });
   await items.click();
-}
-
-/**
- * Asks for a new app and waits for its frame.
- *
- * The first app on a drive materializes that drive's plugin schema before
- * anything can render: `createApp` calls `ensureSchema(pluginSchema())`, which
- * is nineteen properties and classes, each its own resource. The browser sends
- * those writes together, but the server applies commits one at a time, so the
- * step costs what nineteen sequential writes cost. That is the same wait
- * `newPlugin` in plugins.spec.ts documents: measured against a debug build,
- * 5.2s on a fresh store and around 11s once the suite's shared store holds a
- * handful of drives, which is where this spec runs. The suite's 10s default
- * was never a budget this step could meet on CI hardware, and it is what made
- * every test in this file fail there while passing on a clean laptop.
- *
- * So the wait is widened here rather than for the whole suite, and the test
- * gets room for the part that comes after it. The wait is the symptom; making
- * the schema cheaper to create is its own change.
- */
-async function newApp(page: import('@playwright/test').Page) {
-  // `test.setTimeout` applies to the RUNNING TEST, not to the function it is
-  // written in, so a bare call here would overwrite whatever the caller asked
-  // for, downward and without an error. `newPlugin` in `plugins.spec.ts` was
-  // the same shape and did exactly that: its sidebar test declared 240s two
-  // lines before calling it, ran on 120s, and died at a wall it had itself
-  // raised. Nothing in this file declares a budget today, which is the only
-  // reason this one was harmless, and that stops being true the first time
-  // someone adds one.
-  //
-  // So raise, never lower. Playwright uses 0 for "no timeout", so that case is
-  // left alone rather than handed a ceiling it deliberately removed; a bare
-  // `Math.max` here would be the same bug pointing the other way.
-  const currentTimeout = test.info().timeout;
-
-  // 180s, raised with `createFromCatalog`'s own ceiling. That step may now
-  // wait 90s and the frame below it another 45s, so a 120s wall could expire
-  // while a budget underneath it still had room — and a wall failure names
-  // whichever assertion happened to be in flight, not the step that ran long.
-  // The wall has to stay above what the budgets under it can spend, or they
-  // cannot fire and say so themselves.
-  if (currentTimeout !== 0 && currentTimeout < 180000) test.setTimeout(180000);
-  await createFromCatalog(page, 'App');
-  await expect(
-    page.getByRole('main').locator('iframe[title="App"]'),
-  ).toBeVisible({ timeout: 45000 });
-}
-
-/**
- * Replaces the source of the app on screen, through `window.store`.
- *
- * The entry point is a child of the app and the source property is drive-local
- * with no fixed subject, so both are found by value rather than by a path this
- * test would then have to keep up with.
- */
-async function setAppSource(
-  page: import('@playwright/test').Page,
-  source: string,
-) {
-  await page.evaluate(async (next: string) => {
-    const store = (
-      window as unknown as {
-        store: {
-          getResource(s: string): Promise<{
-            getPropVals(): Record<string, unknown>;
-            set(p: string, v: unknown): Promise<void>;
-            save(): Promise<unknown>;
-          }>;
-          notifyAppCodeSaved(
-            app: string,
-            code: string,
-            previous?: string,
-          ): Promise<void>;
-        };
-      }
-    ).store;
-
-    const subject = decodeURIComponent(
-      new URL(location.href).searchParams.get('subject')!,
-    );
-    const app = await store.getResource(subject);
-
-    for (const value of Object.values(app.getPropVals())) {
-      if (typeof value !== 'string' || !value.includes(':')) continue;
-
-      const child = await store.getResource(value).catch(() => undefined);
-
-      if (!child) continue;
-
-      const found = Object.entries(child.getPropVals()).find(
-        (entry): entry is [string, string] =>
-          typeof entry[1] === 'string' &&
-          entry[1].includes('export async function view'),
-      );
-
-      if (!found) continue;
-
-      const [sourceProp, previous] = found;
-
-      await child.set(sourceProp, next);
-      await child.save();
-      // As the code editor does: this person changed code they had agreed to,
-      // so the app opens without asking again.
-      await store.notifyAppCodeSaved(subject, next, previous);
-
-      return;
-    }
-
-    throw new Error('could not find the app’s entry point');
-  }, source);
 }
 
 /**

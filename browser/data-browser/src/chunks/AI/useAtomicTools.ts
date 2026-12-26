@@ -29,11 +29,11 @@ import { createApp, describeApp, setAppBuilding, updateApp } from '@tomic/lib';
 import { listIntegrationActions, callIntegrationAction } from '@tomic/lib';
 import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
-import { applySourceEdits } from '@chunks/AppPage/sourceEdits';
+import { applySourceEdits, writeOutRefs } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import { tool } from 'ai';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import {
   describeForm,
   configureForm,
@@ -95,6 +95,10 @@ import { useSavedDrives } from '../../hooks/useSavedDrives';
 import { guardStoreForTools } from './toolSubjectPolicy';
 import type { ChatWork } from './chatWork';
 import { columnsForModel, placeTable } from './placeTable';
+import { announceCheckedApp } from '@chunks/AppPage/openedApps';
+
+/** From here on a try says that trying again does not help. */
+const MOST_FAILED_TRIES = 5;
 
 export const TOOL_NAMES = {
   SH: 'sh',
@@ -140,6 +144,7 @@ export const TOOL_NAMES = {
   UPDATE_WEBSITE: 'update_website',
   CREATE_APP: 'create_app',
   UPDATE_APP: 'update_app',
+  TRY_APP: 'try_app',
   // No longer tools: `sh` took their place. Chats from before still hold
   // their calls, which the chat keeps titling.
   QUERY: 'query',
@@ -201,7 +206,7 @@ const columnSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "For 'select' columns only: true when one row can have several options (labels, topics). By default a row has one (a status, a category).",
+      "For 'select' and 'relation' columns: true when one row can have several (labels, the people a cost is for). By default it has one.",
     ),
   min: z
     .number()
@@ -383,7 +388,7 @@ const blockSpecSchema = z.object({
     ),
   measure: measureSchema
     .optional()
-    .describe("What a 'stat' or 'chart' block measures."),
+    .describe("Required for a 'stat' or 'chart' block: what it measures."),
   chartBy: chartBySchema.optional().describe("Required for a 'chart' block."),
   text: z.string().optional().describe("A 'text' block's markdown body."),
   button: quickAddSchema
@@ -582,7 +587,11 @@ export function useAtomicMCPTools({
         }
       : {}),
   };
-  const { verifyApp } = useAppVerifier();
+  const { verifyApp, tryApp } = useAppVerifier();
+  /** Code that is being written. A model may ask to try it in the same turn. */
+  const writing = useRef<Promise<unknown>>(Promise.resolve());
+  /** How often each app failed a try since its code last changed. */
+  const failedTries = useRef(new Map<string, number>());
 
   /** Resolves a table reference and checks it really is a table. */
   const resolveTable = async (reference: string) => {
@@ -630,7 +639,35 @@ export function useAtomicMCPTools({
     if (report.ran === 'ok' || report.ran === 'unknown')
       await setAppBuilding(store, drive, app, undefined);
 
+    if (report.ran === 'ok') announceCheckedApp(app);
+
     return report;
+  };
+
+  /** Rows in a table while the assistant is making an app may be there to try
+   *  it, and would stay with the person. */
+  const testRowsNote = async (created: string[]) => {
+    if (created.length === 0 || !(await work?.appForNewTable())) return '';
+    const rows = created.flatMap(each => ownStore.resources.get(each) ?? []);
+    const names = new Set<string>();
+
+    for (const parent of new Set(
+      rows.map(row => row.get(core.properties.parent)),
+    )) {
+      if (typeof parent !== 'string') continue;
+      const table = await ownStore.getResource(parent).catch(() => undefined);
+      const rowClass = table?.get(core.properties.classtype);
+      if (
+        table &&
+        typeof rowClass === 'string' &&
+        rows.some(row => row.hasClasses(rowClass))
+      )
+        names.add(`"${table.title}"`);
+    }
+
+    return names.size > 0
+      ? `\nNote: the user sees these new rows in ${[...names].join(', ')}. Were they a test? Delete them, and test with try_app instead.`
+      : '';
   };
 
   const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
@@ -668,7 +705,10 @@ export function useAtomicMCPTools({
           );
           if (page) work?.open(page);
 
-          return shellResultText(ran);
+          return (
+            shellResultText(ran) +
+            (write ? await testRowsNote(ran.created) : '')
+          );
         } catch (error) {
           return `Error running the script: ${error}`;
         }
@@ -774,7 +814,7 @@ export function useAtomicMCPTools({
       }),
       [TOOL_NAMES.LIST_TABLE_TEMPLATES]: tool({
         description:
-          'List the ready-made table templates. This is the FIRST thing to try when someone asks for a screen backed by their data — an issue tracker, a CRM, project tasks, expenses, a reading list and a dozen others already exist, complete with their kanban and calendar views, computed columns and totals. Start from one when it fits and adapt it with add_table_columns and configure_view, rather than deriving the same schema from scratch or, worse, writing it by hand as an app.',
+          'List the ready-made table templates: an issue tracker, a CRM, project tasks, expenses, a reading list and a dozen others, complete with views, computed columns and totals. The FIRST thing to try when someone wants to keep a list of something. For an app, or a tool to do something with, use create_app instead.',
         inputSchema: z.object({}),
         execute: async () => {
           return tableTemplates()
@@ -1031,7 +1071,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CREATE_DASHBOARD]: tool({
         description:
-          'Create a dashboard over existing tables in ONE call: its blocks and their layout. A dashboard is the overview a table cannot give — a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist. Blocks are laid out left to right in twelfths automatically.',
+          'Create a dashboard over existing tables in ONE call, when the user asks for an overview: a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist. Blocks are laid out left to right in twelfths automatically.',
         inputSchema: z.object({
           name: z.string().describe('The display name of the dashboard.'),
           parent: z
@@ -1191,7 +1231,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               return createApp(store, {
                 drive,
                 name,
-                source,
+                source: source && writeOutRefs(source),
                 building: true,
                 description,
                 emoji,
@@ -1262,9 +1302,9 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         description:
           'Write or change the code of an app you made, or its name or emoji. Use this after create_app, never create_app a second time: that strands the rows in the first app.\n\n' +
           'To fix or change code, pass `edits`: small replacements, much faster than writing it all again. `source` REPLACES the whole module: for the first version or a rewrite. If you do not have the current source in front of you, read it first: in `sh`, `cat "$(cat APP | jq -r .entrypoint)" | jq -r \'.["plugin-source"]\'`.\n\n' +
-          "The app's table, row class, schema, identity and rights all survive this. So the user's existing rows are still there after a fix, and your code has to keep reading them the same way.\n\n" +
+          "The app's table, schema and rights stay, and so do the user's rows: keep reading those the same way.\n\n" +
           'If the code needs a field the rows do not have yet, add it with add_table_columns first. If it needs another table, create_table it with this app as `parent`.\n\n' +
-          'The app is run before this tool returns, and the result comes back as `ran`: see create_app.',
+          'The app is run before this tool returns, and the result comes back as `ran`: see create_app. Then use try_app.',
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app to change.'),
           source: z
@@ -1292,25 +1332,97 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                 'Pass either `source` or `edits`, not both. Nothing was changed.',
               );
 
-            const updated = await updateApp(store, drive, {
-              app,
-              source: edits?.length
-                ? applySourceEdits(
-                    (await describeApp(store, drive, app)).source ?? '',
-                    edits,
-                  )
-                : source,
-              name,
-              emoji,
-            });
+            const write = async () =>
+              updateApp(store, drive, {
+                app,
+                source: edits?.length
+                  ? applySourceEdits(
+                      (await describeApp(store, drive, app)).source ?? '',
+                      edits,
+                    )
+                  : source && writeOutRefs(source),
+                name,
+                emoji,
+              });
+            const update = write().then(async updated => ({
+              updated,
+              report: await checkApp(updated.app),
+            }));
+            writing.current = update.catch(() => undefined);
+            const { updated, report } = await update;
+            failedTries.current.delete(app);
 
             return {
               app: shortenSubject(updated.app),
               updated: true,
               data: shortenSubject(updated.data ?? ''),
               rowClass: shortenSubject(updated.rowClass ?? ''),
-              ...(await checkApp(updated.app)),
-              next: 'Once it runs it opens for the user by itself; if they had it open already, a bar in the app offers to refresh it.',
+              ...report,
+              next: 'Once it runs, the user sees this version by itself.',
+            };
+          } catch (e) {
+            return { error: (e as Error).message };
+          }
+        },
+      }),
+      [TOOL_NAMES.TRY_APP]: tool({
+        description:
+          'Use an app as a person would, without the user\'s data. Gives what came of each step, the text it shows and the rows it saved. Chance is the same in every try, so the next can answer what you read in this one. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
+        inputSchema: z.object({
+          app: z.string().describe('Subject (or #ref) of the app.'),
+          steps: z
+            .array(
+              z.object({
+                press: z
+                  .string()
+                  .optional()
+                  .describe('Label of a button; "Save (2)" is the second.'),
+                type: z.coerce.string().optional(),
+                // With `"type": "text"`: a model means the kind of field.
+                text: z.coerce.string().optional(),
+                into: z
+                  .string()
+                  .optional()
+                  .describe('With `type`: label of the field.'),
+                key: z.string().optional().describe('Like "Enter" or "a".'),
+                drag: z
+                  .string()
+                  .optional()
+                  .describe('What to drag; "canvas" for a stroke on it.'),
+                to: z.string().optional().describe('With `drag`: onto what.'),
+                wait: z.coerce
+                  .number()
+                  .min(0)
+                  .optional()
+                  .describe('Seconds to skip, for a timer.'),
+                see: z.coerce
+                  .string()
+                  .optional()
+                  .describe('Text that must be there.'),
+                reopen: z.boolean().optional().describe('Open it again.'),
+              }),
+            )
+            .describe('In order, one action each, at most 40.'),
+        }),
+        execute: async ({ app: reference, steps }, { abortSignal }) => {
+          try {
+            await writing.current;
+
+            const app = expandSubject(reference);
+            const report = await tryApp(app, drive, steps, abortSignal);
+            if (report.tried === 'ok') failedTries.current.delete(app);
+            if (report.tried !== 'failed') return { ...report };
+
+            const failed = (failedTries.current.get(app) ?? 0) + 1;
+            failedTries.current.set(app, failed);
+
+            return {
+              ...report,
+              ...(failed >= MOST_FAILED_TRIES
+                ? {
+                    next: `This is failed try ${failed} of the same code. Trying again will not change that. Change the app with update_app, or stop and tell the user what does not work.`,
+                  }
+                : {}),
             };
           } catch (e) {
             return { error: (e as Error).message };

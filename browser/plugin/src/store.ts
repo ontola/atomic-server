@@ -384,11 +384,12 @@ export class ViewStore {
     },
 
     /** Preferences stored on this browser for this app and account. */
-    getPreferences: (): Promise<Record<string, string>> =>
+    getPreferences: <T = string>(): Promise<Record<string, T>> =>
       this.call('getPreferences', {}),
 
-    /** Save one browser preference, or remove it with null. */
-    setPreference: (key: string, value: string | null): Promise<void> =>
+    /** Save one browser preference, anything JSON can hold, or remove it with
+     *  null. */
+    setPreference: (key: string, value: unknown): Promise<void> =>
       this.call('setPreference', { key, value }),
 
     /** Opens `subject` in the host, leaving this view. */

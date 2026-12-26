@@ -10,10 +10,15 @@
 export const CHECK_NO_DATA_MESSAGE =
   'Not available while the app is being checked: the check runs without access to data.';
 
+/** Both hosts of an app say this. */
+export const OUTSIDE_APP_MESSAGE =
+  'This app may only write its own data. Writing here needs rights its key does not have.';
+
 const PROPERTIES = 'https://atomicdata.dev/properties/';
 const PARENT = `${PROPERTIES}parent`;
 const IS_A = `${PROPERTIES}isA`;
 const CREATED_AT = `${PROPERTIES}createdAt`;
+const CONSTRAINTS = `${PROPERTIES}constraints`;
 const DATATYPES = 'https://atomicdata.dev/datatypes/';
 /** The datatypes of what every resource can have. */
 const BUILT_IN = {
@@ -24,11 +29,88 @@ const BUILT_IN = {
   [CREATED_AT]: `${DATATYPES}timestamp`,
 };
 
+/** How the subject of what an app makes in the check starts. */
+const MADE = 'atomic:made-in-the-check-';
+/** And of the made-up rows of a table that is not the app's. */
+const MADE_UP = 'atomic:made-up-row-';
+const MADE_UP_ROWS = 3;
+const DAY = 86_400_000;
 /** Bounds an app that writes in a loop. */
 const MAX_WRITES = 500;
 /** As the hosts have them. */
 const MAX_INTENTS = 200;
 const MAX_QUERY = 500;
+
+/** Options named in an error; a list longer than this is read elsewhere. */
+const MOST_OPTIONS = 12;
+
+/**
+ * Why `value` was refused for a select column, in words that say what to write
+ * instead, or undefined when the column is not a select or the value has the
+ * right form. The bare "Not an array" left a model that wrote an option's name
+ * guessing. Both hosts of an app say this.
+ */
+export function selectMistake({ name, options, single }, value) {
+  if (options.length === 0) return undefined;
+  if (Array.isArray(value) && value.every(isSubject)) return undefined;
+
+  const listed = options
+    .slice(0, MOST_OPTIONS)
+    .map(option => `${JSON.stringify(option.name)} = ${option.subject}`);
+  const more = options.length - listed.length;
+
+  return `"${name}" is a select column: write an array with the subject of ${single ? 'one option' : 'each option'}, ["<subject>"], not ${JSON.stringify(value)}. Its options: ${listed.join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+}
+
+/** What each datatype takes, by the end of its subject. */
+const TAKES = {
+  string: 'text, like "Oma"',
+  markdown: 'text, like "Oma"',
+  slug: 'lowercase letters, digits and dashes, like "my-row"',
+  uri: 'a link, like "https://example.com"',
+  integer: 'a whole number, like 5',
+  float: 'a number, like 2.5',
+  boolean: 'true or false',
+  date: 'a date as text, like "2026-12-26"',
+  timestamp: 'milliseconds, like Date.now()',
+  atomicURL: 'one subject, "<subject>"',
+  resourceArray: 'a list of subjects, ["<subject>"]',
+};
+
+/**
+ * Why `value` was refused for a column that is not a select, in words that say
+ * what to write instead, or undefined for a datatype without a simple form.
+ * Only for a value that was refused. Both hosts of an app say this.
+ */
+export function datatypeMistake({ name, datatype }, value) {
+  const takes = TAKES[String(datatype).replace(DATATYPES, '')];
+
+  return (
+    takes && `"${name}" takes ${takes}, not ${JSON.stringify(value) ?? value}`
+  );
+}
+
+/**
+ * Why nothing can be stored under `property`, or undefined when it can: it is
+ * not the subject of one. Mostly the text "undefined", from a column looked up
+ * by a name it does not have. Both hosts of an app say this.
+ */
+export function propertyMistake(property) {
+  return isSubject(property)
+    ? undefined
+    : `"${property}" is not a property. A value is set by the subject of its property; store.getColumns(rowClass) has those by the name of the column.`;
+}
+
+const MAX_PREFERENCE = 16_384;
+
+/** Why `value` cannot be a preference, or undefined when it can. Both hosts of
+ *  an app say this. */
+export function preferenceMistake(value) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  if (text?.length <= MAX_PREFERENCE) return undefined;
+
+  return `Invalid app preference value: it takes text, a number, true, false, a list or an object, of at most ${MAX_PREFERENCE} characters, and null to remove it. This was ${text ? `${text.length} characters` : typeof value}.`;
+}
 
 const isSubject = value =>
   typeof value === 'string' &&
@@ -43,7 +125,8 @@ const isRecord = value =>
  * `known` is all there is to see, and holds nothing of the person's:
  * `app` (its subject), `data` (what `getData()` answers) and `resources`, the
  * definitions by subject. What the app writes is kept in here, on top of
- * those, and goes away with the check.
+ * those, and goes away with the check. Of `outside`, tables that are not the
+ * app's, it gets rows that are made up from those same definitions.
  *
  * `validate(datatype, value)` throws for a value the real host would refuse.
  * `changed(subject)` is told what a `subscribe` would hear.
@@ -61,6 +144,80 @@ export function checkHost(known, { validate, changed } = {}) {
   let limited = false;
 
   if (!resources.has(app)) resources.set(app, {});
+
+  const outside = known.outside ?? [];
+  /** The tables whose made-up rows the app was given. */
+  const madeUp = new Set();
+  /** What the app may not write. */
+  const closed = new Set();
+  for (const { table, rowClass, writable } of outside)
+    for (const subject of [table, ...makeUpRows(table, rowClass)])
+      if (!writable) closed.add(subject);
+
+  /** Rows of a table that is not here, from the definitions alone. */
+  function makeUpRows(table, rowClass) {
+    const { [`${PROPERTIES}requires`]: required = [], ...definition } =
+      resources.get(rowClass) ?? {};
+    const columns = [
+      ...required,
+      ...(definition[`${PROPERTIES}recommends`] ?? []),
+    ].filter(column => resources.has(column));
+
+    return Array.from({ length: MADE_UP_ROWS }, (_, index) => {
+      const nr = index + 1;
+      const subject = madeUpSubject(table, nr);
+      const examples = columns.map(column => [column, exampleOf(column, nr)]);
+      resources.set(subject, {
+        ...Object.fromEntries(
+          examples.filter(([, value]) => value !== undefined),
+        ),
+        [IS_A]: [rowClass],
+        [PARENT]: table,
+        [CREATED_AT]: Date.now() - nr * DAY,
+      });
+
+      return subject;
+    });
+  }
+
+  function madeUpSubject(table, nr) {
+    const before = outside.findIndex(each => each.table === table);
+
+    return `${MADE_UP}${before * MADE_UP_ROWS + nr}`;
+  }
+
+  /** A value a column takes, or none when that cannot be told. */
+  function exampleOf(column, nr) {
+    const definition = resources.get(column);
+    const datatype = definition[`${PROPERTIES}datatype`];
+    const [option] = selectColumn(column).options;
+    const other = outside.find(
+      each => each.rowClass === definition[`${PROPERTIES}classtype`],
+    );
+    const linked = option?.subject ?? (other && madeUpSubject(other.table, nr));
+    const day = Date.now() - nr * DAY;
+    const value = {
+      string: `Example ${nr}`,
+      markdown: `Example ${nr}`,
+      slug: `example-${nr}`,
+      uri: `https://example.com/${nr}`,
+      integer: nr,
+      float: nr + 0.5,
+      boolean: nr === 1,
+      date: new Date(day).toISOString().slice(0, 10),
+      timestamp: day,
+      atomicURL: linked,
+      resourceArray: linked ? [linked] : undefined,
+    }[String(datatype).replace(DATATYPES, '')];
+
+    try {
+      if (value !== undefined) validate?.(datatype, value);
+    } catch {
+      return undefined;
+    }
+
+    return value;
+  }
 
   /** For what the real host might well do: the check just cannot. */
   const refuse = () => {
@@ -102,6 +259,31 @@ export function checkHost(known, { validate, changed } = {}) {
     };
   };
 
+  /** A select column as {@link selectMistake} takes it. */
+  function selectColumn(property) {
+    const definition = resources.get(property) ?? {};
+    const limits = [...resources.values()]
+      .map(each => each[CONSTRAINTS]?.[property])
+      .find(each => each?.enum);
+
+    const nameOf = subject => {
+      const { [`${PROPERTIES}name`]: name, [`${PROPERTIES}shortname`]: slug } =
+        resources.get(subject) ?? {};
+
+      return name ?? slug ?? subject;
+    };
+
+    return {
+      name: nameOf(property),
+      single: limits?.maxItems === 1,
+      options: (
+        limits?.enum ??
+        definition[`${PROPERTIES}allowsOnly`] ??
+        []
+      ).map(subject => ({ subject, name: nameOf(subject) })),
+    };
+  }
+
   /** The values of a write, each checked against its property. */
   function values(given = {}) {
     if (!isRecord(given)) invalid('propVals must be an object');
@@ -109,10 +291,8 @@ export function checkHost(known, { validate, changed } = {}) {
 
     for (const [property, value] of Object.entries(given)) {
       if (value === undefined) continue;
-      if (!isSubject(property))
-        invalid(
-          `"${property}" is not a property. A value is set by the subject of its property; store.getColumns(rowClass) has those by shortname.`,
-        );
+      const mistake = propertyMistake(property);
+      if (mistake) invalid(mistake);
       const definition = resources.get(property);
       if (!definition && !property.startsWith('https://atomicdata.dev/'))
         refuse();
@@ -123,7 +303,12 @@ export function checkHost(known, { validate, changed } = {}) {
         if (datatype) validate?.(datatype, value);
       } catch (e) {
         invalid(
-          `Error validating ${definition?.[`${PROPERTIES}shortname`] ?? property} with value ${JSON.stringify(value)}: ${e.message}`,
+          selectMistake(selectColumn(property), value) ??
+            datatypeMistake(
+              { name: selectColumn(property).name, datatype },
+              value,
+            ) ??
+            `Error validating ${definition?.[`${PROPERTIES}shortname`] ?? property} with value ${JSON.stringify(value)}: ${e.message}`,
         );
       }
 
@@ -150,9 +335,15 @@ export function checkHost(known, { validate, changed } = {}) {
       if (watched.has(each)) changed?.(each);
   }
 
-  const newSubject = () => `atomic:made-in-the-check-${++made}`;
+  const newSubject = () => `${MADE}${++made}`;
+
+  /** As the real host: before it looks at the values. */
+  function refuseOutside(subject) {
+    if (closed.has(subject)) invalid(OUTSIDE_APP_MESSAGE);
+  }
 
   function create(subject, { parent = app, isA, propVals }) {
+    refuseOutside(parent);
     // Known means: the app, something of it, or made by it just now.
     find(parent);
     put(subject, {
@@ -163,12 +354,14 @@ export function checkHost(known, { validate, changed } = {}) {
   }
 
   function change(subject, propVals, remove = []) {
+    refuseOutside(subject);
     const props = { ...find(subject), ...values(propVals) };
     for (const property of remove) delete props[property];
     put(subject, props);
   }
 
   function destroy(subject) {
+    refuseOutside(subject);
     find(subject);
     const children = [...resources].filter(([, p]) => p[PARENT] === subject);
     put(subject, undefined);
@@ -267,7 +460,8 @@ export function checkHost(known, { validate, changed } = {}) {
     return [own].flat().some(each => String(each) === String(value));
   };
 
-  /** Rows are only what the app made itself: a new app has none. */
+  /** Rows are what the app made itself, and what was made up for a table that
+   *  is not its own: a new app has none. */
   function query({
     property,
     value,
@@ -289,6 +483,7 @@ export function checkHost(known, { validate, changed } = {}) {
       .filter(([, props]) => wanted.every(each => has(props, each)))
       .sort(([, a], [, b]) => order(a[sortBy], b[sortBy], sortDesc))
       .map(([subject]) => subject);
+    found.forEach(noteMadeUp);
     if (page === undefined) return found.slice(0, MAX_QUERY);
 
     return found.slice(
@@ -297,28 +492,38 @@ export function checkHost(known, { validate, changed } = {}) {
     );
   }
 
-  function search({ text }) {
+  function noteMadeUp(subject) {
+    if (subject.startsWith(MADE_UP)) madeUp.add(resources.get(subject)[PARENT]);
+  }
+
+  function search({ text, isA }) {
     // Words are matched differently for real.
     limited = true;
+    const classes = [isA ?? []].flat();
 
-    return [...resources]
+    const found = [...resources]
       .filter(
         ([subject, props]) =>
-          subject.startsWith('atomic:made-in-the-check-') &&
+          (subject.startsWith(MADE) || subject.startsWith(MADE_UP)) &&
+          (classes.length === 0 ||
+            classes.some(each => props[IS_A]?.includes(each))) &&
           JSON.stringify(Object.values(props))
             .toLowerCase()
             .includes(String(text).toLowerCase()),
       )
       .map(([subject]) => subject);
+    found.forEach(noteMadeUp);
+
+    return found;
   }
 
   function setPreference({ key, value }) {
     if (typeof key !== 'string' || key === '')
       invalid('Invalid app preference key');
-    if (value !== null && typeof value !== 'string')
-      invalid('Invalid app preference value');
+    const mistake = preferenceMistake(value);
+    if (mistake) invalid(mistake);
     if (value === null) delete preferences[key];
-    else preferences[key] = value;
+    else preferences[key] = JSON.parse(JSON.stringify(value));
 
     return null;
   }
@@ -443,6 +648,13 @@ export function checkHost(known, { validate, changed } = {}) {
      * so that an error after it need not be the app's fault.
      */
     limited: () => limited,
+    /** Names of the tables whose made-up rows the app was given. */
+    madeUp: () => [...madeUp].map(table => read(table).title),
+    /** What the app made and did not delete: values by subject. */
+    made: () =>
+      Object.fromEntries(
+        [...resources].filter(([subject]) => subject.startsWith(MADE)),
+      ),
   };
 }
 

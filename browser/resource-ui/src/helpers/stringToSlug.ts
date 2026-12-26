@@ -17,6 +17,19 @@ export function stringToSlug(str: string): string {
 }
 
 /**
+ * The shortname of something that is called `name`. A name without a single
+ * letter or number a slug may have ("½-½", "👍", "状态") gets one from its
+ * characters: always the same, and another one for another name. Empty for an
+ * empty name.
+ */
+export function shortnameOf(name: string): string {
+  return (
+    stringToSlug(name) ||
+    [...name.trim()].map(c => `u${c.codePointAt(0)!.toString(16)}`).join('-')
+  );
+}
+
+/**
  * `stringToSlug` is a *final form* — it strips leading and trailing dashes,
  * which is right for turning a name like "Meat & fish" into a shortname in one
  * go. Applied to every keystroke it also eats the dash you are in the middle of

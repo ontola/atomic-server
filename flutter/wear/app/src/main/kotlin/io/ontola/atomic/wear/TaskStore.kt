@@ -9,10 +9,8 @@ import com.google.android.gms.wearable.PutDataRequest
 import com.google.android.gms.wearable.Wearable
 import org.json.JSONObject
 import java.security.MessageDigest
-import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -78,10 +76,9 @@ data class Item(
     }
 
     /** As `dateChoices` in the web app: a later date keeps its lead time, an
-     * overdue one moves on from today. */
+     * overdue one moves on from today, as does a task without one. */
     fun later(today: LocalDate, week: Boolean): LocalDate {
-        val date = runCatching { LocalDate.parse(due) }.getOrNull()
-            ?: return if (week) today.with(TemporalAdjusters.next(DayOfWeek.MONDAY)) else today.plusDays(1)
+        val date = runCatching { LocalDate.parse(due) }.getOrDefault(today)
         return maxOf(date, today).plusDays(if (week) 7 else 1)
     }
 }

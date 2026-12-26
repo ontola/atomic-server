@@ -45,7 +45,6 @@ cat > "$RUN/tauri.acceptance.conf.json" <<'JSON'
   "productName": "Atomic Server Account Acceptance",
   "identifier": "io.ontola.atomicserver.account-acceptance",
   "build": { "beforeBuildCommand": "" },
-  "app": { "windows": [{ "title": "Atomic Server Account Acceptance" }] },
   "bundle": { "targets": ["app"] }
 }
 JSON

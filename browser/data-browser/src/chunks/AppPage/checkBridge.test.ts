@@ -1,6 +1,7 @@
 // @wc-ignore-file
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, urls } from '@tomic/react';
+import { core, Datatype, urls } from '@tomic/react';
+import { OUTSIDE_APP_MESSAGE } from './checkAnswers.js';
 import {
   CHECK_NO_DATA_MESSAGE,
   newCheckHost,
@@ -8,7 +9,8 @@ import {
 } from './checkBridge';
 import type { HostRequest } from './hostStore';
 
-const { name, parent, shortname, recommends, datatype } = core.properties;
+const { name, parent, shortname, recommends, datatype, constraints } =
+  core.properties;
 
 const APP = 'atomic:app';
 const GAMES = { table: 'atomic:games', rowClass: 'atomic:game' };
@@ -25,16 +27,28 @@ const known = (): CheckedApp => ({
     [MOVES.table]: { [name]: 'Zetten', [parent]: APP },
     [MOVES.rowClass]: {
       [shortname]: 'zet',
-      [recommends]: ['atomic:notation', 'atomic:number'],
+      [recommends]: ['atomic:notation', 'atomic:number', 'atomic:result'],
+      [constraints]: {
+        'atomic:result': { enum: ['atomic:white', 'atomic:draw'], maxItems: 1 },
+      },
     },
     'atomic:notation': {
       [shortname]: 'notatie',
+      [name]: 'Notatie',
       [datatype]: urls.datatypes.string,
     },
     'atomic:number': {
-      [shortname]: 'nummer',
+      [shortname]: 'zet-nummer',
+      [name]: 'Zet nummer',
       [datatype]: urls.datatypes.integer,
     },
+    'atomic:result': {
+      [shortname]: 'resultaat',
+      [name]: 'Resultaat',
+      [datatype]: urls.datatypes.resourceArray,
+    },
+    'atomic:white': { [shortname]: '1-0', [name]: '1-0' },
+    'atomic:draw': { [shortname]: 'ubd-u2d-ubd', [name]: '½-½' },
   },
 });
 
@@ -98,9 +112,48 @@ describe('the store an app has while it is checked', () => {
     expect(moves).toEqual(MOVES);
     expect(await store.getColumns(moves.rowClass)).toEqual({
       notatie: 'atomic:notation',
-      nummer: 'atomic:number',
+      'zet-nummer': 'atomic:number',
+      resultaat: 'atomic:result',
     });
     expect(await store.getRows(moves)).toEqual([]);
+  });
+
+  it('says what to write in a select column, and takes it', async () => {
+    const add = (value: unknown) =>
+      store.newResource({
+        parent: MOVES.table,
+        isA: [MOVES.rowClass],
+        propVals: { 'atomic:notation': 'e4', 'atomic:result': value },
+      });
+    const message =
+      '"Resultaat" is a select column: write an array with the subject of one option, ["<subject>"], not "1-0". Its options: "1-0" = atomic:white, "½-½" = atomic:draw';
+
+    await expect(add('1-0')).rejects.toThrow(message);
+    await expect(add(['1-0'])).rejects.toThrow('not ["1-0"]');
+    await expect(
+      store.apply([
+        {
+          op: 'create',
+          localId: 'a',
+          parent: MOVES.table,
+          isA: [MOVES.rowClass],
+          set: { 'atomic:result': '1-0' },
+        },
+      ]),
+    ).rejects.toThrow(message);
+    // Refused is refused: no row with only the notation.
+    expect(await store.getRows(MOVES)).toEqual([]);
+
+    // As the instructions say.
+    const columns = await store.getColumns(MOVES.rowClass);
+    const options = await store.getMany(
+      (await store.getResource(MOVES.rowClass)).get(constraints)[
+        columns.resultaat
+      ].enum,
+    );
+    const draw = options.find((o: { title: string }) => o.title === '½-½');
+    const row = await add([draw.subject]);
+    expect(row.get(columns.resultaat)).toEqual(['atomic:draw']);
   });
 
   it('saves, changes and deletes a row, for as long as the check lasts', async () => {
@@ -123,6 +176,68 @@ describe('the store an app has while it is checked', () => {
     await expect(store.getResource(row.subject)).rejects.toThrow('deleted');
   });
 
+  it('knows a column by the name create_app gave it too', async () => {
+    const columns = await store.getColumns(MOVES.rowClass);
+
+    expect(columns.Notatie).toBe('atomic:notation');
+    expect(columns['Zet nummer']).toBe('atomic:number');
+    expect(columns.zet_nummer).toBe('atomic:number');
+    expect(columns.zetNummer).toBe('atomic:number');
+    // An app that goes over them gets each column once, by its shortname.
+    const keys = ['notatie', 'zet-nummer', 'resultaat'];
+    expect(Object.keys(columns)).toEqual(keys);
+    const looped = [];
+    for (const key in columns) looped.push(key);
+    expect(looped).toEqual(keys);
+    expect(JSON.parse(JSON.stringify(columns))).toEqual({ ...columns });
+    // An app may ask whether a column is there.
+    expect(columns.Tijd).toBeUndefined();
+  });
+
+  it('names the columns there are when a value is set by one there is not', async () => {
+    const columns = await store.getColumns(MOVES.rowClass);
+    const message =
+      '"undefined" is not a property: set a value by the subject of its column. store.getColumns gave: Notatie, Zet nummer, Resultaat.';
+
+    await expect(
+      store.newResource({
+        parent: MOVES.table,
+        isA: [MOVES.rowClass],
+        propVals: { [columns.Tijd]: 5 },
+      }),
+    ).rejects.toThrow(message);
+    const row = await store.newResource({
+      parent: MOVES.table,
+      isA: [MOVES.rowClass],
+    });
+    expect(() => row.set(columns.Tijd, 5)).toThrow(message);
+    await expect(
+      store.apply([
+        { op: 'set', subject: row.subject, set: { [columns.Tijd]: 5 } },
+      ]),
+    ).rejects.toThrow(message);
+
+    // Reading keeps answering, but no longer without a word.
+    const log = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    expect(row.get(columns.Tijd)).toBeUndefined();
+    row.get(columns.Tijd);
+    expect(log.mock.calls).toEqual([[message.replace('set', 'read')]]);
+  });
+
+  it('keeps a preference that is no text, and says what it cannot keep', async () => {
+    await store.ui.setPreference('werk', 30);
+    await store.ui.setPreference('rondes', { aantal: 8 });
+    await store.ui.setPreference('geluid', false);
+    await store.ui.setPreference('geluid', null);
+    expect(await store.ui.getPreferences()).toEqual({
+      werk: 30,
+      rondes: { aantal: 8 },
+    });
+    await expect(store.ui.setPreference('werk')).rejects.toThrow(
+      /takes text, a number, .* This was undefined/,
+    );
+  });
+
   it('refuses a column by its name, and a value of another type', async () => {
     const make = (propVals: object) =>
       store.newResource({
@@ -137,6 +252,154 @@ describe('the store an app has while it is checked', () => {
     await expect(make({ 'atomic:number': 'one' })).rejects.toThrow('nummer');
     expect(await store.getRows(MOVES)).toEqual([]);
   });
+});
+
+describe("a table that is not the app's", () => {
+  const PLANTS = { table: 'atomic:plants', rowClass: 'atomic:plant' };
+  const ROOMS = { table: 'atomic:rooms', rowClass: 'atomic:room' };
+  const t = urls.datatypes;
+  const COLUMNS = {
+    [name]: t.string,
+    'atomic:note': t.markdown,
+    'atomic:days': t.integer,
+    'atomic:height': t.float,
+    'atomic:watered': t.date,
+    'atomic:seen': t.timestamp,
+    'atomic:indoors': t.boolean,
+    'atomic:link': Datatype.URI,
+    'atomic:kind': t.resourceArray,
+    'atomic:in': t.atomicUrl,
+    'atomic:friend': t.atomicUrl,
+  };
+
+  const withPlants = (writable = false): CheckedApp => {
+    const of = known();
+    Object.assign(of.resources, {
+      [PLANTS.table]: { [name]: 'Mijn planten' },
+      [PLANTS.rowClass]: {
+        [recommends]: Object.keys(COLUMNS),
+        [constraints]: {
+          'atomic:kind': { enum: ['atomic:cactus', 'atomic:fern'] },
+        },
+      },
+      [ROOMS.table]: { [name]: 'Kamers' },
+      [ROOMS.rowClass]: { [recommends]: [name] },
+      ...Object.fromEntries(
+        Object.entries(COLUMNS).map(([subject, type]) => [
+          subject,
+          {
+            [shortname]: subject.split(/[:/]/).at(-1),
+            [datatype]: type,
+            ...(subject === 'atomic:in' && {
+              [core.properties.classtype]: ROOMS.rowClass,
+            }),
+          },
+        ]),
+      ),
+    });
+
+    return {
+      ...of,
+      outside: [
+        { ...ROOMS, writable: false },
+        { ...PLANTS, writable },
+      ],
+    };
+  };
+
+  const rowsIn = (
+    { ask }: ReturnType<typeof newHost>,
+    { table, rowClass }: typeof PLANTS,
+  ) => {
+    const subjects = ask('query', {
+      property: parent,
+      value: table,
+      filters: [{ property: core.properties.isA, value: rowClass }],
+      page: 0,
+      pageSize: 100,
+    }).result as string[];
+
+    return ask('getMany', { subjects }).result as {
+      subject: string;
+      title: string;
+      props: Record<string, unknown>;
+    }[];
+  };
+
+  it('has three made-up rows, with a value each column takes', () => {
+    const host = newHost(withPlants());
+    expect(host.madeUp()).toEqual([]);
+    const plants = rowsIn(host, PLANTS);
+    const [first] = plants;
+
+    expect(plants.map(each => each.title)).toEqual([
+      'Example 1',
+      'Example 2',
+      'Example 3',
+    ]);
+    expect(first.props).toMatchObject({
+      'atomic:note': 'Example 1',
+      'atomic:days': 1,
+      'atomic:height': 1.5,
+      'atomic:watered': expect.stringMatching(/^\d{4}-\d\d-\d\d$/),
+      'atomic:seen': expect.any(Number),
+      'atomic:indoors': true,
+      'atomic:link': 'https://example.com/1',
+      'atomic:kind': ['atomic:cactus'],
+      'atomic:in': rowsIn(host, ROOMS)[0].subject,
+    });
+    // To a class nobody described.
+    expect(first.props['atomic:friend']).toBeUndefined();
+    expect(host.madeUp()).toEqual(['Mijn planten', 'Kamers']);
+    // An error after this is the app's own.
+    expect(host.limited()).toBe(false);
+    expect(
+      host.ask('search', { text: 'example', isA: [ROOMS.rowClass] }).result,
+    ).toHaveLength(3);
+  });
+
+  it('refuses a write there as the real host does', () => {
+    const host = newHost(withPlants());
+    const [{ subject }] = rowsIn(host, PLANTS);
+
+    for (const [op, extra] of Object.entries({
+      save: { subject, propVals: { 'atomic:days': 'x' } },
+      destroy: { subject },
+      create: { parent: PLANTS.table, isA: [PLANTS.rowClass] },
+      apply: { intents: [{ op: 'set', subject, set: { 'atomic:days': 3 } }] },
+    }))
+      expect(host.ask(op, extra).error, op).toContain(OUTSIDE_APP_MESSAGE);
+    expect(host.limited()).toBe(false);
+    expect(host.made()).toEqual({});
+  });
+
+  it('takes a write where a person let the app write', () => {
+    const host = newHost(withPlants(true));
+    const [{ subject }] = rowsIn(host, PLANTS);
+    host.ask('save', { subject, propVals: { 'atomic:days': 9 } });
+
+    expect(rowsIn(host, PLANTS)[0].props['atomic:days']).toBe(9);
+  });
+});
+
+it('says what a column takes, and what it was given', () => {
+  const t = urls.datatypes;
+
+  for (const [type, value, message] of [
+    [t.date, 1766707200000, 'a date as text, like "2026-12-26", not 1766'],
+    [t.timestamp, '2026-12-26', 'milliseconds, like Date.now(), not "2026'],
+    [t.atomicUrl, ['atomic:a'], 'one subject, "<subject>", not ["atomic:a"]'],
+    [t.resourceArray, 'atomic:a', 'a list of subjects, ["<subject>"], not "a'],
+    [t.integer, '5', 'a whole number, like 5, not "5"'],
+    [t.boolean, 'ja', 'true or false, not "ja"'],
+    [t.string, 5, 'text, like "Oma", not 5'],
+  ] as const) {
+    const of = known();
+    of.resources['atomic:col'] = { [name]: 'Kolom', [datatype]: type };
+    expect(
+      newHost(of).ask('create', { propVals: { 'atomic:col': value } }).error,
+    ).toContain(`"Kolom" takes ${message}`);
+  }
 });
 
 describe('newCheckHost', () => {

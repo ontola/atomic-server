@@ -335,6 +335,9 @@ pub(super) async fn write_rows(
     let written = store
         .persist_replicated_resources_prepared(rows, false, drive)
         .await?;
+    if let Some(drive) = drive {
+        crate::sync::ws_apply::forget_found(store, drive)?;
+    }
     if let Some(subject) = revived {
         crate::sync::tombstones::clear_tombstone(store, subject);
     }

@@ -29,7 +29,7 @@ vi.mock('../tauri', async importOriginal => ({
  */
 function mockFetch(opts: {
   account?: { email: string } | null;
-  enrollments?: ManagedEnrollmentSummary[];
+  enrollments?: ManagedEnrollmentSummary[] | 'broken';
   recovery?: { agent_subject: string } | 'broken' | 'signed-out' | null;
   /** The agent the account is linked to, or the whole answer. */
   link?: string | object;
@@ -63,6 +63,9 @@ function mockFetch(opts: {
     }
 
     if (url.endsWith('/sync-enrollments')) {
+      if (opts.enrollments === 'broken')
+        return Promise.resolve(new Response(null, { status: 503 }));
+
       return Promise.resolve(Response.json(opts.enrollments ?? []));
     }
 
@@ -619,6 +622,16 @@ describe('evaluateIdentityReconciliation', () => {
 
     mockFetch({ account: { email: 'new-here@example.com' } });
     await expect(accountHasIdentity()).resolves.toBe(false);
+  });
+
+  it('does not read enrollments it could not load as none', async () => {
+    mockFetch({
+      account: { email: 'busy@example.com' },
+      enrollments: 'broken',
+    });
+    await expect(
+      evaluateIdentityReconciliation('atomic:agent:guest'),
+    ).resolves.toMatchObject({ ok: false, issue: { reason: 'unknown' } });
   });
 
   it('adopts for an account that has no identity', async () => {

@@ -226,6 +226,57 @@ async fn a_stale_trash_pointer_is_replaced_but_a_live_one_is_kept() {
     assert_eq!(peek_trash_folder(&store, &drive).unwrap(), second);
 }
 
+#[tokio::test]
+#[timeout(120000)]
+async fn a_second_trash_folder_moves_into_the_one_the_drive_points_at() {
+    let (store, drive) = setup("fold").await;
+    let first = folder(&store, &drive, "First").await;
+    let second = folder(&store, &drive, "Second").await;
+    assert!(trash(&store, &first, &drive).await.unwrap());
+    let old = peek_trash_folder(&store, &drive).unwrap();
+    // Only one Trash: nothing to do, also not with a folder that happens to
+    // have the same name.
+    let own = folder(&store, &drive, TRASH_FOLDER_NAME).await;
+    let kept = folder(&store, &own, "Kept").await;
+    assert_eq!(
+        fold_duplicate_trash_folders(&store, &drive).await.unwrap(),
+        0
+    );
+
+    // Another copy of the drive made its own, and that pointer won.
+    let new = folder(&store, &drive, TRASH_FOLDER_NAME).await;
+    let mut pointer = get(&store, &drive).await;
+    pointer
+        .set_unsafe(
+            urls::TRASH_FOLDER.into(),
+            Value::AtomicUrl(new.as_str().into()),
+        )
+        .unwrap();
+    pointer.save(&store).await.unwrap();
+    assert!(trash(&store, &second, &drive).await.unwrap());
+    assert!(!is_subject_trashed(&store, &first, &drive, true));
+
+    assert_eq!(
+        fold_duplicate_trash_folders(&store, &drive).await.unwrap(),
+        1
+    );
+    assert_eq!(
+        prop(&get(&store, &old).await, urls::PARENT),
+        Some(new.clone())
+    );
+    for item in [&first, &second] {
+        assert!(is_subject_trashed(&store, item, &drive, true));
+    }
+    assert!(!is_subject_trashed(&store, &kept, &drive, true));
+    assert_eq!(
+        fold_duplicate_trash_folders(&store, &drive).await.unwrap(),
+        0
+    );
+
+    restore(&store, &first, &drive).await.unwrap();
+    assert!(!is_subject_trashed(&store, &first, &drive, true));
+}
+
 fn builder(parent: &str, drive: &str, include_trashed: bool) -> CollectionBuilder {
     CollectionBuilder {
         subject: "test_subject".into(),

@@ -2664,20 +2664,16 @@ async fn dial_and_sync(
         });
     }
 
-    if force && live_peer_ids().contains(&remote_key) {
-        remove_live_peer_any_quiet(&remote_key);
-    }
-
-    const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+    use super::dial_gate::REFUSED_DRIVES;
+    let own_agent = store
+        .get_default_agent()
+        .ok()
+        .map(|a| a.subject.to_string());
+    let refusal_key = super::dial_gate::drive_key(&remote_key, drive, own_agent.as_deref());
     let remote_short = &node_id.to_string()[..node_id.to_string().len().min(16)];
-    // Prefer a stored relay/address hint over a bare node id, so a re-dial does
-    // not hinge on a pkarr lookup that fails behind restrictive NAT.
-    let dial = dial_target(store, node_id);
-    // A peer that just failed to answer is not dialled again by automatic
-    // callers until its backoff passes, and never twice at once.
-    use super::dial_gate::{Skip, DIAL_GATE, REFUSED_DRIVES};
-    let refusal_key = super::dial_gate::drive_key(&remote_key, drive);
-    if !asked && !force {
+    // Also with `force`, and before it closes a link that works: an app that
+    // looks for a missing drive by itself forces a dial over a live link.
+    if !asked {
         if let Some(left) = REFUSED_DRIVES.backoff_left(&refusal_key, std::time::Instant::now()) {
             return Err(format!(
                 "Iroh connect to {remote_short} skipped: it refused this drive (retry in {}s)",
@@ -2686,6 +2682,18 @@ async fn dial_and_sync(
             .into());
         }
     }
+
+    if force && live_peer_ids().contains(&remote_key) {
+        remove_live_peer_any_quiet(&remote_key);
+    }
+
+    const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+    // Prefer a stored relay/address hint over a bare node id, so a re-dial does
+    // not hinge on a pkarr lookup that fails behind restrictive NAT.
+    let dial = dial_target(store, node_id);
+    // A peer that just failed to answer is not dialled again by automatic
+    // callers until its backoff passes, and never twice at once.
+    use super::dial_gate::{Skip, DIAL_GATE};
     let attempt = match DIAL_GATE.begin(&remote_key, std::time::Instant::now(), force) {
         Ok(a) => a,
         Err(Skip::Backoff(left)) => {
@@ -3136,6 +3144,9 @@ async fn dial_and_sync(
                     || code == super::protocol::error_code::AUTH_FAILED
                 {
                     tracing::warn!("Peer returned error: {msg}");
+                    if code == super::protocol::error_code::UNAUTHORIZED_READ {
+                        REFUSED_DRIVES.record_failure(&refusal_key, std::time::Instant::now());
+                    }
                     ended_because = Some(msg.to_string());
                     break;
                 }
@@ -6603,6 +6614,49 @@ mod dialer_verdict_tests {
         );
         script.await.unwrap();
         remove_live_peer_any_quiet(&acceptor.node_id);
+    }
+
+    /// A device that says it does not have the drive, or may not share it, is
+    /// not asked again by the app itself right away. Somebody who asks for it
+    /// does not wait.
+    #[tokio::test]
+    async fn a_drive_that_the_peer_does_not_share_is_not_asked_for_again_at_once() {
+        let dialer_db = Db::init_temp("dialer_not_shared").await.unwrap();
+        let (alice, drive) = dialer_db.setup("Alice").await.unwrap();
+        let acceptor = scripted_acceptor().await;
+        let dialer = dialer_for(&acceptor).await;
+        let script = {
+            let (ep, dialer_id) = (acceptor.ep.clone(), dialer.id().to_string());
+            tokio::spawn(async move {
+                loop {
+                    let (_conn, mut send, _recv) =
+                        accept_until_sync(&ep, &alice, dialer_id.clone()).await;
+                    let refusal =
+                        protocol::encode_error(0, error_code::UNAUTHORIZED_READ, "not readable");
+                    write(&mut send, &refusal).await;
+                    send.finish().unwrap();
+                    let _ = send.stopped().await;
+                }
+            })
+        };
+        let (from, node, db) = (&dialer, &acceptor.node_id, &dialer_db);
+        let dial = |force| {
+            let dial = sync_drive_with_peer_automatically(from, node, &drive, db, force);
+            async { dial.await.unwrap_err().to_string() }
+        };
+
+        let first = dial(false).await;
+        assert!(first.contains("not readable"), "{first}");
+        for force in [false, true] {
+            let again = dial(force).await;
+            assert!(again.contains("refused this drive"), "{again}");
+        }
+        let asked = sync_drive_with_peer_using_outcome(from, node, &drive, db, false)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(asked.contains("not readable"), "{asked}");
+        script.abort();
     }
 
     /// E3: a far side that never answers the push. Bounded: reported as not
