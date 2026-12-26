@@ -1588,7 +1588,7 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Flow | Where | Note |
 |---|---|---|
 | Browser records a peer and calls `/iroh-sync` | `data-browser/src/helpers/pairing.test.ts` | stubbed fetch |
-| Known-peer store: labels, dedupe, corrupt data, quota | `data-browser/src/helpers/knownPeers.test.ts` | |
+| Known-peer store: labels, dedupe, corrupt data, quota; connected devices that were not paired | `data-browser/src/helpers/knownPeers.test.ts` | |
 | `forgetServerPeer` signs the exact `?node=` URL, and fails soft | `data-browser/src/helpers/managedServer.test.ts` | mocked `signRequest` |
 | Opening a foreign HTTP drive does not move `serverUrl` | `browser/lib/src/store.set-drive.test.ts` | bare origin still switches the server; path-bearing HTTP is a drive |
 | Canvas editing session merges a peer's stroke | `packages/atomic_sync_flutter/rust/src/api/simple/tests.rs` | |

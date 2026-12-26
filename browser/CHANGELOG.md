@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- **Sync & devices** has much less text. A drive that is not on Cloud Server gets one clear offer on the page, with what it adds and the price. Each device says only whether it is connected and when it last synced. The line at the top is gone, unless the drive has no backup. Node IDs moved to **Developer**.
 - My tasks: the "This week" tab is now called **Time spent**. It lists every interval you timed, per day, and you can go back to earlier weeks. Press the time of an interval to change its start, end or duration, or to delete it. The totals per project and per task are still there. Works in every drive, also without a server.
 - Deleting your newest interval no longer makes the whole time report look empty.
 - Which panels you show in the sidebar is now saved with your other settings on your personal drive, so it is the same on all your devices. What you had turned on or off on a device moves along.
@@ -15,6 +16,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Desktop app: a notification about something in another drive than the open one opens it, also when that drive is on another server. It said that the page could not be found. Chats and comments there show their messages.
 - Messages keeps the conversations of a server that cannot be reached for a moment. When none could be loaded, it says so and offers a retry, instead of "No messages yet.".
 - My tasks no longer brings back a task that is deeper inside the Trash, such as in a deleted folder, when that task changes.
+- Desktop app: **Sync & devices** also lists devices that connected by themselves, such as your phone. It only showed devices you had paired on that page.
 - A profile picture that somebody chose in the native app no longer shows up in the sidebar, on the drive page and between the files you can pick. When you upload an image for a document, cover, form or canvas, your device now only offers images.
 - Uploading an image or file works again in the pages of the native app.
 - A dialog stays open when you close the file chooser of your device without picking a file. The whole dialog used to close.

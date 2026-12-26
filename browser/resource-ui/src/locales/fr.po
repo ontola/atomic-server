@@ -3733,10 +3733,6 @@ msgid "Sync now"
 msgstr "Synchroniser maintenant"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Node ID"
-msgstr "Identifiant du nœud"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Local database"
 msgstr "Base de données locale"
 
@@ -3833,9 +3829,7 @@ msgstr "Votre espace de travail est ici"
 msgid "Bring your workspace over"
 msgstr "Transférer votre espace de travail"
 
-#. 0: serverLabel(status.serverUrl ?? '')
 #. 0: device
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 msgid "Paired with {0}"
 msgstr "Associé à {0}"
@@ -4009,22 +4003,6 @@ msgstr "Connecter un appareil"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connect a device below first."
 msgstr "Connectez d’abord un appareil ci-dessous."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Pair another device to sync directly, or connect an always-on one to reach your data from anywhere."
-msgstr "Associez un autre appareil pour synchroniser directement, ou connectez-en un toujours allumé pour accéder à vos données de n’importe où."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connect an always-on device to back up your data and reach it from anywhere."
-msgstr "Connectez un appareil toujours allumé pour sauvegarder vos données et y accéder de n’importe où."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on · in use"
-msgstr "Toujours allumé · utilisé"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on device"
-msgstr "Appareil toujours allumé"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Scan this from that device"
@@ -4993,6 +4971,7 @@ msgstr "Bearer {0}"
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
 msgstr "Serveur cloud"
 
@@ -5107,7 +5086,6 @@ msgid "Reconnect"
 msgstr "Reconnecter"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/helpers/browserPeerSync.ts
 msgid "Not connected"
 msgstr "Non connecté"
 
@@ -5115,9 +5093,7 @@ msgstr "Non connecté"
 msgid "Switch"
 msgstr "Changer"
 
-#. 0: accountAddressLabel ?? 'your account'
 #. 0: accountAddress(phase.account)
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Signed in as {0}."
 msgstr "Connecté en tant que {0}."
@@ -5200,11 +5176,6 @@ msgstr "Échec de {0} : {1}"
 msgid "Sign in →"
 msgstr "Se connecter →"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, so this email gets you back in on a new device."
-msgstr "{0}. Nous conservons votre clé chiffrée ; cet e-mail vous permet donc de retrouver l’accès sur un nouvel appareil."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Set up email recovery"
 msgstr "Configurer la récupération par e-mail"
@@ -5273,11 +5244,6 @@ msgstr "Stockage…"
 msgid "Store it with {0}"
 msgstr "Stocker auprès de {0}"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. Your backup is sealed in this browser and nowhere else, so it unlocks here but a new device could not get you back in."
-msgstr "{0}. Votre sauvegarde est chiffrée dans ce navigateur et nulle part ailleurs. Elle peut donc être déverrouillée ici, mais un nouvel appareil ne pourrait pas vous redonner accès."
-
 #. 0: detail
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Could not delete: {0}"
@@ -5311,11 +5277,6 @@ msgstr "Restaurer depuis le coffre cloud"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Only your passkey opens this account. If it isn't on this device, unlock on the one where you set it up and add a recovery code under Settings — that gets you in anywhere."
 msgstr "Seule votre clé d’accès ouvre ce compte. Si elle n’est pas sur cet appareil, déverrouillez le compte sur celui où vous l’avez configurée, puis ajoutez un code de récupération dans les paramètres pour pouvoir vous connecter partout."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but only your passkey opens it. A browser your passkey has not synced to cannot get you back in — a recovery code would."
-msgstr "{0}. Nous conservons votre clé chiffrée, mais seule votre clé d’accès peut la déverrouiller. Un navigateur avec lequel votre clé d’accès n’est pas synchronisée ne peut pas vous redonner accès ; un code de récupération le pourrait."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -7621,10 +7582,6 @@ msgstr "Paramètres de l’IA…"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Utilisateur"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This workspace could not be read on this device. Try opening it again."
-msgstr "Impossible de lire cet espace de travail sur cet appareil. Essayez de l’ouvrir à nouveau."
 
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
@@ -10200,10 +10157,6 @@ msgstr "Liens partageables et accès API"
 msgid "Search across everything"
 msgstr "Recherche dans tout le contenu"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No need for another device to be awake"
-msgstr "Aucun autre appareil n’a besoin de rester allumé"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing backed up to {0} yet"
@@ -10227,7 +10180,7 @@ msgstr "Gérer l’offre"
 msgid "Turn on Cloud Server"
 msgstr "Activer le serveur cloud"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
 msgid "Upgrade to Cloud Server"
 msgstr "Passer au serveur cloud"
 
@@ -10682,11 +10635,6 @@ msgstr "Confirmer avec votre clé d’accès"
 msgid "Confirm with your code"
 msgstr "Confirmer avec votre code"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but signing in does not open it yet. Confirm once with your passkey or recovery code to turn that on."
-msgstr "{0}. Nous conservons votre clé chiffrée, mais la connexion ne la déverrouille pas encore. Confirmez une fois avec votre clé d’accès ou code de récupération pour activer cette option."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Turn it on"
 msgstr "Activer"
@@ -10861,20 +10809,8 @@ msgid "That is not a server address."
 msgstr "Ceci n’est pas une adresse de serveur."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Codes only route. Your key still decides what syncs."
-msgstr "Les codes servent uniquement à établir la connexion. Votre clé détermine toujours ce qui est synchronisé."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "An always-on device has an address. One you carry has a code."
-msgstr "Un appareil toujours allumé a une adresse. Un appareil que vous emportez a un code."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Show this device"
 msgstr "Afficher cet appareil"
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Paste a pairing code, or type the address of an always-on device."
-msgstr "Collez un code d’association ou saisissez l’adresse d’un appareil toujours allumé."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -11598,10 +11534,6 @@ msgid "Sync this drive with this server"
 msgstr "Synchroniser ce lecteur avec ce serveur"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Off stops server sync for this drive on this browser. The server’s existing copy and other devices are unchanged; browser sync can still connect open browsers."
-msgstr "La désactivation arrête la synchronisation de ce lecteur avec le serveur dans ce navigateur. La copie existante du serveur et les autres appareils ne changent pas ; la synchronisation entre navigateurs peut toujours connecter les navigateurs ouverts."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Drive sync off"
 msgstr "Synchronisation du lecteur désactivée"
 
@@ -11646,20 +11578,6 @@ msgstr "{0} a ajouté un serveur cloud à ce lecteur. Il attend votre consenteme
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This drive’s plan includes Cloud Server. It waits for your consent."
 msgstr "L’offre de ce lecteur inclut le serveur cloud. Il attend votre consentement."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Sign in to your {0} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account."
-msgstr "Connectez-vous à votre compte {0} pour vérifier la récupération par e-mail. Vous connecter à ce lecteur avec une clé d’accès ou un secret ne connecte pas à lui seul votre compte cloud."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. No recovery backup stored, so losing every device loses this drive."
-msgstr "{0}. Aucune sauvegarde de récupération n’est stockée ; perdre tous vos appareils signifie donc perdre ce lecteur."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Everything in Cloud Vault, plus a hosted drive on atomic.place, always online. Our servers process what you put here."
-msgstr "Tout le contenu du coffre cloud, plus un lecteur hébergé sur atomic.place, toujours en ligne. Nos serveurs traitent ce que vous y déposez."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "<0>Before you turn it on:</0> unlike Cloud Vault, Cloud Server stores a readable, unencrypted copy of this drive on our servers, so we can run search, shareable links and the API for it. Your sharing permissions still control who else sees it, and you can turn it off at any time."
@@ -12201,11 +12119,6 @@ msgstr "Revenez ici à votre drive précédent"
 
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Your account"
 msgstr "Votre compte"
 
@@ -12341,10 +12254,6 @@ msgstr "Restauré, mais pas tout : {0}. Rechargez la page pour voir ce qui a ét
 msgid "Encrypted backup of your data and files. Only you can read it."
 msgstr "Sauvegarde chiffrée de vos données et de vos fichiers. Vous seul pouvez la lire."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Files are included. They are encrypted on this device like everything else, and count toward this backup's Cloud Vault storage."
-msgstr "Les fichiers sont inclus. Ils sont chiffrés sur cet appareil comme tout le reste et comptent dans le stockage Cloud Vault de cette sauvegarde."
-
 #. 0: formatBytes(usage.reclaimable_bytes)
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "{0} of old history can be removed. Nothing you can see is lost."
@@ -12408,14 +12317,6 @@ msgid "<0/> Report"
 msgstr "<0/> Signaler"
 
 #: ../data-browser/src/components/HostingHint.tsx
-msgid "Nothing keeps this drive online while your devices are off."
-msgstr "Rien ne garde ce lecteur en ligne lorsque tes appareils sont éteints."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Get an always-on server"
-msgstr "Obtiens un serveur toujours actif"
-
-#: ../data-browser/src/components/HostingHint.tsx
 msgid "Browser sync has reached its limit of peer connections."
 msgstr "La synchronisation du navigateur a atteint sa limite de connexions entre pairs."
 
@@ -12430,14 +12331,6 @@ msgstr "Tu veux un serveur à toi ?"
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get one hosted"
 msgstr "Fais-en héberger un"
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Free browser sync is meant for small groups of up to 4 people."
-msgstr "La synchronisation gratuite du navigateur est prévue pour de petits groupes jusqu’à 4 personnes."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "For more people, use a Cloud Server"
-msgstr "Pour plus de personnes, utilise un Cloud Server"
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
@@ -13052,16 +12945,8 @@ msgid "Show AI Chats panel"
 msgstr "Afficher le panneau « Conversations IA »"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Ce serveur n’héberge pas ce lecteur et refuse donc ses modifications. Configurez le serveur cloud pour le synchroniser ici, ou désactivez la synchronisation pour le conserver uniquement sur cet appareil."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
 msgstr "Non hébergé ici"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not used here"
-msgstr "Non utilisé ici"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import from other apps"
@@ -13232,11 +13117,6 @@ msgstr "Connecté à 1 navigateur"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to {0} browsers"
 msgstr "Connecté à {0} navigateurs"
-
-#. 0: browserPeers.relayed
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} relayed"
-msgstr "{0} relayées"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -16930,35 +16810,6 @@ msgid "Could not check the encrypted backup for this drive."
 msgstr "Impossible de vérifier la sauvegarde chiffrée de ce lecteur."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is available in local storage."
-msgstr "Ce lecteur est disponible dans le stockage local."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Server hosting is not confirmed for this drive."
-msgstr "L’hébergement de ce lecteur sur Cloud Server n’est pas confirmé."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Server sync is configured for this drive."
-msgstr "La synchronisation avec le serveur est configurée pour ce lecteur."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "You can sync this drive with another browser."
-msgstr "Vous pouvez synchroniser ce lecteur avec un autre navigateur."
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}."
-msgstr "Cloud Vault est activé sur {0}."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is on."
-msgstr "Cloud Vault est activé."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "No local copy has been confirmed for this drive."
-msgstr "Aucune copie locale de ce lecteur n’est confirmée."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Local storage is off"
 msgstr "Stockage local désactivé"
 
@@ -16974,14 +16825,6 @@ msgstr "Base de données locale en cours de préparation"
 msgid "Local copy not confirmed"
 msgstr "Copie locale non confirmée"
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive found on the embedded server"
-msgstr "Lecteur trouvé sur le serveur intégré"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive cached locally · some files may need a connection"
-msgstr "Lecteur en cache local · certains fichiers peuvent nécessiter une connexion"
-
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Aucune sauvegarde ni aucun appareil associé trouvé. Il s’agit peut-être de votre seule copie. La suppression de ce lecteur est irréversible."
@@ -16989,10 +16832,6 @@ msgstr "Aucune sauvegarde ni aucun appareil associé trouvé. Il s’agit peut-�
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "La suppression de ce lecteur est irréversible. Elle peut aussi supprimer des données sur les appareils associés et dans Cloud Vault."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server does not report active hosting for this drive."
-msgstr "Ce serveur ne signale aucun hébergement actif pour ce lecteur."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Server sync is off"
@@ -17005,14 +16844,6 @@ msgstr "Connectez un serveur pour synchroniser ce lecteur. Vous pouvez aussi ass
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No other devices connected."
 msgstr "Aucun autre appareil connecté."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer for this drive"
-msgstr "Pair à pair pour ce lecteur"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device · activity across all drives"
-msgstr "Appareil associé · activité sur tous les lecteurs"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Another account enabled Vault. Waiting for the first backup."
@@ -17055,10 +16886,6 @@ msgstr "Votre navigateur n’a jamais affiché la demande de clé d’accès. Es
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect to {0}"
 msgstr "Se connecter à {0}"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is only on this device."
-msgstr "Ce lecteur se trouve uniquement sur cet appareil."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "There is no backup."
@@ -17108,10 +16935,6 @@ msgstr "Des modifications dans {0} sont en attente"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
 msgstr "Elles ne peuvent pas être envoyées au serveur auquel vous êtes connecté et restent donc sur cet appareil. Ouvrez ce lecteur et revenez sur cette page pour voir de quel serveur elles ont besoin."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "A connected device may not have everything in this drive."
-msgstr "Un appareil connecté n’a peut-être pas tout le contenu de ce lecteur."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Server not found yet"
@@ -19280,3 +19103,61 @@ msgstr "Impossible de les lire depuis le serveur. Vérifiez votre connexion et r
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Basculer vers ce lecteur"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device. There is no backup."
+msgstr "Ce lecteur se trouve uniquement sur cet appareil. Il n’y a pas de sauvegarde."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Has this drive"
+msgstr "Contient ce lecteur"
+
+#. 0: amount
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
+msgid "From {0}"
+msgstr "À partir de {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes."
+msgstr "Ce serveur n’héberge pas ce lecteur et refuse donc ses modifications."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Turning this off keeps the drive in this browser. The copy on the server stays."
+msgstr "Si vous désactivez cette option, le lecteur reste dans ce navigateur. La copie sur le serveur est conservée."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Keeps this drive online, also when your devices are off. Our servers can read it."
+msgstr "Garde ce drive en ligne, même quand vos appareils sont éteints. Nos serveurs peuvent en lire le contenu."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A web address of its own"
+msgstr "Sa propre adresse web"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to your {0} account to check email recovery."
+msgstr "Connectez-vous à votre compte {0} pour vérifier la récupération par e-mail."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your key is stored, but signing in does not open it yet."
+msgstr "Votre clé est enregistrée, mais la connexion ne l’ouvre pas encore."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Only your passkey opens your stored key. A recovery code works in any browser."
+msgstr "Seule votre clé d’accès ouvre votre clé enregistrée. Un code de récupération fonctionne dans tous les navigateurs."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your backup is only in this browser, so a new device cannot get you back in."
+msgstr "Votre sauvegarde se trouve uniquement dans ce navigateur : un nouvel appareil ne vous permettrait pas de retrouver l’accès."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
+msgstr "Il n’y a pas de sauvegarde de votre clé. Si vous perdez tous vos appareils, vous perdez ce lecteur."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of this device"
+msgstr "ID de nœud de cet appareil"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of the server"
+msgstr "ID de nœud du serveur"

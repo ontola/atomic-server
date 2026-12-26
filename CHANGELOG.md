@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- **Sync & devices** has much less text, and offers Cloud Server once, with what it adds and the price. See the [browser changelog](browser/CHANGELOG.md).
 - My tasks: the "This week" tab is now **Time spent**. It lists every interval you timed per day, for any week, and you can make them shorter or longer, or delete them. See the [browser changelog](browser/CHANGELOG.md).
 - Flutter app: which sections you show on the home is now saved with your account instead of on the phone, so your other devices and the sidebar in the browser show the same ones. The order, and which ones are folded, stay as they are on each device.
 - Search in the web and desktop app puts matching drives near the top, and choosing one switches to it. See the [browser changelog](browser/CHANGELOG.md).

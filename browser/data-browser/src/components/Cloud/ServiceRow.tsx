@@ -86,16 +86,7 @@ export function ServiceRow({
           )}
         </TitleRow>
         <Tagline>{tagline}</Tagline>
-        {!on && points && points.length > 0 && (
-          <Points>
-            {points.map(point => (
-              <li key={point}>
-                <FaCheck aria-hidden />
-                <span>{point}</span>
-              </li>
-            ))}
-          </Points>
-        )}
+        {!on && points && <ServicePoints points={points} />}
         {status && (
           <StatusLine data-tone={status.tone}>
             <StatusDot $tone={status.tone} aria-hidden />
@@ -107,6 +98,20 @@ export function ServiceRow({
         {actions && <Actions>{actions}</Actions>}
       </Body>
     </Row>
+  );
+}
+
+/** What you get, as a checked list. */
+export function ServicePoints({ points }: { points: string[] }) {
+  return (
+    <Points>
+      {points.map(point => (
+        <li key={point}>
+          <FaCheck aria-hidden />
+          <span>{point}</span>
+        </li>
+      ))}
+    </Points>
   );
 }
 

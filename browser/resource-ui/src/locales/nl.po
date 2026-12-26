@@ -3739,10 +3739,6 @@ msgid "Sync now"
 msgstr "Nu synchroniseren"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Node ID"
-msgstr "Node-ID"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Local database"
 msgstr "Lokale database"
 
@@ -3839,9 +3835,7 @@ msgstr "Je werkruimte is hier"
 msgid "Bring your workspace over"
 msgstr "Je werkruimte overbrengen"
 
-#. 0: serverLabel(status.serverUrl ?? '')
 #. 0: device
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 msgid "Paired with {0}"
 msgstr "Gekoppeld met {0}"
@@ -4015,22 +4009,6 @@ msgstr "Een apparaat verbinden"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connect a device below first."
 msgstr "Verbind hieronder eerst een apparaat."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Pair another device to sync directly, or connect an always-on one to reach your data from anywhere."
-msgstr "Koppel een ander apparaat om rechtstreeks te synchroniseren, of verbind een apparaat dat altijd aanstaat om overal bij je gegevens te kunnen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connect an always-on device to back up your data and reach it from anywhere."
-msgstr "Verbind een apparaat dat altijd aanstaat om een back-up van je gegevens te maken en er overal bij te kunnen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on · in use"
-msgstr "Altijd aan · in gebruik"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on device"
-msgstr "Apparaat dat altijd aanstaat"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Scan this from that device"
@@ -4999,6 +4977,7 @@ msgstr "Bearer {0}"
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
 msgstr "Cloud Server"
 
@@ -5113,7 +5092,6 @@ msgid "Reconnect"
 msgstr "Opnieuw verbinden"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/helpers/browserPeerSync.ts
 msgid "Not connected"
 msgstr "Niet verbonden"
 
@@ -5121,9 +5099,7 @@ msgstr "Niet verbonden"
 msgid "Switch"
 msgstr "Wisselen"
 
-#. 0: accountAddressLabel ?? 'your account'
 #. 0: accountAddress(phase.account)
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Signed in as {0}."
 msgstr "Ingelogd als {0}."
@@ -5206,11 +5182,6 @@ msgstr "{0} mislukt: {1}"
 msgid "Sign in →"
 msgstr "Inloggen →"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, so this email gets you back in on a new device."
-msgstr "{0}. We bewaren je sleutel versleuteld, zodat je met deze e-mail weer toegang krijgt op een nieuw apparaat."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Set up email recovery"
 msgstr "Herstel via e-mail instellen"
@@ -5279,11 +5250,6 @@ msgstr "Opslaan…"
 msgid "Store it with {0}"
 msgstr "Opslaan bij {0}"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. Your backup is sealed in this browser and nowhere else, so it unlocks here but a new device could not get you back in."
-msgstr "{0}. Je back-up is alleen in deze browser versleuteld opgeslagen. Je kunt deze hier ontgrendelen, maar op een nieuw apparaat zou je geen toegang kunnen herstellen."
-
 #. 0: detail
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Could not delete: {0}"
@@ -5317,11 +5283,6 @@ msgstr "Herstellen uit Cloud Vault"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Only your passkey opens this account. If it isn't on this device, unlock on the one where you set it up and add a recovery code under Settings — that gets you in anywhere."
 msgstr "Alleen je passkey opent dit account. Als deze niet op dit apparaat staat, ontgrendel je het account op het apparaat waarop je de passkey hebt ingesteld en voeg je via Instellingen een herstelcode toe. Daarmee krijg je overal toegang."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but only your passkey opens it. A browser your passkey has not synced to cannot get you back in — a recovery code would."
-msgstr "{0}. We bewaren je sleutel versleuteld, maar alleen je passkey opent deze. Een browser waarmee je passkey niet is gesynchroniseerd kan je geen toegang geven, een herstelcode wel."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -7627,10 +7588,6 @@ msgstr "AI-instellingen…"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Gebruiker"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This workspace could not be read on this device. Try opening it again."
-msgstr "Deze werkruimte kon niet worden gelezen op dit apparaat. Probeer deze opnieuw te openen."
 
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
@@ -10206,10 +10163,6 @@ msgstr "Deelbare links en API-toegang"
 msgid "Search across everything"
 msgstr "Alles doorzoeken"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No need for another device to be awake"
-msgstr "Geen ander apparaat hoeft aan te staan"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing backed up to {0} yet"
@@ -10233,7 +10186,7 @@ msgstr "Abonnement beheren"
 msgid "Turn on Cloud Server"
 msgstr "Cloud Server inschakelen"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
 msgid "Upgrade to Cloud Server"
 msgstr "Upgraden naar Cloud Server"
 
@@ -10688,11 +10641,6 @@ msgstr "Bevestigen met je passkey"
 msgid "Confirm with your code"
 msgstr "Bevestigen met je code"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but signing in does not open it yet. Confirm once with your passkey or recovery code to turn that on."
-msgstr "{0}. We bewaren je sleutel versleuteld, maar inloggen opent deze nog niet. Bevestig één keer met je passkey of herstelcode om dat in te schakelen."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Turn it on"
 msgstr "Inschakelen"
@@ -10867,20 +10815,8 @@ msgid "That is not a server address."
 msgstr "Dat is geen serveradres."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Codes only route. Your key still decides what syncs."
-msgstr "Codes bepalen alleen de route. Je sleutel bepaalt nog steeds wat synchroniseert."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "An always-on device has an address. One you carry has a code."
-msgstr "Een apparaat dat altijd aanstaat heeft een adres. Een apparaat dat je meeneemt heeft een code."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Show this device"
 msgstr "Dit apparaat tonen"
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Paste a pairing code, or type the address of an always-on device."
-msgstr "Plak een koppelcode of typ het adres van een apparaat dat altijd aanstaat."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -11604,10 +11540,6 @@ msgid "Sync this drive with this server"
 msgstr "Deze drive synchroniseren met deze server"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Off stops server sync for this drive on this browser. The server’s existing copy and other devices are unchanged; browser sync can still connect open browsers."
-msgstr "Uit stopt serversynchronisatie voor deze drive in deze browser. De bestaande serverkopie en andere apparaten blijven ongewijzigd; browsersynchronisatie kan nog steeds geopende browsers verbinden."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Drive sync off"
 msgstr "Drive-synchronisatie uit"
 
@@ -11652,20 +11584,6 @@ msgstr "{0} heeft Cloud Server aan deze drive toegevoegd. Er wordt op je toestem
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This drive’s plan includes Cloud Server. It waits for your consent."
 msgstr "Het abonnement van deze drive bevat Cloud Server. Er wordt op je toestemming gewacht."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Sign in to your {0} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account."
-msgstr "Log in op je {0}-account om herstel via e-mail te controleren. Inloggen op deze drive met een passkey of secret verbindt niet vanzelf je cloudaccount."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. No recovery backup stored, so losing every device loses this drive."
-msgstr "{0}. Geen herstelback-up opgeslagen, dus als je alle apparaten kwijtraakt, verlies je deze drive."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Everything in Cloud Vault, plus a hosted drive on atomic.place, always online. Our servers process what you put here."
-msgstr "Alles van Cloud Vault, plus een gehoste drive op atomic.place, altijd online. Onze servers verwerken wat je hier plaatst."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "<0>Before you turn it on:</0> unlike Cloud Vault, Cloud Server stores a readable, unencrypted copy of this drive on our servers, so we can run search, shareable links and the API for it. Your sharing permissions still control who else sees it, and you can turn it off at any time."
@@ -12207,11 +12125,6 @@ msgstr "Wissel hier terug naar je vorige drive"
 
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Your account"
 msgstr "Je account"
 
@@ -12347,10 +12260,6 @@ msgstr "Hersteld, maar niet alles: {0}. Laad de pagina opnieuw om te zien wat is
 msgid "Encrypted backup of your data and files. Only you can read it."
 msgstr "Versleutelde back-up van je gegevens en bestanden. Alleen jij kunt deze lezen."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Files are included. They are encrypted on this device like everything else, and count toward this backup's Cloud Vault storage."
-msgstr "Bestanden zijn inbegrepen. Ze worden op dit apparaat versleuteld, net als al het andere, en tellen mee voor de Cloud Vault-opslag van deze back-up."
-
 #. 0: formatBytes(usage.reclaimable_bytes)
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "{0} of old history can be removed. Nothing you can see is lost."
@@ -12414,14 +12323,6 @@ msgid "<0/> Report"
 msgstr "<0/> Melden"
 
 #: ../data-browser/src/components/HostingHint.tsx
-msgid "Nothing keeps this drive online while your devices are off."
-msgstr "Niets houdt deze drive online als je apparaten uit staan."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Get an always-on server"
-msgstr "Neem een server die altijd aan staat"
-
-#: ../data-browser/src/components/HostingHint.tsx
 msgid "Browser sync has reached its limit of peer connections."
 msgstr "Browsersynchronisatie heeft de limiet van peerverbindingen bereikt."
 
@@ -12436,14 +12337,6 @@ msgstr "Wil je een eigen server?"
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get one hosted"
 msgstr "Laat er een hosten"
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Free browser sync is meant for small groups of up to 4 people."
-msgstr "Gratis browsersynchronisatie is bedoeld voor kleine groepen tot 4 mensen."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "For more people, use a Cloud Server"
-msgstr "Gebruik voor meer mensen een Cloud Server"
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
@@ -13058,16 +12951,8 @@ msgid "Show AI Chats panel"
 msgstr "Paneel ‘AI-chats’ tonen"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Deze server host deze drive niet en weigert daarom de wijzigingen. Stel Cloud Server in om deze hier te synchroniseren, of schakel synchronisatie uit om deze alleen op dit apparaat te bewaren."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
 msgstr "Hier niet gehost"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not used here"
-msgstr "Hier niet in gebruik"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import from other apps"
@@ -13238,11 +13123,6 @@ msgstr "Verbonden met 1 browser"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to {0} browsers"
 msgstr "Verbonden met {0} browsers"
-
-#. 0: browserPeers.relayed
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} relayed"
-msgstr "{0} via relay"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -16936,35 +16816,6 @@ msgid "Could not check the encrypted backup for this drive."
 msgstr "Kan de versleutelde back-up van deze drive niet controleren."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is available in local storage."
-msgstr "Deze drive is beschikbaar in de lokale opslag."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Server hosting is not confirmed for this drive."
-msgstr "Hosting op Cloud Server is voor deze drive niet bevestigd."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Server sync is configured for this drive."
-msgstr "Voor deze drive is serversynchronisatie ingesteld."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "You can sync this drive with another browser."
-msgstr "Je kunt deze drive synchroniseren met een andere browser."
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}."
-msgstr "Cloud Vault staat aan op {0}."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is on."
-msgstr "Cloud Vault staat aan."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "No local copy has been confirmed for this drive."
-msgstr "Er is geen lokale kopie van deze drive bevestigd."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Local storage is off"
 msgstr "Lokale opslag staat uit"
 
@@ -16980,14 +16831,6 @@ msgstr "Lokale database nog niet gereed"
 msgid "Local copy not confirmed"
 msgstr "Lokale kopie niet bevestigd"
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive found on the embedded server"
-msgstr "Drive gevonden op de ingebouwde server"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive cached locally · some files may need a connection"
-msgstr "Drive lokaal in de cache · voor sommige bestanden is een verbinding nodig"
-
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Geen back-up of gekoppeld apparaat gevonden. Dit is mogelijk je enige kopie. Je kunt het verwijderen van deze drive niet ongedaan maken."
@@ -16995,10 +16838,6 @@ msgstr "Geen back-up of gekoppeld apparaat gevonden. Dit is mogelijk je enige ko
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Je kunt het verwijderen van deze drive niet ongedaan maken. Ook gegevens op gekoppelde apparaten en in Cloud Vault kunnen hierdoor verdwijnen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server does not report active hosting for this drive."
-msgstr "Deze server meldt geen actieve hosting voor deze drive."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Server sync is off"
@@ -17011,14 +16850,6 @@ msgstr "Verbind met een server om deze drive te synchroniseren. Je kunt ook een 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No other devices connected."
 msgstr "Geen andere apparaten verbonden."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer for this drive"
-msgstr "Peer-to-peer voor deze drive"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device · activity across all drives"
-msgstr "Gekoppeld apparaat · activiteit van alle drives"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Another account enabled Vault. Waiting for the first backup."
@@ -17061,10 +16892,6 @@ msgstr "Je browser heeft de passkeyprompt nooit getoond. Probeer een andere mani
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect to {0}"
 msgstr "Verbinden met {0}"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is only on this device."
-msgstr "Deze drive staat alleen op dit apparaat."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "There is no backup."
@@ -17114,10 +16941,6 @@ msgstr "Sommige wijzigingen in {0} wachten"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
 msgstr "Ze kunnen niet naar de server waarmee je nu verbonden bent en blijven daarom op dit apparaat. Open die drive en ga terug naar deze pagina om te zien welke server ze nodig hebben."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "A connected device may not have everything in this drive."
-msgstr "Een verbonden apparaat heeft misschien niet alles van deze drive."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Server not found yet"
@@ -19286,3 +19109,61 @@ msgstr "Ze konden niet van de server worden gelezen. Controleer je verbinding en
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Wisselen naar deze drive"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device. There is no backup."
+msgstr "Deze drive staat alleen op dit apparaat. Er is geen back-up."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Has this drive"
+msgstr "Heeft deze drive"
+
+#. 0: amount
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
+msgid "From {0}"
+msgstr "Vanaf {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes."
+msgstr "Deze server host deze drive niet en weigert daarom de wijzigingen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Turning this off keeps the drive in this browser. The copy on the server stays."
+msgstr "Zet je dit uit, dan blijft de drive in deze browser. De kopie op de server blijft staan."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Keeps this drive online, also when your devices are off. Our servers can read it."
+msgstr "Houdt deze drive online, ook als je apparaten uit staan. Onze servers kunnen de inhoud lezen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A web address of its own"
+msgstr "Een eigen webadres"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to your {0} account to check email recovery."
+msgstr "Log in op je {0}-account om je herstel via e-mail te controleren."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your key is stored, but signing in does not open it yet."
+msgstr "Je sleutel is opgeslagen, maar inloggen opent hem nog niet."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Only your passkey opens your stored key. A recovery code works in any browser."
+msgstr "Alleen je passkey opent je opgeslagen sleutel. Een herstelcode werkt in elke browser."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your backup is only in this browser, so a new device cannot get you back in."
+msgstr "Je back-up staat alleen in deze browser, dus op een nieuw apparaat kom je er niet meer in."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
+msgstr "Er is geen back-up van je sleutel. Raak je al je apparaten kwijt, dan ben je deze drive kwijt."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of this device"
+msgstr "Node-ID van dit apparaat"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of the server"
+msgstr "Node-ID van de server"

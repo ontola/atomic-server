@@ -30,9 +30,7 @@ import { getCloudServerPrice } from '../helpers/managed/accountProviders';
 
 const show = async (
   drive?: string,
-  reason: React.ComponentProps<
-    typeof HostingHint
-  >['reason'] = 'no-always-on-device',
+  reason: React.ComponentProps<typeof HostingHint>['reason'] = 'own-server',
 ) => {
   await act(async () => {
     render(

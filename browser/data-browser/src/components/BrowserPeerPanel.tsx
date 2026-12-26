@@ -34,10 +34,5 @@ export function BrowserPeerPanel({ drive }: { drive?: string }) {
   if (status === /* @wc-ignore */ 'Too many peer sessions')
     return <HostingHint reason='peer-limit' drive={drive} />;
 
-  return (
-    <small role='status'>
-      <span>Browser sync · {status}</span>
-      <HostingHint reason='new-device' drive={drive} />
-    </small>
-  );
+  return <small role='status'>Browser sync · {status}</small>;
 }
