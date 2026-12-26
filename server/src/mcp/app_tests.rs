@@ -847,6 +847,7 @@ async fn a_try_says_what_it_could_not_tell() {
         ("go.onclick = () => { while (true) {} };", json!([{"see": "Here"}, {"press": "Go"}, {"see": "Here"}]), "as with an endless loop"),
         ("go.onclick = async () => { while (true) await null; };", json!([{"press": "Go"}]), "as with an endless loop"),
         ("while (true) {}", json!([{"press": "Go"}]), "as with an endless loop"),
+        ("go.onclick = () => { while (true) root.lastChild.innerHTML = '<b>x</b>'.repeat(50); };", json!([{"press": "Go"}]), "1. press \\\"Go\\\": "),
         // A canvas.
         ("root.append(document.createElement('canvas'));", json!([{"see": "Score"}]), "cannot read a canvas"),
         ("root.append(document.createElement('canvas'));", json!([{"drag": "canvas"}]), "no layout"),

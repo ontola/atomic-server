@@ -311,6 +311,8 @@ what was not saved. A wait moves the page's own clock and takes no time.
   so an app can make its own steps look good. `ok` is no judgement on somebody
   else's app.
 - A handler that keeps the page busy for 0.7 seconds is stopped and reported.
+  It must also have done a fixed amount of work by then, so a busy server does
+  not make a good app look like an endless loop.
   All steps together get 6 seconds, or what is left of the script.
 - Its time ends a try, not the runtime's fuel, so the steps taken by then are
   always reported.
