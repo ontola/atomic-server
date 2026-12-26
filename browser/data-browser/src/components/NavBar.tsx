@@ -17,6 +17,7 @@ import { useBackForward } from '../hooks/useNavigateWithTransition';
 import { sameDrive } from '../helpers/driveSubjects';
 import { useDrivePresentation } from './Drives/useDrivePresentation';
 import { useIsPrivateDrive } from '../hooks/useIsPrivateDrive';
+import { useItemTask } from './MyTasks/useTaskLink';
 import { useQueryTitle } from '@tomic/resource-ui/hooks/useQueryTitle';
 import { useSettings } from '../helpers/AppSettings';
 import { Button } from '@tomic/ui/components/Button';
@@ -746,7 +747,8 @@ const BreadCrumbInput = styled.input`
 
 /** Keep typing local until blur or Enter, so Escape really cancels the rename. */
 function EditableBreadcrumb({ resource }: { resource: Resource }) {
-  const queryTitle = useQueryTitle(resource);
+  const itemTitle = useItemTask(resource)?.title;
+  const fixedTitle = useQueryTitle(resource) ?? itemTitle;
   const privateDrive = useIsPrivateDrive(resource.subject);
   const [text, setText] = useTitle(resource, Infinity, {
     commit: true,
@@ -766,8 +768,8 @@ function EditableBreadcrumb({ resource }: { resource: Resource }) {
   // Its title is a raw id then; the page itself says what is wrong.
   if (resource.error) return null;
 
-  if (queryTitle || privateDrive || !canEdit)
-    return <BreadCrumbCurrent>{queryTitle ?? text}</BreadCrumbCurrent>;
+  if (fixedTitle || privateDrive || !canEdit)
+    return <BreadCrumbCurrent>{fixedTitle ?? text}</BreadCrumbCurrent>;
 
   if (original !== undefined) {
     return (

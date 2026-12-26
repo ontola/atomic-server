@@ -95,6 +95,7 @@ import {
   SaveQueuedError,
   unknownSubject,
   type ResourceReadState,
+  type SaveOptions,
 } from './resource.js';
 import {
   type SearchOpts,
@@ -8813,21 +8814,32 @@ export class Store {
   }
 
   /** The drive's Trash folder, created on first use. */
-  public getOrCreateTrashFolder(drive: string): Promise<string> {
-    return trashOps.getOrCreateTrashFolder(this, drive);
+  public getOrCreateTrashFolder(
+    drive: string,
+    opts?: SaveOptions,
+  ): Promise<string> {
+    return trashOps.getOrCreateTrashFolder(this, drive, opts);
   }
 
   /**
    * Parks a resource in the drive's Trash and remembers its old parent.
    * Throws for content-addressed properties; false when nothing was done.
    */
-  public trash(subject: string, drive: string): Promise<boolean> {
-    return trashOps.moveToTrash(this, subject, drive);
+  public trash(
+    subject: string,
+    drive: string,
+    opts?: SaveOptions,
+  ): Promise<boolean> {
+    return trashOps.moveToTrash(this, subject, drive, opts);
   }
 
   /** Moves a trashed resource back to where it came from (or the drive root). */
-  public restore(subject: string, drive: string): Promise<void> {
-    return trashOps.restoreFromTrash(this, subject, drive);
+  public restore(
+    subject: string,
+    drive: string,
+    opts?: SaveOptions,
+  ): Promise<void> {
+    return trashOps.restoreFromTrash(this, subject, drive, opts);
   }
 
   /**

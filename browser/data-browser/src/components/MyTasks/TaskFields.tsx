@@ -6,12 +6,14 @@ import {
   useArray,
   useCanWrite,
   useCurrentAgent,
+  useProperty,
   useString,
   useTitle,
   type Resource,
 } from '@tomic/react';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import AllProps from '@tomic/resource-ui/components/AllProps';
+import { AssignMeButton } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { ValueForm } from '@tomic/resource-ui/components/forms/ValueForm/index';
 import { SHOWN_ELSEWHERE_PROPS } from '@tomic/resource-ui/helpers/hiddenProperties';
 import {
@@ -54,11 +56,14 @@ export default function TaskFields({
   except = [],
   children,
   assigneesInComments,
+  partOf,
 }: {
   resource: Resource;
   except?: readonly string[];
   children?: ReactNode;
   assigneesInComments?: boolean;
+  /** A link to the document or comment this task stands for a part of. */
+  partOf?: ReactNode;
 }) {
   const [agent] = useCurrentAgent();
   const me = agent?.subject;
@@ -69,6 +74,7 @@ export default function TaskFields({
   const [legacy] = useString(resource, props.assignee);
   const [body] = useString(resource, props.body);
   const [people] = useArray(resource, props.assignees);
+  const assigneesProperty = useProperty(props.assignees);
   const [editingPeople, setEditingPeople] = useState(false);
   const [addingBody, setAddingBody] = useState(false);
   const parent = useParentTask(resource);
@@ -113,10 +119,12 @@ export default function TaskFields({
         </Row>
 
         {notice}
-        {parent && (
+        {(partOf || parent) && (
           <Line>
             <span>Part of</span>
-            <AtomicLink subject={parent.subject}>{parentTitle}</AtomicLink>
+            {partOf ?? (
+              <AtomicLink subject={parent!.subject}>{parentTitle}</AtomicLink>
+            )}
           </Line>
         )}
         {(canWrite || deadline) && (
@@ -163,6 +171,13 @@ export default function TaskFields({
                         <LuPlus aria-hidden />
                       )}
                     </IconButton>
+                  )}
+                  {canWrite && (
+                    <AssignMeButton
+                      resource={resource}
+                      property={assigneesProperty}
+                      me={me}
+                    />
                   )}
                 </Row>
               )}

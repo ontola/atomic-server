@@ -16,7 +16,9 @@ ends to check that the first and last messages clear the faded edges.
 Assigning people. `recentPeople.test.ts` covers membership, account and
 drive boundaries. `comment-assign.spec.ts` checks that the next assignment
 offers the last successful pick once. `doc-assign.spec.ts` and
-`table-row-comments.spec.ts` check initial focus. `my-tasks.spec.ts`
+`table-row-comments.spec.ts` check initial focus. `doc-assign.spec.ts` also
+opens an item's task and undoes a removal; `slashMenuKeys.test.ts` and
+`assignment.test.ts` cover Enter in the menus and undo with a real Loro doc. `my-tasks.spec.ts`
 checks keyboard selection in the task's drive and notification delivery.
 
 Tasks in search. `lib/src/host/tasks.rs` covers the state and details of a
