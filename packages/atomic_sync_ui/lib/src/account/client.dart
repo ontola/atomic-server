@@ -231,19 +231,23 @@ class AtomicAccountClient {
         authenticated: false,
         body: {'code_request': request._secret, 'code': code});
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      // A refused code is told in our own words, which are translated; the
+      // portal only knows English.
+      if (response.statusCode == 410) {
+        throw AtomicEmailCodeSpent(
+            'This code no longer works. Ask for a new email.');
+      }
+      if (response.statusCode == 401) {
+        throw StateError(
+            'That code is not right. Check the email and try again.');
+      }
       String? said;
       try {
         said = _errorOf(response);
       } on FormatException {
         // Not the portal's own answer; say it in our words.
       }
-      throw switch (response.statusCode) {
-        410 => AtomicEmailCodeSpent(
-            said ?? 'This code no longer works. Ask for a new email.'),
-        401 => StateError(
-            said ?? 'That code is not right. Check the email and try again.'),
-        _ => StateError(said ?? 'Could not sign in with the code'),
-      };
+      throw StateError(said ?? 'Could not sign in with the code');
     }
     _keepSessionOf(response);
   }

@@ -375,12 +375,13 @@ void main() {
       expect(
           await refusal(401, '{"error":"Wrong code."}'),
           isA<StateError>()
-              .having((e) => e.message, 'message', 'Wrong code.')
+              .having((e) => e.message, 'message',
+                  'That code is not right. Check the email and try again.')
               .having((e) => e is AtomicEmailCodeSpent, 'spent', isFalse));
       expect(
           await refusal(410, '{"error":"Too many tries."}'),
-          isA<AtomicEmailCodeSpent>()
-              .having((e) => e.message, 'message', 'Too many tries.'));
+          isA<AtomicEmailCodeSpent>().having((e) => e.message, 'message',
+              'This code no longer works. Ask for a new email.'));
       expect(
           await refusal(502, '<html>'),
           isA<StateError>().having((e) => e.message, 'message',

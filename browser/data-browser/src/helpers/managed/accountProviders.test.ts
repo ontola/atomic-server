@@ -137,12 +137,15 @@ it('tells a code that is no use anymore from a wrong one', async () => {
 
   refuse(401, { error: 'Wrong code.' });
   const wrong = await attempt();
-  expect(wrong.message).toBe('Wrong code.');
+  // In the app's own words, which are translated; the service's are not.
+  expect(wrong.message).toBe(
+    'That code is not right. Check the email and try again.',
+  );
   expect(wrong).not.toBeInstanceOf(EmailCodeSpentError);
 
   refuse(410, { error: 'Too many tries.' });
   const spent = await attempt();
-  expect(spent.message).toBe('Too many tries.');
+  expect(spent.message).toBe('This code no longer works. Ask for a new email.');
   expect(spent).toBeInstanceOf(EmailCodeSpentError);
 
   // Without a text of the service's, and without the service.

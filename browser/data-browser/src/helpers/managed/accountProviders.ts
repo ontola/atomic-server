@@ -192,7 +192,11 @@ export async function signInWithEmailCode(
         : res.status === 410
           ? 'This code no longer works. Ask for a new email.'
           : 'Could not sign in with the code. Try again.';
-    const message = typeof body?.error === 'string' ? body.error : fallback;
+    // A refused code is told in the app's language; the service only knows
+    // English.
+    const refused = res?.status === 401 || res?.status === 410;
+    const message =
+      !refused && typeof body?.error === 'string' ? body.error : fallback;
 
     throw res?.status === 410
       ? new EmailCodeSpentError(message)

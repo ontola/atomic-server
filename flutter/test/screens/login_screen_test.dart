@@ -162,7 +162,8 @@ void main() {
 
       await tester.enterText(codeField, '111111');
       await tester.pumpAndSettle();
-      expect(find.text('That code is wrong.'), findsOneWidget);
+      expect(find.text('That code is not right. Check the email and try again.'),
+          findsOneWidget);
       expect(await AccountStore.read(), isNull);
 
       await tester.enterText(codeField, '123 456');
@@ -179,13 +180,15 @@ void main() {
       final app = await sent(tester, answers: [refuse(410, 'Expired.'), ok]);
       await tester.enterText(codeField, '111111');
       await tester.pumpAndSettle();
-      expect(find.text('Expired.'), findsOneWidget);
+      expect(find.text('This code no longer works. Ask for a new email.'),
+          findsOneWidget);
       expect(codeField, findsNothing);
       expect(find.textContaining('Open the link sent to'), findsOneWidget);
 
       await tester.tap(find.text('Resend email'));
       await tester.pumpAndSettle();
-      expect(find.text('Expired.'), findsNothing);
+      expect(find.text('This code no longer works. Ask for a new email.'),
+          findsNothing);
       await tester.enterText(codeField, '222222');
       await tester.pumpAndSettle();
       expect(app.codes.last, {'code_request': 'CR2', 'code': '222222'});
