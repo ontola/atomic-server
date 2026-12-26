@@ -3048,7 +3048,7 @@ AI present: no localhost request before the click, an installed chat model picke
 no notice in the chat, the choice kept after a reload, and the offer to switch to
 atomic.place when Ollama does not answer. It also lets Ollama break a reply off
 twice, and goes on from there. The same for an answer that reached the limit of one
-answer, which is not asked again by itself. Ollama itself is mocked (`ollama-mock.ts`).
+answer, which is not asked again by itself. An edit that waits for a review leaves the input and its buttons free, on a desktop and a phone. Ollama itself is mocked (`ollama-mock.ts`).
 `ClientOnlyTransport.test.ts` runs replies on a fake Ollama stream: a step broken
 off once, twice, and after a tool call. `trimToContext.test.ts` runs a reply of 120
 steps and checks its size, its call and result pairs, and what is never left out.
@@ -4737,7 +4737,7 @@ Cloud Vault in the Flutter app: `packages/atomic_sync_flutter/rust/src/api/vault
 
 Building an app with the assistant: `chatWork.test.ts` covers when the person is taken along (not after they navigated, not with following off), which app a new table goes under and the `building-since` renewals of a reply; `placeTable.test.ts` a table under the app, under a given parent, and a repeated request for the same table; `useAppBuilding.test.tsx` the change from building to ready and to stopped. `app-building.spec.ts` runs a scripted Ollama against a drive without a server: create the app and a second table at once, the loading screen, broken code, working code, the full-page chat that moves to the sidebar, a reply that is stopped, and a new version that opens by itself unless somebody is typing in the app (`viewClient.test.js` covers what counts as typing). A real model is not tested.
 
-Trying out an app (`try_app`): `appTry.test.ts` covers the order of steps, what counts as failed or as unknown, waiting for a text, opening again on the same store and the saved rows by name; `checkDriver.test.ts` finding buttons and fields by label, typing, keys and what cannot be done. In a real frame, `app-building.spec.ts` saves in two tables and opens again, finds an app that forgets, drags with pointer capture, with drag and drop, and over a canvas, and answers a question of chance against the clock. `checkClock.test.ts` covers the numbers that are the same in every try and the time that can be skipped. Not covered: chance and timers at the top level of an app's code (it loads before the check does), touch events, Safari and Firefox.
+Trying out an app (`try_app`): `appTry.test.ts` covers the order of steps, what counts as failed or as unknown, waiting for a text, opening again on the same store and the saved rows by name; `checkDriver.test.ts` finding buttons and fields by label, typing, keys, handlers in the HTML that never run, and what cannot be done. `useAtomicTools.tryApp.test.tsx` covers the count of failed tries of the same code. In a real frame, `app-building.spec.ts` saves in two tables and opens again, finds an app that forgets, drags with pointer capture, with drag and drop, and over a canvas, and answers a question of chance against the clock. `checkClock.test.ts` covers the numbers that are the same in every try and the time that can be skipped. Not covered: chance and timers at the top level of an app's code (it loads before the check does), touch events, Safari and Firefox.
 
 `browser/e2e/live/` lets a real model in Ollama build apps (`pnpm test-live-ai`) and is no test: it never runs in `test-e2e` or CI. `MODEL=fake` tries the suite itself.
 
