@@ -202,7 +202,7 @@ const columnSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "For 'select' columns only: true when one row can have several options (labels, topics). By default a row has one (a status, a category).",
+      "For 'select' and 'relation' columns: true when one row can have several (labels, the people a cost is for). By default it has one.",
     ),
   min: z
     .number()
@@ -384,7 +384,7 @@ const blockSpecSchema = z.object({
     ),
   measure: measureSchema
     .optional()
-    .describe("What a 'stat' or 'chart' block measures."),
+    .describe("Required for a 'stat' or 'chart' block: what it measures."),
   chartBy: chartBySchema.optional().describe("Required for a 'chart' block."),
   text: z.string().optional().describe("A 'text' block's markdown body."),
   button: quickAddSchema
@@ -777,7 +777,7 @@ export function useAtomicMCPTools({
       }),
       [TOOL_NAMES.LIST_TABLE_TEMPLATES]: tool({
         description:
-          'List the ready-made table templates. This is the FIRST thing to try when someone asks for a screen backed by their data — an issue tracker, a CRM, project tasks, expenses, a reading list and a dozen others already exist, complete with their kanban and calendar views, computed columns and totals. Start from one when it fits and adapt it with add_table_columns and configure_view, rather than deriving the same schema from scratch or, worse, writing it by hand as an app.',
+          'List the ready-made table templates: an issue tracker, a CRM, project tasks, expenses, a reading list and a dozen others, complete with views, computed columns and totals. The FIRST thing to try when someone wants to keep a list of something. For an app, or a tool to do something with, use create_app instead.',
         inputSchema: z.object({}),
         execute: async () => {
           return tableTemplates()
@@ -1034,7 +1034,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CREATE_DASHBOARD]: tool({
         description:
-          'Create a dashboard over existing tables in ONE call: its blocks and their layout. A dashboard is the overview a table cannot give — a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist. Blocks are laid out left to right in twelfths automatically.',
+          'Create a dashboard over existing tables in ONE call, when the user asks for an overview: a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist. Blocks are laid out left to right in twelfths automatically.',
         inputSchema: z.object({
           name: z.string().describe('The display name of the dashboard.'),
           parent: z
