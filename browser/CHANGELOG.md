@@ -4,6 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- When an app the assistant makes looks bare because its styles reach nothing, the assistant hears that, with the likely cause. The same goes for code that uses `eval`: it now hears that this does not work and what to do instead, not a message about a security policy.
+- An app can keep a number, yes or no, or a list as a personal setting (`store.ui.setPreference`), not just text. If a setting cannot be kept, the error says why.
+- A new app that you make yourself with **New app** no longer lists the saved views of its table as if they were rows. Apps the assistant makes do not either.
+- Ask the assistant for an app about a table you already have, and it is told to use the rows of that table, not to copy them. It also lets you change and delete what you can add.
+
 - A model in Ollama that can think now does so when it answers in the assistant chat. Apps it builds work more often that way. Chat titles, summaries and other small jobs stay without thinking, so those are as quick as before.
 - "Review edits" is now part of the assistant chat, above the input. It used to lie on top of the Send button, and on top of other pages.
 - When an app in a drive without a server tries to save something its table does not allow, nothing is kept. Before, you saw an error but the row was there after a reload.
