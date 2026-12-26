@@ -29,6 +29,7 @@ export type Reply = {
 export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
   const requests: {
     options?: { num_ctx?: number; num_predict?: number };
+    think?: boolean;
     messages: Message[];
   }[] = [];
   const waiting: (() => void)[] = [];
@@ -48,7 +49,10 @@ export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
 
     if (request.url === '/api/show')
       return response.end(
-        JSON.stringify({ model_info: { 'qwen3.context_length': 262_144 } }),
+        JSON.stringify({
+          model_info: { 'qwen3.context_length': 262_144 },
+          capabilities: ['completion', 'tools', 'thinking'],
+        }),
       );
 
     const body = JSON.parse(raw);

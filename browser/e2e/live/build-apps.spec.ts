@@ -101,7 +101,7 @@ for (const [n, { id, messages }] of chosen.entries())
       MODEL === 'fake' ? await fakeModel(n, () => freeze(page)) : undefined;
     const proxy = await ollamaProxy(fake?.url ?? OLLAMA, {
       folder,
-      think: THINK === '1',
+      think: THINK ? THINK === '1' : undefined,
       log,
     });
     let crashed = false;
@@ -222,7 +222,9 @@ function save(result: CaseResult) {
     OUT,
     [
       MODEL,
-      `thinking ${THINK === '1' ? 'on' : 'off'}`,
+      THINK
+        ? `thinking forced ${THINK === '1' ? 'on' : 'off'}`
+        : 'thinking as the app asks',
       `${MINUTES} min per message`,
       ...(Number.isFinite(TOTAL_MINUTES)
         ? [`${TOTAL_MINUTES} min in all`]

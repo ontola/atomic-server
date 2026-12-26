@@ -7,6 +7,8 @@ import { join } from 'node:path';
 export interface Turn {
   turn: number;
   contextLength?: number;
+  /** Whether it was asked to think. */
+  think: boolean;
   /** Whether tools were offered: without them it is a summary, not an answer. */
   withTools: boolean;
   text: string;
@@ -48,7 +50,16 @@ const seconds = (ns?: number) => ns && Math.round(ns / 1e8) / 10;
 /** Sits between the app and Ollama, and keeps every request and answer. */
 export async function ollamaProxy(
   ollama: string,
-  { folder, think, log }: { folder: string; think: boolean; log: Log },
+  {
+    folder,
+    think,
+    log,
+  }: {
+    folder: string;
+    /** Left out, it is what the app asks for. */
+    think?: boolean;
+    log: Log;
+  },
 ) {
   const turns: Turn[] = [];
   const results: ToolResult[] = [];
@@ -96,8 +107,8 @@ export async function ollamaProxy(
     if (chat) {
       const sent = JSON.parse(body);
 
-      if (think) {
-        sent.think = true;
+      if (think !== undefined) {
+        sent.think = think;
         body = JSON.stringify(sent);
       }
 
@@ -105,6 +116,7 @@ export async function ollamaProxy(
       turn = {
         turn: ++asked,
         contextLength: sent.options?.num_ctx,
+        think: sent.think === true,
         withTools: (sent.tools?.length ?? 0) > 0,
         text: '',
         calls: [],

@@ -5,6 +5,7 @@ import { useAISettings } from '@components/AI/AISettingsContext';
 
 type OllamaShowResponse = {
   parameters?: string;
+  capabilities?: string[];
   model_info?: Record<string, unknown>;
 };
 
@@ -31,7 +32,13 @@ interface Limits {
   num_predict: number;
 }
 
-const knownLimits = new Map<string, Promise<Limits>>();
+interface Known {
+  limits: Limits;
+  /** Asking a model to think that can't is an error. */
+  canThink: boolean;
+}
+
+const knownModels = new Map<string, Promise<Known>>();
 
 /** The limit in the Modelfile, else ours. There, -1 is no limit. */
 export function answerLengthFromShow(data: OllamaShowResponse): number {
@@ -55,11 +62,12 @@ export function contextLengthFromShow(data: OllamaShowResponse): number {
   return Math.min(most ?? MAX_OLLAMA_CONTEXT, MAX_OLLAMA_CONTEXT);
 }
 
-/** The limits of a model: sent with every request. The context is also shown to
- *  the person and used to decide when to compact. Asked once per model. */
-function ollamaLimits(url: string, modelId: string): Promise<Limits> {
+/** What Ollama says of a model. The limits are sent with every request; the
+ *  context is also shown to the person and used to decide when to compact.
+ *  Asked once per model. */
+function aboutModel(url: string, modelId: string): Promise<Known> {
   const key = `${url}:${modelId}`;
-  const known = knownLimits.get(key);
+  const known = knownModels.get(key);
 
   if (known) return known;
 
@@ -74,18 +82,27 @@ function ollamaLimits(url: string, modelId: string): Promise<Limits> {
       const data: OllamaShowResponse = await response.json();
 
       return {
-        num_ctx: contextLengthFromShow(data),
-        num_predict: answerLengthFromShow(data),
+        limits: {
+          num_ctx: contextLengthFromShow(data),
+          num_predict: answerLengthFromShow(data),
+        },
+        canThink: data.capabilities?.includes('thinking') ?? false,
       };
     })
     .catch(() => {
       // Ask again next time.
-      knownLimits.delete(key);
+      knownModels.delete(key);
 
-      return { num_ctx: MAX_OLLAMA_CONTEXT, num_predict: MAX_OLLAMA_ANSWER };
+      return {
+        limits: {
+          num_ctx: MAX_OLLAMA_CONTEXT,
+          num_predict: MAX_OLLAMA_ANSWER,
+        },
+        canThink: false,
+      };
     });
 
-  knownLimits.set(key, asked);
+  knownModels.set(key, asked);
 
   return asked;
 }
@@ -139,8 +156,15 @@ function fetchHearing(onError: (error: string) => void): typeof fetch {
  * reply goes on from there by itself. A second time is an error, and so is the
  * first after a long wait: it may have been cut off for its length, and would
  * be again.
+ *
+ * With `think` it thinks before it answers, if it can. Building an app goes much
+ * better that way. Left out it does not, for what has to be quick.
  */
-export function ollamaModel(url: string, modelId: string) {
+export function ollamaModel(
+  url: string,
+  modelId: string,
+  { think = false }: { think?: boolean } = {},
+) {
   let error: string | undefined;
   const provider = createOllama({
     baseURL: `${url}/api`,
@@ -207,6 +231,7 @@ export function ollamaModel(url: string, modelId: string) {
       },
       transformParams: async ({ params }) => {
         const own = params.providerOptions?.ollama;
+        const { limits, canThink } = await aboutModel(url, modelId);
 
         return {
           ...params,
@@ -214,9 +239,10 @@ export function ollamaModel(url: string, modelId: string) {
             ...params.providerOptions,
             ollama: {
               ...own,
+              think: think && canThink,
               options: {
                 ...(own?.options as object | undefined),
-                ...(await ollamaLimits(url, modelId)),
+                ...limits,
               },
             },
           },
@@ -236,8 +262,8 @@ export function useOllamaModelContextLength(
   useEffect(() => {
     if (!key || !url || !modelId) return;
     let live = true;
-    void ollamaLimits(url, modelId).then(({ num_ctx }) => {
-      if (live) setFound({ key, length: num_ctx });
+    void aboutModel(url, modelId).then(({ limits }) => {
+      if (live) setFound({ key, length: limits.num_ctx });
     });
 
     return () => {

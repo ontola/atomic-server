@@ -219,6 +219,29 @@ export async function modelMessagesWithToolRecovery(
     : history;
 }
 
+/**
+ * Leaves out what a local model thought before the last message of the person.
+ * Qwen and others are made to get back only the thinking of the tool loop they
+ * are in: Ollama asks for that, and it is what the loop itself sends along.
+ */
+export function withoutEarlierThinking(
+  messages: ModelMessage[],
+): ModelMessage[] {
+  const last = messages.findLastIndex(({ role }) => role === 'user');
+
+  return messages.flatMap((message, i): ModelMessage[] => {
+    if (
+      i > last ||
+      message.role !== 'assistant' ||
+      typeof message.content === 'string'
+    )
+      return [message];
+    const content = message.content.filter(part => part.type !== 'reasoning');
+
+    return content.length > 0 ? [{ ...message, content }] : [];
+  });
+}
+
 export function toolPartValues(part: ToolUIPart | DynamicToolUIPart): {
   [ai.properties.toolName]: string;
   [ai.properties.toolId]: string;

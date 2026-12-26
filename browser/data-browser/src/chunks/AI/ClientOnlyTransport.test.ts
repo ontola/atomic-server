@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { AIProvider } from '@components/AI/aiContstants';
 import { ClientOnlyTransport } from './ClientOnlyTransport';
+import type { AtomicUIMessage } from './types';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -27,7 +28,7 @@ it('answers a voice task with Ollama when that is the chosen provider', async ()
       model: { id: 'qwen:test', provider: AIProvider.Ollama },
       selectedAgent: { systemPrompt: '' },
       tools: {},
-      addContextToMessages: async (messages: unknown) => messages,
+      addContextToMessages: async (given: unknown) => given,
     } as unknown as ConstructorParameters<typeof ClientOnlyTransport>[0],
     () => 'id',
     async prompt => prompt,
@@ -47,6 +48,7 @@ it('answers a voice task with Ollama when that is the chosen provider', async ()
 });
 
 describe('Ollama in a chat', () => {
+  let port = 20_000;
   type Line = Record<string, unknown>;
   const says = (message: object): Line => ({
     model: 'qwen:test',
@@ -67,10 +69,17 @@ describe('Ollama in a chat', () => {
   };
 
   /** Runs a reply for which Ollama answers these lines, a list per step. */
-  async function reply(answers: Line[][], tools: ToolSet = {}, more = {}) {
+  async function reply(
+    answers: Line[][],
+    tools: ToolSet = {},
+    { show = {}, ...more }: Record<string, unknown> = {},
+    messages: AtomicUIMessage[] = [
+      { id: '1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
+    ],
+  ) {
     const bodies: string[] = [];
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      if (String(url).endsWith('/api/show')) return Response.json({});
+      if (String(url).endsWith('/api/show')) return Response.json(show);
       const lines = answers[bodies.length] ?? [done];
       bodies.push(String(init.body));
 
@@ -87,11 +96,12 @@ describe('Ollama in a chat', () => {
 
     const transport = new ClientOnlyTransport(
       {
-        ollamaURL: 'http://localhost:11434',
+        // Asked once per model, so each test has its own.
+        ollamaURL: `http://localhost:${++port}`,
         model: { id: 'qwen:test', provider: AIProvider.Ollama },
         selectedAgent: { systemPrompt: '' },
         tools,
-        addContextToMessages: async (messages: unknown) => messages,
+        addContextToMessages: async (given: unknown) => given,
         ...more,
       } as unknown as ConstructorParameters<typeof ClientOnlyTransport>[0],
       () => 'id',
@@ -101,9 +111,7 @@ describe('Ollama in a chat', () => {
       trigger: 'submit-message',
       chatId: 'chat',
       messageId: undefined,
-      messages: [
-        { id: '1', role: 'user', parts: [{ type: 'text', text: 'Hi' }] },
-      ],
+      messages,
       abortSignal: new AbortController().signal,
     });
     const chunks: UIMessageChunk[] = [];
@@ -191,5 +199,57 @@ describe('Ollama in a chat', () => {
     expect(bodies).toHaveLength(steps + 1);
     expect(Math.max(...bodies.map(body => body.length))).toBeLessThan(48_000);
     expect(bodies.at(-1)).toContain('call look again');
+  });
+
+  const thought = (text: string, answer: string) => ({
+    id: answer,
+    role: 'assistant' as const,
+    parts: [
+      { type: 'reasoning' as const, text },
+      { type: 'text' as const, text: answer },
+    ],
+  });
+  const asks = (text: string) => ({
+    id: text,
+    role: 'user' as const,
+    parts: [{ type: 'text' as const, text }],
+  });
+
+  it('thinks, and gets back what it thought in this reply only', async () => {
+    const { bodies } = await reply(
+      [
+        [says({ thinking: 'First look' }), calls('look', {}), done],
+        [says({ content: 'There.' }), done],
+      ],
+      { look: tool({ inputSchema: z.object({}), execute: async () => 'x' }) },
+      { show: { capabilities: ['thinking'] } },
+      [asks('Hi'), thought('An older thought', 'Hello'), asks('Look')],
+    );
+    const [first, second] = bodies.map(body => JSON.parse(body));
+
+    expect(first.think).toBe(true);
+    expect(bodies.join()).not.toContain('An older thought');
+    expect(first.messages.at(-2)).toMatchObject({ content: 'Hello' });
+    expect(second.messages.at(-2)).toMatchObject({
+      role: 'assistant',
+      thinking: 'First look',
+    });
+  });
+
+  it('counts what it thinks as part of the context, and leaves out the oldest', async () => {
+    const steps = 12;
+    const { bodies } = await reply(
+      Array.from({ length: steps }, (_, i) => [
+        says({ thinking: `Thought ${i}. ${'Hmm. '.repeat(1800)}` }),
+        calls('look', {}),
+        done,
+      ]),
+      { look: tool({ inputSchema: z.object({}), execute: async () => 'x' }) },
+      { contextLength: 16_000 },
+    );
+
+    expect(Math.max(...bodies.map(body => body.length))).toBeLessThan(48_000);
+    expect(bodies.at(-1)).not.toContain('Thought 0.');
+    expect(bodies.at(-1)).toContain('Thought 11.');
   });
 });

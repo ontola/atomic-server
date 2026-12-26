@@ -24,7 +24,7 @@ that no server hosts.
 | `TOTAL_MINUTES` | no limit                 | for the whole run, see below                   |
 | `STOP_FILE`     | none                     | no case starts while this file is there        |
 | `CHROME`        | downloads Chromium       | path of an installed Chrome or Chromium to use |
-| `THINK`         | off                      | `1` lets the model think                       |
+| `THINK`         | what the app asks for    | `1` makes the model think, `0` stops it        |
 | `OUT`           | `.e2e-runs/live-<time>`  | where the results go                           |
 | `OLLAMA`        | `http://127.0.0.1:11434` |                                                |
 
@@ -38,7 +38,7 @@ is already there.
 
 The run ends with `summary.md` for all cases, short enough to paste. It is
 written after each case. It also says which commit this was, whether the model
-could think, and which cases were skipped and why. A folder per case has
+thought, and which cases were skipped and why. A folder per case has
 `log.jsonl`, every request and answer (`turn-*`), screenshots, `drive.txt` and
 the code of the app (`app-*.js`).
 

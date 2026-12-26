@@ -106,7 +106,7 @@ function caseLines({ id, answers, apps, tree, trouble }: CaseResult): string[] {
       const highest = Math.max(0, ...each.turns.map(t => t.promptTokens));
       const tokens = each.turns.reduce((sum, t) => sum + t.tokens, 0);
 
-      return `- message ${i + 1}: ${each.minutes.toFixed(1)} min, ${each.turns.length} turns, ${tokens} tokens out, highest prompt ${highest} of ${each.turns[0]?.contextLength ?? '?'}`;
+      return `- message ${i + 1}: ${each.minutes.toFixed(1)} min, ${each.turns.length} turns, ${tokens} tokens out, highest prompt ${highest} of ${each.turns[0]?.contextLength ?? '?'}, thinking ${each.turns.some(t => t.think) ? 'on' : 'off'}`;
     }),
     ...(trouble ? [`- suite: ${short(trouble, 200)}`] : []),
     ...(apps.length === 0 ? [`- ${withoutApp(tree)}`] : []),

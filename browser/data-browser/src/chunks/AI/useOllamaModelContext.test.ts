@@ -77,3 +77,35 @@ it('sends that context with every call, and asks for it once', async () => {
     num_predict: MAX_OLLAMA_ANSWER,
   });
 });
+
+it.each([
+  // What we ask for, what the model can, what is sent.
+  [true, ['completion', 'tools', 'thinking'], true],
+  [true, ['completion', 'tools'], false],
+  [true, undefined, false],
+  [undefined, ['completion', 'thinking'], false],
+])(
+  'lets a model think only when asked, and when it can (%s, %s)',
+  async (think, capabilities, sent) => {
+    let body: Record<string, unknown> = {};
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      if (String(url).endsWith('/api/show'))
+        return Response.json({ capabilities });
+      body = JSON.parse(String(init.body));
+
+      return Response.json({
+        model: 'qwen3',
+        created_at: '2026-12-25T00:00:00Z',
+        message: { role: 'assistant', content: 'Hi' },
+        done: true,
+      });
+    });
+    const url = `http://think-${think}-${capabilities?.length}.test`;
+    await generateText({
+      model: ollamaModel(url, 'qwen3', { think }),
+      prompt: 'Hello',
+    });
+
+    expect(body.think).toBe(sent);
+  },
+);

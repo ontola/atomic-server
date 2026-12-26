@@ -8,7 +8,10 @@ import {
   type ToolSet,
   type UIMessageChunk,
 } from 'ai';
-import { modelMessagesWithToolRecovery } from './toolHistory';
+import {
+  modelMessagesWithToolRecovery,
+  withoutEarlierThinking,
+} from './toolHistory';
 import { batchDeltas } from './batchDeltas';
 import { usageMetadata } from './usageMetadata';
 import { trimToContext, type Trimmed } from './trimToContext';
@@ -119,9 +122,14 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     const system = await this._prepareSystemPrompt(agent.systemPrompt);
     const trim = await this.keepWithinContext(system);
 
+    const messages = await modelMessagesWithToolRecovery(transformedMessages);
+
     const result = streamText({
-      messages: await modelMessagesWithToolRecovery(transformedMessages),
-      model: this.getModel(this.options.model),
+      messages:
+        this.options.model.provider === AIProvider.Ollama
+          ? withoutEarlierThinking(messages)
+          : messages,
+      model: this.getModel(this.options.model, { think: true }),
       system,
       tools: this.options.tools,
       abortSignal,
@@ -168,7 +176,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
       : undefined;
   }
 
-  private getModel(model: AIModelIdentifier) {
+  private getModel(model: AIModelIdentifier, { think = false } = {}) {
     if (model.provider === AIProvider.Hosted)
       return createHostedModel(model.id);
 
@@ -192,7 +200,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     }
 
     if (model.provider === AIProvider.Ollama && this.options.ollamaURL) {
-      return ollamaModel(this.options.ollamaURL, model.id);
+      return ollamaModel(this.options.ollamaURL, model.id, { think });
     }
 
     throw new Error('Invalid model provider');
