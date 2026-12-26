@@ -124,14 +124,15 @@ pub static DIAL_GATE: LazyLock<DialGate> = LazyLock::new(DialGate::default);
 
 /// Peers that answered but refused a drive, such as a server that does not host
 /// it, or a device that does not have it or may not share it with us. Keyed by
-/// peer and drive, with the same backoff: asking again within seconds rechecks
+/// peer, drive and our own agent, whom the answer was about, with the same backoff: asking again within seconds rechecks
 /// the whole drive to hear the same answer. Only a dial that somebody asked for
 /// ignores it.
 pub static REFUSED_DRIVES: LazyLock<DialGate> = LazyLock::new(DialGate::default);
 
-/// The key of `drive` with `peer` in [`REFUSED_DRIVES`].
-pub fn drive_key(peer: &str, drive: &str) -> String {
-    format!("{peer} {}", crate::Subject::from(drive).pure_id())
+/// The key in [`REFUSED_DRIVES`] of `drive` with `peer`, asked for as `agent`.
+pub fn drive_key(peer: &str, drive: &str, agent: Option<&str>) -> String {
+    let id = |subject: &str| crate::Subject::from(subject).pure_id();
+    format!("{peer} {} {}", id(drive), agent.map(id).unwrap_or_default())
 }
 
 /// Forget which peers were unreachable or refused a drive: dial them again on
@@ -189,6 +190,17 @@ mod tests {
         assert_eq!(g.begin("a", t0, false).err(), Some(Skip::InFlight));
         drop(first);
         assert!(g.begin("a", t0, false).is_ok());
+    }
+
+    #[test]
+    fn a_refusal_is_about_the_agent_that_asked() {
+        let key = |agent| drive_key("peer", "atomic:drive", agent);
+        let (g, t0) = (DialGate::default(), Instant::now());
+        g.record_failure(&key(Some("atomic:agent:a")), t0);
+        assert!(g.backoff_left(&key(Some("atomic:agent:a")), t0).is_some());
+        for other in [Some("atomic:agent:b"), None] {
+            assert!(g.backoff_left(&key(other), t0).is_none());
+        }
     }
 
     #[test]

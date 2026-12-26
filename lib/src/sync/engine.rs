@@ -2077,8 +2077,8 @@ pub async fn handle_sync_vv_reconcile(
     };
     let mut remove = Vec::new();
     let mut remove_commits = HashMap::new();
-    // Something the peer has is gone here, and no signed deletion says so.
-    let mut left_out = false;
+    // What the peer has and is gone here, while no signed deletion says so.
+    let mut left_out = 0;
     // A destroyed subject has no resource left to `check_read` against, so
     // the signed destroy envelope is gated on read access to the drive being
     // synced. Computed once, lazily: most reconciles carry no tombstones.
@@ -2191,7 +2191,7 @@ pub async fn handle_sync_vv_reconcile(
             if wire.unsigned_removals || remove_commits.contains_key(&key) {
                 remove.push(key);
             } else {
-                left_out = true;
+                left_out += 1;
             }
         } else if held_in_another_drive(store, &subject, drive).await {
             // The import would refuse a resource stamped with another drive.
@@ -2210,9 +2210,11 @@ pub async fn handle_sync_vv_reconcile(
     // drive tree it happens to hold, or a file whose blob we lack) and its
     // push is then refused as a whole. A drive we have never stored is left
     // alone: `import_sync_push` bootstraps it.
+    let mut not_accepted = false;
     if !pull.is_empty() {
         if let Ok(drive_resource) = store.get_resource(&drive_subject).await {
             if !may_accept_drive_write(store, &drive_resource, agent, trust_owned).await {
+                not_accepted = true;
                 tracing::debug!(
                     "SYNC: drive {} — agent {:?} may not write, not asking for {} subjects",
                     drive,
@@ -2225,9 +2227,17 @@ pub async fn handle_sync_vv_reconcile(
         }
     }
 
-    // An empty `SYNC_DIFF` would read as an exchange that failed. There is
-    // nothing to exchange, so say that, unless the whole drive is gone here.
-    if left_out && pull.is_empty() && push_entries.is_empty() && remove.is_empty() {
+    if left_out > 0 {
+        tracing::info!(
+            "SYNC: drive {drive} — not naming {left_out} resources that are gone here without a \
+             signed deletion"
+        );
+    }
+    // An empty `SYNC_DIFF` reads as an exchange that failed. There is nothing
+    // to exchange, so say that, unless the whole drive is gone here or the peer
+    // has changes that it may not write.
+    let nothing_to_move = pull.is_empty() && push_entries.is_empty() && remove.is_empty();
+    if left_out > 0 && nothing_to_move && !not_accepted {
         return vec![if not_held_here {
             drive_not_held_error(drive, wire)
         } else {
@@ -5432,7 +5442,43 @@ mod bootstrap_and_sub_tests {
         );
         let server = device.with_unsigned_removals();
         let named = decode_diff(ask(&drive, &[&unsigned], server).await);
-        assert_eq!(named.remove, [unsigned]);
+        assert_eq!(named.remove, std::slice::from_ref(&unsigned));
+
+        // A reader's own change is not taken, so it must not hear "in sync".
+        let mut reader = db.get_resource(&drive.as_str().into()).await.unwrap();
+        reader
+            .set_unsafe(
+                crate::urls::READ.into(),
+                crate::Value::ResourceArray(vec![crate::urls::PUBLIC_AGENT.into()]),
+            )
+            .unwrap();
+        reader.save_locally(&db).await.unwrap();
+        let mut theirs = build_drive_vvs(
+            &db,
+            &collect_drive_subjects(&db, &drive.as_str().into()).await,
+        );
+        theirs.insert(
+            unsigned.clone(),
+            std::collections::HashMap::from([("1".to_string(), 1)]),
+        );
+        let public = ForAgent::Public;
+        let answer = |theirs: std::collections::HashMap<
+            String,
+            std::collections::HashMap<String, i32>,
+        >| {
+            let (db, drive, public) = (&db, &drive, &public);
+            async move {
+                handle_sync_vv_reconcile(drive, "", 2, || theirs, None, db, public, device, false)
+                    .await
+            }
+        };
+        assert_eq!(
+            answer(theirs.clone()).await,
+            [protocol::encode_sync_ok(&drive)]
+        );
+        theirs.get_mut(&drive).unwrap().insert("7".to_string(), 5);
+        let refused = decode_diff(answer(theirs).await);
+        assert!(refused.pull.is_empty() && refused.remove.is_empty());
 
         // A drive that is gone as a whole is not level with the peer's copy.
         let other = db.create_drive("Other").await.unwrap();

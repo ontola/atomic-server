@@ -2665,7 +2665,11 @@ async fn dial_and_sync(
     }
 
     use super::dial_gate::REFUSED_DRIVES;
-    let refusal_key = super::dial_gate::drive_key(&remote_key, drive);
+    let own_agent = store
+        .get_default_agent()
+        .ok()
+        .map(|a| a.subject.to_string());
+    let refusal_key = super::dial_gate::drive_key(&remote_key, drive, own_agent.as_deref());
     let remote_short = &node_id.to_string()[..node_id.to_string().len().min(16)];
     // Also with `force`, and before it closes a link that works: an app that
     // looks for a missing drive by itself forces a dial over a live link.

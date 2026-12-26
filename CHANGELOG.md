@@ -32,6 +32,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: the first task in a new drive shows up much sooner, and is no longer lost when you close the app right after typing it.
 - Desktop and Flutter apps: signing in on a device keeps the history of your profile, and right after Get started your profile is no longer refused once before it is saved.
 - Flutter app: an app such as Atomic Education opens again on a phone that holds only part of its drive. It said "This app has no entry point". What is missing is now looked up on the server of the drive, and when that fails, the page says why and has a **Retry** button.
+- Sync between devices: a device no longer tells your other devices to remove something when nobody signed the deletion, for example old chat messages it packed together. Devices with version 0.42.3 or older removed their own copy because of it.
+- Sync between devices: when another device does not have a drive, or does not share it with you, the app waits longer each time before it asks that device again (from 30 seconds up to 15 minutes). It asked every 25 seconds. Syncing yourself still asks right away, and so does coming back to the mobile app.
 
 ## [v0.42.5] - 2026-12-26
 
@@ -62,8 +64,6 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Installing with Nix (`nix run github:ontola/atomic-server`) builds again.
 
 - Sync between devices: a device that has something again after it was deleted no longer passes the old deletion on to your other devices.
-- Sync between devices: a device no longer tells your other devices to remove something when nobody signed the deletion, for example old chat messages it packed together. Devices with version 0.42.3 or older removed their own copy because of it.
-- Sync between devices: when another device does not have a drive, or does not share it with you, the app waits longer each time before it asks that device again (from 30 seconds up to 15 minutes). It asked every 25 seconds. Syncing yourself, or coming back to the app, still asks right away.
 - After a server packs the old messages of a chat, browsers clean up their own copies of those messages again.
 - History keeps who signed a change that was made on top of edits from several devices at once. Another device could refuse that signature; the change itself did arrive.
 
