@@ -144,6 +144,7 @@ export { spanSince, undoSpan, type Span } from './undo-span.js';
 export * from './CryptoProvider.js';
 export {
   ClientDbWorker,
+  DATABASE_HELD_ERROR_NAME,
   STORAGE_BLOCKED_ERROR_NAME,
   hasOpfs,
 } from './client-db.js';
@@ -151,10 +152,12 @@ export {
   NativeClientDb,
   NativeCryptoProvider,
   nativeHostOf,
+  pageDatabaseOf,
   type NativeAppAgent,
   type NativeAppWrite,
   type NativeChannel,
   type NativeLookup,
+  type StoreDatabase,
 } from './client-db.native.js';
 export {
   getIndexMigration,

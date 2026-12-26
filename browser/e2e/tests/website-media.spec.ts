@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { before, expandAdvancedMenu } from './test-utils';
+import { before } from './test-utils';
+import { publishWebsite } from './website-publish';
 
 test('selected private image renders in a published gallery', async ({
   page,
@@ -22,7 +23,10 @@ test('selected private image renders in a published gallery', async ({
       drive,
     );
     const config = starterWebsite('Bakery gallery');
-    config.pages[0].media = [{ subject: photo, alt: 'Fresh bread' }];
+    config.files['index.html'] = config.files['index.html'].replace(
+      '</main>',
+      `<img data-file="${photo}" alt="Fresh bread"></main>`,
+    );
     const website = await createWebsite(store, drive, config);
 
     return website.subject;
@@ -37,25 +41,14 @@ test('selected private image renders in a published gallery', async ({
   await expect
     .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBe(1);
-  await page.getByRole('button', { name: 'Publish site', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: 'Up to date', exact: true }),
-  ).toBeDisabled();
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expandAdvancedMenu(page);
-  const popupPromise = page.waitForEvent('popup');
-  await page.getByTestId('menu-item-website-view').click();
-  const popup = await popupPromise;
-  await popup.waitForLoadState();
-  const target = new URL(popup.url());
-  await popup.close();
+  const target = await publishWebsite(page);
   const response = await request.get(`http://127.0.0.1:${target.port}/`, {
     headers: { Host: target.host },
   });
   expect(response.ok()).toBeTruthy();
   const html = await response.text();
   expect(html).not.toContain('data:image');
-  expect(html).toContain('/assets/');
+  expect(html).toMatch(/src="[^"]*\bassets\/[a-f0-9]{64}\.png"/);
   const visitor = await page.context().browser()!.newContext();
   const site = await visitor.newPage();
   await site.goto(target.href);
@@ -66,10 +59,10 @@ test('selected private image renders in a published gallery', async ({
         .evaluate((img: HTMLImageElement) => img.naturalWidth),
     )
     .toBe(1);
-  const imageURL = await site.getByAltText('Fresh bread').getAttribute('src');
-  expect(imageURL).toMatch(
-    /^\/_releases\/[a-f0-9]{64}\/assets\/[a-f0-9]{64}\.png$/,
-  );
+  const imageURL = await site
+    .getByAltText('Fresh bread')
+    .evaluate((img: HTMLImageElement) => new URL(img.src).pathname);
+  expect(imageURL).toMatch(/\/assets\/[a-f0-9]{64}\.png$/);
   const asset = await request.get(
     `http://127.0.0.1:${target.port}${imageURL}`,
     { headers: { Host: target.host } },

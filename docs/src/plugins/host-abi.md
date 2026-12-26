@@ -259,7 +259,7 @@ A tool call takes the same path as `POST /host/call`: the connection's issued ag
 
 ## From a frame (TypeScript)
 
-A drive app's frame calls an export through its store, with the signed-in person's rights. The host sends the signed `POST /host/call` for it, and for now only runs exports whose `effect` is `read`; a `write`, `external` or `interactive` export is `forbidden` from a frame until the host can ask the person to approve it. (`store.call(op, args)` is the transport under every store method, as before.)
+A drive app's frame calls an export through its store, with the signed-in person's rights. An export can answer with anything in the drive, so the person is first asked to let the app read the whole drive; without that the call is `forbidden`. The host sends the signed `POST /host/call` for it, and for now only runs exports whose `effect` is `read`; a `write`, `external` or `interactive` export is `forbidden` from a frame until the host can ask the person to approve it. (`store.call(op, args)` is the transport under every store method, as before.)
 
 ```ts
 import { store, HostError } from '@tomic/plugin';
@@ -291,6 +291,9 @@ export function run(ctx) {
 ```
 
 Values cross as `{tag, val}` (the WIT variant case: `string`, `integer`, `link`, `resource-array`, `json`, ...), fields are camelCase. Available: `store.get`, `getMany`, `query`, `net.fetch` (the body is text) and `calls.providers`, `describe`, `call`. They are the same host code as for a component, so the rights are too: reads need the caller and the Installation's agent, `net.fetch` only reaches manifest operations, and `calls.call` goes through the same checks as above (`manifest.uses`, write on the drive at every hop for `write` and `external` exports).
+A plugin that is not an Installation yet (a draft) has no agent of its own. It reads only what is in its own drive, plus what is public.
+A schedule or trigger runs the code and schemas the plugin had when it was turned on. After a change it stops with "The code of this plugin changed" until someone reviews the code and turns it on again, also when a run was waiting for an integration action. With automatic writes on, it runs the approved release.
+`/plugin-external-read` and `/plugin-external-apply` accept a release the plugin uses in that drive: the one its connection is bound to, the one its Installation pins, or the one with a draft's current source. `/plugin-run` runs any source for a draft, and only the pinned release for an Installation.
 A run plugin lists `uses` in its manifest like an app does. Its calls are limited to `read` exports, as for a frame. `store.apply` is `needs-approval`: a run plugin proposes writes by returning intents, which the host plans and applies after review. `subscribe`, `undo`, `search` and `events` are `unsupported`.
 `ctx.http`, `ctx.read` and `ctx.query` keep their shapes and are shims over `net.fetch` (which also takes the URL form `{method, url, headers, body}` there), `store.get` and `store.query`; `ctx.integration` is unchanged.
 

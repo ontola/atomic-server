@@ -82,7 +82,10 @@
                 # The browser files build.rs embeds (its SHARED_FILES).
                 ./browser/data-browser/src/chunks/AppPage/viewClient.js
                 ./browser/data-browser/src/chunks/AppPage/checkAnswers.js
+                ./browser/data-browser/src/chunks/AppPage/checkDriver.js
+                ./browser/data-browser/src/chunks/AppPage/appTrySteps.js
                 ./browser/data-browser/src/chunks/AppPage/appGuide.md
+                ./browser/data-browser/src/chunks/Website/websiteGuide.md
                 ./browser/lib/src/plugin-schema-terms.json
               ];
             };

@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
 import styled from 'styled-components';
 import { useStore, type Resource } from '@tomic/react';
+import { getAppLocale } from '@tomic/resource-ui/helpers/appLocale';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { Button } from '@tomic/ui/components/Button';
 import {
   readWebsiteExport,
   readWebsiteVersion,
   downloadWebsite,
+  type WebsiteArtifact,
 } from './websiteExport';
 import { HostingUnavailableError } from './hostingClient';
-import type { WebsiteArtifact } from './renderWebsite';
-import { WebsitePreview } from './WebsitePreview';
+import { WebsiteFrame } from './WebsiteFrame';
 
 export function WebsiteExportPage({
   resource,
@@ -53,26 +54,15 @@ export function WebsiteExportPage({
         <>
           <header>
             <div>
-              <h1>{artifact.config.title}</h1>
+              <h1>{artifact.title}</h1>
               <p>
-                Saved version · {new Date(artifact.createdAt).toLocaleString()}
+                {`Saved version · ${new Date(artifact.createdAt).toLocaleString(getAppLocale())}`}
               </p>
             </div>
             <nav aria-label='Export actions'>
               <AtomicLink subject={artifact.project}>
                 Back to website
               </AtomicLink>
-              <select
-                aria-label='Preview page'
-                value={pagePath}
-                onChange={event => setPagePath(event.target.value)}
-              >
-                {artifact.config.pages.map(page => (
-                  <option key={page.path} value={page.path}>
-                    {page.title}
-                  </option>
-                ))}
-              </select>
               <Button
                 subtle
                 onClick={() => {
@@ -85,11 +75,10 @@ export function WebsiteExportPage({
               </Button>
             </nav>
           </header>
-          <WebsitePreview
+          <WebsiteFrame
             artifact={artifact}
             pagePath={pagePath}
             onNavigate={setPagePath}
-            frozen
           />
         </>
       ) : error ? (
@@ -107,38 +96,32 @@ export function WebsiteExportPage({
 }
 
 const Page = styled.div`
-  width: 100%;
-  padding: 1rem;
-  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
   header,
   nav {
     display: flex;
     align-items: center;
-    gap: 1rem;
+    gap: 0.5rem 1rem;
     flex-wrap: wrap;
   }
+
   header {
     justify-content: space-between;
-    margin-bottom: 1rem;
+    padding: 0.5rem 1rem;
+    border-bottom: 1px solid ${p => p.theme.colors.bg2};
   }
+
   h1 {
     font-size: 1.25rem;
     margin: 0;
   }
+
   p {
     color: ${p => p.theme.colors.textLight};
-    margin: 0.35rem 0;
-  }
-  select {
-    padding: 0.5rem;
-  }
-  iframe {
-    display: block;
-    width: 100%;
-    height: calc(100dvh - 180px);
-    min-height: 400px;
-    border: 1px solid ${p => p.theme.colors.bg2};
-    border-radius: ${p => p.theme.radius};
-    background: white;
+    margin: 0;
   }
 `;

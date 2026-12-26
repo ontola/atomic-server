@@ -2,8 +2,45 @@ import { saveAgentToIDB } from '../agentStorage';
 import { clearResourceOpens } from '../recentResources';
 import { getManagedApiBase, hasManagedApi } from './api';
 import { clearManagedAccountBinding } from './binding';
-import { forgetCachedRecoverySecret } from './recovery';
-import { logoutManagedSession } from './session';
+import {
+  forgetCachedRecoverySecret,
+  getRecoverySecret,
+  readCachedBackups,
+  sameAgent,
+} from './recovery';
+import { getManagedAccount, logoutManagedSession } from './session';
+import { withDeadline } from '../withDeadline';
+
+const BACKUP_CHECK_MS = 5_000;
+
+/**
+ * Whether this identity can be opened again after its key leaves this device:
+ * the account keeps a backup of it. A session, a link or a binding does not
+ * show that, because an account can be signed in while it holds no backup, or
+ * the backup of another identity. Without an answer (offline, or the session
+ * just ended) a copy on this device decides, because signing out keeps it.
+ * `forget` deletes that copy too, so then only the account's own answer counts.
+ */
+export async function isIdentityBackedUp(
+  agentSubject: string,
+  { forget = false }: { forget?: boolean } = {},
+): Promise<boolean> {
+  const isOurs = (backup: { agent_subject: string }) =>
+    sameAgent(backup.agent_subject, agentSubject);
+
+  const answer = await withDeadline(
+    (async () => {
+      if (!(await getManagedAccount())) return undefined;
+      const backup = await getRecoverySecret();
+
+      return backup ? isOurs(backup) : undefined;
+    })().catch(() => undefined),
+    BACKUP_CHECK_MS,
+    undefined,
+  );
+
+  return answer ?? (!forget && readCachedBackups().some(isOurs));
+}
 
 /**
  * End the account session but keep the identity on this device: the account

@@ -1,5 +1,6 @@
 export const buildFormatters = (
   withTime: boolean,
+  locale = 'default',
 ): {
   longDateFormatter: Intl.DateTimeFormat;
   numericDateFormatter: Intl.DateTimeFormat;
@@ -15,15 +16,15 @@ export const buildFormatters = (
     year: 'numeric',
   };
 
-  const timeFormatter = new Intl.DateTimeFormat('default', timeFormatting);
+  const timeFormatter = new Intl.DateTimeFormat(locale, timeFormatting);
 
-  const longDateFormatter = new Intl.DateTimeFormat('default', {
+  const longDateFormatter = new Intl.DateTimeFormat(locale, {
     ...dateBase,
     ...(withTime ? timeFormatting : {}),
     month: 'long',
   });
 
-  const numericDateFormatter = new Intl.DateTimeFormat('default', {
+  const numericDateFormatter = new Intl.DateTimeFormat(locale, {
     ...dateBase,
     ...(withTime ? timeFormatting : {}),
     month: 'numeric',

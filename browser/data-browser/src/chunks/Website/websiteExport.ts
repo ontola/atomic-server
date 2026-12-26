@@ -1,313 +1,112 @@
+// @wc-ignore-file
+import { core, type Resource, type Store } from '@tomic/lib';
+import {
+  artifactDigest,
+  buildWebsite,
+  type WebsiteBuild,
+} from './buildWebsite';
+import { websiteConfigV1Schema } from './convertWebsite';
 import {
   hostingRequest,
-  HostingUnavailableError,
   type HostingStatus,
   type WebsitePackage,
 } from './hostingClient';
-import { uploadWebsiteAssets } from './websiteAssets';
-import { optimizeWebsiteImage } from './optimizeWebsiteImage';
 import {
-  storeWebsiteAsset,
+  uploadWebsiteAssets,
   readWebsiteAsset,
   type WebsiteAsset,
 } from './websiteAssets';
-import { snapshotWebsiteImage } from './websiteMedia';
-import searchViewHtml from './runtime/search-view.html?raw';
-import websiteRuntime from './runtime/website-runtime.min.js?raw';
-// @wc-ignore-file
-import {
-  core,
-  dataBrowser,
-  server,
-  Datatype,
-  type Resource,
-  type Store,
-} from '@tomic/lib';
 import {
   assertPrivateWebsiteParent,
   readWebsite,
+  websiteConfigSchema,
   websiteTerms,
   websiteTermValue,
-  websiteConfigSchema,
   type WebsiteConfig,
 } from './websiteModel';
 import {
-  renderDocument,
-  renderIntro,
-  escapeHtml,
-  renderRows,
-  renderWebsitePage,
-  type WebsiteArtifact,
-  type RichNode,
-} from './renderWebsite';
+  pageFile,
+  websitePages,
+  type WebsiteFiles,
+  type WebsitePageInfo,
+} from './websiteSource';
 
-export function selectedSubjects(config: WebsiteConfig): string[] {
-  return [
-    ...new Set(
-      config.pages.flatMap(page => [
-        ...page.documents,
-        ...(page.media ?? []).map(image => image.subject),
-        ...page.tables.flatMap(table => [table.table, ...table.rows]),
-      ]),
-    ),
-  ];
-}
-export async function artifactDigest(
-  files: Record<string, string>,
-  assets?: Record<string, WebsiteAsset>,
-): Promise<string> {
-  const canonical = JSON.stringify(
-    assets && Object.keys(assets).length
-      ? {
-          files: Object.entries(files).sort(([a], [b]) => a.localeCompare(b)),
-          assets: Object.entries(assets).sort(([a], [b]) => a.localeCompare(b)),
-        }
-      : Object.entries(files).sort(([a], [b]) => a.localeCompare(b)),
-  );
-  const bytes = new TextEncoder().encode(canonical);
-  if (bytes.byteLength > 5_000_000)
-    throw new Error('This pilot supports exports up to 5 MB.');
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+/** `static` is what websites were made with before they were files. */
+export const RENDERERS = {
+  static: 'atomic-static-v1',
+  pages: 'atomic-pages-v1',
+} as const;
 
-  return Array.from(new Uint8Array(digest), b =>
-    b.toString(16).padStart(2, '0'),
-  ).join('');
+/** The files of a website as they are, or once were, published. */
+export interface WebsiteArtifact {
+  renderer: (typeof RENDERERS)[keyof typeof RENDERERS];
+  /** The subject of the website. */
+  project: string;
+  title: string;
+  pages: WebsitePageInfo[];
+  /** The design it was made from, in the form of its renderer. */
+  config: unknown;
+  files: WebsiteFiles;
+  assets: Record<string, WebsiteAsset>;
+  digest: string;
+  createdAt: string;
 }
 
-/** Snapshot only explicit content, with no relationship traversal or live queries. */
+/** A website that was just built: what the page shows and publishes. */
+export type WebsiteDraft = WebsiteArtifact &
+  Pick<WebsiteBuild, 'problems' | 'sources'> & {
+    /** The files it was built from. */
+    source: WebsiteFiles;
+  };
+
+/** Builds the draft. With `edit`, for editing in place and not to publish. */
 export async function buildWebsiteArtifact(
   store: Store,
   project: string,
-  raw: WebsiteConfig,
-): Promise<WebsiteArtifact> {
-  const config = websiteConfigSchema.parse(raw);
-  const resources = await Promise.all(
-    selectedSubjects(config).map(async subject => {
-      const resource = await store.getResource(subject);
-      if (resource.error || resource.loading)
-        throw new Error(
-          `Cannot read selected content: ${resource.title === subject ? subject : `${resource.title} (${subject})`}. ${resource.error ? String(resource.error) : 'The resource is still loading.'}`,
-          { cause: resource.error },
-        );
-
-      return resource;
-    }),
-  );
-  const bySubject = new Map(
-    resources.map(resource => [resource.subject, resource]),
-  );
-  // Load the editor adapter before synchronously capturing the whole selection.
-  const documentReader = config.pages.some(page => page.documents.length)
-    ? await import('../RTE/readDocumentV2TiptapJson')
-    : undefined;
-  const files: Record<string, string> = {};
-
-  const assets: Record<string, WebsiteAsset> = {};
-  const imageCache = new Map<string, Promise<string>>();
-
-  const packageImage = async (blob: Blob) => {
-    const asset = await storeWebsiteAsset(store, blob);
-    const path = `assets/${asset.hash}.${asset.mimeType.slice('image/'.length)}`;
-    assets[path] = asset;
-
-    return `/${path}`;
-  };
-
-  const packageDocument = async (
-    node: RichNode,
-    depth = 0,
-  ): Promise<RichNode> => {
-    if (depth > 80)
-      throw new Error('Document nesting exceeds the export limit.');
-
-    if (node.type === 'image') {
-      const src = String(node.attrs?.src ?? '');
-      const match =
-        /^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(
-          src,
-        );
-      if (!match || match[2].length > 67_000_000)
-        throw new Error(
-          'Document image must be a supported image under 50 MB.',
-        );
-      const bytes = Uint8Array.from(atob(match[2]), c => c.charCodeAt(0));
-      const path = await packageImage(
-        await optimizeWebsiteImage(new Blob([bytes], { type: match[1] })),
-      );
-
-      return { ...node, attrs: { ...node.attrs, src: path } };
-    }
-
-    const content: RichNode[] = [];
-    for (const child of node.content ?? [])
-      content.push(await packageDocument(child, depth + 1));
-
-    return { ...node, content };
-  };
-
-  let imageQueue = Promise.resolve();
-
-  const image = async (subject: string, location: string) => {
-    if (!imageCache.has(subject)) {
-      const pending = imageQueue.then(async () => {
-        const blob = await snapshotWebsiteImage(store, subject);
-
-        return packageImage(blob);
-      });
-      imageCache.set(subject, pending);
-      imageQueue = pending.then(
-        () => undefined,
-        () => undefined,
-      );
-    }
-
-    try {
-      return await imageCache.get(subject)!;
-    } catch (error) {
-      throw new Error(
-        `${location}: ${error instanceof Error ? error.message : String(error)}`,
-        { cause: error },
-      );
-    }
-  };
-
-  for (const [pageIndex, page] of config.pages.entries()) {
-    const gallery = `<section class="gallery"><div class="cards">${(
-      await Promise.all(
-        (page.media ?? []).map(
-          async (media, mediaIndex) =>
-            `<figure>${renderDocument({ type: 'image', attrs: { src: await image(media.subject, `page[${pageIndex}] (${page.path}).media[${mediaIndex}]`), alt: media.alt } })}${media.caption ? `<figcaption>${escapeHtml(media.caption)}</figcaption>` : ''}</figure>`,
-        ),
-      )
-    ).join('')}</div></section>`;
-    const documents: string[] = [];
-
-    for (const [documentIndex, subject] of page.documents.entries()) {
-      const resource = bySubject.get(subject)!;
-      const result = documentReader!.readDocumentV2TiptapJson(resource, store);
-      if (!result.ok) throw new Error(`${resource.title}: ${result.error}`);
-
-      try {
-        documents.push(
-          `<article data-website-document="${documentIndex}">${renderDocument(await packageDocument(result.docJson as RichNode))}</article>`,
-        );
-      } catch (error) {
-        throw new Error(
-          `page[${pageIndex}] (${page.path}).document "${resource.title}" (${subject}): ${String(error)}`,
-        );
-      }
-    }
-
-    const tables = await Promise.all(
-      page.tables.map(async (table, tableIndex) => {
-        const source = bySubject.get(table.table)!;
-        if (!source.hasClasses(dataBrowser.classes.table))
-          throw new Error('Selected table is not an Atomic table.');
-        const imageColumns = await Promise.all(
-          table.columns.map(async column => {
-            const property = await store.getResource(column.property);
-
-            return (
-              property.get(core.properties.datatype) === Datatype.ATOMIC_URL &&
-              property.get(core.properties.classtype) === server.classes.file
-            );
-          }),
-        );
-        const rows = await Promise.all(
-          table.rows.map(async (subject, rowIndex) => {
-            const resource = bySubject.get(subject)!;
-            if (resource.get(core.properties.parent) !== table.table)
-              throw new Error('A selected row does not belong to its table.');
-
-            return Promise.all(
-              table.columns.map(async (column, columnIndex) => {
-                const value = resource.get(column.property);
-                if (value === undefined || value === null) return '';
-                if (imageColumns[columnIndex] && typeof value === 'string')
-                  return {
-                    src: await image(
-                      value,
-                      `page[${pageIndex}] (${page.path}).tables[${tableIndex}].rows[${rowIndex}].${column.label}`,
-                    ),
-                    alt: column.label,
-                  };
-                if (!['string', 'number', 'boolean'].includes(typeof value))
-                  throw new Error(
-                    `Choose a scalar field for ${column.label}; relationships need an explicit export mapping.`,
-                  );
-
-                return String(value);
-              }),
-            );
-          }),
-        );
-
-        const rendered = renderRows(table, rows, tableIndex);
-        if (!table.search) return rendered;
-        const id = `snapshot-${tableIndex}`;
-        const snapshot = JSON.stringify({
-          title: table.title,
-          columns: table.columns.map(c => c.label),
-          rows: rows.map(row =>
-            row.map(cell => (typeof cell === 'string' ? cell : cell.alt)),
-          ),
-        }).replace(/</g, '\\u003c');
-
-        return (
-          rendered +
-          `<iframe class="snapshot-view" title="Search ${escapeHtml(table.title)}" sandbox="allow-scripts" data-snapshot="${id}" data-src="search-view.html"></iframe><script id="${id}" type="application/json">${snapshot}</script>`
-        );
-      }),
-    );
-    const filename = `${page.path.slice(1)}index.html`;
-    const body = page.sections
-      ? `<div class="page-layout">${page.sections
-          .map(section => {
-            const content =
-              section.kind === 'intro'
-                ? renderIntro(config, page)
-                : section.kind === 'document'
-                  ? documents[section.index]
-                  : section.kind === 'gallery'
-                    ? gallery
-                    : tables[section.index];
-
-            return `<div class="span-${section.span} ${section.className}">${content}</div>`;
-          })
-          .join('')}</div>`
-      : documents.join('') +
-        tables.join('') +
-        (page.media?.length ? gallery : '');
-    let html = renderWebsitePage(config, page, body);
-
-    if (page.tables.some(table => table.search)) {
-      files['search-view.html'] = searchViewHtml;
-      files['website-runtime.js'] = websiteRuntime;
-      html = html.replace(
-        '</body>',
-        '<script src="website-runtime.js" defer></script></body>',
-      );
-    }
-
-    files[filename] = html;
-  }
-
-  // No further source reads after this point: later edits cannot alter this artifact.
-  const digest = await artifactDigest(files, assets);
-
+  { version, title, files }: WebsiteConfig,
+  options?: { edit?: boolean },
+): Promise<WebsiteDraft> {
   return {
-    version: 1,
-    renderer: 'atomic-static-v1',
+    ...(await buildWebsite(store, files, options)),
+    renderer: RENDERERS.pages,
     project,
-    config,
-    files,
-    assets,
-    digest,
+    title,
+    source: files,
+    pages: websitePages(files),
+    config: { version, title, files },
     createdAt: new Date().toISOString(),
   };
 }
 
-/** Stores a PRIVATE export. Public activation belongs to the hosting API. */
+/** The title and pages of a published design, whichever renderer it is of. */
+function describeConfig(
+  renderer: string,
+  config: unknown,
+): Pick<WebsiteArtifact, 'renderer' | 'title' | 'pages'> {
+  if (renderer === RENDERERS.pages) {
+    const { title, files } = websiteConfigSchema.parse(config);
+
+    return { renderer, title, pages: websitePages(files) };
+  }
+
+  if (renderer === RENDERERS.static) {
+    const { title, pages } = websiteConfigV1Schema.parse(config);
+
+    return {
+      renderer,
+      title,
+      pages: pages.map(page => ({
+        path: page.path,
+        title: page.title,
+        file: pageFile(page.path),
+      })),
+    };
+  }
+
+  throw new Error('This version has no compatible preview metadata.');
+}
+
+/** Uploads a PRIVATE version. Public activation belongs to the hosting API. */
 export async function saveWebsiteRelease(
   store: Store,
   drive: string,
@@ -317,12 +116,12 @@ export async function saveWebsiteRelease(
   await assertPrivateWebsiteParent(store, resource.subject);
   const agent = store.getAgent();
   if (!agent || !(await resource.canWrite(agent.subject)))
-    throw new Error('You cannot create a release for this website.');
+    throw new Error('You do not have the rights to publish this website.');
   if (
     artifact.project !== resource.subject ||
     (await artifactDigest(artifact.files, artifact.assets)) !== artifact.digest
   )
-    throw new Error('Release does not match the reviewed website artifact.');
+    throw new Error('The website to publish does not match its draft.');
   await readWebsite(store, drive, resource);
   await uploadWebsiteAssets(store, resource.subject, artifact.assets);
 
@@ -334,7 +133,7 @@ export async function saveWebsiteRelease(
       version: 1,
       files: artifact.files,
       assets: Object.fromEntries(
-        Object.entries(artifact.assets ?? {}).map(([path, asset]) => [
+        Object.entries(artifact.assets).map(([path, asset]) => [
           path,
           asset.hash,
         ]),
@@ -347,39 +146,6 @@ export async function saveWebsiteRelease(
     },
   );
 }
-export async function readWebsiteRelease(
-  store: Store,
-  drive: string,
-  resource: Resource,
-): Promise<WebsiteArtifact | undefined> {
-  const status = await hostingRequest<HostingStatus>(
-    store,
-    resource.subject,
-  ).catch(error => {
-    // An older release can still be stored in the drive itself.
-    if (error instanceof HostingUnavailableError) return undefined;
-    throw error;
-  });
-  const latest = status?.state?.deployments.at(-1);
-
-  if (latest) {
-    const pkg = await hostingRequest<WebsitePackage>(
-      store,
-      resource.subject,
-      `/preview/${latest}`,
-    );
-    if (pkg.metadata)
-      return readWebsiteVersion(store, resource.subject, latest);
-  }
-
-  const { terms } = await readWebsite(store, drive, resource);
-  const subject = websiteTermValue(resource, terms, 'release');
-  if (typeof subject !== 'string') return undefined;
-  const release = await store.getResource(subject);
-
-  return readWebsiteExport(store, drive, release, resource.subject);
-}
-
 export async function readWebsiteVersion(
   store: Store,
   project: string,
@@ -389,22 +155,18 @@ export async function readWebsiteVersion(
     hostingRequest<WebsitePackage>(store, project, `/preview/${deployment}`),
     hostingRequest<HostingStatus>(store, project),
   ]);
-  if (
-    pkg.metadata?.project !== project ||
-    pkg.metadata.renderer !== 'atomic-static-v1'
-  )
+  if (pkg.metadata?.project !== project)
     throw new Error('This version has no compatible preview metadata.');
-  const config = websiteConfigSchema.parse(pkg.metadata.config);
+  const { renderer, config } = pkg.metadata;
   const assets = Object.fromEntries(
     Object.entries(pkg.assets ?? {}).map(([path, hash]) => [
       path,
       { hash, mimeType: `image/${path.split('.').at(-1)}` },
     ]),
-  ) as Record<string, WebsiteAsset>;
+  );
 
   return {
-    version: 1,
-    renderer: 'atomic-static-v1',
+    ...describeConfig(renderer, config),
     project,
     config,
     files: pkg.files,
@@ -418,6 +180,7 @@ export async function readWebsiteVersion(
   };
 }
 
+/** An export kept as a resource, from before versions were on the server. */
 export async function readWebsiteExport(
   store: Store,
   drive: string,
@@ -428,16 +191,15 @@ export async function readWebsiteExport(
   if (!terms) throw new Error('This resource is not a website export.');
   const artifact = JSON.parse(
     String(websiteTermValue(release, terms, 'artifact')),
-  ) as WebsiteArtifact;
+  ) as Omit<WebsiteArtifact, 'title' | 'pages'> & { version: unknown };
   if (
     artifact.version !== 1 ||
-    artifact.renderer !== 'atomic-static-v1' ||
+    artifact.renderer !== RENDERERS.static ||
     artifact.project !== project ||
     !artifact.files ||
     (await artifactDigest(artifact.files, artifact.assets)) !== artifact.digest
   )
     throw new Error('Stored website release failed integrity validation.');
-  websiteConfigSchema.parse(artifact.config);
   if (
     Object.keys(artifact.files).some(
       name =>
@@ -447,7 +209,11 @@ export async function readWebsiteExport(
   )
     throw new Error('Stored website release has an invalid file path.');
 
-  return artifact;
+  return {
+    ...artifact,
+    ...describeConfig(artifact.renderer, artifact.config),
+    assets: artifact.assets ?? {},
+  };
 }
 export async function downloadWebsite(artifact: WebsiteArtifact, store: Store) {
   const { ZipWriter, BlobWriter, TextReader, BlobReader } =
@@ -457,7 +223,7 @@ export async function downloadWebsite(artifact: WebsiteArtifact, store: Store) {
   });
   for (const [path, html] of Object.entries(artifact.files))
     await zip.add(path, new TextReader(html));
-  for (const [path, asset] of Object.entries(artifact.assets ?? {}))
+  for (const [path, asset] of Object.entries(artifact.assets))
     await zip.add(
       path,
       new BlobReader(await readWebsiteAsset(store, artifact.project, asset)),

@@ -8,6 +8,7 @@ import workmanager_apple
   /// The Universal Link the app was opened with, until Dart asks for it.
   private var initialLink: String?
   private var linkChannel: FlutterMethodChannel?
+  private var liveAudio: LiveAudio?
   private let networkMonitor = NWPathMonitor()
   /// Mobile data, a hotspot or Low Data Mode. Nil until iOS told.
   private var metered: Bool?
@@ -51,6 +52,7 @@ import workmanager_apple
         }
       }
       linkChannel = channel
+      liveAudio = LiveAudio(messenger: controller.binaryMessenger)
       // As in Android's MainActivity (lib/atomic/network_meter.dart).
       let network = FlutterMethodChannel(
         name: "app.atomicdata.app/network", binaryMessenger: controller.binaryMessenger)

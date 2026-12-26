@@ -11,7 +11,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::db::plugin_schedule::AutoApplyGrant;
+use crate::db::plugin_schedule::{AutoApplyGrant, CODE_CHANGED};
 use crate::db::query_index::QueryFilter;
 use crate::AtomicError;
 
@@ -115,6 +115,9 @@ pub struct PluginTriggerInfo {
     pub on_leave: bool,
     pub auto_apply: Option<AutoApplyGrant>,
     pub last_error: Option<String>,
+    /// The last run was refused with [`CODE_CHANGED`].
+    #[serde(default)]
+    pub code_changed: bool,
     pub pending_verdict: Option<String>,
 }
 
@@ -127,6 +130,7 @@ impl From<&PluginTrigger> for PluginTriggerInfo {
             on_leave: trigger.on_leave,
             auto_apply: trigger.auto_apply.clone(),
             last_error: trigger.last_error.clone(),
+            code_changed: trigger.last_error.as_deref() == Some(CODE_CHANGED),
             pending_verdict: trigger.pending_verdict.clone(),
         }
     }

@@ -28,7 +28,6 @@ export function keptAccountName(account: PreviousIdentity): string {
     account.details?.name ??
     fallbackAccountName({
       loading: false,
-      hasAccount: undefined,
       linked: !!account.details?.binding,
       email: addressOf(account),
     })

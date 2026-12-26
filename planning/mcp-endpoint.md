@@ -256,13 +256,14 @@ browser clients match on and stays as it is.
 ## Apps: build, check and debug (built)
 
 The verb `app` of the `sh` tool (`server/src/mcp/app.rs`): `create`, `update`,
-`check`, `source`, `errors`, `open`, and `--help` as the author's guide.
+`check`, `try`, `source`, `errors`, `open`, and `--help` as the author's guide.
 
-**One source for what the browser also has.** `build.rs` copies four files of
+**One source for what the browser also has.** `build.rs` copies six files of
 the browser into the server (`SHARED_FILES`): the terms of plugins and apps
 (`plugin-schema-terms.json`, which `pluginSchema()` returns), the author's
 guide (`appGuide.md`, also in the assistant's `create_app`), the client apps
-get as `store` (`viewClient.js`) and what a check answers (`checkAnswers.js`).
+get as `store` (`viewClient.js`), what a check answers (`checkAnswers.js`), and
+for a try the hands (`checkDriver.js`) and the steps (`appTrySteps.js`).
 What `createApp` makes is held to one list, `lib/tests/fixtures/app-create.json`:
 the vitest of `plugin-app.ts` writes it, a server test compares `app create`
 with it resource by resource.
@@ -286,13 +287,35 @@ by a store without data: no network, no secrets, no capabilities, 5 seconds,
 and the runtime's fuel and memory limits. That store (`checkHost` in
 `checkAnswers.js`) knows how the app's own tables are defined (`known_of` in
 `app.rs`, `readCheckedApp.ts` in the browser) and keeps what the app writes in
-memory. The browser's check also presses the buttons; here that would need the
-promise loop of `lib.rs` for every press, so it is not done. An error counts as `broken` only when
+memory. The browser's check also presses the buttons; here that is left to
+`app try`. An error counts as `broken` only when
 nothing the stand-in lacks was touched before it. A name or a property that
 browsers have and the stand-in does not (`browser-names.txt`, generated from
 Chromium), a layout measure, or an answer the store made up turns the verdict
 into `could not tell`. Without the plugin runtime the verdict is always
 `could not tell` and says why.
+
+**Using it** (`app try`, `try_steps` in `app_check.rs`, `plugin-runtime/src/try.js`)
+takes the steps of the assistant's `try_app` and gives the same report. It runs
+in the same place as the check, with the same limits, and needs the same rights.
+`appTrySteps.js` walks the steps and writes the report for both, `checkDriver.js` finds,
+presses and types. In the runtime each opening of the app is a JavaScript
+context of its own, and the made-up store lives next to them, so `reopen` loses
+what was not saved. A wait moves the page's own clock and takes no time.
+
+- A step that needs a real browser (a canvas, a drag with the pointer, a place
+  on the screen), and an error or a missing text after the app used something
+  the stand-in lacks, is `unknown`, with the reason. `failed` is only for what
+  is certain.
+- The report is for the author of the app: the driver lives in the page with it,
+  so an app can make its own steps look good. `ok` is no judgement on somebody
+  else's app.
+- A handler that keeps the page busy for 0.7 seconds is stopped and reported.
+  All steps together get 6 seconds, or what is left of the script.
+- Its time ends a try, not the runtime's fuel, so the steps taken by then are
+  always reported.
+- A text or button that is in the app but hidden, while a style the stand-in
+  cannot read may show it (`:has`, nesting), is `unknown`.
 
 **Errors of people who opened the app** go from the frame to the page
 (`appErrorReporter.ts`: failed loads, uncaught errors, unhandled rejections and
@@ -350,6 +373,37 @@ What could someone with a connection gain?
 What stays: who may write an app may report errors on it, so the text in
 `app errors` can be made up, also to talk to the agent that reads it. It is
 data, not instructions, and the command says so. Reports are limited to 20 a minute per agent.
+
+## Websites (built)
+
+The verb `website` of the `sh` tool (`server/src/mcp/website.rs`): `create`,
+`update`, `source`, `check`, `open`, and `--help` with `websiteGuide.md`, the
+guide the assistant in the app has too (`SHARED_FILES`). What is stored is in
+[`website-pages.md`](./website-pages.md).
+
+- **Files** come from the script's scratch space, by name or as a directory
+  (`website update SITE site`), or one from stdin with `--file`. A command of
+  the host could not read those files before; `Host::run_with_files` in
+  `lib/src/shell` hands them over, to read only.
+- **Short refs** in the reference attributes are written out before saving, as
+  `atomic:…` and as the assistant's `#…`. (`app` does not do this for sources.)
+- **One commit per command.** The check runs on the files before they are
+  saved, so what is saved already says whether it is finished
+  (`buildingSince`). A broken website is saved, files that cannot be a website
+  (a wrong path, too large) are not.
+- **The check** (`website_check.rs`) parses with html5ever and follows the rules
+  of the app's build (`cleanWebsite.ts`, `buildWebsite.ts`); a rule that changes
+  there has to change here. It reads no rows, so an address in a row that is
+  no address, or a table with more than 500 rows, is only noticed in the app.
+  Neither does it see `image-set()` or escapes in CSS. Parts of a page
+  that a link names and that are not there are only reported here.
+  The parser gets the page in parts and reads the script's clock in between:
+  deeply nested elements would keep it busy for minutes.
+- **Never public.** Publishing takes a request signed by a person, for which
+  there is no command. `create` and `update` refuse a place whose `read` or
+  `write` has the public agent, also when a parent higher up does.
+- **Version 1** and websites on a drive's own terms are not converted here: the
+  person opens and changes them in the app once.
 
 ## Behind a gateway: one address for a provider
 

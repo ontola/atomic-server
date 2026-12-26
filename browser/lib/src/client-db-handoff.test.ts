@@ -104,6 +104,9 @@ class TestWorker {
   onmessage?: (event: { data: Message }) => void;
   onerror?: (event: { message: string }) => void;
   heldType?: string;
+  /** Handles this for `busy.ms`, and everything asked after it only then. */
+  busy?: { type: string; ms: number };
+  private busyUntil = 0;
   messages: Message[] = [];
   terminated = false;
   opened = false;
@@ -123,6 +126,8 @@ class TestWorker {
     if (message.type === 'release') this.opened = false;
 
     if (message.type === this.heldType) return;
+    if (message.type === this.busy?.type)
+      this.busyUntil = Date.now() + this.busy!.ms;
     setTimeout(
       () => {
         if (this.terminated) return;
@@ -151,7 +156,8 @@ class TestWorker {
               : undefined;
         this.onmessage?.({ data: { id: message.id, type: 'result', data } });
       },
-      message.type === 'init' ? 25 : 1,
+      (message.type === 'init' ? 25 : 1) +
+        Math.max(0, this.busyUntil - Date.now()),
     );
   }
   terminate() {
@@ -695,6 +701,89 @@ it('degrades without a local database when no leader answers for followerOnly', 
   expect(follower.initError).toBeDefined();
   expect(request).not.toHaveBeenCalled();
   expect(workers).toHaveLength(0);
+});
+
+const importVault = (client: ClientDbWorker) =>
+  client.vaultImport(new Uint8Array(32), 1, 'drive', 'lane', [], 'did:ad:a');
+
+it('leaves the database to a tab that is busy with a long import', async () => {
+  const leader = await openTab();
+  const follower = await openTab();
+  workers[0].busy = { type: 'vaultImport', ms: 60_000 };
+  const done = vi.fn();
+  const failed = vi.fn();
+  // Both ways round: the other tab restores, and this one does through it.
+  void importVault(leader).then(done, failed);
+  void importVault(follower).then(done, failed);
+  void follower.getResource('did:ad:b').then(done, failed);
+  await vi.advanceTimersByTimeAsync(59_000);
+
+  // Taking over would end the import halfway, and every next try as well.
+  expect(workers).toHaveLength(1);
+  expect(failed).not.toHaveBeenCalled();
+  expect(follower.isBlocked).toBe(false);
+
+  await vi.advanceTimersByTimeAsync(70_000);
+  expect(done).toHaveBeenCalledTimes(3);
+});
+
+it('does not wait forever for a long import that hangs', async () => {
+  await openTab();
+  const follower = await openTab();
+  workers[0].heldType = 'vaultImport';
+  const failed = vi.fn();
+  void importVault(follower).catch(failed);
+  await vi.advanceTimersByTimeAsync(11 * 60_000);
+  expect(failed).toHaveBeenCalledOnce();
+});
+
+it('says that another tab blocks the database until it answers again', async () => {
+  await openTab();
+  const onBlockedChange = vi.fn();
+  const follower = new ClientDbWorker('wasm-url', 'worker-url', {
+    onBlockedChange,
+  });
+  clients.push(follower);
+  const init = follower.init('https://example.com');
+  await vi.advanceTimersByTimeAsync(100);
+  await init;
+  workers[0].heldType = 'getResource';
+  // The worker this tab then starts itself does not open the file yet.
+  heldNewWorkers = 'init';
+  void follower.getResource('did:ad:a').catch(() => {});
+  await vi.advanceTimersByTimeAsync(9_000);
+  expect(follower.isBlocked).toBe(false);
+  // Taking over often helps, so it gets the time to before anything is said.
+  await vi.advanceTimersByTimeAsync(1_100);
+  expect(follower.isBlocked).toBe(false);
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(follower.isBlocked).toBe(true);
+  expect(onBlockedChange.mock.calls).toEqual([[true]]);
+
+  const opening = workers[1];
+  opening.onmessage?.({
+    data: { id: opening.messages[0].id, type: 'result' },
+  });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(follower.isBlocked).toBe(false);
+  expect(onBlockedChange.mock.calls).toEqual([[true], [false]]);
+});
+
+it('no longer says so once another tab has the database open', async () => {
+  await openTab();
+  const follower = await openTab();
+  workers[0].heldType = 'getResource';
+  heldNewWorkers = 'init';
+  void follower.getResource('did:ad:a').catch(() => {});
+  await vi.advanceTimersByTimeAsync(26_000);
+  expect(follower.isBlocked).toBe(true);
+
+  const channel = new BroadcastChannel(
+    (follower as unknown as { rpcChannelName: string }).rpcChannelName,
+  );
+  channel.postMessage({ type: 'leader-announce', tabId: 'another-tab' });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(follower.isBlocked).toBe(false);
 });
 
 /** A page of its own, so a test can send it to the back/forward cache. */

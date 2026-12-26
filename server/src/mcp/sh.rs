@@ -159,7 +159,11 @@ pub fn spec(write: bool) -> Value {
         "$DRIVES every drive shared with this connection, $AGENT who you are, $PERSON who you act for. Listings print the start of a subject (atomic:us_FswwqxZ), which every command and value takes; --full-ids prints whole ones.",
         true,
     )
-    .replacen("\nText:", &format!("\n{}\nText:", super::app::OVERVIEW), 1);
+    .replacen("\nText:", &format!(
+            "\n{}\n{}\nText:",
+            super::app::OVERVIEW,
+            super::website::OVERVIEW
+        ), 1);
     json!({
         "name": NAME,
         "title": "Shell",

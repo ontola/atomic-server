@@ -6,6 +6,7 @@ import {
   useResource,
   useString,
   useTitle,
+  useValue,
   type Resource,
 } from '@tomic/react';
 import { textSnippet } from '../../helpers/tasks/myTasks';
@@ -18,6 +19,15 @@ import { taskSchema } from '@tomic/react';
 import { useDocItem } from '../../hooks/useDocItem';
 import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
 import { useTaskTimer } from './TaskTimerControl';
+
+/** The task of a checklist item or comment (`isItemTask`): what it is called and
+ * where it is shown. Undefined for anything that has a title of its own. */
+export function useItemTask(resource: Resource) {
+  const link = useTaskLink(resource);
+  const [assignees] = useValue(resource, taskSchema.properties.assignees);
+
+  return link.standIn && assignees !== undefined ? link : undefined;
+}
 
 /** Keep assignment titles and their exact navigation targets the same in
  * the compact checklist and the full page. */

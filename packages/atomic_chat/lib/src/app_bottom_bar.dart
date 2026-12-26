@@ -17,10 +17,11 @@ import 'profile_avatar.dart';
 import 'new_document_sheet.dart';
 import 'resource_row.dart' show driveIcon;
 import 'resource_view.dart';
+import 'search_keyboard.dart';
 import 'search_screen.dart';
 
 /// What the New button's list offers.
-enum NewChoice { aiChat, aiVoice, document, chatRoom, drive, other }
+enum NewChoice { task, aiChat, aiVoice, document, chatRoom, drive, other }
 
 /// The web app's full "New" page, in [drive] when given.
 String newResourcePath(String? drive) => drive == null || drive.isEmpty
@@ -262,6 +263,21 @@ class ShellActions {
     );
   }
 
+  /// My tasks with its form for a new task open: the same form, so the date,
+  /// the repeat and the drive it goes to work as they do there.
+  Future<void> newTask() {
+    final drive = shell.drive.value;
+    return shell.openNewPage((_) => ResourceView(
+        api: api,
+        drive: drive,
+        path: panelPagePath('my-tasks', drive, const {'new': 'true'}),
+        typing: true,
+        call: (method, args) => panelPageCall(api, method, args,
+            drive: drive,
+            drives: () => api.drives().catchError((_) => <DriveInfo>[]),
+            onTaskScope: (all) => shell.allTaskDrives.value = all)));
+  }
+
   Future<void> newOther() async {
     final drive = await lastNewResourceDrive() ?? shell.drive.value;
     await shell.openNewPage((_) =>
@@ -290,6 +306,8 @@ class ShellActions {
 
   void newOf(BuildContext context, NewChoice choice) {
     switch (choice) {
+      case NewChoice.task:
+        newTask();
       case NewChoice.aiChat:
         newChat();
       case NewChoice.aiVoice:
@@ -314,6 +332,7 @@ class ShellActions {
   /// up ([ShellController.resetSearch]); a new one never has an old query.
   Future<void> search({String? scope, SearchKind of = SearchKind.any}) async {
     final kind = ShellPage.searchFor(scope: scope, kind: of);
+    if (shell.topKind != kind) SearchKeyboard.beforeOpen();
     if (shell.split) {
       // A card over the window; the sidebar and the page stay as they are.
       return showSearchPalette(shell: shell, api: api, scope: scope, kind: of);
@@ -376,6 +395,7 @@ class ShellActions {
 
 /// What New offers, the most used first.
 List<HoldFanItem<NewChoice>> newItems(Translate t) => [
+  HoldFanItem(t('New task'), NewChoice.task, icon: Icons.check_box_outlined),
   HoldFanItem(t('AI chat'), NewChoice.aiChat, icon: Icons.chat_bubble_outline),
   HoldFanItem(t('AI voice'), NewChoice.aiVoice, icon: Icons.mic_none),
   HoldFanItem(t('Document'), NewChoice.document, icon: Icons.description_outlined),

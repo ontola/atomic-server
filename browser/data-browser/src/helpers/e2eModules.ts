@@ -18,6 +18,7 @@ import type * as CreateTableFromSpec from '@integration-host/table/createTableFr
 import type * as RunScript from '@integration-host/runScript';
 import type * as HostingClient from '../chunks/Website/hostingClient';
 import type * as OptimizeWebsiteImage from '../chunks/Website/optimizeWebsiteImage';
+import type * as StarterWebsite from '../chunks/Website/starterWebsite';
 import type * as WebsiteExport from '../chunks/Website/websiteExport';
 import type * as WebsiteModel from '../chunks/Website/websiteModel';
 // The v2 sync protocol codec is not part of `@tomic/lib`'s public entry, and
@@ -31,7 +32,7 @@ export interface E2EModules {
   runScript: typeof RunScript;
   tomicLib: typeof TomicLib;
   websiteExport: typeof WebsiteExport;
-  websiteModel: typeof WebsiteModel;
+  websiteModel: typeof WebsiteModel & typeof StarterWebsite;
   wsV2: typeof WsV2;
 }
 
@@ -42,6 +43,7 @@ export async function attachE2EModules(): Promise<void> {
     optimizeWebsiteImage,
     runScript,
     tomicLib,
+    starterWebsite,
     websiteExport,
     websiteModel,
     wsV2,
@@ -51,6 +53,7 @@ export async function attachE2EModules(): Promise<void> {
     import('../chunks/Website/optimizeWebsiteImage'),
     import('@integration-host/runScript'),
     import('@tomic/lib'),
+    import('../chunks/Website/starterWebsite'),
     import('../chunks/Website/websiteExport'),
     import('../chunks/Website/websiteModel'),
     import('../../../lib/src/ws-v2'),
@@ -63,7 +66,7 @@ export async function attachE2EModules(): Promise<void> {
     runScript,
     tomicLib,
     websiteExport,
-    websiteModel,
+    websiteModel: { ...websiteModel, ...starterWebsite },
     wsV2,
   };
 }

@@ -35,7 +35,11 @@ async fn host(
 ) -> AtomicServerResult<StoreHost> {
     let account = crate::helpers::authorize_plugin_write(app, req, context, raw, plugin).await?;
     let manifest = match release {
-        Some(id) => Manifest::parse(app.store.get_plugin_release(id)?.manifest)?,
+        Some(id) => Manifest::parse(
+            super::plugin_external::release_of(&app.store, drive, plugin, id)
+                .await?
+                .manifest,
+        )?,
         None => None,
     };
     if release.is_some() && manifest.is_none() {

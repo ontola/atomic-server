@@ -1,6 +1,7 @@
 import { authorizeBrowserInvite } from './browser-peer-invite.js';
 import type { Agent } from './agent.js';
 import type { ClientDbWorker } from './client-db.js';
+import { pageDatabaseOf } from './client-db.native.js';
 import type { Store } from './store.js';
 import { createAuthentication } from './authentication.js';
 import { isLoopbackHost } from './urls.js';
@@ -106,7 +107,8 @@ export class BrowserPeerSync {
     private readonly options: BrowserPeerOptions,
   ) {
     const agent = store.getAgent();
-    const db = store.getClientDb();
+    // In the Flutter app the host syncs with peers, outside the page.
+    const db = pageDatabaseOf(store);
     if (!agent?.subject || !db)
       throw new Error('Sign in and enable local storage before peer sync');
     this.agent = agent;

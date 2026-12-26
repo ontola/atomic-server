@@ -26,7 +26,7 @@ use atomic_lib::{
         ensure_ontology_with, ontology_from_json_schema_str, CommitSink, EnsureTarget,
         ImportOptions, OntologyPlan,
     },
-    shell::{Clock, Host, Output, Stdin},
+    shell::{Clock, Files, Host, Output, Stdin},
     urls,
     verbs::{iso_time, Backend, DbBackend, ShellHost},
     Resource, Storelike, Subject, Value,
@@ -57,7 +57,7 @@ async fn code_hash(
 
 /// In the list of commands of the tool and of `help`.
 pub const OVERVIEW: &str =
-    "  app create|update|check|errors|source|open    build, test and debug an app (a screen in JavaScript); read app --help first";
+    "  app create|update|check|try|errors|source|open    build, test and debug an app (a screen in JavaScript); read app --help first";
 
 /// The terms of plugins and apps, shared with `pluginSchema()` in
 /// `browser/lib/src/plugin-log.ts`.
@@ -76,6 +76,10 @@ const USAGE: &str = "app create --name NAME --emoji EMOJI --row SINGULAR/PLURAL 
   '{\"weight\": {\"type\": \"number\"}, \"taken-on\": {\"type\": \"string\", \"format\": \"date\"}, \"mood\": {\"enum\": [\"good\", \"bad\"]}}'
 app check [APP] [< view.js]
   Runs a source without saving it, or the app as it is. Exits with 1 when it is broken.
+app try APP STEPS   or: app try [APP] STEPS < view.js, for a source that is not saved
+  Uses the app as a person does, and says what came of each step, what the app shows and what it saved. Exits with 1 when it failed. Example:
+  app try APP '[{\"type\":\"Oma\",\"into\":\"Name\"},{\"press\":\"Save\"},{\"see\":\"Oma\"},{\"reopen\":true},{\"see\":\"Oma\"}]'
+  STEPS is a JSON list, at most 40, or comes from stdin: app try APP < steps.json. A step is one of: press (label of a button; \"Save (2)\" is the second), type with into (label of the field), key (\"Enter\"), drag with to, wait (seconds, which take no time), see (text that must be there), reopen (what was not saved is gone).
 app update APP [--name NAME] [--emoji EMOJI] [< view.js]
   Replaces the source, the name or the emoji, and checks it. Rows, fields and rights stay.
 app source APP
@@ -87,7 +91,7 @@ app open APP
 
 const PREFACE: &str = "MAKE AN APP WHEN SOMEONE ASKS FOR ONE, OR FOR A TOOL TO DO SOMETHING WITH: a seating plan, splitting costs, a game. To keep a list, make a table with create --class table, not an app: with saved views (table, kanban by status, calendar, timer, issues) it has drag and drop, live sync, undo, filters, sorting and totals already.";
 
-const HOW: &str = "WORK LIKE THIS. Run app create first, without a source: the person sees the app at once, and the answer has the subjects of the app, its table and its columns. Then write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone) and run app update APP < view.js, which checks it. Until a check passes, whoever opens the app sees that it is being built, not an error. Make other tables the app needs under it, with create --class table --parent APP, and use their subjects in the source. The check opens the app on the server, in a small stand-in for a web page. It knows the app's tables and columns but no rows, presses no buttons, and what the app saves in it is gone afterwards: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Atomic asks a person once whether they trust an app before it opens.
+const HOW: &str = "WORK LIKE THIS. Run app create first, without a source: the person sees the app at once, and the answer has the subjects of the app, its table and its columns. Then write the source to a file with <<'EOF' (quoted, so the shell leaves $ and ` alone) and run app update APP < view.js, which checks it. Until a check passes, whoever opens the app sees that it is being built, not an error. Make other tables the app needs under it, with create --class table --parent APP, and use their subjects in the source. The check opens the app on the server, in a small stand-in for a web page. It knows the app's tables and columns but no rows, presses no buttons, and what the app saves in it is gone afterwards: it finds code that does not run, not a wrong layout or a wrong answer. `broken` is an error you have to fix before you tell anyone the app is ready. `could not tell` means just that: open it, or ask the person to, and read app errors. Then use it with app try: do the main thing the person asked, also saving, then `reopen` and `see` that it is back, and look whether `saved` has the right rows. Never put test code or test rows in the app. Only say it is ready once that works: `failed` is something to fix, `unknown` names what only a real browser can show. Atomic asks a person once whether they trust an app before it opens.
 A long source can be sent in parts: cat > view.js <<'EOF' in one call, cat >> view.js <<'EOF' in the next, then app update APP < view.js.";
 
 fn help() -> String {
@@ -138,7 +142,7 @@ pub struct AppHost<'a> {
 #[async_trait::async_trait(?Send)]
 impl Host for AppHost<'_> {
     fn has(&self, name: &str) -> bool {
-        name == "app" || self.verbs.has(name)
+        name == "app" || name == "website" || self.verbs.has(name)
     }
 
     async fn run(
@@ -176,19 +180,45 @@ impl Host for AppHost<'_> {
         }
     }
 
+    async fn run_with_files(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: &mut Stdin,
+        files: &Files,
+        out: &mut Output,
+        clock: &Clock,
+    ) -> i32 {
+        match name {
+            "website" => self.run_website(args, stdin, files, out, clock).await,
+            _ => self.run(name, args, stdin, out, clock).await,
+        }
+    }
+
     fn overview(&self) -> String {
-        format!("{}\n{OVERVIEW}", self.verbs.overview())
+        let website = super::website::OVERVIEW;
+        format!("{}\n{OVERVIEW}\n{website}", self.verbs.overview())
     }
 }
 
 /// `--name value` and `--name=value`, and what is left.
-struct Args {
+pub(super) struct Args {
     options: BTreeMap<String, String>,
-    rest: Vec<String>,
+    pub(super) rest: Vec<String>,
 }
 
 impl Args {
     fn new(verb: &str, args: &[String], known: &[&str]) -> Result<Self, String> {
+        Self::of("app", verb, args, known)
+    }
+
+    /// The arguments of `command verb`.
+    pub(super) fn of(
+        command: &str,
+        verb: &str,
+        args: &[String],
+        known: &[&str],
+    ) -> Result<Self, String> {
         let mut options = BTreeMap::new();
         let mut rest = Vec::new();
         let mut args = args.iter();
@@ -203,7 +233,7 @@ impl Args {
             };
             if !known.contains(&name) {
                 return Err(format!(
-                    "app {verb} has no option --{name}. See: app --help"
+                    "{command} {verb} has no option --{name}. See: {command} --help"
                 ));
             }
             let value = match value {
@@ -223,7 +253,7 @@ impl Args {
             .ok_or_else(|| format!("app create needs --{name}: {why}"))
     }
 
-    fn option(&self, name: &str) -> Option<String> {
+    pub(super) fn option(&self, name: &str) -> Option<String> {
         self.options
             .get(name)
             .map(|value| value.trim().to_string())
@@ -339,6 +369,31 @@ impl AppHost<'_> {
                 out.line(&check.to_string());
                 Ok(i32::from(broken))
             }
+            "try" => {
+                let mut args = Args::new(verb, args, &[])?;
+                let is_json = |arg: &String| arg.trim_start().starts_with(['[', '{']);
+                let steps = args.rest.iter().position(is_json);
+                let steps = steps.map(|at| args.rest.remove(at));
+                let given = stdin.read_all();
+                // What is on stdin is what was not named.
+                let (steps, given) = match steps {
+                    Some(steps) => (steps, given),
+                    None => (given, String::new()),
+                };
+                let steps = app_check::steps_of(&steps)?;
+                let app = match args.rest.is_empty() && !given.trim().is_empty() {
+                    true => None,
+                    false => Some(args.app(verb)?),
+                };
+                let source = match (&app, given.trim().is_empty()) {
+                    (Some(app), true) => self.source(&self.open(app).await?).await?,
+                    _ => given,
+                };
+                let page = self.page_of(app.as_deref()).await;
+                let report = app_check::try_steps(source, page, steps, clock.left()).await;
+                out.line(&report);
+                Ok(i32::from(app_check::has_failed(&report)))
+            }
             "source" => {
                 let args = Args::new(verb, args, &[])?;
                 let app = self.open(&args.app(verb)?).await?;
@@ -367,7 +422,7 @@ impl AppHost<'_> {
                 Ok(0)
             }
             other => Err(format!(
-                "there is no 'app {other}'. There is: create, check, update, source, errors, open. See: app --help"
+                "there is no 'app {other}'. There is: create, check, try, update, source, errors, open. See: app --help"
             )),
         }
     }
@@ -393,7 +448,7 @@ impl AppHost<'_> {
 
     /// Only what this server holds: the store would fetch any other subject
     /// from its host, and a script chooses the subject.
-    async fn read(&self, subject: &str) -> Result<Resource, String> {
+    pub(super) async fn read(&self, subject: &str) -> Result<Resource, String> {
         let subject = Subject::from(subject);
         if !self.appstate.store.has_stored_resource(&subject) {
             return Err(format!("{subject} was not found on this server."));
@@ -457,7 +512,7 @@ impl AppHost<'_> {
             .to_string())
     }
 
-    fn address(&self, app: &str) -> String {
+    pub(super) fn address(&self, app: &str) -> String {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("subject", app)
             .finish();
@@ -472,15 +527,19 @@ impl AppHost<'_> {
     /// Checks a source, as the source of `app` when there is one: the check
     /// then knows the app's tables and their columns.
     async fn checked(&self, source: String, app: Option<&str>, clock: &Clock) -> Json {
-        let mut page = json!({ "app": app.unwrap_or("did:ad:the-app-being-checked") });
+        app_check::check(source, self.page_of(app).await, clock.left()).await
+    }
+
+    /// What a check starts from.
+    async fn page_of(&self, app: Option<&str>) -> Json {
         if let Some(app) = app {
             if let Ok(app) = self.open(app).await {
                 if let Some(known) = self.known_of(&app).await {
-                    page = known;
+                    return known;
                 }
             }
         }
-        app_check::check(source, page, clock.left()).await
+        json!({ "app": app.unwrap_or("did:ad:the-app-being-checked") })
     }
 
     /// Checks a source that was just saved. When it is not broken, an app that
@@ -901,7 +960,7 @@ impl AppHost<'_> {
         }))
     }
 
-    fn edits(&self) -> Result<Edits<'_>, String> {
+    pub(super) fn edits(&self) -> Result<Edits<'_>, String> {
         Ok(Edits {
             writer: self.writer()?,
         })
@@ -909,7 +968,7 @@ impl AppHost<'_> {
 }
 
 /// Commits of the connection.
-struct Edits<'a> {
+pub(super) struct Edits<'a> {
     writer: Writer<'a>,
 }
 
@@ -947,7 +1006,7 @@ impl Edits<'_> {
         .map_err(|e| e.to_string())
     }
 
-    async fn create(
+    pub(super) async fn create(
         &self,
         class: &str,
         parent: &str,
@@ -960,7 +1019,7 @@ impl Edits<'_> {
     }
 
     /// Sets properties. `false` when they had these values.
-    async fn set(
+    pub(super) async fn set(
         &self,
         resource: &mut Resource,
         values: Vec<(&str, Json)>,

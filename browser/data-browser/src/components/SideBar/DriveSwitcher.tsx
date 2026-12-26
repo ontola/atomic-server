@@ -117,7 +117,19 @@ export function DriveSwitcher({
         Trigger={Trigger}
         items={items}
         loadingStatus={
-          (loading || syncing) && <DriveLoading list syncing={syncing} />
+          loading || syncing
+            ? close => (
+                <DriveLoading
+                  list
+                  place='menu'
+                  syncing={syncing}
+                  onNavigate={() => {
+                    close();
+                    onSwitch?.();
+                  }}
+                />
+              )
+            : undefined
         }
         bindActive={active => {
           if (active) {

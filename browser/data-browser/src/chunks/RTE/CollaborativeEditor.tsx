@@ -31,6 +31,7 @@ import type { LoroDoc } from 'loro-crdt';
 import {
   core,
   dataBrowser,
+  taskSchema,
   useCanWrite,
   useDebouncedSave,
   useResource,
@@ -57,6 +58,7 @@ import {
   FaGripVertical,
   FaLink,
   FaTable,
+  FaUserCheck,
   FaUserPlus,
 } from 'react-icons/fa6';
 import { useUpload } from '@tomic/resource-ui/hooks/useUpload';
@@ -79,16 +81,25 @@ import {
   getDocumentUndoManager,
   subscribeDocumentUndoSession,
 } from './documentUndoSession';
-import { DocTasks, startDocAssign } from './DocTasks/docTasksExtension';
-import { checkDocTask, DocTaskHandlersRef } from './DocTasks/handlers';
+import {
+  DocTasks,
+  ensureAssignableItem,
+  startDocAssign,
+} from './DocTasks/docTasksExtension';
+import {
+  checkDocTask,
+  DocTaskHandlersRef,
+  type AssignableItem,
+} from './DocTasks/handlers';
 import { useFocusedDocItem } from './DocTasks/useFocusedDocItem';
-import { assignDocItem } from '../../helpers/tasks/docTask';
+import { assignDocItem } from './DocTasks/assignment';
+import { DocTaskGoneError, followDocItem } from '../../helpers/tasks/docTask';
+import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { openAssignDialog } from '../../components/Assign/assignDialogState';
 
 export type CollaborativeEditorProps = {
   placeholder?: string;
-  /** Host document for menus when editing inside a preview iframe. */
-  menuContainer?: HTMLElement;
+  /** Part of another page: as tall as its text, without a background. */
   embedded?: boolean;
   doc: LoroDoc;
   resource: Resource;
@@ -130,7 +141,6 @@ function editorAccess(
 
 export default function CollaborativeEditor({
   placeholder,
-  menuContainer = document.body,
   embedded = false,
   doc,
   id,
@@ -162,15 +172,35 @@ export default function CollaborativeEditor({
   // built once, these change with the component.
   const [docTaskHandlers] = useState(() => new DocTaskHandlersRef());
   useEffect(() => {
+    // A task that was deleted for good is replaced by a new one.
+    const liveTask = ({ task }: AssignableItem) =>
+      task && !store.isDestroyed(task) ? task : undefined;
+    const assignNew = (target: Editor, item: AssignableItem, person: string) =>
+      assignDocItem(target, store, resource.subject, item.itemId, person);
+
     docTaskHandlers.set({
       // The Assign dialog: for an assigned item, its task gets someone
       // added; for a new one, the item gets a task.
-      assign: (target, itemId, task) =>
-        task
-          ? openAssignDialog(task)
-          : openAssignDialog(resource.subject, assignee =>
-              assignDocItem(target, store, resource.subject, itemId, assignee),
-            ),
+      assign: (target, item) => {
+        const task = liveTask(item);
+
+        if (task) openAssignDialog(task);
+        else
+          openAssignDialog(resource.subject, assignee =>
+            assignNew(target, item, assignee),
+          );
+      },
+      assignTo: (target, item, person) => {
+        const task = liveTask(item);
+        (task
+          ? store
+              .getResource(task)
+              .then(r =>
+                assignAgent(r, taskSchema.properties.assignees, person),
+              )
+          : assignNew(target, item, person)
+        ).catch(error => store.notifyError(error as Error));
+      },
       opens: task =>
         !!onboardingTaskId(
           store.getResourceLoading(task).get(core.properties.localId),
@@ -181,6 +211,21 @@ export default function CollaborativeEditor({
           void navigateWithTransition(
             constructURL(paths.show, { subject: resource.subject, task }),
           );
+      },
+      openTask: task =>
+        void navigateWithTransition(
+          constructURL(paths.show, { subject: task }),
+        ),
+      assignmentMoved: (task, present, text) => {
+        followDocItem(store, task, present, text).catch(error => {
+          if (error instanceof DocTaskGoneError) {
+            toast.error(
+              'This assignment was deleted for good. Assign the item again.',
+            );
+          } else {
+            store.notifyError(error as Error);
+          }
+        });
       },
       checkedChanged: (target, task, checked) => {
         checkDocTask(store, target, task, checked).catch(error =>
@@ -231,7 +276,7 @@ export default function CollaborativeEditor({
           classRemovedNode: 'diff-removed-node',
         }),
         SlashCommands.configure({
-          suggestion: buildSuggestion(menuContainer, [
+          suggestion: buildSuggestion(document.body, [
             {
               title: 'Note',
               id: 'note',
@@ -252,6 +297,18 @@ export default function CollaborativeEditor({
               command: ({ range, editor: internalEditor }) => {
                 internalEditor.chain().focus().deleteRange(range).run();
                 startDocAssign(internalEditor);
+              },
+            },
+            {
+              title: 'Assign to me',
+              id: 'assign-me',
+              icon: FaUserCheck,
+              command: ({ range, editor: internalEditor }) => {
+                internalEditor.chain().focus().deleteRange(range).run();
+                const item = ensureAssignableItem(internalEditor);
+                const me = store.getAgent()?.subject;
+                if (item && me)
+                  docTaskHandlers.current?.assignTo(internalEditor, item, me);
               },
             },
             {
@@ -288,7 +345,7 @@ export default function CollaborativeEditor({
         }),
         ResourceCommands.configure({
           suggestion: buildResourceSuggestion(
-            menuContainer,
+            document.body,
             store,
             drive,
             resource.subject,
@@ -406,7 +463,7 @@ export default function CollaborativeEditor({
     // passed at editor construction time. If the Resource hydrates a newer doc
     // instance after mount, keeping the editor alive would make remote sync
     // import into one doc while ProseMirror renders another.
-    [store, drive, doc, undoSessionGeneration, menuContainer],
+    [store, drive, doc, undoSessionGeneration],
   );
 
   // Tiptap fires `create` from inside a `window.setTimeout(0)` in
@@ -522,7 +579,9 @@ export default function CollaborativeEditor({
             <FullBubbleMenu />
             <EditorEvents onChange={save} />
           </EditorContent>
-          <ClickUnderHandler onClick={() => editor?.commands.focus('end')} />
+          {!embedded && (
+            <ClickUnderHandler onClick={() => editor?.commands.focus('end')} />
+          )}
         </StyledEditorWrapper>
       </TiptapContextProvider>
     </IsInRTEContex>
@@ -540,9 +599,8 @@ export const StyledEditorWrapper = styled(EditorWrapperBase)<{
 }>`
   background-color: ${p => (p.$embedded ? 'transparent' : p.theme.colors.bg)};
   box-shadow: none;
-  min-height: 100%;
   border-radius: ${p => p.theme.radius};
-  min-height: 10rem;
+  min-height: ${p => (p.$embedded ? 0 : '10rem')};
   width: 100%;
   flex: 1;
   display: flex;

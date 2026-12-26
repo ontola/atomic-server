@@ -88,6 +88,7 @@ export function forwardViewKey(
 export function useHostUI({
   writeRoot,
   mayWriteUnder,
+  onPicked,
   appTitle,
   frame,
   table,
@@ -98,6 +99,8 @@ export function useHostUI({
   writeRoot: string;
   /** Whether this view may write under `subject`, by its own write policy. */
   mayWriteUnder: (subject: string) => Promise<boolean>;
+  /** The person chose this resource for the view. */
+  onPicked?: (subject: string) => void;
   /** The app or plugin's name, shown on everything it asks for. */
   appTitle: string;
   frame: React.RefObject<HTMLIFrameElement | null>;
@@ -533,7 +536,11 @@ export function useHostUI({
             key={String(ask.id)}
             appTitle={appTitle}
             ask={ask.pick}
-            onPicked={subject => finish(ask, subject)}
+            allowsReading={onPicked !== undefined}
+            onPicked={subject => {
+              onPicked?.(subject);
+              finish(ask, subject);
+            }}
             onClosed={() => setTimeout(() => finish(ask, null))}
           />
         )}
@@ -543,7 +550,10 @@ export function useHostUI({
             show
             allowedMimes={ask.accept ? new Set(ask.accept) : undefined}
             note={<AskedBy>Asked by {appTitle}</AskedBy>}
-            onResourcePicked={subject => finish(ask, subject)}
+            onResourcePicked={subject => {
+              onPicked?.(subject);
+              finish(ask, subject);
+            }}
             onNewFilePicked={file => upload(ask, file)}
             onShowChange={show => {
               if (!show) setTimeout(() => finish(ask, null));

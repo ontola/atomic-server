@@ -134,6 +134,12 @@ impl Clock {
         Self::new(|| 0, i64::MAX)
     }
 
+    /// A clock that is late once `now` is past `deadline`, for a test of
+    /// something that has to end in time.
+    pub fn until(now: fn() -> i64, deadline: i64) -> Self {
+        Self::new(now, deadline)
+    }
+
     /// Milliseconds until the deadline; negative when it has passed.
     pub fn left(&self) -> i64 {
         self.deadline.saturating_sub((self.now)())
@@ -236,6 +242,20 @@ pub trait Host {
         out: &mut Output,
         clock: &Clock,
     ) -> i32;
+
+    /// What the shell calls: [`Host::run`], with the script's scratch files
+    /// for a command that takes the names of files.
+    async fn run_with_files(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: &mut Stdin,
+        _files: &Files,
+        out: &mut Output,
+        clock: &Clock,
+    ) -> i32 {
+        self.run(name, args, stdin, out, clock).await
+    }
 
     /// Lines for `help`: the host's commands, one per line.
     fn overview(&self) -> String {

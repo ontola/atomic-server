@@ -37,6 +37,18 @@ it.each([
   expect(entry?.[1].options.component).toBeTypeOf('function');
 });
 
+it('opens My tasks with the form for a new task when the app asks', () => {
+  const entry = actionPages.find(([path]) => path === '/app/my-tasks');
+  const validate = entry![1].options.validateSearch as (
+    search: Record<string, unknown>,
+  ) => { new?: true };
+
+  // As `newTask` in the Flutter app's app_bottom_bar.dart writes it.
+  expect(validate({ new: 'true' }).new).toBe(true);
+  expect(validate({ new: true }).new).toBe(true);
+  expect(validate({}).new).toBeUndefined();
+});
+
 it('mounts every page once', () => {
   const all = actionPages.map(([path]) => path);
 

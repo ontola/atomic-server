@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 // Serve the actual ZIP from website.spec.ts with any plain static HTTP server.
-test('downloaded website navigates and filters with no Atomic connection', async ({
+test('downloaded website navigates with no Atomic connection', async ({
   page,
 }) => {
   const url = process.env.WEBSITE_EXPORT_URL;
@@ -23,16 +23,9 @@ test('downloaded website navigates and filters with no Atomic connection', async
   await expect(
     page.getByRole('heading', { name: 'The garden notebook', exact: true }),
   ).toBeVisible();
-  const view = page.frameLocator('iframe[title="Search Growing notes"]');
-  await expect(view.getByText('2 results', { exact: true })).toBeVisible();
-  await view.getByRole('searchbox').fill('rosemary');
   await expect(
-    view.getByText('Grow rosemary on a sunny balcony'),
+    page.getByText('Grow rosemary on a sunny balcony'),
   ).toBeVisible();
-  await expect(view.getByText('Sow spinach in September')).toHaveCount(0);
-  await view.getByRole('searchbox').fill('unknown plant');
-  await expect(view.getByText('No matching results')).toBeVisible();
-  await view.getByRole('searchbox').fill('');
   await page.screenshot({
     path: test.info().outputPath('garden-desktop.png'),
     fullPage: true,
@@ -45,7 +38,9 @@ test('downloaded website navigates and filters with no Atomic connection', async
     page.getByRole('heading', { name: 'About the garden', exact: true }),
   ).toBeVisible();
   await page.getByRole('link', { name: 'Home', exact: true }).click();
-  await expect(view.getByRole('searchbox')).toBeVisible();
+  await expect(
+    page.getByText('Grow rosemary on a sunny balcony'),
+  ).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect
     .poll(() =>

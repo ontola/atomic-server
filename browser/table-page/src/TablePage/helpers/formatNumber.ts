@@ -19,6 +19,7 @@ export function formatNumber(
   fractionDigits: number | undefined,
   formatting: string | undefined,
   currency?: string,
+  locale = 'default',
 ): string {
   if (value === undefined) {
     return '';
@@ -28,7 +29,7 @@ export function formatNumber(
   const fixedFractionDigits = fixInvalidFractionDigits(fractionDigits);
 
   if (formatting === urls.instances.numberFormats.percentage) {
-    const formatter = new Intl.NumberFormat('default', {
+    const formatter = new Intl.NumberFormat(locale, {
       style: 'percent',
       minimumFractionDigits: fixedFractionDigits,
     });
@@ -38,7 +39,7 @@ export function formatNumber(
 
   if (formatting === urls.instances.numberFormats.currency) {
     try {
-      const formatter = new Intl.NumberFormat('default', {
+      const formatter = new Intl.NumberFormat(locale, {
         style: 'currency',
         currency,
         currencyDisplay: 'narrowSymbol',
@@ -53,7 +54,7 @@ export function formatNumber(
     }
   }
 
-  const formatter = new Intl.NumberFormat('default', {
+  const formatter = new Intl.NumberFormat(locale, {
     style: 'decimal',
     minimumFractionDigits: fixedFractionDigits,
   });

@@ -6,12 +6,16 @@ import { ThemeProvider } from 'styled-components';
 import type { StoreSyncStatus } from '@tomic/react';
 import { buildTheme } from '../../styling';
 import { rememberOriginWithoutNode } from '../../helpers/originNode';
-import { getSyncIcon, getSyncLabel } from './syncStatus';
+import { getDriveTransfers } from '../../helpers/driveTransfers';
+import { combineSyncActivity, getSyncIcon, getSyncLabel } from './syncStatus';
 
 const APP = 'https://app.example.com';
 
 const status = (serverUrl: string) =>
-  ({ serverConnected: false, serverUrl }) as StoreSyncStatus;
+  combineSyncActivity(
+    { serverConnected: false, serverUrl } as StoreSyncStatus,
+    getDriveTransfers(undefined),
+  );
 
 const show = (serverUrl: string) =>
   render(
