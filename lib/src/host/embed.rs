@@ -1617,6 +1617,58 @@ mod tests {
             .contains("Made in the page"));
     }
 
+    /// An upload in the page (`Store.uploadFiles`): the bytes, then the File
+    /// as a genesis commit. The page knows no server, so `downloadURL` is a
+    /// path; the File has every property a peer asks for, is queued for sync,
+    /// and its bytes are here for the server that then asks for them.
+    #[tokio::test]
+    async fn a_file_uploaded_in_the_page_is_kept_with_its_bytes() {
+        use crate::host::files;
+        let d = Device::new().await;
+        let h = host(&d);
+        let bytes = b"a picture";
+        let hash = blake3::hash(bytes);
+        // Prepared outside the device's store, which only hears of it through
+        // the page's calls.
+        let page = Db::init_redb(None).await.unwrap();
+        let builder = files::file_builder(&page, &d.drive, None, "cover.png", "image/png", bytes)
+            .await
+            .unwrap();
+        let agent = d.store.get_default_agent().unwrap();
+        let commit = crate::Commit::create_did(builder, &agent, &d.store)
+            .await
+            .unwrap();
+        let subject = commit.subject.to_string();
+        let body = crate::client::commit_to_wire_json(&commit, &d.store)
+            .await
+            .unwrap();
+        let hash_b64 = b64(hash.as_bytes());
+        assert_eq!(ask(&h, "getBlob", json!([hash_b64])).await, Json::Null);
+
+        ask(&h, "putBlob", json!([hash_b64, b64(bytes)])).await;
+        ask(&h, "applyCommit", json!([body])).await;
+
+        let file = d
+            .store
+            .get_resource(&subject.as_str().into())
+            .await
+            .unwrap();
+        file.check_required_props(&d.store).await.unwrap();
+        assert_eq!(
+            file.get(urls::DOWNLOAD_URL).unwrap().to_string(),
+            format!("/download/files/{}", hash.to_hex())
+        );
+        assert_eq!(file.get(urls::PARENT).unwrap().to_string(), d.drive);
+        assert_eq!(
+            files::file_blob(&d.store, &subject).await.unwrap(),
+            Some(bytes.to_vec())
+        );
+        assert!(d
+            .node
+            .outbox()
+            .has_pending(&subject_of(&d.store, &subject).pure_id()));
+    }
+
     // ---- Apps: setAppAgent, appAgent, appWrite ----
 
     use crate::{

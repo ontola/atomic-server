@@ -3,6 +3,7 @@ import {
   StoreEvents,
   canonicalizeScheme,
   isNotFound,
+  pageDatabaseOf,
   pageRequestSignal,
   type Store,
   type Resource,
@@ -276,7 +277,7 @@ const defaultDeps: VaultAutoBackupDeps = {
 
     await store.waitForClientDb(CLIENT_DB_WAIT_MS);
 
-    return store.getClientDb() ?? null;
+    return pageDatabaseOf(store) ?? null;
   },
   setUpVaultForDrive,
   runVaultBackup,
