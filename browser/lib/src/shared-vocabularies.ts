@@ -60,6 +60,8 @@ export const preferencesSchema = {
     welcomeDrive: `${preferences}welcome-drive`,
     /** The Get the desktop app step was clicked. */
     desktopDownloadOpened: `${preferences}desktop-download-opened`,
+    /** Panels turned on or off: `{ [panel]: boolean }`, defaults left out. */
+    sidebarPanels: `${preferences}sidebar-panels`,
   },
 } as const;
 
