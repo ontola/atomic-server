@@ -2774,7 +2774,9 @@ export class AtomicServer {
         .withEnvVariable('ATOMIC_SERVICE_URL', `http://${ATOMIC_DOMAIN}:9883`)
         .withEnvVariable(
           'ATOMIC_TEST_HOST_MAP',
-          `MAP atomic.localhost ${ATOMIC_DOMAIN}`,
+          // Published websites are at `<name>.sites.localhost`, on the same
+          // server (`ATOMIC_WEBSITE_ORIGIN`).
+          `MAP atomic.localhost ${ATOMIC_DOMAIN}, MAP *.sites.localhost ${ATOMIC_DOMAIN}`,
         )
         .withDirectory(
           '/app/e2e/tests',
