@@ -5,6 +5,7 @@
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>audio</string>
 	</array>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
@@ -68,7 +69,7 @@
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Speech recognition turns what you say into a chat message</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>The microphone is used to dictate chat messages and for calls in meetings</string>
+	<string>The microphone is used to dictate chat messages, to talk with the assistant and for calls in meetings</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

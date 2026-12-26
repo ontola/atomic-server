@@ -423,6 +423,8 @@ class ShellController extends ChangeNotifier {
     }
     if (hasPage(kind)) {
       navigator.popUntil((r) => kindOf(r) == kind);
+      // Asked for a call, not only for the page.
+      if (kind == ShellPage.voiceChat) _reselect[_top]?.call();
       return null;
     }
     _settling =

@@ -300,17 +300,6 @@ class FakeSpeechInput implements SpeechInput {
   }
 }
 
-class FakeSpeechOutput implements SpeechOutput {
-  final List<String> spoken = [];
-  int stops = 0;
-
-  @override
-  Future<void> speak(String text) async => spoken.add(text);
-
-  @override
-  Future<void> stop() async => stops++;
-}
-
 /// A fake whose `chats()` answers only when the test completes it.
 class _SlowChatsApi extends FakeApi {
   final List<Completer<List<ChatSummary>>> pending = [];
@@ -1806,12 +1795,10 @@ void main() {
     group('voice', () {
       setUp(() => SharedPreferences.setMockInitialValues({}));
 
-      Future<void> open(WidgetTester tester, FakeSpeechInput input,
-          FakeSpeechOutput output) async {
+      Future<void> open(WidgetTester tester, FakeSpeechInput input) async {
         await tester.pumpWidget(app(ChatScreen(
           api: FakeApi(ai: ai()),
           speechInput: input,
-          speechOutput: output,
         )));
         await tester.pumpAndSettle();
       }
@@ -1822,7 +1809,7 @@ void main() {
       testWidgets('dictation fills the field after typed text, stop ends it',
           (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.enterText(find.byType(TextField), 'Hello');
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
@@ -1848,7 +1835,7 @@ void main() {
           final input = FakeSpeechInput();
           final api = FakeApi(ai: ai());
           await tester.pumpWidget(app(ChatScreen(
-              api: api, speechInput: input, speechOutput: FakeSpeechOutput())));
+              api: api, speechInput: input)));
           await tester.pumpAndSettle();
           if (typed.isNotEmpty) {
             await tester.enterText(find.byType(TextField), typed);
@@ -1953,7 +1940,7 @@ void main() {
         final input = FakeSpeechInput();
         final api = FakeApi(ai: ai());
         await tester.pumpWidget(app(ChatScreen(
-            api: api, speechInput: input, speechOutput: FakeSpeechOutput())));
+            api: api, speechInput: input)));
         await tester.pumpAndSettle();
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
@@ -1965,8 +1952,7 @@ void main() {
       });
 
       testWidgets('says so when voice input is not available', (tester) async {
-        await open(
-            tester, FakeSpeechInput(available: false), FakeSpeechOutput());
+        await open(tester, FakeSpeechInput(available: false));
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
         expect(find.textContaining('Voice input is not available'),
@@ -1979,7 +1965,7 @@ void main() {
         testWidgets('$code ends listening silently, keeps the text',
             (tester) async {
           final input = FakeSpeechInput();
-          await open(tester, input, FakeSpeechOutput());
+          await open(tester, input);
           await tester.tap(find.byIcon(Icons.mic));
           await tester.pump();
           input.onText!('some words', false);
@@ -1994,7 +1980,7 @@ void main() {
 
       testWidgets('real errors show a short message', (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
         input.onError!('error_network');
@@ -2027,7 +2013,7 @@ void main() {
 
       testWidgets('the ring follows the input level', (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         expect(find.byKey(const Key('mic-level-ring')), findsNothing);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
@@ -2053,7 +2039,7 @@ void main() {
       testWidgets('partials replace each other after the typed prefix',
           (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.enterText(find.byType(TextField), 'Note:');
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
@@ -2070,7 +2056,7 @@ void main() {
       testWidgets('a waveform shows while listening and follows the levels',
           (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         expect(find.byKey(const Key('mic-waveform')), findsNothing);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
@@ -2097,7 +2083,7 @@ void main() {
           (tester) async {
         final input =
             FakeSpeechInput(startDelay: const Duration(milliseconds: 500));
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
         // The prompt pauses the app; that must not cancel the start.
@@ -2117,7 +2103,7 @@ void main() {
       testWidgets('a final result with no words shows a hint, typing clears it',
           (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
         expect(find.byKey(const Key('voice-hint')), findsNothing);
@@ -2141,7 +2127,7 @@ void main() {
       testWidgets('the system locale is used and shown while listening',
           (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
         expect(input.lastLocale, 'en_US');
@@ -2152,7 +2138,7 @@ void main() {
           (tester) async {
         SharedPreferences.setMockInitialValues({'voice_locale': 'nl_NL'});
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
         expect(input.lastLocale, 'nl_NL');
@@ -2163,7 +2149,7 @@ void main() {
           (tester) async {
         final input =
             FakeSpeechInput(startDelay: const Duration(milliseconds: 500));
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
         for (final st in [
@@ -2191,7 +2177,7 @@ void main() {
       testWidgets('send is disabled for empty text and enabled with text',
           (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         bool enabled() =>
             tester
                 .widget<IconButton>(
@@ -2217,7 +2203,7 @@ void main() {
 
       testWidgets('sending stops listening', (tester) async {
         final input = FakeSpeechInput();
-        await open(tester, input, FakeSpeechOutput());
+        await open(tester, input);
         await tester.tap(find.byIcon(Icons.mic));
         await tester.pump();
         input.onText!('hi there', false);
@@ -2229,19 +2215,6 @@ void main() {
         expect(input.listening, isFalse);
         expect(find.byIcon(Icons.mic), findsOneWidget);
         expect(field(tester), '');
-      });
-
-      testWidgets('a text chat has no read-aloud toggle and never speaks',
-          (tester) async {
-        final output = FakeSpeechOutput();
-        await open(tester, FakeSpeechInput(), output);
-        expect(find.byIcon(Icons.volume_up), findsNothing);
-        expect(find.byIcon(Icons.volume_off), findsNothing);
-        await tester.enterText(find.byType(TextField), 'Hi');
-        await tester.pump();
-        await tester.tap(find.byTooltip('Send'));
-        await tester.pumpAndSettle();
-        expect(output.spoken, isEmpty);
       });
     });
 
@@ -2475,6 +2448,13 @@ void main() {
       final own = of('openrouter/auto', ownKey: true).consentText;
       expect(own, allOf(contains('OpenRouter'), contains('to Google')));
       expect(own, isNot(contains('atomic.place')));
+      // A live voice call goes to OpenAI, whatever the chat's model is.
+      for (final text in [included, own]) {
+        expect(
+            text,
+            allOf(contains('live voice call'), contains('recent messages'),
+                contains('to OpenAI')));
+      }
     });
 
     testWidgets('says so, without more, when there is no AI', (tester) async {

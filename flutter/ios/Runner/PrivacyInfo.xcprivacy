@@ -88,7 +88,7 @@
 				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
 			</array>
 		</dict>
-		<!-- Dictation sent for transcription when the account or own-key engine is chosen (atomic_chat hosted_voice.dart). -->
+		<!-- Dictation sent for transcription when the account or own-key engine is chosen (atomic_chat hosted_voice.dart), and the sound of a live voice call with the assistant (atomic_chat live/live_call.dart). -->
 		<dict>
 			<key>NSPrivacyCollectedDataType</key>
 			<string>NSPrivacyCollectedDataTypeAudioData</string>

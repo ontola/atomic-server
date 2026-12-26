@@ -225,6 +225,7 @@ msgstr "offline, terakhir diketahui"
 
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "AI settings"
 msgstr "Pengaturan AI"
 
@@ -290,6 +291,7 @@ msgid "Refresh AI credits"
 msgstr "Segarkan kredit AI"
 
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Buy credits"
 msgstr "Beli kredit"
 
@@ -557,7 +559,9 @@ msgstr "Buka Atomic di perangkat yang memiliki drive-mu dan biarkan di jaringan 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../../../flutter/lib/screens/startup_failed_screen.dart
 #: ../../../flutter/lib/screens/store_recovery_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Try again"
@@ -1021,6 +1025,7 @@ msgid "All drives"
 msgstr "Semua drive"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/new_document_sheet.dart
@@ -1114,6 +1119,7 @@ msgid "From my drive"
 msgstr "Dari drive saya"
 
 #: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/new_document_sheet.dart
@@ -1182,6 +1188,7 @@ msgid "Unblock"
 msgstr "Buka blokir"
 
 #: ../../atomic_chat/lib/src/chat_bubbles.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Send"
@@ -1244,6 +1251,67 @@ msgstr "Belum ada yang dipakai"
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Could not load the usage: {why}"
 msgstr "Pemakaian tidak dapat dimuat: {why}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Leave the meeting call first, then start a voice call."
+msgstr "Tinggalkan dulu panggilan rapat, lalu mulai panggilan suara."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Voice chat"
+msgstr "Suara AI"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "New chat"
+msgstr "Obrolan baru"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Untitled chat"
+msgstr "Obrolan tanpa judul"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "AI assistant"
+msgstr "Asisten AI"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Add context?"
+msgstr "Tambahkan konteks?"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Next: {message}"
+msgstr "Berikutnya: {message}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "your attachment"
+msgstr "lampiran Anda"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Edit before it is sent"
+msgstr "Edit sebelum dikirim"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges."
+msgstr "AI bawaan tidak tersedia atau kredit Anda sudah habis. Periksa jatah akun Anda. Tidak ada biaya tambahan otomatis."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "No answer from Included AI: {error}"
+msgstr "Tidak ada jawaban dari AI bawaan: {error}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Turn on AI"
+msgstr "Aktifkan AI"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Attach"
+msgstr "Lampirkan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Stop"
+msgstr "Hentikan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Stop and send"
+msgstr "Berhenti dan kirim"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
 msgid "Jan"
@@ -1329,10 +1397,6 @@ msgstr "Menyinkronkan drive…"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Loading drives…"
 msgstr "Memuat drive…"
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Untitled chat"
-msgstr "Obrolan tanpa judul"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
@@ -1640,6 +1704,146 @@ msgstr "Turki"
 #: ../../atomic_chat/lib/src/hosted_voice.dart
 msgid "Arabic"
 msgstr "Arab"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Voice call with the assistant"
+msgstr "Panggilan suara dengan asisten"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The microphone is on"
+msgstr "Mikrofon menyala"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Hang up"
+msgstr "Tutup"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "OpenRouter bills the call to your own key."
+msgstr "OpenRouter menagih panggilan ini ke kunci Anda sendiri."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "A call uses your account's AI credits."
+msgstr "Panggilan memakai kredit AI akun Anda."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up."
+msgstr "Panggilan memakan {credits} kredit per menit, ditambah kredit biasa saat asisten mencari sesuatu."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your voice and recent messages of this chat go to OpenAI."
+msgstr "Suara Anda dan pesan terbaru di chat ini dikirim ke OpenAI."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your voice and recent messages of this chat go through OpenRouter to OpenAI."
+msgstr "Suara Anda dan pesan terbaru di chat ini dikirim ke OpenAI melalui OpenRouter."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Allow the microphone in the system settings to call."
+msgstr "Izinkan mikrofon di pengaturan sistem untuk menelepon."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call ended: another app is using the sound."
+msgstr "Panggilan berakhir: aplikasi lain sedang memakai suara."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The microphone or speaker could not be used for a call."
+msgstr "Mikrofon atau pengeras suara tidak dapat dipakai untuk panggilan."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "OpenRouter rejected your key."
+msgstr "OpenRouter menolak kunci Anda."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Sign in to your account again to call."
+msgstr "Masuk lagi ke akun Anda untuk menelepon."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter balance is too low for a call."
+msgstr "Saldo OpenRouter Anda terlalu rendah untuk panggilan."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your AI credits are used up, so the call ended."
+msgstr "Kredit AI Anda habis, jadi panggilan berakhir."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Another voice call is on with your account. End that one first."
+msgstr "Ada panggilan suara lain dengan akun Anda. Akhiri dulu yang itu."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available right now. Try again later."
+msgstr "Suara langsung sedang tidak tersedia. Coba lagi nanti."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call ended because nobody said anything."
+msgstr "Panggilan berakhir karena tidak ada yang berbicara."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call reached its longest time. Start another to go on."
+msgstr "Panggilan mencapai durasi maksimum. Mulai yang baru untuk melanjutkan."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The connection was lost, so the call ended."
+msgstr "Koneksi terputus, jadi panggilan berakhir."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The voice service ended the call."
+msgstr "Layanan suara mengakhiri panggilan."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call stopped working. Try again."
+msgstr "Panggilan berhenti berfungsi. Coba lagi."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter key has no access to live voice."
+msgstr "Kunci OpenRouter Anda tidak punya akses ke suara langsung."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available for your account yet."
+msgstr "Suara langsung belum tersedia untuk akun Anda."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available on this device."
+msgstr "Suara langsung tidak tersedia di perangkat ini."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Could not reach the voice service."
+msgstr "Tidak dapat menghubungi layanan suara."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "You can type or dictate your message."
+msgstr "Anda bisa mengetik atau mendiktekan pesan Anda."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Connecting…"
+msgstr "Menghubungkan…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Call"
+msgstr "Telepon"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Speaking…"
+msgstr "Berbicara…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Working on it…"
+msgstr "Sedang dikerjakan…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Microphone off"
+msgstr "Mikrofon mati"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Listening…"
+msgstr "Mendengarkan…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Turn microphone on"
+msgstr "Nyalakan mikrofon"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Turn microphone off"
+msgstr "Matikan mikrofon"
 
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
 msgid "Live meeting"
@@ -3704,6 +3908,9 @@ msgstr "Undang seseorang"
 
 #~ msgid "Overdue"
 #~ msgstr "Terlambat"
+
+#~ msgid "End call"
+#~ msgstr ""
 
 #~ msgid "Delete your account?"
 #~ msgstr ""

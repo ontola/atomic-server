@@ -355,8 +355,18 @@ without retries. `ai-live.spec.ts` runs the actual chat controls with mocked med
 and OpenRouter responses: record, transcribe, hosted AI reply and speech playback,
 without a personal API key. SaaS `ai::voice` validates input bounds and model pinning;
 shared AI tests cover credit reservations and settlement. Real microphone/provider
-quality remains unverified without the SaaS OpenRouter key. The earlier GPT-Live
-lifecycle tests remain for its retained, separate backend implementation.
+quality remains unverified without the SaaS OpenRouter key.
+
+Live voice calls (Flutter): `packages/atomic_chat/test/live_call_test.dart` runs a
+whole call on a fake socket and fake audio (start frame, transcript to messages,
+delegation, progress during long work, a correction during work, failure, interruption, mute, every refusal
+and error code, end with and without confirmation, audio let go on every exit) and
+the real `WebSocket` client against a local server. `live_chat_test.dart` covers the
+chat screen: the cost line, the chat's own answer with its tools, leaving, a page
+over it, the background, and what it says, with the microphone off, where
+no call can be had. Not covered: the native
+audio (`LiveAudio.kt`, `LiveAudio.swift`, the foreground service), echo
+cancellation, and anything against the real provider; all need a device.
 
 Plugin configuration: hook tests retain a release's validation schema when a save
 receipt omits computed metadata, and clear it when the release or installation
