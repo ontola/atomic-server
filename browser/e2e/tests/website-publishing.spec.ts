@@ -6,7 +6,7 @@ import {
   waitForSynced,
 } from './test-utils';
 import { openWebsite } from './website-fixture';
-import { publishWebsite } from './website-publish';
+import { getPublished, publishWebsite } from './website-publish';
 
 test('one-click website publishing, draft isolation and version recovery', async ({
   page,
@@ -33,10 +33,7 @@ test('one-click website publishing, draft isolation and version recovery', async
   const online = page.getByRole('button', { name: 'Online', exact: true });
   await expect(update).toHaveCount(0);
   await expect(publish).toHaveCount(0);
-  const getPublic = () =>
-    request.get(`http://127.0.0.1:${target.port}/`, {
-      headers: { Host: target.host },
-    });
+  const getPublic = () => getPublished(request, target);
   const visitor = await page.context().browser()!.newContext();
   const publicPage = await visitor.newPage();
   await publicPage.goto(target.toString());
@@ -186,12 +183,7 @@ test('asks before something from another drive goes online, and goes offline in 
       .getByRole('link', { name: 'Open', exact: true })
       .getAttribute('href'))!,
   );
-  const status = async () =>
-    (
-      await request.get(`http://127.0.0.1:${address.port}/`, {
-        headers: { Host: address.host },
-      })
-    ).status();
+  const status = async () => (await getPublished(request, address)).status();
   expect(await status()).toBe(200);
 
   await page.evaluate(async subject => {

@@ -1,4 +1,25 @@
-import { expect, type Page } from '@playwright/test';
+import {
+  expect,
+  type APIRequestContext,
+  type APIResponse,
+  type Page,
+} from '@playwright/test';
+import { nodeReachableServerUrl } from './test-utils';
+
+/**
+ * Asks the server for a published website by its Host header. Node does not
+ * resolve `*.sites.localhost`, and in CI the server is on another machine.
+ */
+export function getPublished(
+  request: APIRequestContext,
+  address: URL,
+): Promise<APIResponse> {
+  const server = process.env.ATOMIC_SERVICE_URL
+    ? nodeReachableServerUrl(address.href)
+    : `http://127.0.0.1:${address.port}`;
+
+  return request.get(server, { headers: { Host: address.host } });
+}
 
 /** Publishes the open website and returns the address its dialog shows. */
 export async function publishWebsite(page: Page): Promise<URL> {
