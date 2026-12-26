@@ -20,7 +20,7 @@ use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
 
 use super::{
     egress,
-    installation::Scopes,
+    installation::{within, Scopes},
     manifest::{CapabilityName, Manifest},
 };
 
@@ -358,6 +358,9 @@ pub struct Grant {
     installation: Option<ForAgent>,
     /// What the Installation's scopes allow on top of its agent's rights.
     scopes: Scopes,
+    /// The drive that bounds a draft, which has no installation identity to
+    /// do so. What anyone may read stays readable.
+    only_in: Option<String>,
     /// The peer node that forwarded this call and vouched for the caller. A
     /// third bound on reads: the call can see nothing the node could not.
     voucher: Option<ForAgent>,
@@ -372,6 +375,7 @@ impl Grant {
             caller,
             installation,
             scopes: Scopes::default(),
+            only_in: None,
             voucher: None,
         })
     }
@@ -403,7 +407,7 @@ impl Grant {
         self.check_installation_read(db, resource).await
     }
 
-    /// The installation half of [`Grant::check_read`], for reads the store has
+    /// The part of [`Grant::check_read`] that is not the caller's, for reads the store has
     /// already authorized for the caller. It holds the node that vouched for a
     /// forwarded call to the same read.
     async fn check_installation_read(&self, db: &Db, resource: &Resource) -> Result<(), String> {
@@ -411,6 +415,18 @@ impl Grant {
             hierarchy::check_read(db, resource, voucher)
                 .await
                 .map_err(|e| format!("the node that forwarded this call may not read it: {e}"))?;
+        }
+        if let Some(drive) = &self.only_in {
+            if !within(db, resource, Some(std::slice::from_ref(drive))).await
+                && hierarchy::check_read(db, resource, &ForAgent::Public)
+                    .await
+                    .is_err()
+            {
+                return Err(format!(
+                    "a draft reads only its own drive, and {} is not in it",
+                    resource.get_subject()
+                ));
+            }
         }
         if let Some(installation) = &self.installation {
             hierarchy::check_read(db, resource, installation)
@@ -514,6 +530,7 @@ impl HostCore {
                 caller: reader,
                 installation: None,
                 scopes: Scopes::default(),
+                only_in: None,
                 voucher: None,
             },
             world: World::ServerExtension,
@@ -563,11 +580,16 @@ impl HostCore {
             None => None,
         };
 
+        let mut grant = Grant::new(caller, installation)?.with_scopes(scopes);
+        if grant.installation.is_none() {
+            grant.only_in = Some(drive.to_string());
+        }
+
         Ok(Self {
             db,
             drive: Some(drive.to_string()),
             plugin: Some(plugin.to_string()),
-            grant: Grant::new(caller, installation)?.with_scopes(scopes),
+            grant,
             world: World::Extension,
             fetch_policy: match manifest {
                 Some(manifest) => FetchPolicy::Operations(manifest),
@@ -1086,6 +1108,61 @@ mod tests {
         )
         .await
         .is_err());
+    }
+
+    /// A draft has no identity of its own to limit it, so its drive does.
+    #[actix_rt::test]
+    async fn a_draft_reads_its_own_drive_and_what_is_public() {
+        use crate::plugins::test_fixture::genesis;
+        let mut fixture = crate::plugins::test_fixture::fixture("host_core_draft").await;
+        crate::plugins::test_fixture::write_plugin(&mut fixture, "probe").await;
+        let db = Arc::new(fixture.appstate.store.clone());
+        let agent = db.get_default_agent().unwrap().subject;
+        let drive = |read: Vec<atomic_lib::values::SubResource>| {
+            vec![
+                (urls::IS_A, Value::ResourceArray(vec![urls::DRIVE.into()])),
+                (urls::NAME, Value::String("Another drive".into())),
+                (urls::READ, Value::ResourceArray(read)),
+            ]
+        };
+        let private = genesis(&db, drive(vec![agent.to_string().into()])).await;
+        let public = genesis(&db, drive(vec![urls::PUBLIC_AGENT.into()])).await;
+        let named = |parent: &str| {
+            vec![
+                (urls::PARENT, Value::AtomicUrl(parent.into())),
+                (urls::NAME, Value::String("A note".into())),
+            ]
+        };
+        let own = genesis(&db, named(&fixture.drive)).await;
+        let elsewhere = genesis(&db, named(&private)).await;
+        let published = genesis(&db, named(&public)).await;
+
+        let host = HostCore::for_run(
+            db.clone(),
+            &fixture.drive,
+            &fixture.plugin,
+            ForAgent::AgentSubject(agent.clone()),
+            None,
+        )
+        .await
+        .unwrap();
+        for readable in [
+            fixture.drive.as_str(),
+            &own,
+            &published,
+            // Shared vocabulary, and who someone is.
+            fixture.terms.property("plugin-source").unwrap(),
+            urls::NAME,
+            urls::CLASS,
+            agent.as_str(),
+        ] {
+            let read = host.get_resource(readable).await;
+            assert!(read.is_ok(), "{readable}: {read:?}");
+        }
+        for hidden in [&private, &elsewhere] {
+            let error = host.get_resource(hidden).await.unwrap_err();
+            assert!(error.contains("its own drive"), "{error}");
+        }
     }
 
     #[actix_rt::test]

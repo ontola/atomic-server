@@ -7,6 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Plugins: a schedule or trigger runs the code you approved when you turned it on. When the code or schemas change, it waits until you approve them on the plugin page. Existing schedules and triggers keep working: the code of their first run after this update counts as approved.
+- Plugins: a draft reads only its own drive and what is public. An installed app runs only the version that is installed, and requests to outside services need a release that the plugin uses.
+- The website preview shows tables without search. Search works on the published site. See the [browser changelog](browser/CHANGELOG.md).
+
 ## [v0.42.5] - 2026-12-26
 
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.

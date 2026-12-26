@@ -3,6 +3,7 @@ import { signRequest, useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { Card } from '@tomic/ui/components/Card';
+import { CodeChanged } from './CodeChanged';
 import { fetchPlugin, pluginUrl } from './pluginRequest';
 
 interface TriggerInfo {
@@ -13,6 +14,8 @@ interface TriggerInfo {
   autoApply: unknown | null;
   pendingVerdict: string | null;
   lastError: string | null;
+  /** The last run was refused: the code is not what was approved. */
+  codeChanged: boolean;
 }
 
 export function PluginTrigger({
@@ -111,7 +114,10 @@ export function PluginTrigger({
           {trigger.autoApply ? 'Require review' : 'Enable automatic execution'}
         </Button>
       </Row>
-      {(error || trigger.lastError) && (
+      {trigger.codeChanged && (
+        <CodeChanged onApprove={() => update(!!trigger.autoApply)} />
+      )}
+      {(error || (trigger.lastError && !trigger.codeChanged)) && (
         <Card role='alert'>{error || trigger.lastError}</Card>
       )}
     </Column>

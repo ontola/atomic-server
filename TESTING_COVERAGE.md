@@ -537,11 +537,13 @@ TLS/DNS, load testing and full-suite/CI validation remain outside these checks.
 Website composition and snapshot views: the focused website/FrameBridge set has
 16 passing tests, including invalid layout references and a host that refuses
 non-snapshot operations and foreign frames. `website.spec.ts` exercises a two-page
-Assistant-authored document/table site, real FrameBridge search, no-results state,
+Assistant-authored document/table site, the table with a note instead of search,
 navigation, source inline edits and frozen release persistence (2 passed, 19.2s).
 `website-export.spec.ts` takes WEBSITE_EXPORT_URL pointing at the actual extracted
 archive; navigation, search and mobile width pass with non-site requests blocked
 and Atomic stopped (1 passed, 807ms). It skips without that explicit fixture.
+`WebsitePreview.test.tsx` checks the preview's sandbox and that note. Search itself
+is only covered on the exported site.
 The model is scripted. Third-party plugin loading, production build and public
 SaaS activation are not covered. Runtime assets regenerate via build/dev/start.
 
@@ -2747,6 +2749,14 @@ selection now includes the sandbox; the updated container gate has not been run.
 
 ### Background sync and independent JS automations (2026-09-06)
 
+- `handlers/plugin_approval_test.rs`, over HTTP: a schedule or trigger runs only the
+  code and schemas it was turned on with, turning it on again approves the current
+  ones, one stored before approvals keeps working; outside requests need a release
+  the plugin uses, and status/confirm still work for an earlier one; an Installation
+  runs only its pinned release, a draft also unsaved code. `plugins/scheduler.rs`
+  covers a run waiting for an integration action, `plugins/host_core.rs` that a
+  draft reads only its own drive and what is public, `CodeChanged.test.tsx` the
+  button on the plugin page. Not covered: that button in a browser test.
 - `plugins/triggers.rs`: transactional event backlog while no listener runs or a
   review is pending, preserving a waiting event when auto-execution is enabled,
   and subprocess termination/reopen before notification delivery. A run cut off

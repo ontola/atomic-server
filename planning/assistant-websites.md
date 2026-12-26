@@ -99,12 +99,10 @@ subscriptions and mutations. There is no signing agent or Atomic Store in the
 published runtime. The ordinary HTML cards remain until the view reports a
 successful render, so search enhancement failure retains readable content.
 
-The authoring preview's trusted, generated shell allows scripts and same-origin
-parent access to host nested null-origin views. Only fresh validated draft output
-enters that shell. Stored release/review HTML retains the opaque script-disabled
-sandbox. Search is therefore interactive in draft preview and deployed/exported
-sites; release review and inline-edit mode retain the static cards. This is not
-a safe host for arbitrary imported HTML: that requires a separate content origin.
+Every preview in the app runs without scripts. Search is therefore interactive
+only on deployed/exported sites; the draft preview shows the static cards with a
+note in place of each search view. This is not a safe host for arbitrary imported
+HTML: that requires a separate content origin.
 
 `runtime/searchView.ts`, `snapshotHost.ts` and `websiteRuntime.ts` are bundled by
 `scripts/build-website-runtime.mjs`, which `vite.config.ts` runs on every vite /

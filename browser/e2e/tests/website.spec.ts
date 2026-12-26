@@ -321,27 +321,15 @@ test('Assistant creates and redesigns a website using existing table content', a
   await expect(
     preview.getByRole('heading', { name: 'The garden notebook', exact: true }),
   ).toBeVisible();
-  await expect(
-    preview
-      .frameLocator('iframe[title="Search Growing notes"]')
-      .getByText('Sow spinach in September'),
-  ).toBeVisible();
+  await expect(preview.getByText('Sow spinach in September')).toBeVisible();
+  // The table is there in full; searching it is for the published site.
+  const searchNote = preview.getByText('Search works on the published site.');
+  await expect(searchNote).toBeVisible();
+  await expect(preview.locator('iframe')).toHaveCount(0);
   await expect(preview.getByText('PRIVATE FIELD MUST NOT EXPORT')).toHaveCount(
     0,
   );
   await expect(preview.getByText('PRIVATE ROW MUST NOT EXPORT')).toHaveCount(0);
-  const search = preview.frameLocator('iframe[title="Search Growing notes"]');
-  await expect(search.getByText('2 results', { exact: true })).toBeVisible();
-  await expect(search.getByText('PRIVATE FIELD MUST NOT EXPORT')).toHaveCount(
-    0,
-  );
-  await expect(search.getByText('PRIVATE ROW MUST NOT EXPORT')).toHaveCount(0);
-  await search.getByRole('searchbox').fill('rosemary');
-  await expect(search.getByText('1 results', { exact: true })).toBeVisible();
-  await expect(search.getByText('Sow spinach in September')).toHaveCount(0);
-  await search.getByRole('searchbox').fill('no such plant');
-  await expect(search.getByText('No matching results')).toBeVisible();
-  await search.getByRole('searchbox').fill('');
   await preview
     .getByRole('link', { name: 'About the garden', exact: true })
     .click();
@@ -349,7 +337,7 @@ test('Assistant creates and redesigns a website using existing table content', a
     preview.getByRole('heading', { name: 'About the garden', exact: true }),
   ).toBeVisible();
   await preview.getByRole('link', { name: 'Home', exact: true }).click();
-  await expect(search.getByRole('searchbox')).toBeVisible();
+  await expect(searchNote).toBeVisible();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await expandAdvancedMenu(page);
   await page.getByTestId('menu-item-website-prepare').click();
@@ -424,16 +412,16 @@ test('Assistant creates and redesigns a website using existing table content', a
   expect(stored).toBe('Plant winter lettuce in October');
   await page.getByRole('button', { name: 'Done editing', exact: true }).click();
   await expect(
-    search.getByText('Plant winter lettuce in October'),
+    preview.getByText('Plant winter lettuce in October'),
   ).toBeVisible();
   await websiteAction(page, 'website-show-release');
   await expect(preview.getByText('Sow spinach in September')).toBeVisible();
   await expect(preview.locator('[contenteditable]')).toHaveCount(0);
   await page.reload();
   await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expect(search.getByText('Plant winter lettuce in October')).toBeVisible(
-    { timeout: 30000 },
-  );
+  await expect(
+    preview.getByText('Plant winter lettuce in October'),
+  ).toBeVisible({ timeout: 30000 });
   await page.screenshot({
     path: test.info().outputPath('assistant-website.png'),
     fullPage: true,
