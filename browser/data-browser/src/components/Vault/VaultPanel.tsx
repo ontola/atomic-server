@@ -432,11 +432,6 @@ export function VaultPanel({
               backedUp
               facts={[objects]}
             />
-            <IncludedNote data-testid='vault-files-note'>
-              Files are included. They are encrypted on this device like
-              everything else, and count toward this backup's Cloud Vault
-              storage.
-            </IncludedNote>
             {!showQuota && (
               <IncludedNote data-testid='vault-included-note'>
                 This backup is part of your Cloud Server plan.

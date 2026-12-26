@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- **Sync & devices** has much less text. A drive that is not on Cloud Server gets one clear offer on the page, with what it adds and the price. Each device says only whether it is connected and when it last synced. The line at the top is gone, unless the drive has no backup. Node IDs moved to **Developer**.
+
 - Whether you are signed in to your account now reads the same everywhere: in the sidebar, your profile, the settings and Sync & devices. An account this device knows but is not signed in to says **Sign in again**. When the account service cannot be reached, the app says that instead of "Not signed in".
 - **Sign in** first tries the secret this app is already open with, so there is often nothing to fill in. When no account recognises that secret, the app says so and offers the other ways to sign in, without asking for the same secret again. A secret that could not be checked no longer gets the message that it belongs to no account.
 - Signing out first looks for a backup of your secret in your account. When there is none, the app asks before it removes the key from this device, and helps you make a backup. **Saved as** is only shown once your account has this identity.

@@ -254,7 +254,8 @@ when someone opens a flow that needs it (save your work, sync, share), never at
 page load. Registering is always optional and the no-account route (download
 the secret, pair a device) sits next to it. Mentioning atomic.place hosting is
 fine where it closes a real gap, through the shared `HostingHint` component: one
-muted line and a plain link. A price only appears when the service returns one;
+muted line and a plain link. The one exception is the Sync page, where Cloud Server
+is offered once, as a card with a button and what it adds. A price only appears when the service returns one;
 never hardcode prices. No toasts, banners, pop-ups or blocking upsells.
 
 ### Vocabulary: unhosted drives

@@ -3731,10 +3731,6 @@ msgid "Sync now"
 msgstr "Sinkronkan sekarang"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Node ID"
-msgstr "ID node"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Local database"
 msgstr "Basis data lokal"
 
@@ -3831,9 +3827,7 @@ msgstr "Ruang kerja Anda sudah di sini"
 msgid "Bring your workspace over"
 msgstr "Pindahkan ruang kerja Anda ke sini"
 
-#. 0: serverLabel(status.serverUrl ?? '')
 #. 0: device
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 msgid "Paired with {0}"
 msgstr "Dipasangkan dengan {0}"
@@ -4007,22 +4001,6 @@ msgstr "Hubungkan perangkat"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connect a device below first."
 msgstr "Hubungkan perangkat di bawah terlebih dahulu."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Pair another device to sync directly, or connect an always-on one to reach your data from anywhere."
-msgstr "Pasangkan perangkat lain untuk menyinkronkan secara langsung, atau hubungkan perangkat yang selalu aktif untuk mengakses data dari mana saja."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connect an always-on device to back up your data and reach it from anywhere."
-msgstr "Hubungkan perangkat yang selalu aktif untuk mencadangkan data Anda dan mengaksesnya dari mana saja."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on · in use"
-msgstr "Selalu aktif · digunakan"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on device"
-msgstr "Perangkat yang selalu aktif"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Scan this from that device"
@@ -4990,6 +4968,7 @@ msgstr "Bearer {0}"
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
 msgstr "Cloud Server"
 
@@ -5104,7 +5083,6 @@ msgid "Reconnect"
 msgstr "Hubungkan kembali"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/helpers/browserPeerSync.ts
 msgid "Not connected"
 msgstr "Tidak terhubung"
 
@@ -5112,9 +5090,7 @@ msgstr "Tidak terhubung"
 msgid "Switch"
 msgstr "Beralih"
 
-#. 0: accountAddressLabel ?? 'your account'
 #. 0: accountAddress(phase.account)
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Signed in as {0}."
 msgstr "Masuk sebagai {0}."
@@ -5197,11 +5173,6 @@ msgstr "{0} gagal: {1}"
 msgid "Sign in →"
 msgstr "Masuk →"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, so this email gets you back in on a new device."
-msgstr "{0}. Kami menyimpan kunci Anda dalam keadaan tersegel, sehingga email ini memungkinkan Anda masuk kembali di perangkat baru."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Set up email recovery"
 msgstr "Siapkan pemulihan melalui email"
@@ -5270,11 +5241,6 @@ msgstr "Menyimpan…"
 msgid "Store it with {0}"
 msgstr "Simpan dengan {0}"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. Your backup is sealed in this browser and nowhere else, so it unlocks here but a new device could not get you back in."
-msgstr "{0}. Cadangan Anda tersegel hanya di browser ini, sehingga dapat dibuka di sini tetapi tidak dapat membantu Anda masuk kembali di perangkat baru."
-
 #. 0: detail
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Could not delete: {0}"
@@ -5308,11 +5274,6 @@ msgstr "Pulihkan dari Cloud Vault"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Only your passkey opens this account. If it isn't on this device, unlock on the one where you set it up and add a recovery code under Settings — that gets you in anywhere."
 msgstr "Hanya kunci sandi Anda yang dapat membuka akun ini. Jika tidak ada di perangkat ini, buka di perangkat tempat Anda menyiapkannya dan tambahkan kode pemulihan di Pengaturan — kode itu memungkinkan Anda masuk di mana saja."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but only your passkey opens it. A browser your passkey has not synced to cannot get you back in — a recovery code would."
-msgstr "{0}. Kami menyimpan kunci Anda dalam keadaan tersegel, tetapi hanya kunci sandi Anda yang dapat membukanya. Browser yang belum menerima sinkronisasi kunci sandi tidak dapat membantu Anda masuk kembali — kode pemulihan dapat melakukannya."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -7617,10 +7578,6 @@ msgstr "Pengaturan AI…"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Pengguna"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This workspace could not be read on this device. Try opening it again."
-msgstr "Ruang kerja ini tidak dapat dibaca di perangkat ini. Coba buka lagi."
 
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
@@ -10192,10 +10149,6 @@ msgstr "Tautan yang dapat dibagikan dan akses API"
 msgid "Search across everything"
 msgstr "Cari di semua konten"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No need for another device to be awake"
-msgstr "Tidak perlu perangkat lain tetap aktif"
-
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Nothing backed up to {0} yet"
@@ -10219,7 +10172,7 @@ msgstr "Kelola paket"
 msgid "Turn on Cloud Server"
 msgstr "Aktifkan Cloud Server"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
 msgid "Upgrade to Cloud Server"
 msgstr "Tingkatkan ke Cloud Server"
 
@@ -10674,11 +10627,6 @@ msgstr "Konfirmasi dengan kunci sandi Anda"
 msgid "Confirm with your code"
 msgstr "Konfirmasi dengan kode Anda"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but signing in does not open it yet. Confirm once with your passkey or recovery code to turn that on."
-msgstr "{0}. Kami menyimpan kunci Anda dalam keadaan tersegel, tetapi masuk belum membukanya. Konfirmasi sekali dengan kunci sandi atau kode pemulihan untuk mengaktifkannya."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Turn it on"
 msgstr "Aktifkan"
@@ -10853,20 +10801,8 @@ msgid "That is not a server address."
 msgstr "Itu bukan alamat server."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Codes only route. Your key still decides what syncs."
-msgstr "Kode hanya mengarahkan. Kunci Anda tetap menentukan apa yang disinkronkan."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "An always-on device has an address. One you carry has a code."
-msgstr "Perangkat yang selalu aktif memiliki alamat. Perangkat yang Anda bawa memiliki kode."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Show this device"
 msgstr "Tampilkan perangkat ini"
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Paste a pairing code, or type the address of an always-on device."
-msgstr "Tempel kode pemasangan, atau ketik alamat perangkat yang selalu aktif."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -11589,10 +11525,6 @@ msgid "Sync this drive with this server"
 msgstr "Sinkronkan drive ini dengan server ini"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Off stops server sync for this drive on this browser. The server’s existing copy and other devices are unchanged; browser sync can still connect open browsers."
-msgstr "Menonaktifkan akan menghentikan sinkronisasi server untuk drive ini di browser ini. Salinan server yang ada dan perangkat lain tidak berubah; sinkronisasi browser tetap dapat menghubungkan browser yang terbuka."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Drive sync off"
 msgstr "Sinkronisasi drive nonaktif"
 
@@ -11637,20 +11569,6 @@ msgstr "{0} menambahkan Cloud Server ke drive ini. Persetujuan Anda ditunggu."
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This drive’s plan includes Cloud Server. It waits for your consent."
 msgstr "Paket drive ini mencakup Cloud Server. Persetujuan Anda ditunggu."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Sign in to your {0} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account."
-msgstr "Masuk ke akun {0} Anda untuk memeriksa pemulihan melalui email. Masuk ke drive ini dengan kunci sandi atau kunci rahasia tidak dengan sendirinya menghubungkan akun cloud Anda."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. No recovery backup stored, so losing every device loses this drive."
-msgstr "{0}. Cadangan pemulihan tidak tersimpan, sehingga kehilangan semua perangkat berarti kehilangan drive ini."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Everything in Cloud Vault, plus a hosted drive on atomic.place, always online. Our servers process what you put here."
-msgstr "Semua yang ada di Cloud Vault, ditambah drive yang dihosting di atomic.place dan selalu online. Server kami memproses apa yang Anda tempatkan di sini."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "<0>Before you turn it on:</0> unlike Cloud Vault, Cloud Server stores a readable, unencrypted copy of this drive on our servers, so we can run search, shareable links and the API for it. Your sharing permissions still control who else sees it, and you can turn it off at any time."
@@ -12187,11 +12105,6 @@ msgstr "Kembali ke drive sebelumnya di sini"
 
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Your account"
 msgstr "Akun Anda"
 
@@ -12324,10 +12237,6 @@ msgstr "Dipulihkan, tetapi tidak semuanya: {0}. Muat ulang halaman untuk melihat
 msgid "Encrypted backup of your data and files. Only you can read it."
 msgstr "Cadangan terenkripsi untuk data dan berkas Anda. Hanya Anda yang dapat membacanya."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Files are included. They are encrypted on this device like everything else, and count toward this backup's Cloud Vault storage."
-msgstr "Berkas disertakan. Berkas dienkripsi di perangkat ini seperti yang lainnya dan dihitung ke dalam penyimpanan Cloud Vault cadangan ini."
-
 #. 0: formatBytes(usage.reclaimable_bytes)
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "{0} of old history can be removed. Nothing you can see is lost."
@@ -12391,14 +12300,6 @@ msgid "<0/> Report"
 msgstr "<0/> Laporkan"
 
 #: ../data-browser/src/components/HostingHint.tsx
-msgid "Nothing keeps this drive online while your devices are off."
-msgstr "Tidak ada yang menjaga drive ini tetap online saat perangkatmu mati."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Get an always-on server"
-msgstr "Dapatkan server yang selalu aktif"
-
-#: ../data-browser/src/components/HostingHint.tsx
 msgid "Browser sync has reached its limit of peer connections."
 msgstr "Sinkronisasi browser telah mencapai batas koneksi peer."
 
@@ -12413,14 +12314,6 @@ msgstr "Ingin server sendiri?"
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get one hosted"
 msgstr "Minta dihosting"
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Free browser sync is meant for small groups of up to 4 people."
-msgstr "Sinkronisasi browser gratis ditujukan untuk kelompok kecil hingga 4 orang."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "For more people, use a Cloud Server"
-msgstr "Untuk lebih banyak orang, gunakan Cloud Server"
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
@@ -13035,16 +12928,8 @@ msgid "Show AI Chats panel"
 msgstr "Tampilkan panel ‘Obrolan AI’"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Server ini tidak menghosting drive ini, sehingga menolak perubahannya. Siapkan Cloud Server untuk menyinkronkannya di sini, atau nonaktifkan sinkronisasi agar drive hanya tersimpan di perangkat ini."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
 msgstr "Tidak dihosting di sini"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not used here"
-msgstr "Tidak digunakan di sini"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import from other apps"
@@ -13215,11 +13100,6 @@ msgstr "Terhubung ke 1 browser"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to {0} browsers"
 msgstr "Terhubung ke {0} browser"
-
-#. 0: browserPeers.relayed
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} relayed"
-msgstr "{0} diteruskan"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -16922,35 +16802,6 @@ msgid "Could not check the encrypted backup for this drive."
 msgstr "Cadangan terenkripsi untuk drive ini tidak dapat diperiksa."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is available in local storage."
-msgstr "Drive ini tersedia di penyimpanan lokal."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Server hosting is not confirmed for this drive."
-msgstr "Hosting drive ini di Cloud Server belum dikonfirmasi."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Server sync is configured for this drive."
-msgstr "Sinkronisasi server telah disiapkan untuk drive ini."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "You can sync this drive with another browser."
-msgstr "Anda dapat menyinkronkan drive ini dengan browser lain."
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}."
-msgstr "Cloud Vault aktif di {0}."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is on."
-msgstr "Cloud Vault aktif."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "No local copy has been confirmed for this drive."
-msgstr "Belum ada salinan lokal yang dikonfirmasi untuk drive ini."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Local storage is off"
 msgstr "Penyimpanan lokal nonaktif"
 
@@ -16966,14 +16817,6 @@ msgstr "Database lokal belum siap"
 msgid "Local copy not confirmed"
 msgstr "Salinan lokal belum dikonfirmasi"
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive found on the embedded server"
-msgstr "Drive ditemukan di server bawaan"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive cached locally · some files may need a connection"
-msgstr "Drive tersimpan di cache lokal · beberapa file mungkin memerlukan koneksi"
-
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Cadangan atau perangkat yang dipasangkan tidak ditemukan. Ini mungkin satu-satunya salinan Anda. Penghapusan drive ini tidak dapat dibatalkan."
@@ -16981,10 +16824,6 @@ msgstr "Cadangan atau perangkat yang dipasangkan tidak ditemukan. Ini mungkin sa
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Penghapusan drive ini tidak dapat dibatalkan. Data di perangkat yang dipasangkan dan di Cloud Vault juga dapat terhapus."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server does not report active hosting for this drive."
-msgstr "Server ini tidak melaporkan hosting aktif untuk drive ini."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Server sync is off"
@@ -16997,14 +16836,6 @@ msgstr "Hubungkan server untuk menyinkronkan drive ini. Anda juga dapat memasang
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No other devices connected."
 msgstr "Tidak ada perangkat lain yang terhubung."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer for this drive"
-msgstr "Peer-to-peer untuk drive ini"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device · activity across all drives"
-msgstr "Perangkat yang dipasangkan · aktivitas di semua drive"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Another account enabled Vault. Waiting for the first backup."
@@ -17047,10 +16878,6 @@ msgstr "Browser Anda tidak pernah menampilkan permintaan kunci sandi. Coba cara 
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect to {0}"
 msgstr "Hubungkan ke {0}"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is only on this device."
-msgstr "Drive ini hanya ada di perangkat ini."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "There is no backup."
@@ -17100,10 +16927,6 @@ msgstr "Beberapa perubahan di {0} sedang menunggu"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
 msgstr "Perubahan itu tidak dapat dikirim ke server yang sedang terhubung, jadi tetap ada di perangkat ini. Buka drive itu lalu kembali ke halaman ini untuk melihat server mana yang diperlukan."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "A connected device may not have everything in this drive."
-msgstr "Perangkat yang terhubung mungkin tidak memiliki semua isi drive ini."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Server not found yet"
@@ -19094,3 +18917,65 @@ msgstr "Aplikasi ini tidak menemukan cadangan secret Anda di akun Anda. Keluar h
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "Back up my secret first"
 msgstr "Cadangkan secret saya dulu"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device. There is no backup."
+msgstr "Drive ini hanya ada di perangkat ini. Tidak ada cadangan."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Has this drive"
+msgstr "Memiliki drive ini"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes."
+msgstr "Server ini tidak meng-host drive ini, sehingga menolak perubahannya."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Turning this off keeps the drive in this browser. The copy on the server stays."
+msgstr "Jika dimatikan, drive tetap ada di browser ini. Salinan di server tetap ada."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Keep this drive online, also when your devices are off."
+msgstr "Jaga drive ini tetap online, juga saat perangkat Anda mati."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to your {0} account to check email recovery."
+msgstr "Masuk ke akun {0} Anda untuk memeriksa pemulihan email."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your key is stored, but signing in does not open it yet."
+msgstr "Kunci Anda tersimpan, tetapi masuk belum membukanya."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Only your passkey opens your stored key. A recovery code works in any browser."
+msgstr "Hanya passkey Anda yang membuka kunci tersimpan. Kode pemulihan berfungsi di semua browser."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your backup is only in this browser, so a new device cannot get you back in."
+msgstr "Cadangan Anda hanya ada di browser ini, jadi Anda tidak bisa masuk lagi dari perangkat baru."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Keeps your drive online on atomic.place. Our servers can read it."
+msgstr "Menjaga drive Anda tetap online di atomic.place. Server kami dapat membacanya."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of this device"
+msgstr "ID node perangkat ini"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of the server"
+msgstr "ID node server"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
+msgstr "Tidak ada cadangan kunci Anda. Jika semua perangkat hilang, drive ini ikut hilang."
+
+#. 0: amount
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
+msgid "From {0}"
+msgstr "Mulai {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A web address of its own"
+msgstr "Alamat web sendiri"

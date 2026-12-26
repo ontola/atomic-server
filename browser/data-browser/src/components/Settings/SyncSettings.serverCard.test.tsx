@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import React from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
@@ -13,11 +13,15 @@ vi.mock('@tomic/react', async importOriginal => ({
   useStore: () => store,
 }));
 
-vi.mock('../../components/HostingHint', () => ({
-  HostingHint: () => <small data-testid='hosting-hint'>hint</small>,
+vi.mock('../../helpers/managed/accountProviders', async importOriginal => ({
+  ...(await importOriginal<object>()),
+  getCloudServerPrice: async () => '€12/month',
 }));
+const openExternal = vi.hoisted(() => vi.fn());
+vi.mock('../../helpers/openExternal', () => ({ openExternal }));
 
-const { ServerCard } = await import('./SyncSettings');
+const { CloudServerOffer, ServerCard } = await import('./SyncSettings');
+const { CloudServerUpgrade } = await import('../Cloud/CloudServerUpgrade');
 
 const SERVER = 'https://node1.atomic.place';
 const DRIVE = 'did:ad:free-drive';
@@ -61,7 +65,6 @@ function renderCard({
         hasWorkingLocalStore
         nodeUsage={null}
         quotaBytes={null}
-        serverNodeId={null}
         onSwitch={onSwitch}
         onRemove={() => undefined}
       />
@@ -76,41 +79,41 @@ const checkbox = () =>
 
 afterEach(cleanup);
 
-describe('the server card for a drive the managed node does not host', () => {
-  it.each([
-    ['refused by the node', true, null],
-    ['not enrolled by the account', false, false],
-  ])('does not claim active hosting when %s', (_, refused, cloudEnrolled) => {
-    renderCard({ managed: true, refused, cloudEnrolled });
+it('keeps the switch and the refusal for a self-hosted server', () => {
+  renderCard({ managed: false, refused: true, cloudEnrolled: false });
 
-    expect(checkbox()).toBeNull();
-    expect(screen.queryByText('Not hosted here')).toBeNull();
-    expect(screen.queryByText(/refuses its changes/)).toBeNull();
-    expect(
-      screen.getByText(/does not report active hosting for this drive/),
-    ).toBeTruthy();
-    expect(screen.getByTestId('hosting-hint')).toBeTruthy();
-  });
+  expect(checkbox()).toBeTruthy();
+  expect(screen.getByText(/refuses its changes/)).toBeTruthy();
+  expect(screen.getByText('Not hosted here')).toBeTruthy();
+});
 
-  it('shows nothing about hosting while the enrollment is unknown', () => {
-    renderCard({ managed: true, refused: false, cloudEnrolled: null });
+it('offers Cloud Server for this drive, with the price of the service', async () => {
+  render(
+    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
+      <CloudServerOffer
+        points={['Search across everything']}
+        upgrade={
+          <CloudServerUpgrade
+            portal='https://atomic.place'
+            drive={DRIVE}
+            driveName='Plans'
+          />
+        }
+      />
+    </ThemeProvider>,
+  );
 
-    expect(
-      screen.queryByText(/does not report active hosting for this drive/),
-    ).toBeNull();
-    expect(screen.queryByTestId('hosting-hint')).toBeNull();
-  });
+  expect(screen.getByText('Search across everything')).toBeTruthy();
+  expect(await screen.findByText('From €12 per month')).toBeTruthy();
+  // Nothing syncs with this server, so there is nothing to disconnect.
+  expect(screen.queryByRole('button', { name: 'Disconnect' })).toBeNull();
 
-  it('keeps the switch and the refusal for a self-hosted server', () => {
-    renderCard({ managed: false, refused: true, cloudEnrolled: false });
-
-    expect(checkbox()).toBeTruthy();
-    expect(screen.getByText(/refuses its changes/)).toBeTruthy();
-    expect(screen.getByText('Not hosted here')).toBeTruthy();
-    expect(
-      screen.queryByText(/does not report active hosting for this drive/),
-    ).toBeNull();
-  });
+  fireEvent.click(
+    screen.getByRole('button', { name: 'Upgrade to Cloud Server' }),
+  );
+  expect(openExternal).toHaveBeenCalledWith(
+    'https://atomic.place/cloud-server?drive=did%3Aad%3Afree-drive&name=Plans',
+  );
 });
 
 it('can take over a drive that waits for another server', () => {

@@ -95,7 +95,7 @@ test.describe('ClientDb Web Locks leadership', () => {
     );
     await waitForDriveSettled(other);
     await expect(
-      other.getByText('Server sync is configured for this drive.'),
+      other.getByRole('button', { name: 'Disconnect', exact: true }),
     ).toBeVisible();
 
     // Read the node directly. Both tabs use the same local database, so a
