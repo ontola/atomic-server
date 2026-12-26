@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Comments you open right after following a link stay open. The panel could close by itself a second later, with the reply you were typing.
 - **Assign to me** is now also next to the Assignees of an opened task, and above its comments when only someone else is assigned. One click adds you. The button in the property table has the same name; it was called "Assign me".
 - **Next week** as a due date is 7 days from today. It used to be the coming Monday, so on a Saturday it was only two days away. If you use Next week as the default for new tasks, that changes too.
 - Enter picks the highlighted option of the `/` and `@` menus on a checklist item in a document. It started a new item instead. Typing `/as` now lists Assign before Task List, and the menu has **Assign to me**.
