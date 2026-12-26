@@ -549,7 +549,7 @@ async fn another_secret_opens_nothing_and_says_why() {
     let found = contents(&other, setup.dir.path()).unwrap();
     assert_eq!((found.drives.len(), found.other_identity), (0, 2));
     let refused = restore(&other, setup.dir.path(), None, &|_, _, _| {}).await;
-    assert!(refused.unwrap_err().message.contains("another secret key"));
+    assert!(refused.unwrap_err().message.contains("another secret"));
     assert!(!holds(&other, &setup.drives[1]));
 
     // Sharing the folder: each their own, side by side.
@@ -811,7 +811,12 @@ async fn one_pass_at_a_time() {
 async fn two_devices_keep_one_folder() {
     let setup = Setup::new().await;
     let work = &setup.drives[1];
-    let subject = note(&setup, work, "First").await;
+    // One for each: a change to the same name before reading the other's is a
+    // conflict, and either may win.
+    let notes = [
+        note(&setup, work, "First").await,
+        note(&setup, work, "First").await,
+    ];
     setup.back_up_all().await;
     let laptop = setup.restored().await;
     set_folder(&laptop, Some(setup.dir.path())).unwrap();
@@ -820,17 +825,18 @@ async fn two_devices_keep_one_folder() {
     let turns = 3 * segments_per_checkpoint();
     for turn in 0..turns {
         let here = if turn % 2 == 0 { &laptop } else { &*setup };
-        rename(here, &subject, &format!("Turn {turn}")).await;
+        rename(here, &notes[turn % 2], &format!("Turn {turn}")).await;
         run(here, &BTreeMap::new(), &|_, _, _| {}).await.unwrap();
     }
     // Neither takes what the other removed for a folder that was put back,
     // which would start a new lane.
     assert_eq!(names_in(&setup.vault(work).join("lanes")).len(), 2);
     assert_eq!(names_in(&checkpoints).len(), 2);
-    assert_eq!(
-        name_of(&setup.restored().await, &subject),
-        Some(format!("Turn {}", turns - 1))
-    );
+    let fresh = setup.restored().await;
+    for (n, subject) in notes.iter().enumerate() {
+        let newest = format!("Turn {}", turns - 2 + n);
+        assert_eq!(name_of(&fresh, subject), Some(newest));
+    }
 }
 
 #[tokio::test]

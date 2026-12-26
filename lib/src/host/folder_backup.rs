@@ -65,7 +65,7 @@ const LOCK: &str = ".lock";
 const MANIFESTS: [&str; 2] = ["drive.json", "drive.copy.json"];
 const README_TEXT: &str = "This folder is an encrypted backup of Atomic drives.\n\n\
 To restore it: install the Atomic desktop app (https://atomic.place), sign in with the \
-secret key of the account that made this backup, and choose Settings > Backup folder > \
+secret of the account that made this backup, and choose Settings > Backup folder > \
 Restore from a folder.\n\n\
 Do not change or remove files in here yourself.\n";
 
@@ -602,7 +602,7 @@ impl<'a> Vault<'a> {
         let mut known = Known::read(store, &manifest.pseudonym)?;
         known.manifest = Some(String::from_utf8_lossy(&manifest.json).into_owned());
         Ok(Self {
-            objects: FilesystemVaultStore::new(root),
+            objects: FilesystemVaultStore::existing(root),
             drive: Subject::from_raw(&manifest.info.subject, store.get_base_domain().as_deref()),
             pseudonym: manifest.pseudonym,
             key: manifest.key,
@@ -1143,11 +1143,24 @@ pub async fn run(
     };
     // Somebody emptied it.
     label(&root).map_err(|e| format!("Could not write to {}: {e}", root.display()))?;
-    FilesystemVaultStore::new(&root).remove_unfinished()?;
+    FilesystemVaultStore::existing(&root).remove_unfinished()?;
 
     let agent = store.get_default_agent()?;
     let proof = vault_proof(&agent)?;
     let mut found = manifests(store, &root, &proof)?;
+    let host_of = |drive: &str| {
+        hosts
+            .iter()
+            .find(|(subject, _)| same_drive(subject, drive))
+            .map(|(_, host)| host.as_str())
+    };
+    // The private drive lists the others, and may be newer on its server.
+    let home = store.private_drive_subject()?;
+    if let Some(host) = host_of(&home) {
+        if let Err(e) = take_from_host(store, &home, host, &agent).await {
+            tracing::warn!("[backup] {host} did not give the list of drives: {e}");
+        }
+    }
     let drives: Vec<_> = store
         .list_drives()
         .await?
@@ -1157,10 +1170,7 @@ pub async fn run(
     for (done, drive) in drives.iter().enumerate() {
         on_progress(&drive.name, done, drives.len());
         let id = drive_id(&drive.subject);
-        let host = hosts
-            .iter()
-            .find(|(subject, _)| drive_id(subject) == id)
-            .map(|(_, host)| host.as_str());
+        let host = host_of(&drive.subject);
         let result = back_up(store, &root, &agent, &mut found, &drive.subject, host).await;
         check_agent(store, &agent)?;
         if result.is_err() && !is_there(&root, settings.is_disk) {
@@ -1321,7 +1331,7 @@ pub async fn restore(
         .ok_or_else(|| format!("There is no Atomic backup in {}.", chosen.display()))?;
     if found.drives.is_empty() && found.other_identity > 0 {
         return Err(
-            "This backup was made with another secret key. Sign in with that one first.".into(),
+            "This backup was made with another secret. Sign in with that one first.".into(),
         );
     }
     // A disk that is read-only has no lock to take, and nobody writes to it.

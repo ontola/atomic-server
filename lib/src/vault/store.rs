@@ -140,12 +140,26 @@ impl VaultObjectStore for MemoryVaultStore {
 #[cfg(not(target_arch = "wasm32"))]
 pub struct FilesystemVaultStore {
     root: std::path::PathBuf,
+    must_exist: bool,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
 impl FilesystemVaultStore {
     pub fn new(root: impl Into<std::path::PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self {
+            root: root.into(),
+            must_exist: false,
+        }
+    }
+
+    /// Never makes `root` itself: where a disk was, that would fill the disk
+    /// below it.
+    #[cfg(feature = "ws")]
+    pub(crate) fn existing(root: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            must_exist: true,
+        }
     }
 
     /// Reject keys that would escape the vault root. These keys come from a
@@ -253,8 +267,7 @@ pub(crate) fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Resu
 #[cfg(not(target_arch = "wasm32"))]
 impl VaultObjectStore for FilesystemVaultStore {
     fn put(&self, key: &str, bytes: &[u8]) -> AtomicResult<()> {
-        // Never made here: where a disk was, this would fill the disk below it.
-        if !self.root.is_dir() {
+        if self.must_exist && !self.root.is_dir() {
             return Err(format!("the vault folder {} is gone", self.root.display()).into());
         }
         write_whole(&self.resolve(key)?, bytes)
