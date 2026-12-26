@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
+
 - The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.
 - Desktop app, when you chose another server than the one in the app: you can keep editing while that server cannot be reached. Changes wait on your device, also after a restart, and are sent once the server is back. They used to be refused, but were still shown after a restart, so the app and the server stayed different. When a change really cannot be kept, you get a message and it is no longer shown as saved.
 - `@tomic/lib`: with `requireOnlineWrites`, a save is only refused when the Store has no usable client database. The message now says "The server is not connected".

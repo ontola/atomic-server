@@ -414,7 +414,8 @@ async function startForIdentity(
   const noteSeedFailure = (e: unknown) => {
     if (
       clientDb.initError ||
-      (e instanceof Error && e.name === 'RequestCancelledError')
+      (e instanceof Error &&
+        e.name === /* @wc-ignore */ 'RequestCancelledError')
     )
       seedInterrupted = true;
   };

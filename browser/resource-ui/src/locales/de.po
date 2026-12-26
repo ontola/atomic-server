@@ -1782,6 +1782,7 @@ msgstr "Wert bearbeiten"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
@@ -9303,6 +9304,7 @@ msgstr "Dein Konto konnte diese Sicherung nicht entsperren."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "Diese Anmeldung ist abgelaufen. Wähle eine Option, um erneut zu beginnen."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "Dein Konto ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut."
@@ -18798,6 +18800,7 @@ msgstr "Was du gerade getan hast, hat vielleicht nicht funktioniert."
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "The model was stopped halfway, because its answer got too long."
 msgstr "Das Modell wurde mittendrin gestoppt, weil die Antwort zu lang wurde."
+
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "Du brauchst das Secret dieser Identität oder ein Gerät, auf dem sie vorhanden ist."
@@ -18849,3 +18852,35 @@ msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert und wurde ni
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "This app isn't complete on this device yet"
 msgstr "Diese App ist noch nicht vollständig auf diesem Gerät"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Code aus der E-Mail"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Anmeldung läuft"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "Wir haben eine E-Mail an <0/> gesendet. Öffne den Link darin oder gib hier den Code ein. Der Code gilt 10 Minuten."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Sending"
+msgstr "Wird gesendet"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Neue E-Mail senden"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Dieser Code ist nicht richtig. Sieh in der E-Mail nach und versuche es erneut."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "Die Anmeldung mit dem Code ist fehlgeschlagen. Versuche es erneut."
