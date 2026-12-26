@@ -565,6 +565,30 @@ async fn signing_in_with_the_secret_keeps_the_history_of_the_agent() {
 }
 
 #[tokio::test]
+async fn signing_in_goes_on_with_a_damaged_profile_and_leaves_it_alone() {
+    for tree in [Tree::Resources, Tree::LoroSnapshots] {
+        let db = Db::init_redb(None).await.unwrap();
+        let mut agent = crate::agents::Agent::new(None).unwrap();
+        agent.initial_drive = Some(Subject::from_raw("atomic:somedrive", None));
+        let mut profile = Resource::new(agent.subject.to_string());
+        profile.set_class(urls::AGENT).unwrap();
+        db.add_resource_opts(&profile, false, false, true)
+            .await
+            .unwrap();
+        let key = agent.subject.pure_id();
+        assert!(db.kv.get(tree, key.as_bytes()).unwrap().is_some());
+        db.kv.insert(tree, key.as_bytes(), b"damaged").unwrap();
+
+        let secret = agent.build_secret().unwrap();
+        let loaded = db.load_agent_from_secret(&secret).await.unwrap();
+        assert_eq!(loaded.agent.subject, agent.subject);
+        assert_eq!(db.get_default_agent().unwrap().subject, agent.subject);
+        let left = db.kv.get(tree, key.as_bytes()).unwrap().unwrap();
+        assert_eq!(left, b"damaged");
+    }
+}
+
+#[tokio::test]
 async fn agent_profile_under_padded_key_answers_for_unpadded_subject() {
     let db = Db::init_temp("agent_padded_spelling").await.unwrap();
     let agent = crate::agents::Agent::new(Some("Padded")).unwrap();

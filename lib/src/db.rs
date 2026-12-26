@@ -2267,6 +2267,41 @@ impl Db {
         Ok(did)
     }
 
+    /// Stores the profile of `agent`, so that `list_drives` can read its
+    /// `drives`. What the store already holds wins, with its history: a new
+    /// document in its place would refuse what a page builds on the old one.
+    /// An error, and nothing written, when what it holds can't be read.
+    async fn complete_profile(&self, agent: &crate::agents::Agent) -> AtomicResult<()> {
+        let from_agent = agent.to_resource()?;
+        let key = self.normalize_subject(&agent.subject).pure_id();
+        match self.get_propvals_canonical(&key) {
+            Ok(_) => {}
+            Err(e) if e.error_type == crate::errors::AtomicErrorType::NotFoundError => {
+                return self
+                    .add_resource_opts(&from_agent, false, false, true)
+                    .await;
+            }
+            Err(e) => return Err(e),
+        }
+
+        let mut stored = self.get_resource(&agent.subject).await?;
+        // Then this is only the row beside a history that can't be read.
+        if stored.loaded_oplog_vv().is_none() && self.get_loro_snapshot_bytes(&key).is_some() {
+            return Err("its history can't be read".into());
+        }
+        let mut changed = false;
+        for (property, value) in from_agent.get_propvals().iter() {
+            if stored.get(property).is_err() {
+                stored.set_unsafe(property.clone(), value.clone())?;
+                changed = true;
+            }
+        }
+        if changed {
+            self.add_resource_opts(&stored, false, false, true).await?;
+        }
+        Ok(())
+    }
+
     /// Load an agent from a secret and set it as the default agent.
     /// Persists the agent resource so its `drives` property is queryable.
     /// If the secret contains a drive DID, sets it as the active drive.
@@ -2281,34 +2316,17 @@ impl Db {
         // again on the device that made the agent (every app start does) used
         // to replace its stored resource with this nameless one, so the
         // agent showed as "Someone" and the embedded page found no name.
-        // What the store already holds wins, with its history: a new document
-        // in its place would refuse what a page builds on the old one. The
-        // secret fills in the rest.
-        let mut stored = match self.has_stored_resource(&agent.subject) {
-            true => Some(self.get_resource(&agent.subject).await?),
-            false => None,
-        };
         if agent.name.is_none() {
-            if let Some(Ok(Value::String(name))) = stored.as_ref().map(|r| r.get(urls::NAME)) {
+            let stored = self.get_resource_shallow(&agent.subject);
+            if let Ok(Ok(Value::String(name))) = stored.as_ref().map(|r| r.get(urls::NAME)) {
                 agent.name = Some(name.clone());
             }
         }
         self.set_default_agent(agent.clone());
 
-        // Persist so list_drives() can read the agent's `drives` property
-        let from_secret = agent.to_resource()?;
-        let mut changed = stored.is_none();
-        if let Some(stored) = &mut stored {
-            for (property, value) in from_secret.get_propvals().iter() {
-                if stored.get(property).is_err() {
-                    stored.set_unsafe(property.clone(), value.clone())?;
-                    changed = true;
-                }
-            }
-        }
-        if changed {
-            self.add_resource_opts(&stored.unwrap_or(from_secret), false, false, true)
-                .await?;
+        // A profile that can't be read is no reason to keep its owner out.
+        if let Err(e) = self.complete_profile(&agent).await {
+            tracing::warn!("Left the stored profile of the agent as it is: {e}");
         }
 
         let mut drive_needs_sync = false;
