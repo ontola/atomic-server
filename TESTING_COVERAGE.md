@@ -619,6 +619,17 @@ the retry. `embed/embedStore.test.ts` covers the phone page asking its host agai
 for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
 bridge) the store events the app relies on. No test opens the app during a sync.
 
+System notifications of the Flutter app: `lib/src/host/news.rs` tests decide
+what is new (first look silent, a drive that arrives whole, late lines, own and
+blocked authors, answered chats, mentions, replies and comments, sealed direct
+messages, who gave a task, one item for an event that is in the Inbox too).
+`flutter/test/atomic/notifications_test.dart` covers the words, the stable id,
+acknowledging only after showing, foreground and account rules and taps;
+`flutter/test/screens/notifications_row_test.dart` the question, a refusal and
+the settings row; `background_sync_test.dart` the look at the end of a run.
+Not covered: the plugin on a real phone (lock screen, a cold-start tap, Doze),
+iOS, and a background run against a real server.
+
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
 creation/table linking while later filter edits arrive, then verifies the latest
 owned draft is saved. It also covers coalesced creation, table/view navigation,

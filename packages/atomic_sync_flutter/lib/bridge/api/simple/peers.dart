@@ -40,6 +40,11 @@ void peerSearchAgain() =>
 void setAppForeground({required bool foreground}) => RustLib.instance.api
     .crateApiSimplePeersSetAppForeground(foreground: foreground);
 
+/// What [`set_app_foreground`] said last, by any Dart isolate of this process:
+/// a background run has its own, and must not notify over an open app.
+bool isAppInForeground() =>
+    RustLib.instance.api.crateApiSimplePeersIsAppInForeground();
+
 /// Get this device's Iroh NodeID (if peer is running).
 String? getPeerId() => RustLib.instance.api.crateApiSimplePeersGetPeerId();
 

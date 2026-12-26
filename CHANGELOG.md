@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: your phone now shows a notification for new direct messages, messages in shared chats, mentions, replies and comments to you, and tasks someone else gives you, also when the app is closed. The text stays hidden on the lock screen. Android decides when a closed app may look, about every 15 minutes and less often while the phone is asleep. The app asks once whether you want them; the switch is next to **Sync in the background** on the User screen.
+
 ## [v0.42.5] - 2026-12-26
 
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.

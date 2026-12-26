@@ -26,6 +26,16 @@ Future<void> markNotificationRead({required String subject}) =>
     RustLib.instance.api
         .crateApiAssistantMarkNotificationRead(subject: subject);
 
+/// [`AtomicStore::list_news`] on the default store.
+Future<String> listNews() => RustLib.instance.api.crateApiAssistantListNews();
+
+/// [`AtomicStore::acknowledge_news`] on the default store.
+Future<void> acknowledgeNews({required int token}) =>
+    RustLib.instance.api.crateApiAssistantAcknowledgeNews(token: token);
+
+/// [`AtomicStore::skip_news`] on the default store.
+Future<void> skipNews() => RustLib.instance.api.crateApiAssistantSkipNews();
+
 /// [`AtomicStore::list_my_tasks`] on the default store.
 Future<String> listMyTasks() =>
     RustLib.instance.api.crateApiAssistantListMyTasks();

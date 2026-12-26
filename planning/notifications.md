@@ -62,6 +62,25 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
   drive when the store holds it, else that of the drive the app passes. It
   never copies an address from another Inbox; `Inbox.addressElsewhere` lets
   the app ask the person to enter it again.
+- [x] System notifications of the Flutter app (2026-12-26), decided by the
+  phone itself from what it has synced, because most private drives are on no
+  server and a direct message can only be read on a device.
+  `lib/src/host/news.rs` lists what is new (one item per conversation, chat,
+  comment and task) and remembers what was told per agent in
+  `Tree::PluginMeta`; an event that is in the Inbox too is one item.
+  `flutter/lib/atomic/notifications.dart` shows it. `lookForNews()` is the
+  one entry point: after a background sync, on a store change while the app is
+  in the background, and later for a push message. What was there before the
+  first look, or arrives with a whole drive, is not told.
+  - Who assigned a task is read from the change that added the assignee: made
+    with the task (then its creator), signed in a kept envelope, or asked from
+    `/history-attribution`. A server sync sends no signers and a server keeps
+    only the newest one, so it can stay unknown: the task is then told without
+    a name.
+  - Not yet: a push that wakes the phone at once (Doze delays the 15 minute
+    task), drives on another server than the one signed in to, taking a
+    notification away because it was read on another device, `created` and
+    `changed` of what someone follows.
 - Not yet: auto-follows, the client listening to the Inbox instead of
   recording, access and meeting kinds, server Inbox `append` right (the
   server writes as itself, locally).

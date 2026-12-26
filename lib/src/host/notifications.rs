@@ -193,11 +193,11 @@ async fn list_copies(store: &Db, source: &str) -> AtomicResult<Vec<String>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::host::{test_support::Device, NoPush};
 
-    async fn inbox(d: &Device) -> String {
+    pub async fn inbox(d: &Device) -> String {
         let inbox = d
             .store
             .create_resource(
@@ -218,6 +218,34 @@ mod tests {
             .unwrap();
         d.node.save_locally(&mut drive).await.unwrap();
         inbox
+    }
+
+    /// A Notification of `kind` about `about`.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn record(
+        d: &Device,
+        inbox: &str,
+        kind: &str,
+        source: &str,
+        about: &str,
+        actor: &str,
+        at: i64,
+        read: bool,
+    ) -> String {
+        let mut props = vec![
+            (urls::ABOUT, Value::AtomicUrl(about.into())),
+            (NOTIFICATION_SOURCE, Value::AtomicUrl(source.into())),
+            (NOTIFICATION_KIND, Value::String(kind.into())),
+            (ACTOR, Value::AtomicUrl(actor.into())),
+            (OCCURRED_AT, Value::Timestamp(at)),
+        ];
+        if read {
+            props.push((READ_AT, Value::Timestamp(at + 1)));
+        }
+        d.store
+            .create_resource(NOTIFICATION, inbox, "Title", Some(props))
+            .await
+            .unwrap()
     }
 
     async fn notify(

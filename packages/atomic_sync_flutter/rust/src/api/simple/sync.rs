@@ -693,14 +693,18 @@ pub(crate) fn same_drive(a: &str, b: &str) -> bool {
 /// from a live paired device or pkarr's nodes. The personal drive goes first
 /// and alone, since what it lists is only known once it is here. Each drive
 /// is tried once per run and a drive nobody here has is skipped, not an
-/// error. Then request the history of every locally held drive. One run at a
-/// time, in the background; dropping the task also releases the guard.
+/// error. The drives held already are caught up before that: a listed drive
+/// whose devices are all off takes longer to give up on than a background run
+/// of the app lasts. One run at a time, in the background; dropping the task
+/// also releases the guard.
 pub(crate) async fn follow_listed_drives(home: String) {
     static RUN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let Ok(_run) = RUN.try_lock() else { return };
     let _busy = busy(Kind::Drives);
     let Ok(handle) = state::default_store() else { return };
     let store = handle.db.as_ref();
+    let mut caught_up = std::collections::HashSet::new();
+    catch_up_held_drives(handle, &home, &mut caught_up).await;
     let mut wanted = match drives_to_fetch(store, &home).await {
         Ok(drives) => drives,
         Err(e) => {
@@ -754,10 +758,21 @@ pub(crate) async fn follow_listed_drives(home: String) {
         retry_missing_soon();
     }
     // Fetching the private drive may have revealed more drives.
-    // SUB brings future changes only. Request history one drive at a time.
-    let Ok(subjects) = listed_drives(store, &home).await else { return };
+    catch_up_held_drives(handle, &home, &mut caught_up).await;
+}
+
+/// Follow every listed drive this device holds and request its history, one
+/// drive at a time: a SUB brings future changes only. Leaves out those in
+/// `done`, and adds the ones it asked for.
+async fn catch_up_held_drives(
+    handle: &crate::api::resources::AtomicStore,
+    home: &str,
+    done: &mut std::collections::HashSet<String>,
+) {
+    let store = handle.db.as_ref();
+    let Ok(subjects) = listed_drives(store, home).await else { return };
     for subject in subjects {
-        if store.has_resource_locally(&subject) {
+        if store.has_resource_locally(&subject) && done.insert(drive_key(&subject)) {
             if let Err(e) = handle.sync.follow_and_catch_up(store, &subject).await {
                 tracing::debug!("[home] catch-up skipped for {subject}: {e}");
             }

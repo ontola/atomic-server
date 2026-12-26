@@ -84,6 +84,57 @@ msgstr "Sudah sinkron dengan {name}"
 msgid "Nothing to sync with {name}"
 msgstr "Tidak ada yang perlu disinkronkan dengan {name}"
 
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "You have a new task"
+msgstr "Kamu punya tugas baru"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} gave you a task"
+msgstr "{name} memberimu tugas"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "Someone mentioned you"
+msgstr "Seseorang menyebutmu"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} mentioned you"
+msgstr "{name} menyebutmu"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "Someone replied to you"
+msgstr "Seseorang membalasmu"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} replied to you"
+msgstr "{name} membalasmu"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "New comment"
+msgstr "Komentar baru"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} commented"
+msgstr "{name} berkomentar"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "New message"
+msgstr "Pesan baru"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "{n} new messages"
+msgstr "{n} pesan baru"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "Tasks"
+msgstr "Tugas"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Messages"
+msgstr "Pesan"
+
 #: ../../../flutter/lib/atomic/secret_input.dart
 msgid "On a device or browser that is signed in, open Settings and copy your secret, then paste it here."
 msgstr "Di perangkat atau browser yang sudah masuk, buka Pengaturan, salin kunci rahasiamu, lalu tempel di sini."
@@ -578,6 +629,47 @@ msgstr "Detail"
 msgid "Copy"
 msgstr "Salin"
 
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Turn on notifications?"
+msgstr "Aktifkan notifikasi?"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Hear about it when someone sends you a message or gives you a task."
+msgstr "Dapatkan kabar saat seseorang mengirimimu pesan atau memberimu tugas."
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Jangan sekarang"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Turn on"
+msgstr "Aktifkan"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Sync in the background"
+msgstr "Sinkronkan di latar belakang"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Keeps this device up to date when the app is closed. Your phone decides when it runs."
+msgstr "Menjaga perangkat ini tetap terbaru saat aplikasi ditutup. Ponselmu yang menentukan kapan berjalan."
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Notifications"
+msgstr "Notifikasi"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Your phone blocks notifications from this app. Tap to open its settings."
+msgstr "Ponselmu memblokir notifikasi dari aplikasi ini. Ketuk untuk membuka pengaturannya."
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Only while the app is running, because syncing in the background is off."
+msgstr "Hanya saat aplikasi berjalan, karena sinkronisasi di latar belakang mati."
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "For messages, comments to you and tasks others give you."
+msgstr "Untuk pesan, komentar untukmu, dan tugas yang diberikan orang lain."
+
 #: ../../../flutter/lib/screens/pair_screen.dart
 msgid "Pair a device"
 msgstr "Pasangkan perangkat"
@@ -756,14 +848,6 @@ msgstr "Aktivitas latar belakang"
 #: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Error"
 msgstr "Kesalahan"
-
-#: ../../../flutter/lib/screens/sync_screen.dart
-msgid "Sync in the background"
-msgstr "Sinkronkan di latar belakang"
-
-#: ../../../flutter/lib/screens/sync_screen.dart
-msgid "Keeps this device up to date when the app is closed. Your phone decides when it runs."
-msgstr "Menjaga perangkat ini tetap terbaru saat aplikasi ditutup. Ponselmu yang menentukan kapan berjalan."
 
 #: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Could not open the browser"
@@ -1033,11 +1117,6 @@ msgstr "Drive tanpa judul"
 #: ../../atomic_chat/lib/src/home_sections.dart
 msgid "AI chats"
 msgstr "Obrolan AI"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-#: ../../atomic_chat/lib/src/home_sections.dart
-msgid "Messages"
-msgstr "Pesan"
 
 #: ../../atomic_chat/lib/src/app_shell.dart
 msgid "Show mine"
@@ -1578,10 +1657,6 @@ msgid "Feedback"
 msgstr "Masukan"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
-msgid "Notifications"
-msgstr "Notifikasi"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
 msgid "My tasks"
 msgstr "Tugas saya"
 
@@ -1917,10 +1992,6 @@ msgstr "Gulir ke yang terbaru"
 #: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
 msgid "1 new message"
 msgstr "1 pesan baru"
-
-#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
-msgid "{n} new messages"
-msgstr "{n} pesan baru"
 
 #: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
 msgid "{n} new"

@@ -140,7 +140,19 @@ pub fn peer_search_again() {
 /// inactive (a window that merely lost focus) is not a reason to stop.
 #[frb(sync)]
 pub fn set_app_foreground(foreground: bool) {
+    IN_FOREGROUND.store(foreground, std::sync::atomic::Ordering::SeqCst);
     peer_search::set_foreground(foreground);
+}
+
+/// Whether someone looks at the app. Not before [`set_app_foreground`] said
+/// so: a background run starts a process without a screen.
+static IN_FOREGROUND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// What [`set_app_foreground`] said last, by any Dart isolate of this process:
+/// a background run has its own, and must not notify over an open app.
+#[frb(sync)]
+pub fn is_app_in_foreground() -> bool {
+    IN_FOREGROUND.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Get this device's Iroh NodeID (if peer is running).

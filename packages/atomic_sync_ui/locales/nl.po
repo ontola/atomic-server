@@ -84,6 +84,57 @@ msgstr "Al gesynchroniseerd met {name}"
 msgid "Nothing to sync with {name}"
 msgstr "Niets te synchroniseren met {name}"
 
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "You have a new task"
+msgstr "Je hebt een nieuwe taak"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} gave you a task"
+msgstr "{name} heeft je een taak gegeven"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "Someone mentioned you"
+msgstr "Iemand heeft je genoemd"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} mentioned you"
+msgstr "{name} heeft je genoemd"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "Someone replied to you"
+msgstr "Iemand heeft je geantwoord"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} replied to you"
+msgstr "{name} heeft je geantwoord"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "New comment"
+msgstr "Nieuwe reactie"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "{name} commented"
+msgstr "{name} heeft gereageerd"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "New message"
+msgstr "Nieuw bericht"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "{n} new messages"
+msgstr "{n} nieuwe berichten"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+msgid "Tasks"
+msgstr "Taken"
+
+#: ../../../flutter/lib/atomic/notifications.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Messages"
+msgstr "Berichten"
+
 #: ../../../flutter/lib/atomic/secret_input.dart
 msgid "On a device or browser that is signed in, open Settings and copy your secret, then paste it here."
 msgstr "Open Instellingen op een apparaat of in een browser waar je bent ingelogd, kopieer daar je secret en plak hem hier."
@@ -578,6 +629,47 @@ msgstr "Details"
 msgid "Copy"
 msgstr "Kopiëren"
 
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Turn on notifications?"
+msgstr "Meldingen aanzetten?"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Hear about it when someone sends you a message or gives you a task."
+msgstr "Krijg een seintje als iemand je een bericht stuurt of een taak geeft."
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Not now"
+msgstr "Niet nu"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Turn on"
+msgstr "Inschakelen"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Sync in the background"
+msgstr "Synchroniseren op de achtergrond"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Keeps this device up to date when the app is closed. Your phone decides when it runs."
+msgstr "Houdt dit apparaat bij als de app dicht is. Je telefoon bepaalt wanneer dat gebeurt."
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Notifications"
+msgstr "Meldingen"
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Your phone blocks notifications from this app. Tap to open its settings."
+msgstr "Je telefoon blokkeert meldingen van deze app. Tik om de instellingen te openen."
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "Only while the app is running, because syncing in the background is off."
+msgstr "Alleen terwijl de app draait, want synchroniseren op de achtergrond staat uit."
+
+#: ../../../flutter/lib/screens/notifications_row.dart
+msgid "For messages, comments to you and tasks others give you."
+msgstr "Voor berichten, reacties aan jou en taken die anderen je geven."
+
 #: ../../../flutter/lib/screens/pair_screen.dart
 msgid "Pair a device"
 msgstr "Een apparaat koppelen"
@@ -756,14 +848,6 @@ msgstr "Activiteit op de achtergrond"
 #: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Error"
 msgstr "Fout"
-
-#: ../../../flutter/lib/screens/sync_screen.dart
-msgid "Sync in the background"
-msgstr "Synchroniseren op de achtergrond"
-
-#: ../../../flutter/lib/screens/sync_screen.dart
-msgid "Keeps this device up to date when the app is closed. Your phone decides when it runs."
-msgstr "Houdt dit apparaat bij als de app dicht is. Je telefoon bepaalt wanneer dat gebeurt."
 
 #: ../../../flutter/lib/screens/sync_screen.dart
 msgid "Could not open the browser"
@@ -1033,11 +1117,6 @@ msgstr "Drive zonder naam"
 #: ../../atomic_chat/lib/src/home_sections.dart
 msgid "AI chats"
 msgstr "AI-chats"
-
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-#: ../../atomic_chat/lib/src/home_sections.dart
-msgid "Messages"
-msgstr "Berichten"
 
 #: ../../atomic_chat/lib/src/app_shell.dart
 msgid "Show mine"
@@ -1578,10 +1657,6 @@ msgid "Feedback"
 msgstr "Feedback"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
-msgid "Notifications"
-msgstr "Meldingen"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
 msgid "My tasks"
 msgstr "Mijn taken"
 
@@ -1917,10 +1992,6 @@ msgstr "Naar het nieuwste bericht"
 #: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
 msgid "1 new message"
 msgstr "1 nieuw bericht"
-
-#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
-msgid "{n} new messages"
-msgstr "{n} nieuwe berichten"
 
 #: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
 msgid "{n} new"

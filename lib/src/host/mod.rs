@@ -25,6 +25,8 @@
 //! - [`context`]: a resource as plain text, to hand to an AI.
 //! - [`create`]: a new resource of a class in a drive (the "New" buttons).
 //! - [`move_resource`]: drag and drop in the drive tree: re-parent and reorder.
+//! - [`news`]: what is new for this agent since it was last told, for system
+//!   notifications: messages, comments, mentions and tasks.
 //! - [`notifications`]: the Inbox of the private drive: list, mark read.
 //! - [`files`]: upload a file (a blob and its `File`) and read its bytes.
 //! - [`own_profile`]: this device's agent's profile: read, edit.
@@ -71,6 +73,7 @@ pub mod files;
 pub mod lists;
 pub mod log;
 pub mod move_resource;
+pub mod news;
 pub mod notifications;
 pub mod onboarding;
 pub mod own_profile;

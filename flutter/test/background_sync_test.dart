@@ -42,6 +42,7 @@ void main() {
     Future<void> Function(Duration)? delay,
     Future<void> Function()? openDb,
     Future<void> Function()? watch,
+    Future<void> Function()? news,
     Duration? maxWait,
   }) =>
       BackgroundSync(
@@ -65,6 +66,10 @@ void main() {
         watch: () async {
           calls.add('watch');
           await watch?.call();
+        },
+        lookForNews: () async {
+          calls.add('news');
+          await news?.call();
         },
         flush: () async => calls.add('flush'),
         closeSession: () async => calls.add('close'),
@@ -123,6 +128,7 @@ void main() {
         'loadSession',
         'resume',
         'watch',
+        'news',
         'flush',
         'close',
       ]);
@@ -144,6 +150,19 @@ void main() {
       );
       expect(await hanging.runOnce(), isTrue);
       expect(calls, containsAllInOrder(['watch', 'flush', 'close']));
+    });
+
+    test('failing or hanging news does not fail the run', () async {
+      final failing = make(news: () async => throw StateError('no plugin'));
+      expect(await failing.runOnce(), isTrue);
+      expect(calls, containsAllInOrder(['news', 'flush', 'close']));
+      calls.clear();
+      final hanging = make(
+        news: () => Completer<void>().future,
+        maxWait: const Duration(milliseconds: 1),
+      );
+      expect(await hanging.runOnce(), isTrue);
+      expect(calls, containsAllInOrder(['news', 'flush', 'close']));
     });
 
     test('keeps a session the running app already holds open', () async {
