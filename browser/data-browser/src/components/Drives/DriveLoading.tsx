@@ -1,8 +1,6 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ComponentProps } from 'react';
 import { canonicalizeScheme } from '@tomic/lib';
-import { Link } from '@tanstack/react-router';
 import { useStore } from '@tomic/react';
-import { Spinner } from '@tomic/ui/components/Spinner';
 import { styled } from 'styled-components';
 import { useSettings } from '../../helpers/AppSettings';
 import {
@@ -11,8 +9,8 @@ import {
 } from '../../helpers/driveTransfers';
 import { driveContents } from '../../helpers/driveSyncStatus';
 import { useStaysTrue } from '../../hooks/useStaysTrue';
-import { paths } from '../../routes/paths';
-import { getSyncLabel, useSyncActivity } from '../SideBar/syncStatus';
+import { useSyncActivity } from '../SideBar/syncStatus';
+import { SyncStatusLink } from '../SideBar/SyncStatusLink';
 
 /** How long a connected drive may take to start its first sync. A server that
  *  never starts one must not keep the page loading. */
@@ -24,6 +22,7 @@ export function useDriveActivity(subject?: string) {
   const store = useStore();
   const { state, status, arriving } = useSyncActivity();
   const blocked = state === 'blocked';
+  const failed = state === 'failed';
   const readTransfer = () => hasDriveTransfer(agent?.subject, subject);
   const fetchingThis = useSyncExternalStore(
     onDriveTransfersChanged,
@@ -50,6 +49,8 @@ export function useDriveActivity(subject?: string) {
     arriving,
     /** Another tab keeps what this device has from being read. */
     blocked,
+    /** Drives that could not be restored, with nothing else going on. */
+    failed,
     /** Its server has not been reached, so an empty list proves nothing. */
     unreachable,
     /** An empty list may still fill: do not call the drive empty yet. */
@@ -61,67 +62,48 @@ export function useDriveActivity(subject?: string) {
 }
 
 /**
- * Says that drives are still coming in, and leads to the Sync settings. The
- * sync button at the bottom of the sidebar is the one that spins, so this only
- * does with `spinner`, for where that button is not on the screen.
+ * For a list of drives, or of what is in one, that may still fill. As long as
+ * anything syncs it is the sync status; otherwise it says what it waits for.
  */
 export function DriveLoading({
   syncing,
   unreachable = false,
   list = false,
-  spinner = false,
+  place,
   onNavigate,
 }: {
   syncing: boolean;
   unreachable?: boolean;
+  /** The list of drives, not what is in one. */
   list?: boolean;
-  spinner?: boolean;
+  place: ComponentProps<typeof SyncStatusLink>['place'];
   /** To close the menu or sidebar this is in. */
   onNavigate?: () => void;
 }) {
-  const activity = useSyncActivity();
-  const several = activity.total > 1;
-  const message =
-    activity.state === 'blocked' || (syncing && several)
-      ? getSyncLabel(activity)
-      : list
-        ? syncing
-          ? 'Syncing drives…'
-          : 'Loading drives…'
-        : syncing
-          ? 'Syncing…'
-          : unreachable
-            ? 'Waiting for the server. What is in this drive appears here once it answers.'
-            : 'Loading…';
+  const { state, total } = useSyncActivity();
+  const status = <SyncStatusLink place={place} onNavigate={onNavigate} />;
+
+  if (syncing || total > 0 || state === 'blocked') return status;
+
+  if (unreachable)
+    return (
+      <div>
+        {status}
+        <Waiting>
+          Waiting for the server. What is in this drive appears here once it
+          answers.
+        </Waiting>
+      </div>
+    );
 
   return (
-    <Status role='status'>
-      <SyncLink
-        to={paths.sync}
-        title='Open the sync settings'
-        onClick={onNavigate}
-      >
-        {spinner && <Spinner size='1.1rem' inheritColor />}
-        <span>{message}</span>
-      </SyncLink>
-    </Status>
+    <Waiting role='status'>{list ? 'Loading drives…' : 'Loading…'}</Waiting>
   );
 }
 
-const Status = styled.div`
+const Waiting = styled.p`
+  margin: 0;
   padding: 0.55rem 0.75rem;
   color: ${p => p.theme.colors.textLight};
   font-size: 0.875rem;
-`;
-
-const SyncLink = styled(Link)`
-  display: inline-flex;
-  align-items: center;
-  gap: 0.6rem;
-  color: inherit;
-  text-decoration: none;
-
-  &:hover {
-    text-decoration: underline;
-  }
 `;

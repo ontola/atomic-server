@@ -60,7 +60,7 @@ export function getManagedPortalUrl(info?: ManagedInfo | null): string | null {
  *
  * An offer, not a connection: nothing contacts it until a flow engages it
  * (`engageAccountService`). Offers show with a service, features that need an
- * account show with a session (`useHasManagedAccount`).
+ * account show with a session (`useAccountState`).
  */
 export function getAccountServiceUrl(info?: ManagedInfo | null): string | null {
   const configured = safePortalUrl(

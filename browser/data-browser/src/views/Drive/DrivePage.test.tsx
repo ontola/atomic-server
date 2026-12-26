@@ -66,7 +66,6 @@ vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
   EditableTitle: () => <h1>Drive title</h1>,
 }));
 vi.mock('@components/SideBar/syncStatus', () => ({
-  getSyncLabel: () => 'Syncing, 2 of 5 drives done',
   useSyncActivity: () => ({
     state: 'idle',
     total: state.arriving ? 5 : 0,
@@ -78,9 +77,10 @@ vi.mock('@components/SideBar/syncStatus', () => ({
     },
   }),
 }));
-vi.mock('@tanstack/react-router', () => ({
-  Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
-    <a href={to}>{children}</a>
+// Its words, icon and link are covered in SyncStatusLink.test.tsx.
+vi.mock('@components/SideBar/SyncStatusLink', () => ({
+  SyncStatusLink: ({ place }: { place: string }) => (
+    <a href='/sync'>Sync status on a {place}</a>
   ),
 }));
 vi.mock('@hooks/useVisibleDriveChildren', () => ({
@@ -170,7 +170,7 @@ it('defers empty content only for the drive syncing and keeps loaded items visib
       </ThemeProvider>,
     );
   state.syncingDrives = ['atomic:viewed-drive'];
-  expect(page()).toContain('Syncing…');
+  expect(page()).toContain('Sync status on a page');
   expect(page()).not.toContain('Nothing here yet.');
   state.children = ['atomic:item'];
   expect(page()).toContain('Visible resources');
@@ -180,7 +180,7 @@ it('defers empty content only for the drive syncing and keeps loaded items visib
   state.syncingDrives = [];
 });
 
-it('says on a closed sidebar that other drives are coming in, with the count', () => {
+it('says on a closed sidebar that other drives are coming in', () => {
   const page = () =>
     renderToStaticMarkup(
       <ThemeProvider theme={theme}>
@@ -189,13 +189,11 @@ it('says on a closed sidebar that other drives are coming in, with the count', (
     );
   state.children = ['atomic:item'];
   state.arriving = true;
-  expect(page()).toMatch(
-    /<a href="[^"]*section=sync">.*Syncing, 2 of 5 drives done<\/span><\/a>/,
-  );
+  expect(page()).toContain('Sync status on a page');
 
-  // The sidebar's own button spins there.
+  // The sidebar's own button says it there.
   state.settings.sideBarLocked = true;
-  expect(page()).not.toContain('Syncing');
+  expect(page()).not.toContain('Sync status');
   state.children = [];
   state.settings.sideBarLocked = undefined;
   state.arriving = false;

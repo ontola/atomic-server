@@ -57,7 +57,7 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const vectorIndexing = useVectorIndexStatus();
 
   const canEdit = useCanWrite(resource);
-  const { syncing, unreachable, fetching, arriving, blocked } =
+  const { syncing, unreachable, fetching, arriving, blocked, failed } =
     useDriveActivity(resource.subject);
   const waiting = (loading || fetching) && subResources.length === 0;
   // The child list is built in steps, so it reads empty for a beat while a full
@@ -143,13 +143,13 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
             </Header>
 
             {/* With the sidebar closed, as on a phone, this is the only place
-                that shows other drives coming in. */}
+                that shows other drives coming in, or not coming in. */}
             {((waiting && !filling) ||
-              (!sideBarLocked && (arriving || blocked))) && (
+              (!sideBarLocked && (arriving || blocked || failed))) && (
               <DriveLoading
-                syncing={syncing || arriving}
+                place='page'
+                syncing={syncing || arriving || failed}
                 unreachable={unreachable && !loading}
-                spinner={!sideBarLocked || !(syncing || arriving)}
               />
             )}
 

@@ -1,12 +1,6 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-} from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Store } from '@tomic/lib';
 import { ThemeProvider } from 'styled-components';
@@ -14,12 +8,13 @@ import { buildTheme } from '../../styling';
 import { startDriveTransfer } from '../../helpers/driveTransfers';
 import { rememberOriginWithoutNode } from '../../helpers/originNode';
 import { paths } from '../../routes/paths';
+import type { AccountState } from '../../hooks/useAccountState';
 import { AccountMenu } from './AccountMenu';
 
 const APP = 'https://app.example.com';
 const store = new Store({ serverUrl: APP, connect: false });
-const navigate = vi.fn();
 const agent = { subject: 'me' };
+let account: AccountState = { status: 'none', linked: false };
 
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
@@ -34,19 +29,28 @@ vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({ drive: 'atomic:home', agent }),
 }));
 vi.mock('../../hooks/useNavigateWithTransition', () => ({
-  useNavigateWithTransition: () => navigate,
+  useNavigateWithTransition: () => vi.fn(),
 }));
 vi.mock('../../hooks/usePrivateDrive', () => ({ usePrivateDrive: () => ({}) }));
-vi.mock('../../hooks/useHasManagedAccount', () => ({
-  useHasManagedAccount: () => true,
-}));
-vi.mock('../../hooks/useIsLinkedToAccount', () => ({
-  useIsLinkedToAccount: () => true,
+vi.mock('../../hooks/useAccountState', () => ({
+  useAccountState: () => account,
 }));
 vi.mock('../../hooks/useKeptAccounts', () => ({
   useKeptAccounts: () => ({ accounts: [] }),
 }));
-vi.mock('./useAccountAddress', () => ({ useAccountAddress: () => undefined }));
+vi.mock('@tanstack/react-router', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  Link: ({
+    to,
+    hash: _hash,
+    children,
+    ...props
+  }: { to: string; hash?: string } & React.ComponentProps<'a'>) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
+}));
 vi.mock('./FeedbackButton', () => ({
   useFeedbackDialog: () => ({ open: vi.fn() }),
 }));
@@ -59,6 +63,7 @@ vi.mock('@tomic/resource-ui/components/Dropdown/index', () => ({
 afterEach(() => {
   cleanup();
   agent.subject = 'me';
+  account = { status: 'none', linked: false };
   rememberOriginWithoutNode(undefined);
 });
 
@@ -88,8 +93,37 @@ it('spins while a drive is restored, also where the app has no server', () => {
   agent.subject = 'me';
   view.rerender(menu());
 
-  fireEvent.click(button);
-  expect(navigate).toHaveBeenCalledWith(paths.sync);
+  expect(button.getAttribute('href')).toBe(paths.sync);
   act(finish);
   expect(button.title).toBe('Sync: No server connected');
+});
+
+it('says so when the account of this identity needs signing in again', () => {
+  const row = () => screen.getByTestId('account-menu-trigger');
+  account = {
+    status: 'needs-sign-in',
+    linked: true,
+    address: 'ann@example.com',
+  };
+  const view = render(menu());
+  expect(row().textContent).toBe('ann@example.comSign in again');
+
+  account = {
+    status: 'signed-in',
+    linked: true,
+    address: 'ann@example.com',
+    account: { email: 'ann@example.com' },
+  };
+  view.rerender(menu());
+  expect(row().textContent).toBe('ann@example.com');
+
+  // No answer is not an answer: nothing about being signed out.
+  account = { status: 'unreachable', linked: true, address: 'ann@example.com' };
+  view.rerender(menu());
+  expect(row().textContent).toBe('ann@example.com');
+  expect(row().title).toContain('could not be reached');
+
+  account = { status: 'none', linked: false };
+  view.rerender(menu());
+  expect(row().textContent).toBe('Guest');
 });

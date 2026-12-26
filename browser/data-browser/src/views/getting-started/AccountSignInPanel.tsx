@@ -14,9 +14,11 @@ import {
   type SignInProvider,
 } from '../../helpers/managed/accountProviders';
 import { engageAccountService } from '../../helpers/managed/api';
-import { providerName } from '../../helpers/managed/product';
-import { signInAccountWithAgent } from '../../helpers/managed/agentSession';
+import { PRODUCT_NAME, providerName } from '../../helpers/managed/product';
+import { signInWithIdentity } from '../../helpers/managed/agentSession';
 import { Agent } from '@tomic/lib';
+import { sameAgent } from '../../helpers/managed/recovery';
+import { accountSignInCopy } from './accountSignInCopy';
 import { signInWithAccountPasskey } from '../../helpers/managed/accountPasskey';
 import {
   getManagedAccount,
@@ -69,7 +71,12 @@ function usePasskeysOnThisDevice(): boolean | undefined {
  * Sign the account in with a pasted agent secret: the account the identity is
  * linked to, as on the portal. Null when signed in, otherwise what to tell.
  */
-async function signInAccountWithSecret(secret: string): Promise<string | null> {
+export async function signInAccountWithSecret(
+  secret: string,
+  /** The identity in use, when the service just said it knows no account for
+   * it: asking again with the same secret changes nothing. */
+  tried?: string,
+): Promise<string | null> {
   let agent: Agent;
 
   try {
@@ -78,9 +85,17 @@ async function signInAccountWithSecret(secret: string): Promise<string | null> {
     return 'That is not an Atomic secret. Copy the whole secret and try again.';
   }
 
-  return (await signInAccountWithAgent(agent, { proven: true, retry: true }))
-    ? null
-    : 'This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in.';
+  if (tried && agent.subject && sameAgent(agent.subject, tried)) {
+    return 'That is the secret this app is already open with. Sign in another way.';
+  }
+
+  const outcome = await signInWithIdentity(agent);
+
+  if (outcome === 'signed-in') return null;
+
+  return outcome === 'unlinked'
+    ? `No ${PRODUCT_NAME} account uses this secret yet. Sign in another way.`
+    : `${PRODUCT_NAME} could not check this secret. Check your connection and try again.`;
 }
 
 const NO_PROVIDERS: AccountProviders = {
@@ -105,6 +120,8 @@ type SignInPanelProps = {
   /** This screen already offers the backup's own passkey; a second passkey
    * button for the account would look like the same thing twice. */
   hidePasskey?: boolean;
+  /** Leave out the secret: the one held here was tried already. */
+  hideSecret?: boolean;
   /** Leave out "How safe is each option?", for a sign-in screen. */
   hideInfo?: boolean;
   /** The identity this browser holds. Sent with the email, so the account the
@@ -119,6 +136,7 @@ export function AccountSignInPanel({
   initialEmail,
   hidePasskey,
   hideInfo,
+  hideSecret,
   agent: holdingAgent,
 }: SignInPanelProps) {
   const theme = useTheme();
@@ -296,7 +314,8 @@ export function AccountSignInPanel({
         githubHref={href('github')}
         microsoftHref={href('microsoft')}
         onPasskey={() => void handlePasskey()}
-        onSecret={secret => void handleSecret(secret)}
+        onSecret={hideSecret ? undefined : secret => void handleSecret(secret)}
+        copy={accountSignInCopy()}
         passkeySupported={passkeys === true && !hidePasskey}
         email={email}
         onEmailChange={setEmail}
@@ -487,6 +506,7 @@ export function AccountSignInViaBrowser({
               }
             : undefined
         }
+        copy={accountSignInCopy()}
         email={email}
         onEmailChange={setEmail}
         onSubmitEmail={e => {

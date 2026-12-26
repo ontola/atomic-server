@@ -18,6 +18,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { ResourceSideBar } from './ResourceSideBar/ResourceSideBar';
 import { SidebarSelectionProvider } from './ResourceSideBar/SidebarSelection';
 import { SideBarHeader } from './SideBarHeader';
+import { SyncStatusLink } from './SyncStatusLink';
 import { IconSlot } from './SideBarMenuItem';
 import { SimpleErrorBlock } from '../ErrorLook';
 import { DriveLoading, useDriveActivity } from '../Drives/DriveLoading';
@@ -180,7 +181,11 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
               pending ||
               (blocked && !unauthorized) ||
               (syncing && (!error || missing)) ? (
-              <DriveLoading syncing={syncing} onNavigate={onItemClick} />
+              <DriveLoading
+                place='sidebar'
+                syncing={syncing}
+                onNavigate={onItemClick}
+              />
             ) : missing ? (
               <DriveNotice role='status'>
                 This drive could not be loaded.
@@ -195,6 +200,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
               </SideBarErr>
             ) : fetching ? (
               <DriveLoading
+                place='sidebar'
                 syncing={syncing}
                 unreachable={unreachable && !childrenLoading}
                 onNavigate={onItemClick}
@@ -203,7 +209,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
               <SideBarLoader />
             ) : null}
             {subResources.length > 0 && showFilling && (
-              <DriveLoading syncing onNavigate={onItemClick} />
+              <SyncStatusLink place='sidebar' onNavigate={onItemClick} />
             )}
             {showMore && <SideBarMoreRow onClick={showMore} />}
             {agentCanWrite && !error && !pending && (

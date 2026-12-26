@@ -64,7 +64,9 @@ it('shows how many drives are done, which one is under way, and no made-up perce
     finish = startDriveTransfer('me', 'atomic:two');
   });
   settle();
-  expect(screen.getByRole('status').textContent).toBe('1 of 3 drives done');
+  expect(screen.getByRole('status').textContent).toBe(
+    'Syncing, 1 of 3 drives done',
+  );
   expect(screen.getByText('Now syncing: Drive 2')).toBeTruthy();
   expect(bar().hasAttribute('value')).toBe(false);
 

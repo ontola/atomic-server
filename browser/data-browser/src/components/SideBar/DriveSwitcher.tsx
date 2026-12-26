@@ -121,6 +121,7 @@ export function DriveSwitcher({
             ? close => (
                 <DriveLoading
                   list
+                  place='menu'
                   syncing={syncing}
                   onNavigate={() => {
                     close();

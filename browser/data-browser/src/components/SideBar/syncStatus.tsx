@@ -97,13 +97,7 @@ function hasNoServer(status: StoreSyncStatus): boolean {
 }
 
 export function getSyncIcon({ state, status }: SyncActivity): JSX.Element {
-  if (state === 'busy') {
-    return (
-      <SpinningIcon aria-hidden data-testid='sync-spinner'>
-        <FaArrowsRotate />
-      </SpinningIcon>
-    );
-  }
+  if (state === 'busy') return <SyncingIcon />;
 
   if (state !== 'idle') {
     return (
@@ -141,6 +135,15 @@ export function getSyncIcon({ state, status }: SyncActivity): JSX.Element {
   }
 
   return <FaWifi title='Connected' />;
+}
+
+/** The one sign that something syncs: the arrows, turning. */
+export function SyncingIcon(): JSX.Element {
+  return (
+    <SpinningIcon aria-hidden data-testid='sync-spinner'>
+      <FaArrowsRotate />
+    </SpinningIcon>
+  );
 }
 
 /**
@@ -183,8 +186,14 @@ const spin = keyframes`
 `;
 
 const SpinningIcon = styled.span`
+  color: ${p => p.theme.colors.main};
   display: inline-flex;
   animation: ${spin} 1s linear infinite;
+
+  /* The words next to it, or its title, still say what is going on. */
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 `;
 
 const WarningIcon = styled.span`

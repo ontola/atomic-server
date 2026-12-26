@@ -2,9 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Agent } from '@tomic/lib';
 import {
+  isAccountSignInRunning,
+  onAccountSignInRunning,
   resetAgentSessionAttempts,
   signInAccountForRecovery,
   signInAccountWithAgent,
+  signInWithIdentity,
 } from './agentSession';
 import { getManagedAccount } from './session';
 import {
@@ -156,6 +159,42 @@ it('can recover with an existing linked browser session', async () => {
   vi.mocked(getManagedAccount).mockResolvedValue({ email: 'one@example.com' });
   expect(await signInAccountForRecovery(agent)).toBe('signed-in');
   expect(managedFetch).not.toHaveBeenCalled();
+});
+
+describe('when someone presses Sign in', () => {
+  it('asks again for an identity that was refused on this page load', async () => {
+    answerChallenge(Response.json({ signed_in: false }));
+    expect(await signInAccountWithAgent(agent)).toBe(false);
+    answerChallenge(Response.json({ signed_in: false }));
+    expect(await signInWithIdentity(agent)).toBe('unlinked');
+
+    answerChallenge(new Response(null, { status: 204 }));
+    vi.mocked(getManagedAccount)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ email: 'one@example.com' });
+    const running = vi.fn();
+    onAccountSignInRunning(() => running(isAccountSignInRunning()));
+    expect(await signInWithIdentity(agent)).toBe('signed-in');
+    expect(running.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it('tells no answer apart from no account', async () => {
+    vi.mocked(managedFetch).mockRejectedValue(new Error('offline'));
+    expect(await signInWithIdentity(agent)).toBe('unavailable');
+    answerChallenge(new Response(null, { status: 404 }));
+    expect(await signInWithIdentity(agent)).toBe('unavailable');
+  });
+
+  it('claims nothing about the identity where it cannot ask', async () => {
+    vi.mocked(canHoldProviderCookie).mockReturnValue(false);
+    expect(await signInWithIdentity(agent)).toBe('not-here');
+    vi.mocked(canHoldProviderCookie).mockReturnValue(true);
+    vi.mocked(getManagedDeviceToken).mockReturnValue('device-token');
+    expect(await signInWithIdentity(agent)).toBe('not-here');
+    vi.mocked(hasManagedApi).mockReturnValue(false);
+    expect(await signInWithIdentity(agent)).toBe('not-here');
+    expect(managedFetch).not.toHaveBeenCalled();
+  });
 });
 
 it('ignores an answer that is not a challenge', async () => {

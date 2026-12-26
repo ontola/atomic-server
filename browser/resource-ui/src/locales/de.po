@@ -288,6 +288,7 @@ msgid "Start chatting"
 msgstr "Chat starten"
 
 #: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "or"
 msgstr "oder"
 
@@ -1770,6 +1771,7 @@ msgstr "Wert bearbeiten"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SignInButton.tsx
@@ -1778,6 +1780,7 @@ msgstr "Wert bearbeiten"
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Anmelden"
@@ -3713,7 +3716,6 @@ msgstr "Meine Laufwerke"
 msgid "{0}% used"
 msgstr "{0}% belegt"
 
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -3770,6 +3772,7 @@ msgstr "Gerät wird gekoppelt"
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
@@ -3794,6 +3797,7 @@ msgstr "Arbeitsbereich öffnen"
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: src/components/UiHint.tsx
 #: src/components/UiHint.tsx
@@ -4445,7 +4449,7 @@ msgstr "Abmelden und die Kopie deiner verschlüsselten Sicherung auf diesem Ger�
 msgid "Sign out & forget this device"
 msgstr "Abmelden und dieses Gerät vergessen"
 
-#. 0: accountAddress(account); 1: PRODUCT_NAME
+#. 0: accountName; 1: PRODUCT_NAME
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 msgid "Manage {0} on {1}"
 msgstr "{0} auf {1} verwalten"
@@ -5560,6 +5564,7 @@ msgid "Email for a reply (optional) <0/>"
 msgstr "E-Mail für eine Antwort (optional) <0/>"
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Erweitert"
@@ -9534,8 +9539,8 @@ msgstr "Wert festlegen"
 msgid "Set {0} values"
 msgstr "{0} Werte festlegen"
 
-#. 0: syncLabel
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
 msgid "Sync: {0}"
 msgstr "Synchronisierung: {0}"
 
@@ -10155,11 +10160,12 @@ msgstr "Der Tarif dieses Laufwerks enthält noch keinen Cloud Server."
 msgid "Could not start Cloud Server."
 msgstr "Cloud Server konnte nicht gestartet werden."
 
-#. 0: email
+#. 0: name
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "{0} · Email recovery on"
 msgstr "{0} · E-Mail-Wiederherstellung aktiviert"
 
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
@@ -12181,7 +12187,8 @@ msgstr "Deine Arbeit wird in deinem Konto gespeichert…"
 msgid "Switch back to your previous drive here"
 msgstr "Wechsle hier zurück zu deinem vorherigen Drive"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -12620,10 +12627,6 @@ msgstr "Alle Schreibzugriffe dieser App erlauben"
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "That is not an Atomic secret. Copy the whole secret and try again."
 msgstr "Das ist kein Atomic-Secret. Kopiere das ganze Secret und versuche es erneut."
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in."
-msgstr "Dieses Secret ist mit keinem atomic.place-Konto verknüpft oder konnte nicht geprüft werden. Versuche eine andere Anmeldemethode."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Welcome to Atomic"
@@ -13659,7 +13662,9 @@ msgid "{0}: {1} mentions of you in {2}"
 msgstr "{0}: {1} Erwähnungen von dir in {2}"
 
 #. 0: email
+#. 0: email
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 msgid "Signed in as {0}"
 msgstr "Angemeldet als {0}"
 
@@ -13851,10 +13856,6 @@ msgstr "Zuweisen abbrechen [esc]"
 #: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
 msgid "Assign this message to someone"
 msgstr "Diese Nachricht jemandem zuweisen"
-
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
-msgid "Syncing drives…"
-msgstr "Laufwerke werden synchronisiert …"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Loading drives…"
@@ -15922,6 +15923,7 @@ msgid "Maybe"
 msgstr "Vielleicht"
 
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Email"
@@ -18804,18 +18806,9 @@ msgstr "Ein anderer Tab blockiert deine Daten"
 msgid "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
 msgstr "Diese App ist auch in einem anderen Tab oder Fenster dieses Browsers geöffnet. Dieser Tab antwortet nicht, deshalb können deine Drives hier nicht angezeigt oder synchronisiert werden. Schließe die anderen Tabs dieser App und lade dann diese Seite neu."
 
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
 msgid "Open the sync settings"
 msgstr "Synchronisierungseinstellungen öffnen"
-
-#. 0: done; 1: total
-#: ../data-browser/src/components/Settings/SyncActivity.tsx
-msgid "{0} of {1} drives done"
-msgstr "{0} von {1} Drives fertig"
-
-#: ../data-browser/src/components/Settings/SyncActivity.tsx
-msgid "Syncing 1 drive"
-msgstr "1 Drive wird synchronisiert"
 
 #: ../data-browser/src/components/Settings/SyncActivity.tsx
 msgid "Sync progress"
@@ -18860,3 +18853,167 @@ msgstr "Nicht alle Drives konnten wiederhergestellt werden"
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Syncing, {0} of {1} drives done"
 msgstr "Wird synchronisiert, {0} von {1} Drives fertig"
+
+#. 0: accountName
+#. 0: name
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} · Not signed in"
+msgstr "{0} · Nicht angemeldet"
+
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Sign in again"
+msgstr "Erneut anmelden"
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Checking your account…"
+msgstr "Dein Konto wird geprüft …"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} could not be reached. Your account is checked again when you are back online."
+msgstr "{0} ist nicht erreichbar. Dein Konto wird erneut geprüft, sobald du wieder online bist."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Sign in again →"
+msgstr "Erneut anmelden →"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
+msgstr "{0} konnte dein Konto nicht prüfen, du bist also noch nicht angemeldet. Prüfe deine Verbindung und versuche es erneut."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "Sign in another way"
+msgstr "Anders anmelden"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
+msgstr "Diese App ist mit deinem Geheimnis geöffnet, aber noch kein Konto bei {0} erkennt es. Melde dich mit einem Passkey, deiner E-Mail oder Google an."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
+msgstr "Hat dein Konto eine Sicherung genau dieses Geheimnisses oder noch gar kein Geheimnis, werden beide gleich nach der Anmeldung verknüpft. Verwendet dein Konto ein anderes Geheimnis, bleibt das so."
+
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
+msgid "Sign in with another secret"
+msgstr "Mit einem anderen Geheimnis anmelden"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} could not be reached, so we cannot tell whether this drive is hosted."
+msgstr "{0} ist nicht erreichbar. Deshalb wissen wir nicht, ob dieses Drive gehostet wird."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to {0} again to check email recovery."
+msgstr "Melde dich erneut bei {0} an, um die E-Mail-Wiederherstellung zu prüfen."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "You are not signed in to {0}. Sign in again."
+msgstr "Du bist nicht bei {0} angemeldet. Melde dich erneut an."
+
+#. 0: PRODUCT_NAME
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "{0} could not be reached"
+msgstr "{0} ist nicht erreichbar"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "That is the secret this app is already open with. Sign in another way."
+msgstr "Mit diesem Geheimnis ist die App bereits geöffnet. Melde dich anders an."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No {0} account uses this secret yet. Sign in another way."
+msgstr "Noch kein Konto bei {0} verwendet dieses Geheimnis. Melde dich anders an."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "{0} could not check this secret. Check your connection and try again."
+msgstr "{0} konnte dieses Geheimnis nicht prüfen. Prüfe deine Verbindung und versuche es erneut."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sign in with passkey"
+msgstr "Mit Passkey anmelden"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sign in with secret"
+msgstr "Mit Geheimnis anmelden"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Your Atomic secret"
+msgstr "Dein Atomic-Geheimnis"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Email me a link"
+msgstr "Link per E-Mail senden"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sending"
+msgstr "Wird gesendet"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "How safe is each option?"
+msgstr "Wie sicher ist jede Option?"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Passkey"
+msgstr "Passkey"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The safest. Your fingerprint, face or screen lock proves it is you. The key stays on your device or in your password manager, a fake website cannot use it, and nobody else is involved."
+msgstr "Am sichersten. Dein Fingerabdruck, dein Gesicht oder die Displaysperre beweist, dass du es bist. Der Schlüssel bleibt auf deinem Gerät oder in deinem Passwortmanager, eine gefälschte Website kann ihn nicht verwenden, und niemand sonst ist beteiligt."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Google confirms your email address to us, and that address is all we receive. Google learns that you signed in to Atomic. Whoever controls your Google account can sign in."
+msgstr "Google bestätigt uns deine E-Mail-Adresse, und nur diese Adresse erhalten wir. Google erfährt, dass du dich bei Atomic angemeldet hast. Wer Zugriff auf dein Google-Konto hat, kann sich anmelden."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The same as Google, with your Apple Account. Apple can hide your real address and give us a private relay address that forwards to you. Whoever controls your Apple Account can sign in."
+msgstr "Wie bei Google, mit deinem Apple Account. Apple kann deine echte Adresse verbergen und uns eine private Weiterleitungsadresse geben. Wer Zugriff auf deinen Apple Account hat, kann sich anmelden."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "GitHub tells us your account number and your verified email addresses, and we use the main one. We ask to read nothing else, and do not keep GitHub's access. Whoever controls your GitHub account can sign in."
+msgstr "GitHub nennt uns deine Kontonummer und deine bestätigten E-Mail-Adressen, und wir verwenden die Hauptadresse. Mehr wollen wir nicht lesen, und den Zugriff auf GitHub behalten wir nicht. Wer Zugriff auf dein GitHub-Konto hat, kann sich anmelden."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "For a work or school account (Entra ID). Microsoft tells us which organisation you belong to, your name, your account number there and your work address. Your organisation decides whether you may sign in and if you need a second step, and its administrators control your account."
+msgstr "Für ein Arbeits- oder Schulkonto (Entra ID). Microsoft nennt uns deine Organisation, deinen Namen, deine Kontonummer dort und deine Arbeitsadresse. Deine Organisation entscheidet, ob du dich anmelden darfst und ob du einen zweiten Schritt brauchst, und ihre Administratoren verwalten dein Konto."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Email link"
+msgstr "E-Mail-Link"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "We send a link that works once, within 24 hours. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
+msgstr "Wir senden einen Link, der einmal und nur 24 Stunden lang funktioniert. Wer dein Postfach lesen kann, kann sich anmelden. Die E-Mail wird über unseren Mailanbieter Postmark versendet."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Secret"
+msgstr "Geheimnis"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The key of your Atomic identity itself. It never leaves your device: it only signs a one-time challenge, and nobody else is involved. Whoever has it is you, so keep it somewhere safe, like a password manager."
+msgstr "Der Schlüssel deiner Atomic-Identität selbst. Er verlässt dein Gerät nie: Er signiert nur eine einmalige Aufgabe, und niemand sonst ist beteiligt. Wer ihn hat, ist du. Bewahre ihn also sicher auf, zum Beispiel in einem Passwortmanager."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "What signing in opens"
+msgstr "Was die Anmeldung öffnet"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Any of these is enough to open your Atomic identity on a new device. That works because Atomic keeps a key that, together with our database, can unlock your encrypted identity backup. Our service only hands it to your own account right after you sign in. So this is convenient, but not zero-knowledge: someone who got hold of both that key and our database could open your identity. You can turn this off under account recovery in the app, and rely only on your passkey or recovery code."
+msgstr "Jede dieser Optionen genügt, um deine Atomic-Identität auf einem neuen Gerät zu öffnen. Das geht, weil Atomic einen Schlüssel aufbewahrt, der zusammen mit unserer Datenbank deine verschlüsselte Identitätssicherung öffnen kann. Unser Dienst gibt ihn nur an dein eigenes Konto, direkt nach der Anmeldung. Das ist bequem, aber nicht Zero-Knowledge: Wer sowohl diesen Schlüssel als auch unsere Datenbank bekommt, könnte deine Identität öffnen. Du kannst das in der App unter Kontowiederherstellung ausschalten und dich nur auf deinen Passkey oder Wiederherstellungscode verlassen."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Signing in gives you your account: billing, hosted drives and your encrypted backup. Opening your Atomic identity on a new device also needs your passkey or recovery code, which Atomic cannot read."
+msgstr "Mit der Anmeldung öffnest du dein Konto: Abrechnung, gehostete Drives und deine verschlüsselte Sicherung. Um deine Atomic-Identität auf einem neuen Gerät zu öffnen, brauchst du außerdem deinen Passkey oder Wiederherstellungscode, den Atomic nicht lesen kann."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+msgid "Signed in"
+msgstr "Angemeldet"

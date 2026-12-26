@@ -11,6 +11,7 @@ import { CARD_SUB_FONT, cardSurface } from '../cardSurface';
 import { DatabaseBlockedNotice } from '../DatabaseBlockedNotice';
 import { ProgressBar } from '../ProgressBar';
 import { useSyncActivity } from '../SideBar/syncStatus';
+import { SyncStatus } from '../SideBar/SyncStatusLink';
 
 /** An ordinary sync with a server is over sooner than this block can be read. */
 const SHOW_AFTER_MS = 500;
@@ -19,7 +20,7 @@ const SHOW_AFTER_MS = 500;
 export function SyncActivity(): JSX.Element | null {
   const store = useStore();
   const activity = useSyncActivity();
-  const { total, done, fraction, storing, current } = activity;
+  const { total, fraction, storing, current } = activity;
   const blocked = activity.state === 'blocked';
   // Nothing can be restored then, and the notice says what to do.
   const failed = blocked ? [] : activity.failed;
@@ -34,9 +35,9 @@ export function SyncActivity(): JSX.Element | null {
       {blocked && <DatabaseBlockedNotice />}
       {syncing && (
         <Block>
-          <strong role='status'>
-            {total > 1 ? `${done} of ${total} drives done` : 'Syncing 1 drive'}
-          </strong>
+          <Status role='status'>
+            <SyncStatus />
+          </Status>
           <Bar>
             <ProgressBar
               label='Sync progress'
@@ -150,6 +151,12 @@ const Block = styled.div<{ $warn?: boolean }>`
     p.$warn
       ? `border-color: ${p.theme.colors.warning}; background: ${p.theme.colors.warning}14;`
       : ''}
+`;
+
+const Status = styled.strong`
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
 `;
 
 const Bar = styled.div`

@@ -106,12 +106,7 @@ import {
   reportSyncProblem,
 } from '../../helpers/sentry';
 import { SyncProviderAccount } from '../../components/Cloud/SyncProviderAccount';
-import {
-  accountAddress,
-  getManagedAccount,
-  onManagedSessionChanged,
-  type ManagedAccount,
-} from '../../helpers/managed/session';
+import { type ManagedAccount } from '../../helpers/managed/session';
 import { hasManagedApi, managedFetch } from '../../helpers/managed/api';
 import {
   envelopeWrapperKinds,
@@ -169,8 +164,7 @@ import {
 import { paths } from '../../routes/paths';
 import { useSettings } from '../../helpers/AppSettings';
 import { useConnectDeviceProps } from '../../hooks/useConnectDeviceProps';
-import { useAccountAddress } from '../SideBar/useAccountAddress';
-import { pickAccountAddress } from '../SideBar/accountRowName';
+import { useAccountState } from '../../hooks/useAccountState';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { nodeDidToRaw } from '../../helpers/serverOntology';
 
@@ -813,9 +807,9 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
    * managed node: Cloud Vault is blind backup and needs no hosting, so a user
    * can be signed in with nothing managed in sight.
    */
-  const [managedAccount, setManagedAccount] = useState<ManagedAccount | null>(
-    null,
-  );
+  const accountState = useAccountState();
+  const managedAccount =
+    accountState.status === 'signed-in' ? accountState.account : null;
 
   const [subscriptionStatus, setSubscriptionStatus] = useState<string | null>(
     null,
@@ -970,49 +964,6 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       cancelled = true;
     };
   }, [managedAccount, store]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    let generation = 0;
-
-    const refreshAccount = async () => {
-      const requestGeneration = ++generation;
-      // Asked even when this device is already linked. The link only settles
-      // *how* this client authenticates; it says nothing about who, and the
-      // portal link needs the account itself.
-
-      try {
-        const account = await getManagedAccount();
-
-        if (cancelled || requestGeneration !== generation) return;
-
-        setManagedAccount(account);
-      } catch {
-        // Unreachable control plane. Offering to link is the useful answer —
-        // the alternative is a Sync page that silently omits backup with no
-        // way to ask for it.
-        if (!cancelled && requestGeneration === generation) {
-          setManagedAccount(null);
-        }
-      }
-    };
-
-    const onFocus = () => void refreshAccount();
-
-    void refreshAccount();
-    window.addEventListener('focus', onFocus);
-    const unsubscribe = store.on(StoreEvents.AgentChanged, onFocus);
-    // Signing in from the account row's dialog lands here without a reload.
-    const unsubscribeSession = onManagedSessionChanged(onFocus);
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-      unsubscribeSession();
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [status.drive, store]);
 
   useEffect(() => {
     const serverUrl = status.serverUrl;
@@ -1397,9 +1348,11 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     if (cloudEnrolled === null || desktopRoute === 'checking') {
       // The enrollment list needs a portal session. Without one the answer
       // never arrives, so say what would get it instead of waiting forever.
-      return managedAccount
+      return managedAccount || accountState.status === 'checking'
         ? 'Checking whether this drive is hosted…'
-        : `Sign in to ${PRODUCT_NAME} to see whether this drive is hosted.`;
+        : accountState.status === 'unreachable'
+          ? `${PRODUCT_NAME} could not be reached, so we cannot tell whether this drive is hosted.`
+          : `Sign in to ${PRODUCT_NAME} to see whether this drive is hosted.`;
     }
 
     if (!isAtomicIdentifier(status.drive)) {
@@ -1503,11 +1456,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
    * never heard of a portal.
    */
   // Never the opaque `acct_` id: the address, else a generic label.
-  const knownAddress = useAccountAddress();
-  const accountAddressLabel = pickAccountAddress(
-    managedAccount ? accountAddress(managedAccount) : undefined,
-    knownAddress,
-  );
+  const accountAddressLabel = accountState.address;
 
   async function promoteDrive() {
     if (!status.drive || promoting) return;
@@ -2164,14 +2113,15 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       <SyncProviderAccount
         key={accountPortalUrl}
         portalUrl={accountPortalUrl}
-        email={managedAccount ? (accountAddressLabel ?? 'Your account') : null}
+        account={accountState}
         emailRecoveryOn={recoveryBackup === 'stored'}
       />
 
       {/* Only when it needs you: signed out, or no backup that gets you
                 back in on a new device. Set up, it is one phrase in the
                 header; unknown, the header just shows the account. */}
-      {(!managedAccount ||
+      {(accountState.status === 'needs-sign-in' ||
+        accountState.status === 'none' ||
         recoveryBackup === 'none' ||
         recoveryBackup === 'device-only' ||
         recoveryBackup === 'sign-in-not-on' ||
@@ -2189,19 +2139,21 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           <ConnBody>
             <ConnTitle>Email recovery</ConnTitle>
             <ConnSub>
-              {!managedAccount
-                ? `Sign in to your ${PRODUCT_NAME} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account.`
-                : recoveryBackup === null
-                  ? `Signed in as ${accountAddressLabel ?? 'your account'}.`
-                  : recoveryBackup === 'stored'
-                    ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, so this email gets you back in on a new device.`
-                    : recoveryBackup === 'sign-in-not-on'
-                      ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, but signing in does not open it yet. Confirm once with your passkey or recovery code to turn that on.`
-                      : recoveryBackup === 'passkey-only'
-                        ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, but only your passkey opens it. A browser your passkey has not synced to cannot get you back in — a recovery code would.`
-                        : recoveryBackup === 'device-only'
-                          ? `${accountAddressLabel ?? 'Your account'}. Your backup is sealed in this browser and nowhere else, so it unlocks here but a new device could not get you back in.`
-                          : `${accountAddressLabel ?? 'Your account'}. No recovery backup stored, so losing every device loses this drive.`}
+              {accountState.status === 'needs-sign-in'
+                ? `Sign in to ${PRODUCT_NAME} again to check email recovery.`
+                : !managedAccount
+                  ? `Sign in to your ${PRODUCT_NAME} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account.`
+                  : recoveryBackup === null
+                    ? `Signed in as ${accountAddressLabel ?? 'your account'}.`
+                    : recoveryBackup === 'stored'
+                      ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, so this email gets you back in on a new device.`
+                      : recoveryBackup === 'sign-in-not-on'
+                        ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, but signing in does not open it yet. Confirm once with your passkey or recovery code to turn that on.`
+                        : recoveryBackup === 'passkey-only'
+                          ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, but only your passkey opens it. A browser your passkey has not synced to cannot get you back in — a recovery code would.`
+                          : recoveryBackup === 'device-only'
+                            ? `${accountAddressLabel ?? 'Your account'}. Your backup is sealed in this browser and nowhere else, so it unlocks here but a new device could not get you back in.`
+                            : `${accountAddressLabel ?? 'Your account'}. No recovery backup stored, so losing every device loses this drive.`}
             </ConnSub>
             {/* Signed out, use the account header's sign-in action.
                       Signed in with nothing stored, the flow is in settings,
