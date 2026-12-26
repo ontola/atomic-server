@@ -331,6 +331,32 @@ export class NativeClientDb {
     await this.channel.call('outboxWrite', [write, durable]);
   }
 
+  /**
+   * Adds a task for this agent to `drive`, with a task table when it has none.
+   * One call, so that the task is safe when the app closes right after. Give a
+   * repeated call the same `id`: it adds nothing and answers null.
+   */
+  async addTask(
+    drive: string,
+    title: string,
+    id: string,
+    schedule: Record<string, unknown>,
+    newTable: {
+      name: string;
+      row: string;
+      /** The values of each view, by property; the first is the default. */
+      views: Record<string, unknown>[];
+    },
+  ): Promise<string | null> {
+    return (await this.channel.call('addTask', [
+      drive,
+      title,
+      id,
+      schedule,
+      newTable,
+    ])) as string | null;
+  }
+
   /* ------------------------------ App agents ------------------------------- */
 
   /**

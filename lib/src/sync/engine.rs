@@ -1199,7 +1199,7 @@ async fn apply_peer_commit(store: &Db, commit_json: &str) -> crate::errors::Atom
 }
 
 /// Every resource whose `property` is `value`, whoever may read it.
-fn reference_query(property: &str, value: crate::Subject) -> crate::storelike::Query {
+pub(super) fn reference_query(property: &str, value: crate::Subject) -> crate::storelike::Query {
     crate::storelike::Query {
         property: Some(property.into()),
         value: Some(crate::Value::AtomicUrl(value)),
@@ -3022,6 +3022,7 @@ pub async fn import_sync_push(
         })?;
     drop(_subject_guards);
     store.finish_replicated_resources(post_commit).await;
+    let _ = super::ws_apply::forget_found(store, &push.drive);
 
     // Envelopes ride with the entries they sign. Only a subject imported
     // above may receive one (same admission as its entry), and each is

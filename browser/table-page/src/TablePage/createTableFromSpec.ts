@@ -1191,6 +1191,9 @@ export async function buildTableFromSpec(
     addToOntology: (resource: Resource) => Promise<void>;
     /** Stable app-owned setup key. Repeating the same spec resumes its resources. */
     installationKey?: string;
+    /** Runs once the table can hold rows, before its views are made. The table
+     * then stays, also when a view fails. */
+    onTable?: (table: string, rowClass: string) => Promise<void>;
   },
 ): Promise<BuildTableResult> {
   if (opts.installationKey)
@@ -1267,6 +1270,7 @@ export async function buildTableFromSpec(
   });
   await table.save();
   closeTable();
+  await opts.onTable?.(table.subject, rowClass.subject);
 
   try {
     return await fillTable();
@@ -1275,7 +1279,8 @@ export async function buildTableFromSpec(
     // to be gone: otherwise that leaves two tables of the same name. One with
     // an `installationKey` is resumed instead. The columns stay in the
     // ontology: another table may use them by now, and the next try will.
-    if (!opts.installationKey) {
+    // One that went to `onTable` stays: there may be a row in it by now.
+    if (!opts.installationKey && !opts.onTable) {
       await table.destroy().catch(() => undefined);
       await removeRowClass(store, rowClass).catch(() => undefined);
     }
