@@ -28,6 +28,7 @@ import {
   useFrameColorScheme,
 } from '@views/PluginView/useCreateThemeVars';
 import { driveHasServer } from '@helpers/driveData';
+import { isRunningInTauri } from '@helpers/tauri';
 import { getIntegrationProxy } from '@helpers/integrationProxy';
 import {
   isPlatformId,
@@ -801,9 +802,10 @@ function AppFrameSession({
         sandbox={check ? 'allow-scripts' : 'allow-scripts allow-modals'}
         // So an app can go full screen (`element.requestFullscreen()`); a
         // frame is not allowed to without it. `allow` alone: Chrome warns
-        // that it overrides a legacy `allowfullscreen` next to it. With `*`,
-        // because the origin of a sandboxed frame is never that of its `src`.
-        allow={check ? undefined : 'fullscreen *'}
+        // that it overrides a legacy `allowfullscreen` next to it. Not in the
+        // desktop app: nothing there says that an app fills the screen, so it
+        // could pass for Atomic itself and ask for a secret.
+        allow={check || isRunningInTauri() ? undefined : 'fullscreen'}
         title='App'
       />
     </Wrapper>
