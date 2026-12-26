@@ -73,7 +73,9 @@ async function isOwnWork(store: Store, website: Resource): Promise<boolean> {
   if (!me || !maker || !signature || !sameAgentKey(maker, me)) return false;
 
   const history = await store.getHistoryAttribution(website.subject);
-  const changes = history?.attributions ?? [];
+  // A server that did not keep every change cannot tell.
+  if (!history?.complete) return false;
+  const changes = history.attributions;
 
   return (
     changes.some(change => change.signature === signature) &&

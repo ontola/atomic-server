@@ -192,6 +192,7 @@ describe('migrate on write', () => {
     expect(site.keys().sort()).toEqual(
       [
         core.properties.isA,
+        'https://atomicdata.dev/properties/retention',
         core.properties.name,
         websiteSchema.properties.design,
         websiteSchema.properties.release,

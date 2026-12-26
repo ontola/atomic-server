@@ -7,6 +7,7 @@ use crate::{
     mcp::{
         sh::tests::{appstate, grant, host_only, sh, shared_drive},
         tokens::Grant,
+        write::Writer,
     },
     plugins::test_fixture::genesis,
 };
@@ -796,6 +797,76 @@ async fn a_mistake_says_what_to_do() {
     }
     let sites = ok(&appstate, &grant, "query --class website-project").await;
     assert_eq!(sites.lines().count(), 1, "{sites}");
+}
+
+#[actix_rt::test]
+async fn the_files_only_change_with_the_website_command() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let (drive, ..) = bakery(&appstate, &grant, true).await;
+    let site = said(&appstate, &grant, "website create --name Bakery").await;
+    let site = site["website"].as_str().unwrap();
+    let before = design(&appstate, site).await;
+
+    let error = refused(&appstate, &grant, &format!("set {site} '{DESIGN}={{}}'")).await;
+    assert!(error.contains("website update"), "{error}");
+    let writer = Writer::new(&appstate, "http://localhost", &grant).unwrap();
+    let edit = json!({"subject": site, "property": DESIGN, "value": "{}"});
+    let error = writer.edit(&edit).await.unwrap_err();
+    assert!(error.contains("website update"), "{error}");
+    let create = json!({"resources": [
+        {"@class": PROJECT_CLASS, "@parent": drive, "name": "X", DESIGN: "{}"}
+    ]});
+    let error = writer.create(&create).await.unwrap_err();
+    assert!(error.contains("website update"), "{error}");
+    assert_eq!(design(&appstate, site).await, before);
+
+    // Other things about it are like those of anything else.
+    let rename = json!({"subject": site, "property": "name", "value": "Baker"});
+    writer.edit(&rename).await.unwrap();
+}
+
+#[actix_rt::test]
+async fn every_change_to_a_website_is_kept_with_its_signer() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    bakery(&appstate, &grant, true).await;
+    let site = said(&appstate, &grant, "website create --name Bakery").await;
+    let site = site["website"].as_str().unwrap();
+    let script = format!(
+        "echo '{}' > index.html; website update {site} index.html",
+        page("Hi")
+    );
+    ok(&appstate, &grant, &script).await;
+
+    // The person, who is the last to change it.
+    let store = &appstate.store;
+    let person = store.get_default_agent().unwrap();
+    let mut resource = store.get_resource(&site.into()).await.unwrap();
+    resource
+        .set(urls::NAME.into(), Value::String("Mine".into()), store)
+        .await
+        .unwrap();
+    let commit = resource
+        .sign_pending(&person, store)
+        .await
+        .unwrap()
+        .unwrap();
+    crate::mcp::write::submit_commit(&appstate, "http://localhost", commit)
+        .await
+        .unwrap();
+
+    let history = atomic_lib::envelopes::attribute_history(store, site)
+        .await
+        .unwrap();
+    assert!(history.complete, "{history:?}");
+    let signers: Vec<&str> = history
+        .attributions
+        .iter()
+        .map(|change| change.signer.as_str())
+        .collect();
+    let person = person.subject.to_string();
+    assert_eq!(signers, [grant.agent.as_str(), &grant.agent, &person]);
 }
 
 /// The app builds these websites in `buildWebsite.test.ts` and has to find the

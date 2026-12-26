@@ -229,7 +229,7 @@ impl CommitGate for Gate {
             .write_rate_limiter
             .check(&self.agent, false)
             .map_err(|limited| atomic_lib::errors::AtomicError::from(limited.to_string()))?;
-        super::write::check_keeps_sharing(&self.appstate.store, commit).await?;
+        super::write::check_change(&self.appstate.store, commit).await?;
         super::write::check_is_hosted(&self.appstate.store, commit)
             .await
             .map_err(Into::into)
