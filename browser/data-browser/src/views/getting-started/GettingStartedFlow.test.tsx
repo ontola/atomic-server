@@ -31,7 +31,10 @@ const state = vi.hoisted(() => ({
   accountReady: vi.fn(),
   connectHosted: vi.fn(),
   recovery: vi.fn(),
-  kept: [] as { subject: string; details?: { name: string } }[],
+  kept: [] as {
+    subject: string;
+    details?: { name: string; address?: string };
+  }[],
   switchTo: vi.fn(async () => true),
   account: null as { email: string } | null,
   hasData: true,
@@ -893,6 +896,21 @@ it('points to the device that holds the identity when the account has no backup'
   // The secret is a secondary way in, behind a disclosure.
   expect(screen.getByText('I have my secret')).toBeTruthy();
   expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('offers the kept account when its identity is on this device after all', async () => {
+  state.account = { email: 'new@example.com' };
+  state.agent = undefined as never;
+  state.kept = [
+    {
+      subject: 'did:ad:agent:kept',
+      details: { name: 'Work', address: 'new@example.com' },
+    },
+  ];
+  await show('?step=signin');
+
+  expect(await screen.findByTitle('Switch to Work')).toBeTruthy();
+  expect(screen.queryByText('Continue where you started')).toBeNull();
 });
 
 it('says why when it could not look for a backup', async () => {

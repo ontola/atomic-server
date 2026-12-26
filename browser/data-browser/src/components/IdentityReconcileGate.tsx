@@ -29,6 +29,7 @@ import { applyPendingDriveHandover } from '../helpers/managed/driveHandover';
 import { importDriveCarryOver } from '../helpers/managed/driveCarryOver';
 import { handOverFrom } from '../helpers/bringAlong';
 import { onManagedSessionChanged } from '../helpers/managed/session';
+import { useKeptAccounts } from '../hooks/useKeptAccounts';
 import { paths } from '../routes/paths';
 import { Button } from '@tomic/ui/components/Button';
 import {
@@ -223,6 +224,9 @@ export function IdentityReconcileGate({
   const [bringing, setBringing] = useState(false);
   const [bringFailed, setBringFailed] = useState(false);
   const [linkFailed, setLinkFailed] = useState(false);
+  const { accounts: keptAccounts, switchTo } = useKeptAccounts();
+  const isKept = (subject: string) =>
+    keptAccounts.some(kept => sameAgent(kept.subject, subject));
   const [reconcileAttempt, setReconcileAttempt] = useState(0);
   // Re-checks fire on every `agent?.subject` change (e.g. a device
   // creating/accepting-as a brand new local agent, not just managed-sync
@@ -450,6 +454,18 @@ export function IdentityReconcileGate({
     [],
   );
 
+  /** Use the account's identity. Kept on this device it opens right away, and
+   * the one here is kept in its place; otherwise signing in brings it. */
+  async function openAccountIdentity(current: Conflict) {
+    if (isKept(current.to)) {
+      setResolving(true);
+      if (await switchTo(current.to)) return;
+      setResolving(false);
+    }
+
+    switchToAccount();
+  }
+
   /** Switch this browser to the account's identity: the recover flow does it. */
   function switchToAccount() {
     setConflict(null);
@@ -575,13 +591,13 @@ export function IdentityReconcileGate({
           <Button
             type='button'
             subtle={conflict.canBringAlong}
-            onClick={switchToAccount}
+            onClick={() => void openAccountIdentity(conflict)}
             disabled={resolving || bringing}
             data-testid='identity-conflict-switch'
           >
             Use the account identity
           </Button>
-          {conflict.notSaved ? (
+          {conflict.notSaved && !isKept(conflict.to) ? (
             <Subtitle>
               You need the secret of that identity, or a device that has it.
             </Subtitle>
