@@ -142,7 +142,7 @@ export function practiceTasks(
       id: 'timer',
       title: 'Track time on this task',
       description:
-        'Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks.',
+        'Press Play on this task, then Pause to finish it. Only you can see the time you logged, under Time spent in My tasks.',
     },
     {
       id: 'finish',
