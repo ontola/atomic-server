@@ -8,6 +8,7 @@ import {
   isNotFound,
   isTaskActivityKey,
   randomTaskActivityKey,
+  SaveQueuedError,
   StoreEvents,
   taskSchema,
   workSchema,
@@ -21,6 +22,7 @@ import {
   calendarDateToLocalDate,
   localCalendarDate,
 } from '@tomic/ui/helpers/dates/calendarDate';
+import { keepQueued } from '../../hooks/useCreateAndNavigate';
 import { moveToTrash } from '../trash';
 
 const DRIVE = 'https://atomicdata.dev/properties/drive';
@@ -581,7 +583,8 @@ export async function editTaskInterval(
   try {
     if (change.start !== undefined) await row.set(start, change.start);
     if (change.end !== undefined) await row.set(end, change.end);
-    await row.save();
+    // A queued change is kept here and delivered later.
+    await row.save().catch(keepQueued);
   } catch (error) {
     // The list must not show times that were not saved.
     if (change.start !== undefined) await row.set(start, stored.start);
@@ -619,7 +622,11 @@ export async function trashTaskInterval(
   try {
     await moveToTrash(store, subject, home);
   } catch (error) {
-    if (table && subjectOf(row, core.properties.parent) !== table) {
+    const moved = subjectOf(row, core.properties.parent) !== table;
+    // The move itself is on this device, the outbox delivers it.
+    if (moved && error instanceof SaveQueuedError) return;
+
+    if (table && moved) {
       await row.set(core.properties.parent, table);
       row.remove(dataBrowser.properties.trashedFrom);
     }
