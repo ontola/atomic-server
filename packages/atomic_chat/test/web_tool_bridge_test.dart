@@ -303,6 +303,40 @@ void main() {
           ['a']);
     });
 
+    test('only the first answer waits for a page that does not come', () async {
+      final previous = HostedAi.webGrace;
+      HostedAi.webGrace = const Duration(milliseconds: 200);
+      addTearDown(() => HostedAi.webGrace = previous);
+      final page = Completer<List<ToolDef>>();
+      final bridge = _Bridge(tools: const [
+        ToolDef(name: 'create_table', description: '', parameters: {}),
+        ToolDef(name: 'web_search_exa', description: '', parameters: {}),
+      ])
+        ..until = page.future;
+      final ai = _Fake([
+        for (var i = 0; i < 3; i++) () => Stream.fromIterable([_text('ok')]),
+      ]);
+      final hosted = ai.ai();
+      Future<(int, List<AiEvent>)> answer() async {
+        final clock = Stopwatch()..start();
+        final events = await hosted.run(_history, bridge: bridge).toList();
+        return (clock.elapsedMilliseconds, events);
+      }
+
+      final (first, _) = await answer();
+      expect(first, greaterThanOrEqualTo(190));
+      final (second, events) = await answer();
+      expect(second, lessThan(150));
+      // It still says what is missing.
+      expect(events.whereType<AiNotice>(), hasLength(1));
+
+      page.complete(bridge.tools);
+      await pumpEventQueue();
+      final (_, later) = await answer();
+      expect(later.whereType<AiNotice>(), isEmpty);
+      expect(ai.toolLists.last, hasLength(2));
+    });
+
     test('an empty tool list also falls back', () async {
       final log = <String>[];
       final fake = _Fake([
