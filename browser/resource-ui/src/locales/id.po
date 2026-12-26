@@ -19167,3 +19167,7 @@ msgstr "<0/> Tugaskan ke saya"
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 msgid "This assignment was deleted for good. Assign the item again."
 msgstr "Penugasan ini telah dihapus permanen. Tugaskan item ini lagi."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Tidak dapat memuat semua tugas"

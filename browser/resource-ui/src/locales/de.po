@@ -19184,3 +19184,7 @@ msgstr "<0/> Mir zuweisen"
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 msgid "This assignment was deleted for good. Assign the item again."
 msgstr "Diese Zuweisung wurde endgültig gelöscht. Weise das Element erneut zu."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Nicht alle Aufgaben konnten geladen werden"

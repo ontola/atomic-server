@@ -19187,3 +19187,7 @@ msgstr "<0/> Assign to me"
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 msgid "This assignment was deleted for good. Assign the item again."
 msgstr "This assignment was deleted for good. Assign the item again."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Could not load all tasks"

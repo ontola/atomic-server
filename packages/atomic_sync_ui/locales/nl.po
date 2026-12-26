@@ -1469,6 +1469,10 @@ msgid "No open tasks assigned to you"
 msgstr "Er zijn geen open taken aan jou toegewezen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not load all tasks"
+msgstr "Niet alle taken konden worden geladen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "No drives yet"
 msgstr "Nog geen drives"

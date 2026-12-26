@@ -97,7 +97,10 @@ class TasksApi extends FakeApi {
   }
 
   @override
-  Future<List<TaskItem>> myTasks() async => tasks;
+  Future<List<TaskItem>> myTasks() async =>
+      failTasks ? throw StateError('Drive timed out') : tasks;
+
+  bool failTasks = false;
 
   final List<String> later = [];
 
@@ -313,6 +316,26 @@ void main() {
       final page = tester.widget<ResourceView>(find.byType(ResourceView));
       expect(jsonDecode(await page.call!('taskDrives', '[]')),
           ['did:ad:drive', 'did:ad:shared']);
+      await _done(tester);
+    });
+
+    testWidgets('a failed first load is one quiet line until the tasks are there',
+        (tester) async {
+      HomeLayout.fresh = HomeLayout.closed.openOnly(HomeSection.tasks);
+      final api = TasksApi([task('a')])..failTasks = true;
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load all tasks'), findsOneWidget);
+      expect(find.textContaining('Drive timed out'), findsNothing);
+      expect(find.text('No open tasks assigned to you'), findsNothing);
+
+      api.failTasks = false;
+      _controller(tester).openHomeSection(HomeSection.tasks);
+      await tester.pumpAndSettle();
+      _controller(tester).goHome();
+      await tester.pumpAndSettle();
+      expect(find.text('Task a'), findsOneWidget);
+      expect(find.text('Could not load all tasks'), findsNothing);
       await _done(tester);
     });
 

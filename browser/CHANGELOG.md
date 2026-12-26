@@ -12,7 +12,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Cmd/Ctrl+Z brings back an assignment you removed from a checklist item, with the same people, due date and done state. The removed task is kept in the Trash instead of deleted.
 - The people in the Assign window have a focus outline that is no longer cut off, and it only shows when you use the keyboard.
 
-- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known.
+- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known. My tasks in the sidebar no longer shows the large box about drives that could not be loaded; that box is on the My tasks page.
 
 - Whether you are signed in to your account now reads the same everywhere: in the sidebar, your profile, the settings and Sync & devices. An account this device knows but is not signed in to says **Sign in again**. When the account service cannot be reached, the app says that instead of "Not signed in".
 - **Sign in** first tries the secret this app is already open with, so there is often nothing to fill in. When no account recognises that secret, the app says so and offers the other ways to sign in, without asking for the same secret again. A secret that could not be checked no longer gets the message that it belongs to no account.

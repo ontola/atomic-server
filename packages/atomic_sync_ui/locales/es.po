@@ -1469,6 +1469,10 @@ msgid "No open tasks assigned to you"
 msgstr "No tienes tareas pendientes asignadas"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not load all tasks"
+msgstr "No se pudieron cargar todas las tareas"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "No drives yet"
 msgstr "Aún no hay unidades"

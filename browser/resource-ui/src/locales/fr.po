@@ -19181,3 +19181,7 @@ msgstr "<0/> M'assigner"
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 msgid "This assignment was deleted for good. Assign the item again."
 msgstr "Cette attribution a été supprimée définitivement. Attribuez à nouveau l'élément."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Impossible de charger toutes les tâches"

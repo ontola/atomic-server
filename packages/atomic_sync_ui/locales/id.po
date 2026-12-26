@@ -1469,6 +1469,10 @@ msgid "No open tasks assigned to you"
 msgstr "Tidak ada tugas terbuka yang diberikan kepada Anda"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not load all tasks"
+msgstr "Tidak dapat memuat semua tugas"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "No drives yet"
 msgstr "Belum ada drive"

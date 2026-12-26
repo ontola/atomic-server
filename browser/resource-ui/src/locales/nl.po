@@ -19187,3 +19187,7 @@ msgstr "<0/> Aan mij toewijzen"
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 msgid "This assignment was deleted for good. Assign the item again."
 msgstr "Deze toewijzing is definitief verwijderd. Wijs het item opnieuw toe."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Niet alle taken konden worden geladen"
