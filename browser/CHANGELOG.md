@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- My tasks names the drive before the project under each task. On a phone a long drive name is cut off, so the project stays in view.
+- Long task lists open faster, in My tasks and in the task list of a table: the first 50 tasks show at once and the rest follow as you scroll.
+
 ## [v0.42.5] - 2026-12-26
 
 - Searching on the "Create something new" page works again in an app built on macOS or Windows. The page broke with "Element type is invalid" there.

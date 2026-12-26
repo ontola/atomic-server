@@ -75,10 +75,6 @@ pub const WORK_PROJECT: &str = "https://atomicdata.dev/work/v1/project";
 /// names it, so renaming the table keeps it.
 pub(super) const TIME_TABLE_LOCAL_ID: &str = "installation:atomic.task-time.v1:";
 
-/// The web's query page for My tasks: a person's open tasks are more than the
-/// default page.
-pub const MY_TASKS_LIMIT: usize = 1000;
-
 /// Both spellings of an agent subject (`atomic:` and `did:ad:`), to query by
 /// (`agentSpellings`).
 pub fn agent_spellings(agent: &str) -> Vec<String> {
@@ -515,13 +511,13 @@ async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
 
 /// The subjects of every resource on this device whose assignees name
 /// `agent`, in every drive: one indexed property/value lookup per spelling,
-/// as the web asks its local database. Trashed ones are left out.
+/// as the web asks its local database. Trashed ones are left out. Done ones are
+/// among them and the order says nothing, so any limit could hide an open task.
 async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
     let mut found: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     for value in agent_spellings(agent) {
         let mut query = Query::new_prop_val(ASSIGNEES, &value);
-        query.limit = Some(MY_TASKS_LIMIT);
         query.include_nested = false;
         query.exclude_trashed = true;
         for subject in store.query(&query).await?.subjects {
@@ -1444,6 +1440,33 @@ mod tests {
         assert_eq!(due(1, day(2028, 2, 1), "2027-01-31"), day(2028, 2, 29));
         assert_eq!(due(3, day(2027, 4, 1), "2026-11-15"), day(2027, 5, 15));
         assert_eq!(due(12, day(2027, 1, 1), "2024-02-29"), day(2027, 2, 28));
+    }
+
+    #[tokio::test]
+    async fn an_open_task_is_found_behind_a_thousand_done_ones() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let done = (0..1000).map(|i| (format!("did:ad:a{i:04}"), DONE));
+        // The index is read in the order of the subjects.
+        for (subject, status) in done.chain([("did:ad:b".to_string(), TODO)]) {
+            let mut r = Resource::new(subject);
+            for (property, value) in [
+                (urls::PARENT, Value::AtomicUrl(d.drive.as_str().into())),
+                (ASSIGNEES, Value::ResourceArray(vec![me.as_str().into()])),
+                (STATUS, Value::ResourceArray(vec![status.into()])),
+            ] {
+                r.set_unsafe(property.into(), value).unwrap();
+            }
+            // Without a commit: a thousand signed ones are slow.
+            d.store
+                .add_resource_opts(&r, false, true, true)
+                .await
+                .unwrap();
+        }
+        assert_eq!(assigned_subjects(&d.store, &me).await.unwrap().len(), 1001);
+        let open = my_tasks(&d.store, &me, at(0)).await.unwrap();
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0]["status"], TODO);
     }
 
     #[tokio::test]

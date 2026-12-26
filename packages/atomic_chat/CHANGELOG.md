@@ -1,5 +1,8 @@
 ## Unreleased
 
+* A task names its drive before its project, on the home and in search.
+  `taskDetailLine` and `resourceDetailLine` take that `drive`, and cut it off
+  before it pushes the project out.
 * `ChatScreen.stopAnswers` and `ResourceView.flushAll` end the answers being
   written and hand over the last edits of open pages: for a host that signs in as
   somebody else.

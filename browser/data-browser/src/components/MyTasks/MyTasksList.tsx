@@ -1,5 +1,6 @@
 import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
+import { useInView } from 'react-intersection-observer';
 import {
   PanelPage,
   PanelLoading,
@@ -254,6 +255,15 @@ interface TaskListProps {
   };
 }
 
+/** Mounting hundreds of rows at once blocks the page for seconds. */
+const BATCH = 50;
+
+function MoreRows({ onShow }: { onShow: () => void }) {
+  const { ref } = useInView({ onChange: inView => inView && onShow() });
+
+  return <div ref={ref} aria-hidden data-testid='more-tasks' />;
+}
+
 /** One checklist for assigned resources and for the rows of a saved table view.
  * The caller owns membership, search, and the destination for new tasks. */
 export function TaskList({
@@ -309,6 +319,23 @@ export function TaskList({
     }))
     .filter(group => group.tasks.length);
   const empty = !pinned && groups.length === 0;
+  const view = `${status} ${search?.term}`;
+  const [shown, setShown] = useState({ view, count: BATCH });
+  const count = shown.view === view ? shown.count : BATCH;
+  const shownGroups: ((typeof groups)[number] & { total: number })[] = [];
+  let room = count;
+
+  for (const group of groups) {
+    if (room <= 0) break;
+    shownGroups.push({
+      ...group,
+      tasks: group.tasks.slice(0, room),
+      total: group.tasks.length,
+    });
+    room -= group.tasks.length;
+  }
+
+  const hasMore = room < 0 || shownGroups.length < groups.length;
 
   const animate = (subject: string, toClosed: boolean) => {
     const task = toClosed
@@ -450,12 +477,12 @@ export function TaskList({
             </PanelEmpty>
           )}
           {!empty &&
-            groups.map(({ group, tasks: inGroup }) => (
+            shownGroups.map(({ group, tasks: inGroup, total }) => (
               <section key={group} aria-label={groupTitle(group)}>
                 {!showDone && (
                   <GroupHeader>
                     <GroupTitle>
-                      {groupTitle(group)} <Badge>{inGroup.length}</Badge>
+                      {groupTitle(group)} <Badge>{total}</Badge>
                     </GroupTitle>
                     {group !== 'done' && group !== 'skipped' && onCreate && (
                       <TaskGroupCreate
@@ -487,6 +514,13 @@ export function TaskList({
                 </PanelList>
               </section>
             ))}
+          {hasMore && (
+            <MoreRows
+              // Remounted, it fires again while it is still in view.
+              key={count}
+              onShow={() => setShown({ view, count: count + BATCH })}
+            />
+          )}
           {loadNotice && <DriveLoadNotice {...loadNotice} />}
           {failed && table && (
             <Notice role='status'>Couldn’t load some rows.</Notice>
@@ -634,18 +668,20 @@ function MyTaskRow({
           {table && <TaskAssignees resource={resource} label='Assignees' />}
           {hasSource && (
             <Source>
+              {driveName && driveSubject && (
+                <DriveLink subject={driveSubject} clean>
+                  {driveName}
+                </DriveLink>
+              )}
+              {driveName && (comment || docItem || showSource) && (
+                <span aria-hidden> · </span>
+              )}
               {comment && <Kind>Comment</Kind>}
               {docItem && <Kind>Document</Kind>}
               {(comment || docItem) && showSource && ' '}
               {showSource && (
                 <SourceLink subject={source} clean>
                   {sourceTitle}
-                </SourceLink>
-              )}
-              {showSource && driveName && <span aria-hidden> · </span>}
-              {driveName && driveSubject && (
-                <SourceLink subject={driveSubject} clean>
-                  {driveName}
                 </SourceLink>
               )}
               {frequencyText && <span> {frequencyText}</span>}
@@ -782,6 +818,19 @@ const SourceLink = styled(AtomicLink)`
   &:focus-visible {
     color: ${p => p.theme.colors.main};
     text-decoration: underline;
+  }
+`;
+
+/** On a phone a long name leaves room for what follows it. */
+const DriveLink = styled(SourceLink)`
+  ${NARROW_TASK_ROW} {
+    &:not(:last-child) {
+      display: inline-block;
+      max-width: 30cqi;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: bottom;
+    }
   }
 `;
 
