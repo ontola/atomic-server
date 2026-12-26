@@ -7,7 +7,17 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Tables made in a shared drive keep their columns and options on other people's devices. Tables that were made without them get them at the next sync, once both devices have this version. Restoring a drive from Cloud Vault brings them back too.
+- Keep several accounts on one device and switch between them with one tap.
+  - Flutter app: the other accounts are on the User screen and behind "Switch account" when you hold the Profile button. "Add account" replaces "Sign in to another account", which gave the new account access to the drives of the old one. Accounts now stay apart; only the work of a guest without an account still comes along.
+  - Flutter app: search, AI chats and activity show only what the account in use may read.
+  - Desktop app: the local node switches along with the account.
+- Connected AI agents (MCP): `app check` knows all tables of an app, so an app that finds its second table with `(await store.getData()).tables[...]` no longer counts as broken. The app can also save, read back and delete in the check. That stays in memory and never reaches the drive.
+
 - Flutter app: almost every screen is now translated into Dutch, German, French, Spanish and Indonesian, error messages included. **Settings** in the profile menu opens the settings instead of your user page. A document that takes a moment to open shows a spinner instead of an empty page.
+- Flutter app: titles and labels wrap instead of being cut off when the phone uses a large font, and the AI settings no longer touch the edge of the screen.
+
+- Flutter app: My tasks on the Home shows the drives you chose on the My tasks page: this drive or all drives. Before, it only showed tasks of the open drive. A task in another drive names that drive. The web and desktop sidebar do the same, see the [browser changelog](browser/CHANGELOG.md).
 
 - Flutter app: every page you open now has a back arrow in the top left, also My tasks, Apps, documents and other resources, and also while a page loads or when it could not be opened.
 
@@ -39,6 +49,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Desktop app (macOS, Linux): while the virtual drive is on, the tray menu has "Open Virtual Drive", which opens `~/AtomicDrive` in the file manager. The item goes away when the drive is turned off.
 
 - Connected AI agents (MCP):
+  - `app create` works without a source. The app is in the sidebar at once, and whoever opens it sees that it is still being built, until `app update` gives it code that passes the check.
   - `list_drives` says `canEdit: false` for a drive this server holds a copy of but does not host, with a note that the copy may be out of date and when it last changed. A refused change to such a drive says the same.
   - `sh` has `tasks`, `finish` and `reopen`: the tasks in every shared drive, by person, status or due date, and ticking them off, also repeating ones. `$PERSON` is the person who approved the agent.
   - A row needs no class: `create --parent TABLE` and `create_resource` with a table as parent take the table's row class and default values. Assignees can be given by name.

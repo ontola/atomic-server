@@ -4,13 +4,27 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places.
+- Texts load again after a page showed a text with a `$` in it. From then on, every text opened later failed with "Cannot use 'in' operator to search for 'children' in undefined".
+- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places. A drive is called "drive", no longer "schijf".
+- My tasks: you can type the next task while the last one is still being saved. What you typed in that moment used to get lost.
+- Tables made in a shared drive keep their columns and options on other people's devices, also when you make the table right after opening the app. The table's row type is then listed in the drive's ontology as well. `@tomic/lib`: `store.newResource` loads the parent when it is not in memory, to find the drive the new item belongs to.
+- The "Create something new" page names the drive that the chosen folder is in, also when a link brought you to a folder in a drive you do not have open. A new Task goes into that drive too.
+- Keep several accounts in one browser and switch between them, in Settings > Profile & account and in the menu at the bottom of the sidebar. Accounts stay separate, also their OpenRouter key, their own AI agents and skills, and their remote MCP servers. Local MCP servers in the desktop app, the Ollama address and the default model are shared by all accounts on the device. Locking the device covers all of them, except an account whose only key may be on this device.
+- An app the assistant is making is in the sidebar from the start. Until its code works it shows that it is still being built, instead of an error, and then it opens by itself. If building stops halfway, the app says so and offers to ask the assistant to finish it.
+- The assistant takes you to what it makes: an app, table, document or dashboard opens while it works on it. It stops when you go somewhere yourself, until your next message. Turn it off with **Follow along** in the chat. A chat on its own page moves to the sidebar, where the reply carries on.
+- Tables the assistant makes for an app go under that app, so the app can use them. Asking for the same table twice no longer makes two.
+- The assistant tries an app before it says it works: it opens it, presses its buttons, and hears which button threw what and which text the app shows. This happens without your data, and nothing the app saves meanwhile is kept. An app with more than one table no longer counts as broken when it is not, and what the check cannot see is reported as unknown instead of as an error.
+- The assistant fixes an app with small edits instead of writing all its code again, which is much faster with a local model.
+- When the assistant asks for a table with a mistake in it, such as an unknown column, nothing is made. Before, the row type stayed behind. It can also change the view of a table you never opened.
+- Ollama gets a context window that fits the assistant's instructions (up to 65,536 tokens, or what the model's own `num_ctx` says). Before, Ollama used its default and could silently drop the start of the conversation.
+- `@tomic/lib`: `createApp` works without `source`, `addAppTable` adds a table to the ones an app's view finds in `getData()`, and `appBuildingSince` and `setAppBuilding` read and set whether an app is still being built.
+- My tasks in the sidebar shows the drives you chose on the My tasks page: this drive or all drives. A change on the page shows in the sidebar right away. Before, the sidebar only showed tasks of the open drive.
 
 - The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.
 
 - The "Create something new" page offers Task (assigned to you, in the tasks of the drive), and AI chat stands near the front. Plugin is gone from the list; searching for it still finds it. Click the drive name under the heading to create in another drive, without leaving the page or losing what you typed.
 
-- Choosing who answers in AI chats is one click: the AI settings start with atomic.place (included), Ollama and OpenRouter, and clicking one is the choice. "Included AI" is now called atomic.place. Clicking Ollama connects to the one on your computer and picks an installed model. The chat no longer says "Included AI isn't reachable" after you set up Ollama: it names the provider you use, and offers to switch to atomic.place when Ollama can't be reached. It notices by itself when you start Ollama or install a model. Chat titles follow the chosen provider, so their separate model setting is gone.
+- Choosing who answers in AI chats is one click: the AI settings start with atomic.place (included), Ollama and OpenRouter, and clicking one is the choice. "Included AI" is now called atomic.place. Clicking Ollama connects to the one on your computer and picks an installed model, preferably one that can use tools. The chat no longer says "Included AI isn't reachable" after you set up Ollama: it names the provider you use, and offers to switch to atomic.place when Ollama can't be reached. It notices by itself when you start Ollama or install a model. Chat titles follow the chosen provider, so their separate model setting is gone.
 
 - You can record a voice message in an AI chat while a reply is still being written. The message is sent as soon as that reply is finished. When you chose Ollama, Ollama now also answers voice messages; before, atomic.place answered them unless you had an OpenRouter key.
 

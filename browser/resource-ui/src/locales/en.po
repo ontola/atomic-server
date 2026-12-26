@@ -259,6 +259,7 @@ msgstr "Automatically compact the conversation when input tokens exceed this per
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
@@ -1772,6 +1773,7 @@ msgid "Edit value"
 msgstr "Edit value"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SignInButton.tsx
@@ -1965,7 +1967,11 @@ msgstr "New tag"
 msgid "Add tag"
 msgstr "Add tag"
 
+#. 0: name
+#. 0: keptAccountName(account)
 #. 0: entry.label
+#: ../data-browser/src/components/KeptAccounts.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Switch to {0}"
@@ -2937,8 +2943,7 @@ msgstr "Remove filter"
 msgid "Filter operator"
 msgstr "Filter operator"
 
-#: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
+#: ../table-page/src/TablePage/tableOps.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Default View"
 msgstr "Default View"
@@ -18545,32 +18550,55 @@ msgstr "Some files could not be restored. Nothing was removed from your backup, 
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 
-#: src/views/ResourceRow.tsx
-msgid "You don’t have access to this item"
-msgstr "You don’t have access to this item"
+#: ../data-browser/src/components/DeviceLockCard.tsx
+msgid "Locking also signs out the other accounts on this device."
+msgstr "Locking also signs out the other accounts on this device."
 
-#: src/views/ResourceRow.tsx
-msgid "This item could not be loaded"
-msgstr "This item could not be loaded"
+#. 0: name
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Remove {0} from this device"
+msgstr "Remove {0} from this device"
 
-#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
-msgid "# item could not be loaded"
-msgid_plural "# items could not be loaded"
-msgstr[0] "# item could not be loaded"
-msgstr[1] "# items could not be loaded"
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Could not remove the account. Try again."
+msgstr "Could not remove the account. Try again."
 
-#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
-msgid "Due date…"
-msgstr "Due date…"
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Could not switch accounts. Your last edit may still be saving, so try again in a moment."
+msgstr "Could not switch accounts. Your last edit may still be saving, so try again in a moment."
 
-#. 0: label
-#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
-msgid "Create in another drive, now {0}"
-msgstr "Create in another drive, now {0}"
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "This device may hold the only copy of its key. Without a saved secret, nobody can open this account or its data again."
+msgstr "This device may hold the only copy of its key. Without a saved secret, nobody can open this account or its data again."
 
-#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
-msgid "Create in another drive"
-msgstr "Create in another drive"
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "To use it here again you need to sign in. The account itself is not deleted."
+msgstr "To use it here again you need to sign in. The account itself is not deleted."
+
+#. 0: keptAccountName(removing)
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Remove {0} from this device?"
+msgstr "Remove {0} from this device?"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Other accounts on this device"
+msgstr "Other accounts on this device"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Use another account on this device. This one stays signed in."
+msgstr "Use another account on this device. This one stays signed in."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "<0/> Add account"
+msgstr "<0/> Add account"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "or sign in to another account"
+msgstr "or sign in to another account"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "This device can no longer open that account by itself. Sign in to it again."
+msgstr "This device can no longer open that account by itself. Sign in to it again."
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
@@ -18672,3 +18700,67 @@ msgstr "Click to cancel this message"
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Sends after the current reply"
 msgstr "Sends after the current reply"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "<0/> Follow along"
+msgstr "<0/> Follow along"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Opens what the assistant makes or changes, so you can watch. It stops when you go somewhere yourself."
+msgstr "Opens what the assistant makes or changes, so you can watch. It stops when you go somewhere yourself."
+
+#: ../data-browser/src/components/AppBuildingSign.tsx
+#: ../data-browser/src/components/AppBuildingSign.tsx
+msgid "Still being built"
+msgstr "Still being built"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Ask the assistant to finish it"
+msgstr "Ask the assistant to finish it"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Open it anyway"
+msgstr "Open it anyway"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Building this app seems to have stopped before it was done."
+msgstr "Building this app seems to have stopped before it was done."
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "This app is still being built. It opens here once it works."
+msgstr "This app is still being built. It opens here once it works."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Creating app <0/>"
+msgstr "Creating app <0/>"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Writing the app and checking it"
+msgstr "Writing the app and checking it"
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "You don’t have access to this item"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "This item could not be loaded"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "# item could not be loaded"
+msgstr[1] "# items could not be loaded"
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Due date…"
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "Create in another drive, now {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "Create in another drive"

@@ -2245,6 +2245,11 @@ export class AtomicServer {
       this.rustChecksContainer()
         .withExec(['rustup', 'target', 'add', 'wasm32-wasip2'])
         .withEnvVariable('ATOMICSERVER_REQUIRE_PLUGIN_RUNTIME', 'true')
+        // The target volume outlives a run. A run that is killed while it
+        // compiles can leave incremental state behind that every later link of
+        // the test binaries on that runner trips over ("undefined reference",
+        // run 51857772788).
+        .withEnvVariable('CARGO_INCREMENTAL', '0')
         // Persist nextest in the shared cargo-bin volume. Previously the
         // curl install sat *after* the source mount, so every Rust source
         // change re-downloaded it. The `linux-musl` URL is required: the

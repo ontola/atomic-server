@@ -87,6 +87,18 @@ void main() {
       expect(after.leading, isFalse);
     });
 
+    test('writes nothing once the app went to another account', () async {
+      final left = MeetingLead()
+        ..start('drive', 'm1')
+        ..dispose();
+      await pumpEventQueue();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.clear();
+      expect(left.markTrailed('page'), isTrue);
+      await pumpEventQueue();
+      expect(prefs.getKeys(), isEmpty);
+    });
+
     test('trails each resource once per meeting, the meeting itself never', () {
       final lead = MeetingLead()..start('drive', 'm1');
       expect(lead.markTrailed('m1'), isFalse);

@@ -456,3 +456,53 @@ for (const unhosted of [false, true]) {
     expect(placed).toBe(other.drive);
   });
 }
+
+test('a folder in a drive that is not open names its own drive, and Task goes there', async ({
+  page,
+}) => {
+  const other = await page.evaluate(async () => {
+    const store = window.store!;
+    const open = store.getDrive()!;
+    const drive = await store.createDrive('Other workspace', {
+      personal: false,
+    });
+    const folder = await store.newResource({
+      parent: drive.subject,
+      isA: 'https://atomicdata.dev/classes/Folder',
+      propVals: { 'https://atomicdata.dev/properties/name': 'Linked folder' },
+    });
+    await folder.save();
+    store.setDrive(open);
+
+    return { open, drive: drive.subject, folder: folder.subject };
+  });
+  await page.goto(
+    new URL(
+      `/app/new?parentSubject=${encodeURIComponent(other.folder)}`,
+      page.url(),
+    ).href,
+  );
+  const main = page.getByRole('main');
+  await expect(
+    main.getByRole('button', {
+      name: 'Create in another drive, now Other workspace',
+    }),
+  ).toBeVisible();
+  await expect(main.getByRole('link', { name: 'Linked folder' })).toBeVisible();
+  expect(await page.evaluate(() => window.store!.getDrive())).toBe(other.open);
+
+  await main.getByRole('button', { name: 'Task', exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === '/app/show');
+  const placed = await page.evaluate(async () => {
+    const store = window.store!;
+    const task = await store.getResource(
+      new URL(location.href).searchParams.get('subject')!,
+    );
+    const table = await store.getResource(
+      task.get('https://atomicdata.dev/properties/parent') as string,
+    );
+
+    return table.get('https://atomicdata.dev/properties/parent');
+  });
+  expect(placed).toBe(other.drive);
+});

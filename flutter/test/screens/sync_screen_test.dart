@@ -804,6 +804,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
           find.byKey(const Key('ai-settings-row')), 300);
+      await tester.ensureVisible(find.byKey(const Key('ai-settings-row')));
+      await tester.pumpAndSettle();
       expect(find.text('AI credits'), findsNothing);
       expect(find.byKey(const Key('ai-model-row')), findsNothing);
       await tester.tap(find.byKey(const Key('ai-settings-row')));
@@ -1156,10 +1158,10 @@ void main() {
               slotRight.add(tester.getRect(slot).right);
               if (value.evaluate().isNotEmpty) {
                 valueX.add(tester.getTopLeft(value).dx);
-                // Both text boxes are one line of the same row: their
-                // vertical centres differ only by the font-size difference.
-                baselineDiff.add((tester.getRect(label).bottom -
-                        tester.getRect(value).bottom)
+                // The first lines share a baseline (a label may take two), so
+                // their tops differ only by the font-size difference.
+                baselineDiff.add((tester.getRect(label).top -
+                        tester.getRect(value).top)
                     .abs());
               }
               if (find
@@ -1187,7 +1189,7 @@ void main() {
             // The header's text sits at the same x as the labels.
             final nameX = tester.getTopLeft(find.text('Pixel')).dx;
             expect(nameX, labelX.single);
-            // Baselines: label (14 sp) and value (13 sp) bottoms are within a
+            // Baselines: label (14 sp) and value (13 sp) tops are within a
             // pixel or two of each other once baseline-aligned.
             for (final d in baselineDiff) {
               expect(d, lessThan(3));

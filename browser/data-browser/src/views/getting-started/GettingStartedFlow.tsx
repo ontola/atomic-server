@@ -23,6 +23,9 @@ import { parseReturnPath, returnNeedsKeyOnly } from '../../helpers/returnPath';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
 import { useWelcomeLayoutEffect } from '../../hooks/useWelcomeLayoutEffect';
 import { useSettings } from '../../helpers/AppSettings';
+import { useKeptAccounts } from '../../hooks/useKeptAccounts';
+import { listKeptAccounts } from '../../helpers/accountSwitch';
+import { KeptAccountList } from '../../components/KeptAccounts';
 import { useAISettings } from '../../components/AI/AISettingsContext';
 import { practiceTasks } from '../../components/SideBar/GettingStartedPanel';
 import { saveAgentToIDB } from '../../helpers/agentStorage';
@@ -634,14 +637,20 @@ export function GettingStartedFlow({
     null,
   );
   const [upgradedCodeSaved, setUpgradedCodeSaved] = useState(false);
+  /** Accounts that are still on this device: opened with one click, so a
+   * backup of one is not what "Sign in" is about. */
+  const { accounts: keptAccounts } = useKeptAccounts();
+  const isKept = (backup: RecoverySecret) =>
+    keptAccounts.some(kept => sameAgentKey(kept.subject, backup.agent_subject));
   /** Accounts this device holds an unlockable backup for. Several means the
    * sign-in step has to ask which one before raising a passkey prompt. */
-  const [knownAccounts, setKnownAccounts] = useState<RecoverySecret[]>([]);
+  const [cachedBackups, setCachedBackups] = useState<RecoverySecret[]>([]);
+  const knownAccounts = cachedBackups.filter(backup => !isKept(backup));
 
   useEffect(() => {
     if (step !== 'signin' && step !== 'welcome') return;
 
-    setKnownAccounts(readUnlockableCachedBackups());
+    setCachedBackups(readUnlockableCachedBackups());
   }, [step]);
   // Which unlock affordances this particular backup supports. A v1 blob has
   // neither wrapper kind, so it falls through to the password input.
@@ -1192,7 +1201,18 @@ export function GettingStartedFlow({
           return;
         }
 
-        if (secret) {
+        // Without a session the backup is one cached here. That of an account
+        // still on this device has its own button.
+        const forKept =
+          !account &&
+          !!secret &&
+          (await listKeptAccounts()).some(kept =>
+            sameAgentKey(kept.subject, secret.agent_subject),
+          );
+
+        if (cancelled) return;
+
+        if (secret && !forKept) {
           setRestore({
             phase: 'ready',
             secret,
@@ -1350,7 +1370,7 @@ export function GettingStartedFlow({
   async function handleSignInClick() {
     setError(undefined);
 
-    const unlockable = readUnlockableCachedBackups();
+    const unlockable = readUnlockableCachedBackups().filter(b => !isKept(b));
 
     if (unlockable.length === 1 && (await unlockWithPasskey(unlockable[0]))) {
       return;
@@ -1510,6 +1530,7 @@ export function GettingStartedFlow({
               want.
             </Subtitle>
             <ButtonStack key='buttons'>
+              <KeptAccountList key='kept' disabled={loading} />
               {/* A node with an owner has nowhere to put a new account, so
                   offering one would be offering a dead end. Sign in and invites
                   still work, and are what someone arriving here actually needs.
@@ -1589,6 +1610,13 @@ export function GettingStartedFlow({
               )}
             </Subtitle>
 
+            {keptAccounts.length > 0 && !identityElsewhere && !nextDrive ? (
+              <Column key='kept' gap='0.75rem'>
+                <KeptAccountList disabled={loading} />
+                <OtherWaysLabel>or sign in to another account</OtherWaysLabel>
+              </Column>
+            ) : null}
+
             {accountSignIn()}
 
             {/* Several accounts on this machine: ask which, rather than
@@ -1630,7 +1658,7 @@ export function GettingStartedFlow({
                         disabled={loading}
                         onClick={() => {
                           forgetCachedRecoverySecret(account.agent_subject);
-                          setKnownAccounts(readUnlockableCachedBackups());
+                          setCachedBackups(readUnlockableCachedBackups());
                         }}
                       >
                         <FaXmark />

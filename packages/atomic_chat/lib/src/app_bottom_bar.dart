@@ -211,6 +211,7 @@ class AppBottomBar extends StatelessWidget {
                             onPressed: onUser,
                             onSettings: _actions.settings,
                             onViewProfile: _actions.viewProfile,
+                            onSwitchAccount: shell.switchAccount,
                             onFeedback: () => showFeedbackDialog(context,
                                 api: api, source: 'profile-menu'),
                           ),
@@ -268,19 +269,19 @@ class ShellActions {
   }
 
   /// The web app's page for a new drive.
-  Future<void> newDrive() => shell.openNewPage((_) => ResourceView(
+  Future<void> newDrive() => shell.openNewPage((context) => ResourceView(
           api: api,
           drive: shell.drive.value,
-          title: 'New drive',
+          title: tOf(context)('New drive'),
           path: '/app/new-drive'));
 
   /// The web app's form for a new chat room (a conversation) in the drive.
   Future<void> newConversation() {
     final drive = shell.drive.value;
-    return shell.openNewPage((_) => ResourceView(
+    return shell.openNewPage((context) => ResourceView(
             api: api,
             drive: drive,
-            title: 'New chat room',
+            title: tOf(context)('New chat room'),
             path: Uri(path: '/app/new', queryParameters: {
               'classSubject': chatRoomClass,
               if (drive.isNotEmpty) 'parentSubject': drive,
@@ -340,8 +341,11 @@ class ShellActions {
   Future<void> settings() {
     final drive = shell.drive.value;
     return shell.openDetail<void>(
-      (_) => ResourceView(
-          api: api, drive: drive, title: 'Settings', path: '/app/settings'),
+      (context) => ResourceView(
+          api: api,
+          drive: drive,
+          title: tOf(context)('Settings'),
+          path: '/app/settings'),
       subject: '$drive#settings',
     );
   }
@@ -431,7 +435,7 @@ class _Current extends StatelessWidget {
   }
 }
 
-enum _ProfileChoice { settings, profile, feedback }
+enum _ProfileChoice { settings, profile, accounts, feedback }
 
 /// The widest the name next to the avatar gets.
 const _profileNameWidth = 96.0;
@@ -450,6 +454,9 @@ class _ProfileButton extends StatelessWidget {
   final VoidCallback onSettings;
   final void Function(ProfileIdentity who)? onViewProfile;
 
+  /// See [ShellController.switchAccount].
+  final VoidCallback? onSwitchAccount;
+
   /// "Send feedback" in the menu.
   final VoidCallback onFeedback;
 
@@ -461,6 +468,7 @@ class _ProfileButton extends StatelessWidget {
     required this.onPressed,
     required this.onSettings,
     this.onViewProfile,
+    this.onSwitchAccount,
     required this.onFeedback,
   });
 
@@ -591,12 +599,17 @@ class _ProfileButton extends StatelessWidget {
                 if (view != null && who.subject != null)
                   HoldFanItem(tOf(context)('View profile'), _ProfileChoice.profile,
                       icon: Icons.person_outline),
+                if (onSwitchAccount != null)
+                  HoldFanItem(tOf(context)('Switch account'),
+                      _ProfileChoice.accounts,
+                      icon: Icons.switch_account_outlined),
                 HoldFanItem(tOf(context)('Send feedback'), _ProfileChoice.feedback,
                     icon: Icons.feedback_outlined),
               ],
               onSelected: (choice) => switch (choice) {
                 _ProfileChoice.settings => onSettings(),
                 _ProfileChoice.profile => view?.call(who),
+                _ProfileChoice.accounts => onSwitchAccount?.call(),
                 _ProfileChoice.feedback => onFeedback(),
               },
               child: content,

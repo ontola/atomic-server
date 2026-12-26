@@ -64,6 +64,13 @@ export function useTaskMenu({
     !!me && isAssignedTo(resource.get(taskSchema.properties.assignees), me);
 
   const openMenu = (event: MouseEvent) => {
+    // A right-click in what the row opened (a portal) bubbles to it too.
+    if (
+      event.type === 'contextmenu' &&
+      !event.currentTarget.contains(event.target as Node)
+    )
+      return;
+
     const items: DropdownItem[] = [
       ...addIf(!!me && !done, {
         id: 'timer',

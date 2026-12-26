@@ -10,6 +10,7 @@ import 'drive_sync_status.dart';
 import 'error_snack.dart';
 import 'server_settings_section.dart';
 import 'account/secret_sign_in.dart';
+import 'account_row.dart';
 import 'settings_backend.dart';
 import 'error_texts.dart';
 import 'strings.dart';
@@ -72,6 +73,8 @@ class AtomicUserPanel extends StatefulWidget {
     this.accountBuilder,
     this.thisDeviceBuilder,
     this.signInAsOther,
+    this.addAccount,
+    this.onAccountSwitched,
     this.onSignedOut,
     this.openDemo,
     this.onCopied,
@@ -112,6 +115,14 @@ class AtomicUserPanel extends StatefulWidget {
   /// Signing in as another account, after the backend's own way of signing in
   /// with a pasted secret. Resolves true when the panel has to reload.
   final Future<bool> Function(BuildContext context)? signInAsOther;
+
+  /// "Add account", below the accounts of this device: signing in to another
+  /// one next to this one. Resolves true when the panel has to reload.
+  final Future<bool> Function(BuildContext context)? addAccount;
+
+  /// Called after switching to another account of this device, for a host that
+  /// starts over as that account.
+  final VoidCallback? onAccountSwitched;
 
   /// Called after signing out. Without it the panel reloads.
   final VoidCallback? onSignedOut;
@@ -156,6 +167,9 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   String? _signInNote;
   bool _signInFailed = false;
   List<AtomicIdentity> _others = const [];
+
+  /// The account being switched to.
+  String? _switching;
 
   @override
   void initState() {
@@ -230,9 +244,19 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       final agent = await _backend.getActiveAgent();
       final deviceName = await _backend.getDeviceName();
       final peerId = await _backend.getPeerId();
-      final others = _backend.switchAccount == null
-          ? const <AtomicIdentity>[]
-          : await _backend.otherAccounts();
+      // A locked keychain is said, but does not hide the rest of the page.
+      var others = const <AtomicIdentity>[];
+      String? othersError;
+      try {
+        if (_backend.switchAccount != null) {
+          others = await _backend.otherAccounts();
+        }
+      } catch (e) {
+        debugPrint('The accounts were not read: $e');
+        if (mounted) {
+          othersError = t('Could not read the accounts on this device');
+        }
+      }
       if (!mounted) return;
       // Show the panel now; a person with many drives must not wait for
       // every drive's name before seeing their own devices.
@@ -243,7 +267,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         _deviceName = deviceName;
         _peerId = peerId;
         _activeDrive = _backend.getActiveDrive();
-        _error = null;
+        _error = othersError;
         _loading = false;
         _loads++;
       });
@@ -457,6 +481,10 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     if (await widget.signInAsOther!(context) && mounted) await _load();
   }
 
+  Future<void> _addAccount() async {
+    if (await widget.addAccount!(context) && mounted) await _load();
+  }
+
   Future<void> _signOut() async {
     final keep = _backend.signOutAndKeep;
     final signOut = await showDialog<Future<void> Function()>(
@@ -500,19 +528,19 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     }
   }
 
-  String _accountName(AtomicIdentity account) =>
-      (account.name?.isNotEmpty ?? false)
-          ? shownAgentName(t, account.name!)
-          : t('Account');
-
   Future<void> _switchAccount(AtomicIdentity account) async {
+    if (_switching != null) return;
+    setState(() => _switching = account.subject);
+    final switched = widget.onAccountSwitched;
     try {
       await _backend.switchAccount!(account.subject);
+      switched?.call();
     } catch (e) {
       if (mounted) _fail(t('Could not switch account'), e);
     }
     if (!mounted) return;
     setState(() {
+      _switching = null;
       _revealed = null;
       _signInNote = null;
     });
@@ -536,9 +564,11 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(t('Remove {name} from this device?',
-            {'name': _accountName(account)})),
-        content: Text(t(
-            'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.')),
+            {'name': accountName(t, account)})),
+        content: Text([
+          t('This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.'),
+          t('The data itself stays on this device.'),
+        ].join(' ')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),
@@ -568,10 +598,10 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         padding: const EdgeInsets.only(top: SyncGap.l),
         child: SyncCard(divided: true, children: [
           for (final account in _others)
-            SyncRow(
-              icon: Icons.switch_account_outlined,
-              title: _accountName(account),
-              subtitle: t('Switch to this account'),
+            AccountRow(
+              account: account,
+              avatar: _avatar(account, 16),
+              switching: _switching == account.subject,
               onTap: () => _switchAccount(account),
               trailing: _backend.forgetAccount == null
                   ? null
@@ -581,6 +611,15 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
                       tooltip: t('Remove from this device'),
                       onPressed: () => _forgetAccount(account),
                     ),
+            ),
+          if (_agent != null && widget.addAccount != null)
+            SyncRow(
+              // As wide as the pictures above it.
+              leading: SizedBox(
+                  width: 32,
+                  child: Icon(Icons.person_add_outlined, color: c.main)),
+              title: t('Add account'),
+              onTap: _switching == null ? _addAccount : null,
             ),
           if (_agent == null && _backend.createAccount != null)
             SyncRow(
@@ -715,6 +754,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
             _backend.signInWithAccount != null)
           _secrets(c),
         if (_others.isNotEmpty ||
+            (_agent != null && widget.addAccount != null) ||
             (_agent == null && _backend.createAccount != null) ||
             widget.openDemo != null)
           _accounts(c),
