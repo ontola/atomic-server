@@ -12,6 +12,8 @@ import 'package:workmanager/workmanager.dart';
 
 import 'atomic_client.dart';
 import 'notifications.dart';
+import 'one_run.dart';
+import 'push_wake.dart';
 import 'session.dart';
 import 'store_location.dart';
 import 'watch_tasks.dart';
@@ -28,7 +30,9 @@ const backgroundSyncEnabledKey = 'background_sync_enabled';
 /// app, so it must be a top-level function the engine can find by name.
 @pragma('vm:entry-point')
 void backgroundSyncDispatcher() {
-  Workmanager().executeTask((task, inputData) => BackgroundSync().runOnce());
+  Workmanager().executeTask((task, inputData) => task == pushWakeTaskId
+      ? PushWake().run()
+      : BackgroundSync().runOnce());
 }
 
 /// What a run can say to the OS: done (or nothing to do), or try again soon.
@@ -168,7 +172,12 @@ class BackgroundSync {
   /// Syncs once. `true` when done or when there was nothing to do (no
   /// session, a secret that cannot be read); `false` asks the OS to try again
   /// soon, for a failure that a later run may not have. Never throws.
-  Future<bool> runOnce() async {
+  ///
+  /// One at a time: the periodic task and a push can start one each, and the
+  /// first to end would close the session the other is catching up over.
+  Future<bool> runOnce() => oneRunAtATime(backgroundSyncTaskId, _run);
+
+  Future<bool> _run() async {
     var weOpenedTheSession = false;
     try {
       await _initRust();
@@ -279,9 +288,13 @@ class BackgroundSync {
     }
   }
 
+  /// Fires when the switch was used.
+  static final switched = ValueNotifier(0);
+
   /// The switch: remembers the choice and schedules or cancels.
   Future<void> setEnabled(bool enabled) async {
     await _writeEnabled(enabled);
+    switched.value++;
     if (enabled) {
       await schedule();
     } else {

@@ -466,6 +466,9 @@ class AtomicSession {
     return url == null || url.isEmpty ? null : publicNodeOrigin(url);
   }
 
+  /// Fires when a server is new here.
+  static final serverAdded = ValueNotifier(0);
+
   /// Remembers `url` without switching to it. Normalizes first, so
   /// `localhost:9883` and `http://localhost:9883/` are one entry.
   static Future<void> addKnownServer(String url) async {
@@ -480,6 +483,7 @@ class AtomicSession {
 
     servers.add(normalized);
     await prefs.setStringList(_keyKnownServers, servers);
+    serverAdded.value++;
   }
 
   /// Makes `url` the active server, remembering it. [chosen] says whether the

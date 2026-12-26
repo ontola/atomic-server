@@ -639,19 +639,17 @@ impl<'a> Look<'a> {
                 if is_my_task {
                     continue;
                 }
-                let is_room = !is_comment
-                    && held.is_some_and(|r| {
-                        r.has_class(urls::CHATROOM)
-                            || r.has_class("https://atomicdata.dev/classes/Meeting")
-                    });
-                if is_room {
+                if !is_comment && held.is_some_and(is_room) {
                     rooms.entry(place.clone()).or_default().push(line);
                     continue;
                 }
                 let named = mentions(&line.text).iter().any(|who| self.is_me(who));
                 let kind = if named {
                     "mention"
-                } else if self.answers_me(&entries, &line).await {
+                } else if answered_author(self.store, &entries, &line)
+                    .await
+                    .is_some_and(|who| self.is_me(&who))
+                {
                     "reply"
                 } else if is_comment && held.is_some_and(|r| self.is_me(&creator_of(r))) {
                     "comment"
@@ -678,28 +676,6 @@ impl<'a> Look<'a> {
             self.items.extend(item);
         }
         Ok(())
-    }
-
-    /// Whether `line` replies to something this person wrote. It names an entry
-    /// by its key, mostly of the same page, or by its page and key.
-    async fn answers_me(&self, entries: &crate::chat_log::Entries, line: &Line) -> bool {
-        let Some(to) = line.reply_to.as_deref() else {
-            return false;
-        };
-        let key = to.rsplit('#').next().unwrap_or(to);
-        let author =
-            |entry: &loro::LoroValue| crate::chat_log::Entry::from_loro(entry).map(|e| e.author);
-        let mut found = entries.get(key).and_then(author);
-        if found.is_none() {
-            found = match to.rsplit_once('#') {
-                Some((page, key)) => page_doc(self.store, page)
-                    .and_then(|doc| doc.entries().get(key).and_then(author)),
-                None => row_resource(self.store, &Subject::from(to))
-                    .await
-                    .map(|r| creator_of(&r)),
-            };
-        }
-        found.is_some_and(|who| self.is_me(&who))
     }
 
     /// The item for `lines` (oldest first) at `place`; none when each was read
@@ -923,7 +899,37 @@ fn drive_of(resource: &Resource) -> String {
         .unwrap_or_default()
 }
 
-fn creator_of(resource: &Resource) -> String {
+/// Whether every line in the chat of `place` is news for who is in it. In
+/// another chat, and in comments, only a line addressed to someone is.
+pub(super) fn is_room(place: &Resource) -> bool {
+    place.has_class(urls::CHATROOM) || place.has_class("https://atomicdata.dev/classes/Meeting")
+}
+
+/// Who wrote what `line` replies to. It names an entry by its key, mostly of
+/// the same page, or by its page and key.
+pub(super) async fn answered_author(
+    store: &Db,
+    entries: &crate::chat_log::Entries,
+    line: &Line,
+) -> Option<String> {
+    let to = line.reply_to.as_deref()?;
+    let key = to.rsplit('#').next().unwrap_or(to);
+    let author =
+        |entry: &loro::LoroValue| crate::chat_log::Entry::from_loro(entry).map(|e| e.author);
+    if let Some(found) = entries.get(key).and_then(author) {
+        return Some(found);
+    }
+    match to.rsplit_once('#') {
+        Some((page, key)) => {
+            page_doc(store, page).and_then(|doc| doc.entries().get(key).and_then(author))
+        }
+        None => row_resource(store, &Subject::from(to))
+            .await
+            .map(|r| creator_of(&r)),
+    }
+}
+
+pub(super) fn creator_of(resource: &Resource) -> String {
     resource
         .get(urls::CREATED_BY)
         .map(|v| v.to_string())
@@ -1000,15 +1006,15 @@ async fn assigned_by(
 }
 
 /// The change that added someone to the assignees.
-struct Assigning {
-    at: i64,
+pub(super) struct Assigning {
+    pub(super) at: i64,
     /// Its message, by which a signed commit names it.
     token: Option<String>,
     /// Made in the session that made the task.
-    by_creator: bool,
+    pub(super) by_creator: bool,
 }
 
-fn assigning_change(doc: &crate::loro::AtomicLoroDoc, me: &str) -> Option<Assigning> {
+pub(super) fn assigning_change(doc: &crate::loro::AtomicLoroDoc, me: &str) -> Option<Assigning> {
     let properties = doc.doc().get_map("properties");
     let assignees = properties.get(ASSIGNEES)?.into_container().ok()?;
     let assignees = assignees.into_list().ok()?;

@@ -526,6 +526,7 @@ where
         }
     }
     crate::notifier::spawn(appstate.clone());
+    crate::wake::spawn(appstate.clone());
 
     #[cfg(feature = "wasm-plugins")]
     {

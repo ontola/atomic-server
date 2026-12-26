@@ -26,11 +26,13 @@ mod node_key;
 mod notifier;
 mod path_guard;
 pub mod plugins;
+mod push_devices;
 mod push_gateway;
 mod rate_limit;
 mod routes;
 pub mod serve;
 pub mod vector_search;
+mod wake;
 mod write_load;
 // #[cfg(feature = "search")]
 mod telemetry;

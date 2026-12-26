@@ -54,6 +54,7 @@ import 'atomic/get_started.dart';
 import 'atomic/network_meter.dart';
 import 'atomic/notifications.dart';
 import 'atomic/peer_sync_host.dart';
+import 'atomic/push.dart';
 import 'atomic/session.dart';
 import 'atomic/startup_timings.dart';
 import 'atomic/store_changes.dart';
@@ -245,8 +246,13 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       _tapped = payload;
       _openTapped();
     }));
+    for (final change in _pushChanges) {
+      change.addListener(_updatePush);
+    }
+    unawaited(Push.instance.finishLeaving());
     networkChannel.setMethodCallHandler((call) async {
       if (call.method != 'changed') return;
+      _loggedIn ? _updatePush() : unawaited(Push.instance.finishLeaving());
       AtomicClient.peerSearchAgain();
       // A drive opened without a network is still on the previous server.
       unawaited(connectDriveServer());
@@ -308,6 +314,18 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     });
   }
 
+  /// What decides, besides who is signed in, which servers may wake this phone.
+  final _pushChanges = [
+    Notifications.instance.switched,
+    BackgroundSync.switched,
+    AtomicSession.serverAdded,
+    driveServerChanges,
+  ];
+
+  void _updatePush() {
+    if (_loggedIn) unawaited(Push.instance.update());
+  }
+
   /// Opens what the tapped notification is about, on the home.
   Future<void> _openTapped() async {
     final payload = _tapped;
@@ -327,6 +345,9 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _storeTick?.cancel();
     _storeChanges.stop();
     _newsTimer?.cancel();
+    for (final change in _pushChanges) {
+      change.removeListener(_updatePush);
+    }
     _syncRetry?.cancel();
     _toasts.dispose();
     _linkedTask.dispose();
@@ -503,6 +524,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     VaultBackupHost.instance.start();
     // Keeps the task registered (a no-op when it already is) unless switched off.
     if (BackgroundSync.supported) unawaited(BackgroundSync().schedule());
+    _updatePush();
   }
 
   /// Once, over the home of someone who has an account. Not on the Welcome page
@@ -588,6 +610,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         // What it imported (and what the open sync session brought meanwhile)
         // is in the store: lists and open conversations read it again.
         AtomicClient.notifyStoreChanged();
+        // A drive it brought can be on a server that is new here.
+        _updatePush();
         if (!mounted) return;
 
         // Only a failure is worth a notice; being connected is the normal case.
@@ -626,6 +650,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     VaultBackupHost.instance.start();
     setState(() => _accountSwitches++);
     AtomicClient.notifyStoreChanged();
+    _updatePush();
   }
 
   /// Closes every screen of the account that was signed in.
@@ -645,6 +670,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void _signedOut() {
     _leaveAccount();
     if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
+    // Goes on by itself, and later when there is no connection now.
+    unawaited(Push.instance.update());
     unawaited(PeerSyncHost.instance.stop());
     unawaited(VaultBackupHost.instance.stop());
     _syncRetry?.cancel();

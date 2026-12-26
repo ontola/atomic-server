@@ -41,6 +41,7 @@
 //! - [`recents`]: the event-driven, persisted index behind the home lists.
 //! - [`vault_backup`]: Cloud Vault: seal, import and restore the agent's own
 //!   drives, with the drive key kept in here.
+//! - [`wake`]: on a server: whose phone to wake for a change that can be news.
 //! - [`embed`]: the dispatcher the embedded web renderer's `NativeClientDb`
 //!   talks to, with its signing policy.
 //!
@@ -88,6 +89,7 @@ pub mod shell;
 pub mod store_stats;
 pub mod tasks;
 pub mod vault_backup;
+pub mod wake;
 
 #[cfg(test)]
 pub(crate) mod test_support;

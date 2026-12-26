@@ -225,17 +225,24 @@ class Notifications {
   Future<void> asked() async =>
       (await SharedPreferences.getInstance()).setBool(notificationsAskedKey, true);
 
+  /// Fires when the switch was used, once the system answered.
+  final switched = ValueNotifier(0);
+
   /// The switch. True when they are on now; false when the system refuses, and
   /// then only its own settings ([openSettings]) can change that.
   Future<bool> setEnabled(bool enabled) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(notificationsEnabledKey, enabled);
-    if (!enabled) {
-      await clear();
-      return false;
+    try {
+      if (!enabled) {
+        await clear();
+        return false;
+      }
+      await asked();
+      return await _isAllowed() || await _tray.ask();
+    } finally {
+      switched.value++;
     }
-    await asked();
-    return await _isAllowed() || await _tray.ask();
   }
 
   Future<void> openSettings() => _quietly(_tray.openSettings);

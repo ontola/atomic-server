@@ -77,10 +77,28 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
     `/history-attribution`. A server sync sends no signers and a server keeps
     only the newest one, so it can stay unknown: the task is then told without
     a name.
-  - Not yet: a push that wakes the phone at once (Doze delays the 15 minute
-    task), drives on another server than the one signed in to, taking a
+  - Not yet: drives on another server than the one signed in to, taking a
     notification away because it was read on another device, `created` and
     `changed` of what someone follows.
+- [x] Waking a phone (2026-12-26, server part): `POST` and `DELETE
+  /push-devices` (`server/src/push_devices.rs`) keep push endpoints per agent
+  in `Tree::PluginMeta`, because most private drives, and so most
+  `PushRegistration`s, are on no server. `lib/src/host/wake.rs` decides whose
+  phone a commit or a synced state concerns, with the rules of `news.rs`;
+  `server/src/wake.rs` sends `{"wake":"sync"}`, at once and then at most once
+  per ten seconds per agent.
+  - Chat room lines and sealed messages wake the members named in the rights,
+    not everyone who may read a public chat. Other chat lines and comments
+    wake who is mentioned, answered, or made what is commented on. Tasks wake
+    the newly assigned only.
+  - A synced state has no signer and does not say what is new. What was made
+    in the last 24 hours counts, once per process, so a restart can cause one
+    extra wake-up.
+  - The notifier wakes phones for mentions in documents and announcements in
+    an Inbox it hosts, and does not push to a phone that is woken already.
+  - Not yet: trying again when the push service fails (the 15 minute task
+    finds it), and mentions in documents for someone whose private drive is on
+    no server.
 - Not yet: auto-follows, the client listening to the Inbox instead of
   recording, access and meeting kinds, server Inbox `append` right (the
   server writes as itself, locally).
