@@ -58,6 +58,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not sign in with the link': 'Inloggen met de link is niet gelukt',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Synchroniseren lukt nu niet. We blijven het proberen.',
+    'Could not switch account': 'Wisselen van account is niet gelukt',
     'OpenRouter API key': 'OpenRouter-API-sleutel',
     'Remove key': 'Sleutel verwijderen',
     'Save': 'Opslaan',
@@ -131,7 +132,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Vul je e-mailadres in.',
     'Could not send the email. Try again.':
         'De e-mail kon niet worden verstuurd. Probeer het opnieuw.',
-    'Sign in to another account': 'Inloggen met een ander account',
+    'Add account': 'Account toevoegen',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Je gegevens blijven op dit apparaat.\nJe synchroniseert pas met anderen als jij dat wilt.',
     'Get started': 'Aan de slag',
@@ -278,13 +279,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'hidden': 'verborgen',
     'Search': 'Zoeken',
     'New': 'Nieuw',
+    'New drive': 'Nieuwe drive',
+    'New chat room': 'Nieuwe chatroom',
     'AI voice': 'AI-gesprek',
     'Document': 'Document',
-    'New chat room': 'Nieuwe chatroom',
-    'New drive': 'Nieuwe drive',
     'Other…': 'Anders…',
     'Profile menu': 'Profielmenu',
     'View profile': 'Profiel bekijken',
+    'Switch account': 'Wissel van account',
     'All drives': 'Alle drives',
     'Untitled drive': 'Drive zonder naam',
     'AI chats': 'AI-chats',
@@ -340,6 +342,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Viewing {title}': 'Bekijkt {title}',
     '{name} is viewing {title}': '{name} bekijkt {title}',
     'Join call': 'Deelnemen aan gesprek',
+    'Nothing used yet': 'Nog niets gebruikt',
+    'Could not load the usage: {why}':
+        'Het verbruik kon niet worden geladen: {why}',
     'Jan': 'jan',
     'Feb': 'feb',
     'Mar': 'mrt',
@@ -712,6 +717,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Of scan hem met een telefoon waarop je bent ingelogd.',
     'Waiting for approval…': 'Wachten op goedkeuring…',
     'Open in your browser': 'Open in je browser',
+    'Switch to this account': 'Wissel naar dit account',
     'Loading': 'Laden',
     'Show less': 'Minder tonen',
     'Show more': 'Meer tonen',
@@ -847,6 +853,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'A browser cannot sync with a device directly. Use the app for that.':
         'Een browser kan niet rechtstreeks met een apparaat synchroniseren. Gebruik daarvoor de app.',
     'This device has no identity yet': 'Dit apparaat heeft nog geen identiteit',
+    'Another account is signed in now': 'Er is nu een ander account ingelogd',
+    'This account is no longer on this device':
+        'Dit account staat niet meer op dit apparaat',
+    'This is not a secret key': 'Dit is geen secret',
+    'Sign out of this account to remove it':
+        'Log uit bij dit account om het te verwijderen',
+    'Secure storage holds other accounts':
+        'De beveiligde opslag bevat andere accounts',
     'The portal could not identify the account for this link':
         'Het portaal kon niet zien bij welk account deze link hoort',
     'Another drive was opened in the meantime.':
@@ -979,6 +993,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove': 'Verwijderen',
     'Paired': 'Gekoppeld',
     'last synced {ago}': 'laatst gesynchroniseerd {ago}',
+    'Connected to 1 device': 'Verbonden met 1 apparaat',
+    'Connected to {count} devices': 'Verbonden met {count} apparaten',
+    'Getting ready to look for devices…':
+        'Zoeken naar apparaten wordt voorbereid…',
+    'Looking for devices…': 'Zoeken naar apparaten…',
+    'No other device found yet': 'Nog geen ander apparaat gevonden',
+    'Can\'t look for devices': 'Zoeken naar apparaten lukt niet',
     'trying again in': 'opnieuw proberen over',
     'Search again': 'Opnieuw zoeken',
     'In use': 'In gebruik',
@@ -1016,6 +1037,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Count again': 'Opnieuw tellen',
     'On disk': 'Op schijf',
     'Storage of {name}': 'Opslag van {name}',
+    'Could not read the accounts on this device':
+        'De accounts op dit apparaat zijn niet te lezen',
     'Device name': 'Apparaatnaam',
     'Only on this device': 'Alleen op dit apparaat',
     'Could not rename the device': 'Kon het apparaat niet hernoemen',
@@ -1034,14 +1057,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign out and remove': 'Uitloggen en verwijderen',
     'Sign out and keep': 'Uitloggen en bewaren',
     'Could not sign out': 'Kon niet uitloggen',
-    'Could not switch account': 'Wisselen van account is niet gelukt',
     'New account': 'Nieuw account',
     'Could not make the account': 'Het account kon niet worden gemaakt',
     'Remove {name} from this device?': '{name} van dit apparaat verwijderen?',
     'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.':
         'Dit verwijdert de secret van dit account van dit apparaat. Zonder kopie van je secret kan niemand de gegevens hier nog openen. Bewaar dus eerst je secret.',
+    'The data itself stays on this device.':
+        'De gegevens zelf blijven op dit apparaat staan.',
     'Could not remove the account': 'Het account kon niet worden verwijderd',
-    'Switch to this account': 'Wissel naar dit account',
     'Remove from this device': 'Van dit apparaat verwijderen',
     'Starts with an empty drive': 'Begint met een lege Drive',
     'View the demo': 'Demo bekijken',
@@ -1062,6 +1085,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'Account-ID',
     'Edit profile': 'Profiel bewerken',
     'Edit your name': 'Je naam bewerken',
+    'Sign in to another account': 'Inloggen met een ander account',
     'Show secret key': 'Secret tonen',
     'Hide secret key': 'Secret verbergen',
     'Sign in with {provider}': 'Inloggen met {provider}',
@@ -1126,6 +1150,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not sign in with the link': 'Anmeldung mit dem Link fehlgeschlagen',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Synchronisieren klappt gerade nicht. Wir versuchen es weiter.',
+    'Could not switch account': 'Das Konto konnte nicht gewechselt werden',
     'OpenRouter API key': 'OpenRouter-API-Schlüssel',
     'Remove key': 'Schlüssel entfernen',
     'Save': 'Speichern',
@@ -1198,7 +1223,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Gib deine E-Mail-Adresse ein.',
     'Could not send the email. Try again.':
         'Die E-Mail konnte nicht gesendet werden. Versuche es noch einmal.',
-    'Sign in to another account': 'Bei einem anderen Konto anmelden',
+    'Add account': 'Konto hinzufügen',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Deine Daten bleiben auf diesem Gerät.\nDu synchronisierst mit anderen, wann du willst.',
     'Get started': 'Erste Schritte',
@@ -1347,13 +1372,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'hidden': 'ausgeblendet',
     'Search': 'Suchen',
     'New': 'Neu',
+    'New drive': 'Neues Laufwerk',
+    'New chat room': 'Neuer Chatraum',
     'AI voice': 'KI-Gespräch',
     'Document': 'Dokument',
-    'New chat room': 'Neuer Chatraum',
-    'New drive': 'Neues Laufwerk',
     'Other…': 'Andere …',
     'Profile menu': 'Profilmenü',
     'View profile': 'Profil ansehen',
+    'Switch account': 'Konto wechseln',
     'All drives': 'Alle Laufwerke',
     'Untitled drive': 'Unbenanntes Laufwerk',
     'AI chats': 'KI-Chats',
@@ -1409,6 +1435,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Viewing {title}': 'Sieht sich {title} an',
     '{name} is viewing {title}': '{name} sieht sich {title} an',
     'Join call': 'Am Anruf teilnehmen',
+    'Nothing used yet': 'Noch nichts verbraucht',
+    'Could not load the usage: {why}':
+        'Der Verbrauch konnte nicht geladen werden: {why}',
     'Jan': 'Jan.',
     'Feb': 'Feb.',
     'Mar': 'März',
@@ -1789,6 +1818,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Oder scanne ihn mit einem Telefon, auf dem du angemeldet bist.',
     'Waiting for approval…': 'Warten auf Freigabe …',
     'Open in your browser': 'Im Browser öffnen',
+    'Switch to this account': 'Zu diesem Konto wechseln',
     'Loading': 'Wird geladen',
     'Show less': 'Weniger anzeigen',
     'Show more': 'Mehr anzeigen',
@@ -1927,6 +1957,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'A browser cannot sync with a device directly. Use the app for that.':
         'Ein Browser kann nicht direkt mit einem Gerät synchronisieren. Verwende dafür die App.',
     'This device has no identity yet': 'Dieses Gerät hat noch keine Identität',
+    'Another account is signed in now':
+        'Jetzt ist ein anderes Konto angemeldet',
+    'This account is no longer on this device':
+        'Dieses Konto ist nicht mehr auf diesem Gerät',
+    'This is not a secret key': 'Das ist kein geheimer Schlüssel',
+    'Sign out of this account to remove it':
+        'Melde dich von diesem Konto ab, um es zu entfernen',
+    'Secure storage holds other accounts':
+        'Der sichere Speicher enthält andere Konten',
     'The portal could not identify the account for this link':
         'Das Portal konnte das Konto zu diesem Link nicht ermitteln',
     'Another drive was opened in the meantime.':
@@ -2062,6 +2101,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove': 'Entfernen',
     'Paired': 'Gekoppelt',
     'last synced {ago}': 'zuletzt synchronisiert {ago}',
+    'Connected to 1 device': 'Mit 1 Gerät verbunden',
+    'Connected to {count} devices': 'Mit {count} Geräten verbunden',
+    'Getting ready to look for devices…':
+        'Suche nach Geräten wird vorbereitet …',
+    'Looking for devices…': 'Geräte werden gesucht …',
+    'No other device found yet': 'Noch kein anderes Gerät gefunden',
+    'Can\'t look for devices': 'Geräte können nicht gesucht werden',
     'trying again in': 'neuer Versuch in',
     'Search again': 'Erneut suchen',
     'In use': 'In Verwendung',
@@ -2099,6 +2145,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Count again': 'Neu zählen',
     'On disk': 'Auf der Festplatte',
     'Storage of {name}': 'Speicher von {name}',
+    'Could not read the accounts on this device':
+        'Die Konten auf diesem Gerät konnten nicht gelesen werden',
     'Device name': 'Gerätename',
     'Only on this device': 'Nur auf diesem Gerät',
     'Could not rename the device': 'Das Gerät konnte nicht umbenannt werden',
@@ -2118,14 +2166,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign out and remove': 'Abmelden und entfernen',
     'Sign out and keep': 'Abmelden und behalten',
     'Could not sign out': 'Abmelden fehlgeschlagen',
-    'Could not switch account': 'Das Konto konnte nicht gewechselt werden',
     'New account': 'Neues Konto',
     'Could not make the account': 'Das Konto konnte nicht erstellt werden',
     'Remove {name} from this device?': '{name} von diesem Gerät entfernen?',
     'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.':
         'Das entfernt das Geheimnis dieses Kontos von diesem Gerät. Ohne eine Kopie davon kann hier niemand mehr die Daten öffnen. Speichere es also zuerst.',
+    'The data itself stays on this device.':
+        'Die Daten selbst bleiben auf diesem Gerät.',
     'Could not remove the account': 'Das Konto konnte nicht entfernt werden',
-    'Switch to this account': 'Zu diesem Konto wechseln',
     'Remove from this device': 'Von diesem Gerät entfernen',
     'Starts with an empty drive': 'Beginnt mit einem leeren Laufwerk',
     'View the demo': 'Demo ansehen',
@@ -2147,6 +2195,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'Konto-ID',
     'Edit profile': 'Profil bearbeiten',
     'Edit your name': 'Deinen Namen bearbeiten',
+    'Sign in to another account': 'Bei einem anderen Konto anmelden',
     'Show secret key': 'Geheimnis anzeigen',
     'Hide secret key': 'Geheimnis ausblenden',
     'Sign in with {provider}': 'Mit {provider} anmelden',
@@ -2211,6 +2260,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Impossible de se connecter avec le lien',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Synchronisation impossible pour l’instant. Nous continuons d’essayer.',
+    'Could not switch account': 'Impossible de changer de compte',
     'OpenRouter API key': 'Clé API OpenRouter',
     'Remove key': 'Supprimer la clé',
     'Save': 'Enregistrer',
@@ -2284,7 +2334,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Saisissez votre adresse e-mail.',
     'Could not send the email. Try again.':
         'L’e-mail n’a pas pu être envoyé. Réessayez.',
-    'Sign in to another account': 'Se connecter à un autre compte',
+    'Add account': 'Ajouter un compte',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Vos données restent sur cet appareil.\nSynchronisez avec d’autres quand vous le souhaitez.',
     'Get started': 'Commencer',
@@ -2431,13 +2481,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'hidden': 'masqué',
     'Search': 'Rechercher',
     'New': 'Nouveau',
+    'New drive': 'Nouveau lecteur',
+    'New chat room': 'Nouveau salon de discussion',
     'AI voice': 'Conversation IA',
     'Document': 'Document',
-    'New chat room': 'Nouveau salon de discussion',
-    'New drive': 'Nouveau lecteur',
     'Other…': 'Autre…',
     'Profile menu': 'Menu du profil',
     'View profile': 'Voir le profil',
+    'Switch account': 'Changer de compte',
     'All drives': 'Tous les lecteurs',
     'Untitled drive': 'Lecteur sans titre',
     'AI chats': 'Chats IA',
@@ -2494,6 +2545,9 @@ const Map<String, Map<String, String>> kTranslations = {
     'Viewing {title}': 'Consulte {title}',
     '{name} is viewing {title}': '{name} consulte {title}',
     'Join call': 'Rejoindre l’appel',
+    'Nothing used yet': 'Rien utilisé pour le moment',
+    'Could not load the usage: {why}':
+        'L’utilisation n’a pas pu être chargée : {why}',
     'Jan': 'janv.',
     'Feb': 'févr.',
     'Mar': 'mars',
@@ -2872,6 +2926,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ou scannez-le avec un téléphone déjà connecté.',
     'Waiting for approval…': 'En attente d’approbation…',
     'Open in your browser': 'Ouvrir dans votre navigateur',
+    'Switch to this account': 'Passer à ce compte',
     'Loading': 'Chargement',
     'Show less': 'Afficher moins',
     'Show more': 'Afficher plus',
@@ -3009,6 +3064,15 @@ const Map<String, Map<String, String>> kTranslations = {
     'A browser cannot sync with a device directly. Use the app for that.':
         'Un navigateur ne peut pas se synchroniser directement avec un appareil. Utilisez l’application.',
     'This device has no identity yet': 'Cet appareil n’a pas encore d’identité',
+    'Another account is signed in now':
+        'Un autre compte est maintenant connecté',
+    'This account is no longer on this device':
+        'Ce compte n’est plus sur cet appareil',
+    'This is not a secret key': 'Ce n’est pas une clé secrète',
+    'Sign out of this account to remove it':
+        'Déconnectez-vous de ce compte pour le retirer',
+    'Secure storage holds other accounts':
+        'Le stockage sécurisé contient d’autres comptes',
     'The portal could not identify the account for this link':
         'Le portail n’a pas pu identifier le compte de ce lien',
     'Another drive was opened in the meantime.':
@@ -3143,6 +3207,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove': 'Supprimer',
     'Paired': 'Associé',
     'last synced {ago}': 'dernière synchronisation {ago}',
+    'Connected to 1 device': 'Connecté à 1 appareil',
+    'Connected to {count} devices': 'Connecté à {count} appareils',
+    'Getting ready to look for devices…':
+        'Préparation de la recherche d’appareils…',
+    'Looking for devices…': 'Recherche d’appareils…',
+    'No other device found yet': 'Aucun autre appareil trouvé pour le moment',
+    'Can\'t look for devices': 'Impossible de rechercher des appareils',
     'trying again in': 'nouvel essai dans',
     'Search again': 'Rechercher à nouveau',
     'In use': 'Utilisé',
@@ -3180,6 +3251,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Count again': 'Recompter',
     'On disk': 'Sur le disque',
     'Storage of {name}': 'Stockage de {name}',
+    'Could not read the accounts on this device':
+        'Impossible de lire les comptes de cet appareil',
     'Device name': 'Nom de l’appareil',
     'Only on this device': 'Uniquement sur cet appareil',
     'Could not rename the device': 'Impossible de renommer l’appareil',
@@ -3198,14 +3271,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign out and remove': 'Se déconnecter et supprimer',
     'Sign out and keep': 'Se déconnecter et conserver',
     'Could not sign out': 'Impossible de se déconnecter',
-    'Could not switch account': 'Impossible de changer de compte',
     'New account': 'Nouveau compte',
     'Could not make the account': 'Impossible de créer le compte',
     'Remove {name} from this device?': 'Supprimer {name} de cet appareil ?',
     'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.':
         'Cela supprime de cet appareil le secret de ce compte. Sans copie du secret, plus personne ne pourra ouvrir ses données ici : enregistrez-le d’abord.',
+    'The data itself stays on this device.':
+        'Les données elles-mêmes restent sur cet appareil.',
     'Could not remove the account': 'Impossible de supprimer le compte',
-    'Switch to this account': 'Passer à ce compte',
     'Remove from this device': 'Supprimer de cet appareil',
     'Starts with an empty drive': 'Commence avec un lecteur vide',
     'View the demo': 'Voir la démo',
@@ -3226,6 +3299,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'Identifiant de compte',
     'Edit profile': 'Modifier le profil',
     'Edit your name': 'Modifier votre nom',
+    'Sign in to another account': 'Se connecter à un autre compte',
     'Show secret key': 'Afficher le secret',
     'Hide secret key': 'Masquer le secret',
     'Sign in with {provider}': 'Se connecter avec {provider}',
@@ -3290,6 +3364,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'No se pudo iniciar sesión con el enlace',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Ahora no se puede sincronizar. Seguiremos intentándolo.',
+    'Could not switch account': 'No se pudo cambiar de cuenta',
     'OpenRouter API key': 'Clave de API de OpenRouter',
     'Remove key': 'Quitar clave',
     'Save': 'Guardar',
@@ -3363,7 +3438,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Introduce tu correo electrónico.',
     'Could not send the email. Try again.':
         'No se pudo enviar el correo. Inténtalo de nuevo.',
-    'Sign in to another account': 'Iniciar sesión en otra cuenta',
+    'Add account': 'Añadir cuenta',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Tus datos se quedan en este dispositivo.\nSincroniza con otros cuando tú quieras.',
     'Get started': 'Primeros pasos',
@@ -3509,13 +3584,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'hidden': 'oculto',
     'Search': 'Buscar',
     'New': 'Nuevo',
+    'New drive': 'Nueva unidad',
+    'New chat room': 'Nueva sala de chat',
     'AI voice': 'Voz con IA',
     'Document': 'Documento',
-    'New chat room': 'Nueva sala de chat',
-    'New drive': 'Nueva unidad',
     'Other…': 'Otro…',
     'Profile menu': 'Menú de perfil',
     'View profile': 'Ver perfil',
+    'Switch account': 'Cambiar de cuenta',
     'All drives': 'Todas las unidades',
     'Untitled drive': 'Unidad sin título',
     'AI chats': 'Chats de IA',
@@ -3571,6 +3647,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Viewing {title}': 'Viendo {title}',
     '{name} is viewing {title}': '{name} está viendo {title}',
     'Join call': 'Unirse a la llamada',
+    'Nothing used yet': 'Aún no se ha usado nada',
+    'Could not load the usage: {why}': 'No se pudo cargar el uso: {why}',
     'Jan': 'ene',
     'Feb': 'feb',
     'Mar': 'mar',
@@ -3948,6 +4026,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'O escanéalo con un teléfono que tenga la sesión iniciada.',
     'Waiting for approval…': 'Esperando la aprobación…',
     'Open in your browser': 'Abrir en tu navegador',
+    'Switch to this account': 'Cambiar a esta cuenta',
     'Loading': 'Cargando',
     'Show less': 'Mostrar menos',
     'Show more': 'Mostrar más',
@@ -4084,6 +4163,15 @@ const Map<String, Map<String, String>> kTranslations = {
         'Un navegador no puede sincronizar directamente con un dispositivo. Usa la aplicación.',
     'This device has no identity yet':
         'Este dispositivo aún no tiene identidad',
+    'Another account is signed in now':
+        'Ahora hay otra cuenta con la sesión iniciada',
+    'This account is no longer on this device':
+        'Esta cuenta ya no está en este dispositivo',
+    'This is not a secret key': 'Esto no es una clave secreta',
+    'Sign out of this account to remove it':
+        'Cierra la sesión de esta cuenta para quitarla',
+    'Secure storage holds other accounts':
+        'El almacenamiento seguro contiene otras cuentas',
     'The portal could not identify the account for this link':
         'El portal no pudo identificar la cuenta de este enlace',
     'Another drive was opened in the meantime.':
@@ -4219,6 +4307,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove': 'Eliminar',
     'Paired': 'Vinculado',
     'last synced {ago}': 'última sincronización {ago}',
+    'Connected to 1 device': 'Conectado a 1 dispositivo',
+    'Connected to {count} devices': 'Conectado a {count} dispositivos',
+    'Getting ready to look for devices…':
+        'Preparando la búsqueda de dispositivos…',
+    'Looking for devices…': 'Buscando dispositivos…',
+    'No other device found yet': 'Aún no se ha encontrado otro dispositivo',
+    'Can\'t look for devices': 'No se pueden buscar dispositivos',
     'trying again in': 'nuevo intento en',
     'Search again': 'Buscar de nuevo',
     'In use': 'En uso',
@@ -4256,6 +4351,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Count again': 'Volver a contar',
     'On disk': 'En disco',
     'Storage of {name}': 'Almacenamiento de {name}',
+    'Could not read the accounts on this device':
+        'No se pudieron leer las cuentas de este dispositivo',
     'Device name': 'Nombre del dispositivo',
     'Only on this device': 'Solo en este dispositivo',
     'Could not rename the device':
@@ -4276,14 +4373,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign out and remove': 'Cerrar sesión y quitar',
     'Sign out and keep': 'Cerrar sesión y conservar',
     'Could not sign out': 'No se pudo cerrar la sesión',
-    'Could not switch account': 'No se pudo cambiar de cuenta',
     'New account': 'Cuenta nueva',
     'Could not make the account': 'No se pudo crear la cuenta',
     'Remove {name} from this device?': '¿Quitar {name} de este dispositivo?',
     'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.':
         'Esto elimina de este dispositivo el secreto de esta cuenta. Sin una copia nadie podrá abrir aquí sus datos, así que guárdalo antes.',
+    'The data itself stays on this device.':
+        'Los datos en sí se quedan en este dispositivo.',
     'Could not remove the account': 'No se pudo quitar la cuenta',
-    'Switch to this account': 'Cambiar a esta cuenta',
     'Remove from this device': 'Quitar de este dispositivo',
     'Starts with an empty drive': 'Empieza con una unidad vacía',
     'View the demo': 'Ver la demo',
@@ -4304,6 +4401,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'ID de cuenta',
     'Edit profile': 'Editar perfil',
     'Edit your name': 'Editar tu nombre',
+    'Sign in to another account': 'Iniciar sesión en otra cuenta',
     'Show secret key': 'Mostrar secreto',
     'Hide secret key': 'Ocultar secreto',
     'Sign in with {provider}': 'Iniciar sesión con {provider}',
@@ -4368,6 +4466,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Could not sign in with the link': 'Tidak dapat masuk dengan tautan itu',
     'Couldn\'t sync right now. We\'ll keep trying.':
         'Saat ini tidak dapat menyinkronkan. Kami akan terus mencoba.',
+    'Could not switch account': 'Tidak dapat mengganti akun',
     'OpenRouter API key': 'Kunci API OpenRouter',
     'Remove key': 'Hapus kunci',
     'Save': 'Simpan',
@@ -4440,7 +4539,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Masukkan alamat emailmu.',
     'Could not send the email. Try again.':
         'Email tidak dapat dikirim. Coba lagi.',
-    'Sign in to another account': 'Masuk ke akun lain',
+    'Add account': 'Tambah akun',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Datamu tetap di perangkat ini.\nSinkronkan dengan orang lain kapan pun kamu mau.',
     'Get started': 'Mulai',
@@ -4586,13 +4685,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'hidden': 'tersembunyi',
     'Search': 'Cari',
     'New': 'Baru',
+    'New drive': 'Drive baru',
+    'New chat room': 'Ruang obrolan baru',
     'AI voice': 'Suara AI',
     'Document': 'Dokumen',
-    'New chat room': 'Ruang obrolan baru',
-    'New drive': 'Drive baru',
     'Other…': 'Lainnya…',
     'Profile menu': 'Menu profil',
     'View profile': 'Lihat profil',
+    'Switch account': 'Ganti akun',
     'All drives': 'Semua drive',
     'Untitled drive': 'Drive tanpa judul',
     'AI chats': 'Obrolan AI',
@@ -4648,6 +4748,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Viewing {title}': 'Melihat {title}',
     '{name} is viewing {title}': '{name} sedang melihat {title}',
     'Join call': 'Gabung panggilan',
+    'Nothing used yet': 'Belum ada yang dipakai',
+    'Could not load the usage: {why}': 'Pemakaian tidak dapat dimuat: {why}',
     'Jan': 'Jan',
     'Feb': 'Feb',
     'Mar': 'Mar',
@@ -5022,6 +5124,7 @@ const Map<String, Map<String, String>> kTranslations = {
         'Atau pindai dengan ponsel yang sudah masuk.',
     'Waiting for approval…': 'Menunggu persetujuan…',
     'Open in your browser': 'Buka di browser',
+    'Switch to this account': 'Beralih ke akun ini',
     'Loading': 'Memuat',
     'Show less': 'Tampilkan lebih sedikit',
     'Show more': 'Tampilkan lainnya',
@@ -5150,6 +5253,13 @@ const Map<String, Map<String, String>> kTranslations = {
     'A browser cannot sync with a device directly. Use the app for that.':
         'Browser tidak dapat menyinkronkan langsung dengan perangkat. Gunakan aplikasi untuk itu.',
     'This device has no identity yet': 'Perangkat ini belum punya identitas',
+    'Another account is signed in now': 'Akun lain sekarang sedang masuk',
+    'This account is no longer on this device':
+        'Akun ini sudah tidak ada di perangkat ini',
+    'This is not a secret key': 'Ini bukan kunci rahasia',
+    'Sign out of this account to remove it':
+        'Keluar dari akun ini untuk menghapusnya',
+    'Secure storage holds other accounts': 'Penyimpanan aman berisi akun lain',
     'The portal could not identify the account for this link':
         'Portal tidak dapat mengenali akun untuk tautan ini',
     'Another drive was opened in the meantime.':
@@ -5280,6 +5390,12 @@ const Map<String, Map<String, String>> kTranslations = {
     'Remove': 'Hapus',
     'Paired': 'Dipasangkan',
     'last synced {ago}': 'terakhir disinkronkan {ago}',
+    'Connected to 1 device': 'Terhubung ke 1 perangkat',
+    'Connected to {count} devices': 'Terhubung ke {count} perangkat',
+    'Getting ready to look for devices…': 'Bersiap mencari perangkat…',
+    'Looking for devices…': 'Mencari perangkat…',
+    'No other device found yet': 'Belum ada perangkat lain yang ditemukan',
+    'Can\'t look for devices': 'Tidak dapat mencari perangkat',
     'trying again in': 'mencoba lagi dalam',
     'Search again': 'Cari lagi',
     'In use': 'Sedang dipakai',
@@ -5317,6 +5433,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Count again': 'Hitung lagi',
     'On disk': 'Di disk',
     'Storage of {name}': 'Penyimpanan {name}',
+    'Could not read the accounts on this device':
+        'Tidak dapat membaca akun di perangkat ini',
     'Device name': 'Nama perangkat',
     'Only on this device': 'Hanya di perangkat ini',
     'Could not rename the device': 'Tidak dapat mengganti nama perangkat',
@@ -5335,14 +5453,14 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign out and remove': 'Keluar dan hapus',
     'Sign out and keep': 'Keluar dan simpan',
     'Could not sign out': 'Tidak dapat keluar',
-    'Could not switch account': 'Tidak dapat mengganti akun',
     'New account': 'Akun baru',
     'Could not make the account': 'Tidak dapat membuat akun',
     'Remove {name} from this device?': 'Hapus {name} dari perangkat ini?',
     'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.':
         'Ini menghapus kunci rahasia akun ini dari perangkat ini. Tanpa salinannya, tidak ada yang dapat membuka datanya lagi di sini, jadi simpan dulu kuncinya.',
+    'The data itself stays on this device.':
+        'Datanya sendiri tetap ada di perangkat ini.',
     'Could not remove the account': 'Tidak dapat menghapus akun',
-    'Switch to this account': 'Beralih ke akun ini',
     'Remove from this device': 'Hapus dari perangkat ini',
     'Starts with an empty drive': 'Dimulai dengan drive kosong',
     'View the demo': 'Lihat demo',
@@ -5362,6 +5480,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Agent ID': 'ID akun',
     'Edit profile': 'Edit profil',
     'Edit your name': 'Edit namamu',
+    'Sign in to another account': 'Masuk ke akun lain',
     'Show secret key': 'Tampilkan kunci rahasia',
     'Hide secret key': 'Sembunyikan kunci rahasia',
     'Sign in with {provider}': 'Masuk dengan {provider}',

@@ -225,15 +225,24 @@ export function onManagedLogout(listener: () => void): () => void {
 }
 
 /**
+ * This page is about to be replaced by one for another account: answer "no
+ * session" from here on and stop account-scoped work, so nothing of the old
+ * account goes out on the new one's credentials.
+ */
+export function suspendManagedSession(): void {
+  sessionGeneration++;
+  settled = undefined;
+  pendingLogouts++;
+  logoutListeners.run();
+}
+
+/**
  * End the control-plane session too, so signing out on this device is a full
  * sign-out (not just the local Atomic agent). Best-effort: self-hosted / FOSS
  * nodes have no control plane, and an already-signed-out session is a no-op.
  */
 export async function logoutManagedSession(): Promise<void> {
-  sessionGeneration++;
-  settled = undefined;
-  pendingLogouts++;
-  logoutListeners.run();
+  suspendManagedSession();
 
   // `pendingLogouts` stays up until the request truly settles, so a sign-in
   // that follows a slow logout still ignores the stale account answers.

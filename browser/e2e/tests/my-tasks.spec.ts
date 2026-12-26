@@ -1155,4 +1155,36 @@ test.describe('My tasks', () => {
     await expect(previous).toBeHidden();
     await expect(current).toBeVisible();
   });
+
+  test('the sidebar panel follows the drives chosen on the page, without a reload', async ({
+    page,
+  }) => {
+    const openTasksOf = async (drive: string) => {
+      await page.goto(
+        `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(drive)}`,
+      );
+      await openMyTasks(page);
+    };
+
+    await openTasksOf(await useUnhostedDrive(page));
+    await addTask(page, 'Paint the fence');
+    await openTasksOf(await useUnhostedDrive(page));
+    await addTask(page, 'Review the proposal');
+
+    const main = page.getByRole('main');
+    const panel = page.getByTestId('tasks-panel');
+    const there = panel.getByText('Paint the fence', { exact: true });
+    const here = panel.getByText('Review the proposal', { exact: true });
+    await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+    await expect(here).toBeVisible();
+    await expect(there).toHaveCount(0);
+
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
+    await expect(there).toBeVisible();
+    await expect(here).toBeVisible();
+
+    await main.getByRole('button', { name: 'This drive', exact: true }).click();
+    await expect(there).toHaveCount(0);
+    await expect(here).toBeVisible();
+  });
 });

@@ -7,6 +7,7 @@ import {
   getRun,
   type ChatRunHandlers,
 } from './chatRunRegistry';
+import type { ChatWork } from './chatWork';
 
 /** A transport whose reply stays open until `finish()` is called. */
 function slowTransport() {
@@ -45,6 +46,7 @@ describe('chatRunRegistry', () => {
       [],
       () => crypto.randomUUID(),
       h,
+      {} as ChatWork,
     );
     attachRun(run);
 
@@ -71,7 +73,14 @@ describe('chatRunRegistry', () => {
 
   it('forgets an idle run once the page is gone', () => {
     const { transport } = slowTransport();
-    const run = createRun('chat-2', transport, [], () => 'id', handlers());
+    const run = createRun(
+      'chat-2',
+      transport,
+      [],
+      () => 'id',
+      handlers(),
+      {} as ChatWork,
+    );
     attachRun(run);
     detachRun(run);
 

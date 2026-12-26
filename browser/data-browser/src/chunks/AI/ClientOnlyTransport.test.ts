@@ -37,5 +37,9 @@ it('answers a voice task with Ollama when that is the chosen provider', async ()
   );
 
   expect(answer).toBe('Done');
-  expect(urls).toEqual(['http://localhost:11434/api/chat']);
+  expect(urls).toEqual([
+    // How much context the model gets.
+    'http://localhost:11434/api/show',
+    'http://localhost:11434/api/chat',
+  ]);
 });

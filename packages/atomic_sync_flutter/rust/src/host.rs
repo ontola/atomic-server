@@ -10,8 +10,8 @@ use crate::api::simple::ws_sync::SyncSession;
 use atomic_lib::{
     commit::CommitResponse,
     host::{
-        chat_rooms::ChatRooms, conversations::Conversations, profiles::AgentProfiles, recents::RecentsIndex,
-        AgentProfileFetcher, LocalWritePusher,
+        chat_rooms::ChatRooms, conversations::Conversations, profiles::AgentProfiles,
+        recents::RecentsIndex, AgentProfileFetcher, LocalWritePusher, Lookup,
     },
     Storelike,
 };
@@ -89,6 +89,10 @@ impl AgentProfileFetcher for ServerProfileFetcher {
         let origin = self.sync.origin()?;
         let agent = self.db.get_default_agent().ok();
         atomic_lib::host::fetch_history_attribution(&origin, subject, agent.as_ref()).await
+    }
+
+    async fn fetch_missing(&self, subject: &str, server: Option<&str>) -> Lookup {
+        self.sync.fetch_missing(&self.db, subject, server).await
     }
 }
 

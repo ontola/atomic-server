@@ -20,7 +20,7 @@ That is the whole choice: new chats use it right away.
 Signed in to atomic.place with AI credits? Then the included AI is already selected.
 
 **Ollama**: [install Ollama](https://ollama.com/download) and pull a model, for example with `ollama pull llama3.2`.
-Then click *Ollama*. One of your installed models is picked for you, and you can choose another from the list below it.
+Then click *Ollama*. One of your installed models is picked for you, preferably one that can use tools (it needs those to change things in your drive), and you can choose another from the list below it.
 The app looks for Ollama on your own computer (`http://localhost:11434`); change the *Ollama URL* if it runs elsewhere.
 If the app can't reach it, the settings tell you what to change.
 

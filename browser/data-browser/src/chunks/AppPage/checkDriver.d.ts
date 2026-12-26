@@ -1,0 +1,6 @@
+export function driveCheck(frame: {
+  listen: (listener: (message: unknown) => void) => void;
+  post: (message: unknown) => void;
+  /** Whether the app still waits for an answer from the host. */
+  isWaiting: () => boolean;
+}): void;

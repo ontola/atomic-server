@@ -597,7 +597,11 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
           ),
         if (widget.backend.servers != null) ...[
           SyncHeader(t('Server for {drive}',
-              {'drive': _driveName ?? t('this drive')})),
+              {
+                'drive': _driveName == null
+                    ? t('this drive')
+                    : shownDriveName(t, _driveName!)
+              })),
           _groupNote(
               c,
               _driveServer == null
@@ -861,6 +865,26 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   static bool _looksLikeServer(Map<String, String> peer) =>
       (peer['name'] ?? '').trim().toLowerCase().endsWith('atomic-server');
 
+  /// The status comes from the Rust node, in English (`message_for` in
+  /// `lib/src/host/peer_search.rs`).
+  static String _searchMessage(Translate t, PeerSearchInfo search) {
+    final devices =
+        RegExp(r'^Connected to (\d+) devices?$').firstMatch(search.message)?[1];
+    if (devices == '1') return t('Connected to 1 device');
+    if (devices != null) {
+      return t('Connected to {count} devices', {'count': devices});
+    }
+    return switch (search.message) {
+      'Getting ready to look for devices…' =>
+        t('Getting ready to look for devices…'),
+      'Looking for devices…' => t('Looking for devices…'),
+      'No other device found yet' => t('No other device found yet'),
+      final text when text.startsWith("Can't look for devices: ") =>
+        '${t("Can't look for devices")}${text.substring(22)}',
+      final text => text,
+    };
+  }
+
   /// The search's line ("Looking for devices…", "No other device found yet"),
   /// a "Search again" button and, on tap, why.
   Widget _searchStatus(AppColors c, PeerSearchInfo search) {
@@ -896,7 +920,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                       padding: const EdgeInsets.symmetric(vertical: SyncGap.s),
                       child: Text(
                         [
-                          search.message,
+                          _searchMessage(t, search),
                           if (!search.busy &&
                               !search.connected &&
                               (search.retryInSecs ?? 0) > 0)
