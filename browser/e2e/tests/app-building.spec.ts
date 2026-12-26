@@ -2,6 +2,7 @@ import { test, expect } from './fixtures';
 import { ai, core } from '@tomic/lib';
 import {
   before,
+  contextMenuClick,
   currentDriveTitle,
   getCurrentSubject,
   openSubject,
@@ -91,6 +92,12 @@ const HEARS = SAVES.replace('field.waarde', 'field.value').replace(
   '    await draw();\n  };',
   '  };\n  store.subscribe(games.table, draw);',
 );
+/** A recipe book of the ready-made list alone, once for each of its tables. */
+const LISTS = `export async function view({ root, store }) {
+  const { tables } = await store.getData();
+  await store.ui.list({ root, ...tables.recepten });
+  await store.ui.list({ root: root.appendChild(document.createElement('div')), ...tables.ingredienten });
+}`;
 /** A question of chance, against the clock, both from before the app opens. */
 const QUIZ = `const ask = () => [1 + Math.floor(Math.random() * 10), 1 + Math.floor(Math.random() * 10)];
 const first = ask();
@@ -128,11 +135,12 @@ const REFUSED = `export async function view({ root, store }) {
   };
 }`;
 /** On a table that was there: a form that adds to the app's own rows, and a
- *  button that writes where the app may not. */
+ *  button that writes in that table, which the person is asked about. */
 const ON_TABLE = (table: string, rowClass: string) =>
   `export async function view({ root, store }) {
   const plants = await store.getRows({ table: '${table}', rowClass: '${rowClass}' });
   const own = await store.getData();
+  const name = 'https://atomicdata.dev/properties/name';
   const { notatie } = await store.getColumns(own.rowClass);
   root.innerHTML = '<p>Planten: ' + plants.map(p => p.title).join(', ') + '</p><form><input placeholder="Notitie" required><button>Bewaar</button></form><button>Water</button><output></output>';
   const say = text => { root.querySelector('output').textContent = text; };
@@ -141,7 +149,7 @@ const ON_TABLE = (table: string, rowClass: string) =>
     await store.newResource({ parent: own.table, isA: [own.rowClass], propVals: { [notatie]: root.querySelector('input').value } });
     say('Genoteerd: ' + (await store.getRows(own)).map(row => row.get(notatie)).join(', '));
   });
-  root.querySelectorAll('button')[1].onclick = () => plants[0].set('https://atomicdata.dev/properties/name', 'x').save().catch(e => say('Fout: ' + e.message));
+  root.querySelectorAll('button')[1].onclick = () => plants[0].set(name, plants[0].get(name) + ' nat').save().then(() => say('Bewaard: ' + plants[0].get(name)), e => say('Fout: ' + e.message));
 }`;
 const appIn = (results: string[]) =>
   /"app":\s*"([^"]+)"/.exec(results.find(r => r.includes('"app":'))!)![1];
@@ -173,11 +181,98 @@ async function openUnhostedDrive(page: Page) {
   return drive;
 }
 
+/** The drive the server of the test hosts, once more, for the model. */
+async function openDevDrive(page: Page) {
+  const drive = await page.evaluate(() => window.store.getDrive()!);
+  await page.reload();
+  await expect(currentDriveTitle(page)).toHaveText('Dev drive');
+
+  return drive;
+}
+
 const building = (page: Page) =>
   page.locator('main').getByText('This app is still being built');
 
 const badge = (page: Page) =>
   page.getByRole('img', { name: 'Still being built' });
+
+/** A table the person already has, with one row. */
+const makePlants = (page: Page, drive: string) =>
+  page.evaluate(async parent => {
+    const p = 'https://atomicdata.dev/properties/';
+
+    const make = async (
+      isA: string,
+      under: string,
+      values: Record<string, string | string[]>,
+    ) => {
+      const made = await window.store.newResource({
+        parent: under,
+        isA,
+        propVals: values,
+      });
+      await made.save();
+
+      return made.subject;
+    };
+
+    const rowClass = await make(
+      'https://atomicdata.dev/classes/Class',
+      parent,
+      {
+        [`${p}shortname`]: 'plant',
+        [`${p}description`]: 'Een plant',
+        [`${p}recommends`]: [`${p}name`],
+      },
+    );
+    const table = await make('https://atomicdata.dev/classes/Table', parent, {
+      [`${p}name`]: 'Mijn planten',
+      [`${p}classtype`]: rowClass,
+    });
+    const row = await make(rowClass, table, { [`${p}name`]: 'Monstera' });
+
+    return { table, rowClass, row };
+  }, drive);
+
+/** The table of an app, with a date and a select, and one that links to it. */
+const RECIPES: Call[] = [
+  {
+    name: 'create_app',
+    arguments: {
+      name: 'Kookboek',
+      emoji: '🍲',
+      rowNameSingular: 'Recept',
+      rowNamePlural: 'Recepten',
+      columns: [
+        { name: 'Gemaakt', type: 'date' },
+        { name: 'Soort', type: 'select', options: ['Soep', 'Taart'] },
+      ],
+    },
+  },
+];
+const INGREDIENTS = (results: string[]): Reply => ({
+  calls: [
+    {
+      name: 'create_table',
+      arguments: {
+        name: 'Ingredienten',
+        columns: [
+          {
+            name: 'Recept',
+            type: 'relation',
+            targetClass: /"rowClass":\s*"([^"]+)"/.exec(results.join())![1],
+          },
+        ],
+      },
+    },
+  ],
+});
+
+/** What Atomic itself asks, outside the frame of the app. */
+const questionOf = (page: Page) =>
+  page.getByRole('dialog', {
+    name: /^Let Schaak (read and )?change Mijn planten\?$/,
+  });
 
 /** What is directly in `parent`, by name. */
 const namesIn = (page: Page, parent: string) =>
@@ -430,7 +525,11 @@ test.describe('an app the assistant builds', () => {
         ],
         shows: 'Opslaan Bewaard: e4, Oma ½-½',
         saved,
-        note: expect.stringContaining('the user does not see it'),
+        // Once, of an app that works: what a person may still miss in it.
+        notSeen: expect.stringContaining(
+          'changing or deleting a row of "Zetten"',
+        ),
+        note: expect.stringContaining('the user has none of it'),
       });
 
       await model.next();
@@ -569,13 +668,13 @@ test.describe('an app the assistant builds', () => {
               { see: 'Planten: Example 1' },
               { type: 'text', into: 'Notitie', text: 'droog' },
               { press: 'Bewaar', see: 'Genoteerd: droog' },
-              { press: 'Water', see: 'may only write its own data' },
+              { press: 'Water', see: 'Bewaard: Example 1 nat' },
             ],
           },
         },
       ],
     });
-    let plants = { table: '', rowClass: '' };
+    let plants = { table: '', rowClass: '', row: '' };
     const model = await fakeOllama([
       () => ({ calls: CREATE.slice(0, 1) }),
       tryIt,
@@ -585,42 +684,7 @@ test.describe('an app the assistant builds', () => {
     try {
       await useModel(page, model.url);
       const drive = await openUnhostedDrive(page);
-      plants = await page.evaluate(async parent => {
-        const p = 'https://atomicdata.dev/properties/';
-
-        const make = async (
-          isA: string,
-          under: string,
-          values: Record<string, string | string[]>,
-        ) => {
-          const made = await window.store.newResource({
-            parent: under,
-            isA,
-            propVals: values,
-          });
-          await made.save();
-
-          return made.subject;
-        };
-
-        const rowClass = await make(
-          'https://atomicdata.dev/classes/Class',
-          parent,
-          {
-            [`${p}shortname`]: 'plant',
-            [`${p}description`]: 'Een plant',
-            [`${p}recommends`]: [`${p}name`],
-          },
-        );
-        const table = await make(
-          'https://atomicdata.dev/classes/Table',
-          parent,
-          { [`${p}name`]: 'Mijn planten', [`${p}classtype`]: rowClass },
-        );
-        await make(rowClass, table, { [`${p}name`]: 'Monstera' });
-
-        return { table, rowClass };
-      }, drive);
+      plants = await makePlants(page, drive);
       await sendChatMessage(page, 'Maak een app bij Mijn planten');
       await model.next();
       await expect(building(page)).toBeVisible({ timeout: 20_000 });
@@ -643,9 +707,20 @@ test.describe('an app the assistant builds', () => {
         tried: 'ok',
         madeUp,
         saved: { Zetten: { rows: 1, values: [{ Notatie: 'droog' }] } },
+        asksUser: expect.stringContaining('"Mijn planten"'),
       });
       expect(answers.join()).not.toContain('Monstera');
       await model.next();
+
+      // The table is not the app's, and the check saw it change a row: one
+      // question for both.
+      const question = questionOf(page);
+      await expect(question).toContainText('read and change Mijn planten?', {
+        timeout: 20_000,
+      });
+      await question
+        .getByRole('button', { name: 'Allow', exact: true })
+        .click();
 
       // For the person: their own row, and the same form.
       const frame = page.locator('main').frameLocator('iframe');
@@ -656,13 +731,237 @@ test.describe('an app the assistant builds', () => {
       await frame.getByPlaceholder('Notitie').press('Enter');
       await expect(frame.getByText('Genoteerd: nat')).toBeVisible();
       await frame.getByRole('button', { name: 'Water' }).click();
-      await expect(
-        frame.getByText('Fout: This app may only write its own data'),
-      ).toBeVisible();
+      await expect(frame.getByText('Bewaard: Monstera nat')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
     } finally {
       model.close();
     }
   });
+
+  for (const hosted of [false, true])
+    test(`asks once before it reads and changes a table that was there, on ${hosted ? 'a hosted drive' : 'a drive no server hosts'}`, async ({
+      page,
+    }) => {
+      let plants = { table: '', rowClass: '', row: '' };
+      const model = await fakeOllama([
+        () => ({ calls: CREATE.slice(0, 1) }),
+        results => update(ON_TABLE(plants.table, plants.rowClass))(results),
+        () => ({ text: 'Klaar.' }),
+      ]);
+
+      const inTable = (property: string) =>
+        page.evaluate(
+          async ([subject, of]) => {
+            const resource = await window.store.getResource(subject);
+
+            return JSON.stringify(resource.get(of) ?? null);
+          },
+          [
+            property === core.properties.name ? plants.row : plants.table,
+            property,
+          ],
+        );
+
+      try {
+        await useModel(page, model.url);
+        const drive = hosted
+          ? await openDevDrive(page)
+          : await openUnhostedDrive(page);
+        plants = await makePlants(page, drive);
+        await sendChatMessage(page, 'Maak een app bij Mijn planten');
+        for (let i = 0; i < 3; i++) await model.next();
+        await expect(page.getByText('Klaar.')).toBeVisible({ timeout: 40_000 });
+
+        const frame = page.locator('main').frameLocator('iframe');
+        const water = frame.getByRole('button', { name: 'Water' });
+        const question = questionOf(page);
+
+        const writers = await inTable(core.properties.write);
+
+        // It reads the table as it opens. No: it gets nothing of it.
+        await expect(question).toContainText('read and change Mijn planten?', {
+          timeout: 20_000,
+        });
+        await expect(question).toContainText('add, change and delete rows');
+        await question.getByRole('button', { name: "Don't allow" }).click();
+        await expect(question).toBeHidden();
+        await expect(frame.getByText('Planten:')).toHaveCount(0);
+        expect(await inTable(core.properties.write)).toBe(writers);
+
+        // Opened again and a yes: that is all it asks.
+        await page.reload();
+        await question
+          .getByRole('button', { name: 'Allow', exact: true })
+          .click({ timeout: 30_000 });
+        await expect(frame.getByText('Planten: Monstera')).toBeVisible();
+        await water.click();
+        await expect(frame.getByText('Bewaard: Monstera nat')).toBeVisible();
+        await expect(question).toBeHidden();
+        expect(await inTable(core.properties.write)).not.toBe(writers);
+
+        // Not asked again, and the row was kept.
+        await page.reload();
+        await expect(frame.getByText('Planten: Monstera nat')).toBeVisible({
+          timeout: 30_000,
+        });
+        await water.click();
+        await expect(
+          frame.getByText('Bewaard: Monstera nat nat'),
+        ).toBeVisible();
+
+        // Taken back where the person finds the rest of the app.
+        await contextMenuClick('appAccess', page);
+        const tables = page
+          .getByRole('dialog')
+          .filter({ hasText: 'What “Schaak” can read and change' });
+        await expect(tables.getByText('Mijn planten')).toBeVisible();
+        await tables.getByRole('button', { name: 'Remove access' }).click();
+        await expect(tables.getByText('Only its own data.')).toBeVisible();
+        await tables.getByRole('button', { name: 'Close' }).first().click();
+        // Asked as if for the first time, and refused without a yes.
+        await water.click();
+        await question.getByRole('button', { name: "Don't allow" }).click();
+        const refused = frame.getByText('Fout: The user does not let this app');
+        await expect(refused).toBeVisible();
+        await water.click();
+        await expect(refused).toBeVisible();
+        await expect(question).toBeHidden();
+        expect(await inTable(core.properties.name)).toBe('"Monstera nat nat"');
+        expect(JSON.parse(await inTable(core.properties.write)) ?? []).toEqual(
+          JSON.parse(writers) ?? [],
+        );
+      } finally {
+        model.close();
+      }
+    });
+
+  for (const hosted of [false, true])
+    test(`lists rows that can be added, changed and deleted, on ${hosted ? 'a hosted drive' : 'a drive no server hosts'}`, async ({
+      page,
+    }) => {
+      const tryIt = (results: string[]): Reply => ({
+        calls: [
+          ...update(LISTS)(results).calls!,
+          {
+            name: 'try_app',
+            arguments: {
+              app: appIn(results),
+              steps: [
+                { press: 'Add Recept' },
+                { type: 'Erwtensoep', into: 'Name' },
+                { type: '2026-12-26', into: 'Gemaakt' },
+                { type: 'Soep', into: 'Soort' },
+                { press: 'Save', see: 'Dec 26, 2026' },
+                { press: 'Add Ingredienten' },
+                { type: 'Erwten', into: 'Name' },
+                { type: 'Erwtensoep', into: 'Recept' },
+                { press: 'Save', see: 'Recept: Erwtensoep' },
+                { press: 'Edit Erwtensoep' },
+                { type: 'Snert', into: 'Name' },
+                { press: 'Save', see: 'Snert' },
+                { press: 'Delete Erwten' },
+                { reopen: true },
+                { see: 'Snert' },
+              ],
+            },
+          },
+        ],
+      });
+      const model = await fakeOllama([
+        () => ({ calls: RECIPES }),
+        INGREDIENTS,
+        tryIt,
+        () => ({ text: 'Klaar.' }),
+      ]);
+
+      try {
+        await useModel(page, model.url);
+        if (hosted) await openDevDrive(page);
+        else await openUnhostedDrive(page);
+        await sendChatMessage(page, 'Maak een kookboek');
+        for (let i = 0; i < 4; i++) await model.next();
+        await expect(page.getByText('Klaar.')).toBeVisible({ timeout: 60_000 });
+
+        const [checked, tried] = model.requests[3].messages
+          .slice(-2)
+          .map(m => JSON.parse(m.content));
+        expect(checked).toMatchObject({ ran: 'ok' });
+        expect(tried).toMatchObject({
+          tried: 'ok',
+          saved: {
+            Recepten: {
+              rows: 1,
+              values: [{ name: 'Snert', Gemaakt: '2026-12-26', Soort: 'Soep' }],
+            },
+            Ingredienten: 'no rows',
+          },
+        });
+        // All of a recipe was seen, of an ingredient all but this.
+        expect(tried.notSeen).toContain(': changing a row of "Ingredienten".');
+        expect(tried).not.toHaveProperty('seen');
+
+        // The same for the person, in Atomic's own form.
+        const frame = page.locator('main').frameLocator('iframe');
+        const dialog = page.getByRole('dialog');
+        await expect(frame.getByText('Nothing here yet.')).toHaveCount(2, {
+          timeout: 20_000,
+        });
+        await frame.getByRole('button', { name: 'Add Recept' }).click();
+        await expect(
+          dialog.getByRole('heading', { name: 'New Recept' }),
+        ).toBeVisible();
+        await expect(dialog.getByText('Advanced')).toHaveCount(0);
+        await dialog.getByLabel('Name').fill('Erwtensoep');
+        await dialog.getByLabel('Gemaakt').fill('2026-12-26');
+        await dialog.getByLabel('Soort').selectOption('Soep');
+        await dialog.getByRole('button', { name: 'Save' }).click();
+        await expect(dialog).toHaveCount(0);
+        const recipe = frame.getByRole('listitem').filter({
+          hasText: 'ErwtensoepGemaakt',
+        });
+        await expect(recipe).toContainText('Gemaakt: Dec 26, 2026');
+        await expect(recipe).toContainText('Soort: Soep');
+
+        await frame.getByRole('button', { name: 'Add Ingredient' }).click();
+        await dialog.getByLabel('Name').fill('Erwten');
+        await dialog.getByLabel('Recept').click();
+        // The field of the picker is outside the dialog, and has the focus.
+        await page.keyboard.type('Erwt');
+        await page
+          .getByTestId('searchbox-results')
+          .getByText('Erwtensoep', { exact: true })
+          .first()
+          .click();
+        await dialog.getByRole('button', { name: 'Save' }).click();
+        await expect(frame.getByText('Recept: Erwtensoep')).toBeVisible();
+
+        // Cancelled: nothing changed. Saved with Enter: it did.
+        const edit = frame.getByRole('button', { name: 'Edit Erwtensoep' });
+        await edit.click();
+        await dialog.getByLabel('Name').fill('Vergissing');
+        await dialog.getByRole('button', { name: 'Cancel' }).click();
+        await expect(recipe).toBeVisible();
+        await edit.click();
+        await expect(dialog.getByLabel('Name')).toHaveValue('Erwtensoep');
+        await dialog.getByLabel('Name').fill('Snert');
+        await dialog.getByLabel('Name').press('Enter');
+        await expect(dialog).toHaveCount(0);
+        // Also where another row links to it.
+        await expect(frame.getByText('Snert')).toHaveCount(2);
+
+        await page.reload();
+        await expect(frame.getByText('Snert')).toHaveCount(2, {
+          timeout: 30_000,
+        });
+        await frame.getByRole('button', { name: 'Delete Snert' }).click();
+        await dialog.getByRole('button', { name: /Confirm|OK|Delete/ }).click();
+        await expect(
+          frame.getByRole('button', { name: 'Edit Snert' }),
+        ).toHaveCount(0);
+      } finally {
+        model.close();
+      }
+    });
 
   test('can be answered when it asks something else each time, against the clock', async ({
     page,
@@ -777,6 +1076,71 @@ test.describe('an app the assistant builds', () => {
       await expect(frame.getByLabel('Zet')).toHaveValue('e4');
       await main.getByRole('button', { name: 'Refresh' }).click();
       await expect(frame.getByText('Versie 3')).toBeVisible();
+    } finally {
+      model.close();
+    }
+  });
+
+  test('looks finished without a style, and as it was made with one', async ({
+    page,
+  }) => {
+    const version = (text: string, style: string) =>
+      update(`export async function view({ root }) {
+        root.innerHTML = '${style}<p>${text}</p><input aria-label="Veld"><button>Zet</button>';
+      }`);
+    const model = await fakeOllama([
+      () => ({ calls: CREATE }),
+      version('Kaal', ''),
+      () => ({ text: 'Klaar 1.' }),
+      version('Eigen', '<style>p { color: red; }</style>'),
+      () => ({ text: 'Klaar 2.' }),
+    ]);
+
+    try {
+      await useModel(page, model.url);
+      await openUnhostedDrive(page);
+      const frame = page.locator('main').frameLocator('iframe');
+      const button = frame.getByRole('button', { name: 'Zet' });
+      /** The look of the button now, and what it is without the default look. */
+      const looks = () =>
+        button.evaluate(el => {
+          const look = () => {
+            const { padding, borderWidth, backgroundColor } =
+              getComputedStyle(el);
+
+            return { padding, borderWidth, backgroundColor };
+          };
+
+          const theme = document.getElementById('__atomic_theme')!;
+          const css = theme.textContent!;
+          const now = look();
+          theme.textContent = css.slice(
+            0,
+            css.indexOf(':where(#root.atomic-ui'),
+          );
+          const plain = look();
+          theme.textContent = css;
+
+          return { now, plain };
+        });
+      await sendChatMessage(page, 'Maak een schaak-app');
+      for (let i = 0; i < 3; i++) await model.next();
+      await expect(page.getByText('Klaar 1.')).toBeVisible();
+      await expect(frame.getByText('Kaal')).toBeVisible();
+      const bare = await looks();
+      await expect(frame.getByLabel('Veld')).toHaveCSS(
+        'padding',
+        '6.4px 9.6px',
+      );
+      expect(bare.now.padding).toBe('6.4px 14.4px');
+      expect(bare.now).not.toEqual(bare.plain);
+
+      await sendChatMessage(page, 'Maak het rood');
+      for (let i = 0; i < 2; i++) await model.next();
+      await expect(page.getByText('Klaar 2.')).toBeVisible();
+      await expect(frame.getByText('Eigen')).toBeVisible();
+      const own = await looks();
+      expect(own.now).toEqual(own.plain);
     } finally {
       model.close();
     }

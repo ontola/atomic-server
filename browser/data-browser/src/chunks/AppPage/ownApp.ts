@@ -119,7 +119,7 @@ async function readOrigin(
   };
 }
 
-const isBy = (
+export const isBy = (
   cert: GenesisCert | undefined,
   agent: string | undefined,
 ): cert is GenesisCert =>
@@ -201,7 +201,7 @@ export async function findLastEditor(
 }
 
 /** The app and its parents up to the drive; undefined if one can't be read. */
-async function readChain(
+export async function readChain(
   store: Pick<Store, 'getResource'>,
   app: string,
 ): Promise<Resource[] | undefined> {
@@ -222,7 +222,7 @@ async function readChain(
 }
 
 /** The certificate `resource`'s subject is the signature of, if it checks out. */
-async function birthCertificate(
+export async function birthCertificate(
   resource: Resource,
 ): Promise<GenesisCert | undefined> {
   const encoded = resource.get(GENESIS) as unknown;

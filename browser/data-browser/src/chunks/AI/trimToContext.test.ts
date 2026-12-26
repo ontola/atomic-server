@@ -145,8 +145,26 @@ describe('a long tool loop', () => {
     // The model's own words, and the latest version in full.
     expect(last).toContain('Step 2');
     expect(last).toContain(JSON.stringify(source(119)).slice(1, -1));
-    expect(last).toContain(
-      'characters left out to save room: read the current source with sh',
+    // Of old code only the start, and never as something to go on with.
+    const inputs = prompts
+      .at(-1)!
+      .flatMap(({ content }) =>
+        typeof content === 'string'
+          ? []
+          : content.flatMap(part =>
+              part.type === 'tool-call' && part.toolName === 'update_app'
+                ? [(part.input as { source: unknown }).source]
+                : [],
+            ),
+      );
+    const short = inputs.filter(each => typeof each !== 'string');
+    expect(short.length).toBeGreaterThan(0);
+    expect(short[0]).toMatchObject({
+      shortened_history: expect.stringMatching(/^\/\/ version/),
+      characters_left_out: expect.any(Number),
+    });
+    expect(inputs.filter(each => typeof each === 'string').join()).not.toMatch(
+      /left out/,
     );
     // What the chat gets is whole.
     expect(result.steps[1].toolCalls[0].input).toMatchObject({

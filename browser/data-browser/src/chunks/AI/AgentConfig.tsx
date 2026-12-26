@@ -346,7 +346,7 @@ const AgentForm = ({ agent, isDefaultAgent, onChange }: AgentFormProps) => {
       <StyledField
         label='System Prompt'
         fieldId='agent-system-prompt'
-        helper='The system prompt that defines how the agent behaves. You can use the following placeholders: {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive.'
+        helper='The system prompt that defines how the agent behaves. You can use the following placeholders: {{date}} - the current day, {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive.'
       >
         {isDefaultAgent ? (
           <SystemPromptPreview id='agent-system-prompt'>

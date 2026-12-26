@@ -79,6 +79,7 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
       get: (property: string) =>
         property === core.properties.parent ? parents[subject] : undefined,
       getPropVals: () => ({ [core.properties.parent]: parents[subject] }),
+      getCreatedBy: () => undefined,
       hasClasses: () => false,
     }),
     search: async () => ['did:ad:found'],
@@ -180,6 +181,7 @@ describe('writing as the app', () => {
           property === core.properties.parent ? APP : undefined,
         hasClasses: () => false,
         getPropVals: () => ({}),
+        getCreatedBy: () => undefined,
         set,
         save,
       }),
@@ -236,6 +238,7 @@ describe('writing as the app', () => {
           )?.includes(wanted) ?? false,
         canWrite: async () => [true],
         getPropVals: () => ({}),
+        getCreatedBy: () => undefined,
         set,
         save: vi.fn(),
       });
@@ -657,19 +660,12 @@ describe('writing as the app', () => {
     await expect(isWithinApp(store, 'a', APP)).resolves.toBe(false);
   });
 
-  it('reads stay on this session and never leave', async () => {
-    const store = fakeStore({ 'did:ad:elsewhere': 'did:ad:drive' });
+  it('reads its own data on this session, without a request', async () => {
+    const store = fakeStore({ 'did:ad:mine': APP });
 
-    // An app sees what the person looking at it can see. A write persists and
-    // is attributable; a read is already on their screen.
     await expect(
-      handleRequest(
-        store,
-        APP,
-        DRIVE,
-        req('get', { subject: 'did:ad:elsewhere' }),
-      ),
-    ).resolves.toMatchObject({ subject: 'did:ad:elsewhere' });
+      handleRequest(store, APP, DRIVE, req('get', { subject: 'did:ad:mine' })),
+    ).resolves.toMatchObject({ subject: 'did:ad:mine' });
     expect(sent).toHaveLength(0);
   });
 
@@ -832,23 +828,23 @@ describe('a document body as Markdown', () => {
 
     expect(
       await handleRequest(
-        fakeStore(),
+        fakeStore({ 'did:ad:page': APP }),
         APP,
         DRIVE,
-        req('getMarkdown', { subject: 'did:ad:anywhere-readable' }),
+        req('getMarkdown', { subject: 'did:ad:page' }),
       ),
     ).toBe('# Hi\n\ntext');
     expect(sent).toEqual([
       {
         url: 'https://node.test/app-document-markdown',
-        subject: 'did:ad:anywhere-readable',
+        subject: 'did:ad:page',
       },
     ]);
     expect(signRequest).toHaveBeenLastCalledWith(
       'https://node.test/app-document-markdown',
       expect.anything(),
       {},
-      { method: 'POST', body: '{"subject":"did:ad:anywhere-readable"}' },
+      { method: 'POST', body: '{"subject":"did:ad:page"}' },
     );
   });
 
@@ -1521,12 +1517,18 @@ describe('proxyPlatforms', () => {
 
 describe('getMany', () => {
   /** A store holding `rows` in memory; anything else cannot be read. */
-  function rowStore(rows: Record<string, Record<string, unknown>>) {
+  function rowStore(
+    rows: Record<string, Record<string, unknown>>,
+    creators: Record<string, string> = {},
+  ) {
     const getResource = vi.fn(async (subject: string) => ({
       subject,
       title: String(rows[subject]?.name ?? subject),
       error: rows[subject] ? undefined : new Error(`Unauthorized: ${subject}`),
+      get: (property: string) =>
+        property === core.properties.parent ? APP : undefined,
       getPropVals: () => ({ ...rows[subject] }),
+      getCreatedBy: () => creators[subject],
     }));
 
     const store = {
@@ -1574,6 +1576,36 @@ describe('getMany', () => {
     expect(sent).toEqual([]);
   });
 
+  // A resource in the browser has its creator in its genesis certificate, not
+  // as a property, so a view could not tell who made what it lists (#3273).
+  it('tells who created each resource, as get does', async () => {
+    const { store } = rowStore(
+      { 'did:ad:a': { name: 'A' }, 'did:ad:b': { name: 'B' } },
+      { 'did:ad:a': 'atomic:agent:polle' },
+    );
+
+    const [a, b] = (await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('getMany', { subjects: ['did:ad:a', 'did:ad:b'] }),
+    )) as Array<{ props: Record<string, unknown> }>;
+    const single = (await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('get', { subject: 'did:ad:a' }),
+    )) as { propVals: Record<string, unknown> };
+
+    expect(a.props).toEqual({
+      name: 'A',
+      [server.properties.createdBy]: 'atomic:agent:polle',
+    });
+    expect(single.propVals).toEqual(a.props);
+    // Unknown creator: nothing is made up.
+    expect(b.props).toEqual({ name: 'B' });
+  });
+
   it('reports one it cannot read in its place, without failing the rest', async () => {
     const { store } = rowStore({ 'did:ad:a': { name: 'A' } });
 
@@ -1616,7 +1648,13 @@ describe('getMany', () => {
 });
 
 describe('call', () => {
-  const call = (extra: Record<string, unknown> = {}) =>
+  /** A person who lets the app read the whole drive, or `granted`. */
+  const allows = (granted = [DRIVE], ask = async () => false) => ({
+    granted: () => granted,
+    ask,
+    leftOut: () => undefined,
+  });
+  const call = (extra: Record<string, unknown> = {}, consent = allows()) =>
     handleRequest(
       fakeStore(),
       APP,
@@ -1627,6 +1665,12 @@ describe('call', () => {
         args: { n: 1 },
         ...extra,
       }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      consent,
     );
   const answer = (status: number, body: unknown) =>
     vi.mocked(fetch).mockImplementationOnce((async () => ({
@@ -1635,6 +1679,18 @@ describe('call', () => {
       text: async () =>
         typeof body === 'string' ? body : JSON.stringify(body),
     })) as unknown as typeof fetch);
+
+  it('asks for the whole drive first, as an export can answer with any of it', async () => {
+    const ask = vi.fn(async () => false);
+    await expect(call({}, allows([], ask))).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    expect(ask).toHaveBeenCalledExactlyOnceWith(DRIVE);
+    expect(fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('/host/call'),
+      expect.anything(),
+    );
+  });
 
   it('posts a signed call to the drive server and returns the result', async () => {
     answer(200, { result: { value: 2 } });

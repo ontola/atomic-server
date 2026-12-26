@@ -18,8 +18,8 @@ interface PlacedTable {
 /**
  * Makes a table with `build`, under the parent it belongs to.
  *
- * Without a parent that is the app this chat is making. An app may only write
- * under itself, so a table of its own next to it would be one it can't use.
+ * Without a parent that is the app this chat is making. An app writes
+ * freely only under itself: for a table next to it the person is asked first.
  *
  * A table of the same name under the same parent is returned instead of made a
  * second time: a model that lost the start of a long chat, or that saw an

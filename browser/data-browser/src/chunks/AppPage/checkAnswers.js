@@ -17,6 +17,7 @@ export const OUTSIDE_APP_MESSAGE =
 const PROPERTIES = 'https://atomicdata.dev/properties/';
 const PARENT = `${PROPERTIES}parent`;
 const IS_A = `${PROPERTIES}isA`;
+const RIGHTS = [PARENT, `${PROPERTIES}read`, `${PROPERTIES}write`];
 const CREATED_AT = `${PROPERTIES}createdAt`;
 const CONSTRAINTS = `${PROPERTIES}constraints`;
 const DATATYPES = 'https://atomicdata.dev/datatypes/';
@@ -112,6 +113,9 @@ export function preferenceMistake(value) {
   return `Invalid app preference value: it takes text, a number, true, false, a list or an object, of at most ${MAX_PREFERENCE} characters, and null to remove it. This was ${text ? `${text.length} characters` : typeof value}.`;
 }
 
+/** What an app asks to change a row. */
+const WRITES = ['create', 'save', 'destroy', 'apply', 'form'];
+
 const isSubject = value =>
   typeof value === 'string' &&
   /^(https?:\/\/|atomic:|did:|internal:|\/)/.test(value);
@@ -126,7 +130,8 @@ const isRecord = value =>
  * `app` (its subject), `data` (what `getData()` answers) and `resources`, the
  * definitions by subject. What the app writes is kept in here, on top of
  * those, and goes away with the check. Of `outside`, tables that are not the
- * app's, it gets rows that are made up from those same definitions.
+ * app's, it gets rows that are made up from those same definitions. `filled`:
+ * of its own tables too, as if somebody used it before.
  *
  * `validate(datatype, value)` throws for a value the real host would refuse.
  * `changed(subject)` is told what a `subscribe` would hear.
@@ -146,13 +151,49 @@ export function checkHost(known, { validate, changed } = {}) {
   if (!resources.has(app)) resources.set(app, {});
 
   const outside = known.outside ?? [];
+  const own = [data, ...Object.values(data?.tables ?? {})]
+    .filter(each => resources.has(each?.table) && each.rowClass)
+    .filter(
+      ({ table }, at, all) => all.findIndex(e => e.table === table) === at,
+    );
+  /** The tables that have made-up rows. */
+  const withRows = known.filled ? [...outside, ...own] : outside;
+  /** Whether it looked for its own rows, and whether it asked to write any. */
+  let usesOwn = false;
+  let wrote = false;
   /** The tables whose made-up rows the app was given. */
   const madeUp = new Set();
-  /** What the app may not write. */
-  const closed = new Set();
-  for (const { table, rowClass, writable } of outside)
-    for (const subject of [table, ...makeUpRows(table, rowClass)])
-      if (!writable) closed.add(subject);
+  /** The tables of which it wrote a row, and the person has to say yes first. */
+  const asksFor = new Set();
+  /** What the app was seen doing with rows, by table. */
+  const seen = new Map();
+
+  /** Of each of its own tables that it listed: how many rows it made itself
+   *  were there at once. */
+  const listed = new Map();
+
+  const countRows = () => {
+    for (const [table, most] of listed) {
+      const rows = [...resources].filter(
+        ([subject, props]) =>
+          subject.startsWith(MADE) &&
+          props[PARENT] === table &&
+          props[IS_A]?.includes(
+            own.find(each => each.table === table).rowClass,
+          ),
+      );
+      listed.set(table, Math.max(most, rows.length));
+    }
+  };
+
+  const sees = (table, what) => {
+    if (!seen.has(table)) seen.set(table, new Set());
+    seen.get(table).add(what);
+  };
+
+  /** The made-up rows it changed. */
+  const changedRows = new Set();
+  for (const { table, rowClass } of withRows) makeUpRows(table, rowClass);
 
   /** Rows of a table that is not here, from the definitions alone. */
   function makeUpRows(table, rowClass) {
@@ -181,7 +222,7 @@ export function checkHost(known, { validate, changed } = {}) {
   }
 
   function madeUpSubject(table, nr) {
-    const before = outside.findIndex(each => each.table === table);
+    const before = withRows.findIndex(each => each.table === table);
 
     return `${MADE_UP}${before * MADE_UP_ROWS + nr}`;
   }
@@ -191,7 +232,7 @@ export function checkHost(known, { validate, changed } = {}) {
     const definition = resources.get(column);
     const datatype = definition[`${PROPERTIES}datatype`];
     const [option] = selectColumn(column).options;
-    const other = outside.find(
+    const other = withRows.find(
       each => each.rowClass === definition[`${PROPERTIES}classtype`],
     );
     const linked = option?.subject ?? (other && madeUpSubject(other.table, nr));
@@ -337,13 +378,33 @@ export function checkHost(known, { validate, changed } = {}) {
 
   const newSubject = () => `${MADE}${++made}`;
 
-  /** As the real host: before it looks at the values. */
-  function refuseOutside(subject) {
-    if (closed.has(subject)) invalid(OUTSIDE_APP_MESSAGE);
+  /**
+   * As the real host, before it looks at the values: of a table that is not
+   * the app's only the rows, and only when the person lets it or can be asked.
+   * `isA` of a new row, and `given` as what is written.
+   */
+  function refuseOutside(subject, given = {}, isA) {
+    const table = isA ? subject : resources.get(subject)?.[PARENT];
+    const found = outside.find(each => each.table === table);
+    if (!found && !outside.some(each => each.table === subject)) return;
+
+    if (
+      !found ||
+      !(found.writable || found.asks) ||
+      (isA && ![isA].flat().includes(found.rowClass)) ||
+      RIGHTS.some(right => right in given && !(isA && given[right] === subject))
+    )
+      invalid(OUTSIDE_APP_MESSAGE);
+    if (!found.writable) asksFor.add(table);
+    if (!isA) changedRows.add(subject);
   }
 
   function create(subject, { parent = app, isA, propVals }) {
-    refuseOutside(parent);
+    refuseOutside(parent, propVals, isA ?? []);
+    add(subject, parent, isA, propVals);
+  }
+
+  function add(subject, parent, isA, propVals) {
     // Known means: the app, something of it, or made by it just now.
     find(parent);
     put(subject, {
@@ -351,18 +412,137 @@ export function checkHost(known, { validate, changed } = {}) {
       [PARENT]: parent,
       [CREATED_AT]: propVals?.[CREATED_AT] ?? Date.now(),
     });
+    sees(parent, 'add');
   }
 
   function change(subject, propVals, remove = []) {
-    refuseOutside(subject);
+    refuseOutside(subject, propVals);
+    edit(subject, propVals, remove);
+  }
+
+  function edit(subject, propVals, remove) {
     const props = { ...find(subject), ...values(propVals) };
     for (const property of remove) delete props[property];
     put(subject, props);
+    sees(props[PARENT], 'change');
+  }
+
+  /**
+   * The form of the host, for a frame that draws it itself (`checkForm.js`):
+   * what its fields are, and saving them. A person saves it, so a table that
+   * is not the app's needs no right of the app.
+   */
+  function form({
+    check,
+    subject,
+    class: classSubject,
+    parent,
+    propVals = {},
+    values: given = {},
+  }) {
+    // Not drawn: closed without an answer.
+    if (check === undefined) return null;
+    const row = subject ? find(subject) : propVals;
+    const table = subject ? row[PARENT] : (parent ?? app);
+    const rowClass =
+      classSubject ?? find(table)[`${PROPERTIES}classtype`] ?? row[IS_A]?.[0];
+    const fields = fieldsOf(rowClass, row);
+
+    if (check === 'fields')
+      return {
+        title: subject
+          ? `Edit ${read(subject).title}`
+          : `New ${read(rowClass).title}`,
+        fields,
+      };
+
+    const filled = Object.fromEntries(
+      Object.entries(given).filter(([, value]) => value !== undefined),
+    );
+
+    if (subject) {
+      edit(
+        subject,
+        filled,
+        fields
+          .map(({ property }) => property)
+          .filter(property => !(property in filled)),
+      );
+      if (outside.some(each => each.table === table)) changedRows.add(subject);
+
+      return subject;
+    }
+
+    const added = newSubject();
+    add(added, table, [rowClass], filled);
+
+    return added;
+  }
+
+  /** The fields of the host's form, by the labels it gives them. */
+  function fieldsOf(rowClass, row) {
+    const {
+      [`${PROPERTIES}requires`]: required = [],
+      [`${PROPERTIES}recommends`]: more = [],
+      [CONSTRAINTS]: limits = {},
+    } = find(rowClass);
+
+    return [...new Set([...required, ...more])].flatMap(property => {
+      const definition =
+        resources.get(property) ??
+        (BUILT_IN[property] && {
+          [`${PROPERTIES}datatype`]: BUILT_IN[property],
+          [`${PROPERTIES}shortname`]: property.replace(PROPERTIES, ''),
+        });
+      // The host calculates it.
+      if (!definition || definition[`${PROPERTIES}isDynamic`]) return [];
+      const type = String(definition[`${PROPERTIES}datatype`]).replace(
+        DATATYPES,
+        '',
+      );
+      const slug = String(definition[`${PROPERTIES}shortname`]);
+      const select = selectColumn(property);
+      const linked =
+        limits[property]?.class ?? definition[`${PROPERTIES}classtype`];
+      const isLink = type === 'atomicURL' || type === 'resourceArray';
+
+      return [
+        {
+          property,
+          label:
+            definition[`${PROPERTIES}name`] ??
+            slug.charAt(0).toUpperCase() + slug.slice(1).replaceAll('-', ' '),
+          type,
+          required: required.includes(property),
+          many:
+            type === 'resourceArray' &&
+            !select.single &&
+            limits[property]?.maxItems !== 1,
+          options: isLink
+            ? select.options.length > 0
+              ? select.options.map(({ subject, name }) => ({
+                  value: subject,
+                  label: name,
+                }))
+              : [...resources]
+                  .filter(([, props]) => props[IS_A]?.includes(linked))
+                  .map(([value]) => ({ value, label: read(value).title }))
+            : undefined,
+          value: row[property],
+          example: resources.has(property)
+            ? exampleOf(property, 1)
+            : type === 'string'
+              ? 'Example'
+              : undefined,
+        },
+      ];
+    });
   }
 
   function destroy(subject) {
     refuseOutside(subject);
-    find(subject);
+    const { [PARENT]: parent } = find(subject);
+    sees(parent, 'delete');
     const children = [...resources].filter(([, p]) => p[PARENT] === subject);
     put(subject, undefined);
     for (const [child] of children) if (resources.has(child)) destroy(child);
@@ -454,10 +634,10 @@ export function checkHost(known, { validate, changed } = {}) {
   }
 
   const has = (props, { property, value }) => {
-    const own = props[property];
-    if (value === undefined) return own !== undefined;
+    const held = props[property];
+    if (value === undefined) return held !== undefined;
 
-    return [own].flat().some(each => String(each) === String(value));
+    return [held].flat().some(each => String(each) === String(value));
   };
 
   /** Rows are what the app made itself, and what was made up for a table that
@@ -478,6 +658,13 @@ export function checkHost(known, { validate, changed } = {}) {
     if (wanted.length === 0) invalid('a query needs a property or a filter');
     // About something outside the app: that may well exist.
     if (!wanted.some(each => resources.has(each.value))) limited = true;
+
+    for (const { table, rowClass } of own)
+      if (
+        !listed.has(table) &&
+        wanted.some(each => [table, rowClass].includes(each.value))
+      )
+        listed.set(table, 0);
 
     const found = [...resources]
       .filter(([, props]) => wanted.every(each => has(props, each)))
@@ -530,6 +717,7 @@ export function checkHost(known, { validate, changed } = {}) {
 
   function handle(request) {
     const { op, subject } = request;
+    if (WRITES.includes(op)) wrote = true;
 
     switch (op) {
       case 'app':
@@ -540,6 +728,7 @@ export function checkHost(known, { validate, changed } = {}) {
         return { subject: app, agent: 'atomic:agent:nobody' };
 
       case 'data':
+        usesOwn = true;
         // Without a table to know about, no mistake after this is certainly
         // the app's.
         if (!data) limited = true;
@@ -547,7 +736,7 @@ export function checkHost(known, { validate, changed } = {}) {
         return data ?? { table: app };
 
       case 'environment':
-        return { locale: 'en', placement: 'page' };
+        return { locale: known.locale ?? 'en', placement: 'page' };
 
       case 'getPreferences':
         return { ...preferences };
@@ -556,6 +745,9 @@ export function checkHost(known, { validate, changed } = {}) {
         return setPreference(request);
 
       case 'get':
+        if (request.unasked && !resources.has(subject))
+          throw new Error(CHECK_NO_DATA_MESSAGE);
+
         return read(subject);
 
       case 'getMany':
@@ -621,8 +813,10 @@ export function checkHost(known, { validate, changed } = {}) {
       case 'menu':
       case 'pickResource':
       case 'pickFile':
-      case 'form':
         return null;
+
+      case 'form':
+        return form(request);
 
       case 'download':
         return undefined;
@@ -638,7 +832,10 @@ export function checkHost(known, { validate, changed } = {}) {
   return {
     answer(request) {
       try {
-        return { id: request.id, result: handle(request) };
+        const result = handle(request);
+        countRows();
+
+        return { id: request.id, result };
       } catch (e) {
         return { id: request.id, error: e.message };
       }
@@ -650,10 +847,35 @@ export function checkHost(known, { validate, changed } = {}) {
     limited: () => limited,
     /** Names of the tables whose made-up rows the app was given. */
     madeUp: () => [...madeUp].map(table => read(table).title),
-    /** What the app made and did not delete: values by subject. */
+    /** Names of the tables of which it wrote a row that the person is asked
+     *  about first. */
+    asksFor: () => [...asksFor].map(table => read(table).title),
+    /** The same tables, by subject. */
+    changes: () => [...asksFor],
+    /** Whether it looked for its own rows: an app that shows them may not
+     *  open once there are some. */
+    usesOwn: () => usesOwn && own.length > 0,
+    /** Whether it uses its own table and never asked to write anything. */
+    savedNothing: () => usesOwn && !wrote,
+    /** What the app was seen doing with the rows of each of its own tables. */
+    seen: () =>
+      [
+        ...new Set(
+          [data, ...Object.values(data?.tables ?? {})].map(each => each?.table),
+        ),
+      ]
+        .filter(table => resources.get(table)?.[`${PROPERTIES}classtype`])
+        .map(table => ({
+          table: read(table).title,
+          did: [...(seen.get(table) ?? [])],
+          ...(listed.has(table) ? { listed: listed.get(table) } : {}),
+        })),
+    /** What the app made or changed, and did not delete: values by subject. */
     made: () =>
       Object.fromEntries(
-        [...resources].filter(([subject]) => subject.startsWith(MADE)),
+        [...resources].filter(
+          ([subject]) => subject.startsWith(MADE) || changedRows.has(subject),
+        ),
       ),
   };
 }

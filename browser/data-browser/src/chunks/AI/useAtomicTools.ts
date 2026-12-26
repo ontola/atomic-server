@@ -28,12 +28,14 @@ import { discoverIntegrations } from './discoverIntegrations';
 import { createApp, describeApp, setAppBuilding, updateApp } from '@tomic/lib';
 import { listIntegrationActions, callIntegrationAction } from '@tomic/lib';
 import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
+import { FailedTries } from './failedTries';
+import { LastPass } from '@chunks/AppPage/lastPass';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
 import { applySourceEdits, writeOutRefs } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import { tool } from 'ai';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
   describeForm,
   configureForm,
@@ -51,6 +53,7 @@ import { z } from 'zod';
 import { useSettings } from '@helpers/AppSettings';
 import { useNavigateWithTransition } from '@hooks/useNavigateWithTransition';
 import { useAddToOntology } from '@hooks/useAddToOntology';
+import { singularize } from '../../helpers/singularize';
 import { constructOpenURL } from '../../helpers/navigation';
 import {
   buildTableFromSpec,
@@ -93,12 +96,11 @@ import { useFavorites } from '../../hooks/useFavorites';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { useSavedDrives } from '../../hooks/useSavedDrives';
 import { guardStoreForTools } from './toolSubjectPolicy';
+import { brief } from './briefSchema';
 import type { ChatWork } from './chatWork';
+import pluginGuide from './skills/plugins/SKILL.md?raw';
 import { columnsForModel, placeTable } from './placeTable';
 import { announceCheckedApp } from '@chunks/AppPage/openedApps';
-
-/** From here on a try says that trying again does not help. */
-const MOST_FAILED_TRIES = 5;
 
 export const TOOL_NAMES = {
   SH: 'sh',
@@ -174,12 +176,15 @@ const OPENED_WHEN_MADE = [
   dataBrowser.classes.dashboard,
 ];
 
+/** How a plugin is written, without the line that makes it a document. */
+const PLUGIN_GUIDE = pluginGuide.replace(/^# .*\n+/, '').trim();
+
 const PARENT_OF_TABLE =
-  'Subject of the app, folder or drive to create the table in. A table that an app needs goes under that app: only then can the app write to it. Defaults to the app you are making in this chat, and otherwise to the current drive.';
+  'Subject of the app, folder or drive to create it in. A table that an app needs goes under that app: only then can the app write to it. Defaults to the app you are making in this chat, else to the drive.';
 
 /** One column of a table, in the compact vocabulary `create_table` uses. */
 const columnSchema = z.object({
-  name: z.string().describe('The column (property) display name.'),
+  name: z.string(),
   type: z
     .enum([
       'text',
@@ -194,40 +199,32 @@ const columnSchema = z.object({
       'select',
     ])
     .describe(
-      "The column datatype. 'number' is whole numbers; use 'decimal' for money, prices, hours and measurements. Use 'select' for an enum/tag column; provide its `options`. Use 'relation' for a link to another resource.",
+      "'number' is whole numbers; use 'decimal' for money, prices, hours and measurements. 'select' is a choice from `options`, 'relation' a link to another resource.",
     ),
   options: z
     .array(z.string())
     .optional()
-    .describe(
-      "For 'select' columns only: the allowed tag options, e.g. ['Todo','Doing','Done'].",
-    ),
+    .describe("Of a 'select' column, e.g. ['Todo','Doing','Done']."),
   multiple: z
     .boolean()
     .optional()
     .describe(
-      "For 'select' and 'relation' columns: true when one row can have several (labels, the people a cost is for). By default it has one.",
+      "For 'select' and 'relation': one row can have several (labels, the people a cost is for).",
     ),
-  min: z
-    .number()
-    .optional()
-    .describe("For 'number' and 'decimal' columns: the lowest value allowed."),
-  max: z
-    .number()
-    .optional()
-    .describe("For 'number' and 'decimal' columns: the highest value allowed."),
+  min: z.number().optional().describe('The lowest number allowed.'),
+  max: z.number().optional().describe('The highest number allowed.'),
   targetClass: z
     .string()
     .optional()
     .describe(
-      "For 'relation' columns: the class the link points at (a class URL or #ref), so the cell picks from that class instead of searching everything.",
+      "Of a 'relation' column: the class (URL or #ref) that the cell picks from. Without it, it searches everything.",
     ),
   description: z.string().optional(),
   default: z
     .union([z.string(), z.number(), z.boolean()])
     .optional()
     .describe(
-      "The value a new row starts with. For a 'select' column, one of its `options`, e.g. 'Todo', so a task added from a calendar or grid still lands in the board's Todo lane.",
+      "The value a new row starts with. Of a 'select' column, one of its `options`: a task added in a calendar then still lands in the Todo lane of the board.",
     ),
 });
 
@@ -264,7 +261,7 @@ const aggregateSchema = z.object({
     .string()
     .optional()
     .describe(
-      "A computed column of this view to aggregate instead of a stored column, by its name (e.g. 'Duration'). The server evaluates it per row, so a sum of durations or of quantity × price covers every matching row.",
+      "A computed column of this view to aggregate instead, by its name (e.g. 'Duration').",
     ),
   row: z
     .number()
@@ -312,16 +309,9 @@ const quickAddSchema = z.object({
       z.object({
         kind: z
           .enum(['setNow', 'setValue', 'toggle', 'increment'])
-          .describe(
-            'Same verbs as a row action, applied to the new row: setNow stamps the moment the button was pressed, setValue presets a status, toggle starts it ticked, increment starts it at the step.',
-          ),
-        column: z.string().describe('The column to set, by name.'),
-        value: z
-          .union([z.string(), z.number()])
-          .optional()
-          .describe(
-            "For 'setValue' the option name (or literal); for 'increment' the amount.",
-          ),
+          .describe('As in `rowActions`, applied to the new row.'),
+        column: z.string().describe('By name.'),
+        value: z.union([z.string(), z.number()]).optional(),
       }),
     )
     .optional()
@@ -448,7 +438,7 @@ const viewConfigShape = {
     .array(filterSchema)
     .optional()
     .describe(
-      'Which rows the view shows, combined with AND. Totals and counts follow these, so a filtered view describes exactly what it shows.',
+      'Which rows the view shows, combined with AND. Totals follow these.',
     ),
   columns: z
     .array(z.string())
@@ -466,24 +456,22 @@ const viewConfigShape = {
     .array(derivedColumnSchema)
     .optional()
     .describe(
-      'Computed columns, shown next to the stored ones but read off each row rather than out of it. Use these instead of asking for a renderer: a duration, a days-since, an amount and a next-due date are all configuration.',
+      'Computed columns, shown next to the stored ones: a duration, days since, an amount, a next due date.',
     ),
   quickAdd: quickAddSchema
     .optional()
     .describe(
-      'A button above the rows that creates one — the widget a personal app is mostly used through. Replaces the whole spec when given.',
+      'A button above the rows that creates one. Replaces the one there was.',
     ),
   rowActions: z
     .array(rowActionSchema)
     .optional()
-    .describe(
-      'Buttons this view puts on every row — the thing a person presses constantly. A closed set of patches, so each press is an ordinary commit: rights-checked, synced and in history. Replaces the whole list when given.',
-    ),
+    .describe('Buttons on every row. Replaces the whole list.'),
   aggregates: z
     .array(aggregateSchema)
     .optional()
     .describe(
-      'Totals shown under the rows. Computed by the server over EVERY row the view matches (filters included, paging excluded), so these are exact on a table of any size — never ask for rows in order to add them up yourself.',
+      'Totals under the rows, over EVERY row the view matches: never read rows in order to add them up yourself.',
     ),
   breakdownColumn: z
     .string()
@@ -514,6 +502,9 @@ interface UseAtomicMCPToolsProps {
    * the Flutter app's, whose host does its own navigation.
    */
   work?: ChatWork;
+  /** Whether the assistant has `read_skill`. How a plugin is written is a skill;
+   *  without it, `create_plugin` tells it itself. */
+  skills?: boolean;
 }
 
 export function useAtomicMCPTools({
@@ -521,6 +512,7 @@ export function useAtomicMCPTools({
   editModel,
   hosted = false,
   work,
+  skills = false,
 }: UseAtomicMCPToolsProps) {
   const ownStore = useStore();
   const openAppSetup = useAppSetup();
@@ -590,8 +582,8 @@ export function useAtomicMCPTools({
   const { verifyApp, tryApp } = useAppVerifier();
   /** Code that is being written. A model may ask to try it in the same turn. */
   const writing = useRef<Promise<unknown>>(Promise.resolve());
-  /** How often each app failed a try since its code last changed. */
-  const failedTries = useRef(new Map<string, number>());
+  const [lastPass] = useState(() => new LastPass());
+  const [failedTries] = useState(() => new FailedTries());
 
   /** Resolves a table reference and checks it really is a table. */
   const resolveTable = async (reference: string) => {
@@ -634,7 +626,9 @@ export function useAtomicMCPTools({
 
   /** Runs an app and, unless it is broken, opens it to people. */
   const checkApp = async (app: string) => {
-    const report = appCheckReport(await verifyApp(app, drive));
+    const verdict = await verifyApp(app, drive);
+    const report = appCheckReport(verdict);
+    lastPass.saw(app, verdict.seen);
 
     if (report.ran === 'ok' || report.ran === 'unknown')
       await setAppBuilding(store, drive, app, undefined);
@@ -724,29 +718,26 @@ export function useAtomicMCPTools({
         // A drive no server hosts has no vector index: the search falls back
         // to the local text index, which matches words, not meaning.
         description: store.semanticSearchIsLocal(drive)
-          ? 'Search for resources on this drive by the words they contain. This drive is not on a server, so this is a word search, not a semantic one: it does not understand the meaning of the query, and finds only resources containing its words. Use a few distinctive words (names, terms) rather than a question, and try synonyms when nothing comes back. The results include the text that matched, not the whole resource. To get a complete picture you might need to fetch the full resource. text_query, if given, is searched instead of query.'
-          : 'Perform a hybrid semantic and/or text search for resources in the AtomicServer Database. This is more powerful than regular search as it understands the meaning of the query. The results only include the **first** relevant chunk of the resource that matches the query. To get a complete picture you might need to fetch the full resource. If your search requires more specific results use the optional text_query parameter to bias the results towards the text',
+          ? 'Search for resources on this drive by the words they contain. This drive is not on a server, so this is a word search, not a semantic one. Use a few distinctive words (names, terms) rather than a question, and try synonyms when nothing comes back. Gives the text that matched, not the whole resource. text_query, if given, is searched instead of query.'
+          : 'Search for resources by the meaning of the query. Gives only the **first** chunk of a resource that matches, not the whole resource.',
         inputSchema: z.object({
-          query: z.string().describe('A semantic text query to search for.'),
+          query: z.string(),
           text_query: z
             .string()
             .optional()
             .describe(
-              "Additional text query to bias the search towards resources containing this text. Useful for searching through code or looking for specific names or id's",
+              'Biases the results towards resources containing this text: a name, an id, code.',
             ),
           description: z
             .string()
             .describe(
-              'A short one sentence description of the query to tell the user what you are doing. For example: "Looking at your todo\'s" or "Searching for x',
+              'One short sentence that tells the user what you are doing, for example "Looking at your todos".',
             ),
-          limit: z
-            .number()
-            .describe('The max number of results to return. Range 1 - 50')
-            .default(10),
+          limit: z.number().describe('1 - 50').default(10),
           parents: z
             .array(z.string())
             .describe(
-              "A list of subjects of resources to scope the search to. This should be a list of ancestors of the resources you're looking for. Only use this parameter if you are looking in a specific drive or folder.",
+              'Subjects of the drives or folders to search in. Defaults to the current drive.',
             )
             .optional(),
         }),
@@ -767,7 +758,7 @@ export function useAtomicMCPTools({
           query: z
             .string()
             .describe(
-              'Words to look for in class and ontology names and descriptions, e.g. "invoice customer". Empty lists all classes.',
+              'Words from class and ontology names and descriptions, e.g. "invoice customer".',
             ),
           limit: z
             .number()
@@ -863,10 +854,7 @@ export function useAtomicMCPTools({
 
 Read the current body first: \`cat --text SUBJECT\` in \`sh\` prints it as Markdown, and an attached resource shows it as \`_documentContent\` (TipTap XML). Use that as the source of truth for existing text and structure.
 
-A simple model will use it to apply the edit to the document. You should make it clear what the edit is but still make sure not to write too much unchanged text.
-The edit should be specified using an XML like syntax: include context in a \`<unchanged-text>\` tag, and the change in an \`<edit>\` tag.
-
-For example:
+A simpler model applies the edit. Write the context in an \`<unchanged-text>\` tag and the change in an \`<edit>\` tag, for example:
 
 \`\`\`xml
 <unchanged-text>
@@ -878,11 +866,8 @@ The following points need addressing:
 </edit>
 \`\`\`
 
-If you are editing text in multiple places you can add multiple \`<edit>\` elements but each edit element should always be preceded by a \`<unchanged-text>\` element that contains the unchanged text.
-When you are appending something to a line use the \`type="inline"\` attribute on the \`<edit>\` element, otherwise use \`type="block"\`.
-Try to repeat as few lines of the unchanged text as possible to convey the change.
-However there should be enough unchanged text to help the smaller model figure out where the edit should be applied.
-NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` element to indicate their absence. If you do, the smaller model may delete these lines.`,
+With changes in several places, put an \`<unchanged-text>\` before every \`<edit>\`. Use \`type="inline"\` to add to a line, otherwise \`type="block"\`.
+Repeat as few unchanged lines as possible, but enough to find the place. NEVER leave out text between two edits without an \`<unchanged-text>\` element: the simpler model may delete it.`,
         inputSchema: z.object({
           subject: z
             .string()
@@ -890,12 +875,12 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
           instruction: z
             .string()
             .describe(
-              "A single sentence instruction describing what you are going to do for the sketched edit. This is used to assist the less intelligent model in applying the edit. Please use the first person to describe what I am going to do. Don't repeat what I have said previously in normal messages. And use it to disambiguate uncertainty in the edit.",
+              'One sentence in the first person that says what the edit does, for the simpler model that applies it. Use it to take away doubt about the edit.',
             ),
           edit: z
             .string()
             .describe(
-              'Specify ONLY the precise lines of text that you wish to edit. **NEVER specify or write out unchanged text**. Instead, represent all unchanged text using the `<unchanged-text>` element.',
+              'The `<unchanged-text>` and `<edit>` elements, with only the lines that change in an `<edit>`.',
             ),
         }),
         execute: async ({ subject: subjectOrRef, instruction, edit }) => {
@@ -922,7 +907,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CONFIGURE_VIEW]: tool({
         description:
-          "Change an existing view in place: its kind, sort, filters, which columns it shows and in what order, its computed columns, its totals and their breakdown. Only the fields you pass are touched — everything else the view already has keeps working, so this is safe to call repeatedly while building something up. Read the current state first in `sh`: `cat TABLE` lists its views in `table-views`, and `cat VIEW` shows that view's `view-*` settings.",
+          "Change an existing view in place. Only the fields you pass are touched. Read the current state first in `sh`: `cat TABLE` lists its views in `table-views`, and `cat VIEW` shows that view's `view-*` settings.",
         inputSchema: z.object({
           table: z.string().describe('Subject (or #ref) of the table.'),
           view: z
@@ -960,19 +945,25 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.ADD_TABLE_COLUMNS]: tool({
         description:
-          "Add columns to an existing table. Creates the properties on the row class AND makes them visible in the views that keep an explicit column list — a column missing from that list is hidden, so adding a property alone is not enough. Returns each new column's property subject (and tag subjects for select columns), so no schema lookup is needed afterwards.",
-        inputSchema: z.object({
-          table: z.string().describe('Subject (or #ref) of the table.'),
-          columns: z
-            .array(columnSchema)
-            .describe('The columns to add. Names must not already be in use.'),
-          views: z
-            .array(z.string())
-            .optional()
-            .describe(
-              'Views to show the new columns in, by name or subject. Defaults to every view of the table.',
-            ),
-        }),
+          'Add columns to an existing table and show them in its views. Adding a property to the row class alone is not enough: a view with a column list hides what is not in it. Returns the subject of each new column and of its options.',
+        inputSchema: brief(
+          z.object({
+            table: z.string().describe('Subject (or #ref) of the table.'),
+            columns: z.array(columnSchema),
+            views: z
+              .array(z.string())
+              .optional()
+              .describe(
+                'Views to show the new columns in, by name or subject. Defaults to every view of the table.',
+              ),
+          }),
+          {
+            bare: {
+              columns:
+                'The columns to add, as in create_table. Names must not already be in use.',
+            },
+          },
+        ),
         execute: async ({ table: reference, columns, views: viewRefs }) => {
           try {
             const { table, tableClass } = await resolveTable(reference);
@@ -1018,14 +1009,12 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             .describe(
               "The template id, e.g. 'issue-tracker' or 'time-tracker'.",
             ),
-          name: z.string().describe('The display name of the new table.'),
+          name: z.string(),
           parent: z.string().optional().describe(PARENT_OF_TABLE),
           rows: z
             .array(z.record(z.string(), z.any()))
             .optional()
-            .describe(
-              "Optional initial rows, as in create_table: column name → value, plus 'name' for the row title.",
-            ),
+            .describe('First rows, as in create_table.'),
         }),
         execute: async ({ template: templateId, name, parent, rows }) => {
           try {
@@ -1071,17 +1060,25 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CREATE_DASHBOARD]: tool({
         description:
-          'Create a dashboard over existing tables in ONE call, when the user asks for an overview: a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist. Blocks are laid out left to right in twelfths automatically.',
-        inputSchema: z.object({
-          name: z.string().describe('The display name of the dashboard.'),
-          parent: z
-            .string()
-            .optional()
-            .describe(
-              'Subject of the folder or drive to create it in. Defaults to the current drive.',
-            ),
-          blocks: z.array(blockSpecSchema).describe('The blocks, in order.'),
-        }),
+          'Create a dashboard over existing tables in ONE call, when the user asks for an overview: a few numbers, a chart, and the list itself. A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist.',
+        inputSchema: brief(
+          z.object({
+            name: z.string(),
+            parent: z
+              .string()
+              .optional()
+              .describe(
+                'Subject of the folder or drive to create it in. Defaults to the current drive.',
+              ),
+            blocks: z.array(blockSpecSchema).describe('The blocks, in order.'),
+          }),
+          {
+            bare: {
+              'blocks.button':
+                "Required for a 'create' block: what its button does, as `quickAdd` in configure_view. Omit `field` for a press-only button, which is what a one-tap logger wants.",
+            },
+          },
+        ),
         execute: async ({ name, parent, blocks }) => {
           try {
             const result = await buildDashboardFromSpec(
@@ -1114,34 +1111,44 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CONFIGURE_BLOCK]: tool({
         description:
-          "Change one block of a dashboard in place. Only the fields you pass are touched, so setting a width cannot drop what the block measures — with one exception: pointing a block at a different `table` also clears its view, measure and chart column, because those named columns of the old table. Pass replacements in the same call. Read the current state first in `sh`: `cat DASHBOARD` lists its blocks in `dashboard-blocks`, and `cat BLOCK` shows that block's `block-*` settings.",
-        inputSchema: z.object({
-          dashboard: z.string().describe('Subject (or #ref) of the dashboard.'),
-          block: z
-            .string()
-            .describe('The block to change, by title or subject.'),
-          title: z.string().optional().describe('Rename the block.'),
-          table: z
-            .string()
-            .optional()
-            .describe('Point it at a different table (subject).'),
-          view: z
-            .string()
-            .optional()
-            .describe(
-              'A view of that table, by name — its filters scope the block.',
-            ),
-          measure: measureSchema.optional(),
-          chartBy: chartBySchema.optional(),
-          text: z
-            .string()
-            .optional()
-            .describe('For text blocks: the markdown body.'),
-          width: z
-            .number()
-            .optional()
-            .describe('Width in twelfths of the grid (1-12).'),
-        }),
+          "Change one block of a dashboard in place. Only the fields you pass are touched. Pointing a block at a different `table` also clears its view, measure and chart column: pass new ones in the same call. Read the current state first in `sh`: `cat DASHBOARD` lists its blocks in `dashboard-blocks`, and `cat BLOCK` shows that block's `block-*` settings.",
+        inputSchema: brief(
+          z.object({
+            dashboard: z
+              .string()
+              .describe('Subject (or #ref) of the dashboard.'),
+            block: z
+              .string()
+              .describe('The block to change, by title or subject.'),
+            title: z.string().optional().describe('Rename the block.'),
+            table: z
+              .string()
+              .optional()
+              .describe('Point it at a different table (subject).'),
+            view: z
+              .string()
+              .optional()
+              .describe(
+                'A view of that table, by name — its filters scope the block.',
+              ),
+            measure: measureSchema.optional(),
+            chartBy: chartBySchema.optional(),
+            text: z
+              .string()
+              .optional()
+              .describe('For text blocks: the markdown body.'),
+            width: z
+              .number()
+              .optional()
+              .describe('Width in twelfths of the grid (1-12).'),
+          }),
+          {
+            bare: {
+              measure: 'As in create_dashboard.',
+              chartBy: 'As in create_dashboard.',
+            },
+          },
+        ),
         execute: async ({
           dashboard: reference,
           block: blockRef,
@@ -1174,37 +1181,40 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       ...websiteWriteTools,
       [TOOL_NAMES.CREATE_APP]: tool({
         description: CREATE_APP_DESCRIPTION,
-        inputSchema: z.object({
-          name: z.string().describe('Display name of the app.'),
-          emoji: z
-            .string()
-            .describe(
-              'One emoji for the app, shown wherever it is listed. Pick something about what the app is FOR, not a generic 📱 or ✨.',
-            ),
-          rowNameSingular: z
-            .string()
-            .describe(
-              "What ONE of the app's records is called, in the user's words: 'Feeding session', 'Contact', 'Workout'. Never 'Item' or 'Record'. This names the class, and it is what the table's rows are called everywhere in the UI.",
-            ),
-          rowNamePlural: z
-            .string()
-            .describe(
-              "The plural of rowNameSingular: 'Feeding sessions', 'Contacts', 'Workouts'. This becomes the table's title, so it is what the user reads in the sidebar.",
-            ),
-          columns: z
-            .array(columnSchema)
-            .optional()
-            .describe(
-              "The fields of the app's rows, as in create_table. `name` is always there, so leave it out.",
-            ),
-          source: z
-            .string()
-            .optional()
-            .describe(
-              'The full JavaScript module, exporting `view({root, store})`. Leave it out: write it with update_app, once you have the subjects this returns.',
-            ),
-          description: z.string().optional(),
-        }),
+        inputSchema: brief(
+          z.object({
+            name: z.string().describe('Display name of the app.'),
+            emoji: z
+              .string()
+              .describe(
+                'One, about what the app is FOR, not a generic 📱 or ✨.',
+              ),
+            rowNameSingular: z
+              .string()
+              .describe(
+                "What ONE of the app's rows is called, in the user's words: 'Feeding session', 'Workout'. Never 'Item' or 'Record'.",
+              ),
+            rowNamePlural: z
+              .string()
+              .describe(
+                "Its plural, 'Feeding sessions': the title of the table, which the user reads in the sidebar.",
+              ),
+            columns: z.array(columnSchema).optional(),
+            source: z
+              .string()
+              .optional()
+              .describe(
+                'The full JavaScript module, exporting `view({root, store})`. Leave it out: write it with update_app, once you have the subjects this returns.',
+              ),
+            description: z.string().optional(),
+          }),
+          {
+            bare: {
+              columns:
+                "The fields of the app's rows, as in create_table. `name` is always there, so leave it out.",
+            },
+          },
+        ),
         execute: async ({
           name,
           emoji,
@@ -1240,6 +1250,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             };
 
             const created = await (work ? work.making(make(), drive) : make());
+            lastPass.starts(created.app);
 
             // The node needs the key to write as this app when nobody is
             // present. Reported rather than thrown: the app exists and works
@@ -1350,7 +1361,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             }));
             writing.current = update.catch(() => undefined);
             const { updated, report } = await update;
-            failedTries.current.delete(app);
+            failedTries.changed(app);
 
             return {
               app: shortenSubject(updated.app),
@@ -1409,21 +1420,24 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             await writing.current;
 
             const app = expandSubject(reference);
-            const report = await tryApp(app, drive, steps, abortSignal);
-            if (report.tried === 'ok') failedTries.current.delete(app);
+            const { seen, ...report } = await tryApp(
+              app,
+              drive,
+              steps,
+              abortSignal,
+            );
+            lastPass.saw(app, seen, { tried: true });
+
+            if (report.tried === 'ok') {
+              failedTries.passed(app);
+              const notSeen = lastPass.note(app);
+
+              return { ...report, ...(notSeen ? { notSeen } : {}) };
+            }
+
             if (report.tried !== 'failed') return { ...report };
 
-            const failed = (failedTries.current.get(app) ?? 0) + 1;
-            failedTries.current.set(app, failed);
-
-            return {
-              ...report,
-              ...(failed >= MOST_FAILED_TRIES
-                ? {
-                    next: `This is failed try ${failed} of the same code. Trying again will not change that. Change the app with update_app, or stop and tell the user what does not work.`,
-                  }
-                : {}),
-            };
+            return { ...report, ...failedTries.failed(app, report.steps) };
           } catch (e) {
             return { error: (e as Error).message };
           }
@@ -1529,8 +1543,11 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       [TOOL_NAMES.CREATE_PLUGIN]: tool({
         description:
           "Create or update a plugin: JavaScript that proposes changes for the user to review. Use this for imports from an external service, or any repeatable transformation of the user's data. " +
-          'For a new automation, pass its workspace and explicit connections (an empty array when none). Workspace association does not change permissions or start any job. For an attached automation draft, read it and the referenced integration first, then update that draft by passing its plugin subject. Preserve its event filters and automation-integrations references; do not replace the integration source or duplicate the draft. Use run_plugin to test, and leave change approval and automatic enablement to the user. Integrations can sync without automations; do not modify their sync schedule as part of automation authoring. ' +
-          "A plugin returns proposed Atomic changes. Manual preview runs do not execute integration writes, even when the automation has an automatic-action grant. It must `export function run(ctx)` returning `{ intents: [...], problems: [...] }`. Intents are the only way to change data: `{op:'create', localId, parent, isA:[classSubject], set:{[propertySubject]: value}}`, `{op:'set', subject, set:{...}}`, `{op:'remove', subject, properties:[...]}`, `{op:'destroy', subject}`. Refer to something the same run creates as `'local:<localId>'` — links resolve in any order. Default to nested app data: create app-owned tables and supporting resources beneath the plugin (`ctx.trigger.subject`), and rows beneath their table. The drive is an authorization scope, not the default parent for every imported record. Preserve explicitly selected existing destinations and shared resources; do not move them or populate the drive root unless the user asks. Property and class keys are full subjects; use find_schema or create a table first if you need them. Problems are `{severity:'error'|'warning', message}`; an error blocks the whole run. \n\nWhat ctx gives you: `ctx.trigger.at` (the ONLY clock — Date.now() is frozen to it and Math.random is seeded, so runs are reproducible), `ctx.http({method,url,headers,body})` returning `{status, body}`, `ctx.read(subject)`, `ctx.query(property, value)`. Server-side automations can also call `ctx.integration({connection, release, call:{action, arguments, id}})` for an explicitly referenced integration. Discover its named actions and pinned release first with list_integration_actions. Use a stable event-derived id for retries. Reads return provider data. In manual previews, writes return needs_review and require review on the integration connection. Scheduled and event runs can execute writes under an existing automatic-action grant. Never claim a prepared write was sent. App-scoped callers need an explicit connection/action grant. Grants are tied to the actual code and connection, expire after 30 days, and may require each write to be reviewed or allow automatic writes. The host suspends runs waiting for integration approval and resumes the same queued event after approval; completed calls reuse their receipts. Never enable a grant through an assistant tool. There is no fetch, no process, no filesystem. \n\nCredentials: put `'Bearer secret:<name>'` in a HEADER VALUE and the host substitutes the real value; the plugin never sees it. A `secret:` handle in a URL or body is refused. DECLARE every secret you use, or the user has to work out what to enter: `export const manifest = { secrets: [{ name: 'google', origin: 'https://www.googleapis.com', description: 'Google Calendar token' }] };` — the plugin page then shows one labelled field per declared secret, and the origin allowlist comes from this. `manifest` and `run` are the only exports that mean anything; anything else you export is ignored. You cannot store a secret yourself, so write the plugin, then tell the user to open it and fill in the fields. If the user wants this to happen regularly rather than on a button press, call schedule_plugin afterwards; `ctx.trigger.kind` is then `'cron'` instead of `'manual'`, and a scheduled run's changes wait for the user to review rather than being written.",
+          (skills
+            ? 'Read the `plugins` skill with read_skill FIRST: it says how the code works. '
+            : '') +
+          'Test it with run_plugin. You cannot store a secret or enable a grant: that is up to the user, on the plugin page. Never say that a prepared write was sent.' +
+          (skills ? '' : `\n\n${PLUGIN_GUIDE}`),
         inputSchema: z.object({
           name: z.string().describe('Display name of the plugin.'),
           source: z
@@ -1605,7 +1622,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.RUN_PLUGIN]: tool({
         description:
-          'Run a plugin and see what it proposes, WITHOUT writing anything. Use this after create_plugin to check your work, and again after each fix — the problems it returns are how you correct the plugin. Nothing is written: the user reviews and approves the changes themselves.',
+          'Run a plugin and see what it proposes, WITHOUT writing anything: the user reviews and approves the changes. Use this after create_plugin and after each fix.',
         inputSchema: z.object({
           plugin: z.string().describe('Subject of the plugin to run.'),
           sampleEvent: previewEventSchema
@@ -1678,15 +1695,13 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.SCHEDULE_PLUGIN]: tool({
         description:
-          "Run a plugin on a schedule, for a user who asked for something to happen regularly rather than when they press a button. A scheduled run FETCHES BUT DOES NOT WRITE — nobody is there to approve at 3am — so what it proposes waits on the plugin page until the user reviews it. Say so when you set one. The plugin sees `ctx.trigger.kind === 'cron'`. Minimum 60 seconds, and prefer much longer: a plugin hammering an API gets the user's credential rate-limited.",
+          "Run a plugin on a schedule, for a user who asked for something to happen regularly. A scheduled run FETCHES BUT DOES NOT WRITE: what it proposes waits on the plugin page until the user reviews it. Say so when you set one. At least 60 seconds, and prefer much longer: an API may limit the user's credential.",
         inputSchema: z.object({
           plugin: z.string().describe('Subject of the plugin.'),
           intervalSeconds: z
             .number()
             .nullable()
-            .describe(
-              'How often to run, in seconds. Use 3600 for hourly, 86400 for daily. Pass null to stop running it on a schedule.',
-            ),
+            .describe('86400 is daily. null stops the schedule.'),
         }),
         execute: async ({ plugin, intervalSeconds }) => {
           try {
@@ -1772,7 +1787,12 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       [TOOL_NAMES.CONFIGURE_FORM_FIELD]: tool({
         description:
           'Add a question/layout block (omit field), edit label, required flag, compatible presentation, options, or form-owned choice Tags, or remove it. Read describe_form first. Reuse Tag subjects when renaming choices to preserve past answers. Removal preserves Properties, Tags and response data. Shared table columns are never changed. Conditions/options sources are inspected here but edited in the builder.',
-        inputSchema: configureFormFieldSchema,
+        inputSchema: brief(configureFormFieldSchema, {
+          sameAs: {
+            options:
+              'Shallow patch of the `options` of a field, as in create_form: omitted keys stay unchanged, null removes a key.',
+          },
+        }),
         execute: async config => {
           try {
             return shortenRefsDeep(
@@ -1928,37 +1948,42 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CREATE_TABLE]: tool({
         description:
-          'Check list_table_templates FIRST — a template that fits brings tested columns and views with it, and adapting one is both less work and a better result than deriving the same thing from scratch. Use this when none fits. Create a fully-configured table in ONE call: its row Class, all columns, any saved views (table, kanban, calendar or timer) including their computed columns, and optionally its initial rows. Prefer this over creating the class, properties, table and rows separately. The response contains everything needed for follow-up work — the table subject, and per column its property subject plus (for select columns) each tag option subject — so you never need to look the schema up afterwards.',
-        inputSchema: z.object({
-          name: z.string().describe('The display name of the table.'),
-          parent: z.string().optional().describe(PARENT_OF_TABLE),
-          columns: z
-            .array(columnSchema)
-            .describe(
-              'The columns of the table. A `name` title column is always added automatically, so do not include it.',
-            ),
-          views: z
-            .array(
-              z.object({
-                name: z.string(),
-                ...viewConfigShape,
-                default: z
-                  .boolean()
-                  .optional()
-                  .describe('Whether this is the view shown by default.'),
-              }),
-            )
-            .optional()
-            .describe(
-              'Optional saved views. Omit for a plain table with the default view.',
-            ),
-          rows: z
-            .array(z.record(z.string(), z.any()))
-            .optional()
-            .describe(
-              'Optional initial rows to insert, created in this same call. Each row is an object mapping column name → value, plus \'name\' for the row title. For \'select\' columns use the tag option name, e.g. { "name": "Acme Corp", "Status": "Lead" }. Prefer this over creating the rows one by one.',
-            ),
-        }),
+          'Create a table in ONE call: its row class, columns, saved views and first rows. Check list_table_templates FIRST and use this when none fits. Returns the subjects of the table, of each column and of the options of a select column, so you never need to look the schema up afterwards.',
+        inputSchema: brief(
+          z.object({
+            name: z.string(),
+            parent: z.string().optional().describe(PARENT_OF_TABLE),
+            columns: z
+              .array(columnSchema)
+              .describe(
+                'A `name` title column is always there, so leave it out.',
+              ),
+            views: z
+              .array(
+                z.object({
+                  name: z.string(),
+                  ...viewConfigShape,
+                  default: z
+                    .boolean()
+                    .optional()
+                    .describe('Whether this is the view shown by default.'),
+                }),
+              )
+              .optional(),
+            rows: z
+              .array(z.record(z.string(), z.any()))
+              .optional()
+              .describe(
+                'First rows: column name → value, plus `name` for the title. A select column takes the name of an option, e.g. { "name": "Acme Corp", "Status": "Lead" }.',
+              ),
+          }),
+          {
+            bare: {
+              views:
+                'Saved views, each as in configure_view. Omit for a plain table.',
+            },
+          },
+        ),
         execute: async ({ name, parent, columns, views, rows }) => {
           try {
             const { built: result, ...placed } = await newTable(
@@ -1969,6 +1994,8 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                   store,
                   {
                     name,
+                    // Else a button of an app says "Add Row".
+                    rowName: singularize(name),
                     columns,
                     // A view that doesn't say how it lays out its rows is a grid.
                     views: views?.map(view => ({

@@ -500,6 +500,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
 
   const { tools: atomicTools } = useAtomicMCPTools({
     work,
+    skills: selectedAgent.skillsEnabled,
     editModel: activeModel,
     // A voice task by someone who chose Ollama stays on Ollama, edits included.
     hosted:

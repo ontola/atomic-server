@@ -194,10 +194,6 @@ msgid "System Prompt"
 msgstr "Prompt del Sistema"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
-msgid "The system prompt that defines how the agent behaves. You can use the following placeholders: {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
-msgstr "El mensaje del sistema que define el comportamiento del agente. Puedes usar los siguientes marcadores de posición: {{timestamp}} - la fecha y hora actuales, {{drive}} - el tema de la unidad actual, {{drive-structure}} - un árbol de recursos en la unidad, {{custom-classes}} - una lista de clases definidas en la unidad actual."
-
-#: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "Atomic Data Access"
 msgstr "Acceso a Datos Atómicos"
 
@@ -843,6 +839,7 @@ msgstr "Crear cuenta y aceptar"
 msgid "I already have an account"
 msgstr "Ya tengo una cuenta"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -1781,6 +1778,7 @@ msgstr "Editar valor"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
@@ -2105,6 +2103,8 @@ msgstr "Solicitud de escritura"
 msgid "Deny"
 msgstr "Denegar"
 
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Allow"
@@ -2241,6 +2241,8 @@ msgstr "Nueva propiedad"
 #: ../table-page/src/TablePage/PropertyForm/PropertyForm.tsx
 #: src/components/forms/FilePicker/FilePicker.tsx
 #: src/components/forms/InputLocalizedText.tsx
+#: src/components/forms/InputOptions.tsx
+#: src/components/forms/InputOptions.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
@@ -2562,10 +2564,12 @@ msgstr "Este recurso tiene <0/> hijos"
 #. 0: label
 #. 0: label
 #. 0: title
+#. 0: edited.title
 #. 0: property.shortname
 #: ../table-page/src/TablePage/EditorCells/JSONCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MarkdownCell.tsx
 #: src/components/forms/EditFormDialog.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Edit {0}"
 msgstr "Editar {0}"
@@ -7587,6 +7591,7 @@ msgstr "El modelo seleccionado no está en la lista de modelos sin retención de
 msgid "<0/> Copy link"
 msgstr "<0/> Copiar enlace"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -7882,6 +7887,9 @@ msgstr "{0} más a través de {1} <0/>"
 msgid "Show"
 msgstr "Mostrar"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Remove access"
 msgstr "Quitar acceso"
@@ -9299,6 +9307,7 @@ msgstr "Tu cuenta no ha podido desbloquear esta copia de seguridad."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "Ese inicio de sesión ha caducado. Elige una opción para empezar de nuevo."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "No se ha podido acceder a tu cuenta. Comprueba tu conexión y vuelve a intentarlo."
@@ -10549,7 +10558,9 @@ msgid "Showing the largest {0} groups"
 msgstr "Se muestran los {0} grupos más grandes"
 
 #. 0: rowName.toLowerCase()
+#. 0: klass.title
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 msgid "New {0}"
 msgstr "Nuevo {0}"
 
@@ -17499,10 +17510,6 @@ msgstr "Buscando tus servidores…"
 msgid "From the drive “{0}”"
 msgstr "De la unidad «{0}»"
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Es posible que otra persona haya creado esta aplicación. Una vez abierta, puede leer todo lo que tú puedes leer, también en tus otras unidades. Ábrela solo si confías en quien la creó."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
 msgstr "Organiza datos en filas, tableros y otras vistas."
@@ -18530,10 +18537,6 @@ msgstr "¿Abrir «{0}» de nuevo?"
 msgid "The code of this app changed since you last opened it."
 msgstr "El código de esta aplicación ha cambiado desde la última vez que la abriste."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Una vez abierta, puede leer todo lo que tú puedes leer, también en tus otras unidades. Ábrela solo si confías en quien la cambió."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18794,6 +18797,7 @@ msgstr "Puede que lo que acabas de hacer no haya funcionado."
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "The model was stopped halfway, because its answer got too long."
 msgstr "El modelo se detuvo a mitad de camino porque su respuesta era demasiado larga."
+
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "Necesitas el secreto de esa identidad o un dispositivo que la tenga."
@@ -18817,3 +18821,187 @@ msgstr "No está en este dispositivo ni en el servidor. Puede que se haya elimin
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "No está en este dispositivo y su unidad no tiene un servidor al que preguntar. Puede que se haya eliminado o que otro dispositivo aún tenga que sincronizarla."
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can't change {1}"
+msgstr "{0} no puede cambiar {1}"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} change {1}?"
+msgstr "¿Permitir que {0} cambie {1}?"
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Don't allow"
+msgstr "No permitir"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
+msgstr "{0} quiere cambiar filas en {1} ({2}), pero tú no puedes editar esa tabla. Pide acceso a alguien que pueda."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
+msgstr "{0} quiere cambiar filas en {1} ({2}). Otra persona hizo esta aplicación y solo ella puede permitirlo. Pídele que abra la aplicación y haga esto una vez."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then add, change and delete rows in {1} ({2})."
+msgstr "{0} podrá entonces añadir, cambiar y eliminar filas en {1} ({2})."
+
+#. 0: appTitle; 1: place.table
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Asked by {0}, for the table {1}"
+msgstr "Solicitado por {0}, para la tabla {1}"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Ábrela solo si confías en quien la cambió."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Puede que otra persona haya creado esta aplicación."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Ábrela solo si confías en quien la creó."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "Puede leer sus propios datos y lo que ya le has permitido leer. Te pregunta antes de leer cualquier otra cosa."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "Puede leer sus propios datos, «{0}» con todo su contenido y lo que ya le has permitido leer. Te pregunta antes de leer cualquier otra cosa."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "«{0}» quiere leer todo el drive «{1}», con todo su contenido."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "«{0}» quiere leer «{1}» y todo su contenido."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Después, la app podrá leer lo que elijas y todo lo que contiene."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "What “{0}” can read and change"
+msgstr "Lo que «{0}» puede leer y cambiar"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Only its own data. When it needs anything else of yours, you are asked first."
+msgstr "Solo sus propios datos. Cuando necesite algo más tuyo, primero se te pregunta."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Besides its own data:"
+msgstr "Además de sus propios datos:"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Everything that you can read"
+msgstr "Todo lo que tú puedes leer"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, and add, change and delete rows"
+msgstr "Puede leer, y añadir, cambiar y eliminar filas"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, on this device"
+msgstr "Puede leer, en este dispositivo"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} read and change {1}?"
+msgstr "¿Permitir que {0} lea y cambie {1}?"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then read everything in {1} ({2}), and also add, change and delete rows in it."
+msgstr "{0} podrá entonces leer todo lo que hay en {1} ({2}), y también añadir, cambiar y eliminar filas."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "It can't change the columns of the table or who has access. You can take this back in the menu of the app, under “What it can read and change”."
+msgstr "No puede cambiar las columnas de la tabla ni quién tiene acceso. Puedes retirarlo en el menú de la aplicación, en «Lo que puede leer y cambiar»."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read and change"
+msgstr "Lo que puede leer y cambiar"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read and change"
+msgstr "Ver y retirar lo que dejas leer y cambiar a esta aplicación"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
+msgstr "Puedes retirarlo más tarde: elige «Lo que puede leer y cambiar» en el menú de la aplicación."
+
+#: ../data-browser/src/chunks/AI/AgentConfig.tsx
+msgid "The system prompt that defines how the agent behaves. You can use the following placeholders: {{date}} - the current day, {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
+msgstr "El mensaje del sistema que define el comportamiento del agente. Puedes usar los siguientes marcadores de posición: {{date}} - el día actual, {{timestamp}} - la fecha y hora actuales, {{drive}} - el tema de la unidad actual, {{drive-structure}} - un árbol de recursos en la unidad, {{custom-classes}} - una lista de clases definidas en la unidad actual."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
+msgstr "Ningún servidor aloja esta unidad, así que este sitio web no se puede publicar. Puedes seguir editándolo y ver la vista previa."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
+msgstr "La publicación de sitios web no está activada en este servidor. Puedes seguir editando este sitio web y ver la vista previa."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Una parte de esta aplicación no está guardada en este dispositivo y no se pudo contactar con su servidor. Inténtalo de nuevo cuando tengas conexión."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Una parte de esta aplicación no está guardada en este dispositivo y su unidad no tiene un servidor al que preguntar. Otro dispositivo aún tiene que sincronizarla."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Una parte de esta aplicación no está guardada en este dispositivo y esta cuenta no puede leerla. Pide a su propietario que la comparta contigo."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Una parte de esta aplicación no está guardada en este dispositivo y no se pudo encontrar. Puede que se haya eliminado."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Esta aplicación aún no está completa en este dispositivo"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Código del correo"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Iniciando sesión"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "Hemos enviado un correo a <0/>. Abre el enlace que contiene o escribe el código aquí. El código funciona durante 10 minutos."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Sending"
+msgstr "Enviando"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Enviar un correo nuevo"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Ese código no es correcto. Revisa el correo e inténtalo de nuevo."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Este código ya no funciona. Pide un correo nuevo."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "No se pudo iniciar sesión con el código. Inténtalo de nuevo."

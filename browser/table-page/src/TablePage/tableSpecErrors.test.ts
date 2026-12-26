@@ -68,6 +68,41 @@ describe('a table spec with a mistake in it', () => {
     );
   });
 
+  it.each([
+    ['takes the table away when a view fails', undefined, true],
+    ['keeps a table that was handed over', vi.fn(async () => {}), false],
+  ])('%s', async (_, onTable, gone) => {
+    const destroyed: string[] = [];
+    const store = {
+      getResource: async () => ({ props: {}, get: () => undefined }),
+      newResource: async ({ isA }: { isA: string }) => {
+        if (isA === dataBrowser.classes.view) throw new Error('offline');
+
+        return {
+          subject: isA,
+          get: () => undefined,
+          save: async () => {},
+          destroy: async () => void destroyed.push(isA),
+        };
+      },
+    } as unknown as Store;
+
+    await expect(
+      buildTableFromSpec(
+        store,
+        {
+          name: 'Taken',
+          columns: [],
+          views: [{ name: 'Alles', kind: 'table' }],
+        },
+        { parent: 'app', driveSubject: 'd', addToOntology: vi.fn(), onTable },
+      ),
+    ).rejects.toThrow('offline');
+    expect(destroyed.includes(dataBrowser.classes.table)).toBe(gone);
+    if (onTable) expect(onTable).toHaveBeenCalledOnce();
+    if (onTable) expect(destroyed).toEqual([]);
+  });
+
   it('says which columns can hold several values', async () => {
     const columns = [{ name: 'Gasten', type: 'text', multiple: true }] as const;
     const message =

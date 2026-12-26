@@ -6,8 +6,10 @@ import {
 } from '@tomic/plugin';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { ViewChanges } from '@helpers/extensions/viewApply';
+import { withCreatedBy } from '@helpers/extensions/createdBy';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import { viewSession } from '@helpers/extensions/viewSession';
+import { storedValues } from '@helpers/extensions/computedValues';
 import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
 // @wc-ignore-file
 import {
@@ -204,6 +206,17 @@ export class LegacyViewAdapter {
       return true;
 
     return this.grants().includes('edit-schema') && this.inSchema(subject);
+  }
+
+  /** Throws when this view may not read `subject`, after asking the person. */
+  public async requireRead(subject: string): Promise<void> {
+    const resource = await this.store.getResource(subject);
+
+    if (
+      !(await this.canPluginReadResource(resource)) &&
+      !(await this.requestReadPermission(subject))
+    )
+      throw new Error('App does not have access to this resource.');
   }
 
   private grants(): string[] {
@@ -646,7 +659,7 @@ export class LegacyViewAdapter {
     return {
       kind: 'packaged',
       root: this.context.resource.subject,
-      classes:
+      readRoots:
         (this.context.resource.props[core.properties.isA] as string[]) ?? [],
       agent: this.pluginResource.get(server.properties.pluginAgent),
     };
@@ -702,7 +715,10 @@ export function resourceToUIPluginResource(
     subject: resource.subject,
     title: resource.title,
     loading: false,
-    props: entriesToJSONRecord(resource.getEntries()),
+    props: withCreatedBy(
+      resource,
+      entriesToJSONRecord(storedValues(resource.getEntries())),
+    ),
   };
 }
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
 import { core, Resource, server, Store, StoreContext } from '@tomic/react';
 import { buildTheme } from '../../styling';
+import { CustomContextItemsProvider } from '@tomic/resource-ui/components/ResourceContextMenu/CustomContextItemsContext';
 import { AppPage } from './index';
 
 const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
@@ -86,7 +87,9 @@ async function open(app: Resource) {
   const page = () => (
     <StoreContext.Provider value={store}>
       <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-        <AppPage resource={store.resources.get(APP)!} />
+        <CustomContextItemsProvider>
+          <AppPage resource={store.resources.get(APP)!} />
+        </CustomContextItemsProvider>
       </ThemeProvider>
     </StoreContext.Provider>
   );

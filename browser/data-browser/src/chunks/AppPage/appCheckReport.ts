@@ -1,13 +1,11 @@
 // @wc-ignore-file
 import type { AppVerdict } from './appCheck';
-
-/** `.set()` alone keeps nothing, and says nothing. */
-export const unsavedNote = (what: string[]) =>
-  `Set with .set() and not saved: ${what.join(', ')}. That is right for a form that is still open or was cancelled. Otherwise the change is lost: call \`await row.save()\`.`;
-
-/** What a model has to know about rows that nobody typed. */
-export const madeUpNote = (tables: string[]) =>
-  `The rows of ${tables.map(name => `"${name}"`).join(', ')} are made up here, from the columns alone ("Example 1", 1, a date). The user's rows are other ones: do not tell the user what these show, and do not write code for them.`;
+import {
+  asksNote,
+  brokenWithRows,
+  madeUpNote,
+  unsavedNote,
+} from './appTrySteps.js';
 
 /**
  * Turns the result of running an app into something a model will act on.
@@ -21,9 +19,10 @@ export const madeUpNote = (tables: string[]) =>
 export function appCheckReport(
   check: AppVerdict,
 ): Record<string, string | string[]> {
-  const madeUp: Record<string, string> = check.madeUp
-    ? { madeUp: madeUpNote(check.madeUp) }
-    : {};
+  const madeUp: Record<string, string> = {
+    ...(check.madeUp ? { madeUp: madeUpNote(check.madeUp) } : {}),
+    ...(check.asksFor ? { asksUser: asksNote(check.asksFor) } : {}),
+  };
 
   if (check.verdict === 'unknown') {
     return { ran: 'unknown', note: check.message, ...madeUp };
@@ -80,6 +79,7 @@ export function appCheckReport(
   return {
     ran: 'ok',
     checked: `It opened${check.pressed ? `, and pressing ${check.pressed === 1 ? 'its button' : `${check.pressed} buttons`} once threw nothing${check.left ? ` (${check.left} more not pressed)` : ''}` : '; no button was pressed'}. That says little: now do the main thing the user asked with try_app.`,
+    ...(check.withRows ? { withRows: brokenWithRows(check.withRows) } : {}),
     ...seen,
   };
 }

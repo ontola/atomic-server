@@ -1,4 +1,4 @@
-import { Core, JSONValue, useResource } from '@tomic/react';
+import { Core, JSONValue, useResource, useStore } from '@tomic/react';
 import { useState, useCallback, type JSX } from 'react';
 import { Button } from '@tomic/ui/components/Button';
 import {
@@ -23,6 +23,12 @@ export interface NewFormDialogProps extends NewFormProps {
   parent: string;
   onSaveClick: (subject: string) => void;
   onCancel: () => void;
+  /** Only the columns of the class, by the names a table shows, for somebody
+   *  who does not know Atomic Data. */
+  simple?: boolean;
+  /** Changes this resource instead of making one: `initialProps` are the
+   *  values it had. Until Save, and after Cancel, it is as it was. */
+  edits?: string;
 }
 
 /** Form for instantiating a new Resource from some Class in a Modal / Dialog view */
@@ -32,8 +38,12 @@ export const NewFormDialog = ({
   initialProps,
   onSaveClick,
   parent,
+  simple,
+  edits,
 }: NewFormDialogProps): JSX.Element => {
+  const store = useStore();
   const klass = useResource<Core.Class>(classSubject);
+  const edited = useResource(edits);
   const [subject, setSubject] = useState<string>();
   const [isFormValid, setIsFormValid] = useState(false);
   const { subjectErr, subjectValue, setSubjectValue, resource, initialized } =
@@ -50,10 +60,38 @@ export const NewFormDialog = ({
   }, []);
 
   const onResourceSave = useCallback(() => {
-    onSaveClick(resource.subject);
-  }, [onSaveClick, resource]);
+    onSaveClick(edits ?? resource.subject);
+  }, [onSaveClick, resource, edits]);
 
-  const [save, saving, error] = useSaveResource(resource, onResourceSave);
+  /** What was changed in the draft goes to the resource itself. */
+  const saveEdits = useCallback(async () => {
+    const target = await store.getResource(edits!);
+    const before = initialProps ?? {};
+
+    for (const property of new Set([
+      ...Object.keys(before),
+      ...(klass.props.requires ?? []),
+      ...(klass.props.recommends ?? []),
+    ])) {
+      const value = resource.get(property);
+      if (JSON.stringify(value) === JSON.stringify(before[property])) continue;
+      if (value === undefined) target.remove(property);
+      else await target.set(property, value);
+    }
+
+    await target.save();
+  }, [store, edits, initialProps, klass, resource]);
+
+  const [save, saving, error] = useSaveResource(
+    resource,
+    onResourceSave,
+    edits ? saveEdits : undefined,
+  );
+
+  const saveIfValid = (e: React.SyntheticEvent) => {
+    e.preventDefault();
+    if (isFormValid && !saving) save(e);
+  };
 
   if (!parent) {
     return <ErrorLook>No parent set</ErrorLook>;
@@ -74,17 +112,23 @@ export const NewFormDialog = ({
   return (
     <>
       <DialogTitle>
-        <NewFormTitle
-          classSubject={classSubject}
-          variant={NewFormTitleVariant.Dialog}
-        />
+        {simple ? (
+          <h1>{edits ? <>Edit {edited.title}</> : <>New {klass.title}</>}</h1>
+        ) : (
+          <NewFormTitle
+            classSubject={classSubject}
+            variant={NewFormTitleVariant.Dialog}
+          />
+        )}
       </DialogTitle>
       <DialogContent>
-        <SubjectField
-          error={subjectErr}
-          value={subjectValue}
-          onChange={setSubjectValue}
-        />
+        {!simple && (
+          <SubjectField
+            error={subjectErr}
+            value={subjectValue}
+            onChange={setSubjectValue}
+          />
+        )}
         {/* Key is required for re-rendering when subject changes */}
         <ResourceForm
           resource={resource}
@@ -93,6 +137,8 @@ export const NewFormDialog = ({
           variant={ResourceFormVariant.Dialog}
           onSave={onResourceSave}
           onValidationChange={handleValidationChange}
+          simple={simple}
+          onSubmit={simple ? saveIfValid : undefined}
         />
       </DialogContent>
       <DialogActions>

@@ -1,5 +1,6 @@
 // @wc-ignore-file
 import { signRequest, errorMessageFromResponse, type Store } from '@tomic/lib';
+import { driveHasServer } from '@helpers/driveData';
 
 export interface WebsitePackage {
   version: 1;
@@ -20,6 +21,15 @@ export interface HostingStatus {
     history: { deployment: string | null; actor: string; at: number }[];
   };
 }
+/** Websites cannot be published here. A normal state, not a failure to report. */
+export class HostingUnavailableError extends Error {
+  constructor(
+    readonly reason: 'no-server' | 'disabled',
+    message: string,
+  ) {
+    super(message);
+  }
+}
 /** Sign only the configured Atomic API origin. Never give a website the agent or its keys. */
 export async function hostingRequest<T>(
   store: Store,
@@ -30,6 +40,11 @@ export async function hostingRequest<T>(
   const agent = store.getAgent();
   const drive = store.getDrive();
   if (!agent || !drive) throw new Error('Sign in to your drive to publish.');
+  if (!driveHasServer(store, drive))
+    throw new HostingUnavailableError(
+      'no-server',
+      'No server hosts this drive.',
+    );
   const url = new URL(`/website-hosting${path}`, store.getServerUrl());
   url.searchParams.set('project', project);
   url.searchParams.set('drive', drive);
@@ -48,10 +63,18 @@ export async function hostingRequest<T>(
     redirect: 'error',
     body: payload,
   });
-  if (!result.ok)
-    throw new Error(
-      errorMessageFromResponse(await result.text(), result.status),
+
+  if (!result.ok) {
+    const message = errorMessageFromResponse(
+      await result.text(),
+      result.status,
     );
+    // Every server version names the missing setting in this refusal, so look
+    // for that name and not for the sentence around it.
+    if (result.status === 400 && message.includes('ATOMIC_WEBSITE_ORIGIN'))
+      throw new HostingUnavailableError('disabled', message);
+    throw new Error(message);
+  }
 
   return result.json() as Promise<T>;
 }

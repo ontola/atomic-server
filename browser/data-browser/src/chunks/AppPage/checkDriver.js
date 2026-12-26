@@ -185,7 +185,7 @@ export function driveCheck({
   function left() {
     const seen = new Map();
 
-    return [...document.querySelectorAll(BUTTONS)]
+    return [...within().querySelectorAll(BUTTONS)]
       .filter(isUsable)
       .map(element => {
         const label = labelOf(element);
@@ -303,7 +303,13 @@ const namesOfButton = element => [
   element.innerText,
   element.value,
   element.title,
+  // In English, of a part of the platform.
+  element.dataset.label,
 ];
+
+/** Where a person can press and type: in the form of the host, once open. */
+const within = () =>
+  document.querySelector('[data-check-form]') ?? document.body;
 
 /** What the app shows now. What is drawn on a canvas cannot be read. */
 function look() {
@@ -437,7 +443,7 @@ function stepTaker(settle, wait) {
         element.maxLength > 0 ? text.slice(0, element.maxLength) : text;
       if (text && !element.value)
         throw new Cannot(
-          `the field "${name}" is of type ${element.type} and does not take "${text}"${/date|time|month|week/.test(element.type) ? '. A date is written as 2026-12-31, a time as 18:30' : ''}`,
+          `the field "${name}" is of type ${element.type} and does not take "${text}"${/date|time|month|week/.test(element.type) ? '. A date is written as 2026-12-31, a time as 18:30, both as 2026-12-31 18:30' : ''}`,
         );
     }
 
@@ -599,7 +605,8 @@ function choose(select, text) {
         options.map(each => clean(each.text)),
       )}`,
     );
-  select.value = option.value;
+  if (select.multiple) option.selected = true;
+  else select.value = option.value;
 }
 
 /** Only the events: the real focus belongs to the person, who may be typing. */
@@ -697,7 +704,7 @@ function pick(wanted, named) {
 
 /** A button, or else anything that is called or says exactly that. */
 function findPressable(label) {
-  const buttons = [...document.querySelectorAll(BUTTONS)]
+  const buttons = [...within().querySelectorAll(BUTTONS)]
     .filter(isShown)
     .map(element => ({
       element,
@@ -711,7 +718,7 @@ function findPressable(label) {
   if (pick(label, buttons))
     throw new Missing(`"${label}" is there, but it is disabled`);
 
-  const others = [...document.body.querySelectorAll('*')]
+  const others = [...within().querySelectorAll('*')]
     .filter(isShown)
     .map(element => ({
       element,
@@ -756,7 +763,7 @@ function findPressable(label) {
 }
 
 function fields() {
-  return [...document.querySelectorAll(FIELDS)]
+  return [...within().querySelectorAll(FIELDS)]
     .filter(isShown)
     .map(element => {
       const names = [

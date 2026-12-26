@@ -13,7 +13,10 @@ import { FrameBridge } from '../../helpers/extensions/FrameBridge';
 import { viewSession } from '../../helpers/extensions/viewSession';
 
 const effects = vi.hoisted(() => ({ fetch: vi.fn(), download: vi.fn() }));
-vi.mock('@tomic/react', () => ({ useStore: () => ({}) }));
+vi.mock('@tomic/react', async importOriginal => ({
+  core: (await importOriginal<typeof import('@tomic/react')>()).core,
+  useStore: () => ({}),
+}));
 vi.mock('@components/LocaleContext', () => ({
   useLocale: () => ({ locale: 'en' }),
 }));
@@ -84,6 +87,7 @@ describe('frame-scoped import and export consent', () => {
           app: 'atomic:app',
           appTitle: 'Example app',
           mayWriteUnder: async () => true,
+          requireRead: async () => undefined,
           frame: frameRef,
         }),
       );

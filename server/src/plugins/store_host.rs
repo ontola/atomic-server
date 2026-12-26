@@ -201,6 +201,34 @@ impl StoreApplyHost {
         }
     }
 
+    /// `may_write` for a change to an existing resource, or its deletion: a
+    /// grant on a table is for its rows (`atomic_lib::app_rights`).
+    async fn may_edit(&self, subject: &str) -> Result<(), String> {
+        self.may_write(subject).await?;
+        let (Some(key), Some(agent)) = (&self.signing_as, self.app_agent()?) else {
+            return Ok(());
+        };
+        let resource = self
+            .store
+            .get_resource(&subject.into())
+            .await
+            .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        atomic_lib::app_rights::refuse_table_itself(
+            self,
+            &self.store,
+            &resource,
+            &key.app,
+            agent.subject.as_str(),
+        )
+        .await
+        .inspect_err(|_| {
+            self.refusal_code.store(
+                atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
+                std::sync::atomic::Ordering::Relaxed,
+            )
+        })
+    }
+
     /// Replaces the rich-text body of `subject` with `markdown`, under the
     /// same rights as `set`. The whole body is replaced: the edit is made on
     /// the resource's existing Loro doc, so the old body stays in its
@@ -217,7 +245,7 @@ impl StoreApplyHost {
         if_version: Option<&str>,
     ) -> Result<(), String> {
         use atomic_lib::document_markdown::{body_version, write_document_text};
-        self.may_write(subject).await?;
+        self.may_edit(subject).await?;
 
         let mut resource = self
             .store
@@ -417,7 +445,7 @@ impl ApplyHost for StoreApplyHost {
     }
 
     async fn set(&mut self, subject: &str, prop_vals: HashMap<String, Json>) -> Result<(), String> {
-        self.may_write(subject).await?;
+        self.may_edit(subject).await?;
 
         let mut resource = self
             .store
@@ -453,7 +481,7 @@ impl ApplyHost for StoreApplyHost {
     }
 
     async fn remove(&mut self, subject: &str, properties: Vec<String>) -> Result<(), String> {
-        self.may_write(subject).await?;
+        self.may_edit(subject).await?;
         self.refuse_rights_outside_own_data(subject, properties.iter().map(String::as_str), None)
             .await?;
 
@@ -476,7 +504,7 @@ impl ApplyHost for StoreApplyHost {
     }
 
     async fn destroy(&mut self, subject: &str) -> Result<(), String> {
-        self.may_write(subject).await?;
+        self.may_edit(subject).await?;
 
         let mut resource = self
             .store

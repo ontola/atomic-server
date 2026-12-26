@@ -25,7 +25,7 @@ const out = resolve(
     ),
 );
 mkdirSync(out, { recursive: true });
-const { CHROME, STOP_FILE } = process.env;
+const { CHROME, STOP_FILE, KEEP } = process.env;
 
 if (CHROME && !existsSync(CHROME)) {
   console.error(`CHROME is not a file: ${CHROME}`);
@@ -58,6 +58,7 @@ const { status } = spawnSync(
       STARTED: String(started),
       // The tests run in another folder.
       ...(CHROME ? { CHROME: resolve(CHROME) } : {}),
+      ...(KEEP ? { ATOMIC_E2E_OUTPUT: join(out, 'server') } : {}),
       ...(STOP_FILE ? { STOP_FILE: resolve(STOP_FILE) } : {}),
     },
   },
@@ -65,4 +66,6 @@ const { status } = spawnSync(
 
 const summary = join(out, 'summary.md');
 if (existsSync(summary)) console.info(`\n${readFileSync(summary, 'utf8')}`);
+if (KEEP)
+  console.info(`To use what was made: sh ${join(out, 'open.sh')} <case>`);
 process.exitCode = status ?? 1;

@@ -1,6 +1,12 @@
 // @wc-ignore-file
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AppCheck, verdictOfFailure, type AppVerdict } from './appCheck';
+import {
+  AppCheck,
+  checkEmptyAndFilled,
+  verdictOfFailure,
+  type AppVerdict,
+  type FrameCheck,
+} from './appCheck';
 import { CHECK_NO_DATA_MESSAGE } from './checkBridge';
 
 const known = {
@@ -47,6 +53,7 @@ describe('AppCheck', () => {
     expect(check.verdict()).toEqual({
       verdict: 'broken',
       message: 'Pressing "Opslaan" threw: rij is not a function',
+      seen: [],
       stack: 'at save (app.js:9)',
       shows: 'Schaak Opslaan',
       pressed: 2,
@@ -230,5 +237,73 @@ describe('verdictOfFailure', () => {
       message: 'x is not defined',
       stack: 'at view',
     });
+  });
+});
+
+describe('an app with rows', () => {
+  const withTable = {
+    app: 'atomic:app',
+    data: { table: 'atomic:table', rowClass: 'atomic:class' },
+    resources: {
+      'atomic:table': { 'https://atomicdata.dev/properties/name': 'Rondes' },
+      'atomic:class': {},
+    },
+  };
+
+  /** An app that reads its table, and throws `message` when it has rows. */
+  const run = async (message: string | undefined, reads = true) => {
+    let shown = 0;
+
+    const show = (frame: FrameCheck) => {
+      shown++;
+      let rows = 0;
+      const session = {
+        post: ({ result }: { result?: unknown }) => {
+          if (Array.isArray(result)) rows = result.length;
+        },
+      } as never;
+      const say = (data: object) => frame.handle(data as never, session);
+      // The check is there once it is shown.
+      setTimeout(() => {
+        if (reads) {
+          say({ __atomic: true, id: 1, op: 'data' });
+          say({
+            __atomic: true,
+            id: 2,
+            op: 'query',
+            property: 'https://atomicdata.dev/properties/parent',
+            value: 'atomic:table',
+          });
+        }
+
+        if (rows > 0 && message) return frame.failed(message);
+        say({ type: '__atomic_plugin_rendered', children: 1 });
+        say({ type: '__atomic_check_done', left: 0 });
+      });
+    };
+
+    const checked = checkEmptyAndFilled(withTable, show);
+    await vi.runAllTimersAsync();
+
+    return { ...(await checked), shown };
+  };
+
+  it('is told what fails as soon as there are some, and passes', async () => {
+    const { verdict } = await run(
+      "Cannot read properties of undefined (reading 'Tafel')",
+    );
+    expect(verdict).toMatchObject({
+      verdict: 'renders',
+      withRows: expect.stringContaining("(reading 'Tafel')"),
+    });
+    expect((await run(undefined)).verdict).not.toHaveProperty('withRows');
+  });
+
+  it('is not blamed for a made-up value, nor opened twice for nothing', async () => {
+    const { verdict } = await run(
+      'Unexpected token \'E\', "Example 1" is not valid JSON',
+    );
+    expect(verdict).not.toHaveProperty('withRows');
+    expect((await run('x', false)).shown).toBe(1);
   });
 });

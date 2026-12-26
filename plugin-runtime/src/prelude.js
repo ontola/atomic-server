@@ -170,7 +170,7 @@ globalThis.__atomic = (function () {
     const removed = new Set();
     let destroyed = false;
 
-    return {
+    const made = {
       subject,
       title,
       get props() { return { ...props }; },
@@ -209,6 +209,8 @@ globalThis.__atomic = (function () {
         destroyed = true;
       },
     };
+    // As in the frame: its name in JSON-AD.
+    return Object.defineProperty(made, '@id', { value: subject });
   }
 
   const resource = r => makeResource(r.subject, r.props, r.title);
@@ -225,7 +227,14 @@ globalThis.__atomic = (function () {
       return view('getMany', { subjects: list }).map(entry =>
         entry.error === undefined ? resource(entry) : { subject: entry.subject, error: entry.error });
     },
-    async query(args) { return view('query', { ...args }); },
+    async query(args) {
+      // JSON leaves an undefined value out, and then everything matches.
+      for (const each of [args, ...[args?.filters ?? []].flat()])
+        for (const key of ['property', 'value'])
+          if (Object(each) === each && key in each && each[key] === undefined)
+            throw new Error('store.query: `' + key + '` is undefined, which would match everything.');
+      return view('query', { ...args });
+    },
     async newResource({ parent, isA = [], propVals = {} } = {}) {
       return resource(view('create', { parent, isA, propVals }));
     },

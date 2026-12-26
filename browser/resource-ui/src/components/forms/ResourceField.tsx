@@ -1,5 +1,13 @@
 import { resourceTheme } from '../../theme.js';
-import { useProperty, Resource, Property, Datatype } from '@tomic/react';
+import {
+  core,
+  useProperty,
+  useResource,
+  useString,
+  Resource,
+  Property,
+  Datatype,
+} from '@tomic/react';
 import { styled } from 'styled-components';
 import Field from './Field.js';
 import Markdown from '../datatypes/Markdown.js';
@@ -8,6 +16,8 @@ import {
   InputStyled,
 } from '@tomic/ui/components/forms/InputStyles';
 import InputSwitcher from './InputSwitcher.js';
+import { columnLabel } from '../../helpers/columnLabel.js';
+import { useResourceFormContext } from './ResourceFormContext.js';
 import { AtomicLink } from '../AtomicLink.js';
 import { useId, type JSX } from 'react';
 import { Row } from '@tomic/ui/components/Row';
@@ -37,6 +47,8 @@ function ResourceField({
   const labelId = useId();
 
   const property = useProperty(propertyURL);
+  const [name] = useString(useResource(propertyURL), core.properties.name);
+  const { simple } = useResourceFormContext();
 
   if (!property) {
     return (
@@ -54,6 +66,9 @@ function ResourceField({
 
   const label =
     labelProp ??
+    (simple && !property.error
+      ? columnLabel(name, property.shortname, propertyURL)
+      : undefined) ??
     (property.error ? generateErrorPropName(property) : property.shortname);
 
   // The server calculates it once the resource exists; a draft has no value.
@@ -90,8 +105,11 @@ function ResourceField({
 
   return (
     <Field
+      className={simple ? 'label-as-is' : undefined}
       helper={
-        <HelperText text={property.description} link={property.subject} />
+        simple ? undefined : (
+          <HelperText text={property.description} link={property.subject} />
+        )
       }
       label={label}
       handleDelete={handleDelete}

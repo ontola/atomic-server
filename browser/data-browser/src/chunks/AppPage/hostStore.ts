@@ -1,28 +1,52 @@
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
-import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
-import { server, type NativeAppWrite, type Store } from '@tomic/react';
+import {
+  canViewAccess,
+  namesAgent,
+  type ViewPolicy,
+} from '@helpers/extensions/viewPolicy';
+import {
+  server,
+  type NativeAppWrite,
+  type Resource,
+  type Store,
+} from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
 import {
   isPlatformId,
   type MintedCapability,
   type ProxyHost,
 } from '@helpers/proxyConnections';
-import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
+import {
+  parseViewQuery,
+  runViewQuery,
+  type ViewQuery,
+} from '@helpers/extensions/viewQuery';
+import {
+  AppReads,
+  isReadableById,
+  type AppPlace,
+  type ReadConsent,
+} from './appReads';
 import {
   datatypeMistake,
   OUTSIDE_APP_MESSAGE,
   propertyMistake,
   selectMistake,
 } from './checkAnswers.js';
+import { storedValues } from '@helpers/extensions/computedValues';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { appDelivered, giveMissingAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
+import { tableAgentOf } from './appTableAccess';
+import { catalogProperty, type TableQuestions } from './tableQuestions';
+import { withCreatedBy } from '@helpers/extensions/createdBy';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import {
   checkResourceConstraints,
   core,
+  dataBrowser,
   destinationTablesFor,
   errorMessageFromResponse,
   getEffectiveConstraint,
@@ -30,21 +54,28 @@ import {
   StoreEvents,
   validateDatatype,
   type AtomicValue,
+  type PlannedChange,
 } from '@tomic/react';
-import { readSchema, schemaValue } from '@tomic/lib';
+import {
+  appTableKey,
+  canonicalizeScheme,
+  readSchema,
+  schemaValue,
+} from '@tomic/lib';
 import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 
 /**
  * Answers the data requests an app's view makes.
  *
  * The view runs in a null-origin frame and has no rights of its own, so every
- * read goes through this page's store — which means it sees exactly what the
- * signed-in person sees, no more.
+ * read goes through this page's store. That store can read everything the
+ * signed-in person can, so what the app may see of it is decided here, by
+ * `AppReads`: its own subtree, what it was opened on, and what the person
+ * allows when they are asked.
  *
- * Writes are confined to the app's own subtree. "May this app write its own
- * data" needs no permission dialog; "may this app write your calendar" does,
- * and that is a grant (B4) rather than something to wave through here in the
- * meantime.
+ * Writes are confined to the app's own subtree, and to the rows of a table
+ * whose rights name the app's agent. The first write to a row there asks the
+ * person (`TableQuestions`).
  */
 
 export interface HostRequest {
@@ -119,7 +150,8 @@ export function isHostRequest(data: unknown): data is HostRequest {
  * Whether the app may write `subject`: it is the app or something under it,
  * or (given the app's `drive`) a resource whose rights, or an ancestor's,
  * name the app's own agent. The second is how a person lets an app write a
- * table outside its subtree: adding the app as a tab there grants it.
+ * table outside its subtree: by saying yes when it asks, or by adding the app
+ * as a tab there.
  *
  * Bounded rather than exhaustive: a cycle in a parent chain would otherwise
  * hang the frame's request, and twelve levels is far deeper than any app's own
@@ -152,39 +184,83 @@ export async function isWithinApp(
 
 /**
  * The policy for writes a person granted the app outside its subtree. A
- * packaged plugin's Installation names its agent itself (`pluginAgent`), and
- * gets the packaged-view check `legacyViewAdapter` uses; a drive app's agent
- * comes from `/app-agent`. In an unhosted drive only an Installation has an
- * agent, and its writes are signed by the person: this check, and
- * `refuseRightsOnDevice`, are what bounds it there.
+ * packaged plugin's Installation gets the packaged-view check that
+ * `legacyViewAdapter` uses.
  */
 async function grantPolicy(
   store: Store,
   drive: string,
   app: string,
 ): Promise<ViewPolicy | undefined> {
-  const onDevice = !store.noServer && store.isUnhostedDrive(drive);
-  const installation = await store.getResource(app);
-  const pluginAgent = installation.get(server.properties.pluginAgent);
+  const agent = await ownAgent(store, drive, app);
+  if (!agent) return undefined;
+  const { classes } = server;
+  const packaged = (await store.getResource(app)).hasClasses(
+    classes.installation,
+  );
+
+  return { kind: packaged ? 'packaged' : 'app', root: app, agent };
+}
+
+/**
+ * The agent whose rights are the app's. An Installation names it itself, which
+ * an app can't change (`refuseRightsOnDevice`, and the server's rule). Of any
+ * other app only who holds its key says it, as it can write its own resource.
+ * In an unhosted drive nobody does. There the drive's own list of identities
+ * says it (`tableAgentOf`), which no app can write, and the person signs.
+ */
+async function ownAgent(
+  store: Store,
+  drive: string,
+  app: string,
+): Promise<string | undefined> {
+  const resource = await store.getResource(app);
+  if (resource.hasClasses(server.classes.installation))
+    return notThePerson(store, resource.get(server.properties.pluginAgent));
+
+  return notThePerson(
+    store,
+    isOnDevice(store, drive)
+      ? await tableAgentOf(store, { drive, app })
+      : await grantedAgent(store, drive, app),
+  );
+}
+
+/** Naming the person as its agent would hand an app all they may reach. */
+function notThePerson(store: Store, agent: unknown): string | undefined {
   const person = store.getAgent()?.subject;
 
-  // Naming the person here would hand the app everything they may write.
-  if (
-    onDevice &&
-    (!installation.hasClasses(server.classes.installation) ||
-      typeof pluginAgent !== 'string' ||
-      !person ||
-      sameAgentKey(pluginAgent, person))
-  )
-    return undefined;
-
-  if (typeof pluginAgent === 'string' && pluginAgent)
-    return { kind: 'packaged', root: app, classes: [], agent: pluginAgent };
-
-  const agent = await grantedAgent(store, drive, app);
-
-  return agent ? { kind: 'app', root: app, agent } : undefined;
+  return typeof agent === 'string' &&
+    agent &&
+    person &&
+    !sameAgentKey(agent, person)
+    ? agent
+    : undefined;
 }
+
+const isOnDevice = (store: Store, drive: string) =>
+  !store.noServer && store.isUnhostedDrive(drive);
+
+/** What the app may read of this page's store. */
+export const appReads = (
+  store: Store,
+  place: AppPlace,
+  consent?: ReadConsent,
+): AppReads =>
+  new AppReads(
+    store,
+    place,
+    // Nothing after this checks a read, so where a node holds the key, that
+    // node says whose rights count, also for an Installation someone made.
+    async () =>
+      isOnDevice(store, place.drive)
+        ? ownAgent(store, place.drive, place.app)
+        : notThePerson(
+            store,
+            await grantedAgent(store, place.drive, place.app),
+          ),
+    consent,
+  );
 
 /**
  * The app's agent, for rights a person granted it outside its subtree.
@@ -231,8 +307,13 @@ export async function handleRequest(
   view?: string,
   /** The resource this app is the default view of, if any. */
   pageOf?: string,
+  /** What the person allows it to read. Without it nobody is asked. */
+  consent?: ReadConsent,
+  /** Asks the person whether this app may change a table of theirs. */
+  questions?: TableQuestions,
 ): Promise<unknown> {
   await refuseInactive(store, { drive, app });
+  const reads = appReads(store, { app, drive, table, pageOf }, consent);
 
   switch (request.op) {
     case 'apply': {
@@ -275,16 +356,30 @@ export async function handleRequest(
       // names what its rows are, and duplicating that on the app would be two
       // places to disagree.
       const tableResource = await store.getResource(subject);
+      // The app names its own table itself, so that can be any resource.
+      if (!table && !tableResource.error) await reads.require(subject);
       // A table an importer's Set up created together with others (a
       // manifest `destination.tables`): its siblings, by the keys the
       // manifest declared, so a view of transactions can find statements.
-      const tables = await destinationTablesFor(store, drive, subject);
+      const siblings = await destinationTablesFor(store, drive, subject);
+      const rowClass = tableResource.get(core.properties.classtype) as
+        | string
+        | undefined;
+      // One of its own is found by name too, as it will be when the app gets a
+      // second one (`addAppTable`).
+      const tables =
+        siblings ??
+        (table
+          ? undefined
+          : {
+              [appTableKey(
+                tableResource.get(core.properties.name) as string | undefined,
+              )]: { table: subject, rowClass },
+            });
 
       return {
         table: subject,
-        rowClass: tableResource.get(core.properties.classtype) as
-          | string
-          | undefined,
+        rowClass,
         ...(tables ? { tables } : {}),
         // The tab this app is on, so it can tell its tabs apart. Only with a
         // table: a View is always a table's tab, so one without is ignored.
@@ -293,7 +388,7 @@ export async function handleRequest(
     }
 
     case 'get':
-      return readForApp(store, required(request.subject, 'subject'));
+      return readForApp(reads, required(request.subject, 'subject'));
 
     case 'readFile': {
       const actor = store.getAgent();
@@ -304,7 +399,14 @@ export async function handleRequest(
           throw new Error('This view session is no longer current');
       };
 
-      return readViewFile(store, required(request.subject, 'subject'), current);
+      return readViewFile(
+        store,
+        required(request.subject, 'subject'),
+        current,
+        async subject => {
+          await reads.read(subject);
+        },
+      );
     }
 
     case 'uploadFile': {
@@ -341,14 +443,14 @@ export async function handleRequest(
 
     // A document's body as Markdown. The node converts it: the converter
     // that writes a body lives there, and one that reads it back has to
-    // agree with it. Bounded like `get`: what this person can read.
+    // agree with it. Bounded like `get`.
     // `readMarkdown` answers the body's version with it, for `ifVersion`.
     case 'getMarkdown':
 
     case 'readMarkdown': {
       const subject = required(request.subject, 'subject');
 
-      await readForApp(store, subject);
+      await reads.read(subject);
 
       const read = await readMarkdown(store, drive, subject);
 
@@ -365,7 +467,9 @@ export async function handleRequest(
       if (typeof request.markdown !== 'string')
         throw new Error('markdown is required');
 
-      await refuseOutsideApp(store, subject, app, drive);
+      await refuseOutsideApp(store, subject, app, drive, questions, [
+        { op: 'save', subject },
+      ]);
       await postAppWrite(store, drive, app, {
         op: 'setMarkdown',
         subject,
@@ -378,9 +482,8 @@ export async function handleRequest(
     }
 
     // Many `get`s in one round trip: each subject is read exactly as `get`
-    // reads it, through this person's store, so it sees what they see and
-    // their own writes. One that cannot be read is reported in its place
-    // rather than failing the rest.
+    // reads it, so it sees the person's own writes. One that cannot be read is
+    // reported in its place rather than failing the rest.
     case 'getMany': {
       const subjects = request.subjects;
 
@@ -398,7 +501,7 @@ export async function handleRequest(
       return Promise.all(
         (subjects as string[]).map(async subject => {
           try {
-            const { propVals, ...rest } = await readForApp(store, subject);
+            const { propVals, ...rest } = await readForApp(reads, subject);
 
             return { ...rest, props: propVals, loading: false };
           } catch (e) {
@@ -408,23 +511,32 @@ export async function handleRequest(
       );
     }
 
-    case 'query':
+    case 'query': {
       // A collection, not `search`. Search drops `filters` whenever it falls
       // back to the local index — property-value constraints need the
       // server's — so an app asking for its own children quietly received the
       // whole drive. Wrong, and a far bigger answer than it asked for.
-      return await runViewQuery(
+      const query = parseViewQuery(
+        request as unknown as Record<string, unknown>,
+      );
+      const inside = await isInside(store, reads, query);
+      const found = await runViewQuery(
         store,
-        parseViewQuery(request as unknown as Record<string, unknown>),
+        query,
         // On a table tab the rows are asked for, and those are in the table's
         // drive, which need not be the app's.
         (table && (await findOwningDrive(store, table))) || drive,
       );
 
+      return inside ? found : await reads.only(found);
+    }
+
     case 'search':
-      return await runViewSearch(
-        store,
-        parseViewSearch(request as unknown as Record<string, unknown>),
+      return await reads.only(
+        await runViewSearch(
+          store,
+          parseViewSearch(request as unknown as Record<string, unknown>),
+        ),
       );
 
     case 'context':
@@ -437,29 +549,26 @@ export async function handleRequest(
       // Defaulting the parent to the app is not a convenience: it is the one
       // place a view may always write, so it is the only sensible default.
       const parent = request.parent ?? app;
-
-      await refuseOutsideApp(store, parent, app, drive);
-
-      const { subject } = await writeAsApp(store, drive, app, {
+      const write: NativeAppWrite = {
         op: 'create',
         parent,
         isA: request.isA ?? [],
         propVals: request.propVals ?? {},
-      }).catch(e =>
+      };
+
+      await refuseOutsideApp(store, parent, app, drive, questions, [write]);
+
+      const { subject } = await writeAsApp(store, drive, app, write).catch(e =>
         explainRefusal(store, e, [{ isA: request.isA, set: request.propVals }]),
       );
 
       if (!store.noServer) await refresh(store, subject, {});
-      const created = await store.getResource(subject);
 
-      return { subject, title: created.title, propVals: created.getPropVals() };
+      return { ...answerOf(await store.getResource(subject)), subject };
     }
 
     case 'save': {
       const subject = required(request.subject, 'subject');
-
-      await refuseOutsideApp(store, subject, app, drive);
-
       // `save` on the server only sets, so a property the view removed goes
       // as its own write. Set first: an app that moves a value to another
       // property still has it when the new one is refused. If the removal
@@ -467,6 +576,15 @@ export async function handleRequest(
       const removed = (request.remove ?? []).filter(
         (p): p is string => typeof p === 'string' && p !== '',
       );
+
+      await refuseOutsideApp(store, subject, app, drive, questions, [
+        {
+          op: 'save',
+          subject,
+          propVals: request.propVals ?? {},
+          properties: removed,
+        },
+      ]);
 
       await writeAsApp(store, drive, app, {
         op: 'save',
@@ -495,7 +613,9 @@ export async function handleRequest(
     case 'destroy': {
       const subject = required(request.subject, 'subject');
 
-      await refuseOutsideApp(store, subject, app, drive);
+      await refuseOutsideApp(store, subject, app, drive, questions, [
+        { op: 'destroy', subject },
+      ]);
       await destroyAsApp(store, drive, app, subject);
 
       return { subject };
@@ -536,13 +656,12 @@ export async function handleRequest(
       );
     }
 
-    // Another app's export, over the same signed route as MCP uses. The
-    // app must be a readable resource here, like any read it makes.
+    // Another app's export, over the same signed route as MCP uses. It runs
+    // with the person's rights and can answer with any data in the drive.
     case 'call':
-      await canViewAccess(store, app, { kind: 'app', root: app }, 'read');
-
       return await callExport(
         store,
+        reads,
         drive,
         required(request.interface, 'interface'),
         required(request.function, 'function'),
@@ -644,6 +763,9 @@ async function selectColumn(store: Store, property: string, row: AppIntent) {
   const [column] = await Promise.all(
     [property, ...isA].map(subject => store.getResource(subject)),
   );
+  // The app names these itself, so a message must not tell what they are.
+  const nameOf = (resource: Resource) =>
+    isReadableById(resource) ? resource.title : resource.subject;
   const { enum: options = [], maxItems } = getEffectiveConstraint(
     store,
     isA,
@@ -651,43 +773,77 @@ async function selectColumn(store: Store, property: string, row: AppIntent) {
   );
 
   return {
-    name: column.title,
+    name: nameOf(column),
     single: maxItems === 1,
     options: await Promise.all(
       options
         .filter(option => typeof option === 'string')
         .map(async subject => ({
           subject,
-          name: (await store.getResource(subject)).title,
+          name: nameOf(await store.getResource(subject)),
         })),
     ),
   };
 }
 
-/** One resource, as this person's store has it. What `get` answers. */
-async function readForApp(store: Store, subject: string) {
-  const resource = await store.getResource(subject);
+/**
+ * Whether a query lists the children of something the app may read, so all it
+ * finds is the app's to read too. Asks the person about any other parent.
+ */
+async function isInside(
+  store: Store,
+  reads: AppReads,
+  { property, value, filters }: ViewQuery,
+): Promise<boolean> {
+  const parent = [{ property, value }, ...filters].find(
+    filter => filter.property === core.properties.parent && filter.value,
+  )?.value;
+  if (!parent) return false;
+  if (await reads.allows(parent)) return true;
 
-  if (resource.error) throw resource.error;
+  const resource = await store.getResource(parent).catch(() => undefined);
+  // Nothing to ask about: unknown here, or schema, of which the app may read
+  // each part but not get a list.
+  if (!resource || resource.error || isReadableById(resource)) return false;
+  await reads.require(parent, parent);
 
-  return {
-    subject: resource.subject,
-    title: resource.title,
-    propVals: resource.getPropVals(),
-  };
+  return true;
 }
+
+/** One resource, as this person's store has it. What `get` answers. */
+async function readForApp(reads: AppReads, subject: string) {
+  return answerOf(await reads.read(subject));
+}
+
+const answerOf = (resource: Resource) => ({
+  subject: resource.subject,
+  title: resource.title,
+  propVals: withCreatedBy(
+    resource,
+    Object.fromEntries(storedValues(Object.entries(resource.getPropVals()))),
+  ),
+});
 
 /**
  * `store.apply` and `store.undo` for one app frame: written as the app, and
- * only under the app, like every other write it makes.
+ * only where the app may write, like every other write it makes.
  */
 export function appChanges(
   store: Store,
   drive: string,
   app: string,
+  questions?: TableQuestions,
 ): ViewChanges {
   return new ViewChanges(store, {
-    authorize: subject => refuseOutsideApp(store, subject, app, drive),
+    authorize: (subject, changes) =>
+      refuseOutsideApp(
+        store,
+        subject,
+        app,
+        drive,
+        questions,
+        changes?.map(asAppWrite) ?? [{ op: 'save', subject }],
+      ),
     writes: {
       create: async ({ parent, isA, propVals }) => {
         const { subject } = await writeAsApp(store, drive, app, {
@@ -722,6 +878,25 @@ export function appChanges(
   });
 }
 
+/** A change of an `apply`, as the write it becomes. */
+const asAppWrite = ({
+  op,
+  subject,
+  parent,
+  isA,
+  properties,
+}: PlannedChange): NativeAppWrite => ({
+  op: op === 'set' ? 'save' : op,
+  ...(op === 'create' ? { parent, isA } : { subject }),
+  ...(op === 'remove'
+    ? { properties: properties.map(each => each.property) }
+    : {
+        propVals: Object.fromEntries(
+          properties.map(each => [each.property, each.to]),
+        ),
+      }),
+});
+
 /** The store itself keeps a value under any text, also under "undefined". */
 function refuseNoProperty(propVals: object = {}): void {
   for (const property of Object.keys(propVals)) {
@@ -751,6 +926,7 @@ async function writeAsApp(
   request: NativeAppWrite,
 ): Promise<{ subject: string }> {
   refuseNoProperty(request.propVals);
+  await refuseOtherOrigin(store, drive, app, request);
 
   // No server: the device's host holds the app's key and signs the write.
   if (store.noServer) {
@@ -761,12 +937,32 @@ async function writeAsApp(
   // or take its writes. The person's own agent signs them here; the callers
   // above have already confined the write to what the app may write.
   if (store.isUnhostedDrive(drive)) {
-    await refuseRightsOnDevice(store, app, request);
+    await refuseRightsOnDevice(store, drive, app, request);
 
     return await writeOnDevice(store, request);
   }
 
   return await sendAppWrite(store, drive, app, request);
+}
+
+/** Where an app came from decides what it may ask for (`questionAbout`), so it
+ *  cannot say of itself that it did not come from a catalog. */
+async function refuseOtherOrigin(
+  store: Store,
+  drive: string,
+  app: string,
+  { subject, propVals, properties = [] }: NativeAppWrite,
+): Promise<void> {
+  if (
+    !subject ||
+    canonicalizeScheme(subject) !== canonicalizeScheme(app) ||
+    Object.keys(propVals ?? {}).length + properties.length === 0
+  )
+    return;
+  const origin = await catalogProperty(store, drive, app);
+
+  if (origin && (properties.includes(origin) || origin in (propVals ?? {})))
+    throw new Error('An app may not change what is installed.');
 }
 
 /** From the server's `app_write.rs`, for an app it holds no key for. */
@@ -953,6 +1149,7 @@ const namesProtected = (classes: unknown) =>
  */
 async function refuseRightsOnDevice(
   store: Store,
+  drive: string,
   app: string,
   request: NativeAppWrite,
 ): Promise<void> {
@@ -990,6 +1187,9 @@ async function refuseRightsOnDevice(
     throw new Error('An app may not change what is installed.');
   }
 
+  if (target && (await isGrantedTable(store, target, drive, app)))
+    throw new Error(TABLE_ITSELF);
+
   const rights = changed.filter(property => RIGHTS.includes(property));
 
   if (rights.length === 0) return;
@@ -1002,6 +1202,40 @@ async function refuseRightsOnDevice(
   if (!own) {
     throw new Error(`An app may not change ${rights[0]} outside its own data`);
   }
+}
+
+const TABLE_ITSELF =
+  'An app may change the rows of this table, not the table itself or its views';
+
+/**
+ * Whether `resource` is a table that names the app in its own rights, or a
+ * view of one that is not the app's own tab: a person let the app change its
+ * rows. The same rule as `refuse_table_itself` in `atomic_lib::app_rights`.
+ */
+async function isGrantedTable(
+  store: Store,
+  resource: Resource,
+  drive: string,
+  app: string,
+): Promise<boolean> {
+  const { table: tableClass, view } = dataBrowser.classes;
+  const parent = resource.get(core.properties.parent);
+  const table = resource.hasClasses(tableClass)
+    ? resource
+    : resource.hasClasses(view) &&
+        resource.get(dataBrowser.properties.viewKind) !== app &&
+        typeof parent === 'string'
+      ? await store.getResource(parent)
+      : undefined;
+  if (!table?.hasClasses(tableClass)) return false;
+
+  const agent = (await grantPolicy(store, drive, app))?.agent;
+
+  return (
+    !!agent &&
+    namesAgent(table.get(core.properties.write), agent) &&
+    !(await isWithinApp(store, resource.subject, app))
+  );
 }
 
 /**
@@ -1220,8 +1454,24 @@ async function refuseOutsideApp(
   subject: string,
   app: string,
   drive: string,
+  questions?: TableQuestions,
+  /** What it does there: rows of a table may be asked for, nothing else. */
+  writes: NativeAppWrite[] = [],
 ): Promise<void> {
   if (await isWithinApp(store, subject, app, drive)) return;
+
+  if (questions && writes.length > 0) {
+    // What no yes can allow is refused before anybody is asked.
+    for (const write of writes)
+      await refuseRightsOnDevice(store, drive, app, write);
+
+    // The right itself decides, not the answer.
+    if (
+      (await questions.ask(writes)) &&
+      (await isWithinApp(store, subject, app, drive))
+    )
+      return;
+  }
 
   throw new Error(OUTSIDE_APP_MESSAGE);
 }
@@ -1256,6 +1506,7 @@ export const FRAME_EFFECTS = ['read'];
  */
 async function callExport(
   store: Store,
+  reads: AppReads,
   drive: string,
   iface: string,
   fn: string,
@@ -1271,6 +1522,8 @@ async function callExport(
 
   if (args !== undefined && (typeof args !== 'object' || args === null))
     throw new Error('call arguments are an object');
+
+  await reads.require(drive, drive);
 
   const url = `${store.getServerUrl()}/host/call`;
   const payload = JSON.stringify({

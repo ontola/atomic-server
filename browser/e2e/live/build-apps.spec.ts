@@ -1,9 +1,9 @@
 // A real model builds apps with the assistant. Not a test of the app: it shows
 // how far a model gets, so that a change can be compared. See README.md.
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { Page } from '@playwright/test';
-import { test, expect } from '../tests/fixtures';
+import { dirname, join } from 'node:path';
+import { chromium, type Page } from '@playwright/test';
+import { test as base, expect } from '../tests/fixtures';
 import { before, currentDriveTitle, openSubject } from '../tests/test-utils';
 import { sendChatMessage } from '../tests/ai-mock';
 import { useModel } from '../tests/ollama-mock';
@@ -24,6 +24,7 @@ const {
   THINK,
   COMMIT,
   STOP_FILE,
+  KEEP,
 } = process.env;
 const MINUTES = Number(process.env.MINUTES || 10);
 const TOTAL_MINUTES = Number(process.env.TOTAL_MINUTES || Infinity);
@@ -61,6 +62,46 @@ const SILENT = 30;
 const FROZEN_MS = 30_000;
 
 class Frozen extends Error {}
+
+/** With `KEEP`, a browser profile per case that is there afterwards. */
+const test = KEEP
+  ? base.extend({
+      context: async ({ launchOptions, viewport, locale }, use, { title }) => {
+        const context = await chromium.launchPersistentContext(
+          join(OUT, title, 'profile'),
+          { ...launchOptions, viewport, locale },
+        );
+        await use(context);
+        await context.close();
+      },
+    })
+  : base;
+
+/** Starts the server of this run again, and a browser with a case's profile. */
+function writeOpener() {
+  const server = Object.entries(process.env)
+    .filter(([name]) =>
+      /^ATOMIC_(\w+_DIR|IP|PORT|DOMAIN|WEBSITE_ORIGIN)$/.test(name),
+    )
+    .map(([name, value]) => `${name}='${value}'`);
+  const binary = join(
+    dirname(process.env.ATOMIC_DATA_DIR!),
+    'bin/atomic-server',
+  );
+  writeFileSync(
+    join(OUT, 'open.sh'),
+    `#!/bin/sh
+# Opens what a case made: sh open.sh <case>
+[ -d '${OUT}'/"$1"/profile ] || { echo "Name one of: ${chosen.map(each => each.id).join(' ')}"; exit 1; }
+${server.join(' ')} '${binary}' > '${OUT}/open.log' 2>&1 &
+trap "kill $!" EXIT INT TERM
+until curl -fso /dev/null '${process.env.ATOMIC_SERVICE_URL}'; do kill -0 $! || exit 1; sleep 1; done
+'${process.env.CHROME || chromium.executablePath()}' --user-data-dir='${OUT}'/"$1"/profile --password-store=basic --use-mock-keychain --no-first-run '${process.env.FRONTEND_URL}'
+`,
+  );
+}
+
+if (KEEP) writeOpener();
 
 /** A page that is stuck answers nothing, and most calls to it then wait for
  *  good: no time limit of ours would be looked at again. */
@@ -190,6 +231,16 @@ for (const [n, { id, messages, table }] of chosen.entries())
           ).length,
           copies: copies.map(each => `${each.name} ${each.rows.length} rows`),
         };
+        const own = tables.find(
+          each => each.in === drive && each.name === table.name,
+        );
+        if (own && apps.length)
+          Object.assign(
+            result.existing,
+            await inTime(pressForRow(page, own.subject), 120_000),
+          );
+        result.existing.asked ||= result.apps.some(app => app.asked);
+        await shoot('pressed');
       }
 
       async function shoot(name: string) {
@@ -235,7 +286,9 @@ for (const [n, { id, messages, table }] of chosen.entries())
       // A stuck page goes on for as long as its browser is there. The next case
       // gets another one, as this one failed.
       if (error instanceof Frozen)
-        await inTime(page.context().browser()!.close()).catch(() => undefined);
+        await inTime(
+          (page.context().browser() ?? page.context()).close(),
+        ).catch(() => undefined);
       throw error;
     } finally {
       save(result);
@@ -340,6 +393,7 @@ interface AppInDrive {
 
 /** A table with the names of its rows. */
 interface TableInDrive {
+  subject: string;
   in: string;
   name: string;
   rows: string[];
@@ -405,6 +459,7 @@ const readDrive = (page: Page, drive: string) =>
 
         if (classes.some(c => /^table$/i.test(c)))
           tables.push({
+            subject: child,
             in: subject,
             name: title,
             rows: (await rowsOf(child)).map(row => row.title),
@@ -434,6 +489,27 @@ const readDrive = (page: Page, drive: string) =>
     return { tree, apps, tables };
   }, drive);
 
+/** Says yes as long as the person is asked something, and tells whether they
+ *  were. An app asks for one table after the other. */
+async function sayYes(page: Page): Promise<boolean> {
+  const yes = page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Allow', exact: true });
+
+  for (let asked = 0; asked < 6; asked++) {
+    const isThere = await yes.waitFor({ timeout: 3000 }).then(
+      () => true,
+      () => false,
+    );
+    if (!isThere) return asked > 0;
+    await yes.click();
+    await yes.waitFor({ state: 'hidden' });
+    await page.waitForTimeout(2000);
+  }
+
+  return true;
+}
+
 /** Opens an app as the person would find it, and says what is there. */
 async function openApp(page: Page, app: AppInDrive): Promise<AppFound> {
   const found = { name: app.name, rows: app.rows, shows: '', all: '' };
@@ -454,6 +530,8 @@ async function openApp(page: Page, app: AppInDrive): Promise<AppFound> {
 
     // Its own requests, and an error that comes a little later.
     await page.waitForTimeout(3000);
+    // An app about a table that was there asks as soon as it reads it.
+    const asked = await sayYes(page);
     const shows = await main
       .frameLocator('iframe')
       .locator('body')
@@ -467,9 +545,48 @@ async function openApp(page: Page, app: AppInDrive): Promise<AppFound> {
       ...found,
       shows: shows.slice(0, 300),
       all: shows,
+      asked,
       opens: finished ? opens : `unfinished, ${opens}`,
     };
   } catch (error) {
     return { ...found, opens: `does not open: ${String(error)}` };
   }
+}
+
+/** Presses the buttons of the app that is open, one after the other, until a
+ *  row of `table` is different, and says yes when the person is asked. */
+async function pressForRow(page: Page, table: string) {
+  const rows = () =>
+    page.evaluate(async value => {
+      const found = await window.store.queryLocalDb({
+        property: 'https://atomicdata.dev/properties/parent',
+        value,
+      });
+      const all = (found?.subjects ?? []).map(async subject => [
+        subject,
+        (await window.store.getResource(subject)).getEntries(),
+      ]);
+
+      return JSON.stringify(await Promise.all(all));
+    }, table);
+
+  const first = await rows();
+  const buttons = page
+    .locator('main')
+    .frameLocator('iframe')
+    .getByRole('button');
+  let asked = false;
+
+  for (let i = 0; i < Math.min(await buttons.count(), 8); i++) {
+    await buttons
+      .nth(i)
+      .click({ timeout: 3000 })
+      .catch(() => undefined);
+
+    if (await sayYes(page)) asked = true;
+
+    if ((await rows()) !== first) return { asked, changed: true };
+  }
+
+  return { asked, changed: false };
 }
