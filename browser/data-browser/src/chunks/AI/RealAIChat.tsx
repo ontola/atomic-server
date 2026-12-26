@@ -41,6 +41,7 @@ import { ButtonLink } from '@tomic/resource-ui/components/ButtonLink';
 import { FaXmark, FaPaperclip, FaFile, FaSliders } from 'react-icons/fa6';
 import { useChatFind } from '@components/ChatFind';
 import { savedMessageId } from './chatConversionUtils';
+import { saveProgress } from './saveProgress';
 import { ChatMessagesContainer } from '@components/ChatMessagesContainer';
 import { useStore } from '@tomic/react';
 import { AIProvider } from '@components/AI/aiContstants';
@@ -695,18 +696,11 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
 
   useEffect(() => {
     if (status !== 'streaming') return;
-    let lastSaved = '';
-    const timer = setInterval(() => {
-      const latest = checkpointRef.current.messages.at(-1);
-      if (!latest || latest.role !== 'assistant' || latest.parts.length === 0)
-        return;
-      const fingerprint = JSON.stringify(latest);
-      if (fingerprint === lastSaved) return;
-      lastSaved = fingerprint;
-      checkpointRef.current.onNewMessage(structuredClone(latest));
-    }, 1000);
 
-    return () => clearInterval(timer);
+    return saveProgress(
+      () => checkpointRef.current.messages.at(-1),
+      message => checkpointRef.current.onNewMessage(message),
+    );
   }, [status]);
 
   const [isCompacting, setIsCompacting] = useState(false);

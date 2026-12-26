@@ -9,6 +9,7 @@ import {
   type UIMessageChunk,
 } from 'ai';
 import { modelMessagesWithToolRecovery } from './toolHistory';
+import { batchDeltas } from './batchDeltas';
 import { usageMetadata } from './usageMetadata';
 import { trimToContext, type Trimmed } from './trimToContext';
 import { AIProvider } from '@components/AI/aiContstants';
@@ -150,7 +151,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
       sendReasoning: true,
     });
 
-    return originalStream;
+    return originalStream.pipeThrough(batchDeltas());
   }
 
   public async reconnectToStream(): Promise<ReadableStream<UIMessageChunk> | null> {
