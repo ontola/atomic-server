@@ -41,8 +41,8 @@ use crate::{
     runtime::AtomicNode,
     shell::{Files, Limits, Shell},
     verbs::{
-        changes_sharing, expand_refs, tool_description, CommitGate, DbBackend, LocalStore,
-        ShellHost, WEB_DESTROY_REFUSED, WEB_SHARING_REFUSED,
+        change_of, expand_refs, tool_description, CommitGate, DbBackend, LocalStore, ShellHost,
+        WEBSITE_REFUSED, WEB_DESTROY_REFUSED, WEB_SHARING_REFUSED,
     },
     Commit, Db, Resource, Storelike,
 };
@@ -169,12 +169,16 @@ impl CommitGate for Gate<'_> {
                 DESTROY_REFUSED.into()
             });
         }
-        if changes_sharing(self.db, commit).await? {
+        let change = change_of(self.db, commit).await?;
+        if change.shares {
             return Err(if self.for_page {
                 WEB_SHARING_REFUSED.into()
             } else {
                 SHARING_REFUSED.into()
             });
+        }
+        if change.touches(crate::website::DESIGN) {
+            return Err(WEBSITE_REFUSED.into());
         }
         // Checked against a view of the store that has no agent of its own,
         // so the grants in the data decide, not "this is my device".
@@ -557,6 +561,9 @@ mod tests {
             "{}",
             shared.output
         );
+        let pages = format!("set {subject} '{}={{}}'", crate::website::DESIGN);
+        let pages = sh(&device, &pusher, &pages, true).await;
+        assert!(pages.output.contains("update_website"), "{}", pages.output);
         let read_only = sh(&device, &pusher, &format!("set {subject} name=No"), false).await;
         assert_ne!(read_only.exit_code, 0, "{}", read_only.output);
 
