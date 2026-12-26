@@ -1,6 +1,7 @@
 // @wc-ignore-file
 import { asSchema, tool, type ToolSet } from 'ai';
 import { z } from 'zod';
+import { isEvalRefusal, NO_EVAL } from '@helpers/evalRefusal';
 
 export const RUN_CODE = 'run_code';
 const TIMEOUT_MS = 30_000;
@@ -89,25 +90,55 @@ const defaultFrame = (): CodeFrame => {
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/** What a schema has against a value: the bare error of zod is JSON. */
+function problems(error: Error & { issues?: z.core.$ZodIssue[] }): string {
+  return (
+    error.issues
+      ?.map(issue => [...issue.path, issue.message].join(': '))
+      .join('; ') ?? error.message
+  );
+}
+
 async function callTool(
   tools: ToolSet,
   name: string,
   args: unknown,
   id: number,
+  abortSignal?: AbortSignal,
 ) {
   const { execute, inputSchema } = tools[name] ?? {};
 
   if (!execute) throw new Error(`Unknown tool: ${name}`);
 
+  const schema = asSchema(inputSchema);
+  const { properties = {}, required = [] } = await schema.jsonSchema;
+  const [only, ...others] = required;
+
+  // Text alone is clear when a tool needs one text and nothing else.
+  if (
+    typeof args === 'string' &&
+    others.length === 0 &&
+    (properties[only] as { type?: string } | undefined)?.type === 'string'
+  )
+    args = { [only]: args };
+
   // The SDK validates a model's tool input before `execute`; the script's
   // arguments get the same check (and the schema's defaults and transforms).
-  const checked = await asSchema(inputSchema).validate?.(args);
+  const checked = await schema.validate?.(args);
 
-  if (checked && !checked.success) throw checked.error;
+  if (checked && !checked.success) {
+    const names = Object.keys(properties).map(key =>
+      required.includes(key) ? key : `${key}?`,
+    );
+    throw new Error(
+      `Call it as tools.${name}({ ${names.join(', ')} }). ${problems(checked.error)}`,
+    );
+  }
 
   let out = await execute((checked ? checked.value : args) as never, {
     toolCallId: `${RUN_CODE}-${id}`,
     messages: [],
+    abortSignal,
   });
 
   if (out && typeof out === 'object' && Symbol.asyncIterator in out) {
@@ -123,6 +154,8 @@ export function runCode(
   tools: ToolSet,
   createFrame: () => CodeFrame = defaultFrame,
   timeoutMs = TIMEOUT_MS,
+  /** For the tools it calls. */
+  abortSignal?: AbortSignal,
 ): Promise<CodeResult> {
   return new Promise(resolve => {
     let worker: CodeFrame;
@@ -160,7 +193,13 @@ export function runCode(
 
         try {
           reply({
-            value: await callTool(tools, data.name, data.args, data.id),
+            value: await callTool(
+              tools,
+              data.name,
+              data.args,
+              data.id,
+              abortSignal,
+            ),
           });
         } catch (e) {
           reply({ error: message(e) });
@@ -168,7 +207,11 @@ export function runCode(
       } else {
         const logs = data.logs.length ? { logs: data.logs } : {};
 
-        if (data.type === 'error') finish({ error: data.message, ...logs });
+        if (data.type === 'error')
+          finish({
+            error: isEvalRefusal(data.message) ? NO_EVAL : data.message,
+            ...logs,
+          });
         else if (data.json.length > MAX_RESULT_CHARS)
           finish({
             error: `Result is ${data.json.length} characters; the limit is ${MAX_RESULT_CHARS}. Return less (filter or summarise).`,
@@ -199,13 +242,14 @@ export function withCodeMode(tools: ToolSet): ToolSet {
   return {
     ...tools,
     [RUN_CODE]: tool({
-      description: `Run a short async JavaScript function body that calls the other tools and post-processes their results, in one step. Inside it, \`tools.<name>(args)\` returns a Promise of that tool's normal result (same arguments as the tool itself); an error thrown by a tool rejects the promise. Use Promise.all for independent calls. \`return\` a JSON-serialisable value: that is the result you get back; console.log output is returned as \`logs\`. There is no network, DOM or store access, calls are capped at ${MAX_TOOL_CALLS}, the result at ${MAX_RESULT_CHARS / 1000} KB, and the run at ${TIMEOUT_MS / 1000}s. Available tools: ${names.join(', ')}.`,
+      description: `Run a short async JavaScript function body that calls the other tools and post-processes their results, in one step. Inside it, \`tools.<name>({ ... })\` returns a Promise of that tool's normal result (same arguments as the tool itself); an error thrown by a tool rejects the promise. Use Promise.all for independent calls. \`return\` a JSON-serialisable value: that is the result you get back; console.log output is returned as \`logs\`. There is no network, DOM or store access, calls are capped at ${MAX_TOOL_CALLS}, the result at ${MAX_RESULT_CHARS / 1000} KB, and the run at ${TIMEOUT_MS / 1000}s. Available tools: ${names.join(', ')}.`,
       inputSchema: z.object({
         code: z
           .string()
           .describe('Body of an async function; use `tools` and `return`.'),
       }),
-      execute: ({ code }) => runCode(code, callable),
+      execute: ({ code }, { abortSignal }) =>
+        runCode(code, callable, undefined, undefined, abortSignal),
     }),
   };
 }

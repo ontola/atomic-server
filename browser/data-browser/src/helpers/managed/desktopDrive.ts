@@ -303,11 +303,14 @@ function desktopRouter(store: Store) {
     const chosen = serverURLStorage.chosenOverEmbeddedNode();
 
     // The store is on the chosen server, except while a drive that was made
-    // on another one is open.
+    // on another one is open. An edit that waits for an earlier server still
+    // belongs there: choosing another one does not move it.
     if (chosen)
       return (
         savedDriveServers()[key] ??
-        (store.getServerUrl() === chosen ? undefined : chosen)
+        (store.getServerUrl() === chosen
+          ? undefined
+          : (store.outbox.queuedServer(key) ?? chosen))
       );
 
     if (!isPrivate(key)) return remembered;
@@ -318,7 +321,11 @@ function desktopRouter(store: Store) {
         ? placement(placements.servers, key)
         : undefined;
 
-    return (personal ? host(personal, api) : shared.get(key)?.origin) ?? home();
+    return (
+      (personal ? host(personal, api) : shared.get(key)?.origin) ??
+      store.outbox.queuedServer(key) ??
+      home()
+    );
   }
 
   /** Empty when signed out. Rejects when the account could not be read. */
@@ -543,6 +550,31 @@ function desktopRouter(store: Store) {
     locating.set(key, search);
 
     return search;
+  }
+
+  /** Whether the app shows `drive` from the node on this computer. False when
+   * that is not certain: the node can hold an old copy of a drive that is on
+   * another server. */
+  async function isOnThisComputer(drive: string): Promise<boolean> {
+    const here = getLocalServerOrigin();
+    if (store.isUnhostedDrive(drive)) return false;
+    if (/^https?:/.test(drive) && new URL(drive).origin !== here) return false;
+    const key = canonicalizeScheme(drive);
+    if (isActive(key)) await active?.pending;
+    // What the page reads is what a script may read.
+    if (new URL(store.getServerUrl(drive)).origin !== here) return false;
+    if (isActive(key)) return true;
+
+    // Where it opened last time, or was made. Lists do not look at that.
+    const elsewhere = savedDriveServers()[key] ?? savedHost(key)?.origin;
+    if (elsewhere && elsewhere !== here) return false;
+    await locate(drive).catch(() => undefined);
+
+    // Only a sure answer is kept.
+    return (
+      recent(drive, key) === here &&
+      new URL(store.getServerUrl(drive)).origin === here
+    );
   }
 
   function forgetSession() {
@@ -988,6 +1020,7 @@ function desktopRouter(store: Store) {
   return {
     select,
     locate,
+    isOnThisComputer,
     serverForDrive,
     /** Only a drive away from this app's usual server needs remembering. */
     rememberServer(drive: string, origin: string) {
@@ -1109,6 +1142,14 @@ export function locateDesktopDrive(
   return isAtomicIdentifier(drive)
     ? routers.get(store)?.locate(drive)
     : undefined;
+}
+
+/** Whether the desktop app shows `drive` from its own node, and that is sure. */
+export async function isDriveOnThisComputer(
+  store: Store,
+  drive: string,
+): Promise<boolean> {
+  return (await routers.get(store)?.isOnThisComputer(drive)) ?? false;
 }
 
 export function subscribeDesktopDrives(store: Store, listener: () => void) {

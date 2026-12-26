@@ -7,6 +7,36 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: signing in with your email also works with the 6-digit code in the email. Type or paste it on the sign-in screen, for example when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
+
+- Desktop app on a Mac: the local database keeps working after the app loads another page. It stayed off until you restarted the app. See the [browser changelog](browser/CHANGELOG.md).
+- Desktop app, when you chose another server than the one in the app: you can keep editing while that server cannot be reached. Your changes are sent once it is back. See the [browser changelog](browser/CHANGELOG.md).
+- With several tabs open, a tab that takes over the local database from one that hangs no longer fails with "ClientDb leader changed". See the [browser changelog](browser/CHANGELOG.md).
+
+- Flutter app: a server's updates are applied only to the drives it hosts. A drive that is on another server, or on no server, stays as it is on your device. A page that someone moves to a drive on another server follows, going by the author's signed change.
+
+- Accepting an invite on a server in owner mode (`ATOMIC_HOST_MODE=owner`) keeps the drive you were invited to selected and in your list of drives, also for an invite to a folder. Such a server does not host your private drive, so it is now kept in this browser (and in Cloud Vault, or on your paired devices) instead of waiting for a server that refuses it. (#3162)
+- Plugin views and drive apps can tell who created a resource: what they read now has its `createdBy`, also for a resource that is only in the browser. (#3273)
+- A link in a text to another resource, such as `[Plan](atomic:…)`, opens that resource. The editor now lets you make such a link and keeps it when you edit the text; before, it refused `atomic:` and `did:ad:` links, and shown they led nowhere. (#3275)
+
+- Desktop app: opening a website no longer shows two red errors when its server cannot publish websites. See the [browser changelog](browser/CHANGELOG.md).
+
+- Connected AI agents (MCP): the instructions for apps say what a date, a timestamp and a relation look like as a value. A `<form>` in an app works now. See the [browser changelog](browser/CHANGELOG.md).
+- Connected AI agents (MCP): the instructions for apps say how an app shows the rows of a table that is already there, without copying them, and that what can be added can be changed and deleted. `app check` accepts a personal setting that is a number, yes or no, or a list.
+- Connected AI agents (MCP): the instructions for apps say that `store.query` gives subjects and `store.getRows` the rows, how an app saves a file it makes itself (`store.files.upload`), and that `onclick="…"` in HTML never runs.
+- Connected AI agents (MCP): the instructions for apps say that someone who asks for an app, or for a tool to do something with, gets an app and not just a table. In an app, `store.getColumns` knows columns by the name they show too, and a value saved under a name that is no column is refused with the columns there are.
+
+- Desktop app: the assistant can read and change single resources in drives on your computer, without turning on the local database. See the [browser changelog](browser/CHANGELOG.md).
+
+- Desktop app: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. See the [browser changelog](browser/CHANGELOG.md).
+- Flutter app: the first task in a new drive shows up much sooner, and is no longer lost when you close the app right after typing it.
+- Desktop and Flutter apps: signing in on a device keeps the history of your profile, and right after Get started your profile is no longer refused once before it is saved.
+- Flutter app: an app such as Atomic Education opens again on a phone that holds only part of its drive. It said "This app has no entry point". What is missing is now looked up on the server of the drive, and when that fails, the page says why and has a **Retry** button.
+- Sync between devices: a device no longer tells your other devices to remove something when nobody signed the deletion, for example old chat messages it packed together. Devices with version 0.42.3 or older removed their own copy because of it.
+- Sync between devices: when another device does not have a drive, or does not share it with you, the app waits longer each time before it asks that device again (from 30 seconds up to 15 minutes). It asked every 25 seconds. Syncing yourself still asks right away, and so does coming back to the mobile app.
+
+## [v0.42.5] - 2026-12-26
+
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.
 
 - Tables made in a shared drive keep their columns and options on other people's devices. Tables that were made without them get them at the next sync, once both devices have this version. Restoring a drive from Cloud Vault brings them back too.
@@ -44,6 +74,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Plugins on a server: a scheduled or triggered run that takes longer than two minutes is stopped with an error, so it no longer keeps other schedules and triggers waiting. New options: `--plugin-memory-mb` for the most memory one run may use, `--plugin-runs-at-once` for how many runs work at the same time (8 by default; scheduled and triggered runs wait their turn, a request that waits too long is asked to try again), and `--disable-plugin-runs` to not run plugins on the server at all. When the server stops during a triggered run, the trigger waits until you turn it on again instead of repeating the run. A plugin that never stops computing now says so, instead of showing internal details of the engine.
 
 - An app that works in one drive can keep only that drive on the device (`keep_only_drives` in `atomic_lib`, `drives.keepOnly` in `atomic_sync_flutter`), instead of copying all your drives with their files. Copies already there are removed from that device only; drives that are in none of your lists stay until you choose to remove them. If such a drive comes back later, its Cloud Vault is read again first, so a backup never reports it as deleted.
+
+Merged pull requests:
+
+- Batch 7: Get started and your account, tasks from other drives, New page search on Mac and Windows #3279
+- Batch 6: shared table columns, tasks, Create page drive, Ollama pick, account switcher, app building #3270
+- Batch 5: desktop drive server, sync follow-up, Flutter translations and back arrow, Create page, AI provider choice, feeds, plugin limits, chosen drives #3263
 
 ## [v0.42.4] - 2026-12-25
 

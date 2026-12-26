@@ -367,7 +367,7 @@ impl SyncSession {
         // Consume immediately, including while SUB and the initial GET
         // are in flight. A lagged receiver requires a fresh catch-up.
         let mut rx = client.subscribe();
-        let db = store.clone();
+        let db = store.with_own_agent(Some(agent.clone()));
         // The client holds this socket's pending catch-ups. The reader keeps
         // it only weakly, so dropping the last session handle still closes it.
         let replica = Arc::downgrade(&client);
@@ -524,11 +524,15 @@ impl SyncSession {
         if bytes.is_empty() {
             return Err("Drive not found on server".into());
         }
-        if !store.has_stored_resource(&subject) {
-            ws_apply::apply_state_update(store, drive, &bytes).await.map_err(err)?;
-        }
-        let root = store.get_resource_shallow(&subject).map_err(err)?;
-        if !answers_for(&root, &bytes) {
+        // One that is not here yet is stored once this server is recorded.
+        let root = if store.has_stored_resource(&subject) {
+            store.get_resource_shallow(&subject).map_err(err)?
+        } else {
+            let update = ws_apply::resolve_update(store, drive, &bytes).await;
+            update.ok_or("The server's answer cannot be read")?.resource().clone_shallow()
+        };
+        let state = [(drive.to_owned(), bytes)];
+        if !answers_for(&root, &state[0].1) {
             return Err(format!("{origin} has something else under {drive}"));
         }
         let owner = match root.get_drive() {
@@ -537,13 +541,20 @@ impl SyncSession {
         };
         let current = Outbox::drive_server(&account, &owner).map_err(err)?;
         let moves = current.as_deref().is_some_and(|host| host != origin);
+        let refresh = || async {
+            ws_apply::apply_server_updates(&account, &state, origin).await.map_err(err)?;
+            if !store.has_stored_resource(&subject) {
+                return Err(format!("{drive} belongs to a drive that is kept elsewhere"));
+            }
+            Ok(())
+        };
         if owner != drive {
             if current.is_some() && !moves {
-                return Ok(());
+                return refresh().await;
             }
             if store.has_resource_locally(&owner) {
-                return Box::pin(Self::confirm_drive(store, client, link, denied, &owner, chosen))
-                    .await;
+                Box::pin(Self::confirm_drive(store, client, link, denied, &owner, chosen)).await?;
+                return refresh().await;
             }
         }
         let is_drive = owner == drive && root.has_class(atomic_lib::urls::DRIVE);
@@ -554,6 +565,7 @@ impl SyncSession {
         {
             return Err(elsewhere(&owner));
         }
+        refresh().await?;
         if moves {
             let mut link = link.lock().unwrap();
             link.moved.insert(owner);
@@ -622,7 +634,9 @@ impl SyncSession {
         mut opts: atomic_lib::client::search::SearchOpts,
     ) -> Result<Vec<String>, String> {
         let client = self.client()?;
-        opts.agent = Some(store.get_default_agent().map_err(err)?);
+        let agent = store.get_default_agent().map_err(err)?;
+        let store = &store.with_own_agent(Some(agent.clone()));
+        opts.agent = Some(agent);
         let search = atomic_lib::client::search::search_server(client.origin(), query, opts);
         let subjects = tokio::time::timeout(SEARCH_TIMEOUT, search)
             .await
@@ -667,7 +681,9 @@ impl SyncSession {
         states
     }
 
-    /// Store `states`, and what they sit in, up to the drive.
+    /// Store `states`, and what they sit in, up to the drive. This server is
+    /// noted for the drives that are new here ([`ws_apply::note_found`]), so
+    /// that a later search can refresh what came of them.
     async fn store_hits(
         client: &WsClient,
         store: &atomic_lib::Db,
@@ -677,21 +693,28 @@ impl SyncSession {
     ) -> Result<(), String> {
         while !states.is_empty() {
             let mut wanted = Vec::new();
-            let new: Vec<&String> = states
+            let mut new: Vec<String> = states
                 .iter()
-                .map(|(subject, _)| subject)
+                .map(|(subject, _)| subject.clone())
                 .filter(|s| !store.has_stored_resource(&s.as_str().into()))
                 .collect();
-            ws_apply::apply_state_updates(store, &states, false)
+            ws_apply::apply_server_updates(store, &states, client.origin())
                 .await
                 .map_err(err)?;
-            for subject in new {
+            new.retain(|s| store.has_stored_resource(&s.as_str().into()));
+            for subject in &new {
                 if store
                     .get_resource_shallow(&subject.as_str().into())
                     .is_ok_and(|r| r.has_class(atomic_lib::urls::DRIVE))
                 {
                     first_transfer::root_only(store, subject).map_err(err)?;
                 }
+            }
+            for subject in &new {
+                let Some(drive) = ws_apply::resolve_destroy_drive(store, subject).await else {
+                    continue;
+                };
+                ws_apply::note_found(store, &drive, client.origin()).map_err(err)?;
             }
             for (subject, _) in &states {
                 let Ok(resource) = store.get_resource_shallow(&subject.as_str().into()) else {
@@ -723,6 +746,7 @@ impl SyncSession {
         let (Some(origin), Ok(agent)) = (origin, store.get_default_agent()) else {
             return Lookup::Unreachable;
         };
+        let account = store.with_own_agent(Some(agent.clone()));
         let deadline = tokio::time::Instant::now() + SEARCH_TIMEOUT;
         let get = async {
             let client = match self.client() {
@@ -749,9 +773,27 @@ impl SyncSession {
         if !store.get_default_agent().is_ok_and(|a| a.subject == agent.subject) {
             return Lookup::Unreachable;
         }
+        // A drive that was here before servers were recorded: its missing parts
+        // may come from this server once that shows it has the drive.
+        let found = ws_apply::resolve_update(&account, subject, &state).await;
+        let named = found.as_ref().and_then(|f| f.resource().get_drive()).map(|d| d.to_string());
+        let unrecorded = found.map(|f| f.drive_subject).into_iter().chain(named).find(|drive| {
+            store
+                .get_resource_shallow(&drive.as_str().into())
+                .is_ok_and(|root| root.has_class(atomic_lib::urls::DRIVE))
+                && matches!(Outbox::drive_server(&account, drive), Ok(None))
+        });
+        if let Some(drive) = unrecorded {
+            let link = self.connection().link.clone();
+            let confirm =
+                Self::confirm_drive(&account, &client, &link, &self.denied, &drive, false);
+            if let Ok(Err(e)) = tokio::time::timeout_at(deadline, confirm).await {
+                tracing::debug!("[ws_sync] {origin} does not serve {drive}: {e}");
+            }
+        }
         let mut asked = BTreeSet::from([subject.to_string()]);
         let hit = vec![(subject.to_string(), state)];
-        if let Err(e) = Self::store_hits(&client, store, hit, &mut asked, deadline).await {
+        if let Err(e) = Self::store_hits(&client, &account, hit, &mut asked, deadline).await {
             tracing::warn!("[ws_sync] {subject} from {origin} not stored: {e}");
         }
         if store.has_stored_resource(&subject.into()) {

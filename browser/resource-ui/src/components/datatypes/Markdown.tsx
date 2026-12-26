@@ -43,6 +43,29 @@ type Props = {
 
 const disableElementsInLink = ['a'];
 
+/**
+ * A link in a Markdown value. A link to a resource by its subject
+ * (`[Plan](atomic:…)`) opens it in the app: the browser can't open such a
+ * scheme itself. Other links stay plain anchors.
+ */
+const MarkdownLink = ({
+  children: linkChildren,
+  node: _node,
+  ...props
+}: React.AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) => {
+  if (props.href && isAtomicIdentifier(props.href)) {
+    const { href, ...rest } = props;
+
+    return (
+      <AtomicLink subject={href} {...(rest as AtomicLinkProps)}>
+        {linkChildren}
+      </AtomicLink>
+    );
+  }
+
+  return <a {...props}>{linkChildren}</a>;
+};
+
 const ExternalLinkComponent = ({
   children: linkChildren,
   href: rawHref,
@@ -143,9 +166,7 @@ const Markdown: FC<Props> = ({
         components={
           {
             mention: Mention,
-            ...addFieldsIf(markExternalLinks, {
-              a: ExternalLinkComponent,
-            }),
+            a: markExternalLinks ? ExternalLinkComponent : MarkdownLink,
             ...addFieldsIf(remoteImages === 'link', {
               img: LocalOnlyImage,
             }),

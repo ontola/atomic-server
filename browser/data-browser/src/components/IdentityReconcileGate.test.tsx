@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   archive: vi.fn(),
   vault: vi.fn(),
   guest: true,
+  kept: [] as { subject: string }[],
+  switchTo: vi.fn(),
 }));
 const store = {
   getAgent: () => ({ ...state.agent, privateDrive: state.home }),
@@ -85,6 +87,9 @@ vi.mock('../helpers/managed/driveCarryOver', () => ({
   stageDriveCarryOver: state.stage,
   importDriveCarryOver: state.importCarried,
 }));
+vi.mock('../hooks/useKeptAccounts', () => ({
+  useKeptAccounts: () => ({ accounts: state.kept, switchTo: state.switchTo }),
+}));
 vi.mock('../helpers/clientDbMode', () => ({ isClientDbEnabled: () => true }));
 vi.mock('../helpers/agentStorage', () => ({
   archiveStoredAgent: state.archive,
@@ -125,6 +130,7 @@ beforeEach(() => {
   state.agent = { subject: 'did:ad:agent:old' };
   state.pathname = '/app/show';
   state.guest = true;
+  state.kept = [];
   state.archive.mockResolvedValue(undefined);
   state.link.mockResolvedValue('linked');
   state.backup.mockResolvedValue('saved');
@@ -605,4 +611,21 @@ it('offers no bring-along for an identity that has hosted drives', async () => {
   expect(await findByTestId('identity-conflict')).toBeTruthy();
   expect(queryByTestId('identity-conflict-bring')).toBeNull();
   expect(queryByTestId('identity-conflict-switch')).toBeTruthy();
+});
+
+it.each([
+  ['opens the account identity at once when this device keeps it', true, 0],
+  ['asks to sign in when a kept account does not open', false, 1],
+])('%s', async (_, opened, signIns) => {
+  state.kept = [{ subject: 'atomic:agent:account' }];
+  state.switchTo.mockResolvedValue(opened);
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'linked_agent' },
+  });
+  const { findByTestId } = render(view());
+  const open = await findByTestId('identity-conflict-switch');
+  await act(async () => fireEvent.click(open));
+  expect(state.switchTo).toHaveBeenCalledWith('did:ad:agent:account');
+  expect(state.navigate).toHaveBeenCalledTimes(signIns);
 });

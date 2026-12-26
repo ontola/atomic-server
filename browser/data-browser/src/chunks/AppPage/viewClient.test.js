@@ -81,6 +81,54 @@ describe('viewClient host transport', () => {
     expect(messageListeners(win)).toHaveLength(2);
   });
 
+  it('tells the host whether somebody is typing, so it can start over', async () => {
+    const win = fakeWindow();
+    const sent = [];
+    win.parent.postMessage = message => sent.push(message);
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('__atomicCollectionPort', undefined);
+    vi.stubGlobal('__atomicHostPort', undefined);
+    await import('./viewClient.js');
+
+    const typeIn = field =>
+      win.listeners
+        .find(each => each.type === 'input')
+        .listener({ composedPath: () => [field] });
+
+    const typing = () => {
+      for (const listener of messageListeners(win))
+        listener({
+          source: win.parent,
+          data: { type: 'atomic.view.typing', version: 1 },
+        });
+
+      return sent.pop().typing;
+    };
+
+    const field = (value, matches = true) => ({
+      value,
+      isConnected: true,
+      matches: () => matches,
+    });
+    expect(typing()).toBe(false);
+
+    const name = field('Oma');
+    const amount = field('12');
+    typeIn(name);
+    typeIn(amount);
+    expect(typing()).toBe(true);
+    // One that is saved is emptied, or drawn again.
+    amount.value = '';
+    expect(typing()).toBe(true);
+    name.isConnected = false;
+    expect(typing()).toBe(false);
+
+    typeIn(field('on', false));
+    expect(typing()).toBe(false);
+    typeIn({ isConnected: true, isContentEditable: true, textContent: 'x' });
+    expect(typing()).toBe(true);
+  });
+
   it('opens the host resource menu on a right-click on a row', async () => {
     const win = fakeWindow();
     const sent = [];
