@@ -8,6 +8,7 @@ import {
   readWebsiteVersion,
   downloadWebsite,
 } from './websiteExport';
+import { HostingUnavailableError } from './hostingClient';
 import type { WebsiteArtifact } from './renderWebsite';
 import { WebsitePreview } from './WebsitePreview';
 
@@ -37,7 +38,8 @@ export function WebsiteExportPage({
       .catch(cause => {
         if (!active) return;
         setError(String(cause));
-        store.notifyError(cause);
+        if (!(cause instanceof HostingUnavailableError))
+          store.notifyError(cause);
       });
 
     return () => {
