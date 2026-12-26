@@ -138,6 +138,7 @@ It does so with the command `app` of the `sh` tool, so asking for one is enough:
 | `app --help` | How an app is written |
 | `app create --name … --emoji … --row Feeding/Feedings` | Makes the app and its table. Whoever opens it sees that it is still being built. With `< view.js` it gets its code at once |
 | `app check APP`, `app check < view.js` | Runs the code on the server and says whether it works |
+| `app try APP '[{"press":"Save"},{"see":"Saved"}]'` | Uses the app as a person does: presses, types, waits, opens it again, and says what came of each step |
 | `app source APP`, `app update APP < view.js` | Reads and replaces the code, and checks it; rows and rights stay. A new app opens for people once a check passes |
 | `app errors APP` | What went wrong when people opened the app |
 | `app open APP` | The address to open it at |
@@ -145,6 +146,10 @@ It does so with the command `app` of the `sh` tool, so asking for one is enough:
 `app check` opens the app in a small stand-in for a web page, without your data.
 It answers `ok`, `broken` with the line of the mistake, `blank` when nothing is drawn, or `could not tell` when the app needs something only a real browser has.
 It is not a real browser: it finds code that does not run, not a screen that looks wrong.
+
+`app try` uses the app in that same stand-in, and answers `ok`, `failed` with the step that went wrong, or `unknown` when only a real browser can tell, as with a drawing on a canvas.
+What the app saves in a try is not kept in your drive.
+Both help the author of an app. An `ok` proves nothing about an app that somebody else made.
 
 An app you open can still go wrong later.
 If you may edit the app, your browser then sends the error, with the place in the code, to the server that hosts the drive, and to nobody else.

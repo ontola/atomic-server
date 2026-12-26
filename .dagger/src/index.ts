@@ -55,6 +55,8 @@ const TOUCH_WORKSPACE_SOURCES = [
 const SERVER_SHARED_FILES = [
   'browser/data-browser/src/chunks/AppPage/viewClient.js',
   'browser/data-browser/src/chunks/AppPage/checkAnswers.js',
+  'browser/data-browser/src/chunks/AppPage/checkDriver.js',
+  'browser/data-browser/src/chunks/AppPage/appTrySteps.js',
   'browser/data-browser/src/chunks/AppPage/appGuide.md',
   'browser/lib/src/plugin-schema-terms.json',
 ];
