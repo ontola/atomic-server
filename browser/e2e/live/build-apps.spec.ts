@@ -1,0 +1,305 @@
+// A real model builds apps with the assistant. Not a test of the app: it shows
+// how far a model gets, so that a change can be compared. See README.md.
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { test, expect } from '../tests/fixtures';
+import { before, currentDriveTitle, openSubject } from '../tests/test-utils';
+import { sendChatMessage } from '../tests/ai-mock';
+import { useModel } from '../tests/ollama-mock';
+import { CASES } from './cases';
+import { fakeModel } from './fake';
+import { ollamaProxy } from './ollamaProxy';
+import {
+  writeSummary,
+  type AppFound,
+  type Answer,
+  type CaseResult,
+} from './summary';
+
+const {
+  MODEL = '',
+  OUT = '/tmp/live-ai',
+  OLLAMA = 'http://127.0.0.1:11434',
+  THINK,
+} = process.env;
+const MINUTES = Number(process.env.MINUTES || 10);
+const wanted = process.env.CASES?.split(',').map(id => id.trim());
+const chosen = CASES.filter(({ id }) => !wanted || wanted.includes(id));
+const unknown = wanted?.filter(id => !CASES.some(each => each.id === id)) ?? [];
+if (unknown.length)
+  throw new Error(
+    `No such case: ${unknown}. There are: ${CASES.map(({ id }) => id).join()}`,
+  );
+
+const LOOK_MS = 2000;
+/** Looks without anything going on, before the answer counts as over. */
+const QUIET = 5;
+/** The same, for a message that never got to the model. */
+const SILENT = 30;
+
+for (const [n, { id, messages }] of chosen.entries())
+  test(id, async ({ page, browserDiagnostics }) => {
+    test.skip(!MODEL, 'MODEL names no model to build apps with');
+    test.setTimeout((MINUTES * messages.length + 5) * 60_000);
+    // What a model makes may log anything. It is in the log below.
+    for (const kind of ['error', 'warning', 'pageerror'] as const)
+      browserDiagnostics.expect(kind, /[^]*/, 'a live run', 1e6, undefined, {
+        optional: true,
+      });
+
+    const folder = join(OUT, id);
+    mkdirSync(folder, { recursive: true });
+    const start = Date.now();
+
+    const log = (value: object) =>
+      appendFileSync(
+        join(folder, 'log.jsonl'),
+        `${JSON.stringify({ s: Math.round((Date.now() - start) / 1000), ...value })}\n`,
+      );
+
+    const result: CaseResult = { id, answers: [], apps: [] };
+    const fake = MODEL === 'fake' ? await fakeModel(n) : undefined;
+    const proxy = await ollamaProxy(fake?.url ?? OLLAMA, {
+      folder,
+      think: THINK === '1',
+      log,
+    });
+    let crashed = false;
+    page.on('crash', () => {
+      crashed = true;
+      log({ crashed });
+    });
+    page.on('pageerror', error => log({ pageerror: error.message }));
+
+    try {
+      await useModel(page, proxy.url, fake ? 'qwen:test' : MODEL);
+      await before({ page });
+      const drive = await newDrive(page);
+      let shots = 0;
+
+      for (const message of messages) {
+        const began = Date.now();
+        const answer: Answer = {
+          outcome: 'broke off',
+          minutes: 0,
+          turns: [],
+          results: [],
+        };
+        result.answers.push(answer);
+        const [turns, results] = [proxy.turns.length, proxy.results.length];
+        log({ message });
+
+        try {
+          await sendChatMessage(page, message);
+          answer.outcome = await untilItEnds(began + MINUTES * 60_000);
+        } finally {
+          answer.minutes = (Date.now() - began) / 60_000;
+          answer.turns = proxy.turns.slice(turns);
+          answer.results = proxy.results.slice(results);
+          log({ ended: answer.outcome });
+        }
+
+        if (answer.outcome !== 'finished') break;
+      }
+
+      proxy.stop();
+      await shoot('end');
+      const { tree, apps } = await readDrive(page, drive);
+      writeFileSync(join(folder, 'drive.txt'), tree.join('\n'));
+
+      for (const [i, app] of apps.entries()) {
+        writeFileSync(join(folder, `app-${i}.js`), app.source);
+        result.apps.push(await openApp(page, app));
+        await shoot(`app-${i}`);
+      }
+
+      async function shoot(name: string) {
+        await page
+          .screenshot({ path: join(folder, `${name}.png`), timeout: 10_000 })
+          .catch(() => undefined);
+      }
+
+      async function untilItEnds(until: number): Promise<string> {
+        const first = proxy.turns.length;
+        let quiet = 0;
+
+        while (Date.now() < until) {
+          await new Promise(resolve => setTimeout(resolve, LOOK_MS));
+          if (crashed || (await showsCrash(page))) return 'page crashed';
+          const turns = proxy.turns.slice(first);
+          if (
+            turns.some(each => each.promptTokens > (each.contextLength ?? 1e9))
+          )
+            return 'prompt above the context length';
+          if (shots++ % 10 === 0)
+            await shoot(`shot-${String(shots).padStart(3, '0')}`);
+
+          // Between two turns the tools are at work.
+          const working =
+            proxy.busy() ||
+            (await page.getByTitle('Stop generating').first().isVisible());
+          quiet = working ? 0 : quiet + 1;
+          if (turns.length === 0 && quiet >= SILENT) return 'did not start';
+          if (turns.length > 0 && quiet >= QUIET)
+            return turns.at(-1)!.problem ? 'broke off' : 'finished';
+        }
+
+        return 'out of time';
+      }
+    } catch (error) {
+      result.trouble = String(error);
+      throw error;
+    } finally {
+      writeFileSync(join(folder, 'result.json'), JSON.stringify(result));
+      writeSummary(
+        OUT,
+        `${MODEL}, ${MINUTES} min per message${THINK === '1' ? ', thinking' : ''}, ${new Date().toISOString().slice(0, 10)}`,
+        chosen.map(each => each.id),
+      );
+      proxy.stop();
+      proxy.close();
+      fake?.close();
+    }
+  });
+
+/** A drive no server hosts, as with a free account, for this case alone. */
+async function newDrive(page: Page): Promise<string> {
+  const drive = await page.evaluate(
+    async () =>
+      (
+        await window.store.createDrive('Live', {
+          personal: false,
+          unhosted: true,
+        })
+      ).subject,
+  );
+  await openSubject(page, drive);
+  await page.getByRole('button', { name: 'Set as current drive' }).click();
+  await expect(currentDriveTitle(page)).toHaveText('Live');
+
+  return drive;
+}
+
+/** The whole page made way for an error. */
+const showsCrash = (page: Page) =>
+  page
+    .getByRole('button', { name: 'Clear error' })
+    .first()
+    .isVisible()
+    .catch(() => false);
+
+interface AppInDrive {
+  subject: string;
+  name: string;
+  source: string;
+  rows: string[];
+}
+
+/** What is in the drive by name, and the apps in it with their code. */
+const readDrive = (page: Page, drive: string) =>
+  page.evaluate(async root => {
+    const store = window.store;
+    const tree: string[] = [];
+    const apps: AppInDrive[] = [];
+
+    const under = async (value: string) =>
+      (
+        await store.queryLocalDb({
+          property: 'https://atomicdata.dev/properties/parent',
+          value,
+        })
+      )?.subjects ?? [];
+
+    const classesOf = async (subject: string) => {
+      const resource = await store.getResource(subject);
+
+      return Promise.all(
+        resource
+          .getClasses()
+          .map(async each => (await store.getResource(each)).title),
+      );
+    };
+
+    /** By the name of the property, which has another subject per drive. */
+    const valueOf = async (subject: string, shortname: string) => {
+      for (const [property, value] of (
+        await store.getResource(subject)
+      ).getEntries())
+        if (
+          (await store.getResource(property)).get(
+            'https://atomicdata.dev/properties/shortname',
+          ) === shortname
+        )
+          return value;
+    };
+
+    const walk = async (subject: string, depth: number) => {
+      for (const child of await under(subject)) {
+        const { title } = await store.getResource(child);
+        const classes = await classesOf(child);
+        tree.push(`${'  '.repeat(depth)}${title} [${classes.join()}]`);
+        const entrypoint = await valueOf(child, 'entrypoint');
+
+        if (typeof entrypoint === 'string') {
+          const rows: string[] = [];
+          for (const table of await under(child))
+            if ((await classesOf(table)).some(c => /^table$/i.test(c)))
+              rows.push(
+                `${(await store.getResource(table)).title} ${(await under(table)).length} rows`,
+              );
+          apps.push({
+            subject: child,
+            name: title,
+            source: String((await valueOf(entrypoint, 'plugin-source')) ?? ''),
+            rows,
+          });
+        }
+
+        if (depth < 3) await walk(child, depth + 1);
+      }
+    };
+
+    await walk(root, 0);
+
+    return { tree, apps };
+  }, drive);
+
+/** Opens an app as the person would find it, and says what is there. */
+async function openApp(page: Page, app: AppInDrive): Promise<AppFound> {
+  const found = { name: app.name, rows: app.rows, shows: '' };
+
+  try {
+    await openSubject(page, app.subject);
+    const main = page.locator('main');
+    const frame = main.locator('iframe');
+    const anyway = main.getByRole('button', { name: 'Open it anyway' });
+    const unfinished = main.getByText(
+      /still being built|seems to have stopped/,
+    );
+    await expect(frame.or(unfinished).first()).toBeVisible({ timeout: 20_000 });
+    const finished = !(await unfinished.isVisible());
+    if (!finished && !(await anyway.isVisible()))
+      return { ...found, opens: 'unfinished, without code' };
+    if (!finished) await anyway.click();
+
+    // Its own requests, and an error that comes a little later.
+    await page.waitForTimeout(3000);
+    const shows = await main
+      .frameLocator('iframe')
+      .locator('body')
+      .innerText({ timeout: 10_000 });
+    const error = main.getByRole('alert').filter({ hasText: 'hit an error' });
+    const opens = (await error.isVisible())
+      ? `error: ${(await error.innerText()).replace(/^This app hit an error\.\s*/, '')}`
+      : 'opens without an error';
+
+    return {
+      ...found,
+      shows: shows.slice(0, 300),
+      opens: finished ? opens : `unfinished, ${opens}`,
+    };
+  } catch (error) {
+    return { ...found, opens: `does not open: ${String(error)}` };
+  }
+}

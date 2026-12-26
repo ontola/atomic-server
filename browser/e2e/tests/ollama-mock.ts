@@ -11,6 +11,8 @@ export type Reply = {
   text?: string;
   /** Breaks the answer off with this error. */
   error?: string;
+  /** How long the model says the prompt was. */
+  promptTokens?: number;
 };
 
 /**
@@ -49,7 +51,12 @@ export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
     const results = (body.messages as Message[])
       .filter(m => m.role === 'tool')
       .map(m => m.content);
-    const { calls = [], text = '', error } = answers[step]?.(results) ?? {};
+    const {
+      calls = [],
+      text = '',
+      error,
+      promptTokens,
+    } = answers[step]?.(results) ?? {};
     const line = (value: object) =>
       response.write(
         `${JSON.stringify({
@@ -73,7 +80,7 @@ export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
       message: { role: 'assistant', content: '' },
       done: true,
       done_reason: 'stop',
-      prompt_eval_count: 10,
+      prompt_eval_count: promptTokens ?? 10,
       eval_count: 5,
     });
     response.end();
@@ -97,19 +104,22 @@ export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
 }
 
 /** Makes the chat use the model at `url`, from the next page that opens. */
-export async function useModel(page: Page, url: string) {
-  await page.addInitScript(ollama => {
-    // Not in the app's own frame, which has no storage.
-    if (window !== window.top) return;
+export async function useModel(page: Page, url: string, id = 'qwen:test') {
+  await page.addInitScript(
+    ([ollama, model]) => {
+      // Not in the app's own frame, which has no storage.
+      if (window !== window.top) return;
 
-    const set = (key: string, value: unknown) =>
-      localStorage.setItem(key, JSON.stringify(value));
-    set('atomic.ai.enabled', true);
-    set('atomic.ai.setupComplete', true);
-    set('atomic.ai.ollama-url', ollama);
-    set('atomic.ai.defaultChatModel', { id: 'qwen:test', provider: 'ollama' });
-    set('atomic.ai.shouldGenerateTitles', false);
-  }, url);
+      const set = (key: string, value: unknown) =>
+        localStorage.setItem(key, JSON.stringify(value));
+      set('atomic.ai.enabled', true);
+      set('atomic.ai.setupComplete', true);
+      set('atomic.ai.ollama-url', ollama);
+      set('atomic.ai.defaultChatModel', { id: model, provider: 'ollama' });
+      set('atomic.ai.shouldGenerateTitles', false);
+    },
+    [url, id],
+  );
 }
 
 /** What the frame of `run_code` logs, once per frame. */
