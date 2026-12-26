@@ -1267,7 +1267,7 @@ function retryOnceUnblocked(
       return undefined;
     });
     // Still held: the state changes once it is free.
-    if (done || held) return;
+    if (done || held || isDatabaseBlocked()) return;
     done = true;
     stop();
     if (store.getAgent() !== agent) return;

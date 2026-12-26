@@ -10,7 +10,7 @@ import { useSignOutGuard } from './useSignOutGuard';
 
 const state = vi.hoisted(() => ({
   linked: false,
-  backedUp: vi.fn(async (_subject: string) => false),
+  backedUp: vi.fn(async (_subject: string, _options?: object) => false),
   navigate: vi.fn(),
   openSaveWork: vi.fn(),
 }));
@@ -39,7 +39,9 @@ function Screen() {
 
   return (
     <>
-      <button onClick={() => void guard(signOut)}>leave</button>
+      <button onClick={() => void guard(signOut, { forget: true })}>
+        leave
+      </button>
       {dialog}
     </>
   );
@@ -71,7 +73,9 @@ afterEach(() => {
 it('signs out at once when the account keeps a backup of this identity', async () => {
   state.backedUp.mockResolvedValue(true);
   await leave();
-  expect(state.backedUp).toHaveBeenCalledWith('did:ad:agent:me');
+  expect(state.backedUp).toHaveBeenCalledWith('did:ad:agent:me', {
+    forget: true,
+  });
   expect(signOut).toHaveBeenCalledOnce();
 });
 

@@ -14,7 +14,11 @@ import { useNavigateWithTransition } from './useNavigateWithTransition';
  * Render `dialog`, and call `guard` with what signs out.
  */
 export function useSignOutGuard(): {
-  guard: (signOut: () => Promise<void>) => Promise<void>;
+  guard: (
+    signOut: () => Promise<void>,
+    /** `forget`: the copy of the backup on this device goes too. */
+    options?: { forget?: boolean },
+  ) => Promise<void>;
   /** The backup is being looked up. */
   checking: boolean;
   dialog: JSX.Element;
@@ -27,12 +31,16 @@ export function useSignOutGuard(): {
   const running = useRef(false);
   const pending = useRef<() => Promise<void>>(undefined);
 
-  async function guard(signOut: () => Promise<void>) {
+  async function guard(
+    signOut: () => Promise<void>,
+    options?: { forget?: boolean },
+  ) {
     if (running.current) return;
     running.current = true;
     setChecking(true);
 
-    const safe = !agent?.subject || (await isIdentityBackedUp(agent.subject));
+    const safe =
+      !agent?.subject || (await isIdentityBackedUp(agent.subject, options));
 
     running.current = false;
     setChecking(false);

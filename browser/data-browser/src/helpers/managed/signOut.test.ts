@@ -112,6 +112,18 @@ describe('isIdentityBackedUp', () => {
     expect(await isIdentityBackedUp(ME)).toBe(false);
   });
 
+  it('does not count a copy that signing out is about to delete', async () => {
+    vi.mocked(readCachedBackups).mockReturnValue([backup(ME)]);
+    expect(await isIdentityBackedUp(ME)).toBe(true);
+    // The account holds none, or cannot say.
+    expect(await isIdentityBackedUp(ME, { forget: true })).toBe(false);
+    vi.mocked(getRecoverySecret).mockRejectedValue(new Error('offline'));
+    expect(await isIdentityBackedUp(ME, { forget: true })).toBe(false);
+
+    vi.mocked(getRecoverySecret).mockResolvedValue(backup(ME));
+    expect(await isIdentityBackedUp(ME, { forget: true })).toBe(true);
+  });
+
   it('goes by the copy on this device when the account gives no answer', async () => {
     vi.mocked(getRecoverySecret).mockRejectedValue(new Error('offline'));
     expect(await isIdentityBackedUp(ME)).toBe(false);

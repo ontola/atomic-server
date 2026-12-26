@@ -18,11 +18,12 @@ const BACKUP_CHECK_MS = 5_000;
  * the account keeps a backup of it. A session, a link or a binding does not
  * show that, because an account can be signed in while it holds no backup, or
  * the backup of another identity. Without an answer (offline, or the session
- * just ended) a copy on this device decides: it only exists once the account
- * stored it.
+ * just ended) a copy on this device decides, because signing out keeps it.
+ * `forget` deletes that copy too, so then only the account's own answer counts.
  */
 export async function isIdentityBackedUp(
   agentSubject: string,
+  { forget = false }: { forget?: boolean } = {},
 ): Promise<boolean> {
   const isOurs = (backup: { agent_subject: string }) =>
     sameAgent(backup.agent_subject, agentSubject);
@@ -38,7 +39,7 @@ export async function isIdentityBackedUp(
     undefined,
   );
 
-  return answer ?? readCachedBackups().some(isOurs);
+  return answer ?? (!forget && readCachedBackups().some(isOurs));
 }
 
 /**

@@ -110,7 +110,7 @@ export function AccountSettings() {
    * machines.
    */
   function requestSignOut(options: { forget?: boolean } = {}) {
-    void guard(() => handleSignOut(options));
+    void guard(() => handleSignOut(options), options);
   }
 
   async function handleSignOut({ forget = false } = {}) {
