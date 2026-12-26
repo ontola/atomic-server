@@ -116,6 +116,20 @@ class LoginScreenState extends State<LoginScreen> {
   bool get restoring => _step == _Step.loading;
   final _email = TextEditingController();
   String? _sentTo;
+
+  /// Goes with the code in the email that was sent; null when that has only a
+  /// link. In memory only: with the code it opens the account.
+  shared.AtomicEmailCodeRequest? _codeRequest;
+  String? _codeError;
+
+  /// Another address, or signed in some other way: the code of the last email
+  /// is not asked for anymore.
+  void _forgetSentEmail() {
+    _sentTo = null;
+    _codeRequest = null;
+    _codeError = null;
+  }
+
   final _secretController = TextEditingController();
   final _accountNameController = TextEditingController(text: 'atomic.place');
   // A secret is hidden by default — it is a password. A reveal toggle lets
@@ -445,14 +459,19 @@ class LoginScreenState extends State<LoginScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _sentTo = null;
+      _forgetSentEmail();
     });
     final client = widget.accountClient?.call() ??
         shared.AtomicAccountClient(AccountStore.defaultPortal);
     var inBrowser = false;
     try {
-      await client.requestEmailSignIn(address);
-      if (mounted) setState(() => _sentTo = address);
+      final request = await client.requestEmailCode(address);
+      if (mounted) {
+        setState(() {
+          _sentTo = address;
+          _codeRequest = request;
+        });
+      }
     } on shared.AtomicBotCheckRequired {
       inBrowser = true;
     } catch (e) {
@@ -469,6 +488,46 @@ class LoginScreenState extends State<LoginScreen> {
     if (inBrowser && mounted) await _signInWithAccount(email: address);
   }
 
+  /// The code from the email instead of its link: the same session, and the
+  /// same way on.
+  Future<void> _signInWithCode(String code) async {
+    final request = _codeRequest;
+    if (_busy || request == null) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+      _codeError = null;
+    });
+    final client = widget.accountClient?.call() ??
+        shared.AtomicAccountClient(AccountStore.defaultPortal);
+    try {
+      final signedIn = await AccountStore.redeemEmailCode(request, code,
+          client: client, store: widget.addAccount ? session : null);
+      // The link was opened in the meantime, and goes on by itself.
+      if (!mounted || _codeRequest != request) return;
+      if (signedIn) await finishEmailSignIn();
+      if (mounted && _step == _Step.signInOptions) {
+        setState(() => _busy = false);
+      }
+    } catch (e) {
+      if (!mounted || _codeRequest != request) return;
+      final text = e is StateError
+          ? shared.shownError(t, e)
+          : t('Could not sign in with the code');
+      setState(() {
+        _busy = false;
+        if (e is shared.AtomicEmailCodeSpent) {
+          _codeRequest = null;
+          _error = text;
+        } else {
+          _codeError = text;
+        }
+      });
+    } finally {
+      client.close();
+    }
+  }
+
   /// A confirmed email link gives us a portal session. A fresh install
   /// still needs the identity and drive before it can enter the app.
   Future<void> finishEmailSignIn() async {
@@ -481,6 +540,7 @@ class LoginScreenState extends State<LoginScreen> {
     try {
       final saved = await session.read();
       if (!mounted || saved == null) return;
+      setState(_forgetSentEmail);
       // The link of a sign-in that went on in the browser can open in the app:
       // the dialog that waited for the browser is done then.
       final here = ModalRoute.of(context);
@@ -830,19 +890,38 @@ class LoginScreenState extends State<LoginScreen> {
             decoration: InputDecoration(labelText: t('Email address')),
             onSubmitted: (_) => _sendEmail(),
             onChanged: (_) {
-              if (_sentTo != null) setState(() => _sentTo = null);
+              if (_sentTo != null) setState(_forgetSentEmail);
             },
           ),
           const SizedBox(height: 12),
-          FilledButton(
-            onPressed: _busy ? null : _sendEmail,
-            child: Text(
-                _sentTo == null ? t('Sign in with email') : t('Resend email')),
-          ),
-          if (_sentTo != null)
+          if (_codeRequest case final request?) ...[
             Text(t(
-                'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.',
+                'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.',
                 {'address': _sentTo})),
+            const SizedBox(height: 12),
+            shared.EmailCodeField(
+              // Another email, another code: start empty.
+              key: ObjectKey(request),
+              onSubmit: _signInWithCode,
+              busy: _busy,
+              error: _codeError,
+            ),
+            TextButton(
+              onPressed: _busy ? null : _sendEmail,
+              child: Text(t('Resend email')),
+            ),
+          ] else ...[
+            FilledButton(
+              onPressed: _busy ? null : _sendEmail,
+              child: Text(_sentTo == null
+                  ? t('Sign in with email')
+                  : t('Resend email')),
+            ),
+            if (_sentTo != null)
+              Text(t(
+                  'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.',
+                  {'address': _sentTo})),
+          ],
           const SizedBox(height: 12),
         ],
         ElevatedButton(

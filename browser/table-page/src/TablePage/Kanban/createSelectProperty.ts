@@ -13,7 +13,7 @@ import {
   type ConstraintPatch,
 } from '@tomic/react';
 import { sortSubjectList } from '@tomic/resource-ui/views/OntologyPage/sortSubjectList';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import { shortnameOf } from '@tomic/resource-ui/helpers/stringToSlug';
 import { randomItem } from '@tomic/resource-ui/helpers/randomItem';
 import { tagColours } from '@tomic/resource-ui/components/Tag/tagColours';
 
@@ -56,7 +56,7 @@ function namingShortname(naming: PropertyNaming): string {
     return naming.shortname;
   }
 
-  return naming.shortname ?? stringToSlug(naming.name);
+  return naming.shortname ?? shortnameOf(naming.name);
 }
 
 function namingPropVals(naming: PropertyNaming): Record<string, JSONValue> {
@@ -65,7 +65,7 @@ function namingPropVals(naming: PropertyNaming): Record<string, JSONValue> {
   }
 
   return {
-    [core.properties.shortname]: naming.shortname ?? stringToSlug(naming.name),
+    [core.properties.shortname]: naming.shortname ?? shortnameOf(naming.name),
     [core.properties.name]: naming.name,
   };
 }
@@ -414,7 +414,7 @@ async function reuseSelectProperty(
 
   for (const seed of opts.tags) {
     const subject =
-      subjectByShortname[seed.shortname ?? stringToSlug(seed.name)];
+      subjectByShortname[seed.shortname ?? shortnameOf(seed.name)];
 
     if (!subject) {
       return undefined;
@@ -473,6 +473,7 @@ export async function createOptionTags(
   const byName: Record<string, string> = {};
 
   for (const seed of seeds) {
+    const shortname = seed.shortname ?? shortnameOf(seed.name);
     const closeTag = perfSpan('table.tag');
     const closeSubject = perfSpan('table.tagUniqueSubject');
     // Only a property of our own may have Tags under it. A reused one from a
@@ -488,7 +489,7 @@ export async function createOptionTags(
       isAtomicIdentifier(parent) ||
       !isOwnServerUrl(parent, store.getServerUrl())
         ? undefined
-        : await store.buildUniqueSubjectFromParts(['tag', seed.name], parent);
+        : await store.buildUniqueSubjectFromParts(['tag', shortname], parent);
     closeSubject();
 
     const tag = await store.newResource({
@@ -500,7 +501,7 @@ export async function createOptionTags(
         // label verbatim, since a seed like "Strongly agree — daily" does not
         // survive slugification. `useTitle` prefers `name`, so every tag
         // renderer shows the original text.
-        [core.properties.shortname]: seed.shortname ?? stringToSlug(seed.name),
+        [core.properties.shortname]: shortname,
         [core.properties.name]: seed.name,
         [dataBrowser.properties.color]: seed.color ?? randomItem(tagColours),
         ...(seed.emoji ? { [dataBrowser.properties.emoji]: seed.emoji } : {}),

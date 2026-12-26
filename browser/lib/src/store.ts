@@ -204,6 +204,7 @@ import {
   droppedPropertiesOf,
   isNotEnrolledError,
   isNotEnrolledRefusal,
+  isOwnerModeRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
 
@@ -380,7 +381,13 @@ export interface StoreOpts {
    * attempted. A later `setServerUrl` to a real node connects as usual.
    */
   connect?: boolean;
-  /** Native shells have no ClientDb, so a disconnected node cannot save edits. */
+  /**
+   * For native shells: drives and reads come from a native node, so no drive
+   * counts as unhosted here. Without a client database an edit cannot wait on
+   * this device either, so a save is refused while its server is not
+   * connected. With one (the shell uses another server than its own node) the
+   * edit is queued like in a browser, see {@link Store.canQueueOffline}.
+   */
   requireOnlineWrites?: boolean;
   /** Where commits go instead of a server, see {@link Store.setCommitTransport}. */
   commitTransport?: CommitTransport;
@@ -1873,6 +1880,36 @@ export class Store {
       );
   }
 
+  /** Whether the refusal of `drive` is an owner-mode server's, read from the
+   *  thrown `error` or, for a queued save, from the drive's sync error and
+   *  outbox entries. */
+  private isDriveRefusedByOwnerModeServer(
+    drive: string,
+    error: unknown,
+  ): boolean {
+    if (!this.isDriveRefusedByServer(drive)) return false;
+    if (
+      isOwnerModeRefusal(
+        error instanceof Error ? error.message : String(error),
+        error instanceof AtomicError ? error.code : undefined,
+      )
+    )
+      return true;
+
+    const normalized = this.normalizeSubject(drive);
+    const syncError = this.driveSyncs.get(normalized)?.error;
+    if (syncError && isOwnerModeRefusal(syncError.message, syncError.code))
+      return true;
+
+    return this.outbox
+      .pending()
+      .some(
+        entry =>
+          isOwnerModeRefusal(entry.lastAttemptError, entry.lastAttemptCode) &&
+          this.driveOfSubject(entry.subject) === normalized,
+      );
+  }
+
   /** Switch this client to browser-only sync after verifying its local copy.
    * Does not delete data from the server or alter other devices' configuration.
    *
@@ -2681,6 +2718,7 @@ export class Store {
           const refused = this.refusedDriveOf(
             error.message,
             entry.lastAttemptCode,
+            entry.subject,
           );
 
           // A refusal the app resolves (the drive moves to browser-only) is
@@ -4931,6 +4969,10 @@ export class Store {
       !this.clientDb ||
       this.clientDb.initError ||
       !isPersistableState(resource) ||
+      // Not sent and not queued: in a native shell that is an edit whose save
+      // was refused. Stored, it would show after a page load as if it was
+      // saved, while nothing sends it.
+      (this.requireOnlineWrites && resource.hasUnsavedChanges()) ||
       // Rebuilt from the local database's own JSON-AD: writing it back would
       // replace the history stored there with ops that have none (#1905).
       // An edit on it is still written, by the save.
@@ -5261,7 +5303,12 @@ export class Store {
     else if (opts.server) this.creatingOn.set(key, new URL(opts.server).origin);
 
     try {
-      await this.saveNewDrive(drive);
+      try {
+        await this.saveNewDrive(drive);
+      } catch (e) {
+        if (!(personal && (await this.keepRefusedPrivateDrive(drive, e))))
+          throw e;
+      }
 
       if (personal) {
         const oldPointer = await this.linkPrivateDrive(
@@ -5287,6 +5334,38 @@ export class Store {
     }
 
     return drive;
+  }
+
+  /**
+   * Everyone has a private drive, also on a server that will not host it: a
+   * server in owner mode refuses it as a new drive. Its first save is then
+   * refused, and every later write to it would be too, such as the drives it
+   * lists or what was shared with this person after accepting an invite. It
+   * then goes on as a drive no server hosts, kept on this device; Cloud Vault
+   * and paired devices still sync it.
+   *
+   * Only for an owner-mode refusal. A managed node's "not enrolled" can mean
+   * the drive has a pending or suspended enrollment, or lives on another node
+   * (a private drive's subject comes from the key, so on a new browser it may
+   * already exist elsewhere). The app's refused-drive handler checks the
+   * account for that case, so it is left to the handler.
+   */
+  private async keepRefusedPrivateDrive(
+    drive: Resource,
+    error: unknown,
+  ): Promise<boolean> {
+    // Queued when the app resolves such refusals, thrown when it does not.
+    if (!(error instanceof SaveQueuedError) && !isNotEnrolledError(error))
+      return false;
+    if (!this.isDriveRefusedByOwnerModeServer(drive.subject, error))
+      return false;
+    if (this.requireOnlineWrites) return false;
+
+    this.outbox.discard(drive.subject);
+    this.registerUnhostedDrive(drive.subject);
+    await drive.save();
+
+    return true;
   }
 
   /** Drives {@link createDrive} is making right now, with the server chosen
@@ -5316,10 +5395,12 @@ export class Store {
           ErrorType.Transport,
         );
     } catch (e) {
+      // Nothing stays queued, so say why the server refused it.
+      const refusal = this.outbox.getEntry(drive.subject)?.lastAttemptFailure;
       this.outbox.discard(drive.subject);
       this.forgetDriveServer(key);
       this.removeResource(drive.subject);
-      throw e;
+      throw e instanceof SaveQueuedError && refusal ? refusal.cause : e;
     }
   }
 
@@ -7910,11 +7991,22 @@ export class Store {
 
   /** The drive a "not enrolled" refusal names, if `message` is one. The
    *  refusal names the drive it refuses; that is the same for every resource
-   *  in it, where a resource's own drive may not be known yet. */
-  private refusedDriveOf(message: string, code?: number): string | undefined {
+   *  in it, where a resource's own drive may not be known yet. A server in
+   *  owner mode never names one: then it is the drive of the refused
+   *  `subject`, when one is given. */
+  private refusedDriveOf(
+    message: string,
+    code?: number,
+    subject?: string,
+  ): string | undefined {
     if (!isNotEnrolledRefusal(message, code)) return undefined;
 
-    return /Drive (\S+) is not enrolled/.exec(message)?.[1];
+    const named = /Drive (\S+) is not enrolled/.exec(message)?.[1];
+    // A managed node's refusal names the drive; one that does not is not
+    // guessed at.
+    if (named || message.includes('is not enrolled')) return named;
+
+    return subject ? this.driveOfSubject(subject) : undefined;
   }
 
   /** Ask the registered handler about a refused drive, once per drive. A
@@ -8060,9 +8152,8 @@ export class Store {
     const from = this.oldEntryDate(enqueuedAt);
 
     if (isNotEnrolledRefusal(message, code)) {
-      const named = this.refusedDriveOf(message, code);
-      const drive =
-        named ?? this.driveOf(this.normalizeSubject(subject)) ?? subject;
+      const named = this.refusedDriveOf(message, code, subject);
+      const drive = named ?? subject;
 
       if (this._notifiedRefusedDrives.has(drive)) {
         // Already reported, but a lookup that found nothing may be retried
@@ -8120,13 +8211,12 @@ export class Store {
       if (alreadyAnnounced || known) return true;
 
       if (!driveMissing) {
-        const name = this.quotedTitle(item) ?? `${subject.slice(0, 40)}…`;
-
+        // Said once per drive, so worded for every item in it.
         this.notifyError(
           new Error(
-            `Changes to ${name} could not be sent: the server does not have ` +
-              `this item. They are kept on this device. You can discard them ` +
-              `on the Sync page.`,
+            `Some items in this drive could not be sent: the server does ` +
+              `not have them. The changes are kept on this device. You can ` +
+              `discard them on the Sync page.`,
           ),
         );
 
@@ -8248,6 +8338,27 @@ export class Store {
       (this.canCommit ||
         ((this.requireOnlineWrites || this.creatingOn.size > 0) &&
           this.serverForSubject(subject) !== this.serverUrl))
+    );
+  }
+
+  /**
+   * Whether an edit that a native shell cannot send now can wait on this
+   * device ({@link StoreOpts.requireOnlineWrites}): it needs a client database.
+   * That may still be opening: the write waits for it, and rejects when it
+   * fails. False as well when the account changed while waiting.
+   *
+   * @internal
+   */
+  public async canQueueOffline(): Promise<boolean> {
+    const agent = this.agent;
+    await this.waitForClientDb(10_000);
+    const db = this.clientDb;
+
+    return (
+      agent === this.agent &&
+      db?.supportsDurablePersistence === true &&
+      db.openState !== 'unavailable' &&
+      isOutboxDatabase(db)
     );
   }
 
