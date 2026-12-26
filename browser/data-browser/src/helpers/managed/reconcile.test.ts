@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import {
   accountHasIdentity,
+  accountMayBackUp,
   evaluateIdentityReconciliation,
   needsIdentityChoice,
   evaluateServerReconciliation,
@@ -30,8 +31,8 @@ function mockFetch(opts: {
   account?: { email: string } | null;
   enrollments?: ManagedEnrollmentSummary[];
   recovery?: { agent_subject: string } | 'broken' | 'signed-out' | null;
-  /** The agent the account is linked to. */
-  link?: string;
+  /** The agent the account is linked to, or the whole answer. */
+  link?: string | object;
   /** What `GET /drives/host` answers, per drive. */
   driveHosts?: Record<string, string>;
 }) {
@@ -70,7 +71,11 @@ function mockFetch(opts: {
         return Promise.resolve(new Response(null, { status: 401 }));
 
       return Promise.resolve(
-        Response.json(opts.link ? { agent_subject: opts.link } : null),
+        Response.json(
+          typeof opts.link === 'string'
+            ? { agent_subject: opts.link }
+            : (opts.link ?? null),
+        ),
       );
     }
 
@@ -515,6 +520,23 @@ describe('evaluateIdentityReconciliation', () => {
     ).resolves.toMatchObject({ ok: false, issue: { reason: 'unknown' } });
   });
 
+  it.each([
+    ['link', { link: {} }],
+    ['backup', { recovery: {} as { agent_subject: string } }],
+  ])(
+    'never reads a %s that names nobody as an account without an identity',
+    async (name, answer) => {
+      mockFetch({
+        account: { email: `nameless-${name}@example.com` },
+        ...answer,
+      });
+
+      await expect(
+        evaluateIdentityReconciliation('atomic:agent:guest'),
+      ).resolves.toMatchObject({ ok: false, issue: { reason: 'unknown' } });
+    },
+  );
+
   it('reports the linked identity of an account without a backup', async () => {
     mockFetch({
       account: { email: 'linked@example.com' },
@@ -622,6 +644,26 @@ describe('evaluateIdentityReconciliation', () => {
       ok: false,
       issue: { reason: 'recovery_agent' },
     });
+  });
+});
+
+describe('accountMayBackUp', () => {
+  const realFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    vi.unstubAllEnvs();
+  });
+
+  it.each([
+    ['names no identity, as after a refused link', {}, true],
+    ['names this one', { link: 'atomic:agent:abc' }, true],
+    ['names another one', { link: 'atomic:agent:other' }, false],
+    ['could not say', { recovery: 'broken' as const }, false],
+  ])('when the account %s', async (name, answer, allowed) => {
+    mockFetch({ account: { email: `${name}@example.com` }, ...answer });
+
+    await expect(accountMayBackUp('atomic:agent:abc')).resolves.toBe(allowed);
   });
 });
 

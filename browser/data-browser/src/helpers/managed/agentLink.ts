@@ -128,10 +128,17 @@ export async function readAgentLink(): Promise<ManagedAgentLink | null> {
 
   // A service without agent links. A session that just ended (401) is not an
   // account without one, so it throws like any other failure.
-  if (response.status === 404) return null;
+  if (response.status === 404 || response.status === 204) return null;
   if (!response.ok) throw new Error('Could not load the account identity.');
 
-  return ((await response.json()) as ManagedAgentLink | null) ?? null;
+  const answer = (await response.json()) as ManagedAgentLink | null;
+  if (answer === null) return null;
+
+  if (!answer.agent_subject) {
+    throw new Error('The account service sent no identity it could name.');
+  }
+
+  return answer;
 }
 
 async function link(

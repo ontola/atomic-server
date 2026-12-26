@@ -73,7 +73,12 @@ export async function accountIdentity(): Promise<
 > {
   try {
     const recovery = await getRecoverySecret();
-    if (recovery) return { status: 'backup', agent: recovery.agent_subject };
+
+    if (recovery) {
+      return recovery.agent_subject
+        ? { status: 'backup', agent: recovery.agent_subject }
+        : { status: 'unknown' };
+    }
 
     const link = await readAgentLink();
 
@@ -164,6 +169,17 @@ export async function evaluateIdentityReconciliation(
   if (bindingAgent) return mismatch('binding_agent', bindingAgent);
 
   return mismatch('stale_local_agent', null);
+}
+
+/**
+ * Whether the account may keep backups of `agentSubject`: it names this
+ * identity, or none at all. A refused or failed link leaves an account without
+ * one, and that is no reason to stop backing up.
+ */
+export async function accountMayBackUp(agentSubject: string): Promise<boolean> {
+  const result = await evaluateIdentityReconciliation(agentSubject);
+
+  return result.ok || result.issue.reason === 'stale_local_agent';
 }
 
 /**

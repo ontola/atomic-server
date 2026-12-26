@@ -51,3 +51,10 @@ it('is false once a backup failed', () => {
     false,
   );
 });
+
+it('turns false when a backup fails while the drive is on screen', () => {
+  const { result } = renderHook(() => useNewWithoutBackup(drive));
+  expect(result.current).toBe(true);
+  act(() => setVaultBackupProblem('atomic:x', { kind: 'failed' }));
+  expect(result.current).toBe(false);
+});
