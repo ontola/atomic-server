@@ -25,6 +25,8 @@ const BUILT_IN = {
   [CREATED_AT]: `${DATATYPES}timestamp`,
 };
 
+/** How the subject of what an app makes in the check starts. */
+const MADE = 'atomic:made-in-the-check-';
 /** Bounds an app that writes in a loop. */
 const MAX_WRITES = 500;
 /** As the hosts have them. */
@@ -198,7 +200,7 @@ export function checkHost(known, { validate, changed } = {}) {
       if (watched.has(each)) changed?.(each);
   }
 
-  const newSubject = () => `atomic:made-in-the-check-${++made}`;
+  const newSubject = () => `${MADE}${++made}`;
 
   function create(subject, { parent = app, isA, propVals }) {
     // Known means: the app, something of it, or made by it just now.
@@ -352,7 +354,7 @@ export function checkHost(known, { validate, changed } = {}) {
     return [...resources]
       .filter(
         ([subject, props]) =>
-          subject.startsWith('atomic:made-in-the-check-') &&
+          subject.startsWith(MADE) &&
           JSON.stringify(Object.values(props))
             .toLowerCase()
             .includes(String(text).toLowerCase()),
@@ -491,6 +493,11 @@ export function checkHost(known, { validate, changed } = {}) {
      * so that an error after it need not be the app's fault.
      */
     limited: () => limited,
+    /** What the app made and did not delete: values by subject. */
+    made: () =>
+      Object.fromEntries(
+        [...resources].filter(([subject]) => subject.startsWith(MADE)),
+      ),
   };
 }
 

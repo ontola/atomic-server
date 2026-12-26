@@ -29,7 +29,7 @@ describe('appCheckReport', () => {
     expect(report.ran).toBe('ok');
     expect(report.shows).toBe('Schaak Opslaan');
     expect(report.checked).toContain('pressing 2 buttons once threw nothing');
-    expect(report.checked).toContain('for you to judge');
+    expect(report.checked).toContain('with try_app');
     expect(report.mustFix).toBeUndefined();
   });
 

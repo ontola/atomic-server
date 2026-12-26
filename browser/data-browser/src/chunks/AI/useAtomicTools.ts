@@ -33,7 +33,7 @@ import { applySourceEdits } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import { tool } from 'ai';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import {
   describeForm,
   configureForm,
@@ -140,6 +140,7 @@ export const TOOL_NAMES = {
   UPDATE_WEBSITE: 'update_website',
   CREATE_APP: 'create_app',
   UPDATE_APP: 'update_app',
+  TRY_APP: 'try_app',
   // No longer tools: `sh` took their place. Chats from before still hold
   // their calls, which the chat keeps titling.
   QUERY: 'query',
@@ -582,7 +583,9 @@ export function useAtomicMCPTools({
         }
       : {}),
   };
-  const { verifyApp } = useAppVerifier();
+  const { verifyApp, tryApp } = useAppVerifier();
+  /** Code that is being written. A model may ask to try it in the same turn. */
+  const writing = useRef<Promise<unknown>>(Promise.resolve());
 
   /** Resolves a table reference and checks it really is a table. */
   const resolveTable = async (reference: string) => {
@@ -1262,9 +1265,9 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         description:
           'Write or change the code of an app you made, or its name or emoji. Use this after create_app, never create_app a second time: that strands the rows in the first app.\n\n' +
           'To fix or change code, pass `edits`: small replacements, much faster than writing it all again. `source` REPLACES the whole module: for the first version or a rewrite. If you do not have the current source in front of you, read it first: in `sh`, `cat "$(cat APP | jq -r .entrypoint)" | jq -r \'.["plugin-source"]\'`.\n\n' +
-          "The app's table, row class, schema, identity and rights all survive this. So the user's existing rows are still there after a fix, and your code has to keep reading them the same way.\n\n" +
+          "The app's table, schema and rights stay, and so do the user's rows: keep reading those the same way.\n\n" +
           'If the code needs a field the rows do not have yet, add it with add_table_columns first. If it needs another table, create_table it with this app as `parent`.\n\n' +
-          'The app is run before this tool returns, and the result comes back as `ran`: see create_app.',
+          'The app is run before this tool returns, and the result comes back as `ran`: see create_app. Then use try_app.',
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app to change.'),
           source: z
@@ -1292,17 +1295,21 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                 'Pass either `source` or `edits`, not both. Nothing was changed.',
               );
 
-            const updated = await updateApp(store, drive, {
-              app,
-              source: edits?.length
-                ? applySourceEdits(
-                    (await describeApp(store, drive, app)).source ?? '',
-                    edits,
-                  )
-                : source,
-              name,
-              emoji,
-            });
+            const write = async () =>
+              updateApp(store, drive, {
+                app,
+                source: edits?.length
+                  ? applySourceEdits(
+                      (await describeApp(store, drive, app)).source ?? '',
+                      edits,
+                    )
+                  : source,
+                name,
+                emoji,
+              });
+            const update = write();
+            writing.current = update.catch(() => undefined);
+            const updated = await update;
 
             return {
               app: shortenSubject(updated.app),
@@ -1311,6 +1318,53 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               rowClass: shortenSubject(updated.rowClass ?? ''),
               ...(await checkApp(updated.app)),
               next: 'Once it runs it opens for the user by itself; if they had it open already, a bar in the app offers to refresh it.',
+            };
+          } catch (e) {
+            return { error: (e as Error).message };
+          }
+        },
+      }),
+      [TOOL_NAMES.TRY_APP]: tool({
+        description:
+          'Use an app as a person would and see whether it does what was asked: what came of each step, the text it shows and the rows it saved. It never touches the user\'s data. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
+        inputSchema: z.object({
+          app: z.string().describe('Subject (or #ref) of the app.'),
+          steps: z
+            .array(
+              z.object({
+                press: z
+                  .string()
+                  .optional()
+                  .describe('Label of a button; "Save (2)" is the second.'),
+                type: z.coerce.string().optional(),
+                into: z
+                  .string()
+                  .optional()
+                  .describe('With `type`: label of the field.'),
+                key: z.string().optional().describe('Like "Enter" or "a".'),
+                drag: z
+                  .string()
+                  .optional()
+                  .describe('What to drag; "canvas" for a stroke on it.'),
+                to: z.string().optional().describe('With `drag`: onto what.'),
+                see: z.coerce
+                  .string()
+                  .optional()
+                  .describe('Text that has to be there now.'),
+                reopen: z
+                  .boolean()
+                  .optional()
+                  .describe('Opens it again, with what it saved.'),
+              }),
+            )
+            .describe('In order, one action each.'),
+        }),
+        execute: async ({ app: reference, steps }) => {
+          try {
+            await writing.current;
+
+            return {
+              ...(await tryApp(expandSubject(reference), drive, steps)),
             };
           } catch (e) {
             return { error: (e as Error).message };

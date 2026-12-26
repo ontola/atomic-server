@@ -1,0 +1,255 @@
+// @wc-ignore-file
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { FrameCheck } from './appCheck';
+import { AppTry, savedIn, type TryStep } from './appTry';
+
+const P = 'https://atomicdata.dev/properties/';
+const known = {
+  app: 'atomic:app',
+  data: {
+    table: 'atomic:games',
+    rowClass: 'atomic:game',
+    tables: { moves: { table: 'atomic:moves', rowClass: 'atomic:move' } },
+  },
+  resources: {
+    'atomic:games': {
+      [`${P}name`]: 'Partijen',
+      [`${P}classtype`]: 'atomic:game',
+    },
+    'atomic:moves': {
+      [`${P}name`]: 'Zetten',
+      [`${P}classtype`]: 'atomic:move',
+    },
+    'atomic:result': { [`${P}shortname`]: 'uitslag' },
+    'atomic:draw': { [`${P}name`]: '½-½' },
+  },
+};
+
+type Answer = Record<string, unknown> | undefined;
+
+/** An app that answers each step with what `app` says it shows. */
+function trying(
+  steps: TryStep[],
+  app: (step: TryStep, say: (data: object) => void) => Answer,
+  open: (say: (data: object) => void, times: number) => void = say =>
+    say({ type: '__atomic_plugin_rendered', children: 1 }),
+) {
+  const frames: FrameCheck[] = [];
+  const run = new AppTry(known, steps, frame => {
+    frames.push(frame);
+
+    const session = {
+      post: (message: { type?: string; step?: TryStep }) => {
+        if (message.type !== '__atomic_check_step') return;
+        const answer = app(message.step!, say);
+        if (answer)
+          say({
+            type: '__atomic_check_stepped',
+            text: '',
+            inFields: '',
+            inLabels: '',
+            canvas: false,
+            ...answer,
+          });
+      },
+    };
+
+    const say = (data: object) => frame.handle(data as never, session as never);
+    open(say, frames.length);
+  }).run();
+
+  return { run, frames };
+}
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => vi.useRealTimers());
+
+describe('AppTry', () => {
+  it('takes the steps in order and opens the app again on what it saved', async () => {
+    const { run, frames } = trying(
+      [
+        { type: 'Oma', into: 'Naam' },
+        { see: 'oma', press: 'Opslaan' },
+        { reopen: true },
+        { see: 'Oma' },
+      ],
+      (step, say) => {
+        if (step.press)
+          say({
+            __atomic: true,
+            id: 1,
+            op: 'create',
+            parent: 'atomic:games',
+            propVals: { [`${P}name`]: 'Oma' },
+          });
+
+        return { text: 'Bewaard:\n Oma' };
+      },
+    );
+
+    expect(await run).toEqual({
+      tried: 'ok',
+      steps: [
+        '1. type "Oma" into "Naam": done',
+        '2. press "Opslaan": done',
+        '3. see "oma": there',
+        '4. reopen: done',
+        '5. see "Oma": there',
+      ],
+      shows: 'Bewaard: Oma',
+      saved: {
+        Partijen: { rows: 1, values: [{ name: 'Oma' }] },
+        Zetten: 'no rows',
+      },
+    });
+    expect(frames).toHaveLength(2);
+  });
+
+  it('says what is there instead of a text, and goes on', async () => {
+    const { run } = trying([{ see: '42' }, { press: 'Verder' }], () => ({
+      text: 'Score 0',
+    }));
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(await run).toMatchObject({
+      tried: 'failed',
+      steps: [
+        '1. see "42": NOT there. The app shows: Score 0',
+        '2. press "Verder": done',
+      ],
+      next: expect.stringContaining('change the step'),
+    });
+  });
+
+  it('waits for a text that takes a moment, and hears what the app tells', async () => {
+    let looks = 0;
+    const { run } = trying(
+      [{ see: 'Klaar' }, { see: 'Opgeslagen' }],
+      (_, say) => {
+        if (++looks === 3)
+          say({ __atomic: true, id: 1, op: 'toast', text: 'Opgeslagen!' });
+
+        return { text: looks > 3 ? 'Klaar' : 'Bezig' };
+      },
+    );
+    await vi.advanceTimersByTimeAsync(1500);
+
+    expect((await run).steps).toEqual([
+      '1. see "Klaar": there',
+      '   the app told the person: Opgeslagen!',
+      '2. see "Opgeslagen": there, in a message to the person',
+    ]);
+  });
+
+  it('stops at what cannot be done, and says what the app threw', async () => {
+    const { run } = trying(
+      [{ press: 'Start' }, { press: 'Opslaan' }, { see: 'x' }],
+      (step, say) => {
+        if (step.press !== 'Opslaan')
+          say({
+            type: '__atomic_plugin_error',
+            message: 'rij is null',
+            stack: 'at save (app:9:3)',
+          });
+
+        return step.press === 'Opslaan'
+          ? { problem: 'there is nothing called "Opslaan"', unsure: false }
+          : { text: 'x' };
+      },
+    );
+
+    expect(await run).toMatchObject({
+      tried: 'failed',
+      steps: [
+        '1. press "Start": done',
+        '   the app THREW: rij is null (app:9:3)',
+        '2. press "Opslaan": not done, there is nothing called "Opslaan"',
+        'Stopped here: 1 more not tried.',
+      ],
+    });
+  });
+
+  it('does not hold against the app what the check cannot do or see', async () => {
+    const drawn = trying([{ see: 'Score' }], () => ({ canvas: true }));
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await drawn.run).toMatchObject({ tried: 'unknown' });
+
+    const silent = trying([{ press: 'a' }], step =>
+      step.press ? undefined : {},
+    );
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(await silent.run).toMatchObject({
+      tried: 'unknown',
+      steps: ['1. press "a": not done, the app did not answer for 8 seconds'],
+    });
+
+    const asks = trying([{ press: 'Kies' }], (_, say) => {
+      say({ type: '__atomic_check_dismissed', what: 'prompt("Wie?")' });
+
+      return {};
+    });
+    expect(await asks.run).toMatchObject({ tried: 'unknown' });
+  });
+
+  it('says when the app does not open, the first time or again', async () => {
+    const broken = (say: (data: object) => void) =>
+      say({ type: '__atomic_plugin_error', message: 'x is not defined' });
+
+    expect(await trying([{ press: 'a' }], () => ({}), broken).run).toEqual({
+      tried: 'failed',
+      steps: [],
+      error: 'The app does not open: x is not defined',
+    });
+    expect(
+      await trying(
+        [{ reopen: true }],
+        () => ({}),
+        (say, times) =>
+          times > 1
+            ? broken(say)
+            : say({ type: '__atomic_plugin_rendered', children: 1 }),
+      ).run,
+    ).toMatchObject({
+      tried: 'failed',
+      steps: ['1. reopen: the app does not open again: x is not defined'],
+    });
+  });
+
+  it('explains a step that says nothing', async () => {
+    expect(await trying([{}], () => ({})).run).toMatchObject({
+      tried: 'unknown',
+      error: expect.stringContaining('Step 1 says nothing to do'),
+    });
+  });
+});
+
+it('shows the last rows by the names of columns, options and other rows', () => {
+  const row = (parent: string, values: object) => ({
+    [`${P}parent`]: parent,
+    [`${P}createdAt`]: 1,
+    ...values,
+  });
+  const made = Object.fromEntries([
+    [
+      'atomic:g',
+      row('atomic:games', {
+        [`${P}name`]: 'Finale',
+        'atomic:result': ['atomic:draw'],
+      }),
+    ],
+    ...[1, 2, 3, 4, 5].map(n => [
+      `atomic:m${n}`,
+      row('atomic:moves', { 'atomic:result': n === 5 ? 'atomic:g' : n }),
+    ]),
+    ['atomic:x', row('atomic:app', {})],
+  ]);
+
+  expect(savedIn(known, made)).toEqual({
+    Partijen: { rows: 1, values: [{ name: 'Finale', uitslag: '½-½' }] },
+    Zetten: {
+      rows: 5,
+      'last 4': [2, 3, 4, 'Finale'].map(uitslag => ({ uitslag })),
+    },
+    'not in one of its tables': '1 resources',
+  });
+});

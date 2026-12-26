@@ -49,7 +49,7 @@ import {
   BackgroundDialog,
   type BackgroundDeclaration,
 } from './BackgroundDialog';
-import { CHECK_CLIENT, type AppCheck } from './appCheck';
+import { CHECK_CLIENT, type FrameCheck } from './appCheck';
 import { appErrorReporter } from './appErrorReporter';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
@@ -86,7 +86,7 @@ interface AppFrameProps {
    * to the check alone: nothing it asks reaches the store or the host's UI,
    * as nobody has read its code yet.
    */
-  check?: AppCheck;
+  check?: FrameCheck;
 }
 
 /** Changing installation or destination must discard source tokens and pending replies. */

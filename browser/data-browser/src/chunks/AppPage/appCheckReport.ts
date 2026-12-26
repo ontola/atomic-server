@@ -50,7 +50,7 @@ export function appCheckReport(
 
   return {
     ran: 'ok',
-    checked: `It opened${check.pressed ? `, and pressing ${check.pressed === 1 ? 'its button' : `${check.pressed} buttons`} once threw nothing${check.left ? ` (${check.left} more not pressed)` : ''}` : '; no button was pressed'}. Nothing was typed into it. Whether it does what was asked is for you to judge: compare \`shows\` and your code with the request.`,
+    checked: `It opened${check.pressed ? `, and pressing ${check.pressed === 1 ? 'its button' : `${check.pressed} buttons`} once threw nothing${check.left ? ` (${check.left} more not pressed)` : ''}` : '; no button was pressed'}. That says little: now do the main thing the user asked with try_app.`,
     ...seen,
   };
 }

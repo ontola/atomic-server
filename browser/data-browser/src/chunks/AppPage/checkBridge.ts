@@ -53,6 +53,7 @@ export function newCheckHost(
 
   return {
     limited: host.limited,
+    made: host.made,
     answer(request) {
       try {
         ASKED_AS_FOR_REAL[request.op]?.(

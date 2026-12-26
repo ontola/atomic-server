@@ -18711,3 +18711,7 @@ msgstr "Esta aplicación se acaba de cambiar. Recarga la página para abrirla."
 #: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
 msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
 msgstr "Ollama no pudo leer lo que escribió el modelo o se detuvo a medias ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Probando la app"

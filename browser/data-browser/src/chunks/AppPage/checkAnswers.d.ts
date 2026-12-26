@@ -28,6 +28,7 @@ export function selectMistake(
 export interface CheckHost {
   answer: (request: HostRequest) => HostReply;
   limited: () => boolean;
+  made: () => Record<string, Record<string, unknown>>;
 }
 
 export function checkHost(

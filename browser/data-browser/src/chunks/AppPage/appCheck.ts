@@ -24,10 +24,11 @@ driveCheck({
  * verdict says "could not tell", never "failed". Reporting a slow app as
  * broken would send a model off rewriting code that works.
  */
-const OPEN_MS = 8000;
+export const OPEN_MS = 8000;
 const USE_MS = 8000;
+
 /** What the driver waits at least for each press to take effect. */
-const PRESS_MS = 40;
+export const PRESS_MS = 40;
 
 /** Enough for the results of a test a model wrote into its app. */
 const SHOWS_CHARS = 1200;
@@ -40,6 +41,14 @@ export type AppVerdict =
   | ({ verdict: 'renders'; children: number } & AppUse)
   | ({ verdict: 'broken'; message: string; stack?: string } & Partial<AppUse>)
   | { verdict: 'unknown'; message: string };
+
+/** Runs an app instead of a person: hears all that its frame says. */
+export interface FrameCheck {
+  /** It never got as far as running, or threw while opening. */
+  failed(message: string, stack?: string): void;
+  /** `session` answers in the wire format of `data`. */
+  handle(data: Record<string, unknown>, session: FrameSession): void;
+}
 
 /** How using it went. */
 interface AppUse {
@@ -58,7 +67,7 @@ interface AppUse {
  * One check of one app: hears everything its frame says, answers what it asks
  * and comes to a verdict. Nothing the frame says goes anywhere else.
  */
-export class AppCheck {
+export class AppCheck implements FrameCheck {
   private host: CheckHost;
   private session: FrameSession | undefined;
   private timer: ReturnType<typeof setTimeout>;
@@ -92,12 +101,10 @@ export class AppCheck {
     );
   }
 
-  /** It never got as far as running, or threw while opening. */
   public failed(message: string, stack?: string): void {
     this.finish(verdictOfFailure(message, stack, this.host.limited()));
   }
 
-  /** `session` answers in the wire format of `data`. */
   public handle(data: Record<string, unknown>, session: FrameSession): void {
     switch (data.type) {
       case '__atomic_plugin_error':
@@ -110,6 +117,11 @@ export class AppCheck {
 
       case '__atomic_plugin_console':
         this.says('logged', data.message);
+
+        return;
+
+      case '__atomic_check_told':
+        this.says('told the person', data.text);
 
         return;
 
@@ -230,7 +242,7 @@ export function verdictOfFailure(
  * unless no answer could have prevented it: a name that does not exist. Nor
  * does what a browser allows only right after a real click.
  */
-function isCertain(message: string, limited: boolean): boolean {
+export function isCertain(message: string, limited: boolean): boolean {
   if (message.includes(CHECK_NO_DATA_MESSAGE)) return false;
   if (
     /user (gesture|activation|interact)|permissions? (check|policy|denied)|fullscreen|not allowed by the user agent/i.test(
@@ -246,7 +258,7 @@ function keep(list: string[], text: string): void {
   if (list.length < MOST && !list.includes(text)) list.push(text);
 }
 
-function brief(value: unknown, chars: number): string {
+export function brief(value: unknown, chars: number): string {
   const text = String(value ?? '')
     .replace(/\s+/g, ' ')
     .trim();

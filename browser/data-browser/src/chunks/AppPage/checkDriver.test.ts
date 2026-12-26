@@ -104,3 +104,129 @@ it('stops at twenty, and does not spend them on one kind of button', async () =>
   expect(labels(said)).toContain('Opslaan');
   expect(said.at(-1)?.left).toBe(45);
 });
+
+/** Lets a driver take steps, and hears what came of each. */
+function driver() {
+  let hear: ((message: unknown) => void) | undefined;
+  let answered: (value: Record<string, unknown>) => void;
+  const others: Said[] = [];
+  driveCheck({
+    listen: listener => (hear = listener),
+    post: message => {
+      const { type } = message as Said;
+      if (type === '__atomic_check_wait')
+        setTimeout(() => hear!({ type: '__atomic_check_waited' }));
+      else if (type === '__atomic_check_stepped') answered(message as never);
+      else others.push(message as Said);
+    },
+    isWaiting: () => false,
+  });
+
+  return {
+    others,
+    take: (step: object) =>
+      new Promise<Record<string, unknown>>(resolve => {
+        answered = resolve;
+        hear!({ type: '__atomic_check_step', step });
+      }),
+  };
+}
+
+it('presses by label, also what is no button, and the second one of a name', async () => {
+  document.body.innerHTML = `<button>Opslaan</button><button>Opslaan</button>
+    <button disabled>Uit</button><div><span>Tafel 1</span></div><p>Kies Tafel 1 uit de lijst</p>`;
+  const clicked: string[] = [];
+  document.body.onclick = e =>
+    clicked.push(
+      `${(e.target as Element).tagName}${[...document.body.children].indexOf(e.target as Element)}`,
+    );
+  const { take } = driver();
+
+  expect(await take({ press: 'opslaan' })).toMatchObject({
+    note: 'the first of 2 with this label',
+  });
+  expect((await take({ press: 'Opslaan (2)' })).problem).toBeUndefined();
+  expect((await take({ press: 'Tafel 1' })).problem).toBeUndefined();
+  expect(clicked).toEqual(['BUTTON0', 'BUTTON1', 'SPAN-1']);
+
+  expect(await take({ press: 'Uit' })).toMatchObject({
+    problem: '"Uit" is there, but it is disabled',
+    unsure: false,
+  });
+  expect(await take({ press: 'Bewaren' })).toMatchObject({
+    problem:
+      'there is nothing called "Bewaren". What can be pressed: "Opslaan" (2x)',
+    unsure: false,
+  });
+  document.body.onclick = null;
+});
+
+it('cannot tell when what it looks for may be drawn on a canvas', async () => {
+  document.body.innerHTML = '<canvas></canvas>';
+
+  expect(await driver().take({ press: 'e4' })).toMatchObject({ unsure: true });
+});
+
+it('types into a field by its label, placeholder or the text before it', async () => {
+  document.body.innerHTML = `<label>Naam <input id="a"></label>
+    <input placeholder="Bedrag" type="number"><div><span>Soort</span><select><option>Eten</option><option value="d">Drinken</option></select></div>
+    <label><input type="checkbox" id="c"> Betaald</label>`;
+  const heard: string[] = [];
+  for (const type of ['input', 'change'])
+    document.body.addEventListener(type, e =>
+      heard.push(`${type} ${(e.target as HTMLInputElement).value}`),
+    );
+  const { take } = driver();
+  await take({ type: 'Oma', into: 'Naam' });
+  expect(heard).toEqual(['input Oma', 'change Oma']);
+  await take({ type: '12.5', into: 'Bedrag' });
+  await take({ type: 'drinken', into: 'Soort' });
+  const went = await take({ press: 'Betaald' });
+
+  expect(went.inFields).toBe('Oma\n12.5\nd');
+  expect(document.querySelector<HTMLInputElement>('#c')!.checked).toBe(true);
+  expect((await take({ type: 'veel', into: 'Bedrag' })).problem).toContain(
+    'does not take "veel"',
+  );
+  expect((await take({ type: 'x', into: 'Soort' })).problem).toContain(
+    'It has "Eten", "Drinken"',
+  );
+  expect((await take({ type: 'x', into: 'Datum' })).problem).toBe(
+    'there is no field "Datum". The fields: "Naam", "Bedrag", "Soort", "Betaald"',
+  );
+});
+
+it('sends keys to the field that was typed in, or to the page', async () => {
+  document.body.innerHTML = '<input aria-label="Antwoord"><button>x</button>';
+  const heard: string[] = [];
+
+  const hear = (e: KeyboardEvent) =>
+    heard.push(`${(e.target as Element).tagName} ${e.key} ${e.code}`);
+
+  document.addEventListener('keydown', hear);
+  const { take } = driver();
+  await take({ key: 'ArrowLeft' });
+  await take({ type: '42' });
+  await take({ key: 'enter' });
+  document.removeEventListener('keydown', hear);
+
+  expect(heard).toEqual(['BODY ArrowLeft ArrowLeft', 'INPUT Enter Enter']);
+  expect(await take({ key: 'Ctrl+Z' })).toMatchObject({ unsure: true });
+});
+
+it('hears of what is shown outside the page', async () => {
+  document.body.innerHTML = '<button>Naam</button>';
+
+  document.querySelector('button')!.onclick = () => {
+    alert('Hallo');
+    prompt('Wie?');
+  };
+
+  const { take, others } = driver();
+  await take({ press: 'Naam' });
+
+  expect(others).toEqual([
+    { type: '__atomic_check_told', text: 'Hallo' },
+    { type: '__atomic_check_dismissed', what: 'prompt("Wie?")' },
+  ]);
+});

@@ -67,6 +67,25 @@ const SAVES = `export async function view({ root, store }) {
   await draw();
   root.append(field, button, list);
 }`;
+/** Its rows are gone after a reload: it never asks for them. */
+const FORGETS = SAVES.replace('field.waarde', 'field.value').replace(
+  '  await draw();\n  root',
+  '  root',
+);
+/** Moves things in the two ways a browser has, and listens to keys. */
+const MOVES = `export async function view({ root }) {
+  root.innerHTML = '<button aria-label="e2" id="a">x</button><div aria-label="e4" id="b" style="width:50px;height:50px"></div><div draggable="true" id="c">Gast</div><div id="d">Tafel</div><canvas></canvas><p id="out"></p>';
+  const at = id => root.querySelector('#' + id);
+  const say = text => at('out').append(text + '; ');
+  at('a').onpointerdown = e => at('a').setPointerCapture(e.pointerId);
+  at('a').onpointerup = e => say('naar ' + document.elementFromPoint(e.clientX, e.clientY)?.getAttribute('aria-label'));
+  at('c').ondragstart = e => e.dataTransfer.setData('text', 'Gast');
+  at('d').ondragover = e => e.preventDefault();
+  at('d').ondrop = e => say(e.dataTransfer.getData('text') + ' zit');
+  let strokes = 0;
+  root.querySelector('canvas').onpointermove = e => { if (e.buttons === 1 && ++strokes === 3) say('getekend'); };
+  document.addEventListener('keydown', e => say('toets ' + e.key));
+}`;
 const appIn = (results: string[]) =>
   /"app":\s*"([^"]+)"/.exec(results.find(r => r.includes('"app":'))!)![1];
 const update =
@@ -269,6 +288,117 @@ test.describe('an app the assistant builds', () => {
       );
       await model.next();
       await expect(page.getByText('Klaar.')).toBeVisible();
+    } finally {
+      model.close();
+    }
+  });
+
+  test('is tried the way a person would use it, and opened again', async ({
+    page,
+  }) => {
+    // In one breath with the code: the new code is what is tried.
+    const updateAndTry =
+      (source: string, steps: object[]) =>
+      (results: string[]): Reply => ({
+        calls: [
+          ...update(source)(results).calls!,
+          { name: 'try_app', arguments: { app: appIn(results), steps } },
+        ],
+      });
+    const saveAndLook = [
+      { type: 'e4' },
+      { press: 'Opslaan' },
+      { reopen: true },
+      { see: 'e4, Oma ½-½' },
+    ];
+    const model = await fakeOllama([
+      () => ({ calls: CREATE }),
+      updateAndTry(SAVES.replace('field.waarde', 'field.value'), saveAndLook),
+      updateAndTry(FORGETS, saveAndLook),
+      updateAndTry(MOVES, [
+        { drag: 'e2', to: 'e4', see: 'naar e4' },
+        { drag: 'Gast', to: 'Tafel', see: 'Gast zit' },
+        { drag: 'canvas', see: 'getekend' },
+        { key: 'Enter', see: 'toets Enter' },
+        { press: 'Schaakmat' },
+        { see: 'nooit' },
+      ]),
+      () => ({ text: 'Klaar.' }),
+    ]);
+
+    const tried = async (request: number) => {
+      await expect
+        .poll(() => model.requests.length, { timeout: 40_000 })
+        .toBe(request + 1);
+
+      return JSON.parse(model.requests[request].messages.at(-1)!.content);
+    };
+
+    try {
+      await useModel(page, model.url);
+      await openUnhostedDrive(page);
+      await sendChatMessage(page, 'Maak een schaak-app');
+      await model.next();
+      await model.next();
+
+      const saved = {
+        Zetten: { rows: 1, values: [{ Notatie: 'e4' }] },
+        'Gespeelde partijen': {
+          rows: 1,
+          values: [{ Tegenstander: 'Oma', Resultaat: '½-½' }],
+        },
+      };
+      expect(await tried(2)).toEqual({
+        tried: 'ok',
+        steps: [
+          '1. type "e4": done',
+          '2. press "Opslaan": done',
+          '3. reopen: done',
+          '4. see "e4, Oma ½-½": there',
+        ],
+        shows: 'Opslaan Bewaard: e4, Oma ½-½',
+        saved,
+      });
+
+      await model.next();
+      const forgets = await tried(3);
+      expect(forgets).toMatchObject({ tried: 'failed', saved });
+      expect(forgets.steps.at(-1)).toBe(
+        '4. see "e4, Oma ½-½": NOT there. The app shows: Opslaan',
+      );
+
+      await model.next();
+      const moves = await tried(4);
+      expect(moves.steps).toEqual([
+        '1. drag "e2" to "e4": done',
+        '2. see "naar e4": there',
+        '3. drag "Gast" to "Tafel": done',
+        '4. see "Gast zit": there',
+        '5. drag "canvas": done',
+        '6. see "getekend": there',
+        '7. key "Enter": done',
+        '8. see "toets Enter": there',
+        expect.stringMatching(
+          /^9\. press "Schaakmat": not done, there is nothing called "Schaakmat"\. What can be pressed: "e2"/,
+        ),
+        'Stopped here: 1 more not tried.',
+      ]);
+
+      // Nothing of it was saved for real.
+      await model.next();
+      await expect(page.getByText('Klaar.')).toBeVisible();
+      const app = await getCurrentSubject(page);
+      const rows = await page.evaluate(async value => {
+        const property = 'https://atomicdata.dev/properties/parent';
+        const under = async (subject: string) =>
+          (await window.store.queryLocalDb({ property, value: subject }))
+            ?.subjects ?? [];
+
+        return Promise.all((await under(value)).map(under));
+      }, app);
+      const names = await namesIn(page, app);
+      expect(names).toContain('Zetten');
+      expect(rows[names.indexOf('Zetten')]).toEqual([]);
     } finally {
       model.close();
     }
