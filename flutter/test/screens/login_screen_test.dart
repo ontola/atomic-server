@@ -28,8 +28,9 @@ class _EmailClient extends shared.AtomicAccountClient {
   String? requested;
 
   @override
-  Future<void> requestEmailSignIn(String email) async {
+  Future<shared.AtomicEmailCodeRequest?> requestEmailCode(String email) async {
     requested = email;
+    return null;
   }
 
   @override
@@ -84,6 +85,161 @@ void main() {
     await key.currentState!.finishEmailSignIn();
     await tester.pumpAndSettle();
     expect(loggedIn, isTrue);
+  });
+
+  group('the code in the email', () {
+    final codeField = find.byKey(const ValueKey('email-code'));
+
+    /// The sign-in screen after the mail to me@example.test was sent. Each
+    /// code gets the next of [answers]; `signups` are the emails asked for.
+    Future<
+        ({
+          List<Map> signups,
+          List<Map> codes,
+          List<bool> loggedIn,
+          GlobalKey<LoginScreenState> key,
+        })> sent(WidgetTester tester,
+        {required List<Future<http.Response> Function()> answers,
+        bool offersCode = true}) async {
+      final old = AccountStore.sessionStore;
+      addTearDown(() => AccountStore.store = old);
+      AccountStore.store = shared.MemoryAccountSessionStore();
+      final key = GlobalKey<LoginScreenState>();
+      final signups = <Map>[];
+      final codes = <Map>[];
+      final loggedIn = <bool>[];
+      Future<http.Response> portal(http.Request request) async {
+        switch (request.url.path) {
+          case '/api/signup':
+            signups.add(jsonDecode(request.body) as Map);
+            return http.Response(
+                jsonEncode({
+                  'status': 'sent',
+                  if (offersCode) 'code_request': 'CR${signups.length}',
+                }),
+                200);
+          case '/api/login/code':
+            codes.add(jsonDecode(request.body) as Map);
+            return answers.removeAt(0)();
+          case '/api/me':
+            return http.Response('{"email":"me@example.test"}', 200);
+          case _:
+            return http.Response('', 204);
+        }
+      }
+
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          key: key,
+          onLoggedIn: () => loggedIn.add(true),
+          activate: (_, __, ___) async => true,
+          accountClient: () => shared.AtomicAccountClient(
+              'https://atomic.place',
+              client: MockClient(portal)),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'me@example.test');
+      await tester.tap(find.text('Sign in with email'));
+      await tester.pumpAndSettle();
+      return (signups: signups, codes: codes, loggedIn: loggedIn, key: key);
+    }
+
+    Future<http.Response> ok() async => http.Response('{}', 200,
+        headers: {'set-cookie': 'session_token=by-code; Path=/; HttpOnly'});
+    Future<http.Response> Function() refuse(int status, String error) =>
+        () async => http.Response(jsonEncode({'error': error}), status);
+
+    testWidgets('signs in as the opened link does', (tester) async {
+      final app = await sent(tester,
+          answers: [refuse(401, 'That code is wrong.'), ok]);
+      expect(app.signups.single, {'email': 'me@example.test', 'code': true});
+      expect(find.textContaining('me@example.test. Type the code'),
+          findsOneWidget);
+
+      await tester.enterText(codeField, '111111');
+      await tester.pumpAndSettle();
+      expect(find.text('That code is wrong.'), findsOneWidget);
+      expect(await AccountStore.read(), isNull);
+
+      await tester.enterText(codeField, '123 456');
+      await tester.pumpAndSettle();
+      expect(app.codes.last, {'code_request': 'CR1', 'code': '123456'});
+      expect(await AccountStore.read(), contains('by-code'));
+      // On to the identity in the account's backup; this one has none.
+      expect(find.byKey(const ValueKey('signin-secret')), findsOneWidget);
+      expect(codeField, findsNothing);
+    });
+
+    testWidgets('a spent code leaves the link and asks for a new email',
+        (tester) async {
+      final app = await sent(tester, answers: [refuse(410, 'Expired.'), ok]);
+      await tester.enterText(codeField, '111111');
+      await tester.pumpAndSettle();
+      expect(find.text('Expired.'), findsOneWidget);
+      expect(codeField, findsNothing);
+      expect(find.textContaining('Open the link sent to'), findsOneWidget);
+
+      await tester.tap(find.text('Resend email'));
+      await tester.pumpAndSettle();
+      expect(find.text('Expired.'), findsNothing);
+      await tester.enterText(codeField, '222222');
+      await tester.pumpAndSettle();
+      expect(app.codes.last, {'code_request': 'CR2', 'code': '222222'});
+    });
+
+    testWidgets('another address drops the request', (tester) async {
+      final app = await sent(tester, answers: []);
+      await tester.enterText(find.byType(TextField).first, 'you@example.test');
+      await tester.pumpAndSettle();
+      expect(codeField, findsNothing);
+      expect(find.text('Sign in with email'), findsOneWidget);
+      expect(app.codes, isEmpty);
+    });
+
+    testWidgets('the link opening meanwhile wins, once', (tester) async {
+      final answer = Completer<http.Response>();
+      final app = await sent(tester, answers: [() => answer.future]);
+      await tester.enterText(codeField, '123456');
+      await tester.pump();
+      await AccountStore.save(
+          '{"origin":"https://atomic.place","cookie":"by-link"}');
+      await app.key.currentState!.finishEmailSignIn();
+      answer.complete(await refuse(410, 'Already used.')());
+      await tester.pumpAndSettle();
+      expect(find.text('Already used.'), findsNothing);
+      expect(await AccountStore.read(), contains('by-link'));
+    });
+
+    testWidgets('a portal without codes shows only the link', (tester) async {
+      await sent(tester, answers: [], offersCode: false);
+      expect(codeField, findsNothing);
+      expect(find.textContaining('Open the link sent to'), findsOneWidget);
+    });
+
+    testWidgets('the field and its button stay above the keyboard',
+        (tester) async {
+      await sent(tester, answers: []);
+      // The field has the focus, so the keyboard comes up.
+      addTearDown(tester.view.reset);
+      tester.view
+        ..physicalSize = const Size(360, 640)
+        ..devicePixelRatio = 1
+        ..viewPadding = const FakeViewPadding(top: 24, bottom: 48)
+        ..viewInsets = const FakeViewPadding(bottom: 300)
+        ..padding = const FakeViewPadding(top: 24);
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(tester.getRect(codeField).top, greaterThan(24));
+      expect(
+          tester
+              .getRect(find.byKey(const ValueKey('email-code-submit')))
+              .bottom,
+          lessThanOrEqualTo(640 - 300));
+    });
   });
 
   group('an email the portal only mails after a bot check', () {
