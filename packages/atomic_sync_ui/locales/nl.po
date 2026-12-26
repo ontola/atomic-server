@@ -391,18 +391,18 @@ msgid "Close the app"
 msgstr "App sluiten"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-#: ../../atomic_chat/lib/src/presence_facepile.dart
-msgid "Profile"
-msgstr "Profiel"
-
-#: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Foto wijzigen"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Add photo"
 msgstr "Foto toevoegen"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Profile"
+msgstr "Profiel"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Remove photo"
