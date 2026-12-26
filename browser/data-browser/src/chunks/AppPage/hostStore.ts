@@ -585,7 +585,6 @@ export async function handleRequest(
   }
 }
 
-/** One resource, as this person's store has it. What `get` answers. */
 /** What {@link explainRefusal} reads of a write. */
 interface AppIntent {
   subject?: string;
@@ -643,6 +642,7 @@ async function selectColumn(store: Store, property: string, row: AppIntent) {
   };
 }
 
+/** One resource, as this person's store has it. What `get` answers. */
 async function readForApp(store: Store, subject: string) {
   const resource = await store.getResource(subject);
 
