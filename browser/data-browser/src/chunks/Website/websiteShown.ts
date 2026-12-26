@@ -31,7 +31,7 @@ export interface ItemToConfirm extends ShownItem {
 /**
  * What the person has to see before `shown` goes online: what is new since
  * `online` and comes from another drive, and all that is new when someone
- * else, such as an agent, made or last changed the website. What cannot be
+ * else, such as an agent, made or changed the website. What cannot be
  * found out counts as from elsewhere, or by someone else.
  */
 export async function itemsToConfirm(
@@ -63,7 +63,7 @@ export async function itemsToConfirm(
     .sort((a, b) => Number(b.elsewhere) - Number(a.elsewhere));
 }
 
-/** Whether the signed-in person made the website and was the last to change it. */
+/** Whether every change to the website is by the signed-in person. */
 async function isOwnWork(store: Store, website: Resource): Promise<boolean> {
   const me = store.getAgent()?.subject;
   const maker = website.getCreatedBy();
@@ -73,9 +73,10 @@ async function isOwnWork(store: Store, website: Resource): Promise<boolean> {
   if (!me || !maker || !signature || !sameAgentKey(maker, me)) return false;
 
   const history = await store.getHistoryAttribution(website.subject);
-  const change = history?.attributions.find(
-    item => item.signature === signature,
-  );
+  const changes = history?.attributions ?? [];
 
-  return !!change?.verified && sameAgentKey(change.signer, me);
+  return (
+    changes.some(change => change.signature === signature) &&
+    changes.every(change => change.verified && sameAgentKey(change.signer, me))
+  );
 }
