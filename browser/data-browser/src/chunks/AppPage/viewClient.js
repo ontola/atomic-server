@@ -62,7 +62,39 @@ function post(message) {
 
 hostListeners.add(data => {
   if (!collectionPort) receive(data);
+  // The host has a new version of this app, and wants to know whether it can
+  // start over without losing what somebody is typing.
+  if (data?.type === 'atomic.view.typing')
+    post({ type: 'atomic.view.typing', version: 1, typing: isTyping() });
 });
+
+/** The fields somebody typed in. The focus says nothing: it leaves the frame when
+ *  they go to the chat to ask for a change. */
+let typedIn = [];
+
+window.addEventListener(
+  'input',
+  event => {
+    const field = event.composedPath()[0];
+    typedIn = typedIn.filter(each => each.isConnected && each !== field);
+    typedIn.push(field);
+  },
+  true,
+);
+
+/** Whether a field holds text that would be lost: an app that has stored it
+ *  empties the field or draws a new one. */
+const isTyping = () =>
+  typedIn.some(field => {
+    if (!field.isConnected) return false;
+    if (field.isContentEditable) return field.textContent !== '';
+
+    return (
+      field.matches(
+        'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])',
+      ) && field.value !== ''
+    );
+  });
 
 function receive(message) {
   if (message?.type !== 'atomic.view.response' || message.version !== 1) return;

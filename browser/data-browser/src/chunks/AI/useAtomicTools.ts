@@ -95,6 +95,7 @@ import { useSavedDrives } from '../../hooks/useSavedDrives';
 import { guardStoreForTools } from './toolSubjectPolicy';
 import type { ChatWork } from './chatWork';
 import { columnsForModel, placeTable } from './placeTable';
+import { announceCheckedApp } from '@chunks/AppPage/openedApps';
 
 export const TOOL_NAMES = {
   SH: 'sh',
@@ -632,6 +633,8 @@ export function useAtomicMCPTools({
 
     if (report.ran === 'ok' || report.ran === 'unknown')
       await setAppBuilding(store, drive, app, undefined);
+
+    if (report.ran === 'ok') announceCheckedApp(app);
 
     return report;
   };
@@ -1317,7 +1320,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               data: shortenSubject(updated.data ?? ''),
               rowClass: shortenSubject(updated.rowClass ?? ''),
               ...(await checkApp(updated.app)),
-              next: 'Once it runs it opens for the user by itself; if they had it open already, a bar in the app offers to refresh it.',
+              next: 'Once it runs, the user sees this version by itself.',
             };
           } catch (e) {
             return { error: (e as Error).message };

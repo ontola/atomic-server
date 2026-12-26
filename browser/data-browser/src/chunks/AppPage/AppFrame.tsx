@@ -38,7 +38,7 @@ import { NO_SERVER_APP_MESSAGE } from './noServer';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
 import { appFrameSources } from './appFrameDocument';
 import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
-import { hashAppCode } from './openedApps';
+import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
@@ -280,6 +280,8 @@ function AppFrameSession({
   // Subject to the store's unsubscribe, so a view that re-renders does not
   // accumulate a listener per render and get told about one change N times.
   const bridgeRef = useRef<FrameBridge | undefined>(undefined);
+  /** Set while the frame is asked whether somebody is typing in it. */
+  const startOverRef = useRef<(() => void) | undefined>(undefined);
   const stylesheet = useCreateThemeVars();
   const hostUI = useHostUI({
     writeRoot: app,
@@ -333,6 +335,22 @@ function AppFrameSession({
       letGo?.();
     };
   }, [store, drive, script, hash]);
+
+  // The assistant changed it for the person, who should not have to ask for
+  // that. Unless they are typing in it, which only the frame knows.
+  useEffect(() => {
+    if (!script || check) return;
+
+    return onCheckedApp(app, () => {
+      appSourceOf(store, drive, script)
+        .then(source => {
+          if (!source || hashAppCode(source) === hash) return;
+          startOverRef.current = onRefresh;
+          bridgeRef.current?.post({ type: 'atomic.view.typing', version: 1 });
+        })
+        .catch(() => undefined);
+    });
+  }, [store, app, drive, script, hash, check, onRefresh]);
 
   // A layout effect: the bridge has to listen before the frame's document can
   // say anything, because the first ready message decides how it is heard.
@@ -395,6 +413,14 @@ function AppFrameSession({
 
       if (message.type === '__atomic_plugin_console') {
         errors?.report({ phase: 'console', message: String(message.message) });
+
+        return;
+      }
+
+      if (message.type === 'atomic.view.typing') {
+        const startOver = startOverRef.current;
+        startOverRef.current = undefined;
+        if (message.typing === false) startOver?.();
 
         return;
       }

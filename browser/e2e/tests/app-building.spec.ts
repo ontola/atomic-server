@@ -498,6 +498,58 @@ test.describe('an app the assistant builds', () => {
     }
   });
 
+  test('shows a new version by itself, unless somebody is typing in it', async ({
+    page,
+  }) => {
+    const version = (n: number) =>
+      update(`export async function view({ root, store }) {
+        const columns = await store.getColumns((await store.getData()).rowClass);
+        root.innerHTML = '<p>Versie ${n}, ' + (columns.Notatie === columns.notatie) + '</p><input aria-label="Zet">';
+      }`);
+    const model = await fakeOllama([
+      () => ({ calls: CREATE }),
+      version(1),
+      () => ({ text: 'Klaar 1.' }),
+      version(2),
+      () => ({ text: 'Klaar 2.' }),
+      version(3),
+      () => ({ text: 'Klaar 3.' }),
+    ]);
+
+    try {
+      await useModel(page, model.url);
+      await openUnhostedDrive(page);
+      const main = page.locator('main');
+      const frame = main.frameLocator('iframe');
+      const updated = main.getByText('This app was updated');
+      await sendChatMessage(page, 'Maak een schaak-app');
+      for (let i = 0; i < 3; i++) await model.next();
+      await expect(page.getByText('Klaar 1.')).toBeVisible();
+      // By the name it was made with, too.
+      await expect(frame.getByText('Versie 1, true')).toBeVisible();
+
+      await sendChatMessage(page, 'Doe versie 2');
+      await model.next();
+      await expect(frame.getByText('Versie 2')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(updated).toHaveCount(0);
+      await model.next();
+      await expect(page.getByText('Klaar 2.')).toBeVisible();
+
+      await frame.getByLabel('Zet').fill('e4');
+      await sendChatMessage(page, 'Doe versie 3');
+      for (let i = 0; i < 2; i++) await model.next();
+      await expect(page.getByText('Klaar 3.')).toBeVisible();
+      await expect(updated).toBeVisible();
+      await expect(frame.getByLabel('Zet')).toHaveValue('e4');
+      await main.getByRole('button', { name: 'Refresh' }).click();
+      await expect(frame.getByText('Versie 3')).toBeVisible();
+    } finally {
+      model.close();
+    }
+  });
+
   test('keeps the chat next to it when that had the whole page, and says when building stopped', async ({
     page,
   }) => {
