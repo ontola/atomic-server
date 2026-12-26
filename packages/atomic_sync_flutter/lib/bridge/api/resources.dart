@@ -203,6 +203,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Returns its subject. `values` should include `isA` and `parent`.
   Future<String> createResourceWithValues({required List<PropValue> values});
 
+  /// The handle of the default store, the one `open_db` opened: the same
+  /// agent (also after the app switched to another account), server session
+  /// and caches as the functions without a handle. [`AtomicStore::open`] on
+  /// that file shares only the data: such a handle signs with an agent of its
+  /// own and has no session until it opens one. Fails before `open_db`.
+  static AtomicStore defaultStore() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreDefaultStore();
+
   /// Remove this agent's own comment `id`.
   Future<void> deleteComment({required String id});
 
@@ -559,6 +567,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// here, or synced in from a device or the server); `None` while they
   /// have not arrived.
   Future<Uint8List?> readFile({required String file});
+
+  /// [`read_resource_text`] from this handle's store.
+  Future<String> readResourceText(
+      {required String subject, required int maxChars});
 
   /// The newest `limit` entries of the log of `parent`, oldest first, as a
   /// JSON array of objects (their fields plus `id`).

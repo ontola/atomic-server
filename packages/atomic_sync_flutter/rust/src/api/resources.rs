@@ -317,8 +317,8 @@ pub struct AtomicStore {
     pub(crate) sync: std::sync::Arc<SyncSession>,
     /// Shared by every handle on the file.
     pub(crate) recents: std::sync::Arc<RecentsIndex>,
-    pub(crate) conversations: Conversations,
-    pub(crate) chat_rooms: ChatRooms,
+    pub(crate) conversations: std::sync::Arc<Conversations>,
+    pub(crate) chat_rooms: std::sync::Arc<ChatRooms>,
     pub(crate) profiles: AgentProfiles,
     /// A run of `follow_conversations` is going.
     pub(crate) following: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -345,8 +345,8 @@ impl AtomicStore {
             default,
             sync,
             recents: open.recents,
-            conversations: Conversations::new(profiles.clone()),
-            chat_rooms: ChatRooms::new(profiles.clone()),
+            conversations: Conversations::new(profiles.clone()).into(),
+            chat_rooms: ChatRooms::new(profiles.clone()).into(),
             profiles,
             following: Default::default(),
             encrypted: open.encrypted,
@@ -409,6 +409,30 @@ impl AtomicStore {
             .map_err(|e| AtomicError::invalid(e.to_string()))?;
         let db = shared.db.with_own_agent(agent);
         Ok(AtomicStore::build(shared, db, drive, false))
+    }
+
+    /// The handle of the default store, the one `open_db` opened: the same
+    /// agent (also after the app switched to another account), server session
+    /// and caches as the functions without a handle. [`AtomicStore::open`] on
+    /// that file shares only the data: such a handle signs with an agent of its
+    /// own and has no session until it opens one. Fails before `open_db`.
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn default_store() -> Result<AtomicStore, AtomicError> {
+        let store = AtomicStore::global()?;
+        Ok(AtomicStore {
+            db: store.db.clone(),
+            // `set_drive` counts for one handle.
+            drive: Default::default(),
+            default: true,
+            sync: store.sync.clone(),
+            recents: store.recents.clone(),
+            conversations: store.conversations.clone(),
+            chat_rooms: store.chat_rooms.clone(),
+            profiles: store.profiles.clone(),
+            following: store.following.clone(),
+            encrypted: store.encrypted,
+            editing: store.editing.clone(),
+        })
     }
 
     /// The default store, as `open_db` and `load_agent` left it.
@@ -1508,6 +1532,38 @@ mod tests {
         AtomicStore::open(dir.to_string_lossy().into_owned(), None, None, None)
             .await
             .unwrap()
+    }
+
+    /// What an app gets that opened its store with `open_db`.
+    #[tokio::test]
+    async fn the_default_handle_is_the_default_store_with_its_agent_and_session() {
+        let drive = shared_drive().await.to_string();
+        let handle = AtomicStore::default_store().unwrap();
+        let global = AtomicStore::global().unwrap();
+        assert!(handle.on_default_store());
+        assert!(std::sync::Arc::ptr_eq(&handle.db, &global.db));
+        assert!(std::sync::Arc::ptr_eq(&handle.sync, &global.sync));
+        assert_eq!(handle.agent_subject(), global.agent_subject());
+
+        let folder = handle
+            .create_resource_of_class(drive, urls::FOLDER.into(), "Default handle".into())
+            .await
+            .unwrap();
+        let text = handle
+            .read_resource_text(folder.clone(), 4000)
+            .await
+            .unwrap();
+        assert!(text.starts_with("Default handle\n"), "{text}");
+        assert_eq!(
+            text,
+            crate::api::context::read_resource_text(folder, 4000)
+                .await
+                .unwrap()
+        );
+
+        // A drive set on this handle stays with it.
+        handle.set_drive("did:ad:elsewhere".into());
+        assert_ne!(global.drive().as_deref(), Some("did:ad:elsewhere"));
     }
 
     /// Signed over what the app says, checked over what the store holds.
