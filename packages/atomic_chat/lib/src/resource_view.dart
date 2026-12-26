@@ -446,14 +446,25 @@ class _ResourceViewState extends State<ResourceView>
   /// The page claimed horizontal drags ([PageSwipe] leaves them alone).
   bool _horizontal = false;
 
+  /// Asks for the keyboard until it is up, for two seconds at most. A page
+  /// that closes meanwhile (the New task page this one replaces) can take
+  /// the focus along, so one time is not enough.
+  Future<void> _raiseKeyboard() async {
+    for (var i = 0; i < 20; i++) {
+      final page = _page;
+      if (!mounted || _leaving || page is! TypingPage) return;
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      if (await (page as TypingPage).showKeyboard()) return;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
   /// Shows the web view: the placeholder fades out.
   void _reveal() {
     _revealCap?.cancel();
     if (_revealed) return;
     _revealed = true;
-    if (_page case final TypingPage page when widget.typing) {
-      unawaited(page.showKeyboard());
-    }
+    if (widget.typing) unawaited(_raiseKeyboard());
     if (_page != null && !kReleaseMode) {
       final path = _warm ? 'warm' : 'cold';
       Perf.span('resource revealed $path', _clock.elapsedMilliseconds);

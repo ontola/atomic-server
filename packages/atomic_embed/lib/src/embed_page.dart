@@ -30,7 +30,9 @@ abstract interface class ReleasablePage {
 /// A page that can bring up the keyboard for the field that has the focus in
 /// it.
 abstract interface class TypingPage {
-  Future<void> showKeyboard();
+  /// Asks once. False when the keyboard is not up yet: the page may still be
+  /// about to say that it has a text field, so ask again a little later.
+  Future<bool> showKeyboard();
 }
 
 /// An embedded page that is loaded without a screen: whoever takes it
@@ -314,15 +316,17 @@ class WebViewEmbedPage implements WarmPage, TypingPage {
   /// web view does not have the focus until it is touched. Elsewhere, and in
   /// an app that does not answer, this does nothing.
   @override
-  Future<void> showKeyboard() async {
+  Future<bool> showKeyboard() async {
     final platform = controller.platform;
-    if (_released || platform is! AndroidWebViewController) return;
+    if (_released || platform is! AndroidWebViewController) return true;
     try {
-      await _keyboard.invokeMethod<void>('show', platform.webViewIdentifier);
+      final state = await _keyboard.invokeMethod<String>(
+          'show', platform.webViewIdentifier);
+      debugPrint('[embed] keyboard: $state');
+      return state == 'up';
     } on MissingPluginException {
       // A tap in the field still opens it.
-    } on PlatformException catch (e) {
-      debugPrint('[embed] keyboard not shown: $e');
+      return true;
     }
   }
 

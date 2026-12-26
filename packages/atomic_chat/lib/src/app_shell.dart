@@ -1065,6 +1065,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   /// pane goes back to the home first.
   bool get _listCanPop => !_shell.split || _shell.list.value == ShellPage.home;
 
+  late final _backTakers = Listenable.merge([_shell.list, HoldFan.menuOpen]);
+
+  /// Back closes an open New (or Search) list before anything else. Both back
+  /// handlers below hear the same Back, so it counts until the list is gone.
+  bool _closeMenu() {
+    if (!HoldFan.menuOpen.value) return false;
+    HoldFan.dismissOpenMenu();
+    return true;
+  }
+
   @override
   Widget build(BuildContext context) {
     final layout = ShellLayout.forWidth(MediaQuery.sizeOf(context).width);
@@ -1086,12 +1096,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     return ShellScope(
       controller: _shell,
       layout: layout,
-      child: ValueListenableBuilder<String>(
-        valueListenable: _shell.list,
-        builder: (context, _, child) => PopScope(
-          canPop: _listCanPop,
+      child: ListenableBuilder(
+        listenable: _backTakers,
+        builder: (context, child) => PopScope(
+          canPop: _listCanPop && !HoldFan.menuOpen.value,
           onPopInvokedWithResult: (didPop, _) {
-            if (didPop) return;
+            if (didPop || _closeMenu()) return;
             if (_shell.navigatorKey.currentState?.canPop() ?? false) return;
             _shell.showList(ShellPage.home);
           },
@@ -1110,8 +1120,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             ),
             child: NavigatorPopHandler(
               onPopWithResult: (_) {
-                // Back closes an open New (or Search) list before a page.
-                if (HoldFan.dismissOpenMenu()) return;
+                if (_closeMenu()) return;
                 _shell.navigatorKey.currentState?.maybePop();
               },
               child: layout == ShellLayout.split

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -617,6 +618,34 @@ void main() {
       expect(jsonDecode(await view.call!('taskDrives', '[]')),
           ['did:ad:home', 'did:ad:work']);
     });
+
+    testWidgets('back on the home closes the open list, not the app',
+        (tester) async {
+      final handles = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
+          handles.add(call.arguments);
+        }
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      // Flutter only tells Android while the app is in front.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final gesture = await _hold(tester, 'New');
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('New task'), findsOneWidget);
+      // Android asks the app about Back only after it said so.
+      expect(handles.lastOrNull, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('New task'), findsNothing);
+      expect(handles.last, isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('New chat room and New drive open the web forms',
         (tester) async {
