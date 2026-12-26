@@ -1,5 +1,5 @@
-import Markdown from '@tomic/resource-ui/components/datatypes/Markdown';
 import styled from 'styled-components';
+import { StreamedMarkdown } from './StreamedMarkdown';
 
 const MessageWrapper = styled.div`
   border-radius: ${p => p.theme.radius};
@@ -17,16 +17,22 @@ const MessageWrapper = styled.div`
   }
 `;
 
-export const BasicMessage = ({ text }: { text: string }) => {
+export const BasicMessage = ({
+  text,
+  streaming,
+}: {
+  text: string;
+  streaming?: boolean;
+}) => {
   return (
     <MessageWrapper data-testid='ai-message-text'>
-      <Markdown
+      <StreamedMarkdown
+        streaming={streaming}
         markExternalLinks
         // A reply can carry an image address nobody here chose; loading it
         // would contact that host just by showing the message.
         remoteImages='link'
         text={text}
-        maxLength={Infinity}
       />
     </MessageWrapper>
   );

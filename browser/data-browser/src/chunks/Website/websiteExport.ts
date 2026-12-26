@@ -1,5 +1,6 @@
 import {
   hostingRequest,
+  HostingUnavailableError,
   type HostingStatus,
   type WebsitePackage,
 } from './hostingClient';
@@ -351,8 +352,15 @@ export async function readWebsiteRelease(
   drive: string,
   resource: Resource,
 ): Promise<WebsiteArtifact | undefined> {
-  const status = await hostingRequest<HostingStatus>(store, resource.subject);
-  const latest = status.state?.deployments.at(-1);
+  const status = await hostingRequest<HostingStatus>(
+    store,
+    resource.subject,
+  ).catch(error => {
+    // An older release can still be stored in the drive itself.
+    if (error instanceof HostingUnavailableError) return undefined;
+    throw error;
+  });
+  const latest = status?.state?.deployments.at(-1);
 
   if (latest) {
     const pkg = await hostingRequest<WebsitePackage>(

@@ -23,6 +23,21 @@ class AtomicPortalError extends StateError {
   final String? code;
 }
 
+/// The code in the sign-in email expired, was used or was guessed wrong too
+/// often: only a new email helps. The link in the old one may still work. A
+/// [StateError] with a sentence fit to show.
+class AtomicEmailCodeSpent extends StateError {
+  AtomicEmailCodeSpent(super.message);
+}
+
+/// What makes the code in a sign-in email usable by this app and nowhere else
+/// (see [AtomicAccountClient.requestEmailCode]). With the code it opens a
+/// session, so it is kept in memory only and never printed.
+class AtomicEmailCodeRequest {
+  const AtomicEmailCodeRequest._(this._secret);
+  final String _secret;
+}
+
 /// Explicit, provider-neutral account linking. Constructing this client never
 /// makes a network request. Credentials stay bound to one HTTPS origin.
 class AtomicAccountClient {
@@ -166,6 +181,10 @@ class AtomicAccountClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw StateError(_errorOf(response) ?? 'Could not sign in with the link');
     }
+    _keepSessionOf(response);
+  }
+
+  void _keepSessionOf(http.Response response) {
     final cookie = _sessionCookieOf(response);
     if (cookie == null) {
       throw StateError('The portal did not start a session');
@@ -176,12 +195,69 @@ class AtomicAccountClient {
 
   /// Request the portal's normal email link without starting device pairing.
   /// Throws [AtomicBotCheckRequired] when only the portal's page can send it.
+  ///
+  /// The email has only a link. An app that shows a field for the code asks
+  /// with [requestEmailCode] instead.
   Future<void> requestEmailSignIn(String email) async {
-    final response = await _request('POST', 'signup',
-        authenticated: false, body: {'email': email.trim()});
+    await _requestEmail({'email': email.trim()});
+  }
+
+  /// As [requestEmailSignIn], with a 6-digit code next to the link, for an app
+  /// that has a field to type it in ([loginWithEmailCode]). Null when this
+  /// portal mails no codes: then the email has only the link.
+  Future<AtomicEmailCodeRequest?> requestEmailCode(String email) async {
+    final answer = await _requestEmail({'email': email.trim(), 'code': true});
+    Object? request;
+    try {
+      final json = jsonDecode(answer);
+      if (json is Map) request = json['code_request'];
+    } on FormatException {
+      // The email is on its way all the same.
+    }
+    return request is String && request.isNotEmpty
+        ? AtomicEmailCodeRequest._(request)
+        : null;
+  }
+
+  Future<String> _requestEmail(Map<String, dynamic> body) async {
+    final response =
+        await _request('POST', 'signup', authenticated: false, body: body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw _signupRefusal(response, 'Could not send the email');
     }
+    return response.body;
+  }
+
+  /// Signs in with the [code] from the email that [request] asked for, and
+  /// keeps the session, as [loginWithLinkToken] does for the link. Throws an
+  /// [AtomicEmailCodeSpent] when the code is no use anymore, and a
+  /// [StateError] with a sentence fit to show for a wrong code or a portal
+  /// that cannot be reached; the person can then try again.
+  Future<void> loginWithEmailCode(
+      AtomicEmailCodeRequest request, String code) async {
+    final response = await _request('POST', 'login/code',
+        authenticated: false,
+        body: {'code_request': request._secret, 'code': code});
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      // A refused code is told in our own words, which are translated; the
+      // portal only knows English.
+      if (response.statusCode == 410) {
+        throw AtomicEmailCodeSpent(
+            'This code no longer works. Ask for a new email.');
+      }
+      if (response.statusCode == 401) {
+        throw StateError(
+            'That code is not right. Check the email and try again.');
+      }
+      String? said;
+      try {
+        said = _errorOf(response);
+      } on FormatException {
+        // Not the portal's own answer; say it in our words.
+      }
+      throw StateError(said ?? 'Could not sign in with the code');
+    }
+    _keepSessionOf(response);
   }
 
   /// Asks the portal to create an account for [email] whose identity is the

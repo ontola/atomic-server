@@ -356,6 +356,7 @@ impl Outbox {
         let value = format!("{}{origin}", if chosen { "" } else { FOUND });
         db.kv
             .insert(Tree::PluginMeta, key.as_bytes(), value.as_bytes())?;
+        super::ws_apply::forget_found(db, drive)?;
         db.flush()?;
         drop(guard);
         if before.is_none_or(|(server, _)| server != origin) {
