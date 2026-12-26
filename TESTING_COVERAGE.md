@@ -162,6 +162,10 @@ from a second server without switching the session, `client-db.native.test.ts` s
 one request, and `DriveUnavailable.test.tsx` checks the text per answer. Gap: no test
 on a real phone, and no real server that refuses the account.
 
+An app this device holds only part of. `incompleteApp.test.tsx` opens one in the
+embedded store with a fake host: missing definitions and script are fetched, and
+the page says why when they stay away. Gap: no test on a real phone.
+
 Resource assignments. `table-row-comments.spec.ts` assigns a newly saved
 row from the context menu and checks the avatar, empty discussion, switching
 rows, reload and first comment count. `task-list-view.spec.ts` checks the same

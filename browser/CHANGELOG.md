@@ -25,6 +25,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - My tasks in the sidebar shows the drives you chose on the My tasks page: this drive or all drives. A change on the page shows in the sidebar right away. Before, the sidebar only showed tasks of the open drive.
 - My tasks and the sidebar show the name of a timed task that is not on this device, or that is still loading, instead of its id. In the native app, a page that is not on the device is now asked of its drive's server, and the page says whether it was deleted, is missing there, is not shared with you, or the server cannot be reached. `@tomic/lib`: `NativeClientDb.fetchMissing`.
 
+- In the native app, an app that is not complete on the device opens again: its missing parts are asked of the drive's server. When they can't be found, the page says why instead of "This app has no entry point", and has a **Retry** button.
+
 - The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.
 
 - The "Create something new" page offers Task (assigned to you, in the tasks of the drive), and AI chat stands near the front. Plugin is gone from the list; searching for it still finds it. Click the drive name under the heading to create in another drive, without leaving the page or losing what you typed.

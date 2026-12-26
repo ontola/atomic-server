@@ -2,8 +2,12 @@ import {
   core,
   deviceReleaseSource,
   errorMessageFromResponse,
+  isAtomicIdentifier,
+  nativeHostOf,
   server,
   signRequest,
+  type NativeClientDb,
+  type NativeLookup,
   type Store,
 } from '@tomic/react';
 import { appSourceOf, readSchema, schemaValue } from '@tomic/lib';
@@ -38,11 +42,15 @@ export interface AppCode {
 }
 
 /** Why there is nothing to run. */
-export type NoAppCode = { problem: string } | { problem: null };
+export type NoAppCode = {
+  problem: string | null;
+  /** Why the host app could not bring a part that is not on this device. */
+  missing?: NativeLookup;
+};
 
 /**
  * Finds the code of `app` as it is now, without running any of it. A `problem`
- * of null means that the app has no entry point.
+ * of null means that the app has no entry point, unless a part is `missing`.
  */
 export async function loadAppCode(
   store: Store,
@@ -50,6 +58,76 @@ export async function loadAppCode(
   drive: string,
   /** The store client a frame that comes with its code gets. */
   client = VIEW_CLIENT_SOURCE,
+): Promise<AppCode | NoAppCode> {
+  const code = await findAppCode(store, app, drive, client);
+  const host = nativeHostOf(store);
+  if (!host || !('problem' in code)) return code;
+
+  // A device can hold only part of a drive, and the page asks no server for
+  // what it misses. The host app does.
+  const missing = await bringParts(store, host, app, drive).catch(
+    () => undefined,
+  );
+  const retried = await findAppCode(store, app, drive, client);
+
+  return missing && 'problem' in retried ? { ...retried, missing } : retried;
+}
+
+/**
+ * Has the host app look for what it takes to find an app's code: the
+ * definitions of its properties, its script, and the definitions of the
+ * properties of that. Returns why a part stayed away.
+ */
+async function bringParts(
+  store: Store,
+  host: NativeClientDb,
+  app: string,
+  drive: string,
+): Promise<NativeLookup | undefined> {
+  let missing: NativeLookup | undefined;
+
+  /** Whether it makes sense to ask for more. */
+  const bring = async (subjects: string[]): Promise<boolean> => {
+    // One by one: without a connection each of them can take a timeout.
+    for (const subject of subjects) {
+      const lookup = await host.fetchMissing(subject, drive);
+
+      if (lookup === 'found') {
+        // Replaces the "not found" that the first try left in the store.
+        await store.fetchResourceFromServer(subject).catch(() => undefined);
+      } else if (lookup) {
+        missing = lookup;
+      }
+
+      if (lookup === 'unreachable' || lookup === 'noServer') return false;
+    }
+
+    return true;
+  };
+
+  const definitionsOf = async (subject: string) =>
+    Object.keys((await store.getResource(subject)).getPropVals()).filter(
+      isAtomicIdentifier,
+    );
+
+  // An Installation is its own entry point: it lacks none of these parts.
+  if ((await entrypointOf(store, app, drive)) === app) return undefined;
+
+  if (!(await bring(await definitionsOf(app)))) return missing;
+
+  const entrypoint = await entrypointOf(store, app, drive);
+
+  if (entrypoint && (await bring([entrypoint])))
+    await bring(await definitionsOf(entrypoint));
+
+  return missing;
+}
+
+async function findAppCode(
+  store: Store,
+  app: string,
+  drive: string,
+  client: string,
 ): Promise<AppCode | NoAppCode> {
   const entrypoint = await entrypointOf(store, app, drive).catch(e => {
     console.warn(/* @wc-ignore */ 'Could not read the entry point of', app, e);

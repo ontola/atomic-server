@@ -843,6 +843,7 @@ msgstr "Account maken en accepteren"
 msgid "I already have an account"
 msgstr "Ik heb al een account"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -18798,3 +18799,23 @@ msgstr "De pagina staat niet op dit apparaat en ook niet op de server. Misschien
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "De pagina staat niet op dit apparaat en de drive is niet verbonden met een server. Misschien is de pagina verwijderd, of moet een ander apparaat die nog synchroniseren."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Een deel van deze app staat niet op dit apparaat en de server is niet bereikbaar. Probeer het opnieuw zodra je verbinding hebt."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Een deel van deze app staat niet op dit apparaat en de drive is niet verbonden met een server. Een ander apparaat moet dit deel nog synchroniseren."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Een deel van deze app staat niet op dit apparaat en dit account kan het niet lezen. Vraag de eigenaar om het met je te delen."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Een deel van deze app staat niet op dit apparaat en is niet gevonden. Misschien is het verwijderd."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Deze app staat nog niet compleet op dit apparaat"

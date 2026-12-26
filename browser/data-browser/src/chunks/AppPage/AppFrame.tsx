@@ -3,7 +3,13 @@ import { appSourceOf } from '@tomic/lib';
 import { viewSession } from '@helpers/extensions/viewSession';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { styled } from 'styled-components';
-import { useCurrentAgent, useResource, useStore, useTitle } from '@tomic/react';
+import {
+  useCurrentAgent,
+  useResource,
+  useStore,
+  useTitle,
+  type NativeLookup,
+} from '@tomic/react';
 import {
   FrameBridge,
   type FrameSession,
@@ -27,6 +33,8 @@ import {
   useCreateThemeVars,
   useFrameColorScheme,
 } from '@views/PluginView/useCreateThemeVars';
+import { PillButton, Subtitle } from '@views/getting-started/chrome';
+import { ResourceNotice } from '@views/ResourceNotice';
 import { driveHasServer } from '@helpers/driveData';
 import { getIntegrationProxy } from '@helpers/integrationProxy';
 import {
@@ -187,14 +195,24 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
     if (code && 'problem' in code) {
       check?.failed(
         code.problem ??
-          /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.',
+          (code.missing
+            ? /* @wc-ignore */ `Part of this app is not on this device (${code.missing}), so there is nothing to run.`
+            : /* @wc-ignore */ 'This app has no entry point, so there is nothing to run.'),
       );
     }
   }, [check, code]);
 
   if (!code) return <LoaderBlock />;
 
+  const reload = () => {
+    setCode(undefined);
+    setAttempt(attempt + 1);
+  };
+
   if ('problem' in code) {
+    if (code.missing)
+      return <IncompleteApp app={app} why={code.missing} onRetry={reload} />;
+
     return (
       <Problem>
         {code.problem ?? (
@@ -217,13 +235,47 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
       drive={drive}
       account={actor?.subject ?? ''}
       code={code}
-      onExpired={() => {
-        setCode(undefined);
-        setAttempt(attempt + 1);
-      }}
+      onExpired={reload}
     >
       {session}
     </OpenAppGate>
+  );
+}
+
+/** For an app this device holds only part of, which its server did not bring. */
+function IncompleteApp({
+  app,
+  why,
+  onRetry,
+}: {
+  app: string;
+  why: NativeLookup;
+  onRetry: () => void;
+}): React.JSX.Element {
+  const explanation = (() => {
+    if (why === 'unreachable') {
+      return 'Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected.';
+    }
+
+    if (why === 'noServer') {
+      return 'Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it.';
+    }
+
+    if (why === 'refused') {
+      return 'Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you.';
+    }
+
+    return 'Part of this app is not stored on this device, and could not be found. It may have been deleted.';
+  })();
+
+  return (
+    <ResourceNotice
+      title="This app isn't complete on this device yet"
+      subject={app}
+      actions={<PillButton onClick={onRetry}>Retry</PillButton>}
+    >
+      <Subtitle>{explanation}</Subtitle>
+    </ResourceNotice>
   );
 }
 

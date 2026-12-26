@@ -639,6 +639,49 @@ async fn a_missing_page_comes_from_its_drives_server_without_switching() {
     assert_eq!(ask(hidden, nobody).await, Lookup::Unreachable);
 }
 
+/// An app's values are kept under hashed Properties. The definition that names
+/// one can be missing on a device that holds only part of the drive.
+#[tokio::test]
+async fn a_missing_property_definition_comes_from_the_drives_server() {
+    use atomic_lib::{property_identity::property_id, sync::outbox::Outbox, Value};
+
+    let owner = open(&temp_dir("term-owner")).await;
+    let drive = owner.setup("Owner".into()).await.unwrap().drive;
+    let id = property_id(&drive, "entrypoint", urls::ATOMIC_URL).unwrap();
+    let mut term = atomic_lib::Resource::new(id.clone());
+    for (property, value) in [
+        (urls::PARENT, Value::AtomicUrl(drive.as_str().into())),
+        (urls::DRIVE_PROP, Value::AtomicUrl(drive.as_str().into())),
+        (urls::SHORTNAME, Value::Slug("entrypoint".into())),
+        (urls::DATATYPE_PROP, Value::AtomicUrl(urls::ATOMIC_URL.into())),
+    ] {
+        term.set_unsafe(property.into(), value).unwrap();
+    }
+    owner.db.add_resource_opts(&term, false, true, true).await.unwrap();
+    let theirs = Hub::holding("term-hub", &owner, &[&drive, &id]).await;
+
+    let device = open(&temp_dir("term-device")).await;
+    device.setup("Reader".into()).await.unwrap();
+    Outbox::confirm_server(&device.db, &drive, &theirs.origin, true)
+        .await
+        .unwrap();
+    assert!(!device.db.has_resource_locally(&id));
+
+    let answer = device
+        .embed_call("fetchMissing".into(), serde_json::json!([id, drive]).to_string())
+        .await
+        .unwrap();
+    assert_eq!(answer, "\"found\"");
+    let read = device
+        .embed_call(
+            "getResourcesWithSnapshots".into(),
+            serde_json::json!([[id]]).to_string(),
+        )
+        .await
+        .unwrap();
+    assert!(read.contains("entrypoint"), "{read}");
+}
+
 /// One page brings the root of its drive along. The rest of that drive still
 /// has to come, so the drive does not count as here.
 #[tokio::test]

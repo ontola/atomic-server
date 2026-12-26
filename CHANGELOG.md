@@ -18,6 +18,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - **Get started** opens your existing account when you are already signed in, and on a phone it starts on the "Start here" document. See the [browser changelog](browser/CHANGELOG.md).
 - Flutter app: a task with a timer opens again when it is in another drive that is not on this phone. My tasks shows its name instead of an id, the sidebar opens it in its own drive, and a page that is not on the device is now looked up on the server of its drive. When it cannot be opened, the page says why.
 
+- Flutter app: an app such as Atomic Education opens again on a phone that holds only part of its drive. It said "This app has no entry point". What is missing is now looked up on the server of the drive, and when that fails, the page says why and has a **Retry** button.
+
 - Flutter app: almost every screen is now translated into Dutch, German, French, Spanish and Indonesian, error messages included. **Settings** in the profile menu opens the settings instead of your user page. A document that takes a moment to open shows a spinner instead of an empty page.
 - Flutter app: titles and labels wrap instead of being cut off when the phone uses a large font, and the AI settings no longer touch the edge of the screen.
 
