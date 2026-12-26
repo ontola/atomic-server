@@ -71,6 +71,23 @@ export function rememberSavedAppCode(store: Store): () => void {
   });
 }
 
+type CheckedListener = (app: string) => void;
+const checkedListeners = new Set<CheckedListener>();
+
+/** The assistant changed `app` for the person in this page, and it runs. */
+export const announceCheckedApp = (app: string) =>
+  checkedListeners.forEach(listener => listener(canonicalizeScheme(app)));
+
+export function onCheckedApp(app: string, callback: () => void): () => void {
+  const listener: CheckedListener = checked => {
+    if (checked === canonicalizeScheme(app)) callback();
+  };
+
+  checkedListeners.add(listener);
+
+  return () => checkedListeners.delete(listener);
+}
+
 function readEntries(): string[] {
   try {
     const saved: unknown = JSON.parse(

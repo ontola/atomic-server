@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Translate, tEn;
 import 'package:ed25519_edwards/ed25519_edwards.dart' as ed;
 
 import 'atomic_auth.dart' show decodeAtomicBase64, encodeAtomicBase64;
@@ -14,8 +15,8 @@ class SecretFormatException implements Exception {
   String toString() => message;
 }
 
-const _whereToFindIt = 'On a device or browser that is signed in, open '
-    'Settings and copy your secret, then paste it here.';
+String _whereToFindIt(Translate t) =>
+    t('On a device or browser that is signed in, open Settings and copy your secret, then paste it here.');
 
 /// Turns what was pasted into the secret it carries, or throws a
 /// [SecretFormatException] that says in plain words what is wrong.
@@ -25,7 +26,7 @@ const _whereToFindIt = 'On a device or browser that is signed in, open '
 /// `secret:` label, the URL-safe alphabet, missing `=` padding, the decoded
 /// JSON itself, and a bare Ed25519 private key (the agent is derived from it).
 /// The result is a standard secret: base64 of `{"privateKey", "subject", …}`.
-String normalizeSecret(String raw) {
+String normalizeSecret(String raw, [Translate t = tEn]) {
   var s = raw.trim();
   // Labels and wrappers copied along with the value.
   for (var i = 0; i < 3; i++) {
@@ -45,29 +46,27 @@ String normalizeSecret(String raw) {
     }
     if (s == before) break;
   }
-  if (s.isEmpty) throw const SecretFormatException('Paste your secret');
+  if (s.isEmpty) throw SecretFormatException(t('Paste your secret'));
 
   // The decoded secret, pasted as JSON.
   if (s.startsWith('{')) {
-    return _fromJson(s, pastedJson: true);
+    return _fromJson(s, t, pastedJson: true);
   }
 
   final lower = s.toLowerCase();
   if (lower.startsWith('did:ad:agent:') ||
       lower.startsWith('atomic:agent:') ||
       RegExp(r'^https?://\S+/agents/').hasMatch(s)) {
-    throw const SecretFormatException(
-        'That is your agent ID, which is public. Signing in needs your '
-        'secret, the long private code. $_whereToFindIt');
+    throw SecretFormatException(
+        '${t('That is your agent ID, which is public. Signing in needs your secret, the long private code.')} ${_whereToFindIt(t)}');
   }
   if (lower.startsWith('http://') || lower.startsWith('https://')) {
-    throw const SecretFormatException(
-        'That is a link, not a secret. $_whereToFindIt');
+    throw SecretFormatException(
+        '${t('That is a link, not a secret.')} ${_whereToFindIt(t)}');
   }
   if (lower.startsWith('did:') || lower.startsWith('atomic:')) {
-    throw const SecretFormatException(
-        'That is an ID of a drive or resource, not your secret. '
-        '$_whereToFindIt');
+    throw SecretFormatException(
+        '${t('That is an ID of a drive or resource, not your secret.')} ${_whereToFindIt(t)}');
   }
 
   // Whitespace and invisible characters a wrapped or copied line picks up.
@@ -75,17 +74,15 @@ String normalizeSecret(String raw) {
   final bad = RegExp(r'[^A-Za-z0-9+/\-_=]').firstMatch(compact);
   if (bad != null) {
     throw SecretFormatException(
-        'That is not a secret: it contains "${bad.group(0)}", which a secret '
-        'never has. $_whereToFindIt');
+        '${t('That is not a secret: it contains "{character}", which a secret never has.', {'character': bad.group(0)})} ${_whereToFindIt(t)}');
   }
 
   final List<int> bytes;
   try {
     bytes = decodeAtomicBase64(compact.replaceAll('=', ''));
   } catch (_) {
-    throw const SecretFormatException(
-        'That secret looks cut off: part of it is missing. Copy the whole '
-        'secret again and paste it here.');
+    throw SecretFormatException(
+        t('That secret looks cut off: part of it is missing. Copy the whole secret again and paste it here.'));
   }
 
   // A bare private key: 32 bytes.
@@ -102,39 +99,37 @@ String normalizeSecret(String raw) {
   try {
     json = utf8.decode(bytes);
   } catch (_) {
-    throw const SecretFormatException(
-        'That is not a secret, or it was cut off when it was copied. Copy the '
-        'whole secret again and paste it here.');
+    throw SecretFormatException(
+        t('That is not a secret, or it was cut off when it was copied. Copy the whole secret again and paste it here.'));
   }
   if (!json.trimLeft().startsWith('{')) {
-    throw const SecretFormatException(
-        'That is not a secret, or it was cut off when it was copied. Copy the '
-        'whole secret again and paste it here.');
+    throw SecretFormatException(
+        t('That is not a secret, or it was cut off when it was copied. Copy the whole secret again and paste it here.'));
   }
-  return _fromJson(json, pastedJson: false, original: compact);
+  return _fromJson(json, t, pastedJson: false, original: compact);
 }
 
-String _fromJson(String json, {required bool pastedJson, String? original}) {
+String _fromJson(String json, Translate t,
+    {required bool pastedJson, String? original}) {
   Object? decoded;
   try {
     decoded = jsonDecode(json);
   } catch (_) {
-    throw const SecretFormatException(
-        'That secret looks cut off: part of it is missing. Copy the whole '
-        'secret again and paste it here.');
+    throw SecretFormatException(
+        t('That secret looks cut off: part of it is missing. Copy the whole secret again and paste it here.'));
   }
   if (decoded is! Map) {
-    throw const SecretFormatException('That is not a secret. $_whereToFindIt');
+    throw SecretFormatException('${t('That is not a secret.')} ${_whereToFindIt(t)}');
   }
   final privateKey = decoded['privateKey'];
   final subject = decoded['subject'];
   if (privateKey is! String || privateKey.isEmpty) {
-    throw const SecretFormatException(
-        'That secret has no private key in it. $_whereToFindIt');
+    throw SecretFormatException(
+        '${t('That secret has no private key in it.')} ${_whereToFindIt(t)}');
   }
   if (subject is! String || subject.isEmpty) {
-    throw const SecretFormatException(
-        'That secret does not say which agent it belongs to. $_whereToFindIt');
+    throw SecretFormatException(
+        '${t('That secret does not say which agent it belongs to.')} ${_whereToFindIt(t)}');
   }
   List<int> key;
   try {
@@ -143,9 +138,8 @@ String _fromJson(String json, {required bool pastedJson, String? original}) {
     key = const [];
   }
   if (key.length != 32) {
-    throw const SecretFormatException(
-        'That secret is damaged: its private key is the wrong length. Copy '
-        'the whole secret again and paste it here.');
+    throw SecretFormatException(
+        t('That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here.'));
   }
   // Unchanged when it came as a secret: the host reads either alphabet.
   if (!pastedJson && original != null) return original;

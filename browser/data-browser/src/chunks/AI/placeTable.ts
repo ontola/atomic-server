@@ -1,0 +1,116 @@
+// @wc-ignore-file
+import { CollectionBuilder, core, dataBrowser, type Store } from '@tomic/react';
+import { addAppTable, findSchema, pluginSchema } from '@tomic/lib';
+import type { BuildTableResult } from '@tomic/table-page/TablePage/createTableFromSpec';
+import { describeTable } from '@tomic/table-page/TablePage/tableOps';
+import type { ChatWork } from './chatWork';
+
+/** Where a table went, in words for the model. `built` is left out when a
+ *  table of that name was there already. */
+interface PlacedTable {
+  table: string;
+  /** The app it is under. */
+  inApp?: string;
+  note?: string;
+  built?: BuildTableResult;
+}
+
+/**
+ * Makes a table with `build`, under the parent it belongs to.
+ *
+ * Without a parent that is the app this chat is making. An app may only write
+ * under itself, so a table of its own next to it would be one it can't use.
+ *
+ * A table of the same name under the same parent is returned instead of made a
+ * second time: a model that lost the start of a long chat, or that saw an
+ * error, asks for the same table again.
+ */
+export async function placeTable(
+  store: Store,
+  where: { drive: string; name: string; parent?: string; work?: ChatWork },
+  build: (parent: string) => Promise<BuildTableResult>,
+): Promise<PlacedTable> {
+  const { drive, name, work } = where;
+  const parent = where.parent ?? (await work?.appForNewTable()) ?? drive;
+  const inApp = (await isApp(store, drive, parent)) ? parent : undefined;
+  const existing = await findTable(store, drive, parent, name);
+
+  if (existing) {
+    const { table, ...description } = await describeTable(store, existing);
+
+    return {
+      table,
+      inApp,
+      note: `There already is a table "${name}" here, so nothing was made and no rows were added. Go on with this one: add what it lacks with add_table_columns. For a different table, use another name.`,
+      ...description,
+    } as PlacedTable;
+  }
+
+  const built = await build(parent);
+  const table = built.tableSubject;
+
+  if (!inApp) return { table, built };
+
+  const key = await addAppTable(store, drive, inApp, {
+    name,
+    table,
+    rowClass: built.classSubject,
+  });
+
+  return {
+    table,
+    inApp,
+    note: `The table is under the app${where.parent ? '' : ' you are making, as you gave no parent'}. The app's code finds it as \`(await store.getData()).tables['${key}']\`, which is { table, rowClass }.`,
+    built,
+  };
+}
+
+async function findTable(
+  store: Store,
+  drive: string,
+  parent: string,
+  name: string,
+) {
+  const tables = await new CollectionBuilder(store)
+    .setProperty(core.properties.parent)
+    .setValue(parent)
+    .addFilter({
+      property: core.properties.isA,
+      value: dataBrowser.classes.table,
+    })
+    .setDrive(drive)
+    .setPageSize(100)
+    .build()
+    .getAllMembers();
+
+  for (const subject of tables) {
+    const table = await store.getResource(subject);
+
+    if (table.title.trim().toLowerCase() === name.trim().toLowerCase())
+      return table;
+  }
+
+  return undefined;
+}
+
+async function isApp(store: Store, drive: string, subject: string) {
+  const { classes } = await findSchema(store, drive, pluginSchema());
+
+  return (
+    !!classes?.app && (await store.getResource(subject)).hasClasses(classes.app)
+  );
+}
+
+/** A table's columns by name, with the subjects a model needs to use them. */
+export function columnsForModel({
+  columns,
+  tags,
+}: Pick<BuildTableResult, 'columns' | 'tags'>) {
+  return Object.fromEntries([
+    ['name', { property: core.properties.name }],
+    ...Object.entries(columns).map(([name, property]) => [
+      name,
+      { property, ...(tags[name] ? { tags: tags[name] } : {}) },
+    ]),
+  ]) as Record<string, { property: string; tags?: Record<string, string> }>;
+}

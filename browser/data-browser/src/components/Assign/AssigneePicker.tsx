@@ -27,6 +27,7 @@ import {
 import { AgentAvatar } from '@tomic/resource-ui/components/Presence/AgentAvatar';
 import { useAgentOptions } from '@tomic/resource-ui/hooks/useAgentOptions';
 import { isAgentAddress } from '../../helpers/agentId';
+import { lastInputWasPointer } from '../../helpers/lastInput';
 import { isEmailAddress } from '../Share/EmailInviteInput';
 import { Group } from './Group';
 import { CannotInvite, InviteElsewhere } from './InviteElsewhere';
@@ -78,6 +79,12 @@ export function AssigneePicker({
 }): JSX.Element {
   const [query, setQuery] = useState(elsewhere ? '' : initialAddress);
   const picker = useRef<HTMLDivElement>(null);
+  // Opened with a click: no focus ring until a key is used.
+  const [quiet, setQuiet] = useState(lastInputWasPointer);
+  const focusStyle = {
+    'data-quiet': quiet || undefined,
+    onKeyDownCapture: () => setQuiet(false),
+  };
   const term = query.trim();
   const store = useStore();
   const [agent] = useCurrentAgent();
@@ -253,7 +260,7 @@ export function AssigneePicker({
   if (view === 'list')
     return (
       <div ref={picker}>
-        <Results data-testid='searchbox-results'>
+        <Results data-testid='searchbox-results' {...focusStyle}>
           {recent.map(person)}
           {others.map(person)}
           {someoneElse}
@@ -286,7 +293,7 @@ export function AssigneePicker({
           onKeyDown={navigate}
         />
       </SearchField>
-      <Results data-testid='searchbox-results'>
+      <Results data-testid='searchbox-results' {...focusStyle}>
         {recent.length > 0 && (
           <Group>
             <h2>{replace ? 'Recent people' : 'Recent assignees'}</h2>
@@ -368,6 +375,16 @@ const Person = styled.button`
   &:hover,
   &:focus-visible {
     background: ${p => p.theme.colors.bg1};
+  }
+
+  /* Inside the row: the list scrolls, so it cuts off what is around it. */
+  &:focus-visible {
+    outline: 2px solid ${p => p.theme.colors.main};
+    outline-offset: -2px;
+  }
+
+  [data-quiet] &:focus-visible {
+    outline: none;
   }
 `;
 

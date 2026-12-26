@@ -28,10 +28,8 @@ msgstr "Obrolan baru"
 msgid "Close AI Sidebar"
 msgstr "Tutup bilah samping AI"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/components/AI/providerLabel.ts
 msgid "OpenRouter"
 msgstr "OpenRouter"
 
@@ -49,15 +47,6 @@ msgstr "Ukuran: {0}"
 msgid "Format: {0}"
 msgstr "Format: {0}"
 
-#. 0: ollamaUrl ? ` at ${ollamaUrl}` \\: ''
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Can't reach Ollama{0}. Make sure it's running, or switch to a cloud model — you can keep typing in the meantime."
-msgstr "Tidak dapat menghubungi Ollama{0}. Pastikan Ollama berjalan, atau beralih ke model cloud — Anda tetap dapat mengetik sementara itu."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "No AI model provider is available. Set one up to send — you can keep typing in the meantime."
-msgstr "Tidak ada penyedia model AI yang tersedia. Siapkan penyedia untuk mengirim pesan — Anda tetap dapat mengetik sementara itu."
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Generating"
 msgstr "Sedang membuat"
@@ -73,10 +62,6 @@ msgstr "Mengumpulkan konteks"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Compacting context"
 msgstr "Meringkas konteks"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Set up a model"
-msgstr "Siapkan model"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Remove file"
@@ -234,6 +219,7 @@ msgid "Give the agent access to skills that provide domain-specific knowledge an
 msgstr "Beri agen akses ke keterampilan yang menyediakan pengetahuan dan panduan bidang tertentu. Daftar keterampilan akan ditambahkan di akhir prompt sistem."
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Model"
@@ -273,6 +259,9 @@ msgstr "Ringkas percakapan secara otomatis saat token input melebihi persentase 
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
@@ -288,13 +277,10 @@ msgstr "Ringkas percakapan secara otomatis saat token input melebihi persentase 
 msgid "Remove"
 msgstr "Hapus"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Choose a default model"
-msgstr "Pilih model bawaan"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/embed/EmbedBack.tsx
+#: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Kembali"
@@ -303,28 +289,24 @@ msgstr "Kembali"
 msgid "Start chatting"
 msgstr "Mulai mengobrol"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "or"
 msgstr "atau"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Paste API key"
-msgstr "Tempel kunci API"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "OpenRouter API key"
 msgstr "Kunci API OpenRouter"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "Ollama URL"
 msgstr "URL Ollama"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/AI/providerLabel.ts
 msgid "Ollama"
 msgstr "Ollama"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Continue"
@@ -344,18 +326,7 @@ msgstr "Anda"
 msgid "Show summary"
 msgstr "Tampilkan ringkasan"
 
-#. 0: ' '
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "OpenRouter API key is not configured. Go to{0} <0>Settings</0>."
-msgstr "Kunci API OpenRouter belum dikonfigurasi. Buka{0} <0>Pengaturan</0>."
-
-#. 0: ' '
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Ollama URL is not configured. Go to{0} <0>Settings</0>."
-msgstr "URL Ollama belum dikonfigurasi. Buka{0} <0>Pengaturan</0>."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Provider"
 msgstr "Penyedia"
 
@@ -573,12 +544,10 @@ msgstr "Kolom wajib diisi."
 #. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
-#. 0: resource.error.message
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
 #: src/components/forms/SearchBox/SearchBoxWindow.tsx
-#: src/views/ResourceRow.tsx
 msgid "Error: {0}"
 msgstr "Kesalahan: {0}"
 
@@ -638,41 +607,14 @@ msgstr "Berpikir"
 msgid "Loading..."
 msgstr "Memuat..."
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Check your Ollama URL and that the server is running"
-msgstr "Periksa URL Ollama Anda dan pastikan server berjalan"
-
-#. 0: models.length
 #. 0: modelList.length
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "{0} Models"
 msgstr "Model {0}"
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Format:"
-msgstr "Format:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parent Model:"
-msgstr "Model induk:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Family:"
-msgstr "Keluarga:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parameter Size:"
-msgstr "Ukuran parameter:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "Select a model"
 msgstr "Pilih model"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
-msgid "Add an OpenRouter API key in settings"
-msgstr "Tambahkan kunci API OpenRouter di pengaturan"
 
 #. 0: formatter.format(selectedModel?.pricing.completion * 1000000)
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
@@ -904,7 +846,9 @@ msgstr "Buat akun dan terima"
 msgid "I already have an account"
 msgstr "Saya sudah memiliki akun"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -1246,8 +1190,8 @@ msgstr "Dokumen"
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
 msgstr "Sinkronisasi"
 
@@ -1266,10 +1210,6 @@ msgstr "Perubahan tidak dapat disinkronkan"
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Changes pending"
 msgstr "Perubahan tertunda"
-
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
-msgid "Syncing..."
-msgstr "Menyinkronkan..."
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Left"
@@ -1812,7 +1752,9 @@ msgstr "Impor Atomic Data ke sumber daya ini"
 msgid "Confirm Delete"
 msgstr "Konfirmasi penghapusan"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Buka menu {0}"
@@ -1831,14 +1773,18 @@ msgid "Edit value"
 msgstr "Sunting nilai"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/KeptAccounts.tsx
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SignInButton.tsx
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Masuk"
@@ -2024,7 +1970,11 @@ msgstr "Tag baru"
 msgid "Add tag"
 msgstr "Tambahkan tag"
 
+#. 0: name
+#. 0: keptAccountName(account)
 #. 0: entry.label
+#: ../data-browser/src/components/KeptAccounts.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Beralih ke {0}"
@@ -2336,30 +2286,9 @@ msgstr "JSON tidak valid"
 msgid "Editing LoroDoc directly is not supported"
 msgstr "Menyunting LoroDoc secara langsung tidak didukung"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "OpenRouter API Key"
-msgstr "Kunci API OpenRouter"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "Enter your OpenRouter API key"
 msgstr "Masukkan kunci API OpenRouter Anda"
-
-#. 0: ' '
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Host your own AI models locally using{0} <0>Ollama</0>"
-msgstr "Jalankan model AI Anda sendiri secara lokal menggunakan{0} <0>Ollama</0>"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Server found"
-msgstr "Server ditemukan"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Server not responding"
-msgstr "Server tidak merespons"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Ollama API Url"
-msgstr "URL API Ollama"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Generative features"
@@ -2503,6 +2432,7 @@ msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -3015,8 +2945,7 @@ msgstr "Hapus filter"
 msgid "Filter operator"
 msgstr "Operator filter"
 
-#: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
+#: ../table-page/src/TablePage/tableOps.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Default View"
 msgstr "Tampilan bawaan"
@@ -3083,13 +3012,13 @@ msgstr "Gagal menyimpan perubahan"
 msgid "Review Edits"
 msgstr "Tinjau suntingan"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "suntingan"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "Tinjau {0} {1}"
 
@@ -3495,10 +3424,6 @@ msgstr "Atomic Data Browser"
 msgid "This removes drives created for automated tests or local dev: names containing <0/> (E2E), or descriptions containing{0} <1/> (from{1} <2/>)."
 msgstr "Ini menghapus drive yang dibuat untuk pengujian otomatis atau pengembangan lokal: nama yang mengandung <0/> (E2E), atau deskripsi yang mengandung{0} <1/> (dari{1} <2/>)."
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "This pre-selects a model for built-in agents and new custom agents. You can change each agent's model individually later."
-msgstr "Ini memilih model awal untuk agen bawaan dan agen kustom baru. Anda dapat mengubah model masing-masing agen nanti."
-
 #. 0: agentToDuplicate.name
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "{0} - Copy"
@@ -3559,14 +3484,6 @@ msgstr "Salinan {0}"
 #: ../ui/src/helpers/transition.ts
 msgid "{0} {1} ease-in-out"
 msgstr "{0} {1} ease-in-out"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "OpenRouter provides a unified API that gives you access to hundreds of AI models from all major vendors, while automatically handling fallbacks and selecting the most cost-effective options."
-msgstr "OpenRouter menyediakan API terpadu yang memberi Anda akses ke ratusan model AI dari semua penyedia utama, sambil menangani peralihan cadangan secara otomatis dan memilih opsi paling hemat biaya."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "The generative features model uses a provider that is not available."
-msgstr "Model fitur generatif menggunakan penyedia yang tidak tersedia."
 
 #. 0: status.blockedCount
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
@@ -3804,10 +3721,10 @@ msgstr "Drive saya"
 msgid "{0}% used"
 msgstr "{0}% terpakai"
 
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Syncing…"
 msgstr "Menyinkronkan…"
 
@@ -3860,6 +3777,8 @@ msgstr "Memasangkan perangkat"
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
@@ -3883,6 +3802,7 @@ msgstr "Buka ruang kerja"
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: src/components/UiHint.tsx
 #: src/components/UiHint.tsx
@@ -4497,6 +4417,7 @@ msgstr "Kolom profil lainnya"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Sign out"
 msgstr "Keluar"
 
@@ -4533,7 +4454,7 @@ msgstr "Keluar dan hapus salinan cadangan terenkripsi Anda dari perangkat ini"
 msgid "Sign out & forget this device"
 msgstr "Keluar & lupakan perangkat ini"
 
-#. 0: accountAddress(account); 1: PRODUCT_NAME
+#. 0: accountName; 1: PRODUCT_NAME
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 msgid "Manage {0} on {1}"
 msgstr "Kelola {0} di {1}"
@@ -4757,15 +4678,10 @@ msgstr "Jumlahkan kolom ini"
 msgid "Unknown error"
 msgstr "Kesalahan tidak dikenal"
 
-#. 0: providerLabel; 1: requestError
+#. 0: activeProviderName; 1: requestError
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "No answer from {0}: {1}"
 msgstr "Tidak ada jawaban dari {0}: {1}"
-
-#. 0: ollamaUrl ? ` at ${ollamaUrl}` \\: ''
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Ollama{0}"
-msgstr "Ollama{0}"
 
 #: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "This column holds an action, not a value, so there is nothing to total."
@@ -5653,6 +5569,7 @@ msgid "Email for a reply (optional) <0/>"
 msgstr "Email untuk balasan (opsional) <0/>"
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Lanjutan"
@@ -5827,26 +5744,6 @@ msgstr "Foto profil (opsional)"
 msgid "Your selected avatar"
 msgstr "Avatar yang Anda pilih"
 
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Local Ollama detected"
-msgstr "Ollama lokal terdeteksi"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Looking for local Ollama…"
-msgstr "Mencari Ollama lokal…"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Local Ollama could not be reached. Start Ollama and connect."
-msgstr "Ollama lokal tidak dapat dihubungi. Jalankan Ollama lalu hubungkan."
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Use local Ollama"
-msgstr "Gunakan Ollama lokal"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Connect local Ollama"
-msgstr "Hubungkan Ollama lokal"
-
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Connection details"
 msgstr "Detail koneksi"
@@ -5975,10 +5872,12 @@ msgstr "Tidak dapat memperbarui kunci sandi Anda. Silakan coba lagi."
 msgid "Use another account"
 msgstr "Gunakan akun lain"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This account does not have access"
 msgstr "Akun ini tidak memiliki akses"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you."
 msgstr "Anda sudah masuk, tetapi akun ini tidak dapat membaca sumber daya ini. Buka dengan akun pemiliknya, atau minta pemiliknya membagikannya kepada Anda."
@@ -6037,7 +5936,7 @@ msgstr "Masukkan kode pemulihan untuk membuka cadangan Anda. Kode pemulihan yang
 msgid "Checking local copy…"
 msgstr "Memeriksa salinan lokal…"
 
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "In"
 msgstr "Di"
 
@@ -6411,26 +6310,12 @@ msgstr "Cara Anda memverifikasi hasil"
 msgid "Record verified result and resume"
 msgstr "Catat hasil terverifikasi dan lanjutkan"
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Creating automation…"
-msgstr "Membuat otomatisasi…"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Create automation"
-msgstr "Buat otomatisasi"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../table-page/src/TablePage/TablePage.tsx
 msgid "Automations"
 msgstr "Otomatisasi"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Event"
-msgstr "Peristiwa"
 
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "Enable automatic execution"
@@ -6474,14 +6359,6 @@ msgstr "Simpan kode Anda dan jalankan terhadap catatan yang cocok. Tinjau peruba
 msgid "Test a sample and review its changes, then enable automatic execution. Until then, the next event waits for review."
 msgstr "Uji sampel dan tinjau perubahannya, lalu aktifkan eksekusi otomatis. Sebelum itu, peristiwa berikutnya menunggu peninjauan."
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Automation name"
-msgstr "Nama otomatisasi"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "The next screen opens an editable JavaScript starter. Automatic execution stays off until you enable it."
-msgstr "Layar berikutnya membuka kode awal JavaScript yang dapat disunting. Eksekusi otomatis tetap nonaktif sampai Anda mengaktifkannya."
-
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "View or edit JavaScript"
 msgstr "Lihat atau sunting JavaScript"
@@ -6505,26 +6382,6 @@ msgstr "Tanya asisten Atomic"
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "Test before enabling"
 msgstr "Uji sebelum mengaktifkan"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Describe what should happen and when."
-msgstr "Jelaskan apa yang harus terjadi dan kapan."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Build with Atomic assistant"
-msgstr "Buat dengan asisten Atomic"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Let the Atomic assistant help build and test an automation. Your integration can keep syncing without one."
-msgstr "Biarkan asisten Atomic membantu membuat dan menguji otomatisasi. Integrasi Anda dapat terus menyinkronkan tanpa otomatisasi."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "What would you like to automate?"
-msgstr "Apa yang ingin Anda otomatisasi?"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Advanced: write JavaScript yourself"
-msgstr "Lanjutan: tulis JavaScript sendiri"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
@@ -7505,10 +7362,6 @@ msgid "AI chat"
 msgstr "Obrolan AI"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Also use for chat titles"
-msgstr "Gunakan juga untuk judul obrolan"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 msgid "Connect a model to use AI chat"
 msgstr "Hubungkan model untuk menggunakan obrolan AI"
 
@@ -7529,71 +7382,21 @@ msgstr "OpenRouter tidak mengembalikan kode otorisasi. Coba hubungkan lagi."
 msgid "Your OpenRouter login session is missing. Try connecting again in this browser."
 msgstr "Sesi login OpenRouter Anda tidak ditemukan. Coba hubungkan lagi di browser ini."
 
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI"
-msgstr "AI bawaan paket"
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Uses your account credits"
 msgstr "Menggunakan kredit akun Anda"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI is unavailable or your credits have run out. Check your account allowance or use your own provider. There are no automatic extra charges."
-msgstr "AI bawaan paket tidak tersedia atau kredit Anda habis. Periksa jatah akun Anda atau gunakan penyedia sendiri. Tidak ada biaya tambahan otomatis."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Could not start included AI. Please try again."
-msgstr "Tidak dapat memulai AI bawaan paket. Silakan coba lagi."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Advanced AI settings"
-msgstr "Pengaturan AI lanjutan"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "By sending, you enable included AI. Your messages and selected document context are sent through Atomic to its AI providers."
-msgstr "Dengan mengirim, Anda mengaktifkan AI bawaan paket. Pesan dan konteks dokumen yang dipilih dikirim melalui Atomic ke penyedia AI-nya."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI · model managed by Atomic"
-msgstr "AI bawaan paket · model dikelola oleh Atomic"
-
-#. 0: Math.floor(hostedAI.remaining_micros / 1000); 1: Math.floor(hostedAI.allowance_micros / 1000)
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "{0} of {1} credits remaining this month, shared across your drives."
-msgstr "{0} dari {1} kredit tersisa bulan ini, digunakan bersama di semua drive Anda."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Could not enable included AI."
-msgstr "Tidak dapat mengaktifkan AI bawaan paket."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "AI included with your account"
-msgstr "AI termasuk dalam akun Anda"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Prompts and selected document content pass through Atomic and our AI provider. Atomic does not save prompt or response content in the AI service. Your own provider and local models remain available below."
-msgstr "Prompt dan konten dokumen yang dipilih melewati Atomic dan penyedia AI kami. Atomic tidak menyimpan konten prompt atau respons dalam layanan AI. Penyedia Anda sendiri dan model lokal tetap tersedia di bawah."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Use included AI"
-msgstr "Gunakan AI bawaan paket"
-
 #. 0: Math.floor(hostedAI.remaining_micros / 1000)
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "{0} credits remaining across your drives."
 msgstr "{0} kredit tersisa untuk semua drive Anda."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Use included model"
-msgstr "Gunakan model bawaan paket"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Agent"
 msgstr "Agen"
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "AI settings"
@@ -7691,20 +7494,12 @@ msgid "Processing · click to cancel"
 msgstr "Memproses · klik untuk membatalkan"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
-msgid "Wait for the current reply to finish."
-msgstr "Tunggu hingga balasan saat ini selesai."
-
-#: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Start voice message · uses your OpenRouter key"
 msgstr "Mulai pesan suara · menggunakan kunci OpenRouter Anda"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Speech preview"
 msgstr "Pratinjau ucapan"
-
-#: ../data-browser/src/chunks/AI/ProviderModelSettings.tsx
-msgid "Default chat model"
-msgstr "Model obrolan bawaan"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Chat agent"
@@ -7749,10 +7544,6 @@ msgstr "Aktifkan keterampilan"
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "Use Default Model"
 msgstr "Gunakan model bawaan"
-
-#: ../data-browser/src/chunks/AI/ProviderModelSettings.tsx
-msgid "Choose a model to use this provider for new chats"
-msgstr "Pilih model untuk menggunakan penyedia ini dalam obrolan baru"
 
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 msgid "Add Reference"
@@ -7806,6 +7597,7 @@ msgstr "Model yang dipilih tidak ada dalam daftar tanpa retensi. Pilih model lai
 msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -8363,6 +8155,7 @@ msgstr "{0} · Dipindahkan dari {1}"
 msgid "Moved from {0}"
 msgstr "Dipindahkan dari {0}"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Halaman ini sudah tidak ada"
@@ -8460,11 +8253,14 @@ msgstr "{0} di {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 #: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "Someone"
 msgstr "Seseorang"
 
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Unread"
 msgstr "Belum dibaca"
@@ -9142,6 +8938,7 @@ msgstr "Formulir"
 msgid "Tag name"
 msgstr "Nama tag"
 
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Tidak ada server terhubung"
@@ -9515,6 +9312,7 @@ msgstr "Akun Anda tidak dapat membuka cadangan ini."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "Proses masuk itu kedaluwarsa. Pilih opsi untuk memulai lagi."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "Tidak dapat menghubungi akun Anda. Periksa koneksi Anda dan coba lagi."
@@ -9750,8 +9548,8 @@ msgstr "Atur nilai"
 msgid "Set {0} values"
 msgstr "Atur {0} nilai"
 
-#. 0: getSyncLabel(syncStatus)
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
 msgid "Sync: {0}"
 msgstr "Sinkronisasi: {0}"
 
@@ -10122,10 +9920,6 @@ msgstr "Hentikan pengunggahan perubahan ini? Perubahan tetap di perangkat ini te
 msgid "Discard upload"
 msgstr "Buang unggahan"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
-msgstr "AI bawaan paket tidak dapat dihubungi saat ini. Periksa koneksi dan status masuk Anda, lalu muat ulang untuk mencoba lagi."
-
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
@@ -10375,11 +10169,13 @@ msgstr "Paket drive ini belum mencakup Cloud Server."
 msgid "Could not start Cloud Server."
 msgstr "Tidak dapat memulai Cloud Server."
 
-#. 0: email
+#. 0: name
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "{0} · Email recovery on"
 msgstr "{0} · Pemulihan melalui email aktif"
 
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Trying again…"
@@ -10546,10 +10342,6 @@ msgstr "<0/> Sunting"
 msgid "Waiting for others to join…"
 msgstr "Menunggu orang lain bergabung…"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Use OpenRouter (cloud models) or Ollama (local models). At least one provider must be connected before you can continue."
-msgstr "Gunakan OpenRouter (model cloud) atau Ollama (model lokal). Setidaknya satu penyedia harus terhubung sebelum Anda dapat melanjutkan."
-
 #. 0: omittedMessages
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "{0} earlier messages were omitted to fit the report. The most recent messages are included."
@@ -10605,10 +10397,6 @@ msgstr "Digunakan sebagai <0/>. URL-nya disusun saat dijalankan, jadi tentukan o
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} peristiwa dalam antrean. Peristiwa tetap tersimpan sambil menunggu peninjauan."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "<0/> or"
-msgstr "<0/> atau"
 
 #. 0: index + 1; 1: id === status.state?.active ? ' (live)' \\: ''
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
@@ -12285,6 +12073,7 @@ msgstr "Jangan tambahkan, simpan hanya di browser ini"
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Skrip berjalan di server, dan perangkat ini tidak memilikinya. Buka drive ini di server untuk menjalankannya."
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "It was deleted on this device."
 msgstr "Dihapus di perangkat ini."
@@ -12402,7 +12191,8 @@ msgstr "Menyimpan pekerjaanmu ke akunmu…"
 msgid "Switch back to your previous drive here"
 msgstr "Kembali ke drive sebelumnya di sini"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -12597,11 +12387,6 @@ msgstr "Tampilkan ikon di bilah samping"
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show icons and pictures next to items in the sidebar"
 msgstr "Tampilkan ikon dan gambar di samping item dalam bilah samping"
-
-#. 0: intl.format(creditUsage.used); 1: ' '; 2: intl.format(creditUsage.total)
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Credits used: {0} /{1} {2}"
-msgstr "Kredit terpakai: {0} /{1} {2}"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 msgid "Edit profile"
@@ -12844,10 +12629,6 @@ msgstr "Izinkan semua penulisan oleh aplikasi ini"
 msgid "That is not an Atomic secret. Copy the whole secret and try again."
 msgstr "Itu bukan secret Atomic. Salin seluruh secret dan coba lagi."
 
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in."
-msgstr "Secret ini tidak terhubung ke akun atomic.place, atau tidak dapat diperiksa. Coba cara lain untuk masuk."
-
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Welcome to Atomic"
 msgstr "Selamat datang di Atomic"
@@ -12919,6 +12700,7 @@ msgid "The model finished without writing an answer."
 msgstr "Model selesai tanpa menulis jawaban."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detail"
@@ -13156,10 +12938,6 @@ msgid "Back to the plain link"
 msgstr "Kembali ke tautan biasa"
 
 #: ../data-browser/src/views/Importer/WebImport.tsx
-msgid "AI can read this page and file it under a better kind of item. Set up a model first."
-msgstr "AI dapat membaca halaman ini dan menyimpannya sebagai jenis item yang lebih sesuai. Siapkan model terlebih dahulu."
-
-#: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "AI is turned off. Turn it on in the settings to let it read this page and file it under a better kind of item."
 msgstr "AI dimatikan. Nyalakan di pengaturan agar AI dapat membaca halaman ini dan menyimpannya sebagai jenis item yang lebih sesuai."
 
@@ -13253,10 +13031,6 @@ msgstr "Ekspor ke PDF"
 msgid "Print this document to a PDF file"
 msgstr "Cetak dokumen ini ke file PDF"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
-msgstr "Masuk untuk memakai AI bawaan, atau tambahkan kunci OpenRouter atau server Ollama milikmu sendiri di bawah."
-
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Ontologies panel"
 msgstr "Tampilkan panel ‘Ontologi’"
@@ -13265,14 +13039,6 @@ msgstr "Tampilkan panel ‘Ontologi’"
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show AI Chats panel"
 msgstr "Tampilkan panel ‘Obrolan AI’"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
-msgstr "Kunci OpenRouter belum diatur. Tambahkan di bagian OpenRouter di bawah."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Ollama URL is not configured. Add it in the Ollama section below."
-msgstr "URL Ollama belum diatur. Tambahkan di bagian Ollama di bawah."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
@@ -13672,6 +13438,7 @@ msgid "Could not add the task"
 msgstr "Tidak dapat menambahkan tugas"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Add a task assigned to you in this drive."
 msgstr "Tambahkan tugas yang ditugaskan kepada Anda di drive ini."
 
@@ -13850,6 +13617,7 @@ msgstr "Server cloud untuk drive ini di atomic.place melaporkan status yang tida
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "Tab ini mengalami kesalahan dan tidak dapat lagi menyimpan perubahan. Muat ulang halaman untuk melanjutkan."
 
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "Reload"
 msgstr "Muat ulang"
@@ -13896,7 +13664,9 @@ msgid "{0}: {1} mentions of you in {2}"
 msgstr "{0}: {1} sebutan untuk Anda di {2}"
 
 #. 0: email
+#. 0: email
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 msgid "Signed in as {0}"
 msgstr "Masuk sebagai {0}"
 
@@ -13925,6 +13695,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Jadikan seseorang bertanggung jawab atas ini. Ini muncul di Tugas saya miliknya."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "Tugaskan ke saya"
@@ -13970,10 +13741,6 @@ msgstr "Ditugaskan"
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Cari orang"
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign me"
-msgstr "<0/> Tugaskan ke saya"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."
@@ -14088,10 +13855,6 @@ msgstr "Batalkan penugasan [esc]"
 #: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
 msgid "Assign this message to someone"
 msgstr "Tugaskan pesan ini kepada seseorang"
-
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
-msgid "Syncing drives…"
-msgstr "Menyinkronkan drive…"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Loading drives…"
@@ -14511,7 +14274,9 @@ msgstr "Tidak ada ontologi di drive ini."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Tugas"
@@ -14542,6 +14307,7 @@ msgstr "Dialihkan"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Alihkan"
 
@@ -14914,6 +14680,7 @@ msgstr "Jeda pengatur waktu · Hanya waktu"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Catat waktu dan tautkan perubahan di drive ini ke tugas ini"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Lihat perubahan yang ditautkan"
@@ -16155,6 +15922,7 @@ msgid "Maybe"
 msgstr "Mungkin"
 
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Email"
@@ -17603,15 +17371,6 @@ msgstr "Beri nama drive Anda di sini"
 msgid "Name or Atomic ID"
 msgstr "Nama atau Atomic ID"
 
-#. 0: accountServiceHost
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Sign in to {0} to use the included AI, or set up a model of your own. You can keep typing in the meantime."
-msgstr "Masuk ke {0} untuk memakai AI bawaan, atau siapkan model Anda sendiri. Anda tetap bisa mengetik sementara itu."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime."
-msgstr "AI memerlukan model sebelum dapat menjawab. Siapkan dulu satu model; Anda tetap bisa mengetik sementara itu."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "On this device"
 msgstr "Di perangkat ini"
@@ -17739,10 +17498,6 @@ msgstr "Mencari server Anda…"
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "From the drive “{0}”"
 msgstr "Dari drive “{0}”"
-
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Aplikasi ini mungkin dibuat oleh orang lain. Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai pembuatnya."
 
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
@@ -18554,6 +18309,8 @@ msgstr "Halaman ini tidak tersimpan di perangkat ini dan servernya tidak dapat d
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This page could not be found"
 msgstr "Halaman ini tidak ditemukan"
 
@@ -18763,10 +18520,6 @@ msgstr "Buka “{0}” lagi?"
 msgid "The code of this app changed since you last opened it."
 msgstr "Kode aplikasi ini berubah sejak terakhir kali Anda membukanya."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai orang yang mengubahnya."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18787,3 +18540,647 @@ msgstr "Beberapa file tidak dapat dipulihkan. Tidak ada yang dihapus dari cadang
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Sebagian riwayat dokumen Anda tidak dapat dipulihkan. Tidak ada yang dihapus dari cadangan Anda, dan Anda dapat memulihkan lagi dengan aman."
+
+#: ../data-browser/src/components/DeviceLockCard.tsx
+msgid "Locking also signs out the other accounts on this device."
+msgstr "Mengunci juga mengeluarkan akun lain di perangkat ini."
+
+#. 0: name
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Remove {0} from this device"
+msgstr "Hapus {0} dari perangkat ini"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Could not remove the account. Try again."
+msgstr "Tidak dapat menghapus akun. Coba lagi."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Could not switch accounts. Your last edit may still be saving, so try again in a moment."
+msgstr "Tidak dapat beralih akun. Perubahan terakhir Anda mungkin masih disimpan, jadi coba lagi sebentar lagi."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "This device may hold the only copy of its key. Without a saved secret, nobody can open this account or its data again."
+msgstr "Perangkat ini mungkin menyimpan satu-satunya salinan kuncinya. Tanpa kunci rahasia yang tersimpan, tidak ada yang dapat membuka akun ini atau datanya lagi."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "To use it here again you need to sign in. The account itself is not deleted."
+msgstr "Untuk memakainya lagi di sini, Anda harus masuk. Akunnya sendiri tidak dihapus."
+
+#. 0: keptAccountName(removing)
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Remove {0} from this device?"
+msgstr "Hapus {0} dari perangkat ini?"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Other accounts on this device"
+msgstr "Akun lain di perangkat ini"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Use another account on this device. This one stays signed in."
+msgstr "Gunakan akun lain di perangkat ini. Akun ini tetap masuk."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "<0/> Add account"
+msgstr "<0/> Tambah akun"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "or sign in to another account"
+msgstr "atau masuk ke akun lain"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "This device can no longer open that account by itself. Sign in to it again."
+msgstr "Perangkat ini tidak lagi dapat membuka akun itu sendiri. Masuk lagi ke akun tersebut."
+
+#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Could not start. Please try again."
+msgstr "Tidak dapat memulai. Silakan coba lagi."
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Models on your own computer"
+msgstr "Model di komputer Anda sendiri"
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Cloud models with your own key"
+msgstr "Model cloud dengan kunci Anda sendiri"
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Prompts and selected document content pass through Atomic and our AI provider. Atomic does not save prompt or response content in the AI service."
+msgstr "Prompt dan isi dokumen yang dipilih melewati Atomic dan penyedia AI kami. Atomic tidak menyimpan isi prompt atau jawaban di layanan AI."
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "AI provider"
+msgstr "Penyedia AI"
+
+#. 0: usd.format(usage.used); 1: usd.format(usage.total)
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Credits used: {0} / {1}"
+msgstr "Kredit terpakai: {0} / {1}"
+
+#. 0: ollamaUrl
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Ollama at {0}"
+msgstr "Ollama di {0}"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Ollama has no models installed yet."
+msgstr "Belum ada model yang terpasang di Ollama."
+
+#. 0: ollamaName
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Can't reach {0}. Make sure it is running."
+msgstr "Tidak dapat menghubungi {0}. Pastikan sudah berjalan."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Your {0} credits have run out. There are no automatic extra charges."
+msgstr "Kredit {0} Anda sudah habis. Tidak ada biaya tambahan otomatis."
+
+#. 0: accountServiceHost
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Sign in to {0} to use its AI, or choose another provider."
+msgstr "Masuk ke {0} untuk memakai AI-nya, atau pilih penyedia lain."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Can't reach {0} right now. Check your connection and sign-in, then reload."
+msgstr "Tidak dapat menghubungi {0} saat ini. Periksa koneksi dan login Anda, lalu muat ulang."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Choose an AI provider to get an answer."
+msgstr "Pilih penyedia AI untuk mendapat jawaban."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "By sending, you turn on {0} AI. Your messages and selected document context go through Atomic to its AI providers."
+msgstr "Dengan mengirim, Anda mengaktifkan AI {0}. Pesan dan konteks dokumen yang dipilih dikirim melalui Atomic ke penyedia AI-nya."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Use {0}"
+msgstr "Gunakan {0}"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use {0} AI, or choose another provider below."
+msgstr "Masuk untuk memakai AI {0}, atau pilih penyedia lain di bawah."
+
+#: ../data-browser/src/views/Importer/WebImport.tsx
+msgid "AI can read this page and file it under a better kind of item. Choose an AI provider first."
+msgstr "AI dapat membaca halaman ini dan menyimpannya sebagai jenis item yang lebih sesuai. Pilih penyedia AI terlebih dahulu."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Choose an AI provider in the AI settings first."
+msgstr "Pilih penyedia AI di pengaturan AI terlebih dahulu."
+
+#. 0: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Ollama has no models installed yet. Install one, for example with{0} <0/>, and come back here."
+msgstr "Belum ada model yang terpasang di Ollama. Pasang satu, misalnya dengan{0} <0/>, lalu kembali ke sini."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AI/providerLabel.ts
+msgid "{0} (included)"
+msgstr "{0} (termasuk)"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Click to cancel this message"
+msgstr "Klik untuk membatalkan pesan ini"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Sends after the current reply"
+msgstr "Dikirim setelah balasan saat ini"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "<0/> Follow along"
+msgstr "<0/> Ikuti"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Opens what the assistant makes or changes, so you can watch. It stops when you go somewhere yourself."
+msgstr "Membuka apa yang dibuat atau diubah asisten, agar Anda bisa melihatnya. Berhenti saat Anda membuka halaman lain."
+
+#: ../data-browser/src/components/AppBuildingSign.tsx
+#: ../data-browser/src/components/AppBuildingSign.tsx
+msgid "Still being built"
+msgstr "Masih dibuat"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Ask the assistant to finish it"
+msgstr "Minta asisten menyelesaikannya"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Open it anyway"
+msgstr "Tetap buka"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Building this app seems to have stopped before it was done."
+msgstr "Pembuatan aplikasi ini tampaknya berhenti sebelum selesai."
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "This app is still being built. It opens here once it works."
+msgstr "Aplikasi ini masih dibuat. Aplikasi akan terbuka di sini setelah berfungsi."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Creating app <0/>"
+msgstr "Membuat aplikasi <0/>"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Writing the app and checking it"
+msgstr "Menulis dan memeriksa aplikasi"
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "Anda tidak memiliki akses ke item ini"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "Item ini tidak dapat dimuat"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "# item tidak dapat dimuat"
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Tanggal tenggat…"
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "Buat di drive lain, sekarang {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "Buat di drive lain"
+
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "Aplikasi ini baru saja diubah. Muat ulang untuk membukanya."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama tidak bisa membaca apa yang ditulis model, atau berhenti di tengah jalan ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Mencoba aplikasi"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "Aplikasi tidak dapat dibuka."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "Yang baru saja Anda lakukan mungkin tidak berhasil."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Model dihentikan di tengah jalan karena jawabannya terlalu panjang."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "You need the secret of that identity, or a device that has it."
+msgstr "Anda memerlukan secret identitas itu, atau perangkat yang memilikinya."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Your account could not be changed. Try again."
+msgstr "Akun Anda tidak dapat diubah. Coba lagi."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Use this browser identity for my account"
+msgstr "Gunakan identitas browser ini untuk akun saya"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Replaces the identity your account has now. Choose this only if the drives in this browser are the ones you want to keep."
+msgstr "Mengganti identitas akun Anda saat ini. Pilih ini hanya jika Anda ingin menyimpan drive di browser ini."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and the server does not have it either. It may have been deleted."
+msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah dihapus."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
+msgstr "Tidak ada server yang menampung drive ini, jadi situs web ini tidak dapat diterbitkan. Anda tetap dapat mengedit dan melihat pratinjaunya."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
+msgstr "Penerbitan situs web tidak diaktifkan di server ini. Anda tetap dapat mengedit situs web ini dan melihat pratinjaunya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan servernya tidak dapat dijangkau. Coba lagi setelah Anda terhubung."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan akun ini tidak dapat membacanya. Minta pemiliknya membagikannya kepada Anda."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan tidak dapat ditemukan. Mungkin sudah dihapus."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Aplikasi ini belum lengkap di perangkat ini"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Kode dari email"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Sedang masuk"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "Kami telah mengirim email ke <0/>. Buka tautan di dalamnya, atau ketik kodenya di sini. Kode berlaku selama 10 menit."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sending"
+msgstr "Mengirim"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Kirim email baru"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Kode itu salah. Periksa emailnya dan coba lagi."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Kode ini tidak berlaku lagi. Minta email baru."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "Tidak dapat masuk dengan kode. Coba lagi."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "What “{0}” can read"
+msgstr "Yang dapat dibaca “{0}”"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it read everything that you can read."
+msgstr "Anda mengizinkannya membaca semua yang dapat Anda baca."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "It can only read its own data. It asks you for anything else."
+msgstr "Aplikasi ini hanya dapat membaca datanya sendiri. Untuk hal lain, aplikasi akan bertanya kepada Anda."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "Besides its own data, you let it read these on this device:"
+msgstr "Selain datanya sendiri, aplikasi ini boleh membaca ini di perangkat ini:"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Buka hanya jika Anda memercayai orang yang mengubahnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Aplikasi ini mungkin dibuat oleh orang lain."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Buka hanya jika Anda memercayai pembuatnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri, “{0}” beserta semua isinya, dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read"
+msgstr "Yang dapat dibaca aplikasi"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read"
+msgstr "Lihat dan cabut apa yang Anda izinkan untuk dibaca aplikasi ini"
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "“{0}” ingin membaca seluruh drive “{1}”, beserta semua isinya."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "“{0}” ingin membaca “{1}” beserta semua isinya."
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read” in the menu of the app."
+msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca aplikasi” di menu aplikasi."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Setelah itu, aplikasi dapat membaca yang Anda pilih beserta semua isinya."
+
+#. 0: accountName
+#. 0: name
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} · Not signed in"
+msgstr "{0} · Belum masuk"
+
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Sign in again"
+msgstr "Masuk lagi"
+
+#. 0: PRODUCT_NAME
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "{0} could not be reached"
+msgstr "{0} tidak dapat dijangkau"
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Another tab blocks your data"
+msgstr "Tab lain memblokir data Anda"
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+msgid "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
+msgstr "Aplikasi ini juga terbuka di tab atau jendela lain di browser ini. Tab itu tidak merespons, sehingga drive Anda tidak dapat ditampilkan atau disinkronkan di sini. Tutup tab lain dari aplikasi ini, lalu muat ulang halaman ini."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Checking your account…"
+msgstr "Memeriksa akun Anda…"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} could not be reached. Your account is checked again when you are back online."
+msgstr "{0} tidak dapat dijangkau. Akun Anda diperiksa lagi setelah Anda kembali online."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Sign in again →"
+msgstr "Masuk lagi →"
+
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
+msgid "Sign in with another secret"
+msgstr "Masuk dengan kunci rahasia lain"
+
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+msgid "Signed in"
+msgstr "Sudah masuk"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
+msgstr "{0} tidak dapat memeriksa akun Anda, jadi Anda belum masuk. Periksa koneksi Anda dan coba lagi."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "Sign in another way"
+msgstr "Masuk dengan cara lain"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
+msgstr "Aplikasi ini dibuka dengan kunci rahasia Anda, tetapi belum ada akun {0} yang mengenalinya. Masuk dengan kunci sandi, email Anda, atau Google."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
+msgstr "Jika akun Anda menyimpan cadangan kunci rahasia yang sama ini, atau belum punya kunci rahasia, keduanya ditautkan segera setelah Anda masuk. Jika akun Anda memakai kunci rahasia lain, itu tetap seperti semula."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} could not be reached, so we cannot tell whether this drive is hosted."
+msgstr "{0} tidak dapat dijangkau, jadi kami tidak tahu apakah drive ini dihosting."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to {0} again to check email recovery."
+msgstr "Masuk lagi ke {0} untuk memeriksa pemulihan lewat email."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "You are not signed in to {0}. Sign in again."
+msgstr "Anda belum masuk ke {0}. Masuk lagi."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Sync progress"
+msgstr "Kemajuan sinkronisasi"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} is downloaded and is being stored on this device."
+msgstr "{0} telah diunduh dan sedang disimpan di perangkat ini."
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Now syncing: {0}"
+msgstr "Sedang disinkronkan: {0}"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} could not be restored"
+msgstr "{0} tidak dapat dipulihkan"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Your other drives could not be looked up"
+msgstr "Drive Anda yang lain tidak dapat dicari"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "The storage of this browser did not answer. Close other tabs of this app, then try again."
+msgstr "Penyimpanan browser ini tidak merespons. Tutup tab lain dari aplikasi ini, lalu coba lagi."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Cloud Vault could not be reached. Check your internet connection, then try again."
+msgstr "Cloud Vault tidak dapat dijangkau. Periksa koneksi internet Anda, lalu coba lagi."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Something went wrong while it was being restored. Your backup is still in Cloud Vault."
+msgstr "Terjadi kesalahan saat pemulihan. Cadangan Anda masih ada di Cloud Vault."
+
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
+msgid "Open the sync settings"
+msgstr "Buka pengaturan sinkronisasi"
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Not all drives could be restored"
+msgstr "Tidak semua drive dapat dipulihkan"
+
+#. 0: done; 1: total
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Syncing, {0} of {1} drives done"
+msgstr "Menyinkronkan, {0} dari {1} drive selesai"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "That is the secret this app is already open with. Sign in another way."
+msgstr "Itu kunci rahasia yang sudah dipakai untuk membuka aplikasi ini. Masuk dengan cara lain."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No {0} account uses this secret yet. Sign in another way."
+msgstr "Belum ada akun {0} yang memakai kunci rahasia ini. Masuk dengan cara lain."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "{0} could not check this secret. Check your connection and try again."
+msgstr "{0} tidak dapat memeriksa kunci rahasia ini. Periksa koneksi Anda dan coba lagi."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sign in with passkey"
+msgstr "Masuk dengan kunci sandi"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sign in with secret"
+msgstr "Masuk dengan kunci rahasia"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Your Atomic secret"
+msgstr "Kunci rahasia Atomic Anda"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Email me a link"
+msgstr "Kirimi saya tautan lewat email"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "How safe is each option?"
+msgstr "Seberapa aman setiap pilihan?"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Passkey"
+msgstr "Kunci sandi"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The safest. Your fingerprint, face or screen lock proves it is you. The key stays on your device or in your password manager, a fake website cannot use it, and nobody else is involved."
+msgstr "Yang paling aman. Sidik jari, wajah, atau kunci layar membuktikan bahwa ini Anda. Kuncinya tetap di perangkat atau pengelola kata sandi Anda, situs web palsu tidak dapat memakainya, dan tidak ada pihak lain yang terlibat."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Google confirms your email address to us, and that address is all we receive. Google learns that you signed in to Atomic. Whoever controls your Google account can sign in."
+msgstr "Google mengonfirmasi alamat email Anda kepada kami, dan hanya alamat itu yang kami terima. Google mengetahui bahwa Anda masuk ke Atomic. Siapa pun yang menguasai akun Google Anda dapat masuk."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The same as Google, with your Apple Account. Apple can hide your real address and give us a private relay address that forwards to you. Whoever controls your Apple Account can sign in."
+msgstr "Sama seperti Google, dengan Akun Apple Anda. Apple dapat menyembunyikan alamat asli Anda dan memberi kami alamat perantara pribadi yang meneruskan pesan ke Anda. Siapa pun yang menguasai Akun Apple Anda dapat masuk."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "GitHub tells us your account number and your verified email addresses, and we use the main one. We ask to read nothing else, and do not keep GitHub's access. Whoever controls your GitHub account can sign in."
+msgstr "GitHub memberi tahu kami nomor akun dan alamat email terverifikasi Anda, dan kami memakai yang utama. Kami tidak meminta membaca hal lain dan tidak menyimpan akses ke GitHub. Siapa pun yang menguasai akun GitHub Anda dapat masuk."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "For a work or school account (Entra ID). Microsoft tells us which organisation you belong to, your name, your account number there and your work address. Your organisation decides whether you may sign in and if you need a second step, and its administrators control your account."
+msgstr "Untuk akun kerja atau sekolah (Entra ID). Microsoft memberi tahu kami organisasi Anda, nama Anda, nomor akun Anda di sana, dan alamat kerja Anda. Organisasi Anda menentukan apakah Anda boleh masuk dan apakah perlu langkah kedua, dan administratornya mengendalikan akun Anda."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Email link"
+msgstr "Tautan email"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Secret"
+msgstr "Kunci rahasia"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The key of your Atomic identity itself. It never leaves your device: it only signs a one-time challenge, and nobody else is involved. Whoever has it is you, so keep it somewhere safe, like a password manager."
+msgstr "Kunci identitas Atomic Anda sendiri. Kunci ini tidak pernah meninggalkan perangkat Anda: hanya menandatangani tantangan sekali pakai, dan tidak ada pihak lain yang terlibat. Siapa pun yang memilikinya adalah Anda, jadi simpan di tempat aman, seperti pengelola kata sandi."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "What signing in opens"
+msgstr "Apa yang dibuka saat Anda masuk"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Any of these is enough to open your Atomic identity on a new device. That works because Atomic keeps a key that, together with our database, can unlock your encrypted identity backup. Our service only hands it to your own account right after you sign in. So this is convenient, but not zero-knowledge: someone who got hold of both that key and our database could open your identity. You can turn this off under account recovery in the app, and rely only on your passkey or recovery code."
+msgstr "Salah satu dari pilihan ini cukup untuk membuka identitas Atomic Anda di perangkat baru. Itu bisa karena Atomic menyimpan kunci yang, bersama basis data kami, dapat membuka cadangan identitas terenkripsi Anda. Layanan kami hanya memberikannya ke akun Anda sendiri, tepat setelah Anda masuk. Ini praktis, tetapi bukan zero-knowledge: orang yang mendapatkan kunci itu dan basis data kami dapat membuka identitas Anda. Anda dapat mematikannya di pemulihan akun dalam aplikasi, dan hanya mengandalkan kunci sandi atau kode pemulihan Anda."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Signing in gives you your account: billing, hosted drives and your encrypted backup. Opening your Atomic identity on a new device also needs your passkey or recovery code, which Atomic cannot read."
+msgstr "Dengan masuk, Anda mendapat akses ke akun Anda: tagihan, drive yang dihosting, dan cadangan terenkripsi. Untuk membuka identitas Atomic di perangkat baru, Anda juga memerlukan kunci sandi atau kode pemulihan, yang tidak dapat dibaca Atomic."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
+msgstr "Kami mengirim tautan yang berfungsi satu kali, dalam 24 jam, dan kode untuk diketik di tempat Anda meminta email. Kode berfungsi satu kali, selama 10 menit, dan tidak di tempat lain. Siapa pun yang dapat membaca kotak masuk Anda dapat masuk. Email dikirim lewat penyedia email kami, Postmark."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "an item"
+msgstr "sebuah item"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good."
+msgstr "Aplikasi ini tidak menemukan cadangan secret Anda di akun Anda. Keluar hanya jika Anda sudah menyimpan secret itu sendiri. Tanpa secret itu, Anda kehilangan akses ke identitas ini dan drive-nya untuk selamanya."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Back up my secret first"
+msgstr "Cadangkan secret saya dulu"
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> Tugaskan ke saya"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "Penugasan ini telah dihapus permanen. Tugaskan item ini lagi."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Tidak dapat memuat semua tugas"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "Tidak dapat memuat pesan Anda"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "Tidak dapat membacanya dari server. Periksa koneksi Anda dan coba lagi."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Beralih ke drive ini"

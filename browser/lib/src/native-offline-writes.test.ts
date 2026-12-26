@@ -3,7 +3,7 @@ import { core, Store } from './index.js';
 import { writeStoredUnhostedDrives } from './unhosted-drives-storage.js';
 import { testStore } from './test-store.js';
 
-it('refuses a native save when the node is disconnected and no local DB exists', async () => {
+it('refuses a native save when the server is disconnected and no local DB exists', async () => {
   const { store, posted } = await testStore({ requireOnlineWrites: true });
   const resource = await store.newResource({
     noParent: true,
@@ -12,7 +12,7 @@ it('refuses a native save when the node is disconnected and no local DB exists',
   store.setServerConnected(false);
 
   await expect(resource.save()).rejects.toThrow(
-    'The local node is not connected; this change was not saved.',
+    'The server is not connected; this change was not saved.',
   );
   expect(posted).toHaveLength(0);
   expect(store.outbox.hasPending(resource.subject)).toBe(false);

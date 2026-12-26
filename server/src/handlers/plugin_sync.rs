@@ -4,7 +4,8 @@ use crate::{
     context::RequestContext,
     errors::AtomicServerResult,
     plugins::{
-        js_runtime::StoreHost, manifest::Manifest, store_host::StoreApplyHost, sync_session,
+        js_runtime::StoreHost, manifest::Manifest, run_places, store_host::StoreApplyHost,
+        sync_session,
     },
 };
 use actix_web::{web, HttpRequest, HttpResponse};
@@ -59,17 +60,17 @@ pub async fn preview(
         Some(&body.release),
     )
     .await?;
-    Ok(HttpResponse::Ok().json(
-        sync_session::preview(
-            &app.store,
-            &body.drive,
-            &body.plugin,
-            &body.release,
-            body.config.clone(),
-            host,
-        )
-        .await?,
-    ))
+    let _place = run_places::take_for_request(&body.drive).await?;
+    let session = sync_session::preview(
+        &app.store,
+        &body.drive,
+        &body.plugin,
+        &body.release,
+        body.config.clone(),
+        host,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(session))
 }
 pub async fn status(
     app: web::Data<AppState>,
@@ -113,18 +114,20 @@ pub async fn apply(
         host.for_agent.clone(),
     )
     .await?;
-    Ok(HttpResponse::Ok().json(
-        sync_session::advance(
-            &app.store,
-            &body.drive,
-            &body.plugin,
-            run,
-            &actor,
-            host,
-            &mut atomic,
-        )
-        .await?,
-    ))
+    // Before the session is marked as running: a server that is busy halfway
+    // would leave it in an error that a person has to look at.
+    let _place = run_places::take_for_request(&body.drive).await?;
+    let session = sync_session::advance(
+        &app.store,
+        &body.drive,
+        &body.plugin,
+        run,
+        &actor,
+        host,
+        &mut atomic,
+    )
+    .await?;
+    Ok(HttpResponse::Ok().json(session))
 }
 
 #[derive(serde::Deserialize)]

@@ -328,6 +328,9 @@ mod tests {
     use crate::sync::engine::{drive_sync_hash_for_wire_version, WireScheme};
     use crate::{agents::ForAgent, urls, Db, Storelike, Value};
 
+    /// How a server answers its clients.
+    const SERVER: WireScheme = WireScheme::CANONICAL.with_unsigned_removals();
+
     /// A listener that keeps up moves its cursor along, but not past a write
     /// whose event may still be on its way.
     #[tokio::test]
@@ -362,7 +365,7 @@ mod tests {
     }
 
     async fn probe(db: &Db, drive: &str, agent: &ForAgent) -> Result<String, String> {
-        drive_sync_hash_for_wire_version(db, drive, agent, WireScheme::CANONICAL, 2).await
+        drive_sync_hash_for_wire_version(db, drive, agent, SERVER, 2).await
     }
 
     /// A probe through a brand-new `ProbeCache` state: the ground truth.
@@ -565,7 +568,7 @@ mod tests {
             None,
             db,
             agent,
-            WireScheme::CANONICAL,
+            SERVER,
             false,
         )
         .await

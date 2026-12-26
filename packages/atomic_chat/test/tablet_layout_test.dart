@@ -328,6 +328,7 @@ void main() {
     final gesture = await holdBarNew(tester);
     var lastTop = -1.0;
     for (final t in [
+      'New task',
       'AI chat',
       'AI voice',
       'Document',

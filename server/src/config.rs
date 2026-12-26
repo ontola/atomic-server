@@ -211,6 +211,31 @@ pub struct Opts {
     #[clap(long, default_value = "256", env = "ATOMIC_BACKGROUND_MEMORY_MB")]
     pub background_memory_mb: u32,
 
+    /// The most memory one run of a plugin may use, in MiB, JavaScript and
+    /// WebAssembly alike, whatever its installation was granted. A run that
+    /// needs more fails and says so. Lower it on a server many people share.
+    /// Background runs have their own option, `--background-memory-mb`.
+    #[clap(long, default_value = "2000", env = "ATOMIC_PLUGIN_MEMORY_MB")]
+    pub plugin_memory_mb: u32,
+
+    /// How many runs of plugins' JavaScript work at the same time on this
+    /// server, over all drives and everything that starts one; the others wait
+    /// their turn. One drive gets at most all but one of them, and so do the
+    /// runs people start by hand together. Two more, short ones, can check
+    /// what a plugin is and prepare what it asks of an integration. So
+    /// together they use at most `--plugin-memory-mb` times this number plus
+    /// two. `--background-slices` limits background runs further.
+    #[clap(long, default_value = "8", env = "ATOMIC_PLUGIN_RUNS_AT_ONCE")]
+    pub plugin_runs_at_once: std::num::NonZeroUsize,
+
+    /// Do not run the JavaScript of plugins on this server: no schedules,
+    /// triggers, syncs or background work, and a request to run a plugin is
+    /// refused. What people set up is kept, and continues when the server is
+    /// started without this option. Apps and plugins in the browser still
+    /// work, and so do WebAssembly plugins.
+    #[clap(long, env = "ATOMIC_DISABLE_PLUGIN_RUNS")]
+    pub disable_plugin_runs: bool,
+
     /// Use HTTPS instead of HTTP.
     /// Will get certificates from LetsEncrypt fully automated.
     #[clap(long, env = "ATOMIC_HTTPS")]
@@ -373,10 +398,10 @@ pub struct Opts {
     /// Other servers whose pages this server's app may show in a frame, as a
     /// comma-separated list of origins (`https://atomic.example.org`).
     ///
-    /// The app loads app and plugin frames from the server a drive is on.
     /// Unset by default: frames then come from this server's own names only.
-    /// List the origin of every other AtomicServer whose drives people open
-    /// in this server's app. Same format and checks as `--frame-ancestors`.
+    /// The app shows the apps and plugin views of a drive on another server
+    /// in frames of its own, so those need no entry here.
+    /// Same format and checks as `--frame-ancestors`.
     #[clap(long, env = "ATOMIC_FRAME_SOURCES")]
     pub frame_sources: Option<String>,
 

@@ -27,7 +27,10 @@ export function useRehypeKatex(
   text: string | undefined,
 ): KatexPlugin | undefined {
   const needsMath = !!text && text.includes('$');
-  const [plugin, setPlugin] = useState<KatexPlugin | undefined>(katexPlugin);
+  // Wrapped, as React calls a function it is given for its result.
+  const [plugin, setPlugin] = useState<KatexPlugin | undefined>(
+    () => katexPlugin,
+  );
 
   useEffect(() => {
     if (!needsMath || plugin) return;

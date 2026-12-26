@@ -1,8 +1,16 @@
 ## Unreleased
 
+* A task names its drive before its project, on the home and in search.
+  `taskDetailLine` and `resourceDetailLine` take that `drive`, and cut it off
+  before it pushes the project out.
+* `ChatScreen.stopAnswers` and `ResourceView.flushAll` end the answers being
+  written and hand over the last edits of open pages: for a host that signs in as
+  somebody else.
 * `BackgroundState.drives` holds the sync status of each drive.
   `BackgroundState.otherWork` (null when there is nothing to say) replaces
   `summary` and `caption`, and `directoryLookups` is gone.
+* My tasks on the home lists the open drive or all drives, as chosen on the My
+  tasks page (its `taskScope` call). A task of another drive names that drive.
 * Search, favorites and the drive picker show a task with its circle
   (`ResourceRow.taskDone`), and search and the picker its project, progress,
   due date and assignees (`ResourcePicture.task`, from the `task` of a host

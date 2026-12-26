@@ -141,8 +141,9 @@ abstract class AtomicSettingsBackend {
       bool? removePicture})? get saveProfile => null;
 
   /// Lets the person pick a picture (null when they cancel). Without it the
-  /// profile editor does not offer to change the picture.
-  Future<ProfilePicture?> Function()? get pickProfilePicture => null;
+  /// profile editor does not offer to change the picture. The context is where
+  /// the host may first ask where to pick it from.
+  Future<ProfilePicture?> Function(BuildContext context)? get pickProfilePicture => null;
 
   /// What the search for this account's other devices is doing, or null when
   /// the host does not search (then nothing is shown).
@@ -235,6 +236,7 @@ abstract class AtomicServerBackend {
   Future<bool> hasOtherDrives(String url) async => false;
   Future<ServerInfo> serverInfo(String url);
   Future<DriveUsage?> driveUsage(String url);
+  /// Connects to [url]. Copies nothing there.
   Future<void> switchTo(String url);
   Future<void> add(String url);
   Future<void> remove(String url);
@@ -257,10 +259,10 @@ abstract class AtomicServerBackend {
   /// connection was made for another drive).
   Listenable? get changes => null;
 
-  /// Switches to [url], a server of [hostingProvider], and puts the active
-  /// drive there when it is missing. Done only when this returns; when it
-  /// throws, the server that was in use has to be in use again.
-  Future<void> switchToProvider(String url) => switchTo(url);
+  /// Makes [url] the server of the active drive, and puts the drive there when
+  /// it is missing. Done only when this returns; when it throws, the server
+  /// that was in use has to be in use again.
+  Future<void> moveDriveTo(String url) => switchTo(url);
 }
 
 bool isLiveAtomicPeer(String known, Set<String> live) {

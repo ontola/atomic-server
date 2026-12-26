@@ -38,6 +38,23 @@ describe('per-origin backoff of unreachable HTTP fetches', () => {
     return { client: new Client(fetch as typeof globalThis.fetch), fetch };
   }
 
+  it('counts requests that failed together as one failure', async ({
+    expect,
+  }) => {
+    const down = new Set(['http://localhost:9999']);
+    const { client, fetch } = downClient(down);
+    const read = (id: string) =>
+      client.fetchResourceHTTP(`http://localhost:9999/${id}`);
+
+    // A node that is still starting refuses everything a first page asks for.
+    await Promise.all(['a', 'b', 'c', 'd', 'e', 'f'].map(read));
+    expect(fetch).toHaveBeenCalledTimes(6);
+
+    down.clear();
+    clock += 30_000;
+    expect((await read('a')).resource.error).toBeUndefined();
+  });
+
   it('tries once, then skips the origin with an explicit transport error', async ({
     expect,
   }) => {

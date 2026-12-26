@@ -4,7 +4,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, Perf;
+    show AppColors, AppColorsExt, Perf, Translate, tOf;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
@@ -67,6 +67,8 @@ class ChatRoomScreen extends StatefulWidget {
 
 class _ChatRoomScreenState extends State<ChatRoomScreen>
     with WidgetsBindingObserver {
+  Translate get t => tOf(context);
+
   final _input = TextEditingController();
   final _focus = FocusNode();
 
@@ -84,7 +86,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     final name = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Rename chat'),
+        title: Text(t('Rename chat')),
         content: TextField(
           key: const Key('chat-room-name'),
           controller: controller,
@@ -95,10 +97,10 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
         actions: [
           TextButton(
               onPressed: () => Navigator.of(context).pop(),
-              child: const Text('Cancel')),
+              child: Text(t('Cancel'))),
           TextButton(
               onPressed: () => Navigator.of(context).pop(controller.text),
-              child: const Text('Save')),
+              child: Text(t('Save'))),
         ],
       ),
     );
@@ -113,7 +115,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       if (!mounted) return;
       setState(() {
         _renamed = before;
-        _error = "Couldn't rename: $e";
+        _error = "${t("Couldn't rename")}: $e";
       });
     }
   }
@@ -246,7 +248,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
         }
       } catch (e) {
         if (mounted) {
-          setState(() => _error = "Couldn't send: $e");
+          setState(() => _error = "${t("Couldn't send")}: $e");
           if (_input.text.isEmpty) _input.text = text;
         }
       } finally {
@@ -282,13 +284,13 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                   backgroundColor: c.bgBody,
                   appBar: AppTopBar(
                     compact: true,
-                    title: _title.isEmpty ? 'Chat' : _title,
+                    title: _title.isEmpty ? t('Chat') : _title,
                     // Tap the name to change it (the menu is the web page's).
                     titleWidget: InkWell(
                       key: const Key('chat-title'),
                       onTap: _rename,
                       child: ChatHeader(
-                        title: _title.isEmpty ? 'Chat' : _title,
+                        title: _title.isEmpty ? t('Chat') : _title,
                         subtitle: _subtitle,
                         icon: widget.meeting
                             ? Icons.groups_outlined
@@ -303,7 +305,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                       if (widget.meeting) ...[
                         IconButton(
                           key: const Key('meeting-notes'),
-                          tooltip: 'Notes',
+                          tooltip: t('Notes'),
                           icon: const Icon(Icons.description_outlined),
                           onPressed: _openNotes,
                         ),
@@ -345,7 +347,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       for (final m in _window.items)
         if (m.kind == ChatRoomKind.text) m.mine ? 'me' : m.author,
     };
-    return people.length > 1 ? '${people.length} members' : 'Chat room';
+    return people.length > 1 ? t('{n} members', {'n': people.length}) : t('Chat room');
   }
 
   Widget _list(AppColors c) {
@@ -366,7 +368,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
     if (shown.isEmpty) {
       return Center(
         child:
-            Text('No messages yet', style: ChatTextStyles.of(context).status),
+            Text(t('No messages yet'), style: ChatTextStyles.of(context).status),
       );
     }
     // Bubbles of one author in a row (events and gaps end it) share a header.
@@ -489,14 +491,16 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       blocked: m.blocked);
 
   String _nameOf(ChatRoomMessage m) =>
-      m.authorName.isEmpty ? 'Unknown member' : m.authorName;
+      m.authorName.isEmpty ? t('Unknown member') : m.authorName;
 
   /// "Joep is viewing Roadmap", or "Joep · Started the meeting." for a marker.
   String _eventText(ChatRoomMessage m) {
     final name = m.authorName;
     if (m.about != null) {
       final title = m.aboutTitle.isEmpty ? m.about! : m.aboutTitle;
-      return name.isEmpty ? 'Viewing $title' : '$name is viewing $title';
+      return name.isEmpty
+          ? t('Viewing {title}', {'title': title})
+          : t('{name} is viewing {title}', {'name': name, 'title': title});
     }
     return name.isEmpty ? m.text : '$name · ${m.text}';
   }
@@ -524,7 +528,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
             ),
           ),
           const SizedBox(width: 8),
-          Text(messageTime(m.createdAt),
+          Text(messageTime(m.createdAt, t: t),
               style: ChatTextStyles.of(context).meta),
         ],
       ),
@@ -743,7 +747,7 @@ class _JoinCallButton extends StatelessWidget {
           ? const SizedBox.shrink()
           : IconButton(
               key: const Key('meeting-join-call'),
-              tooltip: 'Join call',
+              tooltip: tOf(context)('Join call'),
               icon: const Icon(Icons.videocam_outlined),
               // Above the chat, not over it: the chat stays in view.
               onPressed: () => call.start(meeting,

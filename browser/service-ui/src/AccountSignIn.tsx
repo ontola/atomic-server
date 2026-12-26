@@ -110,7 +110,7 @@ export const ACCOUNT_SIGN_IN_COPY: Record<'en' | 'nl', AccountSignInCopy> = {
         },
         {
           name: 'Email link',
-          text: 'We send a link that works once, within 24 hours. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark.',
+          text: 'We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark.',
         },
         {
           name: 'Secret',
@@ -179,7 +179,7 @@ export const ACCOUNT_SIGN_IN_COPY: Record<'en' | 'nl', AccountSignInCopy> = {
         },
         {
           name: 'E-maillink',
-          text: 'We sturen een link die één keer werkt, binnen 24 uur. Wie je inbox kan lezen, kan inloggen. De e-mail gaat via onze mailprovider Postmark.',
+          text: 'We sturen een link die één keer werkt, binnen 24 uur, en een code die je invult waar je om de e-mail vroeg. De code werkt één keer, 10 minuten lang, en nergens anders. Wie je inbox kan lezen, kan inloggen. De e-mail gaat via onze mailprovider Postmark.',
         },
         {
           name: 'Secret',

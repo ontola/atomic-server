@@ -229,7 +229,7 @@ class _DataChannelPipe implements DataPipe {
     };
     _channel.onBufferedAmountLow = (current) {
       _buffered = current;
-      _lowWater?.complete();
+      _wakeSender();
     };
     _channel.onDataChannelState = (state) {
       onState?.call(state);
@@ -265,9 +265,17 @@ class _DataChannelPipe implements DataPipe {
     } catch (_) {}
   }
 
+  /// Once per wait: closing raises the state change too, before [drained] has
+  /// cleared the completer.
+  void _wakeSender() {
+    final low = _lowWater;
+    _lowWater = null;
+    low?.complete();
+  }
+
   void _shutdown() {
     if (!_messages.isClosed) unawaited(_messages.close());
-    _lowWater?.complete();
+    _wakeSender();
   }
 
   @override

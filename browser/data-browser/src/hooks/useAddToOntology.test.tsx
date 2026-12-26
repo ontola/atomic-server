@@ -16,32 +16,45 @@ const preview = {
   save: vi.fn(),
 };
 const loaded = {
+  subject: ontology,
   props: { classes: [previousClass] },
   set: vi.fn(),
   save: vi.fn(),
 };
-const getResource = vi.fn(async (id: string) =>
-  id === ontology ? loaded : { title: id },
-);
+const loadedDrive = { props: { defaultOntology: ontology } };
+let renderedDrive: { props: { defaultOntology?: string } } = loadedDrive;
+const getResource = vi.fn(async (id: string) => {
+  if (id === ontology) return loaded;
+
+  return id === drive ? loadedDrive : { title: id };
+});
+const store = { getResource };
 
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
-  useStore: () => ({ getResource }),
+  useStore: () => store,
   useResource: (id: string) =>
-    id === drive ? { props: { defaultOntology: ontology } } : preview,
+    id === drive ? renderedDrive : { ...preview, subject: id },
 }));
 vi.mock('../helpers/AppSettings', () => ({ useSettings: () => ({ drive }) }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  renderedDrive = loadedDrive;
+});
 
-it('adds a row class to the loaded ontology, preserving classes omitted by the preview', async () => {
-  const row = {
+const newRowClass = () =>
+  ({
     subject: newClass,
     get: () => ontology,
     set: vi.fn(),
     save: vi.fn(),
     hasClasses: (id: string) => id === core.classes.class,
-  } as unknown as Resource;
+  }) as unknown as Resource;
+
+it('adds a row class to the loaded ontology, preserving classes omitted by the preview', async () => {
+  const row = newRowClass();
   const { result } = renderHook(() => useAddToOntology());
   await result.current(row);
 
@@ -51,4 +64,23 @@ it('adds a row class to the loaded ontology, preserving classes omitted by the p
   ]);
   expect(loaded.save).toHaveBeenCalledOnce();
   expect(preview.set).not.toHaveBeenCalled();
+});
+
+it('finds the ontology of a drive that was not loaded when it rendered', async () => {
+  renderedDrive = { props: {} };
+  const row = newRowClass();
+  const { result, rerender } = renderHook(() => useAddToOntology());
+  const first = result.current;
+  await first(row);
+
+  expect(row.set).toHaveBeenCalledWith(core.properties.parent, ontology);
+  expect(loaded.set).toHaveBeenCalledWith(core.properties.classes, [
+    previousClass,
+    newClass,
+  ]);
+
+  // The drive arriving does not make a new callback.
+  renderedDrive = loadedDrive;
+  rerender();
+  expect(result.current).toBe(first);
 });

@@ -62,11 +62,22 @@ it('returns actual HTTP errors immediately and stops probing after a warm read',
   expect(network).toHaveBeenCalledTimes(2);
 });
 
+it('waits for a node that first waited ten seconds for the Iroh relay', async () => {
+  const request = embeddedNodeFetch(origin);
+  const page = request(home);
+  await vi.advanceTimersByTimeAsync(11_000);
+  network.mockImplementation(async () =>
+    Response.json({ [serverProps.version]: '1' }),
+  );
+  await vi.advanceTimersByTimeAsync(1000);
+  expect((await page).status).toBe(200);
+});
+
 it('surfaces the original error when the embedded server never starts', async () => {
   const request = embeddedNodeFetch(origin);
   const failed = expect(request(home)).rejects.toBe(refused);
-  await vi.advanceTimersByTimeAsync(6500);
+  await vi.advanceTimersByTimeAsync(20_500);
   await failed;
-  expect(network.mock.calls.length).toBeLessThan(17);
+  expect(network.mock.calls.length).toBeLessThan(45);
   expect(vi.getTimerCount()).toBe(0);
 });

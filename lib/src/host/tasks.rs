@@ -17,7 +17,9 @@ mod add;
 mod list;
 mod routines;
 
-pub use add::{add_task, refine_task, Refinement};
+pub use add::{
+    add_task, add_to_drive, refine_task, schedule_values, Added, NewTable, NewTask, Refinement,
+};
 pub use list::{is_task, list_tasks, mark_done};
 
 use super::{
@@ -74,10 +76,6 @@ pub const WORK_PROJECT: &str = "https://atomicdata.dev/work/v1/project";
 /// How the `localId` of the Task time table starts: the timer's installation
 /// names it, so renaming the table keeps it.
 pub(super) const TIME_TABLE_LOCAL_ID: &str = "installation:atomic.task-time.v1:";
-
-/// The web's query page for My tasks: a person's open tasks are more than the
-/// default page.
-pub const MY_TASKS_LIMIT: usize = 1000;
 
 /// Both spellings of an agent subject (`atomic:` and `did:ad:`), to query by
 /// (`agentSpellings`).
@@ -515,13 +513,13 @@ async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
 
 /// The subjects of every resource on this device whose assignees name
 /// `agent`, in every drive: one indexed property/value lookup per spelling,
-/// as the web asks its local database. Trashed ones are left out.
+/// as the web asks its local database. Trashed ones are left out. Done ones are
+/// among them and the order says nothing, so any limit could hide an open task.
 async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
     let mut found: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     for value in agent_spellings(agent) {
         let mut query = Query::new_prop_val(ASSIGNEES, &value);
-        query.limit = Some(MY_TASKS_LIMIT);
         query.include_nested = false;
         query.exclude_trashed = true;
         for subject in store.query(&query).await?.subjects {
@@ -1183,9 +1181,10 @@ fn time(row: &Resource, property: &str) -> Option<i64> {
     row.get(property).ok().and_then(|v| v.to_int().ok())
 }
 
-/// An interval as the app shows it: `{task, title, started_at, ended_at,
-/// paused, done}`, `ended_at` null while it runs, `done` whether the task is.
-/// `None` when the row names no task or start.
+/// An interval as the app shows it: `{task, title, drive, started_at, ended_at,
+/// paused, done}`, `drive` the one the task is in ("" when nothing says),
+/// `ended_at` null while it runs, `done` whether the task is. `None` when the
+/// row names no task or start.
 async fn timer_json(store: &Db, row: &Resource, clock: Clock) -> Option<Json> {
     let task = text(row, urls::ABOUT);
     let started_at = time(row, WORK_START)?;
@@ -1193,25 +1192,32 @@ async fn timer_json(store: &Db, row: &Resource, clock: Clock) -> Option<Json> {
         return None;
     }
     let ended_at = time(row, WORK_END);
-    // The task may be gone from this device: the interval kept its name.
-    let (title, done) = match row_resource(store, &Subject::from(task.as_str())).await {
+    // The task may not be on this device: the interval kept its name and drive.
+    let (title, drive, done) = match row_resource(store, &Subject::from(task.as_str())).await {
         Some(r) => {
             let me = store.get_default_agent().ok()?.subject.to_string();
             let parent = parent_task(store, &r).await;
             let done = is_closed(&r, routines::progress(&r, &me, clock).as_ref(), clock)
                 && tick_counts(&r, parent.as_ref(), &me, clock);
-            (task_link(store, &r, &task).await.title, done)
+            let drive = DriveCache::default().of(store, &r);
+            (task_link(store, &r, &task).await.title, drive, done)
         }
-        None => (String::new(), false),
+        None => (String::new(), String::new(), false),
     };
     let title = if title.is_empty() {
         name_of(row)
     } else {
         title
     };
+    let drive = if drive.is_empty() {
+        text(row, WORK_PROJECT)
+    } else {
+        drive
+    };
     Some(json!({
         "task": task,
         "title": title,
+        "drive": drive,
         "started_at": started_at,
         "ended_at": ended_at,
         "paused": ended_at.is_some(),
@@ -1220,8 +1226,7 @@ async fn timer_json(store: &Db, row: &Resource, clock: Clock) -> Option<Json> {
 }
 
 /// The task timer: the newest interval of this person's Task time table, as
-/// `{task, title, started_at, ended_at, paused, done}`. `None` when no timer
-/// was ever started.
+/// [`timer_json`] has it. `None` when no timer was ever started.
 pub async fn task_timer(store: &Db, clock: Clock) -> AtomicResult<Option<Json>> {
     match find_time_log(store).await? {
         (_, Some(latest)) => Ok(timer_json(store, &latest, clock).await),
@@ -1437,6 +1442,33 @@ mod tests {
         assert_eq!(due(1, day(2028, 2, 1), "2027-01-31"), day(2028, 2, 29));
         assert_eq!(due(3, day(2027, 4, 1), "2026-11-15"), day(2027, 5, 15));
         assert_eq!(due(12, day(2027, 1, 1), "2024-02-29"), day(2027, 2, 28));
+    }
+
+    #[tokio::test]
+    async fn an_open_task_is_found_behind_a_thousand_done_ones() {
+        let d = Device::new().await;
+        let me = me(&d);
+        let done = (0..1000).map(|i| (format!("did:ad:a{i:04}"), DONE));
+        // The index is read in the order of the subjects.
+        for (subject, status) in done.chain([("did:ad:b".to_string(), TODO)]) {
+            let mut r = Resource::new(subject);
+            for (property, value) in [
+                (urls::PARENT, Value::AtomicUrl(d.drive.as_str().into())),
+                (ASSIGNEES, Value::ResourceArray(vec![me.as_str().into()])),
+                (STATUS, Value::ResourceArray(vec![status.into()])),
+            ] {
+                r.set_unsafe(property.into(), value).unwrap();
+            }
+            // Without a commit: a thousand signed ones are slow.
+            d.store
+                .add_resource_opts(&r, false, true, true)
+                .await
+                .unwrap();
+        }
+        assert_eq!(assigned_subjects(&d.store, &me).await.unwrap().len(), 1001);
+        let open = my_tasks(&d.store, &me, at(0)).await.unwrap();
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0]["status"], TODO);
     }
 
     #[tokio::test]
@@ -3241,7 +3273,7 @@ mod tests {
         assert_eq!(
             timer,
             json!({
-                "task": a, "title": "First", "started_at": 1_000,
+                "task": a, "title": "First", "drive": d.drive, "started_at": 1_000,
                 "ended_at": null, "paused": false, "done": false,
             })
         );
@@ -3294,6 +3326,47 @@ mod tests {
                 (b.clone(), None)
             ]
         );
+    }
+
+    /// Timed on another device, in a drive this one does not hold.
+    #[tokio::test]
+    async fn the_timer_of_a_task_not_held_has_its_name_and_drive() {
+        let d = Device::new().await;
+        let table = time_table(&d).await;
+        let interval = |start: i64, project: Option<&str>| {
+            let mut row = child_builder(&table, urls::FOLDER);
+            row.set(urls::NAME.into(), Value::String("Elsewhere".into()));
+            row.set(WORK_START.into(), Value::Timestamp(start));
+            row.set(WORK_END.into(), Value::Timestamp(start + 500));
+            row.set(
+                urls::ABOUT.into(),
+                Value::AtomicUrl("did:ad:far-task".into()),
+            );
+            if let Some(project) = project {
+                row.set(WORK_PROJECT.into(), Value::AtomicUrl(project.into()));
+            }
+            row
+        };
+        let agent = d.store.get_default_agent().unwrap();
+        create_and_push(
+            &d.node,
+            &NoPush,
+            &agent,
+            interval(1_000, Some("did:ad:far-drive")),
+        )
+        .await
+        .unwrap();
+        let timer = task_timer(&d.store, at(0)).await.unwrap().unwrap();
+        assert_eq!(timer["title"], "Elsewhere");
+        assert!(same(timer["drive"].as_str().unwrap(), "did:ad:far-drive"));
+        assert_eq!(timer["paused"], true);
+
+        create_and_push(&d.node, &NoPush, &agent, interval(2_000, None))
+            .await
+            .unwrap();
+        let timer = task_timer(&d.store, at(0)).await.unwrap().unwrap();
+        assert_eq!(timer["started_at"], 2_000);
+        assert_eq!(timer["drive"], "");
     }
 
     #[tokio::test]

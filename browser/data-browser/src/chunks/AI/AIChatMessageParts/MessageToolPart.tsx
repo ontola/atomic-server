@@ -116,6 +116,7 @@ const getIcon = (toolName: string) => {
     case TOOL_NAMES.QUERY:
       return FaDatabase;
     case TOOL_NAMES.GET_ATOMIC_RESOURCE:
+    case TOOL_NAMES.TRY_APP:
       return FaEye;
     case TOOL_NAMES.READ_SKILL:
     case TOOL_NAMES.READ_SKILL_REFERENCE:
@@ -127,8 +128,10 @@ const getIcon = (toolName: string) => {
     case TOOL_NAMES.EDIT_ATOMIC_RESOURCE:
     case TOOL_NAMES.EDIT_DOCUMENT_RESOURCE:
     case TOOL_NAMES.CONFIGURE_BLOCK:
+    case TOOL_NAMES.UPDATE_APP:
       return FaPencil;
     case TOOL_NAMES.CREATE_RESOURCE:
+    case TOOL_NAMES.CREATE_APP:
     case TOOL_NAMES.CREATE_TABLE:
     case TOOL_NAMES.IMPORT_CSV_TO_TABLE:
     case TOOL_NAMES.ENSURE_ONTOLOGY:
@@ -213,6 +216,22 @@ const ToolTitle = ({
         Creating table <Name>{args.name}</Name>
       </span>
     );
+  }
+
+  if (toolName === TOOL_NAMES.CREATE_APP && isCreateTableArgs(args)) {
+    return (
+      <span>
+        Creating app <Name>{args.name}</Name>
+      </span>
+    );
+  }
+
+  if (toolName === TOOL_NAMES.UPDATE_APP) {
+    return <span>Writing the app and checking it</span>;
+  }
+
+  if (toolName === TOOL_NAMES.TRY_APP) {
+    return <span>Trying out the app</span>;
   }
 
   if (toolName === TOOL_NAMES.READ_SKILL && isReadSkillArgs(args)) {

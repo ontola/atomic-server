@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'chat_parts.dart';
+import 'live/live_voice.dart';
 import 'models.dart';
 import 'web_tool_bridge.dart';
 
@@ -176,6 +177,7 @@ class HostedAi {
     required Future<Map<String, dynamic>> Function() enable,
     this.transcribe,
     this.voiceStatus,
+    this.live,
     this.ownKey = false,
     this.acceptsImages = false,
     this.portal,
@@ -197,6 +199,9 @@ class HostedAi {
   /// The account's voice status (`enabled`, `remaining_micros`); null result
   /// when the portal offers none.
   final Future<Map<String, dynamic>?> Function()? voiceStatus;
+
+  /// Live voice calls; null when not offered.
+  final LiveVoice? live;
 
   /// The AI is the person's own provider key, not the account: voice input
   /// is then transcribed through it too and costs no credits.
@@ -295,8 +300,9 @@ class HostedAi {
 
   /// What the person agrees to before the AI is used: what is sent, and to
   /// whom. The route is OpenRouter for both the account (which adds its own
-  /// server in between) and an own key; voice goes to the model each uses for
-  /// transcription.
+  /// server in between) and an own key; recordings go to the model each uses
+  /// for transcription, a live voice call to GPT-Live. For that the account's
+  /// server can also go straight to OpenAI ([LiveVoiceStatus.direct]).
   String get consentText {
     final company = modelCompany(model);
     final by = company == null
@@ -305,13 +311,17 @@ class HostedAi {
     const what = 'Your messages, the files you add and what the assistant '
         'reads in your drives to answer';
     const search = 'Web searches go to Exa.';
+    const live = 'the sound of a live voice call and recent messages of its '
+        'chat';
     return ownKey
         ? '$what are sent to OpenRouter with your key, and from there to $by. '
-            'Voice recordings go through OpenRouter to Google. $search '
+            'Voice recordings go through OpenRouter to Google; $live go '
+            'through OpenRouter to OpenAI. $search '
             'OpenRouter bills your key.'
         : '$what are sent to ${portal?.host ?? 'your account provider'}, from '
             'there to OpenRouter, and then to $by. Voice recordings go the '
-            "same way to OpenAI. $search This uses your account's credits.";
+            'same way to OpenAI; $live go from there to OpenAI, directly or '
+            "through OpenRouter. $search This uses your account's credits.";
   }
 
   /// Whether the model can be given tools (the stream reports tool calls).
@@ -614,21 +624,37 @@ class HostedAi {
         }
         final text = StringBuffer();
         final calls = <_Call>[];
+        // Gemini's signatures of its thinking: without them it loses its place
+        // after a tool call. They go back as they came (OpenRouter's
+        // "preserving reasoning"); the web chat does this for every model.
+        final thoughts = <Map>[];
+        var came = false;
         debugPrint(
             '[ai-perf] step $step request sent +${clock.elapsedMilliseconds}ms '
             '(web tools ${usedWeb ? 'on' : webReady ? 'on' : 'off'})');
         await for (final chunk in _complete(messages, defs, chat?.call())) {
-          if (chunks++ == 0) {
-            debugPrint('[ai-perf] first chunk +${clock.elapsedMilliseconds}ms');
+          chunks++;
+          if (!came) {
+            came = true;
+            debugPrint('[ai-perf] step $step first chunk '
+                '+${clock.elapsedMilliseconds}ms');
           }
           // The last chunk has no choices, only what the request used.
           final usage = chunk['usage'];
           final used = usage is Map ? AiUsage.fromJson(usage) : null;
-          if (used != null) yield used;
+          if (used != null) {
+            debugPrint('[ai-perf] step $step used ${_tokens(usage)}');
+            yield used;
+          }
           final choices = chunk['choices'];
           if (choices is! List || choices.isEmpty) continue;
           final delta = (choices.first as Map)['delta'];
           if (delta is! Map) continue;
+          if (delta['reasoning_details'] case final List details) {
+            thoughts.addAll(details
+                .whereType<Map>()
+                .where((d) => '${d['format']}'.startsWith('google-gemini')));
+          }
           final content = delta['content'];
           if (content is String && content.isNotEmpty) {
             text.write(content);
@@ -654,7 +680,9 @@ class HostedAi {
                 'function': {'name': c.name, 'arguments': c.args.toString()},
               },
           ],
+          if (thoughts.isNotEmpty) 'reasoning_details': thoughts,
         });
+        final toolsFrom = clock.elapsedMilliseconds;
         for (final c in calls) {
           final raw = c.args.toString();
           final input = _decodeArgs(raw);
@@ -694,6 +722,8 @@ class HostedAi {
             'content': result,
           });
         }
+        debugPrint('[ai-perf] step $step ${calls.length} tool calls took '
+            '${clock.elapsedMilliseconds - toolsFrom}ms');
         yield const AiStepFinished();
       }
     } finally {
@@ -705,6 +735,16 @@ class HostedAi {
         _refreshWeb(bridge);
       }
     }
+  }
+
+  /// How much of a request was read from the cache, and thought about.
+  static String _tokens(Map usage) {
+    Object? of(String key, String part) =>
+        usage[key] is Map ? (usage[key] as Map)[part] ?? 0 : '?';
+    return '${usage['prompt_tokens']} tokens in '
+        '(${of('prompt_tokens_details', 'cached_tokens')} cached), '
+        '${usage['completion_tokens']} out '
+        '(${of('completion_tokens_details', 'reasoning_tokens')} thinking)';
   }
 
   static bool _hasSearch(_WebSetup web) =>
@@ -941,6 +981,14 @@ class HostedAi {
       transcribe: (wav, {language}) =>
           client.transcribe(wav, language: language),
       voiceStatus: client.voiceStatus,
+      live: LiveVoice.at(
+        client.liveVoiceUrl,
+        client.authHeaders,
+        status: () async {
+          final status = await client.liveVoiceStatus();
+          return status == null ? null : LiveVoiceStatus.fromJson(status);
+        },
+      ),
       loadModels: client.aiModels,
       portal: origin,
     );

@@ -52,6 +52,11 @@ opt-level = 2
 [profile.dev.package.atomic_lib]
 opt-level = 1
 
+# With debug assertions redb reads the whole database at every open: 16 s for
+# a 2.2 GB store, 2 ms without. Off for redb only, our own checks stay on.
+[profile.dev.package.redb]
+debug-assertions = false
+
 # What ships (cargokit builds `--release` for profile and release apps): one
 # codegen unit and fat LTO let the linker drop what the app never calls.
 [profile.release]

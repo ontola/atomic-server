@@ -1,10 +1,8 @@
 // @wc-ignore-file
 import { tool } from 'ai';
 import { z } from 'zod';
-import {
-  setLocalStorageValue,
-  useLocalStorage,
-} from '@tomic/resource-ui/hooks/useLocalStorage';
+import { setLocalStorageValue } from '@tomic/resource-ui/hooks/useLocalStorage';
+import { agentSettingKey, useAgentSetting } from '@helpers/agentSettings';
 
 import { TOOL_NAMES } from '../useAtomicTools';
 import tablesSkillContent from './tables/SKILL.md?raw';
@@ -37,7 +35,11 @@ export interface AgentSkill {
   references: AgentSkillReference[];
 }
 
-const SKILLS_LOCAL_STORAGE_KEY = 'atomic.ai.user-skills';
+const SKILLS_SETTING = 'atomic.ai.user-skills';
+
+/** For the tools, which run outside React. */
+const skillsKey = () =>
+  agentSettingKey(SKILLS_SETTING, window.store?.getAgent()?.subject);
 
 export const atomicSkills: AgentSkill[] = [
   {
@@ -107,7 +109,7 @@ ${formatSkillsMeta(allSkills)}
 
 function getUserSkills(): AgentSkill[] {
   try {
-    const data = localStorage.getItem(SKILLS_LOCAL_STORAGE_KEY);
+    const data = localStorage.getItem(skillsKey());
 
     if (data) {
       return JSON.parse(data);
@@ -142,12 +144,12 @@ function generateUserSkillId(): string {
 }
 
 function persistUserSkills(skills: AgentSkill[]): void {
-  setLocalStorageValue(SKILLS_LOCAL_STORAGE_KEY, skills);
+  setLocalStorageValue(skillsKey(), skills);
 }
 
 export const useSkillsConfig = () => {
-  const [userSkills, setUserSkills] = useLocalStorage<AgentSkill[]>(
-    SKILLS_LOCAL_STORAGE_KEY,
+  const [userSkills, setUserSkills] = useAgentSetting<AgentSkill[]>(
+    SKILLS_SETTING,
     [],
   );
 

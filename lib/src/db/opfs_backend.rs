@@ -70,11 +70,29 @@ impl Drop for OpfsBackend {
 ///
 /// `NoModificationAllowedError` is Firefox's report of that same conflict, and
 /// is treated the same way for the same reason.
+///
+/// WebKit can also report that conflict as `InvalidStateError`, for example
+/// when a page it froze in its back/forward cache still has the file open.
+/// That name covers many other faults (using a closed handle, say), and
+/// `error` is a whole message, so the name alone does not count here: only the
+/// text that [`OpfsBackend::open`] puts in front of it does.
 pub fn is_storage_blocked_error(error: &str) -> bool {
     error.contains("SecurityError")
         || error.contains("NotAllowedError")
         || error.contains("UnknownError")
         || error.contains("NoModificationAllowedError")
+        || error.contains(FILE_IN_USE)
+}
+
+/// Starts the error of [`OpfsBackend::open`] when WebKit kept refusing the
+/// access handle with `InvalidStateError`.
+const FILE_IN_USE: &str = "the database file is still open elsewhere";
+
+/// The text [`is_storage_blocked_error`] recognises, when the last refusal of
+/// an access handle was WebKit's report of a file that is open elsewhere.
+/// `error` is kept in it, as the page words its message by it.
+pub fn file_in_use_message(name: &str, error: &str) -> Option<String> {
+    (name == "InvalidStateError").then(|| format!("{FILE_IN_USE}: {error}"))
 }
 
 /// The OPFS root directory of this origin.
@@ -275,7 +293,11 @@ impl OpfsBackend {
             }
         }
 
-        Err(last_err)
+        let in_use = last_err
+            .dyn_ref::<web_sys::DomException>()
+            .and_then(|e| file_in_use_message(&e.name(), &format!("{last_err:?}")));
+
+        Err(in_use.map_or(last_err, |message| JsValue::from_str(&message)))
     }
 }
 

@@ -560,10 +560,11 @@ describe('ClientDbWorker losing its lock to another tab', () => {
       await db.init('https://example.com');
       expect(role()).toBe('leader');
 
-      // A call our worker is still working on when the lock goes.
+      // A write our worker is still working on when the lock goes: it may
+      // have been stored, so only the caller can repeat it.
       answerCalls = false;
       const inFlight = expect(
-        db.getResource('atomic:some-class'),
+        db.removeResource('atomic:some-class'),
       ).rejects.toBeInstanceOf(RequestCancelledError);
 
       stealFromUs(new DOMException('stolen', 'AbortError'));

@@ -12,5 +12,6 @@ export 'src/call_permissions.dart';
 export 'src/document_view.dart';
 export 'src/embed_page.dart';
 export 'src/embed_server.dart';
+export 'src/file_inputs.dart';
 export 'src/meeting_call.dart';
 export 'src/meeting_call_overlay.dart';

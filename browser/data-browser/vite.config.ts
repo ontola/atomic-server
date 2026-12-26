@@ -18,7 +18,11 @@ import * as path from 'node:path';
 import * as crypto from 'node:crypto';
 import { execSync } from 'node:child_process';
 import { buildWebsiteRuntime } from './scripts/build-website-runtime.mjs';
-import { appFramePlugin, collectionFramePlugin } from './collectionFramePlugin';
+import {
+  appFramePlugin,
+  collectionFramePlugin,
+  pluginFramePlugin,
+} from './collectionFramePlugin';
 import { isShellNavigation, shellResponsesOnly } from './navigationCache';
 
 // TAURI=1 produces a Tauri-compatible bundle: no CSP nonces (Tauri serves
@@ -293,6 +297,7 @@ export default defineConfig(({ mode }) => {
       wasm(),
       collectionFramePlugin(collectionFrameShell),
       appFramePlugin(),
+      pluginFramePlugin(),
       {
         // `src/chunks/Website/runtime/{search-view.html,website-runtime.min.js}`
         // are gitignored bundles of the runtime's `.ts` sources. `config` runs

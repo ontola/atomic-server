@@ -46,7 +46,7 @@ class VaultBackupHost {
     Future<bool> Function()? isMetered,
     this.delay = const Duration(seconds: 3),
     bool? supported,
-  })  : _agent = agent ?? _activeAgent,
+  })  : _agent = agent ?? AtomicClient.activeIdentity,
         _open = open ?? _openBackup,
         _renewSession = renewSession ?? AccountStore.renewExpired,
         _isMetered = isMetered ?? networkIsMetered,
@@ -172,13 +172,6 @@ class VaultBackupHost {
     } catch (e) {
       debugPrint('[vault] signing in to the account again failed: $e');
     }
-  }
-
-  static Future<({String subject, String secret})?> _activeAgent() async {
-    final agent = await AtomicClient.getActiveAgent();
-    return agent == null
-        ? null
-        : (subject: agent.subject, secret: agent.secret);
   }
 
   static Future<VaultBackup> _openBackup(

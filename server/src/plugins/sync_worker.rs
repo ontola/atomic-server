@@ -18,6 +18,7 @@ pub struct Schedule {
     pub next_at: i64,
     pub error: Option<String>,
 }
+pub(crate) const PREFIX: &[u8] = b"plugin-sync-schedule/v1/";
 fn key(drive: &str, plugin: &str) -> String {
     format!("plugin-sync-schedule/v1/{}", json!([drive, plugin]))
 }
@@ -96,6 +97,7 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
         .await;
     let mut schedule = read(db, drive, plugin)?;
     let mut session = sync_session::read(db, drive, plugin)?;
+    let found = json!([schedule, session]);
     // Only running work is resumed automatically. An uncertain or failed
     // effect requires an operator, regardless of whether a schedule is due.
     if session.as_ref().is_some_and(|s| s.status == "error") {
@@ -154,6 +156,21 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
         )?,
     };
     host.validate_binding().await?;
+    // Before anything is saved, and before `plugin-sync/*` is locked.
+    let Some(_place) = super::run_places::take(drive).await else {
+        // Stays due for the next tick.
+        return Ok(());
+    };
+    // That can take a while. Changed or turned off meanwhile: the next tick
+    // looks again.
+    if found
+        != json!([
+            read(db, drive, plugin)?,
+            sync_session::read(db, drive, plugin)?
+        ])
+    {
+        return Ok(());
+    }
     if !continuing {
         let s = schedule.as_mut().unwrap();
         // Persist backoff before reads; a failing provider must not be hammered.
@@ -187,10 +204,7 @@ async fn execute(db: &Db, drive: &str, plugin: &str) -> Result<(), String> {
 
 pub async fn tick(db: &Db) -> Result<(), String> {
     let mut targets = std::collections::BTreeSet::new();
-    for entry in db
-        .kv
-        .scan_prefix(Tree::PluginMeta, b"plugin-sync-schedule/v1/")
-    {
+    for entry in db.kv.scan_prefix(Tree::PluginMeta, PREFIX) {
         let (_, value) = entry.map_err(|e| e.to_string())?;
         let s: Schedule = serde_json::from_slice(&value).map_err(|e| e.to_string())?;
         targets.insert((s.drive, s.plugin));

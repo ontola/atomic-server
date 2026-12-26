@@ -170,7 +170,11 @@ pub(crate) async fn build_auto_apply_grant(
     plugin: &str,
 ) -> AtomicServerResult<AutoApplyGrant> {
     let (reviewed, approved_source) = reviewed_run(appstate, drive, plugin).await?;
-    let manifest = crate::plugins::js_runtime::describe_manifest(&approved_source).await?;
+    let manifest = crate::plugins::js_runtime::describe_manifest(
+        crate::plugins::run_places::WithoutHost::Check,
+        &approved_source,
+    )
+    .await?;
 
     let ForAgent::AgentSubject(subject) = agent else {
         return Err(AtomicServerError::bad_request(

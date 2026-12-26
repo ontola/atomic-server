@@ -1,8 +1,9 @@
 import 'dart:async';
 
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
-    show nativeLibrary;
+    show nativeLibrary, sameAgent;
 import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show parsePastedSecret;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
@@ -92,7 +93,7 @@ class BackgroundSync {
   })  : _initRust = initRust ?? _initRustOnce,
         _documentsPath = documentsPath ?? _defaultDocumentsPath,
         _openDb = openDb ?? AtomicClient.openDb,
-        _loadSession = loadSession ?? AtomicSession.load,
+        _loadSession = loadSession ?? savedSession,
         _secretUnreadable = secretUnreadable ??
             (() => AtomicSession.lastLoadProblem == SecretProblem.unreadable),
         _storeAlreadyLive = storeAlreadyLive ??
@@ -141,6 +142,26 @@ class BackgroundSync {
 
   // ── One run ──────────────────────────────────────────────────────────────
 
+  /// The saved session. None while the app changes the account, or stopped in
+  /// the middle of it: the settings can be of another account than the secret,
+  /// and the app puts that right at its next start (`Accounts.finishSwitch`).
+  @visibleForTesting
+  static Future<BackgroundSession?> savedSession(
+      {Future<({String subject, String secret})?> Function() active =
+          AtomicClient.activeIdentity}) async {
+    final prefs = await SharedPreferences.getInstance();
+    // The app writes them in an isolate of its own.
+    await prefs.reload();
+    if (prefs.getBool(AtomicSession.switchingKey) ?? false) return null;
+    final session = await AtomicSession.load();
+    final inUse = (await active())?.subject;
+    return session != null &&
+            inUse != null &&
+            !sameAgent(parsePastedSecret(session.secret)?.subject, inUse)
+        ? null
+        : session;
+  }
+
   /// Syncs once. `true` when done or when there was nothing to do (no
   /// session, a secret that cannot be read); `false` asks the OS to try again
   /// soon, for a failure that a later run may not have. Never throws.
@@ -157,7 +178,8 @@ class BackgroundSync {
         // accessibility), so this is also what a locked phone looks like.
         _log(_secretUnreadable()
             ? 'Background sync skipped: the saved sign-in is unreadable.'
-            : 'Background sync skipped: not signed in.');
+            : 'Background sync skipped: not signed in, or another account is '
+                'being signed in.');
         return true;
       }
 

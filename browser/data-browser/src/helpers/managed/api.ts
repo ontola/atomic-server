@@ -164,6 +164,7 @@ export function rememberManagedPortalUrl(url: string | null | undefined): void {
     return;
   }
 
+  const before = apiBaseOrNone();
   rememberedPortalUrl = safe;
 
   try {
@@ -171,23 +172,25 @@ export function rememberManagedPortalUrl(url: string | null | undefined): void {
   } catch {
     // Storage disabled (private mode) — the in-memory copy still serves this session.
   }
+
+  tellApiChanged(before);
 }
 
-/**
- * Undo {@link rememberManagedPortalUrl} for a portal the user tried and walked
- * away from. A no-op while a device token exists: that portal stays until the
- * device is unlinked.
- */
-export function forgetManagedPortalUrl(): void {
-  if (getLinkedPortalOrigin()) return;
+const apiListeners = new Set<() => void>();
+const apiBaseOrNone = () => (hasManagedApi() ? getManagedApiBase() : null);
 
-  rememberedPortalUrl = null;
+/** Runs when this page starts talking to an account service, or to another
+ * one: a node named it, or a flow engaged it. */
+export function onManagedApiChanged(listener: () => void): () => void {
+  apiListeners.add(listener);
 
-  try {
-    localStorage.removeItem(PORTAL_URL_STORAGE_KEY);
-  } catch {
-    // Storage disabled: the in-memory copy is already cleared.
-  }
+  return () => {
+    apiListeners.delete(listener);
+  };
+}
+
+function tellApiChanged(before: string | null): void {
+  if (apiBaseOrNone() !== before) apiListeners.forEach(listener => listener());
 }
 
 /**
@@ -225,7 +228,9 @@ let engagedService: string | null = null;
  * that succeeds records its own portal.
  */
 export function engageAccountService(url: string | null | undefined): void {
+  const before = apiBaseOrNone();
   engagedService = safePortalUrl(url) ?? engagedService;
+  tellApiChanged(before);
 }
 
 /**
@@ -377,6 +382,86 @@ export function setManagedDeviceToken(
   }
 }
 
+/** The session of a linked device, moved aside with the account it is for. */
+export interface DeviceSession {
+  token: string;
+  portal?: string;
+}
+
+/** The linked-device session in use, or undefined on a cookie or without one. */
+export function getDeviceSession(): DeviceSession | undefined {
+  const token = getManagedDeviceToken();
+
+  return token
+    ? { token, portal: getLinkedPortalOrigin() ?? undefined }
+    : undefined;
+}
+
+/** The account (its `email` key) whose cookie session still has to end. */
+const LEFT_SESSION_KEY = 'atomic-managed-left-session';
+let endingLeftSession: Promise<void> | undefined;
+
+/**
+ * This browser switched away from the account `email`, whose cookie may still
+ * be valid: page scripts cannot remove it, only the account service can. Until
+ * it has, no request may go out, or it would act on that account for whoever
+ * is active now. Stored, so it survives being offline at the switch.
+ */
+export function markSessionLeft(email: string): void {
+  localStorage.setItem(LEFT_SESSION_KEY, email);
+}
+
+function leftSession(): string | null {
+  try {
+    return localStorage.getItem(LEFT_SESSION_KEY);
+  } catch {
+    // Without storage no switch could have happened here.
+    return null;
+  }
+}
+
+/** Throws while a session that was left cannot be ended. */
+export async function endLeftSession(
+  apiBase = getManagedApiBase(),
+): Promise<void> {
+  const email = leftSession();
+  if (!email) return;
+
+  endingLeftSession ??= (async () => {
+    const credentials = 'include' as const;
+    const me = await fetch(`${apiBase}/me`, { credentials });
+    if (!me.ok && me.status !== 401) throw new Error('No account answer');
+    const current = me.status === 200 ? await me.json() : undefined;
+
+    // Another account's session is a newer sign-in: not ours to end.
+    if (current?.email === email) {
+      const init = { method: 'POST', credentials };
+      const logout = await fetch(`${apiBase}/logout`, init);
+      if (!logout.ok) throw new Error('Could not end the account session');
+    }
+
+    localStorage.removeItem(LEFT_SESSION_KEY);
+  })().finally(() => {
+    endingLeftSession = undefined;
+  });
+
+  return endingLeftSession;
+}
+
+/** End a linked-device session that was kept aside. Best-effort. */
+export async function revokeDeviceSession({
+  token,
+  portal,
+}: DeviceSession): Promise<void> {
+  const safe = safePortalUrl(portal);
+  if (!safe) return;
+  await fetch(`${safe}/api/logout`, {
+    method: 'POST',
+    credentials: 'omit',
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => undefined);
+}
+
 /**
  * Call the control plane.
  *
@@ -409,6 +494,8 @@ export async function managedFetch(
     !headers.has('Authorization') && canHoldProviderCookie(apiBase)
       ? 'include'
       : 'omit';
+
+  if (credentials === 'include') await endLeftSession(apiBase);
 
   return metadataReads.fetch(`${apiBase}${path}`, {
     ...init,

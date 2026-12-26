@@ -126,6 +126,15 @@ pub(crate) async fn open_shared(
     Ok((store, recovery, true))
 }
 
+/// See [`compaction_check::forget_check`].
+#[cfg(not(target_arch = "wasm32"))]
+#[frb(ignore)]
+pub(crate) fn compaction_due(db: &atomic_lib::Db) {
+    if let Some(dir) = state::dir_of(db) {
+        compaction_check::forget_check(&dir);
+    }
+}
+
 /// Set when the last `open_db` had to set a damaged store aside.
 #[frb(sync)]
 pub fn store_recovery() -> Option<StoreRecovery> {

@@ -20,13 +20,12 @@ import {
 import { changeRoutineGoal } from '@tomic/lib';
 import { assignAgent } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import {
-  assignDocItem,
   assignedItems,
   checkedChanges,
   findDocTaskItem,
   findItemInLoroJson,
-  unassignDocItem,
 } from '../../../helpers/tasks/docTask';
+import { assignDocItem } from './assignment';
 import { setDueDate } from '../../../helpers/tasks/commentTask';
 
 // jsdom has no layout; ProseMirror asks text ranges where to scroll.
@@ -43,6 +42,9 @@ afterEach(() => {
 function setup(html: string) {
   const handlers: DocTaskHandlers = {
     assign: vi.fn(),
+    assignTo: vi.fn(),
+    openTask: vi.fn(),
+    assignmentMoved: vi.fn(),
     checkedChanged: vi.fn(),
     opens: vi.fn(() => false),
     open: vi.fn(),
@@ -154,11 +156,10 @@ describe('/assign in a document', () => {
     );
 
     await vi.waitFor(() =>
-      expect(handlers.assign).toHaveBeenCalledWith(
-        e,
-        expect.any(String),
-        'did:ad:t1',
-      ),
+      expect(handlers.assign).toHaveBeenCalledWith(e, {
+        itemId: expect.any(String),
+        task: 'did:ad:t1',
+      }),
     );
   });
 
@@ -467,16 +468,5 @@ describe('assigning a document item', () => {
       BERT,
       CAROL,
     ]);
-  });
-
-  it('removing the assignment clears the item and deletes its task', async () => {
-    const { editor: e } = setup(assignedList());
-    assign(e, 'did:ad:t1');
-    const task = { subject: 'did:ad:t1', destroy: vi.fn(async () => {}) };
-
-    await unassignDocItem(e, task as never);
-
-    expect(assignedItems(e.state.doc).size).toBe(0);
-    expect(task.destroy).toHaveBeenCalledOnce();
   });
 });

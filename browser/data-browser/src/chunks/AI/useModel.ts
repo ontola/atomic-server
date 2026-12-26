@@ -1,10 +1,10 @@
-import { createOllama } from 'ollama-ai-provider-v2';
 import type { AIModelIdentifier } from './types';
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { AIProvider } from '@components/AI/aiContstants';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import type { LanguageModel } from 'ai';
 import { createHostedModel } from './hostedModel';
+import { ollamaModel } from './useOllamaModelContext';
 
 const createOpenRouterProvider = (openRouterApiKey: string, zdr: boolean) => {
   return createOpenRouter({
@@ -14,12 +14,6 @@ const createOpenRouterProvider = (openRouterApiKey: string, zdr: boolean) => {
       transforms: ['middle-out'],
       ...(zdr ? { provider: { zdr: true } } : {}),
     },
-  });
-};
-
-const createOllamaProvider = (ollamaUrl: string) => {
-  return createOllama({
-    baseURL: `${ollamaUrl}/api`,
   });
 };
 
@@ -63,7 +57,7 @@ export function resolveModel(
       return undefined;
     }
 
-    return createOllamaProvider(ollamaEndpoint)(identifier.id);
+    return ollamaModel(ollamaEndpoint, identifier.id);
   }
 }
 

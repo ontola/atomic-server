@@ -3,8 +3,27 @@
 import React from 'react';
 import { renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
-import { Agent, JSCryptoProvider, Store, StoreContext } from '@tomic/react';
+import {
+  Agent,
+  core,
+  JSCryptoProvider,
+  Resource,
+  Store,
+  StoreContext,
+  type JSONValue,
+} from '@tomic/react';
+import { runShell } from '@tomic/lib';
 
+const apps = vi.hoisted(() => ({
+  describeApp: vi.fn(),
+  updateApp: vi.fn(),
+}));
+
+vi.mock('@tomic/lib', async importOriginal => {
+  const lib = await importOriginal<typeof import('@tomic/lib')>();
+
+  return { ...lib, ...apps, runShell: vi.fn(lib.runShell) };
+});
 vi.mock('../../components/AppSetup/AppSetupProvider', () => ({
   useAppSetup: () => vi.fn(),
 }));
@@ -28,7 +47,9 @@ vi.mock('../../hooks/useSavedDrives', () => ({
   useSavedDrives: () => [[]],
 }));
 vi.mock('@chunks/AppPage/AppVerifierContext', () => ({
-  useAppVerifier: () => ({ verifyApp: vi.fn() }),
+  useAppVerifier: () => ({
+    verifyApp: async () => ({ verdict: 'unknown', message: 'not run' }),
+  }),
 }));
 
 const { useAtomicMCPTools, TOOL_NAMES } = await import('./useAtomicTools');
@@ -67,9 +88,13 @@ async function signedIn(): Promise<Store> {
   return store;
 }
 
-function tools(store: Store) {
+function tools(store: Store, work?: object) {
   const { result } = renderHook(
-    () => useAtomicMCPTools({ editModel: { id: 'm', provider: 'p' } as never }),
+    () =>
+      useAtomicMCPTools({
+        editModel: { id: 'm', provider: 'p' } as never,
+        work: work as never,
+      }),
     {
       wrapper: ({ children }: React.PropsWithChildren) => (
         <StoreContext.Provider value={store}>{children}</StoreContext.Provider>
@@ -146,6 +171,43 @@ it('answers as a terminal shows it, with the exit code of a failed script', asyn
   expect(await run()).toBe('Error running the script: Error: worker gone');
 });
 
+it('says that rows it adds while it makes an app are really there', async () => {
+  const store = await signedIn();
+
+  const add = (subject: string, values: Record<string, JSONValue>) => {
+    const resource = new Resource(subject);
+    resource.applyHydratedValues(Object.entries(values));
+    resource.loading = false;
+    store.addResource(resource);
+  };
+
+  const { name, parent, isA, classtype } = core.properties;
+  add('atomic:table', { [name]: 'Dieren', [classtype]: 'atomic:animal' });
+  add('atomic:dog', { [parent]: 'atomic:table', [isA]: ['atomic:animal'] });
+  add('atomic:view', {
+    [parent]: 'atomic:table',
+    [isA]: ['atomic:view-class'],
+  });
+  let created = ['atomic:dog'];
+  const shell = vi.mocked(runShell);
+  const real = shell.getMockImplementation()!;
+  shell.mockImplementation(
+    async () => ({ ...JSON.parse(ran()), created }) as never,
+  );
+  vi.spyOn(store, 'getClientDb').mockReturnValue({ sh: vi.fn() } as never);
+  const run = (app?: string) =>
+    tools(store, {
+      appForNewTable: async () => app,
+      open: () => undefined,
+    }).write[TOOL_NAMES.SH].execute({ script: 'x', description: '' }, call);
+
+  expect(await run('atomic:app')).toContain('sees these new rows in "Dieren"');
+  expect(await run()).toBe('(no output)');
+  created = ['atomic:view'];
+  expect(await run('atomic:app')).toBe('(no output)');
+  shell.mockImplementation(real);
+});
+
 it('describes the commands, and says what a script may not do', async () => {
   const store = await signedIn();
   vi.spyOn(store, 'getClientDb').mockReturnValue({ sh: vi.fn() } as never);
@@ -162,4 +224,32 @@ it('describes the commands, and says what a script may not do', async () => {
     'cannot delete, change the read, write or append grants',
   );
   expect(write[TOOL_NAMES.SH].description).toContain('saved at once');
+});
+
+it('changes the code of an app by its edits, or not at all', async () => {
+  const { write } = tools(await signedIn());
+  const update = (input: object) =>
+    write[TOOL_NAMES.UPDATE_APP].execute({ app: 'atomic:app', ...input }, call);
+  apps.describeApp.mockResolvedValue({ source: 'const rij = tabel();' });
+  apps.updateApp.mockResolvedValue({ app: 'atomic:app' });
+
+  await update({ edits: [{ old: 'tabel()', new: 'rijen()' }] });
+  expect(apps.updateApp).toHaveBeenCalledOnce();
+  expect(apps.updateApp.mock.calls[0][2]).toMatchObject({
+    app: 'atomic:app',
+    source: 'const rij = rijen();',
+  });
+
+  expect(
+    await update({
+      edits: [
+        { old: 'rij', new: 'x' },
+        { old: 'nergens', new: 'y' },
+      ],
+    }),
+  ).toEqual({ error: expect.stringContaining('Edit 2 of 2 ("nergens")') });
+  expect(
+    await update({ source: 'x', edits: [{ old: 'rij', new: 'x' }] }),
+  ).toEqual({ error: expect.stringContaining('not both') });
+  expect(apps.updateApp).toHaveBeenCalledOnce();
 });

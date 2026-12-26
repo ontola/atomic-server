@@ -6,6 +6,7 @@ import { listAppSetups } from '../../components/AppSetup/registry';
 import { previewEventSchema, previewTrigger } from './previewTrigger';
 import {
   core,
+  dataBrowser,
   expandSubject,
   getClassesOnDrive,
   semanticSearch,
@@ -24,14 +25,15 @@ import {
   shellToolDescription,
 } from '@tomic/lib';
 import { discoverIntegrations } from './discoverIntegrations';
-import { createApp, updateApp } from '@tomic/lib';
+import { createApp, describeApp, setAppBuilding, updateApp } from '@tomic/lib';
 import { listIntegrationActions, callIntegrationAction } from '@tomic/lib';
 import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
+import { applySourceEdits, writeOutRefs } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import { tool } from 'ai';
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import {
   describeForm,
   configureForm,
@@ -91,6 +93,12 @@ import { useFavorites } from '../../hooks/useFavorites';
 import { useCurrentSubject } from '../../helpers/useCurrentSubject';
 import { useSavedDrives } from '../../hooks/useSavedDrives';
 import { guardStoreForTools } from './toolSubjectPolicy';
+import type { ChatWork } from './chatWork';
+import { columnsForModel, placeTable } from './placeTable';
+import { announceCheckedApp } from '@chunks/AppPage/openedApps';
+
+/** From here on a try says that trying again does not help. */
+const MOST_FAILED_TRIES = 5;
 
 export const TOOL_NAMES = {
   SH: 'sh',
@@ -136,6 +144,7 @@ export const TOOL_NAMES = {
   UPDATE_WEBSITE: 'update_website',
   CREATE_APP: 'create_app',
   UPDATE_APP: 'update_app',
+  TRY_APP: 'try_app',
   // No longer tools: `sh` took their place. Chats from before still hold
   // their calls, which the chat keeps titling.
   QUERY: 'query',
@@ -157,6 +166,16 @@ export const TOOL_NAMES = {
  * model invokes the tool, not when the component renders.
  */
 const startedAt = () => Date.now();
+
+/** What a script can make that the person is taken to. */
+const OPENED_WHEN_MADE = [
+  dataBrowser.classes.documentV2,
+  dataBrowser.classes.table,
+  dataBrowser.classes.dashboard,
+];
+
+const PARENT_OF_TABLE =
+  'Subject of the app, folder or drive to create the table in. A table that an app needs goes under that app: only then can the app write to it. Defaults to the app you are making in this chat, and otherwise to the current drive.';
 
 /** One column of a table, in the compact vocabulary `create_table` uses. */
 const columnSchema = z.object({
@@ -187,7 +206,7 @@ const columnSchema = z.object({
     .boolean()
     .optional()
     .describe(
-      "For 'select' columns only: true when one row can have several options (labels, topics). By default a row has one (a status, a category).",
+      "For 'select' and 'relation' columns: true when one row can have several (labels, the people a cost is for). By default it has one.",
     ),
   min: z
     .number()
@@ -369,7 +388,7 @@ const blockSpecSchema = z.object({
     ),
   measure: measureSchema
     .optional()
-    .describe("What a 'stat' or 'chart' block measures."),
+    .describe("Required for a 'stat' or 'chart' block: what it measures."),
   chartBy: chartBySchema.optional().describe("Required for a 'chart' block."),
   text: z.string().optional().describe("A 'text' block's markdown body."),
   button: quickAddSchema
@@ -435,7 +454,7 @@ const viewConfigShape = {
     .array(z.string())
     .optional()
     .describe(
-      'The columns this view shows, in order, by name. Any column left out is hidden in this view (but keeps its data).',
+      'The columns this view shows, in order, by name; the title column is `name`. One left out is hidden here (but keeps its data).',
     ),
   columnOrder: z
     .array(z.string())
@@ -489,16 +508,26 @@ interface UseAtomicMCPToolsProps {
   ) => void;
   editModel: AIModelIdentifier;
   hosted?: boolean;
+  /**
+   * What this chat works on: the parent of new tables, and whether the person
+   * is taken along. Left out where the chat is not the web app's own, such as
+   * the Flutter app's, whose host does its own navigation.
+   */
+  work?: ChatWork;
 }
 
 export function useAtomicMCPTools({
   onResourceEdited,
   editModel,
   hosted = false,
+  work,
 }: UseAtomicMCPToolsProps) {
   const ownStore = useStore();
   const openAppSetup = useAppSetup();
-  const navigate = useNavigateWithTransition();
+  const goTo = useNavigateWithTransition();
+  // Told to the chat, which stops following when the person navigates.
+  const navigate: typeof goTo = to =>
+    work ? work.navigate(() => goTo(to)) : goTo(to);
   const addToOntology = useAddToOntology();
   const { drive } = useSettings();
   const [savedDrives] = useSavedDrives();
@@ -558,7 +587,11 @@ export function useAtomicMCPTools({
         }
       : {}),
   };
-  const { verifyApp } = useAppVerifier();
+  const { verifyApp, tryApp } = useAppVerifier();
+  /** Code that is being written. A model may ask to try it in the same turn. */
+  const writing = useRef<Promise<unknown>>(Promise.resolve());
+  /** How often each app failed a try since its code last changed. */
+  const failedTries = useRef(new Map<string, number>());
 
   /** Resolves a table reference and checks it really is a table. */
   const resolveTable = async (reference: string) => {
@@ -579,6 +612,62 @@ export function useAtomicMCPTools({
     }
 
     return { table, tableClass: await store.getResource(classtype) };
+  };
+
+  /** Makes a table where it belongs. See {@link placeTable}. */
+  const newTable = async (
+    name: string,
+    parent: string | undefined,
+    build: Parameters<typeof placeTable>[2],
+  ) => {
+    const placed = await placeTable(
+      store,
+      { drive, name, parent: parent && expandSubject(parent), work },
+      build,
+    );
+
+    // A table of an app is not what the person came to see: the app is.
+    if (!placed.inApp) work?.open(placed.table);
+
+    return placed;
+  };
+
+  /** Runs an app and, unless it is broken, opens it to people. */
+  const checkApp = async (app: string) => {
+    const report = appCheckReport(await verifyApp(app, drive));
+
+    if (report.ran === 'ok' || report.ran === 'unknown')
+      await setAppBuilding(store, drive, app, undefined);
+
+    if (report.ran === 'ok') announceCheckedApp(app);
+
+    return report;
+  };
+
+  /** Rows in a table while the assistant is making an app may be there to try
+   *  it, and would stay with the person. */
+  const testRowsNote = async (created: string[]) => {
+    if (created.length === 0 || !(await work?.appForNewTable())) return '';
+    const rows = created.flatMap(each => ownStore.resources.get(each) ?? []);
+    const names = new Set<string>();
+
+    for (const parent of new Set(
+      rows.map(row => row.get(core.properties.parent)),
+    )) {
+      if (typeof parent !== 'string') continue;
+      const table = await ownStore.getResource(parent).catch(() => undefined);
+      const rowClass = table?.get(core.properties.classtype);
+      if (
+        table &&
+        typeof rowClass === 'string' &&
+        rows.some(row => row.hasClasses(rowClass))
+      )
+        names.add(`"${table.title}"`);
+    }
+
+    return names.size > 0
+      ? `\nNote: the user sees these new rows in ${[...names].join(', ')}. Were they a test? Delete them, and test with try_app instead.`
+      : '';
   };
 
   const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
@@ -603,13 +692,22 @@ export function useAtomicMCPTools({
           // The database opens after sign-in; a first question can be early.
           if (!canRunShell(ownStore)) await ownStore.waitForClientDb();
 
-          return shellResultText(
-            await runShell(ownStore, script, {
-              drive,
-              drives: [...new Set([drive, ...savedDrives])],
-              write,
-              onEdit: write ? onResourceEdited : undefined,
-            }),
+          const ran = await runShell(ownStore, script, {
+            drive,
+            drives: [...new Set([drive, ...savedDrives])],
+            write,
+            onEdit: write ? onResourceEdited : undefined,
+          });
+          const page = ran.created.find(subject =>
+            OPENED_WHEN_MADE.some(c =>
+              ownStore.resources.get(subject)?.hasClasses(c),
+            ),
+          );
+          if (page) work?.open(page);
+
+          return (
+            shellResultText(ran) +
+            (write ? await testRowsNote(ran.created) : '')
           );
         } catch (error) {
           return `Error running the script: ${error}`;
@@ -716,7 +814,7 @@ export function useAtomicMCPTools({
       }),
       [TOOL_NAMES.LIST_TABLE_TEMPLATES]: tool({
         description:
-          'List the ready-made table templates. This is the FIRST thing to try when someone asks for a screen backed by their data — an issue tracker, a CRM, project tasks, expenses, a reading list and a dozen others already exist, complete with their kanban and calendar views, computed columns and totals. Start from one when it fits and adapt it with add_table_columns and configure_view, rather than deriving the same schema from scratch or, worse, writing it by hand as an app.',
+          'List the ready-made table templates: an issue tracker, a CRM, project tasks, expenses, a reading list and a dozen others, complete with views, computed columns and totals. The FIRST thing to try when someone wants to keep a list of something. For an app, or a tool to do something with, use create_app instead.',
         inputSchema: z.object({}),
         execute: async () => {
           return tableTemplates()
@@ -921,12 +1019,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               "The template id, e.g. 'issue-tracker' or 'time-tracker'.",
             ),
           name: z.string().describe('The display name of the new table.'),
-          parent: z
-            .string()
-            .optional()
-            .describe(
-              'Subject of the folder or drive to create the table in. Defaults to the current drive.',
-            ),
+          parent: z.string().optional().describe(PARENT_OF_TABLE),
           rows: z
             .array(z.record(z.string(), z.any()))
             .optional()
@@ -945,23 +1038,22 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                 .join(', ')}`;
             }
 
-            const result = await buildTableFromSpec(
-              store,
-              {
-                ...template.spec,
-                name,
-                rowName: template.rowName,
-                rows,
-              },
-              {
-                parent: parent ? expandSubject(parent) : drive,
-                driveSubject: drive,
-                addToOntology,
-              },
+            const { spec, rowName } = template;
+            const { built: result, ...placed } = await newTable(
+              name,
+              parent,
+              place =>
+                buildTableFromSpec(
+                  store,
+                  { ...spec, name, rowName, rows },
+                  { parent: place, driveSubject: drive, addToOntology },
+                ),
             );
 
+            if (!result) return shortenRefsDeep(placed);
+
             return shortenRefsDeep({
-              table: result.tableSubject,
+              ...placed,
               class: result.classSubject,
               columns: result.columns,
               ...(Object.keys(result.tags).length > 0
@@ -979,7 +1071,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.CREATE_DASHBOARD]: tool({
         description:
-          'Create a dashboard over existing tables in ONE call: its blocks and their layout. A dashboard is the overview a table cannot give — a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist. Blocks are laid out left to right in twelfths automatically.',
+          'Create a dashboard over existing tables in ONE call, when the user asks for an overview: a few numbers, a chart, and the list itself. Blocks come in four kinds: "stat" (one number), "chart" (a number per bucket, drawn as bars), "view" (an embedded, editable table/board/calendar) and "text" (a heading or note). A stat or chart block borrows a view\'s filters, so "open issues" is a stat block pointing at the view that filters to open — read the table\'s views first (`cat` the subjects in its `table-views`, in `sh`) to see which exist. Blocks are laid out left to right in twelfths automatically.',
         inputSchema: z.object({
           name: z.string().describe('The display name of the dashboard.'),
           parent: z
@@ -1005,6 +1097,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               },
               { parent: parent ? expandSubject(parent) : drive },
             );
+            work?.open(result.dashboardSubject);
 
             return shortenRefsDeep({
               dashboard: result.dashboardSubject,
@@ -1098,10 +1191,17 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             .describe(
               "The plural of rowNameSingular: 'Feeding sessions', 'Contacts', 'Workouts'. This becomes the table's title, so it is what the user reads in the sidebar.",
             ),
+          columns: z
+            .array(columnSchema)
+            .optional()
+            .describe(
+              "The fields of the app's rows, as in create_table. `name` is always there, so leave it out.",
+            ),
           source: z
             .string()
+            .optional()
             .describe(
-              'The full JavaScript module, exporting `view({root, store})`.',
+              'The full JavaScript module, exporting `view({root, store})`. Leave it out: write it with update_app, once you have the subjects this returns.',
             ),
           description: z.string().optional(),
         }),
@@ -1110,18 +1210,36 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
           emoji,
           rowNameSingular,
           rowNamePlural,
+          columns,
           source,
           description,
         }) => {
           try {
-            const created = await createApp(store, {
-              drive,
-              name,
-              source,
-              description,
-              emoji,
-              rowName: { singular: rowNameSingular, plural: rowNamePlural },
-            });
+            const make = async () => {
+              const unfinished = await work?.unfinishedApp();
+
+              // Asked again, a model tends to start over: two apps, one of
+              // them left half done.
+              if (
+                unfinished &&
+                (await store.getResource(unfinished)).title === name
+              )
+                throw new Error(
+                  `You already made this app in this chat (${shortenSubject(unfinished)}) and it is not finished. Nothing was made now. Go on with update_app on that subject.`,
+                );
+
+              return createApp(store, {
+                drive,
+                name,
+                source: source && writeOutRefs(source),
+                building: true,
+                description,
+                emoji,
+                rowName: { singular: rowNameSingular, plural: rowNamePlural },
+              });
+            };
+
+            const created = await (work ? work.making(make(), drive) : make());
 
             // The node needs the key to write as this app when nobody is
             // present. Reported rather than thrown: the app exists and works
@@ -1144,11 +1262,16 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               keyProblem = (e as Error).message;
             }
 
-            // Run it once before saying it works. A typo, a property that does
-            // not exist, a view that draws nothing — none of those are visible
-            // in source the model just wrote, and all of them are obvious the
-            // moment something executes it.
-            const check = await verifyApp(created.app, drive);
+            const fields = await addTableColumns(store, {
+              table: await store.getResource(created.data),
+              tableClass: await store.getResource(created.rowClass),
+              columns: (columns ?? []).filter(
+                column => column.name.toLowerCase() !== 'name',
+              ),
+            }).then(columnsForModel, e => ({
+              // The app is there, so what failed is a thing to repair.
+              error: `The columns were not all added: ${(e as Error).message}. Add the missing ones with add_table_columns on \`data\`.`,
+            }));
 
             return {
               app: shortenSubject(created.app),
@@ -1156,11 +1279,19 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               entrypoint: shortenSubject(created.entrypoint),
               data: shortenSubject(created.data),
               rowClass: shortenSubject(created.rowClass),
+              columns: shortenRefsDeep(fields),
               created: true,
               unattended,
               ...(keyProblem ? { keyProblem } : {}),
-              ...appCheckReport(check),
-              next: 'Give the rows their fields with add_table_columns on `data`, then tell the user to open the app. To change it later, use update_app.',
+              // Run it once before saying it works. A typo, a property that
+              // does not exist, a view that draws nothing: none of those are
+              // visible in source the model just wrote, and all of them are
+              // obvious the moment something executes it.
+              ...(source
+                ? await checkApp(created.app)
+                : {
+                    next: 'The user sees that the app is being built. Make the other tables it needs with create_table, then write its code with update_app.',
+                  }),
             };
           } catch (e) {
             return { error: (e as Error).message };
@@ -1169,40 +1300,129 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.UPDATE_APP]: tool({
         description:
-          'Change an existing app: its source, its name, its emoji, or any combination. Use this to fix a bug, add a feature, or rename — never create_app a second time, which would leave the user with two apps and strand the rows in the first.\n\n' +
-          '`source` REPLACES the whole module, so pass the complete file, not a fragment or a diff. Read the current source first if you do not already have it in front of you: in `sh`, `cat "$(cat APP | jq -r .entrypoint)" | jq -r \'.["plugin-source"]\'`.\n\n' +
-          "The app's table, row class, schema, identity and rights all survive this — only the code changes. So the user's existing rows are still there after a fix, and your new source has to keep reading them the same way.\n\n" +
-          'If the fix needs a field the rows do not have yet, add it with add_table_columns first, then write source that uses it.\n\n' +
-          "The app is run before this tool returns, and the result comes back as `ran`. A fix that does not make `ran` say 'ok' is not a fix — keep going.",
+          'Write or change the code of an app you made, or its name or emoji. Use this after create_app, never create_app a second time: that strands the rows in the first app.\n\n' +
+          'To fix or change code, pass `edits`: small replacements, much faster than writing it all again. `source` REPLACES the whole module: for the first version or a rewrite. If you do not have the current source in front of you, read it first: in `sh`, `cat "$(cat APP | jq -r .entrypoint)" | jq -r \'.["plugin-source"]\'`.\n\n' +
+          "The app's table, schema and rights stay, and so do the user's rows: keep reading those the same way.\n\n" +
+          'If the code needs a field the rows do not have yet, add it with add_table_columns first. If it needs another table, create_table it with this app as `parent`.\n\n' +
+          'The app is run before this tool returns, and the result comes back as `ran`: see create_app. Then use try_app.',
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app to change.'),
           source: z
             .string()
             .optional()
             .describe(
-              'The complete replacement module, exporting `view({root, store})`. Omit to leave the code alone.',
+              'The complete module, exporting `view({root, store})`. Not together with `edits`.',
+            ),
+          edits: z
+            .array(z.object({ old: z.string(), new: z.string() }))
+            .optional()
+            .describe(
+              'Replacements in the current source, applied in order, all or none. `old` is copied exactly and occurs once.',
             ),
           name: z.string().optional().describe('A new display name.'),
           emoji: z.string().optional().describe('A new emoji.'),
         }),
-        execute: async ({ app: reference, source, name, emoji }) => {
+        execute: async ({ app: reference, source, edits, name, emoji }) => {
           try {
-            const updated = await updateApp(store, drive, {
-              app: expandSubject(reference),
-              source,
-              name,
-              emoji,
-            });
+            const app = expandSubject(reference);
+            work?.worksOn(app, drive);
 
-            const check = await verifyApp(updated.app, drive);
+            if (source && edits?.length)
+              throw new Error(
+                'Pass either `source` or `edits`, not both. Nothing was changed.',
+              );
+
+            const write = async () =>
+              updateApp(store, drive, {
+                app,
+                source: edits?.length
+                  ? applySourceEdits(
+                      (await describeApp(store, drive, app)).source ?? '',
+                      edits,
+                    )
+                  : source && writeOutRefs(source),
+                name,
+                emoji,
+              });
+            const update = write().then(async updated => ({
+              updated,
+              report: await checkApp(updated.app),
+            }));
+            writing.current = update.catch(() => undefined);
+            const { updated, report } = await update;
+            failedTries.current.delete(app);
 
             return {
               app: shortenSubject(updated.app),
               updated: true,
               data: shortenSubject(updated.data ?? ''),
               rowClass: shortenSubject(updated.rowClass ?? ''),
-              ...appCheckReport(check),
-              next: 'Tell the user to reload the app to see the change.',
+              ...report,
+              next: 'Once it runs, the user sees this version by itself.',
+            };
+          } catch (e) {
+            return { error: (e as Error).message };
+          }
+        },
+      }),
+      [TOOL_NAMES.TRY_APP]: tool({
+        description:
+          'Use an app as a person would, without the user\'s data. Gives what came of each step, the text it shows and the rows it saved. Chance is the same in every try, so the next can answer what you read in this one. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
+        inputSchema: z.object({
+          app: z.string().describe('Subject (or #ref) of the app.'),
+          steps: z
+            .array(
+              z.object({
+                press: z
+                  .string()
+                  .optional()
+                  .describe('Label of a button; "Save (2)" is the second.'),
+                type: z.coerce.string().optional(),
+                // With `"type": "text"`: a model means the kind of field.
+                text: z.coerce.string().optional(),
+                into: z
+                  .string()
+                  .optional()
+                  .describe('With `type`: label of the field.'),
+                key: z.string().optional().describe('Like "Enter" or "a".'),
+                drag: z
+                  .string()
+                  .optional()
+                  .describe('What to drag; "canvas" for a stroke on it.'),
+                to: z.string().optional().describe('With `drag`: onto what.'),
+                wait: z.coerce
+                  .number()
+                  .min(0)
+                  .optional()
+                  .describe('Seconds to skip, for a timer.'),
+                see: z.coerce
+                  .string()
+                  .optional()
+                  .describe('Text that must be there.'),
+                reopen: z.boolean().optional().describe('Open it again.'),
+              }),
+            )
+            .describe('In order, one action each, at most 40.'),
+        }),
+        execute: async ({ app: reference, steps }, { abortSignal }) => {
+          try {
+            await writing.current;
+
+            const app = expandSubject(reference);
+            const report = await tryApp(app, drive, steps, abortSignal);
+            if (report.tried === 'ok') failedTries.current.delete(app);
+            if (report.tried !== 'failed') return { ...report };
+
+            const failed = (failedTries.current.get(app) ?? 0) + 1;
+            failedTries.current.set(app, failed);
+
+            return {
+              ...report,
+              ...(failed >= MOST_FAILED_TRIES
+                ? {
+                    next: `This is failed try ${failed} of the same code. Trying again will not change that. Change the app with update_app, or stop and tell the user what does not work.`,
+                  }
+                : {}),
             };
           } catch (e) {
             return { error: (e as Error).message };
@@ -1645,12 +1865,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             .string()
             .optional()
             .describe('Table name. Defaults to the filename.'),
-          parent: z
-            .string()
-            .optional()
-            .describe(
-              'Folder or drive to create it in. Defaults to the drive.',
-            ),
+          parent: z.string().optional().describe(PARENT_OF_TABLE),
         }),
         execute: async ({ file, name, parent }) => {
           try {
@@ -1679,22 +1894,21 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               name?.trim() ||
               tableNameFromFilename(filename || 'Imported table');
 
-            const result = await buildTableFromSpec(
-              store,
-              {
-                name: tableName,
-                columns: csv.columns,
-                rows: csv.rows,
-              },
-              {
-                parent: parent ? expandSubject(parent) : drive,
-                driveSubject: drive,
-                addToOntology,
-              },
+            const { built: result, ...placed } = await newTable(
+              tableName,
+              parent,
+              place =>
+                buildTableFromSpec(
+                  store,
+                  { name: tableName, columns: csv.columns, rows: csv.rows },
+                  { parent: place, driveSubject: drive, addToOntology },
+                ),
             );
 
+            if (!result) return shortenRefsDeep(placed);
+
             return shortenRefsDeep({
-              table: result.tableSubject,
+              ...placed,
               titleColumn: csv.titleColumn,
               columns: csv.columns.map(
                 column => `${column.name}: ${column.type}`,
@@ -1717,12 +1931,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
           'Check list_table_templates FIRST — a template that fits brings tested columns and views with it, and adapting one is both less work and a better result than deriving the same thing from scratch. Use this when none fits. Create a fully-configured table in ONE call: its row Class, all columns, any saved views (table, kanban, calendar or timer) including their computed columns, and optionally its initial rows. Prefer this over creating the class, properties, table and rows separately. The response contains everything needed for follow-up work — the table subject, and per column its property subject plus (for select columns) each tag option subject — so you never need to look the schema up afterwards.',
         inputSchema: z.object({
           name: z.string().describe('The display name of the table.'),
-          parent: z
-            .string()
-            .optional()
-            .describe(
-              'Subject of the folder or drive to create the table in. Defaults to the current drive.',
-            ),
+          parent: z.string().optional().describe(PARENT_OF_TABLE),
           columns: z
             .array(columnSchema)
             .describe(
@@ -1752,47 +1961,32 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         }),
         execute: async ({ name, parent, columns, views, rows }) => {
           try {
-            const result = await buildTableFromSpec(
-              store,
-              {
-                name,
-                columns,
-                // A view that doesn't say how it lays out its rows is a grid.
-                views: views?.map(view => ({
-                  ...view,
-                  kind: view.kind ?? 'table',
-                })),
-                rows,
-              },
-              {
-                parent: parent ? expandSubject(parent) : drive,
-                driveSubject: drive,
-                addToOntology,
-              },
+            const { built: result, ...placed } = await newTable(
+              name,
+              parent,
+              place =>
+                buildTableFromSpec(
+                  store,
+                  {
+                    name,
+                    columns,
+                    // A view that doesn't say how it lays out its rows is a grid.
+                    views: views?.map(view => ({
+                      ...view,
+                      kind: view.kind ?? 'table',
+                    })),
+                    rows,
+                  },
+                  { parent: place, driveSubject: drive, addToOntology },
+                ),
             );
 
-            const columnsOut: Record<
-              string,
-              { property: string; tags?: Record<string, string> }
-            > = {
-              name: { property: core.properties.name },
-            };
-
-            for (const [columnName, subject] of Object.entries(
-              result.columns,
-            )) {
-              columnsOut[columnName] = {
-                property: subject,
-                ...(result.tags[columnName]
-                  ? { tags: result.tags[columnName] }
-                  : {}),
-              };
-            }
+            if (!result) return shortenRefsDeep(placed);
 
             return shortenRefsDeep({
-              table: result.tableSubject,
+              ...placed,
               class: result.classSubject,
-              columns: columnsOut,
+              columns: columnsForModel(result),
               ...(result.rowSubjects.length > 0
                 ? { rows: result.rowSubjects }
                 : {}),

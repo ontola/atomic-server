@@ -56,9 +56,11 @@ type Args = Record<string, unknown>;
 
 export function parseConfirm(args: Args): ConfirmAsk {
   return {
-    title: requiredText(args.title, 'title', MAX_LABEL),
-    body: optionalText(args.body, 'body', MAX_TEXT),
-    confirmLabel: optionalText(args.confirmLabel, 'confirmLabel', MAX_LABEL),
+    title: shownText(args.title, 'title', MAX_LABEL),
+    body: args.body ? shownText(args.body, 'body', MAX_TEXT) : undefined,
+    confirmLabel: args.confirmLabel
+      ? shownText(args.confirmLabel, 'confirmLabel', MAX_LABEL)
+      : undefined,
     danger: args.danger === true,
   };
 }
@@ -70,7 +72,7 @@ export function parseToast(args: Args): ToastAsk {
     throw new Error('kind must be success, error or info');
   }
 
-  return { text: requiredText(args.text, 'text', MAX_TEXT), kind };
+  return { text: shownText(args.text, 'text', MAX_TEXT), kind };
 }
 
 export function parseMenu(args: Args): MenuAsk {
@@ -251,6 +253,16 @@ export function shouldForwardKey(event: ViewKeyEvent): boolean {
 }
 
 const EDITING_KEYS = new Set(['a', 'c', 'v', 'x', 'z', 'y']);
+
+/**
+ * A text to read, cut to `max`. Not refused: an app often shows an error this
+ * way, and refusing it hid what went wrong.
+ */
+function shownText(value: unknown, name: string, max: number): string {
+  const text = requiredText(value, name, Infinity);
+
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
 
 function requiredText(value: unknown, name: string, max: number): string {
   if (typeof value !== 'string' || value.trim() === '') {

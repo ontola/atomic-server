@@ -63,6 +63,22 @@ describe('a drive the node refuses as not enrolled', () => {
     expect(store.makeDriveLocal).toHaveBeenCalledExactlyOnceWith(DRIVE);
   });
 
+  it('is reported at once in the desktop app, which cannot move it', async () => {
+    const found = {
+      ...setup(),
+      requireOnlineWrites: true,
+      setRefusedDriveHandler: vi.fn(),
+      refusedDriveUnresolved: vi.fn(),
+    };
+    const lookup = vi.fn(async () => []);
+    registerRefusedDriveHealing(found as never, lookup);
+
+    const handler = found.setRefusedDriveHandler.mock.calls[0][0];
+    expect(await handler(DRIVE)).toBe(false);
+    expect(found.makeDriveLocal).not.toHaveBeenCalled();
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
   it('ignores enrollments of other drives and disabled ones', async () => {
     const store = setup();
 

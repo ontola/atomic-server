@@ -1,4 +1,5 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AppColorsExt, tOf;
 import 'package:flutter/material.dart';
 
 import 'chat_text_styles.dart';
@@ -163,13 +164,15 @@ class MessageRow extends StatelessWidget {
 /// 150 ms).
 class ChatSendButton extends StatelessWidget {
   final VoidCallback? onPressed;
-  final String tooltip;
+
+  /// "Send" when null.
+  final String? tooltip;
   final IconData icon;
 
   const ChatSendButton({
     super.key,
     required this.onPressed,
-    this.tooltip = 'Send',
+    this.tooltip,
     this.icon = Icons.arrow_upward,
   });
 
@@ -179,7 +182,7 @@ class ChatSendButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.appColors;
     return IconButton.filled(
-      tooltip: tooltip,
+      tooltip: tooltip ?? tOf(context)('Send'),
       onPressed: onPressed,
       icon: Icon(icon),
       style: ButtonStyle(
@@ -207,7 +210,7 @@ class ChatSendButton extends StatelessWidget {
 /// The look of the message field: a pill (24 dp radius, at least 48 dp high)
 /// filled like others' bubbles with a hairline edge.
 InputDecoration chatFieldDecoration(BuildContext context,
-    {String hint = 'Message'}) {
+    {String? hint}) {
   final c = context.appColors;
   final styles = ChatTextStyles.of(context);
   OutlineInputBorder edge(Color color) => OutlineInputBorder(
@@ -216,7 +219,7 @@ InputDecoration chatFieldDecoration(BuildContext context,
       );
   final line = ChatTextStyles.hairline(c);
   return InputDecoration(
-    hintText: hint,
+    hintText: hint ?? tOf(context)('Message'),
     hintStyle: styles.composerHint,
     filled: true,
     fillColor: c.bg1,

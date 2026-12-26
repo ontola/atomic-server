@@ -1,6 +1,8 @@
 import { Chat } from '@ai-sdk/react';
 import type { ChatTransport } from 'ai';
 import type { AtomicUIMessage } from './types';
+import type { ChatWork } from './chatWork';
+import { saveProgress } from './saveProgress';
 
 export type ChatRunHandlers = {
   onFinish: (arg: {
@@ -14,11 +16,16 @@ export type ChatRunHandlers = {
 };
 
 export interface ChatRun {
+  subject: string;
   chat: Chat<AtomicUIMessage>;
   /** Always the callbacks of the component that was mounted last. */
   handlers: ChatRunHandlers;
+  /** Its transport too: that holds the model and the settings of now. */
+  transport: ChatTransport<AtomicUIMessage>;
+  work: ChatWork;
   mounts: number;
-  detachedTimer?: ReturnType<typeof setInterval>;
+  /** While it is saved without a page. */
+  stopSaving?: () => void;
 }
 
 const runs = new Map<string, ChatRun>();
@@ -50,12 +57,19 @@ export function createRun(
   messages: AtomicUIMessage[],
   generateId: () => string,
   handlers: ChatRunHandlers,
+  work: ChatWork,
 ): ChatRun {
   const run: ChatRun = {
+    subject,
     handlers,
+    transport,
+    work,
     mounts: 0,
     chat: new Chat<AtomicUIMessage>({
-      transport,
+      transport: {
+        sendMessages: options => run.transport.sendMessages(options),
+        reconnectToStream: options => run.transport.reconnectToStream(options),
+      },
       messages,
       generateId,
       onError: error => run.handlers.onError(error),
@@ -69,13 +83,16 @@ export function createRun(
       },
     }),
   };
-  runs.set(subject, run);
 
   return run;
 }
 
-/** The page shows this run again: it takes over saving. */
+/**
+ * The page shows this run (again): it takes over saving. Only from here can
+ * others find it, as React may make one in a render that it throws away.
+ */
 export function attachRun(run: ChatRun) {
+  runs.set(run.subject, run);
   run.mounts += 1;
   stopDetachedSaving(run);
 }
@@ -84,27 +101,15 @@ export function attachRun(run: ChatRun) {
 export function detachRun(run: ChatRun) {
   run.mounts = Math.max(0, run.mounts - 1);
 
-  if (run.mounts > 0 || !isRunning(run) || run.detachedTimer) return;
+  if (run.mounts > 0 || !isRunning(run) || run.stopSaving) return;
 
-  let lastSaved = '';
-  run.detachedTimer = setInterval(() => {
-    if (!isRunning(run)) return stopDetachedSaving(run);
-
-    const latest = run.chat.messages.at(-1);
-
-    if (!latest || latest.role !== 'assistant' || latest.parts.length === 0)
-      return;
-
-    const fingerprint = JSON.stringify(latest);
-
-    if (fingerprint === lastSaved) return;
-
-    lastSaved = fingerprint;
-    void run.handlers.save(structuredClone(latest));
-  }, 1000);
+  run.stopSaving = saveProgress(
+    () => run.chat.messages.at(-1),
+    message => run.handlers.save(message),
+  );
 }
 
 function stopDetachedSaving(run: ChatRun) {
-  clearInterval(run.detachedTimer);
-  run.detachedTimer = undefined;
+  run.stopSaving?.();
+  run.stopSaving = undefined;
 }

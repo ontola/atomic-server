@@ -13,6 +13,7 @@ import {
   envelopeWrapperKinds,
   getUnlockableRecoverySecret,
 } from '../helpers/managed/recovery';
+import { useKeptAccounts } from '../hooks/useKeptAccounts';
 
 const POLICIES: LockPolicy[] = ['never', 'close', 'idle-15m', 'idle-1h'];
 
@@ -38,6 +39,7 @@ export function DeviceLockCard({
     getLockPolicy(agentSubject),
   );
   const [hasPasskey, setHasPasskey] = useState(false);
+  const { accounts } = useKeptAccounts();
 
   useEffect(() => {
     setPolicy(getLockPolicy(agentSubject));
@@ -73,6 +75,11 @@ export function DeviceLockCard({
           ? 'Anyone who opens this browser is signed in as you.'
           : `You’ll unlock with ${hasPasskey ? 'your passkey' : 'your agent secret'}.`}
       </Explanation>
+      {policy !== 'never' && accounts.length > 0 && (
+        <Explanation>
+          Locking also signs out the other accounts on this device.
+        </Explanation>
+      )}
 
       <RadioGroup role='radiogroup' aria-label='When to lock this device'>
         {POLICIES.map(option => (

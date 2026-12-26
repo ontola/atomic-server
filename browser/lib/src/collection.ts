@@ -9,7 +9,7 @@ import type { Store } from './store.js';
 import { commits } from './ontologies/commits.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { isCommitSubject } from './commit.js';
-import { canonicalizeScheme } from './subject.js';
+import { canonicalizeScheme, isAtomicIdentifier } from './subject.js';
 import { core } from './ontologies/core.js';
 import { withDeadline } from './withDeadline.js';
 import {
@@ -373,6 +373,9 @@ export class Collection {
    * the ordered page.
    */
   private _assemblingPage = false;
+  /** The queries this collection waits for a server to answer. Rows that come
+   *  along with one are hydration too, not new members. */
+  private _serverQueries = new Set<string>();
   private static legacyQueryServers = new WeakMap<Store, Set<string>>();
   private legacyQuery = false;
   private readonly preferServer: boolean;
@@ -451,7 +454,12 @@ export class Collection {
   /** Read at notification time, before deferring a membership update.
    * Query hydration is not a new row; the guard ends when assembly finishes. */
   public get isAssemblingPage(): boolean {
-    return this._assemblingPage;
+    const answered = this.store.queryBeingApplied;
+
+    return (
+      this._assemblingPage ||
+      (answered !== undefined && this._serverQueries.has(answered))
+    );
   }
 
   public get totalMembers(): number {
@@ -973,6 +981,11 @@ export class Collection {
     );
   }
 
+  /** The server in use is not the one that answers this query. */
+  private get askedElsewhere(): boolean {
+    return this.store.isForeignOriginSubject(this.server);
+  }
+
   private buildSubject(page: number): string {
     const url = new URL(`${this.server}/query`);
 
@@ -993,6 +1006,11 @@ export class Collection {
         url.searchParams.set(key, value);
       }
     }
+
+    // The rows of another server have to come along. Read one by one, a row
+    // that is not loaded names no drive, so the server in use would be asked
+    // for it, which answers "not found".
+    if (this.askedElsewhere) url.searchParams.set('include_nested', 'true');
 
     // AND constraints beyond the primary property/value, as a JSON array the
     // server parses in `construct_collection_from_params`.
@@ -1077,9 +1095,7 @@ export class Collection {
   private get queryDrive(): string | undefined {
     return (
       this.params.drive ??
-      (this.store.isForeignOriginSubject(this.server)
-        ? undefined
-        : this.store.getDrive())
+      (this.askedElsewhere ? undefined : this.store.getDrive())
     );
   }
 
@@ -1092,7 +1108,7 @@ export class Collection {
     if (parent && store.isUnhostedSubject(parent)) return true;
     if (!drive) return false;
 
-    return this.trustedServer || store.isForeignOriginSubject(this.server)
+    return this.trustedServer || this.askedElsewhere
       ? store.routeOf(drive).at === 'local'
       : !store.isLiveSyncedDrive(drive);
   }
@@ -1126,7 +1142,7 @@ export class Collection {
       return;
     }
 
-    if (this.store.isForeignOriginSubject(this.server)) {
+    if (this.askedElsewhere) {
       await this.fetchPageFromServer(page);
 
       return;
@@ -1954,8 +1970,9 @@ export class Collection {
     const { serverReads } = this;
     const read = ++serverReads.started;
     const subject = this.buildSubject(page);
-    const resource =
-      await this.store.fetchResourceFromServer<Collections.Collection>(
+    this._serverQueries.add(subject);
+    const resource = await this.store
+      .fetchResourceFromServer<Collections.Collection>(
         subject,
         this.trustedServer
           ? {
@@ -1966,7 +1983,8 @@ export class Collection {
           : this.server !== this.store.getServerUrl()
             ? { ...options, drive: this.params.drive }
             : options,
-      );
+      )
+      .finally(() => this._serverQueries.delete(subject));
 
     if (!resource) {
       throw new Error('Invalid collection: resource does not exist');
@@ -2023,6 +2041,7 @@ export class Collection {
     // A read past its deadline goes on, and can answer after its replacement.
     if ((serverReads.filled.get(page) ?? 0) > read) return;
     serverReads.filled.set(page, read);
+    this.readRowsLeftOut(filteredMembers);
 
     // The answer is the store's copy of the query resource, shared by every
     // collection that asks the same question. Members added live are written
@@ -2057,6 +2076,36 @@ export class Collection {
       : totalMembers;
     this._totalMembersIsLowerBound = lowerBound;
     this._aggregates = readAggregates(resource);
+  }
+
+  /**
+   * Another server listed these members, but some did not come along: an older
+   * server sends none, and one without its Loro history is not kept. Start
+   * their reads before a list shows them, at the server of the drive. The
+   * placeholder keeps the row itself from asking the server in use.
+   */
+  private readRowsLeftOut(members: string[]): void {
+    const { drive } = this.params;
+    if (!drive || !this.askedElsewhere) return;
+
+    for (const subject of members) {
+      if (
+        !isAtomicIdentifier(subject) ||
+        this.isDestroyed(subject) ||
+        this.store.resources
+          .get(this.store.normalizeSubject(subject))
+          ?.getEntries().length
+      )
+        continue;
+
+      this.store
+        .fetchResourceFromServer(subject, {
+          drive,
+          trustedServer: this.trustedServer ? this.server : undefined,
+          setLoading: true,
+        })
+        .catch(() => undefined);
+    }
   }
 }
 

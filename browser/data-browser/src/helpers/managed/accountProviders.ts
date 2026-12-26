@@ -1,6 +1,7 @@
 import type { Agent } from '@tomic/lib';
 import { hasManagedApi, managedFetch } from './api';
 import { signAgentChallenge } from './agentProof';
+import { noteManagedSessionChanged } from './session';
 
 /** The "Continue with …" options, in the order they are shown. */
 export const SIGN_IN_PROVIDERS = [
@@ -107,17 +108,26 @@ export function emailSignInUrl(portalUrl: string, email: string): string {
   return url.toString();
 }
 
+export type SentAccountEmail = {
+  /** The link itself, where the service hands it out (local development). */
+  magicLink: string | null;
+  /** What makes the code in the email usable here and nowhere else, for
+   * `signInWithEmailCode`. Null from a service that mails only a link. A
+   * secret: keep it in memory, never log or store it. */
+  codeRequest: string | null;
+};
+
 /**
- * Email a sign-in link. It opens on the portal, which continues in this web
- * app (`web_app`; an older service ignores it and stays on its own page); this
- * page notices the session through the shared cookie. Returns
- * the link itself where the service hands it out (local development). Throws
- * a `BotCheckRequiredError` when only the portal can send it.
+ * Email a sign-in link and a code. The link opens on the portal, which
+ * continues in this web app (`web_app`; an older service ignores it and stays
+ * on its own page); this page notices the session through the shared cookie.
+ * The code is typed here. Throws a `BotCheckRequiredError` when only the
+ * portal can send the email.
  */
 export async function sendAccountEmailLink(
   email: string,
   agent?: Agent,
-): Promise<string | null> {
+): Promise<SentAccountEmail> {
   const proof = agent ? await proveAgent(agent) : null;
   const res = await managedFetch('/signup', {
     method: 'POST',
@@ -125,6 +135,7 @@ export async function sendAccountEmailLink(
     body: JSON.stringify({
       email: email.trim(),
       web_app: true,
+      code: true,
       ...(proof ? { agent: proof } : {}),
     }),
   });
@@ -141,7 +152,58 @@ export async function sendAccountEmailLink(
       : new Error(message);
   }
 
-  return typeof body?.magic_link === 'string' ? body.magic_link : null;
+  const text = (value: unknown) =>
+    typeof value === 'string' && value ? value : null;
+
+  return {
+    magicLink: text(body?.magic_link),
+    codeRequest: text(body?.code_request),
+  };
+}
+
+/** The code expired, was used, or was guessed wrong too often: typing it again
+ * cannot help, only a new email. The link in the old one may still work. */
+export class EmailCodeSpentError extends Error {
+  public override name = 'EmailCodeSpentError';
+}
+
+/**
+ * Sign in with the code from the email `sendAccountEmailLink` sent. Ends with
+ * the shared session cookie set, as the link does. Throws an error to show
+ * when the code is refused, an `EmailCodeSpentError` when it is no use anymore.
+ */
+export async function signInWithEmailCode(
+  codeRequest: string,
+  code: string,
+): Promise<void> {
+  const res = await managedFetch('/login/code', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code_request: codeRequest, code }),
+  }).catch(() => null);
+
+  if (!res?.ok) {
+    const body = await res?.json().catch(() => null);
+    // Outside the `throw`, where wuchale does not look for texts.
+    const fallback = !res
+      ? 'Could not reach your account. Check your connection and try again.'
+      : res.status === 401
+        ? 'That code is not right. Check the email and try again.'
+        : res.status === 410
+          ? 'This code no longer works. Ask for a new email.'
+          : 'Could not sign in with the code. Try again.';
+    // A refused code is told in the app's language; the service only knows
+    // English.
+    const refused = res?.status === 401 || res?.status === 410;
+    const message =
+      !refused && typeof body?.error === 'string' ? body.error : fallback;
+
+    throw res?.status === 410
+      ? new EmailCodeSpentError(message)
+      : new Error(message);
+  }
+
+  noteManagedSessionChanged();
 }
 
 const prices = new Map<string, Promise<string | undefined>>();

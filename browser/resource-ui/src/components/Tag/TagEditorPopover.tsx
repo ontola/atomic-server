@@ -26,7 +26,7 @@ import {
   InputWrapper,
 } from '@tomic/ui/components/forms/InputStyles';
 import { isOwnTerm } from '../../helpers/isOwnTerm.js';
-import { stringToSlug } from '../../helpers/stringToSlug.js';
+import { shortnameOf } from '../../helpers/stringToSlug.js';
 import { termLabel } from '../../helpers/termLabel.js';
 import { useDraftString } from '../../helpers/useDraftString.js';
 import { resourceTheme } from '../../theme.js';
@@ -221,7 +221,7 @@ async function saveTag(
 ): Promise<void> {
   if (name) {
     await tag.set(core.properties.name, name);
-    await tag.set(core.properties.shortname, stringToSlug(name));
+    await tag.set(core.properties.shortname, shortnameOf(name));
   }
 
   if (color) await tag.set(dataBrowser.properties.color, color);

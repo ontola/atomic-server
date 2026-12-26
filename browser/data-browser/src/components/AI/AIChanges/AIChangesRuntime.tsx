@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import styled from 'styled-components';
 import type { JSONContent } from '@tiptap/core';
-import { Button } from '@tomic/ui/components/Button';
 import { useResource, useStore, type Resource } from '@tomic/react';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import {
@@ -17,7 +16,6 @@ import {
   IconButtonVariant,
 } from '@tomic/ui/components/IconButton/IconButton';
 import { FaCheck, FaXmark } from 'react-icons/fa6';
-import { plural } from '@tomic/resource-ui/helpers/plural';
 import {
   hasDocumentContent,
   readDocumentV2TiptapJson,
@@ -165,6 +163,7 @@ export const AIChangesRuntime: React.FC<{
       reportAIEdit,
       revertResource,
       acceptChanges,
+      showReview: showDialog,
     });
 
     if (!hasReportedReadyRef.current) {
@@ -178,20 +177,13 @@ export const AIChangesRuntime: React.FC<{
     reportAIEdit,
     revertResource,
     acceptChanges,
+    showDialog,
     setValue,
     onRuntimeReady,
   ]);
 
   return (
     <>
-      {changes.length > 0 && (
-        <FloatingReviewEditsButton
-          onClick={() => {
-            showDialog();
-          }}
-          editCount={changes.length}
-        />
-      )}
       <Dialog {...dialogProps} width='80ch'>
         {dialogVisible && (
           <>
@@ -214,24 +206,6 @@ export const AIChangesRuntime: React.FC<{
         )}
       </Dialog>
     </>
-  );
-};
-
-interface FloatingReviewEditsButtonProps {
-  onClick: () => void;
-  editCount: number;
-}
-
-const FloatingReviewEditsButton: React.FC<FloatingReviewEditsButtonProps> = ({
-  onClick,
-  editCount,
-}) => {
-  return (
-    <FloatingWrapper>
-      <Button onClick={onClick}>
-        Review {editCount} {plural(editCount, ['edit', 'edits'])}
-      </Button>
-    </FloatingWrapper>
   );
 };
 
@@ -294,13 +268,6 @@ const ConfirmChangesButtons: React.FC<ConfirmChangesButtonsProps> = ({
     </Row>
   );
 };
-
-const FloatingWrapper = styled.div`
-  position: fixed;
-  bottom: 1rem;
-  right: 2rem;
-  z-index: 1000;
-`;
 
 const StyledResourceDiff = styled(ResourceDiff)`
   margin-top: 0.5rem;

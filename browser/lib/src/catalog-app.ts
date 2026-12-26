@@ -4,6 +4,7 @@ import { server } from './ontologies/server.js';
 import { Datatype } from './datatypes.js';
 import { isLoopbackHost } from './urls.js';
 import {
+  addAppColumns,
   createLocalFirstApp,
   describeApp,
   updateApp,
@@ -11,6 +12,8 @@ import {
   type LocalFirstApp,
 } from './plugin-app.js';
 import { pluginSchema } from './plugin-log.js';
+import { planRowSchema } from './app-columns.js';
+import type { OntologyInput } from './ontology-input.js';
 import type { JSONValue } from './value.js';
 import {
   ensureSchema,
@@ -31,8 +34,13 @@ import {
  * identity the New menu makes. The app then records where it came from, so the
  * catalog can say which version is installed and offer the next one.
  *
+ * An entry can also declare the columns of the app's rows (`app-schema`), so
+ * they are typed fields in the table and not JSON in one text property. A host
+ * from before that ignores it and makes rows with only a name.
+ *
  * Updating is `updateApp`: only the entry point's source changes, so the app's
- * rows, schema, identity and rights survive it.
+ * rows, identity and rights survive it. Columns the new version declares are
+ * added first; none is ever changed or removed.
  */
 
 const CATALOG = 'https://atomicdata.dev/integrations/properties/';
@@ -48,6 +56,7 @@ export const catalogAppProperties = {
   integrity: `${CATALOG}app-module-integrity`,
   rowName: `${CATALOG}app-row-name`,
   rowNamePlural: `${CATALOG}app-row-name-plural`,
+  rowSchema: `${CATALOG}app-schema`,
 } as const;
 
 /** One installable app, as a catalog entry describes it. */
@@ -63,6 +72,8 @@ export interface CatalogApp {
   /** `sha256-`, `sha384-` or `sha512-` followed by base64, as in SRI. */
   integrity: string;
   rowName?: { singular: string; plural: string };
+  /** The columns of its rows, checked. Its one class is the row class. */
+  rowSchema?: OntologyInput;
 }
 
 const asString = (value: unknown): string | undefined =>
@@ -123,6 +134,19 @@ export function parseCatalogApp(
     return undefined;
   }
 
+  const rowSchema = values[p.rowSchema] as OntologyInput | undefined;
+
+  if (rowSchema !== undefined) {
+    try {
+      planRowSchema(rowSchema);
+    } catch (error) {
+      // The entry just disappears from the page, so tell its author why.
+      console.warn(`Catalog app ${id} has an invalid app-schema:`, error);
+
+      return undefined;
+    }
+  }
+
   const singular = asString(values[p.rowName]);
   const plural = asString(values[p.rowNamePlural]);
 
@@ -135,6 +159,7 @@ export function parseCatalogApp(
     emoji: asString(values[p.emoji]),
     description: asString(values[p.description]),
     rowName: singular && plural ? { singular, plural } : undefined,
+    rowSchema,
   };
 }
 
@@ -346,14 +371,19 @@ export async function installCatalogApp(
     emoji: app.emoji,
     description: app.description,
     rowName: app.rowName,
+    rowSchema: app.rowSchema,
     source,
     values: provenanceValues(schema, { ...app, url: app.module }),
   });
 }
 
 /**
- * Moves an installed app to the catalog's version. Only the entry point's
- * source and the provenance change; rows, schema, identity and rights stay.
+ * Moves an installed app to the catalog's version. The entry point's source
+ * and the provenance change, and columns the version declares are added if the
+ * app lacks them; rows, identity and rights stay.
+ *
+ * The columns come first, so the new code never runs without them, and the
+ * version last, so an update that was cut off is offered again.
  */
 export async function updateCatalogApp(
   store: SchemaStore,
@@ -366,6 +396,7 @@ export async function updateCatalogApp(
 ): Promise<AppDescription> {
   const { drive, subject, app } = options;
   const source = await fetchCatalogAppModule(app, options.transport);
+  if (app.rowSchema) await addAppColumns(store, drive, subject, app.rowSchema);
   await updateApp(store, drive, { app: subject, source });
   // The person chose this version as a whole, whatever was there before.
   await store.notifyAppCodeSaved?.(subject, source);

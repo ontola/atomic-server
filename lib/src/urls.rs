@@ -27,6 +27,9 @@ pub const ONTOLOGY: &str = "https://atomicdata.dev/class/ontology";
 pub const ENDPOINT_RESPONSE: &str =
     "https://atomicdata.dev/ontology/server/class/endpoint-response";
 pub const TABLE: &str = "https://atomicdata.dev/classes/Table";
+pub const VIEW: &str = "https://atomicdata.dev/classes/View";
+pub const TABLE_VIEWS: &str = "https://atomicdata.dev/properties/table-views";
+pub const TABLE_DEFAULT_VIEW: &str = "https://atomicdata.dev/properties/table-default-view";
 pub const CONTACT: &str = "https://atomicdata.dev/classes/Contact";
 pub const PLUGIN: &str = "https://atomicdata.dev/classes/Plugin";
 pub const RELEASE: &str = "https://atomicdata.dev/classes/Release";
@@ -333,6 +336,17 @@ pub const DOMAINS: &str = "https://atomicdata.dev/properties/domains";
 pub const STANDARDS: &str = "https://atomicdata.dev/properties/standards";
 pub const EVIDENCE: &str = "https://atomicdata.dev/properties/evidence";
 pub const SUPPORT_TIER: &str = "https://atomicdata.dev/properties/supportTier";
+// ... for publication feeds (`/sync-feed`)
+/// A publication feed: its entries' records, numbered, for consumers that
+/// synchronise by cursor. Served at `/sync-feed/{id}`.
+pub const FEED: &str = "https://atomicdata.dev/classes/Feed";
+/// One published item of a [`FEED`], holding its current record.
+pub const FEED_ENTRY: &str = "https://atomicdata.dev/classes/FeedEntry";
+/// A feed entry's current record (JSON).
+pub const FEED_RECORD: &str = "https://atomicdata.dev/properties/feedRecord";
+/// JSON a feed adds to its service document (who publishes, licence, ...).
+pub const FEED_DESCRIPTION: &str = "https://atomicdata.dev/properties/feedDescription";
+
 // ... for ExternalApp (an app that uses a drive)
 pub const EXTERNAL_APP: &str = "https://atomicdata.dev/classes/ExternalApp";
 pub const HOMEPAGE: &str = "https://atomicdata.dev/properties/homepage";

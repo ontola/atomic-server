@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
@@ -11,6 +12,7 @@ class DeviceDataRemovedScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final t = tOf(context);
     // Apple does not want an app to quit itself.
     final canQuit = defaultTargetPlatform != TargetPlatform.iOS;
     return Scaffold(
@@ -21,22 +23,22 @@ class DeviceDataRemovedScreen extends StatelessWidget {
             Icon(Icons.check_circle_outline,
                 size: 48, color: theme.colorScheme.primary),
             const SizedBox(height: 16),
-            Text("This device's data is removed",
+            Text(t("This device's data is removed"),
                 style: theme.textTheme.headlineSmall),
             const SizedBox(height: 12),
             Text(
                 canQuit
-                    ? 'Close the app to finish. When you open it again, it '
-                        'starts as new.'
-                    : 'Close the app in the app switcher to finish. When you '
-                        'open it again, it starts as new.',
+                    ? t('Close the app to finish. When you open it again, it '
+                        'starts as new.')
+                    : t('Close the app in the app switcher to finish. When you '
+                        'open it again, it starts as new.'),
                 style: theme.textTheme.bodyLarge),
             if (canQuit) ...[
               const SizedBox(height: 24),
               FilledButton(
                 key: const Key('device-data-close-app'),
                 onPressed: () => exit(0),
-                child: const Text('Close the app'),
+                child: Text(t('Close the app')),
               ),
             ],
           ],

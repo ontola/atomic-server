@@ -26,6 +26,63 @@ school, a company or a community.
    Atomic asks before it adds the marketplace, because apps from it can be
    installed into their drives.
 
+### Give the rows columns
+
+A row of an app has only a name, unless you say what else it holds. Declare
+that instead of storing JSON in one text field. The person then sees real
+columns in the app's table and can sort, filter and edit them, and two people
+who change different fields of one row both keep their change.
+
+Add `app-schema` to the catalog entry. Its value is an ontology with exactly
+one class, the class of the app's rows, in the same format as `schema.ontology`
+in the manifest of a packaged plugin (`OntologyInput` in `@tomic/lib`):
+
+```json
+"https://atomicdata.dev/integrations/properties/app-schema": {
+  "shortname": "recipes",
+  "classes": [{
+    "shortname": "recipe",
+    "properties": [
+      { "shortname": "servings", "name": "Servings", "datatype": "https://atomicdata.dev/datatypes/integer" },
+      { "shortname": "ingredients", "name": "Ingredients", "datatype": "https://atomicdata.dev/datatypes/markdown" }
+    ],
+    "constraints": { "servings": { "minimum": 1 } }
+  }]
+}
+```
+
+The app finds its columns by shortname:
+
+```js
+const { table, rowClass } = await store.getData();
+const column = await store.getColumns(rowClass);
+await store.newResource({
+  parent: table,
+  isA: [rowClass],
+  propVals: {
+    'https://atomicdata.dev/properties/name': 'Lentil soup',
+    ...(column.servings ? { [column.servings]: 4 } : {}),
+  },
+});
+```
+
+Check that a column is there, as above. An older Atomic ignores `app-schema`,
+and then `getColumns` does not have the key.
+
+- Every row has a `name` already, so do not declare it.
+- Columns in the class's `requires` come before the name in the table, and a row
+  without a value for them is not saved. Require only what every row needs.
+- At most 50 properties and 64 KiB. An entry with an invalid `app-schema` is not
+  offered. The browser console says why.
+- A new version can add columns. They are added when a person updates the app,
+  and never required there, because the rows they have hold no value yet. So
+  an app should handle a row without one.
+- Never change the datatype of a column. Such an update is refused, also when
+  the person made a column with that shortname and another datatype. Add a new
+  column instead. Leaving a column out of a new version does not remove it.
+- If the person made the app's table use a class from somewhere else, an update
+  adds no columns to it.
+
 A packaged plugin (a zip with `plugin.json`, `ui.js` and maybe
 `plugin.wasm`, see [Creating plugins](creating-plugins.md)) gets an entry the
 same way, with `plugin-package` (the zip's URL) and

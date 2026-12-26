@@ -14,11 +14,15 @@ use crate::plugins::apply::ApplyOptions;
 use crate::plugins::js_runtime;
 use crate::plugins::plan::plan_verdict;
 use crate::plugins::run_log;
+use crate::plugins::run_places::{Place, WithoutHost};
 use crate::plugins::store_host::StoreApplyHost;
 
 /// How often to look for work. Well below the minimum interval a plugin may
 /// ask for, so a run is late by seconds rather than by a whole period.
 const TICK_SECONDS: u64 = 15;
+
+/// What a schedule or trigger says when the server stopped during its run.
+pub(crate) const INTERRUPTED: &str = "Run interrupted; reconcile its effects before reactivating";
 
 /// The source of a plugin, resolved through the drive's ontology.
 pub async fn plugin_source(store: &Db, drive: &str, plugin: &str) -> Option<String> {
@@ -148,19 +152,40 @@ pub async fn run_due(appstate: &AppState) -> usize {
                 }
             }
         }
+        // Before the run is claimed: a server that stops while this waits must
+        // not find an interrupted run when it starts again.
+        let Some(place) = super::run_places::take(&key.drive).await else {
+            // Stays due for the next tick.
+            continue;
+        };
+        // That can take a while. Changed or turned off meanwhile, or taken
+        // over by another node: the next tick looks again.
+        let unchanged = appstate
+            .store
+            .get_plugin_schedule(&key)
+            .is_ok_and(|stored| stored.as_ref() == Some(&schedule));
+        if !unchanged
+            || !appstate
+                .leases
+                .holds(&appstate.store, &key.drive, &key.plugin)
+                .await
+        {
+            continue;
+        }
         if !resuming {
             schedule.advance(now);
         }
         let run_at = schedule.last_run_at.unwrap_or(now);
         schedule.running = true;
-        schedule.last_error =
-            Some("Run interrupted; reconcile its effects before reactivating".into());
+        schedule.last_error = Some(INTERRUPTED.into());
         if let Err(error) = appstate.store.set_plugin_schedule(&key, &schedule) {
             tracing::warn!(plugin = %key.plugin, %error, "could not claim scheduled run");
             continue;
         }
 
-        match run_one(appstate, &key).await {
+        let outcome = run_one(appstate, &place, &key).await;
+        drop(place);
+        match outcome {
             Ok(verdict) if super::actions::waits(&verdict).is_some() => {
                 schedule.record_verdict(verdict);
                 schedule.next_run_at = now;
@@ -334,9 +359,11 @@ pub(crate) struct PreparedRun {
 }
 
 /// `what` names the consumer ("trigger", "schedule") in the error shown when
-/// nobody authorized its reads.
+/// nobody authorized its reads. `place` is the run's own: reading the manifest
+/// runs the source too.
 pub(crate) async fn prepare_run(
     appstate: &AppState,
+    place: &Place,
     drive: &str,
     plugin: &str,
     auto_apply: Option<&AutoApplyGrant>,
@@ -380,7 +407,7 @@ pub(crate) async fn prepare_run(
         plugin: plugin.to_string(),
         drive: drive.to_string(),
         for_agent: ForAgent::AgentSubject(agent.as_str().into()),
-        manifest: js_runtime::describe_manifest(&source).await?,
+        manifest: js_runtime::describe_manifest(WithoutHost::In(place), &source).await?,
     };
     host.validate_binding().await?;
     Ok(PreparedRun {
@@ -391,7 +418,11 @@ pub(crate) async fn prepare_run(
     })
 }
 
-async fn run_one(appstate: &AppState, key: &PluginScheduleKey) -> Result<String, String> {
+async fn run_one(
+    appstate: &AppState,
+    place: &Place,
+    key: &PluginScheduleKey,
+) -> Result<String, String> {
     let runtime = js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
 
     let schedule = appstate
@@ -406,6 +437,7 @@ async fn run_one(appstate: &AppState, key: &PluginScheduleKey) -> Result<String,
         host,
     } = prepare_run(
         appstate,
+        place,
         &key.drive,
         &key.plugin,
         schedule.auto_apply.as_ref(),
@@ -502,6 +534,27 @@ pub async fn latest_cursor(store: &Db, drive: &str, plugin: &str) -> Option<Stri
         })
         .max_by_key(|(at, _)| *at)
         .map(|(_, cursor)| cursor)
+}
+
+/// How much unattended plugin work is stored, for the log. Counts only.
+pub fn stored_work(store: &Db) -> String {
+    use atomic_lib::db::trees::Tree;
+    let count = |rows: atomic_lib::db::kv_store::KvIter| {
+        rows.map(|row| row.map(|_| 1))
+            .sum::<Result<usize, _>>()
+            .map_or("an unknown number of".to_string(), |n| n.to_string())
+    };
+    format!(
+        "{} schedules, {} triggers, {} syncs, {} background jobs",
+        count(store.kv.iter_tree(Tree::PluginSchedule)),
+        count(store.kv.iter_tree(Tree::PluginTrigger)),
+        count(
+            store
+                .kv
+                .scan_prefix(Tree::PluginMeta, super::sync_worker::PREFIX)
+        ),
+        super::background::granted(store),
+    )
 }
 
 /// Starts the loop. Does nothing but sleep on a server with no schedules.
@@ -616,6 +669,21 @@ mod tests {
             .is_none());
         assert!(journal.finished().unwrap().is_none());
         assert_eq!(children_named(&f, &f.drive, "Must stay absent").await, 0);
+    }
+
+    #[actix_rt::test]
+    async fn the_log_counts_stored_work_without_naming_it() {
+        let mut f = fixture("stored_plugin_work").await;
+        write_plugin(&mut f, "Counted").await;
+        assert_eq!(
+            stored_work(&f.appstate.store),
+            "0 schedules, 0 triggers, 0 syncs, 0 background jobs"
+        );
+        arm(&f, true).await;
+        assert_eq!(
+            stored_work(&f.appstate.store),
+            "1 schedules, 0 triggers, 0 syncs, 0 background jobs"
+        );
     }
 
     #[actix_rt::test]

@@ -33,23 +33,25 @@ concurrency:
 # retry after a red test suite.
 #
 # Flow:
-#   1. Pick runner — hosted control job selects the heavy CI runner
+#   1. Pick runner — control job selects the heavy CI runner
 #   2. Main (Mancave) XOR Main (GitHub) — one path, not failure-failover
-#   3. Main — hosted aggregator for the required status check
+#   3. Main — aggregator for the required status check
 #
 # Trusted heavy CI defaults to Mancave so its Dagger cache stays warm. The
-# selector and result jobs use hosted runners to avoid queueing a few seconds
-# of control work behind long Mancave builds. If Mancave is offline, heavy CI
-# queues; select github_hosted for one dispatched run, or set the repository-wide
-# CI_RUNNER_OVERRIDE = ["ubuntu-latest"] to explicitly use hosted runners.
+# selector and result jobs take any self-hosted Linux runner this repository may
+# use, not only the mac-linux group: hosted runners kept them waiting 20 to 40
+# minutes (2026-12-25). They check out nothing and need only bash and gh.
+# If the self-hosted runners are offline, the whole run queues; select
+# github_hosted for one dispatched run, or set the repository-wide
+# CI_RUNNER_OVERRIDE = ["ubuntu-latest"], to put every job on hosted runners.
 # Deployments retain their existing runners.
 #
 # The old variable name, CI_RUNNER, is set to ["ubuntu-latest"] on purpose.
 # Branches cut before #1661 carry a main.yml that runs on every push and reads
 # CI_RUNNER, so that setting sends their runs to hosted runners, not Mancave.
 #
-# SECURITY: this workflow has no pull_request trigger. `pick` sends PR events to
-# hosted runners in case one is added here, but that only covers this file as it
+# SECURITY: this workflow has no pull_request trigger. If one is added here, PR
+# events run on hosted runners only, but that only covers this file as it
 # stands in this repository. Which runs from forks may start, and on which
 # runners, is governed by the repository's Actions approval setting and by the
 # runner group's repository and workflow access.
@@ -59,7 +61,15 @@ name: "Main pipeline: build, lint, test"
 jobs:
   pick:
     name: Pick runner
-    runs-on: ubuntu-latest
+    # Hosted in the same cases as the `pick` step below, for untrusted code and
+    # for when the self-hosted runners are offline.
+    runs-on: >-
+      ${{ fromJSON((github.event_name == 'pull_request' ||
+                   github.event_name == 'pull_request_target' ||
+                   (github.event_name == 'workflow_dispatch' && inputs.github_hosted) ||
+                   vars.CI_RUNNER_OVERRIDE == '["ubuntu-latest"]')
+                  && '["ubuntu-latest"]' || '["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 5
     permissions:
       contents: read
     outputs:
@@ -389,7 +399,14 @@ jobs:
     name: Main
     needs: [pick, mancave, github, downstream-saas]
     if: always() && needs.pick.result == 'success'
-    runs-on: ubuntu-latest
+    # Same choice as `pick`.
+    runs-on: >-
+      ${{ fromJSON((github.event_name == 'pull_request' ||
+                   github.event_name == 'pull_request_target' ||
+                   (github.event_name == 'workflow_dispatch' && inputs.github_hosted) ||
+                   vars.CI_RUNNER_OVERRIDE == '["ubuntu-latest"]')
+                  && '["ubuntu-latest"]' || '["self-hosted","Linux","X64"]') }}
+    timeout-minutes: 5
     steps:
       - name: Resolve runner outcome
         run: |

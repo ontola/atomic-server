@@ -215,7 +215,7 @@ pub async fn ls<B: Backend>(
     Ok(())
 }
 
-const VIEW: &str = "https://atomicdata.dev/classes/View";
+const VIEW: &str = urls::VIEW;
 
 /// A `{@id, name, class}` row of `ls` or `search`, for a person.
 pub fn listing_line(row: &Value) -> String {

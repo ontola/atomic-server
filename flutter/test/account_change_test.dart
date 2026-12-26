@@ -1,0 +1,215 @@
+import 'dart:async';
+
+import 'package:atomic_app/atomic/accounts.dart';
+import 'package:atomic_app/atomic/session.dart';
+import 'package:atomic_app/main.dart';
+import 'package:atomic_app/screens/login_screen.dart';
+import 'package:atomic_chat/atomic_chat.dart' show AppShell;
+import 'package:atomic_sync_flutter/bridge/api/simple/types.dart';
+import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'accounts_fakes.dart';
+
+final _a = testSecret(1);
+final _b = testSecret(2);
+final _c = testSecret(3);
+String _subject(String secret) => shared.parsePastedSecret(secret)!.subject;
+
+/// The bridge, as far as signing in needs it.
+class _Bridge implements RustLibApi {
+  String? active;
+  String? drive;
+
+  String? failFor;
+
+  /// Set: signing in waits for it.
+  Completer<void>? slow;
+
+  @override
+  dynamic noSuchMethod(Invocation call) {
+    final args = call.namedArguments;
+    switch (call.memberName) {
+      case #crateApiSimpleAgentGetActiveAgent:
+        final secret = active;
+        return Future<AgentInfo?>.value(secret == null
+            ? null
+            : AgentInfo(
+                secret: secret, subject: _subject(secret), publicKey: ''));
+      case #crateApiSimpleSyncResumeAppSession:
+        return () async {
+          await slow?.future;
+          active = args[#secret] as String;
+          if (active == failFor) throw StateError('no');
+          drive = args[#driveHint] as String? ?? 'did:ad:home';
+          return 'ok';
+        }();
+      case #crateApiSimpleAgentClearAgent:
+        active = null;
+        return Future<void>.value();
+      case #crateApiSimpleDriveGetActiveDrive:
+        return drive;
+      case #crateApiSimpleSyncDriveServer:
+        return null;
+      case #crateApiAssistantHasOnboardingBoard:
+      case #crateApiAssistantSyncOnboarding:
+        return Future.value(false);
+      case #crateApiSimpleDriveListDrives:
+        return Future.value(<String>[]);
+      case #crateApiSimpleResourceGetProperty:
+        return Future.value(args[#subject] == drive ? 'Drive' : '');
+      case #crateApiSimpleSyncCloseWsSync:
+      case #crateApiSimpleStoreFlushDb:
+      case #crateApiAssistantWarmSearch:
+      case #crateApiSimplePresenceSetPresence:
+      case #crateApiSimplePresenceClearPresence:
+        return Future<void>.value();
+      case #crateApiSimplePresencePresenceRevision:
+        return BigInt.zero;
+    }
+    if ('${call.memberName}'.contains('AssistantList')) {
+      return Future.value('[]');
+    }
+    // The home shows without the rest.
+    return Future<Never>.error(UnimplementedError('${call.memberName}'))
+      ..ignore();
+  }
+}
+
+/// The whole app, on a bridge without a store. One test: the queues of
+/// `Accounts` and of the server session live as long as the app does, and do
+/// not run on in the zone of another widget test.
+void main() {
+  testWidgets('another account starts the app over, whatever is open',
+      (tester) async {
+    final bridge = _Bridge();
+    RustLib.initMock(api: bridge);
+    SharedPreferences.setMockInitialValues({});
+    AtomicSession.resetForTest();
+    FakeKeychain().install();
+    await AtomicSession.save(serverUrl: '', secret: _a, drive: 'did:ad:a');
+    await AtomicSession.archivePreviousSecret(_b);
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+
+    Future<void> settle() async {
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await tester.pumpWidget(const AtomicApp());
+    await settle();
+
+    AppShell shell() =>
+        tester.widget<AppShell>(find.byType(AppShell, skipOffstage: false));
+    NavigatorState root() =>
+        tester.state<NavigatorState>(find.byType(Navigator).first);
+    void open(Widget page) =>
+        unawaited(root().push(MaterialPageRoute<void>(builder: (_) => page)));
+    final row = find.byType(shared.AccountRow);
+    Future<void> openSheet() async {
+      shell().switchAccount!();
+      await settle();
+      expect(row, findsOneWidget);
+    }
+
+    // The sheet goes while the switch runs.
+    var before = shell();
+    await openSheet();
+    bridge.slow = Completer<void>();
+    await tester.tap(row);
+    await settle();
+    root().pop();
+    await settle();
+    expect(shell().key, before.key);
+    bridge.slow!.complete();
+    await settle();
+    expect(bridge.active, _b);
+    expect(shell().key, isNot(before.key));
+    expect(shell().api, isNot(same(before.api)));
+    // What still runs for the account before writes nothing as this one.
+    await expectLater(before.api.newChat('x'), throwsStateError);
+    await expectLater(
+        before.api.addMessage('c', 'user', 'x'), throwsStateError);
+    await expectLater(before.api.runShell('ls'), throwsStateError);
+    await expectLater(before.api.embedCall('commit', '[]'), throwsStateError);
+
+    // No tap and no back gets through meanwhile, and every page closes.
+    before = shell();
+    open(const Text('a page of b'));
+    await settle();
+    await openSheet();
+    bridge.slow = Completer<void>();
+    await tester.tap(row);
+    await settle();
+    await tester.binding.handlePopRoute();
+    await tester.tapAt(const Offset(20, 20));
+    await settle();
+    expect(row, findsOneWidget);
+    bridge.slow!.complete();
+    await settle();
+    expect(bridge.active, _a);
+    expect(row, findsNothing);
+    expect(find.text('a page of b'), findsNothing);
+    expect(shell().key, isNot(before.key));
+
+    // A failed switch leaves the app as it was, and usable.
+    before = shell();
+    bridge.failFor = _b;
+    await openSheet();
+    await tester.tap(row);
+    await settle();
+    expect(bridge.active, _a);
+    expect(shell().key, before.key);
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect(row, findsNothing);
+    await expectLater(
+        before.api.runShell('ls'), throwsA(isNot(isA<StateError>())));
+    bridge.failFor = null;
+
+    // Added next to it.
+    before = shell();
+    await openSheet();
+    await tester.tap(find.text('Add account'));
+    await settle();
+    await tester.tap(find.text('Sign in with a secret'));
+    await settle();
+    await tester.enterText(find.byKey(const ValueKey('signin-secret')), _c);
+    await tester.tap(find.text('Sign in'));
+    await settle();
+    expect(bridge.active, _c);
+    expect(find.byType(LoginScreen), findsNothing);
+    expect(shell().key, isNot(before.key));
+
+    Accounts.instance
+        .arrived(const AccountSwitch(broughtAlong: ['My drive', 'Shared']));
+    await tester.pump();
+    expect(find.text('Added to your account: "My drive" and "Shared".'),
+        findsOneWidget);
+
+    // Signed out, from a page that may be gone by then.
+    open(const Text('a page of c'));
+    await settle();
+    unawaited(Accounts.instance.signOut(keep: false));
+    await settle();
+    expect(find.text('a page of c'), findsNothing);
+    expect(find.byType(AppShell), findsNothing);
+    expect(bridge.active, isNull);
+    await tester.tap(row.first);
+    await settle();
+    expect(bridge.active, anyOf(_a, _b));
+    expect(find.byType(AppShell), findsOneWidget);
+    // It can write: the bridge refuses here, not the account check.
+    await expectLater(
+        shell().api.runShell('ls'), throwsA(isNot(isA<StateError>())));
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(minutes: 5));
+  });
+}

@@ -87,6 +87,19 @@ describe('app preferences', () => {
     expect(appPreferences(storage, 'app', 'alice').all()).toEqual({});
   });
 
+  it('gives back what is no text as it was', () => {
+    const storage = browserStorage();
+    const kept = {
+      work: 30,
+      sound: false,
+      rounds: [8, 'x'],
+      ui: { big: true },
+    };
+    for (const [key, value] of Object.entries(kept))
+      appPreferences(storage, 'app', 'alice').set(key, value);
+    expect(appPreferences(storage, 'app', 'alice').all()).toEqual(kept);
+  });
+
   it('preserves accepted values if a write exceeds the allowance', () => {
     const preferences = appPreferences(browserStorage(), 'app', 'alice');
     preferences.set('__proto__', 'ordinary text');
@@ -121,7 +134,12 @@ describe('app preferences', () => {
     expect(preferences.all()).toEqual(accepted);
     expect(() => preferences.set('', 'value')).toThrow('key');
     expect(() => preferences.set('x'.repeat(129), 'value')).toThrow('key');
-    expect(() => preferences.set('invalid', 42)).toThrow('value');
+    expect(() => preferences.set('invalid', undefined)).toThrow(
+      /value: it takes text, a number, .* This was undefined/,
+    );
+    expect(() => preferences.set('long', ['x'.repeat(16_384)])).toThrow(
+      'at most 16384 characters',
+    );
     expect(preferences.all()).toEqual(accepted);
   });
 

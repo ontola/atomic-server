@@ -73,13 +73,13 @@ const languages: Array<{
     labels: {
       account: 'Profiel en account',
       settings: 'Instellingen',
-      drives: 'Mijn schijven',
+      drives: 'Mijn drives',
       name: 'Je naam',
       profile: 'Meer profielvelden',
       signOut: 'Uitloggen',
       personalBadge: 'Persoonlijk',
       appearance: 'Uiterlijk',
-      switchDrive: 'Van schijf wisselen',
+      switchDrive: 'Van drive wisselen',
     },
   },
   {

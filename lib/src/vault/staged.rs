@@ -131,7 +131,7 @@ pub(super) struct Staged {
     /// The drive being restored, when the import is held to one: what is
     /// staged is in it, also when its parent is staged too and the store
     /// cannot tell yet.
-    drive: Option<String>,
+    pub drive: Option<String>,
     /// Subjects deleted on this device between the merge and the write. They
     /// stay deleted.
     pub deleted_here: BTreeSet<String>,
@@ -335,6 +335,9 @@ pub(super) async fn write_rows(
     let written = store
         .persist_replicated_resources_prepared(rows, false, drive)
         .await?;
+    if let Some(drive) = drive {
+        crate::sync::ws_apply::forget_found(store, drive)?;
+    }
     if let Some(subject) = revived {
         crate::sync::tombstones::clear_tombstone(store, subject);
     }

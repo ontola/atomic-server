@@ -10,32 +10,26 @@ import {
   type PropsWithChildren,
 } from 'react';
 import { styled } from 'styled-components';
-import type { AppOutcome } from './AppFrame';
-import { CHECK_NO_DATA_MESSAGE } from './checkBridge';
+import { useStore, type Store } from '@tomic/react';
+import type { AppVerdict, FrameCheck } from './appCheck';
+import type { TryReport, TryStep } from './appTry';
+import type { CheckedApp } from './checkBridge';
 
 // The sandboxed app host is only needed while a check runs, so it loads then.
 const AppFrame = lazy(() =>
   import('./AppFrame').then(m => ({ default: m.AppFrame })),
 );
 
-/**
- * How long to wait before calling it inconclusive.
- *
- * An app that has not rendered in this long is not necessarily broken — it may
- * be waiting on a slow query — so the verdict says "could not tell", never
- * "failed". Reporting a slow app as broken would send a model off rewriting
- * code that works.
- */
-const VERDICT_TIMEOUT_MS = 8000;
-
-export type AppVerdict =
-  | { verdict: 'renders'; children: number }
-  | { verdict: 'broken'; message: string; stack?: string }
-  | { verdict: 'unknown'; message: string };
-
 interface AppVerifierValue {
   /** Opens an app out of sight and reports how it went. */
   verifyApp: (app: string, drive: string) => Promise<AppVerdict>;
+  /** Takes steps in an app, the same way, and reports what came of them. */
+  tryApp: (
+    app: string,
+    drive: string,
+    steps: TryStep[],
+    signal?: AbortSignal,
+  ) => Promise<TryReport>;
 }
 
 const AppVerifierContext = createContext<AppVerifierValue>({
@@ -43,98 +37,114 @@ const AppVerifierContext = createContext<AppVerifierValue>({
     verdict: 'unknown',
     message: 'No verifier is mounted.',
   }),
+  tryApp: async () => ({
+    tried: 'unknown',
+    steps: [],
+    error: 'No verifier is mounted.',
+  }),
 });
 
 export const useAppVerifier = () => useContext(AppVerifierContext);
 
 /**
- * Runs an app once, off-screen, and says whether it worked.
+ * Runs an app once, off-screen, uses it, and says whether it worked.
  *
  * This exists because a model that has just written an app has no way to look
  * at it. It can read back what it saved, but not whether the code runs — and
  * the failures that matter most (a typo, a property that does not exist, a
- * view that renders nothing) are all invisible until something executes it.
+ * view that renders nothing, a button that throws) are all invisible until
+ * something executes it.
  *
  * The code is real and so is its sandbox, but it runs without data: nobody has
- * read this code yet, so its requests are answered by `answerWithoutData`
- * rather than the store. Lists come back empty, as for a new app with no rows;
- * reading one resource and every write are refused. An app that stops on such
- * a refusal is reported as "could not tell", not as broken: the check found no
- * fault in it, only that it wants data to open.
+ * read this code yet. It gets definitions (`readCheckedApp`) and a store that
+ * is gone when the check is (`checkBridge.ts`). What it cannot do for that
+ * reason is reported as "could not tell", not as broken.
  */
 export function AppVerifierProvider({
   children,
 }: PropsWithChildren): React.JSX.Element {
-  const [running, setRunning] = useState<{ app: string; drive: string }>();
-  const settle = useRef<(verdict: AppVerdict) => void>(undefined);
+  const store = useStore();
+  const [running, setRunning] = useState<{
+    app: string;
+    drive: string;
+    check: FrameCheck;
+    /** Another one is another frame, also for the same app. */
+    frame: number;
+  }>();
+  const frames = useRef(0);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
 
-  const finish = useCallback((verdict: AppVerdict) => {
-    const resolve = settle.current;
-    settle.current = undefined;
-    setRunning(undefined);
-    resolve?.(verdict);
-  }, []);
-
-  const verifyApp = useCallback(
-    (app: string, drive: string): Promise<AppVerdict> => {
-      // One at a time. The alternative is a frame per call, and a model that
-      // creates three apps would run three at once for no benefit.
-      if (settle.current) {
-        return Promise.resolve({
-          verdict: 'unknown' as const,
-          message: 'Another app is being checked.',
-        });
-      }
-
-      return new Promise<AppVerdict>(resolve => {
-        const timer = setTimeout(() => {
-          finish({
-            verdict: 'unknown',
-            message:
-              'The app had not finished rendering after 8 seconds. It may be slow rather than broken.',
-          });
-        }, VERDICT_TIMEOUT_MS);
-
-        settle.current = verdict => {
-          clearTimeout(timer);
-          resolve(verdict);
-        };
-
-        setRunning({ app, drive });
+  /** One at a time: a frame per call would run three for a model that makes
+   *  three apps at once, for no benefit. */
+  const inTurn = useCallback(
+    <T,>(
+      app: string,
+      drive: string,
+      use: (known: CheckedApp, show: (check: FrameCheck) => void) => Promise<T>,
+    ): Promise<T> => {
+      const turn = queue.current.then(async () => {
+        try {
+          return await use(await readKnown(store, app, drive), check =>
+            setRunning({ app, drive, check, frame: ++frames.current }),
+          );
+        } finally {
+          setRunning(undefined);
+        }
       });
+      queue.current = turn.catch(() => undefined);
+
+      return turn;
     },
-    [finish],
+    [store],
   );
 
-  const onOutcome = useCallback(
-    (outcome: AppOutcome) => {
-      if (outcome.ok) {
-        finish({ verdict: 'renders', children: outcome.children });
+  const verifyApp = useCallback(
+    async (app: string, drive: string) => {
+      const { AppCheck } = await import('./appCheck');
 
-        return;
-      }
-
-      finish(verdictOfFailure(outcome.message, outcome.stack));
+      return inTurn(
+        app,
+        drive,
+        (known, show) =>
+          new Promise<AppVerdict>(resolve =>
+            show(new AppCheck(known, resolve)),
+          ),
+      );
     },
-    [finish],
+    [inTurn],
+  );
+
+  const tryApp = useCallback(
+    async (
+      app: string,
+      drive: string,
+      steps: TryStep[],
+      signal?: AbortSignal,
+    ) => {
+      const { AppTry } = await import('./appTry');
+
+      return inTurn(app, drive, (known, show) =>
+        new AppTry(known, steps, show).run(signal),
+      );
+    },
+    [inTurn],
   );
 
   return (
-    <AppVerifierContext.Provider value={{ verifyApp }}>
+    <AppVerifierContext.Provider value={{ verifyApp, tryApp }}>
       {children}
       {running && (
         // Off-screen rather than `display: none`: a hidden frame is allowed to
         // skip layout entirely, and an app that measures anything would see
         // zeroes and take a path nobody will ever take in real use.
-        <OffScreen aria-hidden>
+        // Inert, so that it does not take the focus from who is typing.
+        <OffScreen aria-hidden inert>
           <Suspense fallback={null}>
             <AppFrame
-              key={`${running.app}-${running.drive}`}
+              key={running.frame}
               app={running.app}
               drive={running.drive}
-              onOutcome={onOutcome}
-              silent
-              withoutData
+              check={running.check}
             />
           </Suspense>
         </OffScreen>
@@ -143,17 +153,14 @@ export function AppVerifierProvider({
   );
 }
 
-/** What a failed run means: broken, unless it only failed for lack of data. */
-export function verdictOfFailure(message: string, stack?: string): AppVerdict {
-  if (message.includes(CHECK_NO_DATA_MESSAGE)) {
-    return {
-      verdict: 'unknown',
-      message:
-        'The app loaded, then asked for data or tried to write while opening. The check runs without data, so it could not tell whether the app works beyond that point. No error was found in the code that ran before it.',
-    };
-  }
+/** Reads what a check may know before there is a frame to know it. */
+async function readKnown(store: Store, app: string, drive: string) {
+  const { readCheckedApp } = await import('./readCheckedApp');
 
-  return { verdict: 'broken', message, stack };
+  return readCheckedApp(store, app, drive).catch(() => ({
+    app,
+    resources: {},
+  }));
 }
 
 const OffScreen = styled.div`

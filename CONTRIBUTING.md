@@ -180,7 +180,9 @@ it records why. This repo differs from them in two places (#3008):
 Debug builds of the Flutter Android app follow the guidelines: every build
 not signed with the Play upload key (debug, profile, and a local release
 build) is `io.ontola.atomic.debug` and is called "atomic.place (debug)"
-(`flutter/android/app/build.gradle`).
+(`flutter/android/app/build.gradle`). The iOS app does the same for its debug
+and profile builds. A release build keeps the store identity, because that is
+the configuration TestFlight uses (`flutter/ios/Runner.xcodeproj`).
 
 ### Pre-commit checks
 

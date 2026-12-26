@@ -17,8 +17,6 @@ const CURVE_SEGMENTS = 24;
 /** A bend this small (canvas units) counts as straight. */
 const BEND_EPSILON = 0.5;
 
-export const isShape = (el: CanvasStroke): boolean => el.kind === 'shape';
-
 const shapeCenter = (el: CanvasStroke): Pt => [
   el.path[0][0] + (el.w ?? 0) / 2,
   el.path[0][1] + (el.h ?? 0) / 2,
@@ -330,52 +328,5 @@ export function deleteElements(
         ...(to && !gone.has(to) ? { to } : {}),
       },
     ];
-  });
-}
-
-/**
- * Copies of the elements at `indices`, moved by `(dx, dy)`, with fresh ids.
- * Arrows copied together with their shapes bind to the copies; an arrow whose
- * shape is not copied stays where it was drawn, unbound.
- */
-export function duplicateElements(
-  list: CanvasStroke[],
-  indices: number[],
-  dx: number,
-  dy: number,
-  newId: () => string,
-): CanvasStroke[] {
-  const placed = resolveArrows(list);
-  const ids = new Map<string, string>();
-
-  for (const i of indices) {
-    const id = list[i]?.id;
-
-    if (id) ids.set(id, newId());
-  }
-
-  const move = (p: Pt): Pt => [p[0] + dx, p[1] + dy];
-
-  return indices.flatMap(i => {
-    const el = placed[i];
-
-    if (!el) return [];
-
-    const copy: CanvasStroke = { ...el, path: el.path.map(move) };
-
-    if (el.id) copy.id = ids.get(el.id);
-
-    if (el.kind === 'arrow') {
-      const from = el.from ? ids.get(el.from) : undefined;
-      const to = el.to ? ids.get(el.to) : undefined;
-
-      delete copy.from;
-      delete copy.to;
-
-      if (from) copy.from = from;
-      if (to) copy.to = to;
-    }
-
-    return [copy];
   });
 }

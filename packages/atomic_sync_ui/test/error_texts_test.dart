@@ -1,0 +1,49 @@
+import 'dart:io';
+
+import 'package:atomic_sync_ui/atomic_sync_ui.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// The Dart sources of the packages and the app, with adjacent string literals
+/// joined, so that a sentence split over lines is found.
+String _sources() {
+  final root = Directory.current.parent.parent.path;
+  final dirs = [
+    for (final d in Directory('$root/packages').listSync())
+      if (d is Directory) Directory('${d.path}/lib'),
+    Directory('$root/flutter/lib'),
+  ];
+  return [
+    for (final dir in dirs)
+      if (dir.existsSync())
+        for (final f in dir.listSync(recursive: true))
+          if (f is File &&
+              f.path.endsWith('.dart') &&
+              !f.path.endsWith('error_texts.dart') &&
+              !f.path.endsWith('translations.g.dart'))
+            f.readAsStringSync(),
+  ]
+      .join('\n')
+      .replaceAll(RegExp(r'''(['"])\s*\n\s*\1'''), '')
+      .replaceAll(r'\u2019', '’')
+      .replaceAll(r"\'", "'");
+}
+
+void main() {
+  test('every listed error sentence is still in the source', () {
+    final source = _sources();
+    expect(
+        errorTexts(tEn).where((text) => !source.contains(text)), isEmpty);
+  });
+
+  test('a known sentence is translated, also with a detail or a prefix', () {
+    final nl = tFor('nl');
+    final failed = nl('The backup failed');
+    expect(failed, isNot('The backup failed'));
+    expect(shownError(nl, Exception('The backup failed')), failed);
+    expect(shownError(nl, 'The backup failed (503)'), '$failed (503)');
+    expect(shownError(nl, 'Alice: The backup failed'), 'Alice: $failed');
+    expect(shownError(nl, 'Disk quota: 12'), 'Disk quota: 12');
+    expect(shownError(tEn, 'The backup failed (503)'),
+        'The backup failed (503)');
+  });
+}

@@ -13,6 +13,7 @@ use super::store::{MemoryVaultStore, VaultObjectStore};
 use super::sync::*;
 use crate::db::Db;
 use crate::errors::AtomicResult;
+use crate::resources::Resource;
 use crate::storelike::Storelike;
 use crate::Subject;
 use std::collections::BTreeMap;
@@ -2663,12 +2664,9 @@ async fn a_checkpoint_covers_nothing_over_one_it_has_not_seen() {
 async fn an_entry_that_leaves_the_drive_is_undone_before_the_write() {
     let vault = MemoryVaultStore::new();
     let (a, drive, note) = a_written_lane("leaves_drive", &vault).await;
-    a.set(
-        &note,
-        crate::urls::DRIVE_PROP,
-        crate::Value::AtomicUrl("atomic:elsewhere".to_string().into()),
-    )
-    .await;
+    // By its stamp it is a drive of its own now.
+    let own = crate::Value::AtomicUrl(note.as_str().into());
+    a.set(&note, crate::urls::DRIVE_PROP, own).await;
     a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
 
     let fresh = Device::new("leaves_drive_fresh", 'f').await;
@@ -3140,4 +3138,260 @@ async fn a_first_checkpoint_that_lacks_something_covers_nothing() {
     let pack = open_pack(&vault, &summary.object_key);
     assert_eq!((summary.coverage, summary.contains), Default::default());
     assert_eq!((pack.coverage, pack.contains), Default::default());
+}
+
+/// Which of `subjects` a query for `drive` lists: one on the `drive` property,
+/// one answered from the property index, and one from a sorted query's own
+/// index. All that apply have to agree: a sorted query for a drive that is not
+/// on the device lists what it finds, whatever drive that is in.
+async fn listed_in(db: &Db, drive: &str, subjects: &[&String]) -> Vec<bool> {
+    use crate::storelike::Query;
+    let is_folder = || {
+        let mut query = Query::new_prop_val(crate::urls::IS_A, FOLDER);
+        query.drive = Some(drive.into());
+        query
+    };
+    let mut sorted = is_folder();
+    sorted.sort_by = Some(crate::urls::NAME.into());
+    let mut queries = vec![
+        Query::new_prop_val(crate::urls::DRIVE_PROP, drive),
+        is_folder(),
+    ];
+    if db.get_resource_shallow(&drive.into()).is_ok() {
+        queries.push(sorted);
+    }
+    let mut answers = Vec::new();
+    for query in queries {
+        let found = db.query(&query).await.unwrap().subjects;
+        let hits = subjects.iter().map(|subject| {
+            let hits = found.iter().filter(|s| s.pure_id() == **subject).count();
+            assert!(hits < 2, "{subject} is listed {hits} times");
+            hits == 1
+        });
+        answers.push(hits.collect::<Vec<_>>());
+    }
+    assert!(answers.iter().all(|a| *a == answers[0]), "{answers:?}");
+    answers.remove(0)
+}
+
+/// A folder with a child and a grandchild, made in drive A and moved to drive
+/// B with a signed commit. Returns both drives and the three subjects.
+async fn moved_folder(device: &Device) -> (String, String, [String; 3]) {
+    let db = &device.db;
+    let (_agent, old) = db.setup("bob").await.unwrap();
+    let new = db.create_drive("B").await.unwrap();
+    let make = |parent: String, name: &'static str| async move {
+        db.create_resource(FOLDER, &parent, name, None)
+            .await
+            .unwrap()
+    };
+    let folder = make(old.clone(), "folder").await;
+    let child = make(folder.clone(), "child").await;
+    let grandchild = make(child.clone(), "grandchild").await;
+    move_signed(db, &folder, &new).await;
+    for (subject, drive) in [(&folder, &new), (&child, &old), (&grandchild, &old)] {
+        assert_eq!(
+            &device.value(subject, crate::urls::DRIVE_PROP).await,
+            drive,
+            "the move writes the folder alone"
+        );
+    }
+    (old, new, [folder, child, grandchild])
+}
+
+async fn move_signed(db: &Db, subject: &str, parent: &str) {
+    let mut moved = db.get_resource(&subject.into()).await.unwrap();
+    let parent = crate::Value::AtomicUrl(parent.into());
+    moved
+        .set_unsafe(crate::urls::PARENT.into(), parent)
+        .unwrap();
+    moved.save_locally(db).await.unwrap();
+}
+
+/// Store `subjects` on another device as they are now.
+async fn hand_over(from: &Db, to: &Db, subjects: &[&String]) {
+    for subject in subjects {
+        let row = from.get_resource(&subject.as_str().into()).await.unwrap();
+        to.add_resource_opts(&row, false, true, true).await.unwrap();
+    }
+}
+
+/// One pull held to `drive`: the number of objects it downloaded.
+async fn pull_into(device: &Device, vault: &MemoryVaultStore, drive: &str) -> usize {
+    let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
+    let state = read_lane_state(&device.db, PSEUDONYM, &device.lane);
+    let plan = plan_pull(&state, &device.lane, &BTreeMap::new(), &keys, 0, &[]);
+    let lane = Some((PSEUDONYM, device.lane.as_str()));
+    let drive = Some(Subject::from(drive));
+    import_vault_objects_into(
+        &device.db,
+        &key(),
+        vault,
+        &plan.objects,
+        lane,
+        drive.as_ref(),
+    )
+    .await
+    .unwrap();
+    plan.objects.len()
+}
+
+/// Moving a folder to another drive writes the folder alone: what is in it
+/// keeps the `drive` stamp of the old drive. A restore of the new drive brings
+/// all of it back and lists it in the new drive only.
+#[tokio::test]
+async fn a_folder_moved_from_another_drive_is_restored_with_its_contents() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("moved_folder_a", 'a').await;
+    let (old, new, made) = moved_folder(&a).await;
+    let drive = Subject::from(new.as_str());
+    let made = made.each_ref();
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+
+    for with_old in [false, true] {
+        let name = format!("moved_folder_fresh_{with_old}");
+        let fresh = Device::new(&name, 'f').await;
+        if with_old {
+            hand_over(&a.db, &fresh.db, &[&old]).await;
+        }
+        // Asked before, so the restore has to keep the answers up to date.
+        listed_in(&fresh.db, &old, &made).await;
+        listed_in(&fresh.db, &new, &made).await;
+        assert!(pull_into(&fresh, &vault, &new).await > 0);
+        for (subject, name) in made.into_iter().zip(["folder", "child", "grandchild"]) {
+            let held = fresh.db.get_resource(&subject.as_str().into()).await;
+            assert!(held.is_ok(), "{name} is not restored");
+        }
+        assert_eq!(listed_in(&fresh.db, &new, &made).await, [true; 3]);
+        assert_eq!(listed_in(&fresh.db, &old, &made).await, [false; 3]);
+    }
+}
+
+/// The same, going on from there: an edit and a new item in the folder arrive
+/// with one pull, the next finds nothing to download, and neither device has
+/// anything to upload that it did not write.
+#[tokio::test]
+async fn pulls_go_on_after_restoring_a_folder_moved_from_another_drive() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("moved_folder_on_a", 'a').await;
+    let (old, new, made) = moved_folder(&a).await;
+    let drive = Subject::from(new.as_str());
+    let [folder, child, grandchild] = made.each_ref();
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    let fresh = Device::new("moved_folder_on_fresh", 'f').await;
+    fresh.db.setup("alice").await.unwrap();
+    hand_over(&a.db, &fresh.db, &[&old]).await;
+    listed_in(&fresh.db, &old, &made.each_ref()).await;
+    pull_into(&fresh, &vault, &new).await;
+    assert_eq!(pull_into(&fresh, &vault, &new).await, 0);
+
+    // An edit below, and a new item there.
+    a.rename(child, "renamed").await;
+    let added =
+        a.db.create_resource(FOLDER, grandchild, "added", None)
+            .await
+            .unwrap();
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    let downloads = [
+        pull_into(&fresh, &vault, &new).await,
+        pull_into(&fresh, &vault, &new).await,
+    ];
+    assert_eq!(downloads, [1, 0], "nothing is downloaded again");
+    assert_eq!(fresh.value(child, crate::urls::NAME).await, "renamed");
+    assert_eq!(fresh.value(&added, crate::urls::NAME).await, "added");
+    let all = [folder, child, grandchild, &added];
+    assert_eq!(listed_in(&fresh.db, &new, &all).await, [true; 4]);
+    assert_eq!(listed_in(&fresh.db, &old, &all).await, [false; 4]);
+
+    // Restoring wrote no history of its own, so the two are level. Only the
+    // owner's profile goes up, once.
+    fresh.backup_with(&drive, &vault, deltas_only()).await;
+    assert_eq!(pull_into(&a, &vault, &new).await, 1);
+    for device in [&a, &fresh] {
+        let uploaded = device.backup_with(&drive, &vault, deltas_only()).await;
+        assert!(uploaded.is_none(), "{uploaded:?}");
+    }
+    let versions = |db: &Db| crate::sync::engine::build_drive_vvs(db, &all_of(&new, &all));
+    assert_eq!(versions(&a.db), versions(&fresh.db));
+
+    // The next signed edit puts the right drive in the document, once.
+    let mut edited = fresh
+        .db
+        .get_resource(&grandchild.as_str().into())
+        .await
+        .unwrap();
+    let in_document = |resource: &Resource| {
+        let mut from_document = Resource::new(grandchild.clone());
+        from_document
+            .apply_state_doc(resource.build_state_doc().unwrap())
+            .unwrap();
+        from_document.get_drive().unwrap().to_string()
+    };
+    assert_eq!(in_document(&edited), old);
+    edited.set_name("edited on fresh").unwrap();
+    edited.save_locally(&fresh.db).await.unwrap();
+    assert_eq!(in_document(&edited), new);
+    assert_eq!(listed_in(&fresh.db, &new, &all).await, [true; 4]);
+    fresh.backup_with(&drive, &vault, deltas_only()).await;
+    assert_eq!(pull_into(&a, &vault, &new).await, 1);
+    assert_eq!(
+        a.value(grandchild, crate::urls::NAME).await,
+        "edited on fresh"
+    );
+    assert_eq!(a.value(grandchild, crate::urls::DRIVE_PROP).await, new);
+    assert_eq!(pull_into(&a, &vault, &new).await, 0);
+    assert!(a.backup_with(&drive, &vault, deltas_only()).await.is_none());
+    assert_eq!(versions(&a.db), versions(&fresh.db));
+}
+
+fn all_of(drive: &str, subjects: &[&String]) -> std::collections::HashSet<String> {
+    let subjects = subjects.iter().map(|s| s.to_string());
+    subjects.chain([drive.to_string()]).collect()
+}
+
+/// What this device holds in another drive stays there and as it is, whatever
+/// the vault of this drive says about it. Going by its parents, not its stamp:
+/// the folder's contents are stamped with the drive it was in before.
+#[tokio::test]
+async fn a_restore_leaves_what_is_held_in_another_drive() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("held_elsewhere_a", 'a').await;
+    let (old, new, made) = moved_folder(&a).await;
+    let made = made.each_ref();
+    let [folder, child, grandchild] = made;
+    let both = [&old, &new, folder, child, grandchild];
+
+    // The other device has both drives, from before the move.
+    let b = Device::new("held_elsewhere_b", 'b').await;
+    move_signed(&a.db, folder, &old).await;
+    b.db.setup("alice").await.unwrap();
+    hand_over(&a.db, &b.db, &both).await;
+    move_signed(&a.db, folder, &new).await;
+    a.rename(child, "renamed").await;
+    let drive = Subject::from(new.as_str());
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    assert!(pull_into(&b, &vault, &new).await > 0);
+    assert_eq!(b.value(folder, crate::urls::PARENT).await, old);
+    assert_eq!(b.value(child, crate::urls::NAME).await, "child");
+    assert_eq!(listed_in(&b.db, &old, &made).await, [true; 3]);
+    assert_eq!(listed_in(&b.db, &new, &made).await, [false; 3]);
+
+    // The other way round: on this device the folder left the drive of the
+    // vault, and the contents still carry that drive's stamp.
+    let vault = MemoryVaultStore::new();
+    let c = Device::new("held_elsewhere_c", 'c').await;
+    c.db.setup("alice").await.unwrap();
+    hand_over(&a.db, &c.db, &both).await;
+    move_signed(&a.db, folder, &old).await;
+    a.db.remove_resource(&grandchild.as_str().into())
+        .await
+        .unwrap();
+    a.rename(child, "renamed again").await;
+    let drive = Subject::from(old.as_str());
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    assert_eq!(c.value(child, crate::urls::DRIVE_PROP).await, old);
+    assert!(pull_into(&c, &vault, &old).await > 0);
+    assert_eq!(c.value(folder, crate::urls::PARENT).await, new);
+    assert_eq!(c.value(child, crate::urls::NAME).await, "renamed");
+    assert!(c.db.get_resource(&grandchild.as_str().into()).await.is_ok());
 }

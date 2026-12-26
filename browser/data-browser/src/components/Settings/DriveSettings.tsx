@@ -86,7 +86,9 @@ function DriveLists(): JSX.Element {
           />
         )}
         <ContainerCard data-testid='my-drives'>
-          {(loading || syncing) && <DriveLoading list syncing={syncing} />}
+          {(loading || syncing) && (
+            <DriveLoading list place='page' syncing={syncing} />
+          )}
           <List
             role='radiogroup'
             aria-label='Drives'

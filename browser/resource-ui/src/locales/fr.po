@@ -28,10 +28,8 @@ msgstr "Nouvelle discussion"
 msgid "Close AI Sidebar"
 msgstr "Fermer la barre latérale de l'IA"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/components/AI/providerLabel.ts
 msgid "OpenRouter"
 msgstr "OpenRouter"
 
@@ -49,15 +47,6 @@ msgstr "Taille : {0}"
 msgid "Format: {0}"
 msgstr "Format : {0}"
 
-#. 0: ollamaUrl ? ` at ${ollamaUrl}` \\: ''
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Can't reach Ollama{0}. Make sure it's running, or switch to a cloud model — you can keep typing in the meantime."
-msgstr "Impossible d'atteindre Ollama{0}. Assurez-vous qu'il est en cours d'exécution, ou passez à un modèle cloud — vous pouvez continuer à taper en attendant."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "No AI model provider is available. Set one up to send — you can keep typing in the meantime."
-msgstr "Aucun fournisseur de modèle d'IA n'est disponible. Configurez-en un pour envoyer — vous pouvez continuer à taper en attendant."
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Generating"
 msgstr "Génération en cours"
@@ -73,10 +62,6 @@ msgstr "Collecte de contexte"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Compacting context"
 msgstr "Compactage de contexte"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Set up a model"
-msgstr "Configurer un modèle"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Remove file"
@@ -234,6 +219,7 @@ msgid "Give the agent access to skills that provide domain-specific knowledge an
 msgstr "Donnez à l'agent l'accès à des compétences qui fournissent des connaissances et des conseils spécifiques au domaine. Une liste de compétences sera ajoutée à la fin de l'invite système."
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Model"
@@ -273,6 +259,9 @@ msgstr "Compacte automatiquement la conversation lorsque les jetons d'entrée d�
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Share/PeopleWithAccess.tsx
@@ -288,13 +277,10 @@ msgstr "Compacte automatiquement la conversation lorsque les jetons d'entrée d�
 msgid "Remove"
 msgstr "Supprimer"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Choose a default model"
-msgstr "Choisir un modèle par défaut"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/embed/EmbedBack.tsx
+#: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Retour"
@@ -303,28 +289,24 @@ msgstr "Retour"
 msgid "Start chatting"
 msgstr "Commencer à discuter"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "or"
 msgstr "ou"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Paste API key"
-msgstr "Coller la clé API"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "OpenRouter API key"
 msgstr "Clé API OpenRouter"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "Ollama URL"
 msgstr "URL d'Ollama"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/AI/providerLabel.ts
 msgid "Ollama"
 msgstr "Ollama"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Continue"
@@ -344,18 +326,7 @@ msgstr "Vous"
 msgid "Show summary"
 msgstr "Afficher le résumé"
 
-#. 0: ' '
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "OpenRouter API key is not configured. Go to{0} <0>Settings</0>."
-msgstr "La clé API OpenRouter n'est pas configurée. Accédez aux{0} <0>Paramètres</0>."
-
-#. 0: ' '
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Ollama URL is not configured. Go to{0} <0>Settings</0>."
-msgstr "L'URL Ollama n'est pas configurée. Accédez aux{0} <0>Paramètres</0>."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Provider"
 msgstr "Fournisseur"
 
@@ -573,12 +544,10 @@ msgstr "Champ obligatoire."
 #. 0: e instanceof Error ? e.message \\: e
 #. 0: JSON.stringify(error)
 #. 0: searchError.message
-#. 0: resource.error.message
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: src/components/forms/Field.tsx
 #: src/components/forms/SearchBox/SearchBoxWindow.tsx
-#: src/views/ResourceRow.tsx
 msgid "Error: {0}"
 msgstr "Erreur : {0}"
 
@@ -638,41 +607,14 @@ msgstr "Réflexion"
 msgid "Loading..."
 msgstr "Chargement..."
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Check your Ollama URL and that the server is running"
-msgstr "Vérifiez votre URL Ollama et que le serveur est en cours d'exécution"
-
-#. 0: models.length
 #. 0: modelList.length
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "{0} Models"
 msgstr "{0} Modèles"
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Format:"
-msgstr "Format :"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parent Model:"
-msgstr "Modèle parent :"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Family:"
-msgstr "Famille :"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parameter Size:"
-msgstr "Taille des paramètres :"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "Select a model"
 msgstr "Sélectionner un modèle"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
-msgid "Add an OpenRouter API key in settings"
-msgstr "Ajoutez une clé API OpenRouter dans les paramètres"
 
 #. 0: formatter.format(selectedModel?.pricing.completion * 1000000)
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
@@ -904,7 +846,9 @@ msgstr "Créer un compte et accepter"
 msgid "I already have an account"
 msgstr "J'ai déjà un compte"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 #: ../data-browser/src/views/File/ConvertToDocumentButton.tsx
@@ -1246,8 +1190,8 @@ msgstr "Document"
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
 msgstr "Synchroniser"
 
@@ -1266,10 +1210,6 @@ msgstr "Les modifications n'ont pas pu être synchronisées"
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Changes pending"
 msgstr "Modifications en attente"
-
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
-msgid "Syncing..."
-msgstr "Synchronisation..."
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Left"
@@ -1812,7 +1752,9 @@ msgstr "Importer des Données Atomiques vers cette ressource"
 msgid "Confirm Delete"
 msgstr "Confirmer la suppression"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Ouvrir le menu {0}"
@@ -1831,14 +1773,18 @@ msgid "Edit value"
 msgstr "Modifier la valeur"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/KeptAccounts.tsx
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SignInButton.tsx
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Se connecter"
@@ -2024,7 +1970,11 @@ msgstr "Nouvelle étiquette"
 msgid "Add tag"
 msgstr "Ajouter une étiquette"
 
+#. 0: name
+#. 0: keptAccountName(account)
 #. 0: entry.label
+#: ../data-browser/src/components/KeptAccounts.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "Switch to {0}"
 msgstr "Basculer vers {0}"
@@ -2337,30 +2287,9 @@ msgstr "JSON non valide"
 msgid "Editing LoroDoc directly is not supported"
 msgstr "La modification directe de LoroDoc n'est pas prise en charge"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "OpenRouter API Key"
-msgstr "Clé API OpenRouter"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "Enter your OpenRouter API key"
 msgstr "Entrez votre clé API OpenRouter"
-
-#. 0: ' '
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Host your own AI models locally using{0} <0>Ollama</0>"
-msgstr "Hébergez vos propres modèles d’IA localement en utilisant{0} <0>Ollama</0>"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Server found"
-msgstr "Serveur trouvé"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Server not responding"
-msgstr "Le serveur ne répond pas"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Ollama API Url"
-msgstr "URL de l’API Ollama"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Generative features"
@@ -2504,6 +2433,7 @@ msgid "Link copied to clipboard"
 msgstr "Lien copié dans le presse-papiers"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -3016,8 +2946,7 @@ msgstr "Supprimer le filtre"
 msgid "Filter operator"
 msgstr "Opérateur de filtre"
 
-#: ../table-page/src/TablePage/useTableView.ts
-#: ../table-page/src/TablePage/useTableView.ts
+#: ../table-page/src/TablePage/tableOps.ts
 #: ../table-page/src/TablePage/useTableView.ts
 msgid "Default View"
 msgstr "Vue par défaut"
@@ -3084,14 +3013,14 @@ msgstr "Échec de l'enregistrement des modifications"
 msgid "Review Edits"
 msgstr "Réviser les modifications"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "modification"
 msgstr[1] "modifications"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "Réviser {0} {1}"
 
@@ -3494,10 +3423,6 @@ msgstr "Navigateur de données atomiques"
 msgid "This removes drives created for automated tests or local dev: names containing <0/> (E2E), or descriptions containing{0} <1/> (from{1} <2/>)."
 msgstr "Ceci supprime les lecteurs créés pour les tests automatisés ou le développement local : les noms contenant <0/> (E2E), ou les descriptions contenant{0} <1/> (de{1} <2/>)."
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "This pre-selects a model for built-in agents and new custom agents. You can change each agent's model individually later."
-msgstr "Ceci présélectionne un modèle pour les agents intégrés et les nouveaux agents personnalisés. Vous pouvez modifier le modèle de chaque agent individuellement plus tard."
-
 #. 0: agentToDuplicate.name
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "{0} - Copy"
@@ -3555,14 +3480,6 @@ msgstr "{0} copie"
 #: ../ui/src/helpers/transition.ts
 msgid "{0} {1} ease-in-out"
 msgstr "{0} {1} ease-in-out"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "OpenRouter provides a unified API that gives you access to hundreds of AI models from all major vendors, while automatically handling fallbacks and selecting the most cost-effective options."
-msgstr "OpenRouter fournit une API unifiée qui vous donne accès à des centaines de modèles d'IA de tous les principaux fournisseurs, tout en gérant automatiquement les solutions de secours et en sélectionnant les options les plus rentables."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "The generative features model uses a provider that is not available."
-msgstr "Le modèle de fonctionnalités génératives utilise un fournisseur qui n'est pas disponible."
 
 #. 0: status.blockedCount
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
@@ -3800,10 +3717,10 @@ msgstr "Mes lecteurs"
 msgid "{0}% used"
 msgstr "{0} % utilisé"
 
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Syncing…"
 msgstr "Synchronisation…"
 
@@ -3856,6 +3773,8 @@ msgstr "Association de l’appareil"
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
@@ -3879,6 +3798,7 @@ msgstr "Ouvrir l’espace de travail"
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: src/components/UiHint.tsx
 #: src/components/UiHint.tsx
@@ -4493,6 +4413,7 @@ msgstr "Plus de champs de profil"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Sign out"
 msgstr "Se déconnecter"
 
@@ -4529,7 +4450,7 @@ msgstr "Se déconnecter et supprimer la copie de votre sauvegarde chiffrée sur 
 msgid "Sign out & forget this device"
 msgstr "Se déconnecter et oublier cet appareil"
 
-#. 0: accountAddress(account); 1: PRODUCT_NAME
+#. 0: accountName; 1: PRODUCT_NAME
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 msgid "Manage {0} on {1}"
 msgstr "Gérer {0} sur {1}"
@@ -4753,15 +4674,10 @@ msgstr "Calculer le total de cette colonne"
 msgid "Unknown error"
 msgstr "Erreur inconnue"
 
-#. 0: providerLabel; 1: requestError
+#. 0: activeProviderName; 1: requestError
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "No answer from {0}: {1}"
 msgstr "Aucune réponse de {0} : {1}"
-
-#. 0: ollamaUrl ? ` at ${ollamaUrl}` \\: ''
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Ollama{0}"
-msgstr "Ollama{0}"
 
 #: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "This column holds an action, not a value, so there is nothing to total."
@@ -5649,6 +5565,7 @@ msgid "Email for a reply (optional) <0/>"
 msgstr "E-mail pour recevoir une réponse (facultatif) <0/>"
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Avancé"
@@ -5823,26 +5740,6 @@ msgstr "Photo de profil (facultative)"
 msgid "Your selected avatar"
 msgstr "L’avatar sélectionné"
 
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Local Ollama detected"
-msgstr "Ollama local détecté"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Looking for local Ollama…"
-msgstr "Recherche d’Ollama en local…"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Local Ollama could not be reached. Start Ollama and connect."
-msgstr "Impossible de joindre Ollama en local. Démarrez Ollama et connectez-vous."
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Use local Ollama"
-msgstr "Utiliser Ollama en local"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Connect local Ollama"
-msgstr "Connecter Ollama en local"
-
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Connection details"
 msgstr "Détails de la connexion"
@@ -5971,10 +5868,12 @@ msgstr "Impossible de mettre à jour votre clé d’accès. Veuillez réessayer.
 msgid "Use another account"
 msgstr "Utiliser un autre compte"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This account does not have access"
 msgstr "Ce compte n’a pas accès"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you."
 msgstr "Vous êtes connecté, mais ce compte ne peut pas lire cette ressource. Ouvrez-la avec le compte de son propriétaire ou demandez-lui de la partager avec vous."
@@ -6033,7 +5932,7 @@ msgstr "Saisissez votre code de récupération pour déverrouiller votre sauvega
 msgid "Checking local copy…"
 msgstr "Vérification de la copie locale…"
 
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "In"
 msgstr "Dans"
 
@@ -6407,26 +6306,12 @@ msgstr "Comment vous avez vérifié le résultat"
 msgid "Record verified result and resume"
 msgstr "Enregistrer le résultat vérifié et reprendre"
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Creating automation…"
-msgstr "Création de l’automatisation…"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Create automation"
-msgstr "Créer une automatisation"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../table-page/src/TablePage/TablePage.tsx
 msgid "Automations"
 msgstr "Automatisations"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Event"
-msgstr "Événement"
 
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "Enable automatic execution"
@@ -6470,14 +6355,6 @@ msgstr "Enregistrez votre code et exécutez-le sur un enregistrement corresponda
 msgid "Test a sample and review its changes, then enable automatic execution. Until then, the next event waits for review."
 msgstr "Testez un exemple et examinez ses modifications, puis activez l’exécution automatique. D’ici là, le prochain événement attendra votre vérification."
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Automation name"
-msgstr "Nom de l’automatisation"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "The next screen opens an editable JavaScript starter. Automatic execution stays off until you enable it."
-msgstr "L’écran suivant ouvre un exemple de départ JavaScript modifiable. L’exécution automatique reste désactivée tant que vous ne l’activez pas."
-
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "View or edit JavaScript"
 msgstr "Voir ou modifier le JavaScript"
@@ -6501,26 +6378,6 @@ msgstr "Demander à l’assistant Atomic"
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "Test before enabling"
 msgstr "Tester avant d’activer"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Describe what should happen and when."
-msgstr "Décrivez ce qui doit se produire et à quel moment."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Build with Atomic assistant"
-msgstr "Créer avec l’assistant Atomic"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Let the Atomic assistant help build and test an automation. Your integration can keep syncing without one."
-msgstr "Laissez l’assistant Atomic vous aider à créer et tester une automatisation. Votre intégration peut continuer à se synchroniser sans automatisation."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "What would you like to automate?"
-msgstr "Que souhaitez-vous automatiser ?"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Advanced: write JavaScript yourself"
-msgstr "Avancé : écrire vous-même le JavaScript"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
@@ -7501,10 +7358,6 @@ msgid "AI chat"
 msgstr "Discussion avec l’IA"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Also use for chat titles"
-msgstr "Utiliser aussi pour les titres des discussions"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 msgid "Connect a model to use AI chat"
 msgstr "Connectez un modèle pour discuter avec l’IA"
 
@@ -7525,71 +7378,21 @@ msgstr "OpenRouter n’a pas renvoyé de code d’autorisation. Essayez de vous 
 msgid "Your OpenRouter login session is missing. Try connecting again in this browser."
 msgstr "Votre session de connexion OpenRouter est introuvable. Essayez de vous connecter à nouveau dans ce navigateur."
 
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI"
-msgstr "IA incluse"
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Uses your account credits"
 msgstr "Utilise les crédits de votre compte"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI is unavailable or your credits have run out. Check your account allowance or use your own provider. There are no automatic extra charges."
-msgstr "L’IA incluse est indisponible ou vos crédits sont épuisés. Vérifiez le quota de votre compte ou utilisez votre propre fournisseur. Aucun supplément n’est facturé automatiquement."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Could not start included AI. Please try again."
-msgstr "Impossible de démarrer l’IA incluse. Veuillez réessayer."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Advanced AI settings"
-msgstr "Paramètres avancés de l’IA"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "By sending, you enable included AI. Your messages and selected document context are sent through Atomic to its AI providers."
-msgstr "En envoyant, vous activez l’IA incluse. Vos messages et le contexte des documents sélectionnés sont transmis via Atomic à ses fournisseurs d’IA."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI · model managed by Atomic"
-msgstr "IA incluse · modèle géré par Atomic"
-
-#. 0: Math.floor(hostedAI.remaining_micros / 1000); 1: Math.floor(hostedAI.allowance_micros / 1000)
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "{0} of {1} credits remaining this month, shared across your drives."
-msgstr "{0} crédits sur {1} restants ce mois-ci, partagés entre vos lecteurs."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Could not enable included AI."
-msgstr "Impossible d’activer l’IA incluse."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "AI included with your account"
-msgstr "IA incluse dans votre compte"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Prompts and selected document content pass through Atomic and our AI provider. Atomic does not save prompt or response content in the AI service. Your own provider and local models remain available below."
-msgstr "Les requêtes et le contenu des documents sélectionnés transitent par Atomic et notre fournisseur d’IA. Atomic n’enregistre pas le contenu des requêtes ou des réponses dans le service d’IA. Votre propre fournisseur et les modèles locaux restent disponibles ci-dessous."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Use included AI"
-msgstr "Utiliser l’IA incluse"
-
 #. 0: Math.floor(hostedAI.remaining_micros / 1000)
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "{0} credits remaining across your drives."
 msgstr "{0} crédits restants pour l’ensemble de vos lecteurs."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Use included model"
-msgstr "Utiliser le modèle inclus"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Agent"
 msgstr "Agent"
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "AI settings"
@@ -7687,20 +7490,12 @@ msgid "Processing · click to cancel"
 msgstr "Traitement · cliquez pour annuler"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
-msgid "Wait for the current reply to finish."
-msgstr "Attendez la fin de la réponse en cours."
-
-#: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Start voice message · uses your OpenRouter key"
 msgstr "Démarrer un message vocal · utilise votre clé OpenRouter"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Speech preview"
 msgstr "Aperçu vocal"
-
-#: ../data-browser/src/chunks/AI/ProviderModelSettings.tsx
-msgid "Default chat model"
-msgstr "Modèle de discussion par défaut"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Chat agent"
@@ -7745,10 +7540,6 @@ msgstr "Activer les compétences"
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "Use Default Model"
 msgstr "Utiliser le modèle par défaut"
-
-#: ../data-browser/src/chunks/AI/ProviderModelSettings.tsx
-msgid "Choose a model to use this provider for new chats"
-msgstr "Choisissez un modèle pour utiliser ce fournisseur dans les nouvelles discussions"
 
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 msgid "Add Reference"
@@ -7802,6 +7593,7 @@ msgstr "Le modèle sélectionné ne figure pas dans la liste sans conservation d
 msgid "<0/> Copy link"
 msgstr "<0/> Copier le lien"
 
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -8360,6 +8152,7 @@ msgstr "{0} · Déplacé depuis le {1}"
 msgid "Moved from {0}"
 msgstr "Déplacé depuis le {0}"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Cette page n’existe plus"
@@ -8457,11 +8250,14 @@ msgstr "{0} dans {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 #: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "Someone"
 msgstr "Quelqu’un"
 
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Unread"
 msgstr "Non lu"
@@ -9139,6 +8935,7 @@ msgstr "Formulaires"
 msgid "Tag name"
 msgstr "Nom de l’étiquette"
 
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Aucun serveur connecté"
@@ -9512,6 +9309,7 @@ msgstr "Votre compte n’a pas pu déverrouiller cette sauvegarde."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "Cette connexion a expiré. Choisissez une option pour recommencer."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "Impossible de joindre votre compte. Vérifiez votre connexion et réessayez."
@@ -9747,8 +9545,8 @@ msgstr "Définir la valeur"
 msgid "Set {0} values"
 msgstr "Définir {0} valeurs"
 
-#. 0: getSyncLabel(syncStatus)
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
 msgid "Sync: {0}"
 msgstr "Synchronisation : {0}"
 
@@ -10119,10 +9917,6 @@ msgstr "Arrêter l’envoi de cette modification ? Elle restera sur cet appareil
 msgid "Discard upload"
 msgstr "Abandonner l’envoi"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
-msgstr "L’IA incluse n’est pas joignable actuellement. Vérifiez votre connexion réseau et votre session, puis rechargez pour réessayer."
-
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
@@ -10372,11 +10166,13 @@ msgstr "L’offre de ce lecteur n’inclut pas encore le serveur cloud."
 msgid "Could not start Cloud Server."
 msgstr "Impossible de démarrer le serveur cloud."
 
-#. 0: email
+#. 0: name
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "{0} · Email recovery on"
 msgstr "{0} · Récupération par e-mail activée"
 
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Trying again…"
@@ -10543,10 +10339,6 @@ msgstr "<0/> Modifier"
 msgid "Waiting for others to join…"
 msgstr "En attente des autres participants…"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Use OpenRouter (cloud models) or Ollama (local models). At least one provider must be connected before you can continue."
-msgstr "Utilisez OpenRouter (modèles cloud) ou Ollama (modèles locaux). Au moins un fournisseur doit être connecté avant de pouvoir continuer."
-
 #. 0: omittedMessages
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "{0} earlier messages were omitted to fit the report. The most recent messages are included."
@@ -10602,10 +10394,6 @@ msgstr "Utilisé comme <0/>. Ses URL sont construites à l’exécution ; indiqu
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} événements en attente. Ils restent enregistrés pendant l’attente de vérification."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "<0/> or"
-msgstr "<0/> ou"
 
 #. 0: index + 1; 1: id === status.state?.active ? ' (live)' \\: ''
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
@@ -12282,6 +12070,7 @@ msgstr "Ne pas ajouter, conserver uniquement dans ce navigateur"
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Les scripts s’exécutent sur un serveur, et cet appareil n’en a pas. Ouvrez ce lecteur sur un serveur pour l’exécuter."
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "It was deleted on this device."
 msgstr "Il a été supprimé sur cet appareil."
@@ -12404,7 +12193,8 @@ msgstr "Enregistrement de votre travail dans votre compte…"
 msgid "Switch back to your previous drive here"
 msgstr "Revenez ici à votre drive précédent"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -12602,11 +12392,6 @@ msgstr "Afficher les icônes dans la barre latérale"
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show icons and pictures next to items in the sidebar"
 msgstr "Afficher les icônes et images à côté des éléments de la barre latérale"
-
-#. 0: intl.format(creditUsage.used); 1: ' '; 2: intl.format(creditUsage.total)
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Credits used: {0} /{1} {2}"
-msgstr "Crédits utilisés : {0} /{1} {2}"
 
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 msgid "Edit profile"
@@ -12849,10 +12634,6 @@ msgstr "Autoriser toutes les écritures effectuées par cette app"
 msgid "That is not an Atomic secret. Copy the whole secret and try again."
 msgstr "Ce n'est pas un secret Atomic. Copiez le secret en entier et réessayez."
 
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in."
-msgstr "Ce secret n'est lié à aucun compte atomic.place ou n'a pas pu être vérifié. Essayez une autre façon de vous connecter."
-
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Welcome to Atomic"
 msgstr "Bienvenue dans Atomic"
@@ -12924,6 +12705,7 @@ msgid "The model finished without writing an answer."
 msgstr "Le modèle s'est arrêté sans écrire de réponse."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Détails"
@@ -13161,10 +12943,6 @@ msgid "Back to the plain link"
 msgstr "Revenir au lien simple"
 
 #: ../data-browser/src/views/Importer/WebImport.tsx
-msgid "AI can read this page and file it under a better kind of item. Set up a model first."
-msgstr "L'IA peut lire cette page et la ranger dans un type d'élément mieux adapté. Configurez d'abord un modèle."
-
-#: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "AI is turned off. Turn it on in the settings to let it read this page and file it under a better kind of item."
 msgstr "L'IA est désactivée. Activez-la dans les réglages pour qu'elle lise cette page et la range dans un type d'élément mieux adapté."
 
@@ -13258,10 +13036,6 @@ msgstr "Exporter en PDF"
 msgid "Print this document to a PDF file"
 msgstr "Imprimer ce document dans un fichier PDF"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
-msgstr "Connectez-vous pour utiliser l'IA incluse, ou ajoutez ci-dessous votre propre clé OpenRouter ou serveur Ollama."
-
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Ontologies panel"
 msgstr "Afficher le panneau « Ontologies »"
@@ -13270,14 +13044,6 @@ msgstr "Afficher le panneau « Ontologies »"
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show AI Chats panel"
 msgstr "Afficher le panneau « Conversations IA »"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
-msgstr "La clé OpenRouter n'est pas configurée. Ajoutez-la ci-dessous dans la section OpenRouter."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Ollama URL is not configured. Add it in the Ollama section below."
-msgstr "L'URL Ollama n'est pas configurée. Ajoutez-la ci-dessous dans la section Ollama."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
@@ -13677,6 +13443,7 @@ msgid "Could not add the task"
 msgstr "Impossible d'ajouter la tâche"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Add a task assigned to you in this drive."
 msgstr "Ajouter une tâche qui vous est assignée dans ce drive."
 
@@ -13855,6 +13622,7 @@ msgstr "Le serveur cloud de ce disque sur atomic.place signale un état que cett
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "Cet onglet a rencontré une erreur et ne peut plus enregistrer les modifications. Rechargez la page pour continuer."
 
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "Reload"
 msgstr "Recharger"
@@ -13901,7 +13669,9 @@ msgid "{0}: {1} mentions of you in {2}"
 msgstr "{0} : {1} mentions de vous dans {2}"
 
 #. 0: email
+#. 0: email
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 msgid "Signed in as {0}"
 msgstr "Connecté en tant que {0}"
 
@@ -13930,6 +13700,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Rendre quelqu'un responsable de ceci. Cela apparaît dans ses Mes tâches."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "M'assigner"
@@ -13975,10 +13746,6 @@ msgstr "Assigné"
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Rechercher des personnes"
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign me"
-msgstr "<0/> M'assigner"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."
@@ -14093,10 +13860,6 @@ msgstr "Annuler l'attribution [esc]"
 #: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
 msgid "Assign this message to someone"
 msgstr "Attribuer ce message à quelqu'un"
-
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
-msgid "Syncing drives…"
-msgstr "Synchronisation des lecteurs…"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Loading drives…"
@@ -14516,7 +14279,9 @@ msgstr "Aucune ontologie dans ce lecteur."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Tâche"
@@ -14547,6 +14312,7 @@ msgstr "Réattribuée"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Réattribuer"
 
@@ -14919,6 +14685,7 @@ msgstr "Mettre en pause · Suivi du temps uniquement"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Suivre le temps et lier les modifications de ce lecteur à cette tâche"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Voir les modifications liées"
@@ -16160,6 +15927,7 @@ msgid "Maybe"
 msgstr "Peut-être"
 
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Email"
@@ -17610,15 +17378,6 @@ msgstr "Nommez votre lecteur ici"
 msgid "Name or Atomic ID"
 msgstr "Nom ou Atomic ID"
 
-#. 0: accountServiceHost
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Sign in to {0} to use the included AI, or set up a model of your own. You can keep typing in the meantime."
-msgstr "Connectez-vous à {0} pour utiliser l’IA incluse, ou configurez votre propre modèle. Vous pouvez continuer à écrire en attendant."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime."
-msgstr "L’IA a besoin d’un modèle pour pouvoir répondre. Configurez-en un d’abord ; vous pouvez continuer à écrire en attendant."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "On this device"
 msgstr "Sur cet appareil"
@@ -17746,10 +17505,6 @@ msgstr "Recherche de vos serveurs…"
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "From the drive “{0}”"
 msgstr "Du lecteur « {0} »"
-
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Cette application a peut-être été créée par quelqu’un d’autre. Une fois ouverte, elle peut lire tout ce que vous pouvez lire, y compris dans vos autres lecteurs. Ne l’ouvrez que si vous faites confiance à la personne qui l’a créée."
 
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
@@ -18567,6 +18322,8 @@ msgstr "Cette page n'est pas enregistrée sur cet appareil et son serveur est in
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This page could not be found"
 msgstr "Cette page est introuvable"
 
@@ -18776,10 +18533,6 @@ msgstr "Ouvrir à nouveau « {0} » ?"
 msgid "The code of this app changed since you last opened it."
 msgstr "Le code de cette application a changé depuis la dernière fois que vous l’avez ouverte."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Une fois ouverte, elle peut lire tout ce que vous pouvez lire, y compris dans vos autres lecteurs. Ne l’ouvrez que si vous faites confiance à la personne qui l’a modifiée."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18800,3 +18553,648 @@ msgstr "Certains fichiers n’ont pas pu être restaurés. Rien n’a été supp
 #: ../data-browser/src/helpers/managed/incompleteRestore.ts
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Une partie de l’historique de vos documents n’a pas pu être restaurée. Rien n’a été supprimé de votre sauvegarde et vous pouvez relancer la restauration sans risque."
+
+#: ../data-browser/src/components/DeviceLockCard.tsx
+msgid "Locking also signs out the other accounts on this device."
+msgstr "Le verrouillage déconnecte aussi les autres comptes sur cet appareil."
+
+#. 0: name
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Remove {0} from this device"
+msgstr "Supprimer {0} de cet appareil"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Could not remove the account. Try again."
+msgstr "Impossible de supprimer le compte. Réessayez."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Could not switch accounts. Your last edit may still be saving, so try again in a moment."
+msgstr "Impossible de changer de compte. Votre dernière modification est peut-être encore en cours d’enregistrement. Réessayez dans un instant."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "This device may hold the only copy of its key. Without a saved secret, nobody can open this account or its data again."
+msgstr "Cet appareil détient peut-être la seule copie de sa clé. Sans secret enregistré, personne ne pourra plus ouvrir ce compte ni ses données."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "To use it here again you need to sign in. The account itself is not deleted."
+msgstr "Pour l’utiliser à nouveau ici, vous devrez vous connecter. Le compte lui-même n’est pas supprimé."
+
+#. 0: keptAccountName(removing)
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Remove {0} from this device?"
+msgstr "Supprimer {0} de cet appareil ?"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Other accounts on this device"
+msgstr "Autres comptes sur cet appareil"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "Use another account on this device. This one stays signed in."
+msgstr "Utiliser un autre compte sur cet appareil. Celui-ci reste connecté."
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "<0/> Add account"
+msgstr "<0/> Ajouter un compte"
+
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+msgid "or sign in to another account"
+msgstr "ou connectez-vous à un autre compte"
+
+#: ../data-browser/src/components/KeptAccounts.tsx
+msgid "This device can no longer open that account by itself. Sign in to it again."
+msgstr "Cet appareil ne peut plus ouvrir ce compte tout seul. Connectez-vous-y à nouveau."
+
+#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Could not start. Please try again."
+msgstr "Impossible de démarrer. Veuillez réessayer."
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Models on your own computer"
+msgstr "Modèles sur votre propre ordinateur"
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Cloud models with your own key"
+msgstr "Modèles cloud avec votre propre clé"
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Prompts and selected document content pass through Atomic and our AI provider. Atomic does not save prompt or response content in the AI service."
+msgstr "Les prompts et le contenu de document sélectionné passent par Atomic et notre fournisseur d'IA. Atomic n'enregistre pas le contenu des prompts ni des réponses dans le service d'IA."
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "AI provider"
+msgstr "Fournisseur d'IA"
+
+#. 0: usd.format(usage.used); 1: usd.format(usage.total)
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Credits used: {0} / {1}"
+msgstr "Crédits utilisés : {0} / {1}"
+
+#. 0: ollamaUrl
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Ollama at {0}"
+msgstr "Ollama à {0}"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Ollama has no models installed yet."
+msgstr "Aucun modèle n'est encore installé dans Ollama."
+
+#. 0: ollamaName
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Can't reach {0}. Make sure it is running."
+msgstr "Impossible de joindre {0}. Vérifiez qu'il est lancé."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Your {0} credits have run out. There are no automatic extra charges."
+msgstr "Vos crédits {0} sont épuisés. Aucun frais supplémentaire n'est facturé automatiquement."
+
+#. 0: accountServiceHost
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Sign in to {0} to use its AI, or choose another provider."
+msgstr "Connectez-vous à {0} pour utiliser son IA, ou choisissez un autre fournisseur."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Can't reach {0} right now. Check your connection and sign-in, then reload."
+msgstr "Impossible de joindre {0} pour le moment. Vérifiez votre connexion internet et votre session, puis rechargez."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Choose an AI provider to get an answer."
+msgstr "Choisissez un fournisseur d'IA pour obtenir une réponse."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "By sending, you turn on {0} AI. Your messages and selected document context go through Atomic to its AI providers."
+msgstr "En envoyant, vous activez l'IA de {0}. Vos messages et le contexte de document sélectionné passent par Atomic vers ses fournisseurs d'IA."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Use {0}"
+msgstr "Utiliser {0}"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use {0} AI, or choose another provider below."
+msgstr "Connectez-vous pour utiliser l'IA de {0}, ou choisissez un autre fournisseur ci-dessous."
+
+#: ../data-browser/src/views/Importer/WebImport.tsx
+msgid "AI can read this page and file it under a better kind of item. Choose an AI provider first."
+msgstr "L'IA peut lire cette page et la ranger dans un type d'élément mieux adapté. Choisissez d'abord un fournisseur d'IA."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Choose an AI provider in the AI settings first."
+msgstr "Choisissez d'abord un fournisseur d'IA dans les paramètres d'IA."
+
+#. 0: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Ollama has no models installed yet. Install one, for example with{0} <0/>, and come back here."
+msgstr "Aucun modèle n'est encore installé dans Ollama. Installez-en un, par exemple avec{0} <0/>, puis revenez ici."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AI/providerLabel.ts
+msgid "{0} (included)"
+msgstr "{0} (inclus)"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Click to cancel this message"
+msgstr "Cliquez pour annuler ce message"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Sends after the current reply"
+msgstr "Envoi après la réponse en cours"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "<0/> Follow along"
+msgstr "<0/> Suivre"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Opens what the assistant makes or changes, so you can watch. It stops when you go somewhere yourself."
+msgstr "Ouvre ce que l’assistant crée ou modifie, pour que vous puissiez suivre. Cela s’arrête quand vous allez ailleurs."
+
+#: ../data-browser/src/components/AppBuildingSign.tsx
+#: ../data-browser/src/components/AppBuildingSign.tsx
+msgid "Still being built"
+msgstr "En cours de création"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Ask the assistant to finish it"
+msgstr "Demander à l’assistant de la terminer"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Open it anyway"
+msgstr "L’ouvrir quand même"
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "Building this app seems to have stopped before it was done."
+msgstr "La création de cette application semble s’être arrêtée avant la fin."
+
+#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+msgid "This app is still being built. It opens here once it works."
+msgstr "Cette application est en cours de création. Elle s’ouvrira ici dès qu’elle fonctionnera."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Creating app <0/>"
+msgstr "Création de l’application <0/>"
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Writing the app and checking it"
+msgstr "Écriture et vérification de l’application"
+
+#: src/views/ResourceRow.tsx
+msgid "You don’t have access to this item"
+msgstr "Vous n’avez pas accès à cet élément"
+
+#: src/views/ResourceRow.tsx
+msgid "This item could not be loaded"
+msgstr "Cet élément n’a pas pu être chargé"
+
+#: ../data-browser/src/components/PanelPage/PanelFailures.tsx
+msgid "# item could not be loaded"
+msgid_plural "# items could not be loaded"
+msgstr[0] "# élément n’a pas pu être chargé"
+msgstr[1] "# éléments n’ont pas pu être chargés"
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Date d'échéance…"
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "Créer dans un autre lecteur, actuellement {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "Créer dans un autre lecteur"
+
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "Cette application vient d’être modifiée. Rechargez la page pour l’ouvrir."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama n’a pas pu lire ce que le modèle a écrit, ou s’est arrêté en cours de route ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Essai de l'application"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "Elle n’a pas pu s’ouvrir."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "Ce que vous venez de faire n’a peut-être pas fonctionné."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Le modèle a été arrêté en cours de route, car sa réponse devenait trop longue."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "You need the secret of that identity, or a device that has it."
+msgstr "Il vous faut le secret de cette identité, ou un appareil qui la possède."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Your account could not be changed. Try again."
+msgstr "Votre compte n'a pas pu être modifié. Réessayez."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Use this browser identity for my account"
+msgstr "Utiliser l'identité de ce navigateur pour mon compte"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Replaces the identity your account has now. Choose this only if the drives in this browser are the ones you want to keep."
+msgstr "Remplace l'identité actuelle de votre compte. Choisissez cette option uniquement si vous voulez garder les drives de ce navigateur."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and the server does not have it either. It may have been deleted."
+msgstr "Elle n’est ni sur cet appareil ni sur le serveur. Elle a peut-être été supprimée."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+msgstr "Elle n’est pas sur cet appareil et son lecteur n’a pas de serveur à interroger. Elle a peut-être été supprimée, ou un autre appareil doit encore la synchroniser."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
+msgstr "Aucun serveur n'héberge ce drive, ce site web ne peut donc pas être publié. Vous pouvez toujours le modifier et en voir l’aperçu."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
+msgstr "La publication de sites web n'est pas activée sur ce serveur. Vous pouvez toujours modifier ce site web et en voir l’aperçu."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Une partie de cette application n’est pas enregistrée sur cet appareil et son serveur est injoignable. Réessayez une fois connecté."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Une partie de cette application n’est pas enregistrée sur cet appareil et son lecteur n’a pas de serveur à interroger. Un autre appareil doit encore la synchroniser."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Une partie de cette application n’est pas enregistrée sur cet appareil et ce compte ne peut pas la lire. Demandez à son propriétaire de la partager avec vous."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Une partie de cette application n’est pas enregistrée sur cet appareil et est introuvable. Elle a peut-être été supprimée."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Cette application n’est pas encore complète sur cet appareil"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Code reçu par e-mail"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Connexion en cours"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "Nous avons envoyé un e-mail à <0/>. Ouvrez le lien qu’il contient ou saisissez le code ici. Le code est valable 10 minutes."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sending"
+msgstr "Envoi en cours"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Envoyer un nouvel e-mail"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Ce code n’est pas le bon. Vérifiez l’e-mail et réessayez."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Ce code ne fonctionne plus. Demandez un nouvel e-mail."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "La connexion avec le code a échoué. Réessayez."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "What “{0}” can read"
+msgstr "Ce que « {0} » peut lire"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it read everything that you can read."
+msgstr "Vous laissez cette application lire tout ce que vous pouvez lire."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "It can only read its own data. It asks you for anything else."
+msgstr "Cette application ne peut lire que ses propres données. Pour tout le reste, elle vous demande."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "Besides its own data, you let it read these on this device:"
+msgstr "En plus de ses propres données, cette application peut lire ceci sur cet appareil :"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Ne l'ouvrez que si vous faites confiance à la personne qui l'a modifiée."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Quelqu'un d'autre a peut-être créé cette application."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Ne l'ouvrez que si vous faites confiance à la personne qui l'a créée."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "Elle peut lire ses propres données et ce que vous l'avez déjà laissée lire. Elle vous demande avant de lire autre chose."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "Elle peut lire ses propres données, « {0} » avec tout son contenu, et ce que vous l'avez déjà laissée lire. Elle vous demande avant de lire autre chose."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read"
+msgstr "Ce que l'application peut lire"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read"
+msgstr "Voir et retirer ce que vous laissez cette application lire"
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "« {0} » veut lire tout le drive « {1} », avec tout son contenu."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "« {0} » veut lire « {1} » et tout son contenu."
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read” in the menu of the app."
+msgstr "Vous pouvez retirer cette autorisation plus tard : choisissez « Ce que l'application peut lire » dans le menu de l'application."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "L’application pourra ensuite lire ce que vous choisissez, avec tout son contenu."
+
+#. 0: accountName
+#. 0: name
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} · Not signed in"
+msgstr "{0} · Non connecté"
+
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Sign in again"
+msgstr "Se reconnecter"
+
+#. 0: PRODUCT_NAME
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "{0} could not be reached"
+msgstr "{0} est injoignable"
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Another tab blocks your data"
+msgstr "Un autre onglet bloque vos données"
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+msgid "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
+msgstr "Cette application est aussi ouverte dans un autre onglet ou une autre fenêtre de ce navigateur. Cet onglet ne répond pas, donc vos drives ne peuvent pas être affichés ni synchronisés ici. Fermez les autres onglets de cette application, puis rechargez cette page."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Checking your account…"
+msgstr "Vérification de votre compte…"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} could not be reached. Your account is checked again when you are back online."
+msgstr "{0} est injoignable. Votre compte sera vérifié à nouveau dès que vous serez en ligne."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Sign in again →"
+msgstr "Se reconnecter →"
+
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
+msgid "Sign in with another secret"
+msgstr "Se connecter avec un autre secret"
+
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+msgid "Signed in"
+msgstr "Connecté"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
+msgstr "{0} n’a pas pu vérifier votre compte, vous n’êtes donc pas encore connecté. Vérifiez votre connexion et réessayez."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "Sign in another way"
+msgstr "Se connecter autrement"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
+msgstr "Cette application est ouverte avec votre secret, mais aucun compte {0} ne le reconnaît encore. Connectez-vous avec une clé d’accès, votre e-mail ou Google."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
+msgstr "Si votre compte garde une sauvegarde de ce même secret, ou n’a pas encore de secret, les deux sont associés dès que vous êtes connecté. Si votre compte utilise un autre secret, rien ne change."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} could not be reached, so we cannot tell whether this drive is hosted."
+msgstr "{0} est injoignable, nous ne savons donc pas si ce drive est hébergé."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to {0} again to check email recovery."
+msgstr "Reconnectez-vous à {0} pour vérifier la récupération par e-mail."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "You are not signed in to {0}. Sign in again."
+msgstr "Vous n’êtes pas connecté à {0}. Reconnectez-vous."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Sync progress"
+msgstr "Progression de la synchronisation"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} is downloaded and is being stored on this device."
+msgstr "{0} est téléchargé et en cours d’enregistrement sur cet appareil."
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Now syncing: {0}"
+msgstr "Synchronisation en cours : {0}"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} could not be restored"
+msgstr "{0} n’a pas pu être restauré"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Your other drives could not be looked up"
+msgstr "Vos autres drives n’ont pas pu être recherchés"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "The storage of this browser did not answer. Close other tabs of this app, then try again."
+msgstr "Le stockage de ce navigateur n’a pas répondu. Fermez les autres onglets de cette application, puis réessayez."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Cloud Vault could not be reached. Check your internet connection, then try again."
+msgstr "Cloud Vault est injoignable. Vérifiez votre connexion internet, puis réessayez."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Something went wrong while it was being restored. Your backup is still in Cloud Vault."
+msgstr "Un problème est survenu pendant la restauration. Votre sauvegarde est toujours dans Cloud Vault."
+
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
+msgid "Open the sync settings"
+msgstr "Ouvrir les paramètres de synchronisation"
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Not all drives could be restored"
+msgstr "Certains drives n’ont pas pu être restaurés"
+
+#. 0: done; 1: total
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Syncing, {0} of {1} drives done"
+msgstr "Synchronisation, {0} drives sur {1} terminés"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "That is the secret this app is already open with. Sign in another way."
+msgstr "C’est le secret avec lequel cette application est déjà ouverte. Connectez-vous autrement."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No {0} account uses this secret yet. Sign in another way."
+msgstr "Aucun compte {0} n’utilise encore ce secret. Connectez-vous autrement."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "{0} could not check this secret. Check your connection and try again."
+msgstr "{0} n’a pas pu vérifier ce secret. Vérifiez votre connexion et réessayez."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sign in with passkey"
+msgstr "Se connecter avec une clé d’accès"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sign in with secret"
+msgstr "Se connecter avec le secret"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Your Atomic secret"
+msgstr "Votre secret Atomic"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Email me a link"
+msgstr "M’envoyer un lien par e-mail"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "How safe is each option?"
+msgstr "Quel est le niveau de sécurité de chaque option ?"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Passkey"
+msgstr "Clé d’accès"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The safest. Your fingerprint, face or screen lock proves it is you. The key stays on your device or in your password manager, a fake website cannot use it, and nobody else is involved."
+msgstr "La plus sûre. Votre empreinte, votre visage ou le verrouillage de l’écran prouve que c’est bien vous. La clé reste sur votre appareil ou dans votre gestionnaire de mots de passe, un faux site ne peut pas l’utiliser et personne d’autre n’intervient."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Google confirms your email address to us, and that address is all we receive. Google learns that you signed in to Atomic. Whoever controls your Google account can sign in."
+msgstr "Google nous confirme votre adresse e-mail, et nous ne recevons rien d’autre. Google apprend que vous vous êtes connecté à Atomic. Toute personne qui contrôle votre compte Google peut se connecter."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The same as Google, with your Apple Account. Apple can hide your real address and give us a private relay address that forwards to you. Whoever controls your Apple Account can sign in."
+msgstr "Comme Google, avec votre compte Apple. Apple peut masquer votre véritable adresse et nous donner une adresse relais privée qui vous transmet les messages. Toute personne qui contrôle votre compte Apple peut se connecter."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "GitHub tells us your account number and your verified email addresses, and we use the main one. We ask to read nothing else, and do not keep GitHub's access. Whoever controls your GitHub account can sign in."
+msgstr "GitHub nous indique votre numéro de compte et vos adresses e-mail vérifiées, et nous utilisons la principale. Nous ne demandons à lire rien d’autre et ne conservons pas l’accès à GitHub. Toute personne qui contrôle votre compte GitHub peut se connecter."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "For a work or school account (Entra ID). Microsoft tells us which organisation you belong to, your name, your account number there and your work address. Your organisation decides whether you may sign in and if you need a second step, and its administrators control your account."
+msgstr "Pour un compte professionnel ou scolaire (Entra ID). Microsoft nous indique votre organisation, votre nom, votre numéro de compte et votre adresse professionnelle. Votre organisation décide si vous pouvez vous connecter et si une deuxième étape est nécessaire, et ses administrateurs contrôlent votre compte."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Email link"
+msgstr "Lien par e-mail"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Secret"
+msgstr "Secret"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The key of your Atomic identity itself. It never leaves your device: it only signs a one-time challenge, and nobody else is involved. Whoever has it is you, so keep it somewhere safe, like a password manager."
+msgstr "La clé de votre identité Atomic elle-même. Elle ne quitte jamais votre appareil : elle signe seulement un défi à usage unique, et personne d’autre n’intervient. Qui la possède devient vous ; gardez-la donc en lieu sûr, par exemple dans un gestionnaire de mots de passe."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "What signing in opens"
+msgstr "Ce que la connexion ouvre"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Any of these is enough to open your Atomic identity on a new device. That works because Atomic keeps a key that, together with our database, can unlock your encrypted identity backup. Our service only hands it to your own account right after you sign in. So this is convenient, but not zero-knowledge: someone who got hold of both that key and our database could open your identity. You can turn this off under account recovery in the app, and rely only on your passkey or recovery code."
+msgstr "Chacune de ces options suffit pour ouvrir votre identité Atomic sur un nouvel appareil. C’est possible parce qu’Atomic garde une clé qui, avec notre base de données, peut ouvrir la sauvegarde chiffrée de votre identité. Notre service ne la remet qu’à votre propre compte, juste après la connexion. C’est pratique, mais pas « zero-knowledge » : quelqu’un qui obtiendrait à la fois cette clé et notre base de données pourrait ouvrir votre identité. Vous pouvez désactiver cela dans la récupération du compte de l’application et ne compter que sur votre clé d’accès ou votre code de récupération."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Signing in gives you your account: billing, hosted drives and your encrypted backup. Opening your Atomic identity on a new device also needs your passkey or recovery code, which Atomic cannot read."
+msgstr "La connexion vous donne accès à votre compte : facturation, drives hébergés et sauvegarde chiffrée. Pour ouvrir votre identité Atomic sur un nouvel appareil, il faut aussi votre clé d’accès ou votre code de récupération, qu’Atomic ne peut pas lire."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
+msgstr "Nous envoyons un lien qui fonctionne une seule fois, dans les 24 heures, et un code à saisir là où vous avez demandé l’e-mail. Le code fonctionne une seule fois, pendant 10 minutes, et nulle part ailleurs. Toute personne qui peut lire votre boîte de réception peut se connecter. L’e-mail passe par notre prestataire Postmark."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "an item"
+msgstr "un élément"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good."
+msgstr "Cette application ne trouve aucune sauvegarde de votre secret dans votre compte. Ne vous déconnectez que si vous avez enregistré votre secret vous-même. Sans lui, vous perdez définitivement l’accès à cette identité et à ses drives."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Back up my secret first"
+msgstr "Sauvegarder d’abord mon secret"
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> M'assigner"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "Cette attribution a été supprimée définitivement. Attribuez à nouveau l'élément."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Impossible de charger toutes les tâches"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "Impossible de charger vos messages"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "Impossible de les lire depuis le serveur. Vérifiez votre connexion et réessayez."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Basculer vers ce lecteur"

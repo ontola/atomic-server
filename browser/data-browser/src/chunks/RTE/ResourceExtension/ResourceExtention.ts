@@ -5,7 +5,10 @@ import type { SuggestionItem } from '../types';
 import { getIconForClass } from '@tomic/resource-ui/helpers/iconMap';
 import { PluginKey } from '@tiptap/pm/state';
 import { placeCaretAfterSelectedNode } from './placeCaretAfterSelectedNode';
-import { dismissableRenderer } from '@tomic/resource-ui/chunks/RTE/SlashMenu/CommandsExtension';
+import {
+  dismissableRenderer,
+  SUGGESTION_PRIORITY,
+} from '@tomic/resource-ui/chunks/RTE/SlashMenu/CommandsExtension';
 import {
   findDriveMembers,
   findMentionSubjects,
@@ -17,6 +20,7 @@ const resourceSuggestionPluginKey = new PluginKey('resourceSuggestion');
 
 export const ResourceCommands = Extension.create({
   name: 'resourceCommands',
+  priority: SUGGESTION_PRIORITY,
   addOptions() {
     return {
       suggestion: {

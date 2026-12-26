@@ -18,6 +18,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { ResourceSideBar } from './ResourceSideBar/ResourceSideBar';
 import { SidebarSelectionProvider } from './ResourceSideBar/SidebarSelection';
 import { SideBarHeader } from './SideBarHeader';
+import { SyncStatusLink } from './SyncStatusLink';
 import { IconSlot } from './SideBarMenuItem';
 import { SimpleErrorBlock } from '../ErrorLook';
 import { DriveLoading, useDriveActivity } from '../Drives/DriveLoading';
@@ -44,6 +45,7 @@ import { useSharedPartName } from '../../hooks/useSharedPartName';
 import { useHiddenDriveSubjects } from '../../hooks/useVisibleDriveChildren';
 import { paths } from '../../routes/paths';
 import { useVaultBackedUp } from '../../helpers/managed/useVaultBackedUp';
+import { useNewWithoutBackup } from '../../hooks/useNewWithoutBackup';
 
 interface SideBarDriveProps {
   onItemClick: () => unknown;
@@ -85,6 +87,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
   const {
     status: syncStatus,
     syncing,
+    blocked,
     unreachable,
     fetching,
     filling,
@@ -95,6 +98,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
     !!syncStatus.drive && store.isUnhostedDrive(syncStatus.drive);
   // A saved pairing alone does not confirm a second copy.
   const backedUp = useVaultBackedUp(syncStatus.drive, unhosted);
+  const isNew = useNewWithoutBackup(driveResource);
 
   useEffect(() => {
     store.getResourceAncestry(currentResource.stable).then(result => {
@@ -125,7 +129,7 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
           </div>
         </UiHint>
       </SideBarHeader>
-      {unhosted && backedUp === false && (
+      {unhosted && backedUp === false && !isNew && (
         <UnhostedNote
           clean
           data-testid='sidebar-unhosted'
@@ -173,8 +177,15 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
                   </Fragment>
                 );
               })
-            ) : checking || pending || (syncing && (!error || missing)) ? (
-              <DriveLoading syncing={syncing} />
+            ) : checking ||
+              pending ||
+              (blocked && !unauthorized) ||
+              (syncing && (!error || missing)) ? (
+              <DriveLoading
+                place='sidebar'
+                syncing={syncing}
+                onNavigate={onItemClick}
+              />
             ) : missing ? (
               <DriveNotice role='status'>
                 This drive could not be loaded.
@@ -189,13 +200,17 @@ export function SideBarDrive({ onItemClick }: SideBarDriveProps): JSX.Element {
               </SideBarErr>
             ) : fetching ? (
               <DriveLoading
+                place='sidebar'
                 syncing={syncing}
                 unreachable={unreachable && !childrenLoading}
+                onNavigate={onItemClick}
               />
             ) : childrenLoading ? (
               <SideBarLoader />
             ) : null}
-            {subResources.length > 0 && showFilling && <DriveLoading syncing />}
+            {subResources.length > 0 && showFilling && (
+              <SyncStatusLink place='sidebar' onNavigate={onItemClick} />
+            )}
             {showMore && <SideBarMoreRow onClick={showMore} />}
             {agentCanWrite && !error && !pending && (
               <NewResourceRow gap='0' center>

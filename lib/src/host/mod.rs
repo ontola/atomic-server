@@ -49,7 +49,7 @@
 //!   queued in the outbox (drain it to a server, hand it to live peers). A
 //!   host without a network passes [`NoPush`].
 //! - [`AgentProfileFetcher`]: how the profile of an agent this device does not
-//!   hold is looked up (the Flutter host asks the connected server).
+//!   hold, or a resource a page misses, is looked up on a server.
 //!   [`profiles::AgentProfiles`] caches the results in memory and is shared by
 //!   the lists (names, in the background) and the embedded page (the whole
 //!   profile, with a short wait).
@@ -134,7 +134,25 @@ impl LocalWritePusher for NoPush {
     async fn push(&self, _response: &CommitResponse) {}
 }
 
-/// Looks up the profile of an agent this device does not hold.
+/// What looking for a resource this device does not hold gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Lookup {
+    /// It is in the store now.
+    Found,
+    /// It was deleted on this device, so no server was asked.
+    Deleted,
+    /// The server answered that it does not have it.
+    NotFound,
+    /// The server does not let this account read it.
+    Refused,
+    /// No server answered.
+    Unreachable,
+    /// It is in a drive that has no server.
+    NoServer,
+}
+
+/// Looks up what this device does not hold on a server.
 #[async_trait]
 pub trait AgentProfileFetcher: Send + Sync {
     /// The agent's resource as JSON-AD (at least its name and public key),
@@ -148,6 +166,13 @@ pub trait AgentProfileFetcher: Send + Sync {
     /// server, it refuses or it cannot be reached.
     async fn fetch_history_attribution(&self, _subject: &str) -> Option<String> {
         None
+    }
+
+    /// Ask one server for `subject`, and put it in the store when it has it:
+    /// `server`, or without one the server this device is connected to. No
+    /// other server may be asked. The host bounds how long this takes.
+    async fn fetch_missing(&self, _subject: &str, _server: Option<&str>) -> Lookup {
+        Lookup::Unreachable
     }
 }
 

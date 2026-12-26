@@ -546,7 +546,8 @@ impl WebSocketConnection {
                 // speaks in its HELLO: a client that predates the rename
                 // gets `did:ad:` back, not a scheme it cannot parse.
                 let wire =
-                    atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities);
+                    atomic_lib::sync::engine::WireScheme::from_caps(&self.client_capabilities)
+                        .with_unsigned_removals();
                 let tag = bin[0];
                 let caps = self.client_capabilities.clone();
                 let sync_frames = self.sync_frames.clone();

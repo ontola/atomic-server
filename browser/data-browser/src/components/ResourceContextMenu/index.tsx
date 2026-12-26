@@ -22,6 +22,7 @@ import {
   FaChevronDown,
   FaChevronUp,
   FaEllipsisVertical,
+  FaEye,
   FaFlag,
   FaWpforms,
 } from 'react-icons/fa6';
@@ -36,7 +37,9 @@ import { useAppMenuItems } from '../../actions/appMenuItems';
 import { useActionContext } from '../../actions/useActionContext';
 import { runAction } from '../../actions/runAction';
 import type { ActionDefinition } from '../../actions/types';
+import { hasReadGrants } from '@views/PluginView/grantIdentity';
 import { usePluginClass } from '@chunks/PluginRuns/useDriveClass';
+import type { ResourceMenuOptions } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { useCustomContextItemsContext } from '@tomic/resource-ui/components/ResourceContextMenu/CustomContextItemsContext';
 import { MoveResourceDialog } from '../MoveResourceDialog';
 import {
@@ -60,6 +63,11 @@ const CreateTableFormDialog = lazy(() =>
 const RunPluginDialog = lazy(() =>
   import('@chunks/PluginRuns/RunPluginDialog').then(m => ({
     default: m.RunPluginDialog,
+  })),
+);
+const AppReadsDialog = lazy(() =>
+  import('@chunks/AppPage/AppReadsDialog').then(m => ({
+    default: m.AppReadsDialog,
   })),
 );
 const ReportAIChatDialog = lazy(() => import('@chunks/AI/ReportAIChatDialog'));
@@ -89,6 +97,7 @@ const PRIMARY_IDS: string[] = [
   'comment',
   'favorite',
   'restore',
+  'appReads',
 ];
 const DANGER_IDS: string[] = ['trash', 'delete'];
 
@@ -125,15 +134,14 @@ export const ContextMenuOptions = {
   Assign: 'assign',
   AssignMe: 'assignMe',
   MarkDone: 'markDone',
+  AppReads: 'appReads',
 } as const;
 
 export type ContextMenuOptionsUnion =
   (typeof ContextMenuOptions)[keyof typeof ContextMenuOptions];
 
-export interface ResourceContextMenuProps {
+export interface ResourceContextMenuProps extends ResourceMenuOptions {
   subject: string;
-  // If given only these options will appear in the list.
-  showOnly?: ContextMenuOptionsUnion[];
   trigger?: DropdownTriggerComponent;
   simple?: boolean;
   /** If it's the primary menu in the navbar. Used for triggering keyboard shortcut */
@@ -175,6 +183,10 @@ export function ResourceContextMenu({
   onAfterDelete,
   anchorPoint,
   searchable = true,
+  drive,
+  items: leading = [],
+  run,
+  readOnly,
 }: ResourceContextMenuProps) {
   const [confirmingAction, setConfirmingAction] = useState<ActionDefinition>();
   const [showCustomDeleteDialog, setShowCustomDeleteDialog] = useState(false);
@@ -193,14 +205,18 @@ export function ResourceContextMenu({
   const [moveOpen, setMoveOpen] = useState<boolean>();
   const [pluginRunOpen, setPluginRunOpen] = useState<boolean>();
   const [reportChatOpen, setReportChatOpen] = useState<boolean>();
+  const [appReadsOpen, setAppReadsOpen] = useState(false);
   const openMoveDialog = useCallback(() => setMoveOpen(true), []);
   const openPluginRun = useCallback(() => setPluginRunOpen(true), []);
-  const [currentDrive] = useDrive();
+  const [openDrive] = useDrive();
+  const currentDrive = drive ?? openDrive;
   const pluginClass = usePluginClass(currentDrive);
   const openEmojiPicker = useCallback(() => setEmojiPickerOpen(true), []);
   const openCoverPicker = useCallback(() => setCoverPickerOpen(true), []);
   const ctx = useActionContext(subject, {
     external,
+    drive,
+    readOnly,
     onAfterDelete,
     showCodeUsageDialog: openCodeUsageDialog,
     openEmojiPicker,
@@ -314,8 +330,12 @@ export function ResourceContextMenu({
           ? action.searchOnly(ctx)
           : action.searchOnly,
       onClick: () => {
+        const own = run?.[action.id];
+
         // Shift skips the confirmation dialog for danger actions.
-        if (usesCustomDeleteDialog) {
+        if (own) {
+          own();
+        } else if (usesCustomDeleteDialog) {
           setShowCustomDeleteDialog(true);
         } else if (action.danger && action.confirmation && !shiftHeld) {
           setConfirmingAction(action);
@@ -356,6 +376,16 @@ export function ResourceContextMenu({
       label: 'Create form from this table',
       icon: <FaWpforms />,
       onClick: () => setShowCreateTableForm(true),
+    });
+  }
+
+  if (menuOpen && hasReadGrants(ctx.store.getAgent()?.subject ?? '', subject)) {
+    items.push({
+      id: ContextMenuOptions.AppReads,
+      label: 'What it can read',
+      helper: 'See and take back what you let this app read',
+      icon: <FaEye />,
+      onClick: () => setAppReadsOpen(true),
     });
   }
 
@@ -401,7 +431,11 @@ export function ResourceContextMenu({
 
   if (!showOnly) {
     const idOf = (item: DropdownItem) => (isItem(item) ? item.id : undefined);
-    const primary = PRIMARY_IDS.flatMap(id =>
+    // "Assign…" next to "Reassign" is one choice too many.
+    const primaryIds = leading.some(item => idOf(item) === 'reassign')
+      ? PRIMARY_IDS.filter(id => id !== ContextMenuOptions.Assign)
+      : PRIMARY_IDS;
+    const primary = primaryIds.flatMap(id =>
       allItems.filter(i => idOf(i) === id),
     );
     const danger = allItems
@@ -412,7 +446,7 @@ export function ResourceContextMenu({
     for (const item of allItems) {
       const id = idOf(item);
 
-      if (PRIMARY_IDS.includes(id ?? '') || DANGER_IDS.includes(id ?? '')) {
+      if (primaryIds.includes(id ?? '') || DANGER_IDS.includes(id ?? '')) {
         continue;
       }
 
@@ -462,11 +496,7 @@ export function ResourceContextMenu({
   }
 
   const filteredItems = showOnly
-    ? groupedItems.filter(
-        item =>
-          !isItem(item) ||
-          showOnly.includes(item.id as ContextMenuOptionsUnion),
-      )
+    ? groupedItems.filter(item => !isItem(item) || showOnly.includes(item.id))
     : groupedItems;
 
   const triggerComp =
@@ -483,7 +513,11 @@ export function ResourceContextMenu({
   return (
     <>
       <DropdownMenu
-        items={filteredItems}
+        items={[
+          ...leading,
+          ...addIf(leading.length > 0, DIVIDER),
+          ...filteredItems,
+        ]}
         Trigger={triggerComp}
         isMainMenu={isMainMenu}
         searchable={searchable}
@@ -570,6 +604,14 @@ export function ResourceContextMenu({
             drive={ctx.drive}
             show={pluginRunOpen}
             onShowChange={setPluginRunOpen}
+          />
+        </Suspense>
+      )}
+      {appReadsOpen && (
+        <Suspense fallback={null}>
+          <AppReadsDialog
+            app={subject}
+            onClosed={() => setAppReadsOpen(false)}
           />
         </Suspense>
       )}

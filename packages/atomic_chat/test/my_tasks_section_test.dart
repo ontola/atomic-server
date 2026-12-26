@@ -41,13 +41,15 @@ TaskItem task(String id,
     );
 
 TaskTimer running(String id,
-    {bool paused = false,
+    {String drive = 'did:ad:drive',
+    bool paused = false,
     bool done = false,
     Duration ago = const Duration(minutes: 2, seconds: 5)}) {
   final now = DateTime.now().millisecondsSinceEpoch;
   return (
     task: id,
     title: 'Task $id',
+    drive: drive,
     startedAt: now - ago.inMilliseconds,
     endedAt: paused ? now : null,
     paused: paused,
@@ -95,7 +97,10 @@ class TasksApi extends FakeApi {
   }
 
   @override
-  Future<List<TaskItem>> myTasks() async => tasks;
+  Future<List<TaskItem>> myTasks() async =>
+      failTasks ? throw StateError('Drive timed out') : tasks;
+
+  bool failTasks = false;
 
   final List<String> later = [];
 
@@ -260,9 +265,11 @@ void main() {
     final timer = AssistantJson.parseTaskTimer('{"task":"a","title":"A",'
         '"started_at":1000,"ended_at":null,"paused":false,"done":false}')!;
     expect(timer.startedAt, 1000);
+    expect(timer.drive, '');
     expect(timer.paused, isFalse);
     final paused = AssistantJson.parseTaskTimer(
-        '{"task":"a","started_at":1000,"ended_at":4000,"done":true}')!;
+        '{"task":"a","drive":"d","started_at":1000,"ended_at":4000,"done":true}')!;
+    expect(paused.drive, 'd');
     expect(paused.paused, isTrue);
     expect(paused.done, isTrue);
   });
@@ -309,6 +316,26 @@ void main() {
       final page = tester.widget<ResourceView>(find.byType(ResourceView));
       expect(jsonDecode(await page.call!('taskDrives', '[]')),
           ['did:ad:drive', 'did:ad:shared']);
+      await _done(tester);
+    });
+
+    testWidgets('a failed first load is one quiet line until the tasks are there',
+        (tester) async {
+      HomeLayout.fresh = HomeLayout.closed.openOnly(HomeSection.tasks);
+      final api = TasksApi([task('a')])..failTasks = true;
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not load all tasks'), findsOneWidget);
+      expect(find.textContaining('Drive timed out'), findsNothing);
+      expect(find.text('No open tasks assigned to you'), findsNothing);
+
+      api.failTasks = false;
+      _controller(tester).openHomeSection(HomeSection.tasks);
+      await tester.pumpAndSettle();
+      _controller(tester).goHome();
+      await tester.pumpAndSettle();
+      expect(find.text('Task a'), findsOneWidget);
+      expect(find.text('Could not load all tasks'), findsNothing);
       await _done(tester);
     });
 
@@ -674,6 +701,36 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('a long drive and project are both cut off, the rest is not',
+        (tester) async {
+      const drive = 'Household of the whole family';
+      const project = 'Renovation of the old office building';
+      const rest = ' · 1/2 · Today';
+      Future<void> show(String drive) => tester.pumpWidget(app(Material(
+            child: Center(
+              child: SizedBox(
+                width: 320,
+                child: taskDetailLine([drive, project, '1/2', 'Today'],
+                    drive: drive, project: project, restShare: 0.75),
+              ),
+            ),
+          )));
+      RenderParagraph line(String text) =>
+          tester.renderObject<RenderParagraph>(find.text(text));
+      await show(drive);
+      for (final name in [drive, ' · $project']) {
+        expect(line(name).didExceedMaxLines, isTrue);
+        expect(line(name).size.width, greaterThan(40));
+      }
+      expect(line(rest).didExceedMaxLines, isFalse);
+      // A short drive leaves the room it does not need to the project.
+      final before = line(' · $project').size.width;
+      await show('Us');
+      expect(line('Us').didExceedMaxLines, isFalse);
+      expect(line(' · $project').size.width, greaterThan(before));
+      expect(tester.takeException(), isNull);
+    });
+
     group('reassign', () {
       late _FakePage page;
       setUp(() =>
@@ -753,6 +810,95 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('the choice on the New task page applies to the home too',
+        (tester) async {
+      _tablet(tester);
+      final tasks = [task('here'), task('there', drive: 'did:ad:other')];
+      await tester.pumpWidget(_shell(_TwoDrives(tasks)));
+      await tester.pumpAndSettle();
+      final shell = _controller(tester);
+      unawaited(ShellActions(_TwoDrives(tasks), shell).newTask());
+      await tester.pumpAndSettle();
+      for (final scope in ['all', 'drive', 'all']) {
+        final page = tester.widget<ResourceView>(find.byType(ResourceView));
+        expect(await page.call!('taskScope', '["$scope"]'), 'true');
+        await tester.pumpAndSettle();
+        expect(find.text('Task there'),
+            scope == 'all' ? findsOneWidget : findsNothing);
+      }
+      await _done(tester);
+    });
+
+    testWidgets('the choice on the page applies to the home at once, and later',
+        (tester) async {
+      _tablet(tester);
+      final tasks = [task('here'), task('there', drive: 'did:ad:other')];
+      await tester.pumpWidget(_shell(_TwoDrives(tasks)));
+      await tester.pumpAndSettle();
+      expect(find.text('Task there'), findsNothing);
+      await tester.tap(find.text('My tasks'));
+      await tester.pumpAndSettle();
+      Future<void> choose(String scope) async {
+        final page = tester.widget<ResourceView>(find.byType(ResourceView));
+        expect(await page.call!('taskScope', '["$scope"]'), 'true');
+        await tester.pumpAndSettle();
+        // Next to the page, which is still open.
+        expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
+        expect(find.text('Task here'), findsOneWidget);
+        expect(find.text('Task there'),
+            scope == 'all' ? findsOneWidget : findsNothing);
+      }
+
+      await choose('all');
+      await choose('drive');
+      await choose('all');
+      await _done(tester);
+
+      await tester.pumpWidget(_shell(_TwoDrives(tasks)));
+      await tester.pumpAndSettle();
+      expect(find.text('Task there'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('a task of another drive names it, opens there and is ticked',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({'my_tasks_all_drives': true});
+      HomeLayout.fresh = HomeLayout.closed.openOnly(HomeSection.tasks);
+      final api =
+          _TwoDrives([task('here'), task('there', drive: 'did:ad:other')]);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      // The drive, then the project.
+      expect(find.text('Team'), findsOneWidget);
+      expect(find.text(' · Sprint'), findsOneWidget);
+      expect(find.text('Sprint'), findsOneWidget);
+      expect(
+          _controller(tester)
+              .homeSections
+              .value
+              .where((e) => e.section == HomeSection.tasks && e.count == 2),
+          hasLength(1));
+      await tester.tap(find.text('Task there'));
+      await tester.pumpAndSettle();
+      final view = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect((view.subject, view.drive), ('there', 'did:ad:other'));
+      _controller(tester).goHome();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-timer-there')));
+      await tester.pumpAndSettle();
+      expect(api.timed, ['start there']);
+      await tester.drag(
+          find.byKey(const ValueKey('task-there')), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(api.later.single, startsWith('there '));
+      await tester.tap(find.byKey(const ValueKey('task-done-there')));
+      await _leave(tester);
+      expect(api.done, [('there', true)]);
+      expect(find.text('Task here'), findsOneWidget);
+      expect(find.text('Task there'), findsNothing);
+      await _done(tester);
+    });
+
     testWidgets('nothing assigned: the panel stays and says so',
         (tester) async {
       await tester.pumpWidget(_shell(TasksApi([])));
@@ -794,6 +940,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Task x'), findsNothing);
       expect(find.text('Task a'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('a timed task that is not on this device opens in its own drive',
+        (tester) async {
+      _tablet(tester);
+      final api = TasksApi([],
+          timer: running('x', drive: 'did:ad:far', paused: true));
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Task x'));
+      await tester.pumpAndSettle();
+      final view = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect((view.subject, view.drive), ('x', 'did:ad:far'));
       await _done(tester);
     });
 

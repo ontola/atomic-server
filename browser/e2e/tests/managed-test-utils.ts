@@ -23,6 +23,11 @@ export async function configureManagedPortal(
 export async function mockManagedPortal(page: Page): Promise<void> {
   await configureManagedPortal(page, FRONTEND_URL);
   await page.route('**/api/**', route => route.fulfill({ json: [] }));
+  // What the service answers for an account without an identity.
+  await page.route('**/api/recovery-secret', route =>
+    route.fulfill({ status: 204 }),
+  );
+  await page.route('**/api/agent-link', route => route.fulfill({ json: null }));
 }
 
 /** Keep the node's real metadata while advertising the mocked portal on every navigation. */

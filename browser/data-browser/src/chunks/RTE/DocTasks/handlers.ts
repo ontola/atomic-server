@@ -5,16 +5,27 @@ import type { Store } from '@tomic/react';
 import { setDone } from '../../../helpers/tasks/done';
 import { findDocTaskItem } from '../../../helpers/tasks/docTask';
 
+export interface AssignableItem {
+  itemId: string;
+  /** What it is assigned with already. */
+  task?: string;
+}
+
 /** What the editor's React side does for the document's assigned items. */
 export interface DocTaskHandlers {
-  /** Open the picker for the item with this `itemId` in `editor`, assigned
-   *  to `task` already or not yet. */
-  assign: (editor: Editor, itemId: string, task: string | undefined) => void;
+  /** Open the picker for this item in `editor`. */
+  assign: (editor: Editor, item: AssignableItem) => void;
+  /** Assign it to `person` at once. */
+  assignTo: (editor: Editor, item: AssignableItem, person: string) => void;
   /** An assigned item was checked or unchecked here: its task follows. */
   checkedChanged: (editor: Editor, task: string, checked: boolean) => void;
   /** Whether a press on the item opens something: it is a practice task. */
   opens: (task: string) => boolean;
   open: (task: string) => void;
+  /** Opens the task's own page. */
+  openTask: (task: string) => void;
+  /** Undo or redo brought the assignment back (`present`) or took it away. */
+  assignmentMoved: (task: string, present: boolean, text?: string) => void;
 }
 
 /**

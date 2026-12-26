@@ -21,7 +21,9 @@ project-management module.
   resource so an assigned comment stays in its original context. On the
   task's own page the bar omits the duplicate title and description.
   All drives includes the drives in
-  the switcher. Enter adds a task to the active drive in either view.
+  the switcher. The choice (`useTaskScope`, per device) also applies to the
+  panel; without one it is this drive, or all drives in the Welcome drive.
+  Enter adds a task to the active drive in either view.
   Open tasks use an empty circle and completed tasks a green check, as
   in Issues. The accent color marks the selected filter.
 - **Task list** is an optional saved view for tables with the shared Status
@@ -32,9 +34,17 @@ project-management module.
   This week suggests tomorrow, Later uses next Monday and No date
   leaves the date blank. My tasks and Task list remember the same New task
   setting per agent on this device. Table default preserves table defaults.
-  No date clears them. Today, Tomorrow and Next week (Monday) follow the
+  No date clears them. Today, Tomorrow and Next week (7 days) follow the
   local calendar. Choosing a specific date or using a section's plus
   overrides the setting for one task.
+- **The menu of a row** (`MyTasks/TaskMenu.tsx`): the three dots or a
+  right-click anywhere on a row open the app's one resource menu for the task,
+  led by the timer, Due date…, Reassign and View linked edits. It works on the
+  task's own drive, so Move to Trash uses the Trash there. On a phone it
+  replaces the buttons: only the clock of a running or paused timer stays, and
+  a task without details is one line. A task that stands for a comment or
+  checklist item has no Trash, Move, Share or Edit there: the comment or
+  document would keep showing it as assigned.
 - **Reassign** transfers your place on a writable task in one edit. Use
   the task's drive for the picker, preserve other assignees and leave
   status and due date alone. The regular Assign action adds a person.
@@ -179,8 +189,21 @@ project-management module.
   content from another document is a new item. A chip (`DocTaskChip`, a
   widget decoration keyed by task) at the end of the item's first line
   shows the assignee (pressing it opens the Assign dialog, which adds
-  someone), the due date (`DueDateChip`), and a cross that removes the
-  assignment (clears the attribute, deletes the task).
+  someone), the due date (`DueDateChip`), a cross that removes the
+  assignment and a button to the task's own page (`ResourcePageDefault`
+  with `useItemTask`: the item's text as title, `TaskFields`, and a "Part of"
+  link that opens the document at the item).
+  **Removing and undo** (2026-12-26, `DocTasks/assignment.ts`): the cross
+  clears the attribute as its own undo step and moves the task to the Trash,
+  named after the item. Undo and redo of that step restore or trash the task
+  (`followUndo` in the plugin, `followDocItem`). This also holds for undo of
+  the assignment itself. Someone who may write the document but not the
+  drive has no Trash: the task is deleted, and undo says it is gone.
+  Each step is saved on this device first (`DOC_TASK_SAVE`), document and
+  task together, and a step that a later undo or redo replaced is skipped.
+  An undo cut off by leaving the page is remembered on the device
+  (`isRestoringDocTask`) and finished when the item appears (`DocTaskChip`).
+  A task put in the Trash another way stays there.
   **Done both ways**: the task's done state is the truth. A local checkbox
   change of an assigned item (`docTasks` plugin, `appendTransaction`,
   skipping remote Loro imports) calls `setDone`; the chip, in every open
@@ -252,9 +275,9 @@ project-management module.
   item's own attributes (checks it), loro-prosemirror writes them as its
   schema has them and the `itemId` and `task` link is lost: the task and My
   tasks keep working, the chip is gone. Tested in
-  `assignableTaskItemLoro.test.ts`. Also lost by Loro undo of the
-  assignment; undo of a checkbox change is a remote-style import and does
-  not move the task (the chip puts the item back on next open).
+  `assignableTaskItemLoro.test.ts`. Undo of a checkbox change is a
+  remote-style import and does not move the task (the chip puts the item
+  back on next open).
 - Deleting an assigned item, or its document, leaves its task; so does
   cutting it from one document and pasting it into another. A duplicated
   document points at the same tasks. Enter at the very start of an
@@ -300,13 +323,14 @@ the list of one person.
   then at most three open tasks from `atomic_lib::host::tasks` (`my_tasks`),
   each with a check that marks it done and a play/pause button. Folded, the
   heading keeps the running clock and its pause. The panel stays when nothing
-  is assigned. Its title and "Show all" open the web page `/app/my-tasks`
-  (`scope=all`, as the panel lists every drive), and a task opens in the web
+  is assigned. Its title and "Show all" open the web page `/app/my-tasks`,
+  which tells the home whether to list this drive or all (`taskScope`, kept in
+  the app's preferences), and a task opens in the web
   view with the task passed along, for the task bar; there is no native full
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.
 - [x] Flutter: subtasks (2026-12-24). The count is in the task's detail line
-  (`taskDetails`), after the project, with the web's icon to keep it apart from
+  (`taskDetails`), after the drive and the project, with the web's icon to keep it apart from
   a routine's own `1/2`. It unfolds them in place (`SubtaskUnfold`, a 44 px
   target over the row), to tick, reopen, open or add one. A third button would
   leave about 20 characters of a title at 360 px. Only a desktop sidebar, which

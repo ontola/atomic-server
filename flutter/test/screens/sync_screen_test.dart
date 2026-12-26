@@ -125,9 +125,9 @@ class _Backend extends shared.AtomicSettingsBackend {
             }
           : null;
   @override
-  Future<shared.ProfilePicture?> Function()? get pickProfilePicture =>
-      editable && toPick != null
-          ? () async {
+  Future<shared.ProfilePicture?> Function(BuildContext context)?
+      get pickProfilePicture => editable && toPick != null
+          ? (_) async {
               picks++;
               return toPick;
             }
@@ -455,6 +455,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.savedPicture?.name, 'me.png');
     expect(backend.removedPicture, isNull);
+  });
+
+  testWidgets('tapping the picture picks one too', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final backend = _Backend(editable: true)
+      ..toPick = shared.ProfilePicture(
+          name: 'me.png', mimeType: 'image/png', bytes: _png);
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: backend,
+      loadAccount: (_) async => null,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit profile'));
+    await tester.pumpAndSettle();
+    final picture = find.byKey(const Key('profile-picture'));
+    expect(
+        tester.getSemantics(picture),
+        isSemantics(
+            label: 'Add photo',
+            isButton: true,
+            isEnabled: true,
+            hasTapAction: true));
+    await tester.tap(picture);
+    await tester.pumpAndSettle();
+    expect(backend.picks, 1);
+    expect(tester.getSemantics(picture), isSemantics(label: 'Change photo'));
+    semantics.dispose();
   });
 
   testWidgets('Remove photo is saved as removing the picture', (tester) async {
@@ -804,6 +831,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.scrollUntilVisible(
           find.byKey(const Key('ai-settings-row')), 300);
+      await tester.ensureVisible(find.byKey(const Key('ai-settings-row')));
+      await tester.pumpAndSettle();
       expect(find.text('AI credits'), findsNothing);
       expect(find.byKey(const Key('ai-model-row')), findsNothing);
       await tester.tap(find.byKey(const Key('ai-settings-row')));
@@ -1156,10 +1185,10 @@ void main() {
               slotRight.add(tester.getRect(slot).right);
               if (value.evaluate().isNotEmpty) {
                 valueX.add(tester.getTopLeft(value).dx);
-                // Both text boxes are one line of the same row: their
-                // vertical centres differ only by the font-size difference.
-                baselineDiff.add((tester.getRect(label).bottom -
-                        tester.getRect(value).bottom)
+                // The first lines share a baseline (a label may take two), so
+                // their tops differ only by the font-size difference.
+                baselineDiff.add((tester.getRect(label).top -
+                        tester.getRect(value).top)
                     .abs());
               }
               if (find
@@ -1187,7 +1216,7 @@ void main() {
             // The header's text sits at the same x as the labels.
             final nameX = tester.getTopLeft(find.text('Pixel')).dx;
             expect(nameX, labelX.single);
-            // Baselines: label (14 sp) and value (13 sp) bottoms are within a
+            // Baselines: label (14 sp) and value (13 sp) tops are within a
             // pixel or two of each other once baseline-aligned.
             for (final d in baselineDiff) {
               expect(d, lessThan(3));

@@ -111,8 +111,8 @@ Follow that section once it lands rather than repeating it here.
 - The Dagger containers that build the plugin runtime need the `wasm32-wasip2`
   target and `ATOMICSERVER_REQUIRE_PLUGIN_RUNTIME=true`; without them the
   build silently ships an empty runtime (`.dagger/src/index.ts`, e2e build and
-  `rustTest`). On the candidate line `rustBuildSlim` needs these too, plus
-  `libclang-dev` and `clang` for bindgen in `rquickjs-sys`.
+  `rustTest`). On the candidate line `rustBuildSlim` needs these too.
+  No libclang: `rquickjs-sys` ships its bindings for that target.
 - Local e2e: `cd browser && pnpm test-e2e:local --workers=2 <specs>`. Add
   `--skip-build` only after test-only edits; it reuses the built artifacts.
   In a cloud session, `ATOMIC_E2E_CARGO_PROFILE=dev` reuses the hook's debug

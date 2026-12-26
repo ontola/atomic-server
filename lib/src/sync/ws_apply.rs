@@ -3,8 +3,11 @@
 //!
 //! Shared by Iroh live sync (`peer.rs`) and native WS sync sessions.
 
+use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
+use super::first_transfer;
+use super::outbox::{public_node_origin, Outbox};
 use crate::{db::Db, errors::AtomicResult, Storelike};
 
 /// What an import in progress knows about where its data came from.
@@ -238,6 +241,336 @@ pub async fn apply_state_updates_skipped(
     items: &[(String, Vec<u8>)],
     defer_search: bool,
 ) -> AtomicResult<Vec<usize>> {
+    apply_batch(store, items, defer_search, None).await
+}
+
+/// [`apply_state_updates_skipped`] for what the server at `origin` sent. A
+/// server's updates are applied only to the drives it hosts:
+///
+/// - Something stored here takes updates from the server recorded for its
+///   drive ([`Outbox::drive_server`], for the account that is the agent of
+///   `store`), and moves only to a drive that is recorded there too, or that
+///   this store does not hold.
+/// - Something new is stored when its drive is recorded for this server, or is
+///   not held here and recorded nowhere.
+/// - What was found on this server ([`note_found`]) can be refreshed from it.
+///
+/// An item left out does not fail the rest.
+pub async fn apply_server_updates(
+    store: &Db,
+    items: &[(String, Vec<u8>)],
+    origin: &str,
+) -> AtomicResult<Vec<usize>> {
+    apply_batch(store, items, false, Some(&HostedBy::new(store, origin))).await
+}
+
+/// [`apply_server_updates`] for a `SYNC_PUSH`. When someone moved a resource
+/// from a drive on another server to one that this server hosts, neither server
+/// alone can say so. The commit that moved it can: it travels with the push,
+/// signed by its author, and is applied like any signed commit, with the
+/// author's rights in both drives as they are known here. After that the
+/// resource is in a drive of this server, which can then update it.
+///
+/// A server keeps the commit that a resource arrived with, also after later
+/// edits. An older server does not; then the resource stays where it is.
+#[cfg(feature = "ws")]
+pub(crate) async fn apply_server_push(
+    store: &Db,
+    items: &[(String, Vec<u8>)],
+    envelopes: &[(String, String)],
+    origin: &str,
+) -> AtomicResult<Vec<usize>> {
+    let mut skipped = apply_server_updates(store, items, origin).await?;
+    let server = HostedBy::new(store, origin);
+    // Again after each move: what sits in a moved folder can follow it.
+    loop {
+        let mut moved = false;
+        for &i in &skipped {
+            let (subject, state) = &items[i];
+            for (_, json) in envelopes.iter().filter(|(about, _)| about == subject) {
+                match server.apply_signed_move(subject, state, json).await {
+                    Ok(true) => {
+                        moved = true;
+                        break;
+                    }
+                    Ok(false) => {}
+                    Err(e) => tracing::warn!(%subject, "Skipping a signed move: {e}"),
+                }
+            }
+        }
+        if !moved {
+            return Ok(skipped);
+        }
+        let again: Vec<_> = skipped.iter().map(|&i| items[i].clone()).collect();
+        let left = apply_server_updates(store, &again, origin).await?;
+        // Nothing was let in by it, so another round would not help either.
+        if left.len() == skipped.len() {
+            return Ok(skipped);
+        }
+        skipped = left.into_iter().map(|i| skipped[i]).collect();
+    }
+}
+
+/// The drive on this server that an update it sent moves `subject` to, for a
+/// resource that is stored here in another drive.
+#[cfg(feature = "ws")]
+pub(crate) async fn moved_to(
+    store: &Db,
+    subject: &str,
+    state_bytes: &[u8],
+    origin: &str,
+) -> Option<String> {
+    let update = resolve_update(store, subject, state_bytes).await?;
+    let to = stored_drive(store, &update.resource).await;
+    let key = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
+    (store.has_stored_resource(&key)
+        && to != update.drive_subject
+        && HostedBy::new(store, origin).hosts(&to) == Some(true))
+    .then_some(to)
+}
+
+/// [`apply_destroy`] for a `DESTROY` of the server at `origin`, only for a
+/// resource in a drive that it hosts.
+pub async fn apply_server_destroy(store: &Db, subject: &str, origin: &str) -> AtomicResult<()> {
+    let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
+    let _guard = store.subject_locks.lock(&subj.pure_id()).await;
+    if let Some(drive) = resolve_destroy_drive(store, subject).await {
+        let server = HostedBy::new(store, origin);
+        if !server.may_update(&subj, &drive) {
+            server.log_skipped(subject);
+            return Ok(());
+        }
+    }
+    apply_destroy(store, subject).await
+}
+
+/// Whether the server at `origin` hosts `drive` for the agent of `store`.
+pub fn is_hosted_by(store: &Db, drive: &str, origin: &str) -> bool {
+    HostedBy::new(store, origin).is_recorded_for(drive) == Some(true)
+}
+
+fn found_prefix(drive: &str) -> String {
+    format!("found-on:{}\0", crate::Subject::from(drive).pure_id())
+}
+
+fn found_key(store: &Db, drive: &str) -> AtomicResult<String> {
+    let agent = store.get_default_agent()?.subject.pure_id();
+    Ok(found_prefix(drive) + &agent)
+}
+
+/// Something in `drive`, which is not kept here, was found on `origin`. That
+/// server may refresh it. Only [`HostedBy`] reads this: it says nothing about
+/// where edits go ([`Outbox::drive_server`]), and ends when a server is
+/// recorded or the drive itself arrives. The first find stays.
+pub fn note_found(store: &Db, drive: &str, origin: &str) -> AtomicResult<()> {
+    let key = found_key(store, drive)?;
+    let tree = crate::db::trees::Tree::PluginMeta;
+    if Outbox::drive_server(store, drive)?.is_some()
+        || store.kv.contains_key(tree, key.as_bytes())?
+    {
+        return Ok(());
+    }
+    let origin = public_node_origin(origin);
+    store.kv.insert(tree, key.as_bytes(), origin.as_bytes())
+}
+
+/// `drive` arrived in another way, or got a server: end [`note_found`].
+pub(crate) fn forget_found(store: &Db, drive: &str) -> AtomicResult<()> {
+    let tree = crate::db::trees::Tree::PluginMeta;
+    let notes: Vec<_> = store
+        .kv
+        .scan_prefix(tree, found_prefix(drive).as_bytes())
+        .collect::<AtomicResult<_>>()?;
+    for (key, _) in notes {
+        store.kv.remove(tree, &key)?;
+    }
+    Ok(())
+}
+
+/// The drives of one server, for [`apply_server_updates`].
+struct HostedBy<'a> {
+    store: &'a Db,
+    origin: &'a str,
+}
+
+impl<'a> HostedBy<'a> {
+    fn new(store: &'a Db, origin: &'a str) -> Self {
+        let origin = public_node_origin(origin);
+        Self { store, origin }
+    }
+
+    /// `None` for a drive that is not held here and has no recorded server. One
+    /// that something was found of counts as this server's as long as no more
+    /// than its root is here.
+    fn hosts(&self, drive: &str) -> Option<bool> {
+        self.is_recorded_for(drive).or_else(|| {
+            let held = self.store.has_stored_resource(&drive.into());
+            let root_only = first_transfer::is_unfinished(self.store, drive)
+                && !first_transfer::is_cut_off(self.store, drive);
+            if (!held || root_only) && self.found(drive) {
+                return Some(true);
+            }
+            held.then_some(false)
+        })
+    }
+
+    fn found(&self, drive: &str) -> bool {
+        let tree = crate::db::trees::Tree::PluginMeta;
+        found_key(self.store, drive)
+            .and_then(|key| self.store.kv.get(tree, key.as_bytes()))
+            .is_ok_and(|origin| origin.as_deref() == Some(self.origin.as_bytes()))
+    }
+
+    /// `None` without a record, where a web address names its own server.
+    fn is_recorded_for(&self, drive: &str) -> Option<bool> {
+        match Outbox::drive_server(self.store, drive) {
+            Ok(Some(server)) => return Some(server == self.origin),
+            Ok(None) => {}
+            Err(_) => return Some(false),
+        }
+        let subject = crate::Subject::from(drive);
+        if let crate::Subject::External(url) = &subject {
+            if public_node_origin(&url.origin().ascii_serialization()) == self.origin {
+                return Some(true);
+            }
+        }
+        None
+    }
+
+    /// Apply the signed commit `json` when it brings the stored `subject` to a
+    /// drive of this server. `state` is what came with it.
+    #[cfg(feature = "ws")]
+    async fn apply_signed_move(
+        &self,
+        subject: &str,
+        state: &[u8],
+        json: &str,
+    ) -> AtomicResult<bool> {
+        use super::engine::{ingest_commit, CommitIngestOpts};
+        let key = crate::Subject::from_raw(subject, self.store.get_base_domain().as_deref());
+        if !self.store.has_stored_resource(&key) {
+            return Ok(false);
+        }
+        let stored = self.store.get_resource(&key).await?;
+        let history = stored.build_state_doc()?;
+        history.import_update(state)?;
+        let json = crate::envelopes::whole(json, &history).ok_or("incomplete commit")?;
+        let commit = crate::commit::Commit::from_json_ad(&json)?;
+        if commit.subject.pure_id() != key.pure_id() || commit.destroy == Some(true) {
+            return Ok(false);
+        }
+        // Only what the commit itself holds, not the rest of `state`.
+        let applied = commit.apply_changes(stored).await?;
+        let to = stored_drive(self.store, &applied.resource_new).await;
+        if self.hosts(&to) != Some(true) {
+            return Ok(false);
+        }
+        // A commit that builds on changes this store lacks is refused.
+        let opts = CommitIngestOpts {
+            validate_loro_causality: true,
+            ..CommitIngestOpts::peer()
+        };
+        import_scope(None, ingest_commit(self.store, &json, &opts)).await?;
+        Ok(true)
+    }
+
+    /// Whether the stored `subject`, which is in `drive`, takes updates.
+    fn may_update(&self, subject: &crate::Subject, drive: &str) -> bool {
+        let profile = own_profile_drive(self.store, &subject.pure_id());
+        self.hosts(profile.as_deref().unwrap_or(drive))
+            .unwrap_or_else(|| {
+                // One shared document, in a drive this account cannot read: the
+                // server is recorded under the drive that the document names.
+                self.store
+                    .get_resource_shallow(subject)
+                    .is_ok_and(|stored| {
+                        stored
+                            .get_drive()
+                            .is_some_and(|named| self.hosts(named.as_str()) == Some(true))
+                    })
+            })
+    }
+
+    /// Whether something here waits for the missing `parent`, and is in a drive
+    /// that this server does not host. Its parent would take it along.
+    async fn has_other_children(&self, parent: &crate::Subject) -> bool {
+        let query = super::engine::reference_query(crate::urls::PARENT, parent.clone());
+        let Ok(children) = self.store.query(&query).await else {
+            return false;
+        };
+        children.subjects.iter().any(|child| {
+            let named = self.store.get_resource_shallow(child).ok();
+            named
+                .and_then(|child| child.get_drive())
+                .is_some_and(|drive| self.hosts(drive.as_str()) == Some(false))
+        })
+    }
+
+    fn log_skipped(&self, subject: &str) {
+        tracing::warn!(%subject, server = %self.origin, "Skipping an update: this server does not host its drive");
+    }
+
+    /// The keys in `batch` that must not be written. A parent is judged before
+    /// its children, wherever it is in the batch.
+    async fn refused(&self, batch: &HashMap<&str, Merged<'_>>) -> HashSet<String> {
+        let parent_of = |resource: &crate::Resource| {
+            let parent = resource.get(crate::urls::PARENT).ok()?.to_string();
+            let origin = self.store.get_base_domain();
+            Some(crate::Subject::from_raw(&parent, origin.as_deref()).pure_id())
+        };
+        let mut drives: HashMap<String, String> = HashMap::new();
+        let mut refused = HashSet::new();
+        let mut seen = HashSet::new();
+        for key in batch.keys() {
+            let mut chain = Vec::new();
+            let mut next = Some(key.to_string());
+            while let Some(key) = next.take() {
+                if let Some(merged) = batch.get(key.as_str()) {
+                    if seen.insert(key.clone()) {
+                        next = parent_of(merged.resource);
+                        chain.push((key, merged));
+                    }
+                }
+            }
+            for (key, merged) in chain.into_iter().rev() {
+                let subject = crate::Subject::from(key.as_str());
+                let stored = self.store.has_stored_resource(&subject);
+                let staged = |key: &str| drives.get(key).cloned();
+                let to = stored_drive_with(self.store, merged.resource, Some(&staged)).await;
+                let orphan = parent_of(merged.resource).is_some_and(|parent| {
+                    refused.contains(&parent)
+                        && !self.store.has_stored_resource(&parent.as_str().into())
+                });
+                let admitted = !orphan
+                    && if stored {
+                        self.may_update(&subject, &merged.drive)
+                            && (to == merged.drive || self.hosts(&to) != Some(false))
+                    } else {
+                        self.hosts(&to) != Some(false) && !self.has_other_children(&subject).await
+                    };
+                if admitted {
+                    drives.insert(key, to);
+                } else {
+                    refused.insert(key);
+                }
+            }
+        }
+        refused
+    }
+}
+
+/// What a batch makes of one subject, and the drive it was in before that.
+struct Merged<'a> {
+    resource: &'a crate::Resource,
+    drive: String,
+}
+
+async fn apply_batch(
+    store: &Db,
+    items: &[(String, Vec<u8>)],
+    defer_search: bool,
+    server: Option<&HostedBy<'_>>,
+) -> AtomicResult<Vec<usize>> {
     import_scope(None, async {
         // Each entry is a read-merge-write of its stored snapshot, and the
         // write replaces it. Hold every subject's lock from before the first
@@ -262,25 +595,78 @@ pub async fn apply_state_updates_skipped(
         // even when the sender switched identifier spelling.
         let mut entries: Vec<(crate::Resource, Option<Vec<u8>>)> = Vec::with_capacity(items.len());
         let mut skipped = Vec::new();
-        let mut latest = std::collections::HashMap::<&str, usize>::new();
+        let mut latest = HashMap::<&str, usize>::new();
+        // Of each entry: its position in `items`, and its drive before this.
+        let mut sources = Vec::with_capacity(items.len());
+        // From a server, kept only once the item is admitted.
+        let mut to_park = Vec::new();
         for (i, ((subject, state_bytes), key)) in items.iter().zip(&subject_keys).enumerate() {
             let prior = latest
                 .get(key.as_str())
                 .and_then(|&i| entries[i].1.as_deref());
             match resolve_on(store, subject, state_bytes, prior).await {
                 Resolution::Update(resolved) => {
-                    if let Some((key, update)) = &resolved.pending {
-                        park_update(store, key, update)?;
+                    match &resolved.pending {
+                        Some((_, update)) if server.is_some() => {
+                            to_park.push((key, update.clone()));
+                        }
+                        Some((key, update)) => park_update(store, key, update)?,
+                        None => {}
                     }
                     latest.insert(key, entries.len());
+                    sources.push((i, resolved.drive_subject));
                     entries.push((resolved.resource, Some(resolved.snapshot)));
                 }
-                Resolution::Parked(key) => {
-                    park_update(store, &key, state_bytes)?;
-                    skipped.push(i);
+                resolution @ (Resolution::Parked(_) | Resolution::Known) => {
+                    let parked = matches!(resolution, Resolution::Parked(_));
+                    // A delta without its base says nothing about its drive.
+                    // When nothing is stored either, a catch-up brings both.
+                    let admitted = match server {
+                        Some(server) => resolve_destroy_drive(store, key)
+                            .await
+                            .is_some_and(|drive| server.may_update(&key.as_str().into(), &drive)),
+                        None => true,
+                    };
+                    if let (Some(server), false) = (server, admitted) {
+                        server.log_skipped(subject);
+                    } else if parked {
+                        park_update(store, key, state_bytes)?;
+                    }
+                    if parked || !admitted {
+                        skipped.push(i);
+                    }
                 }
-                Resolution::Known => {}
                 Resolution::Nothing => skipped.push(i),
+            }
+        }
+
+        if let Some(server) = server {
+            let batch = latest
+                .iter()
+                .map(|(&key, &at)| {
+                    let resource = &entries[at].0;
+                    let drive = sources[at].1.clone();
+                    (key, Merged { resource, drive })
+                })
+                .collect();
+            let refused = server.refused(&batch).await;
+            for (key, update) in to_park {
+                if !refused.contains(key) {
+                    park_update(store, key, &update)?;
+                }
+            }
+            if !refused.is_empty() {
+                let mut source = sources.iter();
+                entries.retain(|_| {
+                    let i = source.next().map(|(i, _)| *i).unwrap_or_default();
+                    let keep = !refused.contains(&subject_keys[i]);
+                    if !keep {
+                        server.log_skipped(&items[i].0);
+                        skipped.push(i);
+                    }
+                    keep
+                });
+                skipped.sort_unstable();
             }
         }
 
@@ -316,6 +702,11 @@ pub struct ResolvedUpdate {
 }
 
 impl ResolvedUpdate {
+    /// What the resource would become.
+    pub fn resource(&self) -> &crate::Resource {
+        &self.resource
+    }
+
     /// [`super::engine::check_pushed_identity`] for an update of `subject`.
     #[cfg(feature = "iroh")]
     pub(crate) async fn check_identity(&self, store: &Db, subject: &str) -> AtomicResult<()> {
@@ -423,7 +814,16 @@ pub(super) fn own_profile_drive(store: &Db, subject: &str) -> Option<String> {
 /// The drive a stored resource is judged by: the one it is in now, else the
 /// furthest ancestor known here.
 async fn stored_drive(store: &Db, resource: &crate::Resource) -> String {
-    match crate::hierarchy::current_drive(store, resource).await {
+    stored_drive_with(store, resource, None).await
+}
+
+/// [`stored_drive`] when some of the parents are about to be written.
+async fn stored_drive_with(
+    store: &Db,
+    resource: &crate::Resource,
+    staged: Option<&crate::hierarchy::StagedDrives<'_>>,
+) -> String {
+    match crate::hierarchy::current_drive_with(store, resource, staged).await {
         Some(drive) => drive.to_string(),
         None => parent_drive(store, resource).await,
     }

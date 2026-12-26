@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 import 'account_store.dart';
+import 'accounts.dart';
 import 'atomic_client.dart';
 import 'background_sync.dart';
 import 'own_ai.dart';
@@ -89,6 +90,7 @@ class DeviceData {
 
   static Future<void> _removeSecrets() async {
     await AtomicSession.removeSecrets();
+    await Accounts.removeSecrets();
     // These also forget what they hold in memory.
     await AtomicSession.clear();
     await AccountStore.clear();

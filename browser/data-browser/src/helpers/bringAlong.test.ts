@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
   archive: vi.fn(),
+  waiting: vi.fn(),
+  carry: vi.fn(),
   workspace: vi.fn(),
   list: vi.fn(),
   handOver: vi.fn(),
@@ -12,7 +14,11 @@ const m = vi.hoisted(() => ({
   guests: [] as string[],
 }));
 
-vi.mock('./agentStorage', () => ({ archiveStoredAgent: m.archive }));
+vi.mock('./agentStorage', () => ({
+  archiveStoredAgent: m.archive,
+  isWaitingForBackup: m.waiting,
+}));
+vi.mock('./agentSettings', () => ({ carryGuestSettings: m.carry }));
 vi.mock('./clientDbMode', () => ({ isClientDbEnabled: () => false }));
 vi.mock('./managed', () => ({
   localAgentWorkspace: m.workspace,
@@ -44,6 +50,7 @@ beforeEach(() => {
   m.agent = { subject: A, privateDrive: 'did:ad:homeA' };
   m.guests = [];
   m.archive.mockResolvedValue(undefined);
+  m.waiting.mockResolvedValue(false);
   m.workspace.mockResolvedValue('some');
   m.list.mockResolvedValue(['did:ad:notes']);
   m.handOver.mockResolvedValue({ agent: B, drives: [] });
@@ -108,6 +115,32 @@ describe('prepareIdentitySwitch', () => {
       store,
       expect.objectContaining({ from: A, to: B }),
     );
+  });
+
+  it('carries the AI settings of a guest, with or without drives', async () => {
+    m.guests = [A];
+    await prepareIdentitySwitch(store, B, vi.fn());
+    m.workspace.mockResolvedValue('none');
+    await prepareIdentitySwitch(store, B, vi.fn());
+    expect(m.carry.mock.calls).toEqual([
+      [A, B],
+      [A, B],
+    ]);
+  });
+
+  it('carries those of a guest on the desktop node on yes only', async () => {
+    m.waiting.mockResolvedValue(true);
+    await prepareIdentitySwitch(store, B, async () => false);
+    expect(m.carry).not.toHaveBeenCalled();
+    await prepareIdentitySwitch(store, B, async () => true);
+    expect(m.carry).toHaveBeenCalledExactlyOnceWith(A, B);
+  });
+
+  it('never carries the AI settings of an account', async () => {
+    await prepareIdentitySwitch(store, B, async () => true);
+    m.workspace.mockResolvedValue('none');
+    await prepareIdentitySwitch(store, B, vi.fn());
+    expect(m.carry).not.toHaveBeenCalled();
   });
 
   it('only archives on leave', async () => {

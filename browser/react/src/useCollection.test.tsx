@@ -14,6 +14,7 @@ import { createElement, type ReactNode } from 'react';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { StoreContext } from './hooks.js';
 import { useCollection } from './useCollection.js';
+import { useAllMembers } from './useCollectionPage.js';
 import { useChildren } from './useChildren.js';
 
 // jsdom has no web server from which to fetch the browser's WASM.
@@ -144,6 +145,77 @@ describe('useCollection', () => {
       requests.every(url => url.searchParams.get('include_nested') === 'true'),
     ).toBe(true);
   });
+
+  // The rows of another server come along with the page. They are no new
+  // members: counted as such they showed twice, and with a computed filter
+  // every answer started the next request.
+  it.each([false, true])(
+    'reads each page of another server once (computed filter: %s)',
+    async computed => {
+      const drive = 'atomic:home';
+      const home = 'https://home.example.com';
+      const store = new Store({
+        serverUrl: 'https://team.example.com',
+        connect: false,
+        requireOnlineWrites: true,
+      });
+      store.setServerConnected(true);
+      store.setDriveServerResolver(asked =>
+        asked === drive ? home : undefined,
+      );
+      const rows = ['atomic:a', 'atomic:b', 'atomic:c'];
+      const requests: string[] = [];
+      store.injectFetch(async input => {
+        const url = new URL(String(input));
+        const page = Number(url.searchParams.get('current_page'));
+        requests.push(`${url.origin}${url.pathname} ${page}`);
+        const child = rows[page];
+
+        return Response.json([
+          {
+            '@id': child,
+            [core.properties.name]: child,
+            [core.properties.parent]: drive,
+            [commits.properties.loroUpdate]: childHistory(child, drive),
+          },
+          {
+            '@id': url.href,
+            [collections.properties.members]: [child],
+            [collections.properties.totalMembers]: rows.length,
+          },
+        ]);
+      });
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(StoreContext.Provider, { value: store }, children);
+      const { result } = renderHook(
+        () => {
+          const { collection, ready } = useCollection(
+            {
+              property: core.properties.parent,
+              value: drive,
+              drive,
+              expression_filters: computed
+                ? [
+                    {
+                      expression: { kind: 'formula', formula: '1', vars: {} },
+                      value: 1,
+                    },
+                  ]
+                : undefined,
+            },
+            { pageSize: 1 },
+          );
+
+          return useAllMembers(ready ? collection : undefined);
+        },
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toEqual(rows));
+      await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+      expect(result.current).toEqual(rows);
+      expect(requests).toEqual([0, 1, 2].map(page => `${home}/query ${page}`));
+    },
+  );
 
   it('shares equivalent filters and rebuilds when trash visibility changes', async () => {
     const store = new Store({

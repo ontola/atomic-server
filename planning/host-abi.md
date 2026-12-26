@@ -88,14 +88,22 @@ afterCommit hooks and three unrelated webhook proposals. Plugin state
       `server/src/handlers/single_page_app.rs`), and the host serves one
       document per frame (`FrameBridge`: a second load ends the bridge, and a
       shell that asks gets a private `MessagePort`).
-- Still open: the desktop shell keeps `http:` and `https:` in `frame-src`
-  (`desktop/tauri.conf.json`), because it shows app frames from whichever
-  server the person connected, which is not known at build time and is often
-  a plain-http server on the local network. A web app pointed at a server
-  that is not one of its own server's names shows app and plugin frames from
-  that server only when the operator lists it (`--frame-sources`). Drawing
-  those frames from the page itself (`srcdoc`, as for an unhosted drive)
-  would let both policies name no remote origin at all.
+- [x] The desktop app (`desktop/tauri.conf.json`) names no remote origin in
+      `frame-src`. Its page is another origin than every server, its own node
+      included, and `framesComeFromPage`
+      (`browser/data-browser/src/helpers/extensions/frameSource.ts`) then
+      picks a frame file of the build itself: `appFrameFile` for apps,
+      `pluginFrameFile` for a server plugin's view. The page gets the code
+      from the server and posts it to the frame. Collection views always came
+      from the page. `browser/e2e/tests/desktop-frames.spec.ts` checks this
+      with the desktop CSP in Chromium; not yet tried in the desktop app's own
+      WebView.
+- A web app pointed at a server of another origin goes the same way, so
+  `--frame-sources` is no longer needed for app and plugin frames. A page of
+  the server's own origin still loads them from `/plugin-ui`. Using the
+  page's own files there too would let `spa_csp` name no other origin either.
+  One difference to settle first: `/plugin-ui` allows images and fonts from
+  the server (`'self'`), the page's own files only `data:` and `blob:`.
 
 ### 1. One host ABI (pre-v1)
 

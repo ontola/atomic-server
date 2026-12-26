@@ -15,6 +15,7 @@ import {
   setClassConstraint,
   tryExpandRef,
   urls,
+  validateDatatype,
   type ConstraintPatch,
 } from '@tomic/react';
 import { ViewKind } from './tableViewKinds.js';
@@ -30,7 +31,10 @@ import {
   type DerivedValueKind,
   type DerivedVarBinding,
 } from './derivedColumns.js';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import {
+  shortnameOf,
+  stringToSlug,
+} from '@tomic/resource-ui/helpers/stringToSlug';
 import { rowActionKey } from './rowActions.js';
 import type { RowActionKind, RowActionSpec } from './rowActions.js';
 import {
@@ -84,8 +88,9 @@ export interface TableColumnSpec {
   /** For `select` columns: the tag options, e.g. ['Todo', 'Doing', 'Done']. */
   options?: TableOptionSpec[];
   /**
-   * For `select` columns: a row may have several of the options. By default it
-   * has one, and picking another replaces it.
+   * For `select` and `relation` columns: a row may have several of the options,
+   * or link to several resources. By default it has one, and picking another
+   * replaces it.
    */
   multiple?: boolean;
   /** For `number` and `decimal` columns: the lowest value a cell takes. */
@@ -280,6 +285,21 @@ const DATATYPE_BY_TYPE: Record<Exclude<TableColumnType, 'select'>, Datatype> = {
   file: Datatype.ATOMIC_URL,
 };
 
+/** A relation to several resources holds a list of them, as a select does. */
+const datatypeOf = ({ type, multiple }: TableColumnSpec): Datatype =>
+  type === 'select' || (type === 'relation' && multiple)
+    ? Datatype.RESOURCEARRAY
+    : DATATYPE_BY_TYPE[type];
+
+/** Throws for a column that is asked to hold several values and cannot. */
+export function refuseMultiple(columns: TableColumnSpec[]): void {
+  for (const { name, type, multiple } of columns)
+    if (multiple && type !== 'select' && type !== 'relation')
+      throw new Error(
+        `Column "${name}" (${type}) can't hold several values. Only a select or a relation column can: use one of those, or a table of its own with a row per value.`,
+      );
+}
+
 /** Every way a spec may name an option (name or key, any casing) → its Tag. */
 function optionRefs(
   column: TableColumnSpec,
@@ -318,7 +338,7 @@ export function rowClassNaming(tableName: string, rowName?: string) {
   const name = rowName?.trim() || 'Row';
 
   return {
-    [core.properties.shortname]: stringToSlug(name),
+    [core.properties.shortname]: shortnameOf(name),
     [core.properties.name]: name,
     [core.properties.description]: `Represents a row in the ${tableName} table`,
   };
@@ -371,7 +391,7 @@ export async function createColumnOnClass(
 ): Promise<{
   subject: string;
   tags?: Record<string, string>;
-  /** Set when each cell holds a list of subjects (a shared relation). */
+  /** Set when each cell holds a list of subjects (a relation to several). */
   list?: boolean;
 }> {
   // The assistant names the target class by the short ref a tool result gave
@@ -490,11 +510,12 @@ export async function createColumnOnClass(
     });
   }
 
+  const datatype = datatypeOf(column);
   const subject = await createPropertyOnClass(store, tableClass, {
     deferAttach,
     name: column.name,
     shortname: column.key,
-    datatype: DATATYPE_BY_TYPE[column.type],
+    datatype,
     constraint: rangeConstraint(column),
     // A money or measurement column renders with two decimals rather than as a
     // bare float. The same shape the number property form writes, so its own
@@ -520,7 +541,10 @@ export async function createColumnOnClass(
     description: column.description,
   });
 
-  return { subject };
+  return {
+    subject,
+    ...(datatype === Datatype.RESOURCEARRAY ? { list: true } : {}),
+  };
 }
 
 /**
@@ -552,11 +576,107 @@ export function specRowDefaults(
 
       defaults[property] = [tag];
     } else {
-      defaults[property] = column.default;
+      defaults[property] = column.multiple ? [column.default] : column.default;
     }
   }
 
   return defaults;
+}
+
+/**
+ * The title column is not in a spec, so whoever wrote it in another language
+ * calls it "Naam" or "Titel" and has to hear what it is called here.
+ */
+const unknownColumn = (
+  reference: string,
+  role: string,
+  columns: Record<string, string>,
+) =>
+  new Error(
+    /* @wc-ignore */ `Unknown column "${reference}" for ${role}. The title column is always called "name", in every language. The other columns: ${
+      Object.keys(columns)
+        .filter(name => name.toLowerCase() !== 'name')
+        .join(', ') || '(none)'
+    }`,
+  );
+
+/**
+ * Finds what is wrong with a spec before anything of it is made, by
+ * translating its views and rows with stand-ins for the subjects.
+ */
+function checkSpec(spec: TableSpec): void {
+  refuseMultiple(spec.columns);
+  const columns: Record<string, string> = {};
+  const tags: Record<string, Record<string, string>> = {};
+
+  spec.columns.forEach((column, index) => {
+    const options = Object.fromEntries(
+      (column.options ?? []).map((option, n) => [
+        optionName(option),
+        `atomic:option-${index}-${n}`,
+      ]),
+    );
+
+    for (const reference of [column.key, column.name]) {
+      if (reference === undefined) continue;
+      columns[reference] = `atomic:column-${index}`;
+      if (column.type === 'select')
+        tags[reference] = optionRefs(column, options);
+    }
+  });
+
+  // A shared property has options and a datatype of its own.
+  const own = spec.columns.filter(column => !column.propertySubject);
+  specRowDefaults(own, columns, tags);
+
+  for (const view of spec.views ?? []) {
+    // What a column of a linked table is called is only known from the store.
+    const paths = (view.derivedColumns ?? [])
+      .flatMap(derived => formulaIdentifiers(derived.formula))
+      .filter(name => name.includes('.'));
+    buildViewPropVals(view, columns, tags, {
+      pathNames: Object.fromEntries(
+        paths.map(name => [name, 'atomic:linked-column']),
+      ),
+    });
+  }
+
+  for (const row of spec.rows ?? []) {
+    rowToPropVals(row, columns, tags, { lists: new Set() });
+
+    for (const column of own) {
+      const cell = row[column.name] ?? (column.key && row[column.key]);
+      if (cell === undefined || cell === null || cell === ME_VALUE) continue;
+
+      checkCell(column, cell, tags[column.name]);
+    }
+  }
+}
+
+function checkCell(
+  column: TableColumnSpec,
+  cell: JSONValue,
+  tags: Record<string, string> = {},
+): void {
+  if (column.type === 'select') {
+    for (const option of [cell].flat())
+      if (!tags[String(option)] && !Client.isValidSubject(option))
+        throw new Error(
+          `Column "${column.name}" has no option "${option}". Its options: ${(column.options ?? []).map(optionName).join(', ')}`,
+        );
+
+    return;
+  }
+
+  try {
+    // A list may be given as its only value.
+    const value = column.multiple ? [cell].flat() : cell;
+    validateDatatype(value, datatypeOf(column));
+  } catch (e) {
+    throw new Error(
+      `Column "${column.name}" (${column.type}) can't hold ${JSON.stringify(cell)}: ${(e as Error).message}`,
+    );
+  }
 }
 
 /**
@@ -588,11 +708,7 @@ function rowToPropVals(
     const property = columns[column];
 
     if (!property) {
-      throw new Error(
-        `Unknown column "${column}". Available columns: name, ${Object.keys(
-          columns,
-        ).join(', ')}`,
-      );
+      throw unknownColumn(column, 'a row', columns);
     }
 
     const tagsByName = tags[column];
@@ -668,7 +784,7 @@ function resolveRowActions(
 }
 
 const derivedId = (spec: TableDerivedColumnSpec): string =>
-  stringToSlug(spec.key ?? spec.name);
+  shortnameOf(spec.key ?? spec.name);
 
 function resolveDerivedColumns(
   specs: TableDerivedColumnSpec[],
@@ -859,11 +975,7 @@ export function buildViewPropVals(
     const subject = column(reference);
 
     if (!subject) {
-      throw new Error(
-        `Unknown column "${reference}" for ${role}. Available columns: name, ${Object.keys(
-          columnSubjectByName,
-        ).join(', ')}`,
-      );
+      throw unknownColumn(reference, role, columnSubjectByName);
     }
 
     return subject;
@@ -1043,6 +1155,24 @@ async function createViewResource(
   return viewResource;
 }
 
+/** Takes a new row class away again, also from the ontology that lists it. */
+async function removeRowClass(store: Store, rowClass: Resource): Promise<void> {
+  const parent = await store.getResource(
+    rowClass.get(core.properties.parent) as string,
+  );
+  const listed = parent.get(core.properties.classes) as string[] | undefined;
+
+  if (listed?.includes(rowClass.subject)) {
+    await parent.set(
+      core.properties.classes,
+      listed.filter(subject => subject !== rowClass.subject),
+    );
+    await parent.save();
+  }
+
+  await rowClass.destroy();
+}
+
 /**
  * Builds a complete table — row class, columns, table resource, and any saved
  * views — from one declarative spec. This is the single primitive behind both
@@ -1061,6 +1191,9 @@ export async function buildTableFromSpec(
     addToOntology: (resource: Resource) => Promise<void>;
     /** Stable app-owned setup key. Repeating the same spec resumes its resources. */
     installationKey?: string;
+    /** Runs once the table can hold rows, before its views are made. The table
+     * then stays, also when a view fails. */
+    onTable?: (table: string, rowClass: string) => Promise<void>;
   },
 ): Promise<BuildTableResult> {
   if (opts.installationKey)
@@ -1071,6 +1204,7 @@ export async function buildTableFromSpec(
       spec,
     );
   const closeBuild = perfSpan('table.build', { name: spec.name });
+  checkSpec(spec);
 
   const closeParent = perfSpan('table.resolveOntologyParent');
   const ontologyParent = await resolveOntologyParent(store, opts.driveSubject);
@@ -1136,77 +1270,96 @@ export async function buildTableFromSpec(
   });
   await table.save();
   closeTable();
+  await opts.onTable?.(table.subject, rowClass.subject);
 
-  const viewSubjects: string[] = [];
-  const views: Record<string, string> = {};
-  let defaultViewSubject: string | undefined;
+  try {
+    return await fillTable();
+  } catch (error) {
+    // The caller hears that the table was not made and tries again, so it has
+    // to be gone: otherwise that leaves two tables of the same name. One with
+    // an `installationKey` is resumed instead. The columns stay in the
+    // ontology: another table may use them by now, and the next try will.
+    // One that went to `onTable` stays: there may be a row in it by now.
+    if (!opts.installationKey && !opts.onTable) {
+      await table.destroy().catch(() => undefined);
+      await removeRowClass(store, rowClass).catch(() => undefined);
+    }
 
-  const pathNames = await pathFormulaNames(
-    store,
-    rowClass.subject,
-    Object.values(columns),
-    spec.views ?? [],
-  );
+    throw error;
+  }
 
-  for (const view of spec.views ?? []) {
-    const closeView = perfSpan('table.view');
-    const created = await createViewResource(
+  async function fillTable(): Promise<BuildTableResult> {
+    const viewSubjects: string[] = [];
+    const views: Record<string, string> = {};
+    let defaultViewSubject: string | undefined;
+
+    const pathNames = await pathFormulaNames(
       store,
-      table,
-      view,
-      columnRefs,
-      tagRefs,
-      pathNames,
+      rowClass.subject,
+      Object.values(columns),
+      spec.views ?? [],
     );
-    closeView();
-    viewSubjects.push(created.subject);
-    views[view.key ?? view.name] = created.subject;
 
-    if (view.default) {
-      defaultViewSubject = created.subject;
-    }
-  }
-
-  if (viewSubjects.length > 0) {
-    const closeLink = perfSpan('table.linkViews', { n: viewSubjects.length });
-    await table.push(dataBrowser.properties.tableViews, viewSubjects, true);
-
-    if (defaultViewSubject) {
-      await table.set(
-        dataBrowser.properties.tableDefaultView,
-        defaultViewSubject,
+    for (const view of spec.views ?? []) {
+      const closeView = perfSpan('table.view');
+      const created = await createViewResource(
+        store,
+        table,
+        view,
+        columnRefs,
+        tagRefs,
+        pathNames,
       );
+      closeView();
+      viewSubjects.push(created.subject);
+      views[view.key ?? view.name] = created.subject;
+
+      if (view.default) {
+        defaultViewSubject = created.subject;
+      }
     }
 
-    await table.save();
-    closeLink();
+    if (viewSubjects.length > 0) {
+      const closeLink = perfSpan('table.linkViews', { n: viewSubjects.length });
+      await table.push(dataBrowser.properties.tableViews, viewSubjects, true);
+
+      if (defaultViewSubject) {
+        await table.set(
+          dataBrowser.properties.tableDefaultView,
+          defaultViewSubject,
+        );
+      }
+
+      await table.save();
+      closeLink();
+    }
+
+    const rowSubjects: string[] = [];
+
+    for (const row of spec.rows ?? []) {
+      const closeRow = perfSpan('table.row');
+      const rowResource = await store.newResource({
+        parent: table.subject,
+        isA: rowClass.subject,
+        propVals: rowToPropVals(row, columnRefs, tagRefs, {
+          lists,
+          me: store.getAgent()?.subject,
+        }),
+      });
+      await rowResource.save();
+      closeRow();
+      rowSubjects.push(rowResource.subject);
+    }
+
+    closeBuild();
+
+    return {
+      tableSubject: table.subject,
+      classSubject: rowClass.subject,
+      columns,
+      tags,
+      rowSubjects,
+      views,
+    };
   }
-
-  const rowSubjects: string[] = [];
-
-  for (const row of spec.rows ?? []) {
-    const closeRow = perfSpan('table.row');
-    const rowResource = await store.newResource({
-      parent: table.subject,
-      isA: rowClass.subject,
-      propVals: rowToPropVals(row, columnRefs, tagRefs, {
-        lists,
-        me: store.getAgent()?.subject,
-      }),
-    });
-    await rowResource.save();
-    closeRow();
-    rowSubjects.push(rowResource.subject);
-  }
-
-  closeBuild();
-
-  return {
-    tableSubject: table.subject,
-    classSubject: rowClass.subject,
-    columns,
-    tags,
-    rowSubjects,
-    views,
-  };
 }

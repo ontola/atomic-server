@@ -9,7 +9,8 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-rquickjs = { version = "0.12", features = ["bindgen"] }
+# Ships its bindings for wasm32-wasip2, so building needs no libclang.
+rquickjs = "0.12"
 sha2 = "0.10"
 url = "2"
 wit-bindgen = "0.41"

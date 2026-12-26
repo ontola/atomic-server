@@ -21,15 +21,55 @@
 
 import { isRunningInTauri } from './tauri';
 
-export async function adoptAgentOnDevice(secret: string): Promise<void> {
+async function invokeNode<T>(
+  command: string,
+  args: Record<string, unknown>,
+): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+
+  return invoke<T>(command, args);
+}
+
+/** `kept`: the other accounts on this device. The node keeps the secret of the
+ * agent it leaves when that is one of them. */
+export async function adoptAgentOnDevice(
+  secret: string,
+  kept: string[] = [],
+): Promise<void> {
   if (!isRunningInTauri()) {
     return;
   }
 
   try {
-    const { invoke } = await import('@tauri-apps/api/core');
-    await invoke('adopt_agent', { secret });
+    await invokeNode('adopt_agent', { secret, kept });
   } catch (e) {
     console.error('[identity] the local node kept its own agent:', e);
+  }
+}
+
+/**
+ * Switch the node to an agent whose secret it kept. False when it does not
+ * hold it: only a sign-in can hand it over. Throws when the switch failed. Not
+ * best-effort, unlike a sign-in: a window that acts as one account over a node
+ * that acts as another would sync and sign as the wrong one.
+ */
+export async function adoptKeptAgentOnDevice(
+  subject: string,
+  kept: string[],
+): Promise<boolean> {
+  return (
+    !isRunningInTauri() ||
+    invokeNode<boolean>('adopt_kept_agent', { subject, kept })
+  );
+}
+
+/** Remove the secret the node keeps for an account that is not in use. */
+export async function forgetAgentOnDevice(subject: string): Promise<void> {
+  if (!isRunningInTauri()) return;
+
+  try {
+    await invokeNode('forget_agent', { subject });
+  } catch (e) {
+    console.error('[identity] the local node still keeps an agent:', e);
   }
 }

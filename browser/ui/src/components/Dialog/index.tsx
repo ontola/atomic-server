@@ -152,6 +152,12 @@ const InnerDialog: React.FC<React.PropsWithChildren<InternalDialogProps>> = ({
     }
 
     const handleCancel = (e: Event) => {
+      // Closing the file chooser of an `<input type="file">` in here also
+      // sends a `cancel`, which bubbles. That is not about the dialog.
+      if (e.target !== dialog) {
+        return;
+      }
+
       if (disableLightDismiss) {
         e.preventDefault();
         e.stopPropagation();

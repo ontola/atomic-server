@@ -23,11 +23,15 @@
 //! [`AgentProfiles`] instead: the profile the connected server has, in memory
 //! only, never written to the store (this device did not sign or verify it).
 //!
+//! A page that is not here: when the page shows that it cannot open a resource
+//! it asks for it (`fetchMissing`), and only then a server is asked. The other
+//! reads never wait on the network.
+//!
 //! Recents: the page says which resource it settled on (`opened`, with the
 //! drive the app shows it in), so one reached inside the page (a folder's
 //! child, a link, one just created) is in the app's Recents too.
 
-use super::{profiles::AgentProfiles, recents::RecentsIndex, LocalWritePusher};
+use super::{profiles::AgentProfiles, recents::RecentsIndex, LocalWritePusher, Lookup};
 use crate::{
     agents::ForAgent,
     db::app_agent::{AppAgent, AppAgentKey},
@@ -126,6 +130,49 @@ async fn read_many(store: &Db, profiles: &AgentProfiles, raws: &[String]) -> Vec
         }
     }
     rows
+}
+
+/// Looks for `raw` on the server of `drive`, the drive it is in as far as the
+/// page knows. Without a drive, or for one whose server this device does not
+/// know, on the server it is connected to. `None` for what is not looked up
+/// this way: a web address, an agent (see [`read_many`]), and a drive the
+/// page knows to be one, which comes with its content through sync.
+async fn fetch_missing(
+    store: &Db,
+    profiles: &AgentProfiles,
+    raw: &str,
+    drive: Option<&str>,
+) -> Result<Option<Lookup>, String> {
+    let subject = subject_of(store, raw);
+    let drive = drive.map(|d| subject_of(store, d));
+    let is_drive = drive
+        .as_ref()
+        .is_some_and(|d| d.pure_id() == subject.pure_id());
+    if !subject.is_did() || subject.is_agent_did() || is_drive {
+        return Ok(None);
+    }
+    if store.has_stored_resource(&subject) {
+        return Ok(Some(Lookup::Found));
+    }
+    // Deleted here: it must not come back by itself.
+    if crate::sync::tombstones::is_tombstoned(store, raw) {
+        return Ok(Some(Lookup::Deleted));
+    }
+    let mut server = None;
+    let mut no_server = false;
+    if let Some(drive) = drive {
+        server = crate::sync::outbox::Outbox::drive_server(store, drive.as_str()).map_err(err)?;
+        no_server = server.is_none() && store.has_stored_resource(&drive);
+    }
+    let answer = profiles
+        .fetch_missing(subject.as_str(), server.as_deref())
+        .await;
+    // A drive that came from another device can be on a server without this
+    // device having noted which, so the connected one is asked first.
+    Ok(Some(match answer {
+        Lookup::NotFound | Lookup::Unreachable if no_server => Lookup::NoServer,
+        answer => answer,
+    }))
 }
 
 async fn query(store: &Db, opts: &Json) -> Result<Json, String> {
@@ -503,6 +550,18 @@ fn note_shown(store: &Db, recents: &RecentsIndex, raw: &str, drive: &str) -> boo
     true
 }
 
+/// Sends writes on without holding up the page, which only waits until they are
+/// applied and queued.
+struct InBackground(Arc<dyn LocalWritePusher>);
+
+#[async_trait::async_trait]
+impl LocalWritePusher for InBackground {
+    async fn push(&self, response: &crate::commit::CommitResponse) {
+        let (pusher, response) = (self.0.clone(), response.clone());
+        tokio::spawn(async move { pusher.push(&response).await });
+    }
+}
+
 impl EmbedHost {
     pub fn new(
         node: AtomicNode,
@@ -541,6 +600,11 @@ impl EmbedHost {
             }
             "getResourcesWithSnapshots" => {
                 json!(read_many(store, &self.profiles, &strings(&args, 0)).await)
+            }
+            // `fetchMissing(subject, drive?)`: a [`Lookup`], or null.
+            "fetchMissing" => {
+                let drive = args.get(1).and_then(Json::as_str).filter(|d| !d.is_empty());
+                json!(fetch_missing(store, &self.profiles, str_arg(&args, 0)?, drive).await?)
             }
             "getLoroSnapshot" => json!(store
                 .get_loro_snapshot(&subject_of(store, str_arg(&args, 0)?))
@@ -655,11 +719,40 @@ impl EmbedHost {
                 // save, and leaving the page, wait on this answer). Sending it
                 // on to the server and peers can take a network round trip, so
                 // it goes on without the page.
-                let pusher = self.pusher.clone();
-                tokio::spawn(async move {
-                    pusher.push(&response).await;
-                });
+                InBackground(self.pusher.clone()).push(&response).await;
                 Json::Null
+            }
+            // `addTask(drive, title, id, schedule, new table)`: a new task for
+            // this agent, with a task table when the drive has none. One call, because the
+            // page needs many seconds on a phone to make a table step by step,
+            // and what is not saved is lost when the app closes. Answers the
+            // new row, or null when the page has to add it: a table of the
+            // drive has a class that this device does not hold, and the page
+            // can ask the server for it.
+            "addTask" => {
+                let now = crate::utils::now();
+                let task = super::tasks::NewTask {
+                    said: str_arg(&args, 1)?,
+                    id: str_arg(&args, 2)?,
+                    at: now,
+                    drive: str_arg(&args, 0)?,
+                    schedule: super::tasks::schedule_values(args.get(3).unwrap_or(&Json::Null))
+                        .map_err(err)?,
+                    new_table: match args.get(4) {
+                        Some(table) => {
+                            serde_json::from_value(table.clone()).map_err(|e| e.to_string())?
+                        }
+                        None => Default::default(),
+                    },
+                };
+                let pusher = InBackground(self.pusher.clone());
+                match super::tasks::add_to_drive(&self.node, &pusher, task, now)
+                    .await
+                    .map_err(err)?
+                {
+                    super::tasks::Added::Row(row) => json!(row),
+                    _ => Json::Null,
+                }
             }
             // `setAppAgent(drive, app, secret)`: hands the app's key to this
             // node. Answers `{ agent, createdAt }`, never the secret.
@@ -688,11 +781,9 @@ impl EmbedHost {
                 .await?;
                 // Nothing changed: nothing was signed, so nothing to deliver.
                 if outcome.commit.commit.signature.is_some() {
-                    let pusher = self.pusher.clone();
-                    let response = outcome.commit;
-                    tokio::spawn(async move {
-                        pusher.push(&response).await;
-                    });
+                    InBackground(self.pusher.clone())
+                        .push(&outcome.commit)
+                        .await;
                 }
                 json!({ "subject": outcome.subject })
             }
@@ -763,6 +854,143 @@ mod tests {
             ask(&host(&d), "opened", json!(["x", d.drive])).await,
             json!(false)
         );
+    }
+
+    /// A server with one page, and which servers were asked for what.
+    struct OneServer {
+        store: Db,
+        answer: Lookup,
+        asked: std::sync::Mutex<Vec<(String, Option<String>)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::host::AgentProfileFetcher for OneServer {
+        async fn fetch_agent_resource(&self, _: &str) -> Option<String> {
+            None
+        }
+
+        async fn fetch_missing(&self, subject: &str, server: Option<&str>) -> Lookup {
+            let asked = (subject.to_string(), server.map(str::to_string));
+            self.asked.lock().unwrap().push(asked);
+            if self.answer == Lookup::Found {
+                let mut page = Resource::new(subject.to_string());
+                page.set_unsafe(urls::NAME.into(), crate::Value::String("Far".into()))
+                    .unwrap();
+                let state = page.build_state_doc().unwrap().export_snapshot();
+                crate::sync::ws_apply::apply_state_update(&self.store, subject, &state)
+                    .await
+                    .unwrap();
+            }
+            self.answer
+        }
+    }
+
+    fn with_server(d: &Device, answer: Lookup) -> (Arc<OneServer>, EmbedHost) {
+        let server = Arc::new(OneServer {
+            store: d.store.clone(),
+            answer,
+            asked: Default::default(),
+        });
+        let profiles = AgentProfiles::new(server.clone());
+        let host = EmbedHost::new(d.node.clone(), Arc::new(NoPush), profiles);
+        (server, host)
+    }
+
+    #[tokio::test]
+    async fn a_missing_page_is_asked_of_its_drives_server_and_then_opens() {
+        use crate::sync::outbox::Outbox;
+        let d = Device::new().await;
+        let (page, far) = ("atomic:far-page", "atomic:far-drive");
+        let theirs = "https://team.example";
+        Outbox::confirm_server(&d.store, far, theirs, true)
+            .await
+            .unwrap();
+        let (server, h) = with_server(&d, Lookup::Found);
+
+        // A read alone asks no server.
+        let read = json!([[page]]);
+        let rows = ask(&h, "getResourcesWithSnapshots", read.clone()).await;
+        assert!(rows[0]["jsonAd"].is_null());
+        assert!(server.asked.lock().unwrap().is_empty());
+
+        assert_eq!(ask(&h, "fetchMissing", json!([page, far])).await, "found");
+        let rows = ask(&h, "getResourcesWithSnapshots", read).await;
+        assert!(rows[0]["jsonAd"].as_str().unwrap().contains("Far"));
+        // Here now, so not asked again.
+        assert_eq!(ask(&h, "fetchMissing", json!([page, far])).await, "found");
+        assert_eq!(
+            *server.asked.lock().unwrap(),
+            [(page.to_string(), Some(theirs.to_string()))]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_page_hears_why_a_missing_resource_stays_away() {
+        let d = Device::new().await;
+        let page = "atomic:far-page";
+        for (answer, said) in [
+            (Lookup::NotFound, "notFound"),
+            (Lookup::Refused, "refused"),
+            (Lookup::Unreachable, "unreachable"),
+        ] {
+            let (server, h) = with_server(&d, answer);
+            // No drive, or one this device knows nothing of: the server it is
+            // connected to.
+            for args in [json!([page]), json!([page, "atomic:unknown-drive"])] {
+                assert_eq!(ask(&h, "fetchMissing", args).await, said);
+            }
+            let asked = server.asked.lock().unwrap().clone();
+            assert_eq!(asked, vec![(page.to_string(), None); 2]);
+        }
+    }
+
+    /// This device holds the drive and has not noted a server for it.
+    #[tokio::test]
+    async fn a_drive_without_a_known_server_is_asked_of_the_connected_one() {
+        let d = Device::new().await;
+        for (answer, said) in [
+            (Lookup::NotFound, "noServer"),
+            (Lookup::Unreachable, "noServer"),
+            (Lookup::Refused, "refused"),
+            (Lookup::Found, "found"),
+        ] {
+            let (server, h) = with_server(&d, answer);
+            let args = json!(["atomic:far-page", d.drive]);
+            assert_eq!(ask(&h, "fetchMissing", args).await, said);
+            assert_eq!(server.asked.lock().unwrap()[0].1, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn no_server_is_asked_for_what_is_deleted_here() {
+        let d = Device::new().await;
+        let (server, h) = with_server(&d, Lookup::Found);
+        let gone = d
+            .store
+            .create_resource(urls::FOLDER, &d.drive, "Gone", None)
+            .await
+            .unwrap();
+        d.store
+            .remove_resource(&gone.as_str().into())
+            .await
+            .unwrap();
+        crate::sync::tombstones::record_tombstone(&d.store, &gone);
+        assert_eq!(
+            ask(&h, "fetchMissing", json!([gone, d.drive])).await,
+            "deleted"
+        );
+        assert!(!d.store.has_stored_resource(&gone.as_str().into()));
+
+        let agent = crate::agents::Agent::new(None).unwrap().subject.to_string();
+        for (other, drive) in [
+            ("https://elsewhere.example/page", None),
+            (agent.as_str(), None),
+            ("atomic:a-drive", Some("atomic:a-drive")),
+        ] {
+            let answer = ask(&h, "fetchMissing", json!([other, drive])).await;
+            assert_eq!(answer, Json::Null, "{other}");
+        }
+        assert!(server.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1338,6 +1566,65 @@ mod tests {
         panic!("the applied commit was not handed to the pusher");
     }
 
+    #[tokio::test]
+    async fn a_first_task_from_the_page_is_saved_in_one_call() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let due = "https://atomicdata.dev/task/v1/due-date";
+        let (kind, group_by) = (
+            "https://atomicdata.dev/properties/view-kind",
+            "https://atomicdata.dev/properties/view-group-by",
+        );
+        let filters = "https://atomicdata.dev/properties/view-filters";
+        let mine = json!([{ "property": due, "operator": "eq", "value": "x" }]);
+        let new_table = json!({ "name": "Projecttaken", "row": "Taak", "views": [
+            { urls::NAME: "Bord", kind: "kanban", group_by: due },
+            { urls::NAME: "Mijn", kind: "table", filters: mine },
+        ]});
+        let args = json!([d.drive, "Call Jan", "one", { due: "2027-01-21" }, new_table]);
+        let row = ask(&h, "addTask", args.clone()).await;
+        let row = d
+            .store
+            .get_resource(&row.as_str().unwrap().into())
+            .await
+            .unwrap();
+        assert_eq!(row.get(urls::NAME).unwrap().to_string(), "Call Jan");
+        assert_eq!(row.get(due).unwrap().to_string(), "2027-01-21");
+        assert_eq!(ask(&h, "addTask", args).await, Json::Null);
+
+        let read = |subject: String| {
+            let store = d.store.clone();
+            async move { store.get_resource(&subject.as_str().into()).await.unwrap() }
+        };
+        let text = |r: &Resource, p: &str| r.get(p).unwrap().to_string();
+        let table = read(text(&row, urls::PARENT)).await;
+        assert_eq!(text(&table, urls::NAME), "Projecttaken");
+        let class = read(text(&table, urls::CLASSTYPE_PROP)).await;
+        assert_eq!(text(&class, urls::SHORTNAME), "taak");
+        let views = table.get_subjects(urls::TABLE_VIEWS);
+        assert_eq!(views.len(), 2);
+        assert_eq!(text(&table, urls::TABLE_DEFAULT_VIEW), views[0]);
+        let board = read(views[0].clone()).await;
+        assert_eq!(text(&board, kind), "kanban");
+        assert_eq!(text(&board, group_by), due);
+        assert!(read(views[1].clone()).await.get(filters).is_ok());
+    }
+
+    /// A class that never comes must not keep the person from adding tasks.
+    #[tokio::test]
+    async fn a_task_is_left_to_the_page_while_a_tables_class_is_missing() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let class = crate::Value::AtomicUrl("did:ad:notherenotherenothere".into());
+        let props = vec![(urls::CLASSTYPE_PROP, class)];
+        d.store
+            .create_resource(urls::TABLE, &d.drive, "Tasks", Some(props))
+            .await
+            .unwrap();
+        let args = json!([d.drive, "Call Jan", "one", {}]);
+        assert_eq!(ask(&h, "addTask", args).await, Json::Null);
+    }
+
     /// A table's rows, listed the way the page's `useTableData` does: children
     /// of the table, narrowed to its classtype, sorted, one page at a time.
     #[tokio::test]
@@ -1426,6 +1713,58 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("Made in the page"));
+    }
+
+    /// An upload in the page (`Store.uploadFiles`): the bytes, then the File
+    /// as a genesis commit. The page knows no server, so `downloadURL` is a
+    /// path; the File has every property a peer asks for, is queued for sync,
+    /// and its bytes are here for the server that then asks for them.
+    #[tokio::test]
+    async fn a_file_uploaded_in_the_page_is_kept_with_its_bytes() {
+        use crate::host::files;
+        let d = Device::new().await;
+        let h = host(&d);
+        let bytes = b"a picture";
+        let hash = blake3::hash(bytes);
+        // Prepared outside the device's store, which only hears of it through
+        // the page's calls.
+        let page = Db::init_redb(None).await.unwrap();
+        let builder = files::file_builder(&page, &d.drive, None, "cover.png", "image/png", bytes)
+            .await
+            .unwrap();
+        let agent = d.store.get_default_agent().unwrap();
+        let commit = crate::Commit::create_did(builder, &agent, &d.store)
+            .await
+            .unwrap();
+        let subject = commit.subject.to_string();
+        let body = crate::client::commit_to_wire_json(&commit, &d.store)
+            .await
+            .unwrap();
+        let hash_b64 = b64(hash.as_bytes());
+        assert_eq!(ask(&h, "getBlob", json!([hash_b64])).await, Json::Null);
+
+        ask(&h, "putBlob", json!([hash_b64, b64(bytes)])).await;
+        ask(&h, "applyCommit", json!([body])).await;
+
+        let file = d
+            .store
+            .get_resource(&subject.as_str().into())
+            .await
+            .unwrap();
+        file.check_required_props(&d.store).await.unwrap();
+        assert_eq!(
+            file.get(urls::DOWNLOAD_URL).unwrap().to_string(),
+            format!("/download/files/{}", hash.to_hex())
+        );
+        assert_eq!(file.get(urls::PARENT).unwrap().to_string(), d.drive);
+        assert_eq!(
+            files::file_blob(&d.store, &subject).await.unwrap(),
+            Some(bytes.to_vec())
+        );
+        assert!(d
+            .node
+            .outbox()
+            .has_pending(&subject_of(&d.store, &subject).pure_id()));
     }
 
     // ---- Apps: setAppAgent, appAgent, appWrite ----

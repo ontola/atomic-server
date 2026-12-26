@@ -24,8 +24,8 @@ import { Column } from '@tomic/ui/components/Row';
 import { AppsPanel } from './AppsPanel';
 import { OntologiesPanel } from './OntologySideBar/OntologiesPanel';
 import { SideBarPanel } from './SideBarPanel';
-import { TasksPanel, useIncludePrivateTasks } from './TasksPanel';
-import { panelURL } from './panelNavigation';
+import { TasksPanel } from './TasksPanel';
+import { panelPaths } from './panelNavigation';
 import { Panel, availablePanels, usePanelList } from './usePanelList';
 import { SIDEBAR_ROW_HEIGHT, SIDEBAR_WIDTH_PROP } from './SidebarCSSVars';
 import { useRef, type JSX } from 'react';
@@ -181,22 +181,14 @@ type PanelStackProps = { drive: string; onItemClick: () => void };
 function SignedInPanels(props: PanelStackProps) {
   const inbox = useInbox();
 
-  const includePrivate = useIncludePrivateTasks();
-
-  return (
-    <PanelStack {...props} inbox={inbox} includePrivate={includePrivate} />
-  );
+  return <PanelStack {...props} inbox={inbox} />;
 }
 
 function PanelStack({
   drive,
   onItemClick,
   inbox,
-  includePrivate = false,
-}: PanelStackProps & {
-  inbox?: ReturnType<typeof useInbox>;
-  includePrivate?: boolean;
-}) {
+}: PanelStackProps & { inbox?: ReturnType<typeof useInbox> }) {
   const { enabledPanels } = usePanelList();
   // The drive header, account row and seven folded panels alone take about
   // 20rem. In a short window put the shortcuts in More without changing
@@ -205,7 +197,7 @@ function PanelStack({
   const showNotifications = enabledPanels.has(Panel.Notifications);
   const hiddenPanels = availablePanels(!!inbox)
     .filter(panel => compact || !enabledPanels.has(panel))
-    .map(panel => ({ panel, url: panelURL(panel, includePrivate) }));
+    .map(panel => ({ panel, url: panelPaths[panel] }));
 
   return (
     <>
@@ -214,11 +206,7 @@ function PanelStack({
           <NotificationsPanel inbox={inbox} onItemClick={onItemClick} />
         )}
         {enabledPanels.has(Panel.Tasks) && (
-          <TasksPanel
-            includePrivate={includePrivate}
-            key={`tasks:${drive}`}
-            onItemClick={onItemClick}
-          />
+          <TasksPanel key={`tasks:${drive}`} onItemClick={onItemClick} />
         )}
         <SideBarHomePanels onItemClick={onItemClick} />
         {enabledPanels.has(Panel.AIChats) && (

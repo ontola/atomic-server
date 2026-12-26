@@ -1,4 +1,5 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AtomicSpinner, ErrorText, Translate, shownDriveName, tEn, tOf;
 import 'dart:convert';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
@@ -98,8 +99,9 @@ Future<List<DriveInfo>> sortDrivesByRecent(
 }
 
 /// A drive's name as a label.
-String driveLabel(DriveInfo d) {
-  final name = d.name.isEmpty ? 'Untitled drive' : d.name;
+String driveLabel(DriveInfo d, [Translate t = tEn]) {
+  final name =
+      d.name.isEmpty ? t('Untitled drive') : shownDriveName(t, d.name);
   return d.emoji == null ? name : '${d.emoji} $name';
 }
 
@@ -150,6 +152,8 @@ class NewDocumentSheet extends StatefulWidget {
 }
 
 class _NewDocumentSheetState extends State<NewDocumentSheet> {
+  Translate get t => tOf(context);
+
   final _name = TextEditingController();
   List<DriveInfo>? _drives;
   String? _drive;
@@ -214,7 +218,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
         Navigator.of(context).pop<CreatedResource>((
           drive: drive,
           subject: subject,
-          name: name.isEmpty ? 'Untitled' : name,
+          name: name.isEmpty ? t('Untitled') : name,
         ));
       }
     } catch (e) {
@@ -240,7 +244,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('New document',
+              Text(t('New document'),
                   style: Theme.of(context).textTheme.titleMedium),
               const SizedBox(height: 12),
               TextField(
@@ -250,7 +254,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _create(),
                 decoration: InputDecoration(
-                  hintText: 'Untitled',
+                  hintText: t('Untitled'),
                   filled: true,
                   fillColor: c.bg1,
                   border: OutlineInputBorder(
@@ -260,7 +264,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
                 ),
               ),
               const SizedBox(height: 12),
-              Text('Drive',
+              Text(t('Drive'),
                   style: TextStyle(color: c.textSecondary, fontSize: 12)),
               const SizedBox(height: 4),
               if (drives == null)
@@ -273,7 +277,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
                           child: AtomicSpinner())),
                 )
               else if (drives.isEmpty)
-                Text('No drive to create it in.',
+                Text(t('No drive to create it in.'),
                     style: TextStyle(color: c.alert, fontSize: 13))
               else
                 SingleChildScrollView(
@@ -286,7 +290,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
                           child: ChoiceChip(
                             mouseCursor: WidgetStateMouseCursor.clickable,
                             key: ValueKey('drive-${d.subject}'),
-                            label: Text(driveLabel(d)),
+                            label: Text(driveLabel(d, t)),
                             selected: d.subject == _drive,
                             onSelected: _creating
                                 ? null
@@ -313,7 +317,7 @@ class _NewDocumentSheetState extends State<NewDocumentSheet> {
                           width: 16,
                           height: 16,
                           child: AtomicSpinner())
-                      : const Text('Create'),
+                      : Text(t('Create')),
                 ),
               ),
             ],

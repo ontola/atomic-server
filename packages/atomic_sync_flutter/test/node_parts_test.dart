@@ -6,8 +6,6 @@ import 'package:atomic_sync_flutter/atomic_sync_flutter.dart';
 import 'package:atomic_sync_flutter/bridge/api/error.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/node.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
-import 'package:atomic_sync_flutter/src/agent_secrets.dart'
-    show ArchivedAgents;
 import 'package:atomic_sync_flutter/src/identity.dart' show driveAfterSignIn;
 import 'package:atomic_sync_flutter/testing.dart';
 import 'package:http/http.dart' as http;

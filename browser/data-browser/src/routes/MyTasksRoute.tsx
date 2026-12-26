@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { createRoute } from '@tanstack/react-router';
 import { useCurrentAgent } from '@tomic/react';
 import { ContainerNarrow } from '../components/Containers';
@@ -6,31 +7,32 @@ import {
   MyTasksList,
   type TaskFilters,
 } from '../components/MyTasks/MyTasksList';
-import { useLocalStorage } from '../hooks/useLocalStorage';
+import { reportTaskScope } from '../embed/hostActions';
+import { useTaskScope } from '../hooks/useTaskScope';
 import { pathNames } from './paths';
 import { appRoute } from './RootRoutes';
 
 function MyTasksPage(): React.JSX.Element {
   const [agent] = useCurrentAgent();
-  const filters = MyTasksRoute.useSearch();
+  const { status, new: openNew } = MyTasksRoute.useSearch();
   const navigate = MyTasksRoute.useNavigate();
-  // The last choice on this device wins over the scope a link starts with.
-  const [chosen, setChosen] = useLocalStorage<'drive' | 'all' | undefined>(
-    'myTasksScope',
-    undefined,
-  );
-  const scope =
-    (chosen ?? filters.scope) === 'all' ? ('all' as const) : undefined;
+  const [scope, setScope] = useTaskScope();
+
+  useEffect(() => reportTaskScope(scope), [scope]);
 
   return (
     <Main>
       {agent?.subject ? (
         <MyTasksList
           me={agent.subject}
-          filters={{ ...filters, scope }}
-          onChange={search => {
-            if (search.scope !== scope) setChosen(search.scope ?? 'drive');
-            void navigate({ search, replace: true, resetScroll: false });
+          filters={{ scope, status, new: openNew }}
+          onChange={next => {
+            if (next.scope !== scope) setScope(next.scope);
+            void navigate({
+              search: { status: next.status },
+              replace: true,
+              resetScroll: false,
+            });
           }}
         />
       ) : (
@@ -45,12 +47,13 @@ function MyTasksPage(): React.JSX.Element {
 export const MyTasksRoute = createRoute({
   path: pathNames.myTasks,
   // Keep the selected list when returning from a task.
-  validateSearch: (search): TaskFilters => ({
-    scope: search.scope === 'all' ? 'all' : undefined,
+  validateSearch: (search): Pick<TaskFilters, 'status' | 'new'> => ({
     status:
       search.status === 'done' || search.status === 'all'
         ? search.status
         : undefined,
+    // The Flutter app's "New task" writes `new=true`.
+    new: search.new === true || search.new === 'true' || undefined,
   }),
   component: MyTasksPage,
   getParentRoute: () => appRoute,

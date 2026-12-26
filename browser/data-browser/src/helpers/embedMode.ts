@@ -13,6 +13,18 @@ export function isEmbedded(): boolean {
   return embedded;
 }
 
+let backArrow = false;
+
+/** The embed draws a back arrow above every page (`embed/EmbedBack.tsx`), so a
+ * page leaves its own one out. */
+export function enableEmbedBack(): void {
+  backArrow = true;
+}
+
+export function hasEmbedBack(): boolean {
+  return backArrow;
+}
+
 export type HostColorScheme = 'light' | 'dark';
 
 /** Fired on `window` when the host reports another system color scheme. */

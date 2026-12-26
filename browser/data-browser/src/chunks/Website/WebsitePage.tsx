@@ -31,6 +31,7 @@ import {
   selectedSubjects,
 } from './websiteExport';
 import type { WebsiteArtifact } from './renderWebsite';
+import type { HostingUnavailableError } from './hostingClient';
 import { WebsiteHosting } from './WebsiteHosting';
 import { retryDelayMs } from '@helpers/retryBackoff';
 import { WebsitePreview } from './WebsitePreview';
@@ -44,6 +45,8 @@ export function WebsitePage({ resource }: { resource: Resource }) {
   const [config, setConfig] = useState<WebsiteConfig>();
   const [draft, setDraft] = useState<WebsiteArtifact>();
   const [release, setRelease] = useState<WebsiteArtifact>();
+  const [hostingOff, setHostingOff] =
+    useState<HostingUnavailableError['reason']>();
   const reportedReleaseError = useRef('');
   const [inlineArtifact, setInlineArtifact] = useState<WebsiteArtifact>();
   const [review, setReview] = useState<WebsiteArtifact>();
@@ -283,7 +286,7 @@ export function WebsitePage({ resource }: { resource: Resource }) {
       {
         id: 'website-prepare',
         label: 'Prepare release',
-        disabled: !draft || !canWrite || busy || !!problem,
+        disabled: !draft || !canWrite || busy || !!problem || !!hostingOff,
         onClick: () => setReview(draft),
       },
       {
@@ -307,6 +310,7 @@ export function WebsitePage({ resource }: { resource: Resource }) {
       canWrite,
       busy,
       problem,
+      hostingOff,
       release,
       showRelease,
       perform,
@@ -358,6 +362,8 @@ export function WebsitePage({ resource }: { resource: Resource }) {
             savedDigest={release?.digest}
             canWrite={!!canWrite}
             secondary={!!review}
+            hostingOff={hostingOff}
+            setHostingOff={setHostingOff}
             saveRelease={async artifact => {
               const saved = await saveWebsiteRelease(
                 store,

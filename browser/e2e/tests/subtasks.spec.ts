@@ -170,6 +170,10 @@ test.describe('Subtasks', () => {
     ).toBeVisible();
 
     // On a phone it stands between the project and the date, on their line.
+    await main
+      .getByRole('button', { name: `Set due date for ${parentTitle}` })
+      .click();
+    await page.getByTestId('menu-item-today').click();
     const size = page.viewportSize()!;
     await page.setViewportSize({ width: 360, height: 760 });
     await expect.poll(() => main.evaluate(el => el.clientWidth)).toBe(360);
@@ -179,7 +183,7 @@ test.describe('Subtasks', () => {
         counted.getByRole('link', { name: 'Project tasks' }),
         counted.getByTestId('subtask-count'),
         counted.getByRole('button', {
-          name: `Set due date for ${parentTitle}`,
+          name: new RegExp(`due date for ${parentTitle}`, 'i'),
         }),
       ].map(async part => (await part.boundingBox())!),
     );
@@ -196,7 +200,7 @@ test.describe('Subtasks', () => {
     await main.getByRole('button', { name: /^Done\b/ }).click();
     await expect(rows).toHaveCount(1);
     await checkbox(`Reopen ${parentTitle}`).click();
-    await main.getByRole('button', { name: /^Open\b/ }).click();
+    await main.getByRole('button', { name: /^Open \d/ }).click();
     await expect(rows).toHaveCount(2);
 
     // So does the Trash, until it is put back.

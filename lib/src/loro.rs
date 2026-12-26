@@ -606,6 +606,28 @@ impl AtomicLoroDoc {
         Some(UpdateSpan { snapshot, peers })
     }
 
+    /// Whether a change in `span` builds on changes of several peers at once.
+    /// Loro keeps those in a hash map and writes them in its order, which
+    /// depends on how they got into the doc and on the platform. Another doc
+    /// with the same history can export such a change to other bytes.
+    pub fn span_has_merge(&self, span: &UpdateSpan) -> bool {
+        span.peers.iter().any(|(peer, start, end)| {
+            let mut at = *start;
+            while at < *end {
+                let Some(change) = self.doc.get_change(loro::ID::new(*peer, at)) else {
+                    return true;
+                };
+                // A span that starts inside a change does not name what that
+                // change builds on.
+                if change.id.counter >= *start && change.deps.len() > 1 {
+                    return true;
+                }
+                at = change.id.counter + change.len as i32;
+            }
+            false
+        })
+    }
+
     /// Export the update `span` describes from this doc's history. The bytes
     /// are the signed update only when this doc encodes those changes the
     /// way the signer's did; the caller compares or verifies the signature.

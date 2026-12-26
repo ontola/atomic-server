@@ -36,7 +36,7 @@ import { useVisibleDriveChildren } from './useVisibleDriveChildren';
 import { canonicalizeScheme } from '@tomic/lib';
 import { useAISettings } from '@components/AI/AISettingsContext';
 import { useDriveChats } from '@components/SideBar/AIPanel';
-import { useIsLinkedToAccount } from './useIsLinkedToAccount';
+import { useAccountState } from './useAccountState';
 import { pendingInviteQuery } from '../helpers/pendingInvites';
 import { usePrivateDrive } from './usePrivateDrive';
 import { usePrivateDriveSync } from './usePrivateDriveSync';
@@ -320,7 +320,7 @@ export function useOnboardingProgress(
   const profile = useResource(agent?.subject ?? unknownSubject);
   const [profileName] = useString(profile, core.properties.name);
   const { privateDrive } = usePrivateDrive();
-  const { enableAI, availableProviders } = useAISettings();
+  const { enableAI, defaultChatModel, isProviderAvailable } = useAISettings();
   const chats = useDriveChats(privateDrive);
   const [welcomeDrive] = useUserSetting<string | undefined>(
     userSettingProps.welcomeDrive,
@@ -335,7 +335,7 @@ export function useOnboardingProgress(
 
     return () => window.removeEventListener('appinstalled', onInstall);
   }, [installed]);
-  const accountLinked = useIsLinkedToAccount();
+  const accountLinked = useAccountState().linked;
   const onlyOnThisDevice = useOnlyOnThisDevice(drive);
   const { subjects } = useVisibleDriveChildren(drive);
   // The Welcome template fills its drive; anything past that is the person's.
@@ -417,7 +417,7 @@ export function useOnboardingProgress(
     templateChildCount,
     hasAIChat: chats.length > 0,
     aiEnabled: enableAI,
-    aiAvailable: enableAI && availableProviders.length > 0,
+    aiAvailable: enableAI && isProviderAvailable(defaultChatModel.provider),
     otherAgentsOnDrives: others,
     inviteSent,
     accountLinked,

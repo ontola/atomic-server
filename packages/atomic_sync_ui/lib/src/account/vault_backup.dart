@@ -501,11 +501,14 @@ class AtomicVaultClient {
   Future<http.Response> _storage(
     String method,
     Uri url,
-    Duration? timeout,
-    String what, {
+    Duration? timeout, {
     Map<String, String> headers = const {},
     Uint8List? bytes,
   }) async {
+    // Whole sentences, so that they can be translated (`errorTexts`).
+    final failed = method == 'PUT'
+        ? 'Uploading the backup failed'
+        : 'Downloading the backup failed';
     final request = http.Request(method, url)
       ..followRedirects = false
       ..headers.addAll(headers);
@@ -530,14 +533,16 @@ class AtomicVaultClient {
       throw AtomicVaultException(
         AtomicVaultFailure.unreachable,
         e is TimeoutException
-            ? '$what took too long'
-            : '$what failed (${e.runtimeType})',
+            ? (method == 'PUT'
+                ? 'Uploading the backup took too long'
+                : 'Downloading the backup took too long')
+            : '$failed (${e.runtimeType})',
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AtomicVaultException(
         AtomicVaultFailure.unreachable,
-        '$what failed (${response.statusCode})',
+        '$failed (${response.statusCode})',
       );
     }
     return response;
@@ -556,7 +561,6 @@ class AtomicVaultClient {
       'PUT',
       url,
       transferTimeout(bytes.length),
-      'Uploading the backup',
       headers: slot._headers,
       bytes: bytes,
     );
@@ -624,7 +628,6 @@ class AtomicVaultClient {
               'GET',
               _storageUrl(urls[batch[coming.length].key]),
               null,
-              'Downloading the backup',
               // Told when it is its turn.
             )..ignore(),
           );

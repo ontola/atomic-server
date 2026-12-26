@@ -1,4 +1,3 @@
-import { constructURL } from '../../helpers/navigation';
 import { paths } from '../../routes/paths';
 import { Panel } from './usePanelList';
 
@@ -12,12 +11,3 @@ export const panelPaths = {
   [Panel.Ontologies]: paths.ontologies,
   [Panel.Apps]: paths.apps,
 };
-
-/** Preserve the Welcome drive's task scope even when opened from More. */
-export function panelURL(panel: Panel, includePrivate: boolean) {
-  const path = panelPaths[panel];
-
-  return panel === Panel.Tasks && includePrivate
-    ? constructURL(path, { scope: 'all' })
-    : path;
-}

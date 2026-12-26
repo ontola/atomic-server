@@ -1,6 +1,9 @@
 import type { Store } from '@tomic/react';
 import { useCallback, useSyncExternalStore } from 'react';
-import { fetchMemberOf } from './conversationsEndpoint';
+import { readMemberOf, type MemberOf } from './conversationsEndpoint';
+
+/** Set when a server that may have conversations could not be read. */
+type Failure = 'failed' | 'retrying' | undefined;
 
 const EMPTY: string[] = [];
 const REFRESH_MS = 60_000;
@@ -8,18 +11,29 @@ const REFRESH_MS = 60_000;
 function watch(store: Store, agent: string, server: string) {
   const listeners = new Set<() => void>();
   let subjects = EMPTY;
+  let lists: MemberOf['lists'] = new Map();
+  let failed = false;
   let pending = false;
   const current = () =>
     store.getAgent()?.subject === agent && store.getServerUrl() === server;
 
+  const publish = (next: string[]) => {
+    if (!current() || !listeners.size) return;
+    subjects = next;
+    listeners.forEach(listener => listener());
+  };
+
   const refresh = async () => {
     if (pending || !current()) return;
     pending = true;
-    const found = await fetchMemberOf(store);
+    if (failed) publish(subjects);
+    // A slow server doesn't hold up the others, nor empty the list meanwhile.
+    const found = await readMemberOf(store, lists, some =>
+      publish([...new Set([...subjects, ...some])]),
+    );
     pending = false;
-    if (!current() || !listeners.size) return;
-    subjects = found;
-    listeners.forEach(listener => listener());
+    ({ lists, failed } = found);
+    publish([...new Set([...lists.values()].flat())]);
   };
 
   const timer = setInterval(refresh, REFRESH_MS);
@@ -32,6 +46,9 @@ function watch(store: Store, agent: string, server: string) {
     server,
     listeners,
     snapshot: () => subjects,
+    failure: (): Failure =>
+      failed ? (pending ? 'retrying' : 'failed') : undefined,
+    refresh,
     stop() {
       clearInterval(timer);
       window.removeEventListener('focus', refresh);
@@ -44,7 +61,12 @@ function watch(store: Store, agent: string, server: string) {
 // sidebar, full page and command palette, only as long as someone uses it.
 const active = new WeakMap<Store, ReturnType<typeof watch>>();
 
-export function useConversationMemberships(store: Store, agent?: string) {
+function useFeed<T>(
+  store: Store,
+  agent: string | undefined,
+  read: (feed: ReturnType<typeof watch>) => T,
+  otherwise: T,
+): T {
   const server = store.getServerUrl();
   const subscribe = useCallback(
     (listener: () => void) => {
@@ -75,7 +97,22 @@ export function useConversationMemberships(store: Store, agent?: string) {
     const feed = active.get(store);
 
     return feed && feed.agent === agent && feed.server === server
-      ? feed.snapshot()
-      : EMPTY;
+      ? read(feed)
+      : otherwise;
   });
+}
+
+export const useConversationMemberships = (store: Store, agent?: string) =>
+  useFeed(store, agent, feed => feed.snapshot(), EMPTY);
+
+/** Undefined when every server that was asked for conversations answered. */
+export function useConversationsFailure(store: Store, agent?: string) {
+  const failure = useFeed(store, agent, feed => feed.failure(), undefined);
+
+  return (
+    failure && {
+      busy: failure === 'retrying',
+      retry: () => void active.get(store)?.refresh(),
+    }
+  );
 }

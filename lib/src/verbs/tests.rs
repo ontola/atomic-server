@@ -888,7 +888,9 @@ async fn a_class_name_finds_the_class_a_search_shows() {
     let w = world("verbs_class_names").await;
     let task = class_in(&w, &w.drive, "Work", "task").await;
 
-    // Its `drive` says it lives elsewhere, as after an import.
+    // Its `drive` says it lives elsewhere, and this device had no row of it
+    // that says better: as with an item of a moved folder that a device first
+    // gets through a live update.
     let mut stale = w.db.get_resource(&task.as_str().into()).await.unwrap();
     stale
         .set(
@@ -898,6 +900,7 @@ async fn a_class_name_finds_the_class_a_search_shows() {
         )
         .await
         .unwrap();
+    w.db.remove_resource(&task.as_str().into()).await.unwrap();
     w.db.add_resource_opts(&stale, false, true, true)
         .await
         .unwrap();
@@ -1309,7 +1312,7 @@ create --parent {table} name=Sweep >/dev/null; create --parent {table} name=Wash
 /// subject does: unquoted, from a file, through a pipe and in a value.
 #[tokio::test]
 async fn a_printed_ref_works_everywhere_and_is_never_stored() {
-    let w = world("verbs_refs").await;
+    let w = world("verbs_script_refs").await;
     let drives = [w.drive.as_str()];
     let me = |script: &'static str| connected(&w, &w.owner, &w.owner, &drives, script);
 

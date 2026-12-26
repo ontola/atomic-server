@@ -458,6 +458,26 @@ void main() {
     expect(calls, isEmpty);
   });
 
+  test('taps are not applied as the account that signed in meanwhile',
+      () async {
+    tap('one', 'a');
+    tap('two', 'b');
+    await WatchTasks(
+      enabled: true,
+      wear: wear,
+      agent: () async => owner,
+      tasks: () async => tasks,
+      checkOff: (subject, _, __) async {
+        calls.add('check $subject');
+        owner = 'other';
+        return true;
+      },
+      flush: () async {},
+    ).sync();
+    expect(calls, ['check a']);
+    expect(wear.items, contains('two'));
+  });
+
   test('signing out empties the watch after a running sync', () async {
     final slow = Completer<List<TaskItem>>();
     final watch = WatchTasks(

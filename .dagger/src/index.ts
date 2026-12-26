@@ -55,6 +55,8 @@ const TOUCH_WORKSPACE_SOURCES = [
 const SERVER_SHARED_FILES = [
   'browser/data-browser/src/chunks/AppPage/viewClient.js',
   'browser/data-browser/src/chunks/AppPage/checkAnswers.js',
+  'browser/data-browser/src/chunks/AppPage/checkDriver.js',
+  'browser/data-browser/src/chunks/AppPage/appTrySteps.js',
   'browser/data-browser/src/chunks/AppPage/appGuide.md',
   'browser/lib/src/plugin-schema-terms.json',
 ];
@@ -2245,6 +2247,11 @@ export class AtomicServer {
       this.rustChecksContainer()
         .withExec(['rustup', 'target', 'add', 'wasm32-wasip2'])
         .withEnvVariable('ATOMICSERVER_REQUIRE_PLUGIN_RUNTIME', 'true')
+        // The target volume outlives a run. A run that is killed while it
+        // compiles can leave incremental state behind that every later link of
+        // the test binaries on that runner trips over ("undefined reference",
+        // run 51857772788).
+        .withEnvVariable('CARGO_INCREMENTAL', '0')
         // Persist nextest in the shared cargo-bin volume. Previously the
         // curl install sat *after* the source mount, so every Rust source
         // change re-downloaded it. The `linux-musl` URL is required: the
@@ -2732,6 +2739,16 @@ export class AtomicServer {
         // playwright.config.ts starts testdata/atomic-plugins-mock/serve.mjs
         // (../../testdata from /app/e2e) as the suite's plugin catalog.
         .withDirectory('/testdata', this.source.directory('testdata'))
+        // desktop-frames.spec.ts serves the app with the desktop app's CSP.
+        .withFile(
+          '/desktop/tauri.conf.json',
+          this.source.file('desktop/tauri.conf.json'),
+        )
+        // ... and runs the script the desktop app puts in every frame.
+        .withFile(
+          '/desktop/src/frame_handles.js',
+          this.source.file('desktop/src/frame_handles.js'),
+        )
         // apps.spec.ts reads the app SDK with a plain `readFileSync` at
         // `../../data-browser/src/chunks/AppPage/viewClient.js`; this fresh
         // Playwright image copies only what is named, so mount that one file.

@@ -235,6 +235,14 @@ export function reportSidebarIcons(show: boolean): void {
 }
 
 /**
+ * Tells the app which drives My tasks looks through, so the list on its Home
+ * follows. An app that does not know the call keeps to the open drive.
+ */
+export function reportTaskScope(scope: 'drive' | 'all'): void {
+  host?.call('taskScope', [scope]).catch(() => undefined);
+}
+
+/**
  * What the page owns of this session's presence entry. The app owns the rest
  * (`resource`, `following`) and merges these into the entry it announces.
  * `null` clears a field.

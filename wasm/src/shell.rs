@@ -17,7 +17,10 @@ use atomic_lib::{
     agents::{Agent, HeldKey, KeyHolder},
     errors::AtomicResult,
     shell::{Files, Limits, Shell},
-    verbs::{changes_sharing, expand_refs, CommitGate, DbBackend, ShellHost},
+    verbs::{
+        changes_sharing, expand_refs, CommitGate, DbBackend, ShellHost, WEB_DESTROY_REFUSED,
+        WEB_SHARING_REFUSED,
+    },
     Commit, Db, Storelike,
 };
 use wasm_bindgen::prelude::*;
@@ -30,13 +33,6 @@ const MAX_MILLIS: i64 = 10_000;
 const SCRIPT_BYTES: usize = 64 * 1024;
 const SCRATCH_BYTES: usize = 512 * 1024;
 const SCRATCH_FILES: usize = 32;
-
-const DESTROY_REFUSED: &str = "A script cannot delete. \
-     Use delete_resource, which asks the person first.";
-
-const SHARING_REFUSED: &str = "A script cannot change the grants of a resource \
-     (read, write, append) or move a drive. \
-     Open the share settings for the person instead (open_share_settings).";
 
 thread_local! {
     /// The scratch files of the last agent that ran a script, kept between
@@ -75,10 +71,10 @@ struct Gate<'a> {
 impl CommitGate for Gate<'_> {
     async fn before(&self, commit: &Commit) -> AtomicResult<()> {
         if commit.destroy == Some(true) {
-            return Err(DESTROY_REFUSED.into());
+            return Err(WEB_DESTROY_REFUSED.into());
         }
         if changes_sharing(self.db, commit).await? {
-            return Err(SHARING_REFUSED.into());
+            return Err(WEB_SHARING_REFUSED.into());
         }
         let json = commit
             .clone()

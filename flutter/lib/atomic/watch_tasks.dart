@@ -164,9 +164,7 @@ class WatchTasks {
               path: path,
               at: at,
               added: id,
-              // Unlike a check, it does not name whose task it is.
               apply: () async {
-                if (await agent() != owner) throw StateError('another account');
                 final isNew = await add(text, id, at);
                 if (isNew) await ai.remember(owner, id, text, at);
                 return isNew;
@@ -198,6 +196,8 @@ class WatchTasks {
     mine.sort((a, b) => a.at.compareTo(b.at));
     var changed = false;
     for (final item in mine) {
+      // Another account signed in meanwhile, and would sign these.
+      if (await agent() != owner) return;
       try {
         if (await item.apply()) changed = true;
         handled.add(item.path);

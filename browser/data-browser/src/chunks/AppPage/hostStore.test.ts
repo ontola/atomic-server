@@ -37,6 +37,8 @@ const DESTINATION_TABLES = {
 
 const APP = 'did:ad:app';
 const DRIVE = 'did:ad:drive';
+/** Some property. */
+const P = 'did:ad:p';
 
 /** Every write the host asked the server to make on the app's behalf. */
 let sent: Array<Record<string, unknown>>;
@@ -63,6 +65,9 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
     getAgent: () => ({ subject: 'did:ad:agent:me' }),
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
+    getProperty: async () => {
+      throw new Error('This store has no properties');
+    },
     isUnhostedSubject: () => false,
     resources: new Map(),
     normalizeSubject: (subject: string) => subject,
@@ -74,6 +79,7 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
       get: (property: string) =>
         property === core.properties.parent ? parents[subject] : undefined,
       getPropVals: () => ({ [core.properties.parent]: parents[subject] }),
+      getCreatedBy: () => undefined,
       hasClasses: () => false,
     }),
     search: async () => ['did:ad:found'],
@@ -145,7 +151,7 @@ describe('writing as the app', () => {
       store,
       APP,
       DRIVE,
-      req('save', { subject: 'did:ad:mine', propVals: { p: 'v' } }),
+      req('save', { subject: 'did:ad:mine', propVals: { [P]: 'v' } }),
     );
 
     // The point of the round trip: the server holds the app's key, so the
@@ -156,7 +162,7 @@ describe('writing as the app', () => {
         app: APP,
         op: 'save',
         subject: 'did:ad:mine',
-        propVals: { p: 'v' },
+        propVals: { [P]: 'v' },
       },
     ]);
   });
@@ -175,6 +181,7 @@ describe('writing as the app', () => {
           property === core.properties.parent ? APP : undefined,
         hasClasses: () => false,
         getPropVals: () => ({}),
+        getCreatedBy: () => undefined,
         set,
         save,
       }),
@@ -184,11 +191,11 @@ describe('writing as the app', () => {
       store,
       APP,
       DRIVE,
-      req('save', { subject: 'did:ad:mine', propVals: { p: 'v' } }),
+      req('save', { subject: 'did:ad:mine', propVals: { [P]: 'v' } }),
     );
 
     expect(sent).toEqual([]);
-    expect(set).toHaveBeenCalledWith('p', 'v');
+    expect(set).toHaveBeenCalledWith(P, 'v');
     expect(save).toHaveBeenCalled();
   });
 
@@ -231,6 +238,7 @@ describe('writing as the app', () => {
           )?.includes(wanted) ?? false,
         canWrite: async () => [true],
         getPropVals: () => ({}),
+        getCreatedBy: () => undefined,
         set,
         save: vi.fn(),
       });
@@ -258,9 +266,9 @@ describe('writing as the app', () => {
 
     it('writes data where a person let it, and nowhere else', async () => {
       const { store, set } = deviceStore();
-      await save(store, PLATFORM, { p: 'v' });
-      expect(set).toHaveBeenCalledWith('p', 'v');
-      await expect(save(store, DRIVE, { p: 'v' })).rejects.toThrow(
+      await save(store, PLATFORM, { [P]: 'v' });
+      expect(set).toHaveBeenCalledWith(P, 'v');
+      await expect(save(store, DRIVE, { [P]: 'v' })).rejects.toThrow(
         'may only write its own data',
       );
       expect(sent).toEqual([]);
@@ -303,11 +311,11 @@ describe('writing as the app', () => {
         deviceStore(PERSON).store,
         deviceStore(AGENT, false).store,
       ])
-        await expect(save(spoofed, PLATFORM, { p: 'v' })).rejects.toThrow(
+        await expect(save(spoofed, PLATFORM, { [P]: 'v' })).rejects.toThrow(
           'may only write its own data',
         );
       await expect(
-        save(deviceStore(PERSON).store, DRIVE, { p: 'v' }),
+        save(deviceStore(PERSON).store, DRIVE, { [P]: 'v' }),
       ).rejects.toThrow('may only write its own data');
     });
 
@@ -331,15 +339,15 @@ describe('writing as the app', () => {
             proxy,
             appChanges(store, DRIVE, APP),
           );
-        await ask('save', { subject: APP, propVals: { p: 'v' } });
+        await ask('save', { subject: APP, propVals: { [P]: 'v' } });
         await ask('proxyConnections', { platform: 'pets' });
         expect(set).toHaveBeenCalledTimes(1);
 
         resources[APP][server.properties.installationStatus] = status;
 
         for (const [op, extra] of [
-          ['save', { subject: APP, propVals: { p: 'w' } }],
-          ['save', { subject: PLATFORM, propVals: { p: 'w' } }],
+          ['save', { subject: APP, propVals: { [P]: 'w' } }],
+          ['save', { subject: PLATFORM, propVals: { [P]: 'w' } }],
           ['create', {}],
           ['destroy', { subject: PLATFORM }],
           ['apply', { intents: [] }],
@@ -373,10 +381,10 @@ describe('writing as the app', () => {
 
     it('stops an open frame when another tab paused it', async () => {
       const { store } = deviceStore();
-      await save(store, APP, { p: 'v' });
+      await save(store, APP, { [P]: 'v' });
       // This page still says active; the database the tabs share does not.
       store.localDriveSubjects = async () => [];
-      await expect(save(store, APP, { p: 'w' })).rejects.toThrow(
+      await expect(save(store, APP, { [P]: 'w' })).rejects.toThrow(
         'no longer active',
       );
     });
@@ -388,14 +396,14 @@ describe('writing as the app', () => {
         subject === APP
           ? { subject, error: new Error('gone'), get: () => undefined }
           : read.call(store, subject)) as unknown as typeof read;
-      await expect(save(store, APP, { p: 'v' })).rejects.toThrow('gone');
+      await expect(save(store, APP, { [P]: 'v' })).rejects.toThrow('gone');
     });
 
     it('a drive app has no Installation, so it keeps writing its own data', async () => {
       const { store, set, resources } = deviceStore(AGENT, false);
       delete resources[APP][server.properties.installationStatus];
-      await save(store, APP, { p: 'v' });
-      expect(set).toHaveBeenCalledWith('p', 'v');
+      await save(store, APP, { [P]: 'v' });
+      expect(set).toHaveBeenCalledWith(P, 'v');
     });
 
     it('may not change what the person installed', async () => {
@@ -416,8 +424,8 @@ describe('writing as the app', () => {
 
       for (const [op, extra] of [
         ['save', { subject: APP, remove: [core.properties.isA] }],
-        ['save', { subject: RELEASE, propVals: { p: 'v' } }],
-        ['save', { subject: RELEASE, remove: ['p'] }],
+        ['save', { subject: RELEASE, propVals: { [P]: 'v' } }],
+        ['save', { subject: RELEASE, remove: [P] }],
         ['destroy', { subject: APP }],
         ['create', { isA: [server.classes.installation] }],
         [
@@ -437,6 +445,29 @@ describe('writing as the app', () => {
     });
   });
 
+  it('removes nothing when the new value is refused', async () => {
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(init.body as string));
+
+      return new Response('0 is below 1', { status: 400 });
+    });
+
+    await expect(
+      handleRequest(
+        fakeStore({ 'did:ad:mine': APP }),
+        APP,
+        DRIVE,
+        req('save', {
+          subject: 'did:ad:mine',
+          propVals: { [P]: 0 },
+          remove: ['q'],
+        }),
+      ),
+    ).rejects.toThrow('0 is below 1');
+
+    expect(sent.map(write => write.op)).toEqual(['save']);
+  });
+
   it('sends removed properties as their own write, since save only sets', async () => {
     const store = fakeStore({ 'did:ad:mine': APP });
 
@@ -446,7 +477,7 @@ describe('writing as the app', () => {
       DRIVE,
       req('save', {
         subject: 'did:ad:mine',
-        propVals: { p: 'v' },
+        propVals: { [P]: 'v' },
         remove: ['q'],
       }),
     );
@@ -455,16 +486,16 @@ describe('writing as the app', () => {
       {
         drive: DRIVE,
         app: APP,
-        op: 'remove',
+        op: 'save',
         subject: 'did:ad:mine',
-        properties: ['q'],
+        propVals: { [P]: 'v' },
       },
       {
         drive: DRIVE,
         app: APP,
-        op: 'save',
+        op: 'remove',
         subject: 'did:ad:mine',
-        propVals: { p: 'v' },
+        properties: ['q'],
       },
     ]);
   });
@@ -490,7 +521,7 @@ describe('writing as the app', () => {
       store,
       APP,
       DRIVE,
-      req('save', { subject: 'did:ad:mine', propVals: { p: 'v' } }),
+      req('save', { subject: 'did:ad:mine', propVals: { [P]: 'v' } }),
     );
 
     expect(order).toEqual(['write', 'reread did:ad:mine']);
@@ -505,10 +536,10 @@ describe('writing as the app', () => {
       const store = fakeStore({ 'did:ad:mine': APP });
       const fetchResourceFromServer = vi.fn(async () => undefined);
       const listeners = new Set<() => void>();
-      const held: Record<string, unknown> = { p: 'old', gone: 1 };
+      const held: Record<string, unknown> = { [P]: 'old', gone: 1 };
 
       const push = () => {
-        held.p = ['new'];
+        held[P] = ['new'];
         delete held.gone;
         listeners.forEach(listener => listener());
       };
@@ -533,11 +564,11 @@ describe('writing as the app', () => {
         DRIVE,
         req('save', {
           subject: 'did:ad:mine',
-          propVals: { p: ['new'] },
+          propVals: { [P]: ['new'] },
           remove: ['gone'],
         }),
       );
-      expect(held).toEqual({ p: ['new'] });
+      expect(held).toEqual({ [P]: ['new'] });
       expect(fetchResourceFromServer).not.toHaveBeenCalled();
       expect(listeners.size).toBe(0);
     },
@@ -556,7 +587,7 @@ describe('writing as the app', () => {
         store,
         APP,
         DRIVE,
-        req('save', { subject: 'did:ad:mine', propVals: { p: 'v' } }),
+        req('save', { subject: 'did:ad:mine', propVals: { [P]: 'v' } }),
       ),
     ).resolves.toEqual({ subject: 'did:ad:mine' });
   });
@@ -586,7 +617,7 @@ describe('writing as the app', () => {
         store,
         APP,
         DRIVE,
-        req('save', { subject: 'did:ad:elsewhere', propVals: { p: 'v' } }),
+        req('save', { subject: 'did:ad:elsewhere', propVals: { [P]: 'v' } }),
       ),
     ).rejects.toThrow(/only write its own data/);
 
@@ -629,19 +660,12 @@ describe('writing as the app', () => {
     await expect(isWithinApp(store, 'a', APP)).resolves.toBe(false);
   });
 
-  it('reads stay on this session and never leave', async () => {
-    const store = fakeStore({ 'did:ad:elsewhere': 'did:ad:drive' });
+  it('reads its own data on this session, without a request', async () => {
+    const store = fakeStore({ 'did:ad:mine': APP });
 
-    // An app sees what the person looking at it can see. A write persists and
-    // is attributable; a read is already on their screen.
     await expect(
-      handleRequest(
-        store,
-        APP,
-        DRIVE,
-        req('get', { subject: 'did:ad:elsewhere' }),
-      ),
-    ).resolves.toMatchObject({ subject: 'did:ad:elsewhere' });
+      handleRequest(store, APP, DRIVE, req('get', { subject: 'did:ad:mine' })),
+    ).resolves.toMatchObject({ subject: 'did:ad:mine' });
     expect(sent).toHaveLength(0);
   });
 
@@ -804,23 +828,23 @@ describe('a document body as Markdown', () => {
 
     expect(
       await handleRequest(
-        fakeStore(),
+        fakeStore({ 'did:ad:page': APP }),
         APP,
         DRIVE,
-        req('getMarkdown', { subject: 'did:ad:anywhere-readable' }),
+        req('getMarkdown', { subject: 'did:ad:page' }),
       ),
     ).toBe('# Hi\n\ntext');
     expect(sent).toEqual([
       {
         url: 'https://node.test/app-document-markdown',
-        subject: 'did:ad:anywhere-readable',
+        subject: 'did:ad:page',
       },
     ]);
     expect(signRequest).toHaveBeenLastCalledWith(
       'https://node.test/app-document-markdown',
       expect.anything(),
       {},
-      { method: 'POST', body: '{"subject":"did:ad:anywhere-readable"}' },
+      { method: 'POST', body: '{"subject":"did:ad:page"}' },
     );
   });
 
@@ -1493,12 +1517,18 @@ describe('proxyPlatforms', () => {
 
 describe('getMany', () => {
   /** A store holding `rows` in memory; anything else cannot be read. */
-  function rowStore(rows: Record<string, Record<string, unknown>>) {
+  function rowStore(
+    rows: Record<string, Record<string, unknown>>,
+    creators: Record<string, string> = {},
+  ) {
     const getResource = vi.fn(async (subject: string) => ({
       subject,
       title: String(rows[subject]?.name ?? subject),
       error: rows[subject] ? undefined : new Error(`Unauthorized: ${subject}`),
+      get: (property: string) =>
+        property === core.properties.parent ? APP : undefined,
       getPropVals: () => ({ ...rows[subject] }),
+      getCreatedBy: () => creators[subject],
     }));
 
     const store = {
@@ -1546,6 +1576,36 @@ describe('getMany', () => {
     expect(sent).toEqual([]);
   });
 
+  // A resource in the browser has its creator in its genesis certificate, not
+  // as a property, so a view could not tell who made what it lists (#3273).
+  it('tells who created each resource, as get does', async () => {
+    const { store } = rowStore(
+      { 'did:ad:a': { name: 'A' }, 'did:ad:b': { name: 'B' } },
+      { 'did:ad:a': 'atomic:agent:polle' },
+    );
+
+    const [a, b] = (await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('getMany', { subjects: ['did:ad:a', 'did:ad:b'] }),
+    )) as Array<{ props: Record<string, unknown> }>;
+    const single = (await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('get', { subject: 'did:ad:a' }),
+    )) as { propVals: Record<string, unknown> };
+
+    expect(a.props).toEqual({
+      name: 'A',
+      [server.properties.createdBy]: 'atomic:agent:polle',
+    });
+    expect(single.propVals).toEqual(a.props);
+    // Unknown creator: nothing is made up.
+    expect(b.props).toEqual({ name: 'B' });
+  });
+
   it('reports one it cannot read in its place, without failing the rest', async () => {
     const { store } = rowStore({ 'did:ad:a': { name: 'A' } });
 
@@ -1588,7 +1648,13 @@ describe('getMany', () => {
 });
 
 describe('call', () => {
-  const call = (extra: Record<string, unknown> = {}) =>
+  /** A person who lets the app read the whole drive, or `granted`. */
+  const allows = (granted = [DRIVE], ask = async () => false) => ({
+    granted: () => granted,
+    ask,
+    leftOut: () => undefined,
+  });
+  const call = (extra: Record<string, unknown> = {}, consent = allows()) =>
     handleRequest(
       fakeStore(),
       APP,
@@ -1599,6 +1665,12 @@ describe('call', () => {
         args: { n: 1 },
         ...extra,
       }),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      consent,
     );
   const answer = (status: number, body: unknown) =>
     vi.mocked(fetch).mockImplementationOnce((async () => ({
@@ -1607,6 +1679,18 @@ describe('call', () => {
       text: async () =>
         typeof body === 'string' ? body : JSON.stringify(body),
     })) as unknown as typeof fetch);
+
+  it('asks for the whole drive first, as an export can answer with any of it', async () => {
+    const ask = vi.fn(async () => false);
+    await expect(call({}, allows([], ask))).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    expect(ask).toHaveBeenCalledExactlyOnceWith(DRIVE);
+    expect(fetch).not.toHaveBeenCalledWith(
+      expect.stringContaining('/host/call'),
+      expect.anything(),
+    );
+  });
 
   it('posts a signed call to the drive server and returns the result', async () => {
     answer(200, { result: { value: 2 } });
