@@ -6,6 +6,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - A profile picture that somebody chose in the native app no longer shows up in the sidebar, on the drive page and between the files you can pick. When you upload an image for a document, cover, form or canvas, your device now only offers images.
 - Uploading an image or file works again in the pages of the native app.
+- A dialog stays open when you close the file chooser of your device without picking a file. The whole dialog used to close.
+- The form for an image in a document fits on a phone. The caption, the alt text and part of the text flow fell off the screen.
 - Pictures and files that were added on a phone without a server now load from your own server when they are not on this device. Some of them made the page crash or stayed empty. An image in a table cell also shows in a drive without a server.
 - `@tomic/lib`: `store.getClientDb()` returns a `StoreDatabase`. Methods that only the database in the browser has, such as `exportCsv` and `vaultExport`, are optional on it. `pageDatabaseOf(store)` gives you the full `ClientDbWorker`. `resolveDownloadUrl` turns the `downloadURL` of a File into an address you can load.
 
