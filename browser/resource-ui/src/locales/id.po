@@ -844,6 +844,7 @@ msgstr "Buat akun dan terima"
 msgid "I already have an account"
 msgstr "Saya sudah memiliki akun"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -1783,6 +1784,7 @@ msgstr "Sunting nilai"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
@@ -3013,13 +3015,13 @@ msgstr "Gagal menyimpan perubahan"
 msgid "Review Edits"
 msgstr "Tinjau suntingan"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "suntingan"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "Tinjau {0} {1}"
 
@@ -9307,6 +9309,7 @@ msgstr "Akun Anda tidak dapat membuka cadangan ini."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "Proses masuk itu kedaluwarsa. Pilih opsi untuk memulai lagi."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "Tidak dapat menghubungi akun Anda. Periksa koneksi Anda dan coba lagi."
@@ -12696,6 +12699,7 @@ msgid "The model finished without writing an answer."
 msgstr "Model selesai tanpa menulis jawaban."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detail"
@@ -18751,6 +18755,31 @@ msgstr "Buat di drive lain, sekarang {0}"
 msgid "Create in another drive"
 msgstr "Buat di drive lain"
 
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "Aplikasi ini baru saja diubah. Muat ulang untuk membukanya."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama tidak bisa membaca apa yang ditulis model, atau berhenti di tengah jalan ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Mencoba aplikasi"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "Aplikasi tidak dapat dibuka."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "Yang baru saja Anda lakukan mungkin tidak berhasil."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Model dihentikan di tengah jalan karena jawabannya terlalu panjang."
+
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "Anda memerlukan secret identitas itu, atau perangkat yang memilikinya."
@@ -18860,3 +18889,63 @@ msgstr "Tidak ada waktu terpakai pada minggu itu."
 msgctxt "duration"
 msgid "Hours"
 msgstr "Jam"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
+msgstr "Tidak ada server yang menampung drive ini, jadi situs web ini tidak dapat diterbitkan. Anda tetap dapat mengedit dan melihat pratinjaunya."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
+msgstr "Penerbitan situs web tidak diaktifkan di server ini. Anda tetap dapat mengedit situs web ini dan melihat pratinjaunya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan servernya tidak dapat dijangkau. Coba lagi setelah Anda terhubung."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan akun ini tidak dapat membacanya. Minta pemiliknya membagikannya kepada Anda."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan tidak dapat ditemukan. Mungkin sudah dihapus."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Aplikasi ini belum lengkap di perangkat ini"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Kode dari email"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Sedang masuk"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "Kami telah mengirim email ke <0/>. Buka tautan di dalamnya, atau ketik kodenya di sini. Kode berlaku selama 10 menit."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Sending"
+msgstr "Mengirim"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Kirim email baru"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Kode itu salah. Periksa emailnya dan coba lagi."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Kode ini tidak berlaku lagi. Minta email baru."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "Tidak dapat masuk dengan kode. Coba lagi."

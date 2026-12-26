@@ -3,7 +3,9 @@ import type { Agent } from './agent.js';
 import type { ClientDbWorker } from './client-db.js';
 import { Store, StoreEvents } from './store.js';
 import { core } from './ontologies/core.js';
+import { AtomicError, ErrorType } from './error.js';
 import { testStore } from './test-store.js';
+import { ErrorCode } from './ws-v2.js';
 
 const DRIVE = 'did:ad:personal';
 const OTHER = 'did:ad:other';
@@ -380,6 +382,35 @@ describe('the app resolving a refused drive before it is reported', () => {
     expect(errors).toHaveLength(1);
   });
 
+  // A server in owner mode (`ATOMIC_HOST_MODE=owner`) refuses a drive it
+  // does not host in its own words and names none: the drive is the one the
+  // refused resource is in (#3162).
+  it('asks about the drive of the refused resource for an owner-mode refusal', async ({
+    expect,
+  }) => {
+    const store = new Store({ serverUrl: 'http://localhost:9883' });
+    const errors = watch(store);
+    const handler = vi.fn(async () => true);
+    store.setRefusedDriveHandler(handler);
+    const message =
+      'This server does not host new Drives. Its owner runs it for their own data, so you cannot create a workspace here.';
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (store as any).notifyBlockedSync(
+      DRIVE,
+      message,
+      false,
+      ErrorCode.SYNC_REJECTED,
+    );
+    await settle();
+
+    expect(handler).toHaveBeenCalledExactlyOnceWith(
+      store.normalizeSubject(DRIVE),
+      message,
+    );
+    expect(errors).toEqual([]);
+  });
+
   it('reports as before once the handler is removed', ({ expect }) => {
     const store = new Store({ serverUrl: 'http://localhost:9883' });
     const errors = watch(store);
@@ -484,6 +515,67 @@ describe('the app resolving a refused drive before it is reported', () => {
     expect(store.outbox.hasPending(drive.subject)).toBe(true);
     expect(store.isUnhostedDrive(drive.subject)).toBe(false);
     store.setServerConnected(false);
+  });
+
+  // createDrive keeps a refused private drive on this device only when an
+  // owner-mode server refused it. A managed node's "not enrolled" can mean a
+  // pending or suspended enrollment, or a drive on another node, so that is
+  // left to the app's handler, which checks the account (#3162).
+  describe('a private drive refused on its first save', () => {
+    async function firstSave(refusal: (subject: string) => string) {
+      const { store, postCommitSpy } = await testStore();
+      vi.spyOn(store, 'getClientDb').mockReturnValue({
+        isReady: true,
+        waitForInit: async () => true,
+      } as unknown as ClientDbWorker);
+      const drive = await store.newResource({
+        isA: 'https://atomicdata.dev/classes/Drive',
+        noParent: true,
+      });
+      postCommitSpy.mockRejectedValue(
+        new AtomicError(
+          refusal(drive.subject),
+          ErrorType.Server,
+          ErrorCode.SYNC_REJECTED,
+        ),
+      );
+      store.setRefusedDriveHandler(async () => false);
+      const error = await drive.save().then(
+        () => undefined,
+        (e: unknown) => e,
+      );
+      await settle();
+
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const kept = await (store as any).keepRefusedPrivateDrive(drive, error);
+
+      return { store, drive, kept };
+    }
+
+    it('stays hosted after a managed node refuses it and the handler leaves it alone', async ({
+      expect,
+    }) => {
+      const { store, drive, kept } = await firstSave(
+        subject => `Drive ${subject} is not enrolled for sync on this node.`,
+      );
+
+      expect(kept).toBe(false);
+      expect(store.isUnhostedDrive(drive.subject)).toBe(false);
+      store.setServerConnected(false);
+    });
+
+    it('is kept on this device after an owner-mode server refuses it', async ({
+      expect,
+    }) => {
+      const { store, drive, kept } = await firstSave(
+        () =>
+          'This server does not host new Drives. Its owner runs it for their own data, so you cannot create a workspace here.',
+      );
+
+      expect(kept).toBe(true);
+      expect(store.isUnhostedDrive(drive.subject)).toBe(true);
+      store.setServerConnected(false);
+    });
   });
 
   describe('while the app is still deciding what to do with the drive', () => {
