@@ -1,8 +1,8 @@
 // @wc-ignore-file: node and attribute names, no UI text.
 import type { Node as PMNode } from '@tiptap/pm/model';
-import type { Editor } from '@tiptap/react';
 import { canonicalizeScheme } from '@tomic/lib';
 import {
+  core,
   dataBrowser,
   taskSchema,
   type JSONValue,
@@ -191,63 +191,72 @@ export async function newDocTask(
   return task;
 }
 
-/** Points the item with `value` (by `by`) at `task`, or at none with null. */
-function setItemTask(
-  editor: Editor,
-  value: string,
-  by: typeof ITEM_TASK_ATTR | typeof ITEM_ID_ATTR,
-  task: string | null,
-) {
-  // Found again each time: the document may have changed meanwhile.
-  const item = findDocTaskItem(editor.state.doc, value, by);
+/** The task of an undone removal no longer exists; whoever shows it words it. */
+export class DocTaskGoneError extends Error {}
 
-  if (!item) return;
-
-  editor.view.dispatch(
-    editor.state.tr.setNodeMarkup(item.pos, undefined, {
-      ...item.node.attrs,
-      [ITEM_TASK_ATTR]: task,
-    }),
-  );
-}
+const following = new Map<string, Promise<void>>();
 
 /**
- * Assigns the item with `itemId` to `agent`: a new task that the item points
- * at. The document is saved BEFORE the task: when the server sees the task,
- * the document already says which item it is, so the notification can quote
- * it.
+ * Makes a task follow its item after the assignment was removed, or came back
+ * with undo. Without an item it goes to the Trash rather than being deleted,
+ * so undo can put the same task back, with its people, date and done state.
+ * `text` is what the item says, to recognise the task by in the Trash.
  */
-export async function assignDocItem(
-  editor: Editor,
+export function followDocItem(
   store: Store,
-  document: string,
-  itemId: string,
-  agent: string,
+  task: string,
+  present: boolean,
+  text?: string,
 ): Promise<void> {
-  const item = findDocTaskItem(editor.state.doc, itemId, ITEM_ID_ATTR);
+  // One after the other: undo can come while the task is still being moved.
+  const next = (following.get(task) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() =>
+      present ? restoreDocTask(store, task) : trashDocTask(store, task, text),
+    );
+  following.set(task, next);
 
-  if (!item) throw new Error('This item is no longer in the document');
+  return next;
+}
 
-  const task = await newDocTask(store, document, {
-    assignees: [agent],
-    done: !!item.node.attrs.checked,
-  });
-  setItemTask(editor, itemId, ITEM_ID_ATTR, task.subject);
+async function restoreDocTask(store: Store, task: string): Promise<void> {
+  if (store.isDestroyed(task)) {
+    throw new DocTaskGoneError(task);
+  }
 
-  try {
-    await (await store.getResource(document)).save();
-    await task.save();
-  } catch (error) {
-    setItemTask(editor, itemId, ITEM_ID_ATTR, null);
-    throw error;
+  const resource = await store.getResource(task);
+
+  if (resource.get(dataBrowser.properties.trashedFrom)) {
+    await store.restore(task, store.driveOfSubject(task));
   }
 }
 
-/** Removes the assignment of an item: it stops pointing at `task`, gone. */
-export async function unassignDocItem(
-  editor: Editor,
-  task: Resource,
+async function trashDocTask(
+  store: Store,
+  task: string,
+  text?: string,
 ): Promise<void> {
-  setItemTask(editor, task.subject, ITEM_TASK_ATTR, null);
-  await task.destroy();
+  if (store.isDestroyed(task)) return;
+
+  const resource = await store.getResource(task);
+
+  if (resource.error || resource.get(dataBrowser.properties.trashedFrom)) {
+    return;
+  }
+
+  const drive = store.driveOfSubject(task);
+  const [mayTrash] = await (
+    await store.getResource(drive)
+  ).canWrite(store.getAgent()?.subject);
+
+  // Someone who may only write this document has no Trash to put it in.
+  if (!mayTrash) {
+    await resource.destroy();
+
+    return;
+  }
+
+  const name = text?.trim();
+  if (name) await resource.set(core.properties.name, name);
+  await store.trash(task, drive);
 }

@@ -13686,6 +13686,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Rendre quelqu'un responsable de ceci. Cela apparaît dans ses Mes tâches."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "M'assigner"
@@ -13731,10 +13732,6 @@ msgstr "Assigné"
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Rechercher des personnes"
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign me"
-msgstr "<0/> M'assigner"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."
@@ -18792,3 +18789,11 @@ msgstr "Elle n’est ni sur cet appareil ni sur le serveur. Elle a peut-être é
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Elle n’est pas sur cet appareil et son lecteur n’a pas de serveur à interroger. Elle a peut-être été supprimée, ou un autre appareil doit encore la synchroniser."
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> M'assigner"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "Cette attribution a été supprimée définitivement. Attribuez à nouveau l'élément."

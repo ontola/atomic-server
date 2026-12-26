@@ -34,7 +34,7 @@ project-management module.
   This week suggests tomorrow, Later uses next Monday and No date
   leaves the date blank. My tasks and Task list remember the same New task
   setting per agent on this device. Table default preserves table defaults.
-  No date clears them. Today, Tomorrow and Next week (Monday) follow the
+  No date clears them. Today, Tomorrow and Next week (7 days) follow the
   local calendar. Choosing a specific date or using a section's plus
   overrides the setting for one task.
 - **The menu of a row** (`MyTasks/TaskMenu.tsx`): the three dots or a
@@ -189,8 +189,16 @@ project-management module.
   content from another document is a new item. A chip (`DocTaskChip`, a
   widget decoration keyed by task) at the end of the item's first line
   shows the assignee (pressing it opens the Assign dialog, which adds
-  someone), the due date (`DueDateChip`), and a cross that removes the
-  assignment (clears the attribute, deletes the task).
+  someone), the due date (`DueDateChip`), a cross that removes the
+  assignment and a button to the task's own page (`ResourcePageDefault`
+  with `useItemTask`: the item's text as title, `TaskFields`, and a "Part of"
+  link that opens the document at the item).
+  **Removing and undo** (2026-12-26, `DocTasks/assignment.ts`): the cross
+  clears the attribute as its own undo step and moves the task to the Trash,
+  named after the item. Undo and redo of that step restore or trash the task
+  (`followUndo` in the plugin, `followDocItem`). This also holds for undo of
+  the assignment itself. Someone who may write the document but not the
+  drive has no Trash: the task is deleted, and undo says it is gone.
   **Done both ways**: the task's done state is the truth. A local checkbox
   change of an assigned item (`docTasks` plugin, `appendTransaction`,
   skipping remote Loro imports) calls `setDone`; the chip, in every open
@@ -262,9 +270,9 @@ project-management module.
   item's own attributes (checks it), loro-prosemirror writes them as its
   schema has them and the `itemId` and `task` link is lost: the task and My
   tasks keep working, the chip is gone. Tested in
-  `assignableTaskItemLoro.test.ts`. Also lost by Loro undo of the
-  assignment; undo of a checkbox change is a remote-style import and does
-  not move the task (the chip puts the item back on next open).
+  `assignableTaskItemLoro.test.ts`. Undo of a checkbox change is a
+  remote-style import and does not move the task (the chip puts the item
+  back on next open).
 - Deleting an assigned item, or its document, leaves its task; so does
   cutting it from one document and pasting it into another. A duplicated
   document points at the same tasks. Enter at the very start of an
