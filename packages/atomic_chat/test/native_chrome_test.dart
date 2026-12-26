@@ -208,4 +208,20 @@ void main() {
     expect(find.byKey(const Key('breadcrumbs')), findsNothing);
     expect(find.byTooltip('More'), findsNothing);
   });
+
+  testWidgets('the title of a chat is as wide as its text', (tester) async {
+    final api = _TreeApi();
+    await _push(
+        tester,
+        api,
+        ChatScreen(
+            api: api,
+            drive: 'did:ad:home',
+            subject: 'did:ad:c',
+            title: 'Trip'));
+    final title = tester.getRect(find.byKey(const Key('chat-title')));
+    final bar = tester.getRect(find.byType(AppBar));
+    expect(title.width, lessThan(bar.width / 2));
+    expect(title.center.dy, moreOrLessEquals(bar.center.dy, epsilon: 1));
+  });
 }

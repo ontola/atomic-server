@@ -1,5 +1,9 @@
 ## Unreleased
 
+* `HostedAi.forSession` takes the host's own account `client`, a wrapper around
+  the `requests` to the model, and `acceptsImages`. `mediaTypeOf` gives the
+  media type of a file name. The title of an AI chat is as wide as its text, so
+  the rest of the bar moves a desktop window.
 * `ChatScreen.changes` holds the edits of the host's own tools: they are in the
   same bar as those of the web app's tools. With `ChatScreen.undoOnly` the person
   does not have to decide: the bar only has Undo.

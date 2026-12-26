@@ -2183,20 +2183,25 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                             ),
                           const ResourceMoreButton(),
                         ],
-                        titleWidget: InkWell(
-                          key: const Key('chat-title'),
-                          onTap: _chat == null ? null : _askRename,
-                          child: ChatHeader(
-                            title: _headerTitle,
-                            subtitle: _ai?.canChoose == true
-                                ? _ai!.modelLabel
-                                : tOf(context)('AI assistant'),
-                            onSubtitleTap: widget.api.canOpenAiSettings
-                                ? _openAiSettings
-                                : null,
-                            icon: Icons.auto_awesome_outlined,
-                          ),
-                        ),
+                        // As wide as its text: the rest of the bar moves a
+                        // desktop window.
+                        titleWidget: Align(
+                            alignment: Alignment.centerLeft,
+                            heightFactor: 1,
+                            child: InkWell(
+                              key: const Key('chat-title'),
+                              onTap: _chat == null ? null : _askRename,
+                              child: ChatHeader(
+                                title: _headerTitle,
+                                subtitle: _ai?.canChoose == true
+                                    ? _ai!.modelLabel
+                                    : tOf(context)('AI assistant'),
+                                onSubtitleTap: widget.api.canOpenAiSettings
+                                    ? _openAiSettings
+                                    : null,
+                                icon: Icons.auto_awesome_outlined,
+                              ),
+                            )),
                       ),
                       body: ListAndField(
                           fullWidthField: true,

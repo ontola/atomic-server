@@ -966,33 +966,46 @@ class HostedAi {
   /// [shared.AtomicAccountClient.restoreSession] takes it), or null when the
   /// provider offers none. Throws when the provider cannot be reached. The
   /// host reads the session from its own storage.
-  static Future<HostedAi?> forSession(String session) async {
+  ///
+  /// [client] is one for that provider that the host made itself; it is closed
+  /// when null is returned. [requests] goes around every request to the model,
+  /// for a host that adds to what is sent or asks again after a refusal. With
+  /// [acceptsImages] true attached images are sent, whatever the model says.
+  static Future<HostedAi?> forSession(
+    String session, {
+    shared.AtomicAccountClient? client,
+    ChatCompletionChunks Function(ChatCompletionChunks send)? requests,
+    bool acceptsImages = false,
+  }) async {
     final origin = shared.AtomicAccountClient.sessionOrigin(session);
-    final client = shared.AtomicAccountClient(origin.toString())
-      ..restoreSession(session);
-    final status = await client.aiStatus();
+    final account = client ?? shared.AtomicAccountClient(origin.toString());
+    account.restoreSession(session);
+    final status = await account.aiStatus();
     if (status == null) {
-      client.close();
+      account.close();
       return null;
     }
+    Stream<Map<String, dynamic>> send(List<Map<String, dynamic>> messages,
+            String model, List<Map<String, dynamic>>? tools, String? chat) =>
+        account.chatCompletionChunks(messages,
+            model: model, tools: tools, chat: chat);
     final ai = HostedAi(
       status: status,
-      chatCompletions: (messages, model, tools, chat) =>
-          client.chatCompletionChunks(messages,
-              model: model, tools: tools, chat: chat),
-      enable: client.aiConsent,
+      acceptsImages: acceptsImages,
+      chatCompletions: requests == null ? send : requests(send),
+      enable: account.aiConsent,
       transcribe: (wav, {language}) =>
-          client.transcribe(wav, language: language),
-      voiceStatus: client.voiceStatus,
+          account.transcribe(wav, language: language),
+      voiceStatus: account.voiceStatus,
       live: LiveVoice.at(
-        client.liveVoiceUrl,
-        client.authHeaders,
+        account.liveVoiceUrl,
+        account.authHeaders,
         status: () async {
-          final status = await client.liveVoiceStatus();
+          final status = await account.liveVoiceStatus();
           return status == null ? null : LiveVoiceStatus.fromJson(status);
         },
       ),
-      loadModels: client.aiModels,
+      loadModels: account.aiModels,
       portal: origin,
     );
     await ai.restoreChoice();
