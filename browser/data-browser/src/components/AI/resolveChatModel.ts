@@ -16,19 +16,26 @@ export interface ProviderConfig {
   ollamaModels: OllamaModel[] | undefined;
 }
 
-const isEmbeddingModel = ({ model, details }: OllamaModel) =>
-  /embed|bge|minilm/i.test(model) || /bert/i.test(details?.family ?? '');
+const isEmbeddingModel = ({ model, details, capabilities }: OllamaModel) =>
+  capabilities?.includes('embedding') ||
+  /embed|bge|minilm/i.test(model) ||
+  /bert/i.test(details?.family ?? '');
 
-/** A model that can chat, when there is one. */
+/**
+ * A model that can chat, when there is one. Preferably one that can use tools:
+ * without them the assistant can only talk, not read or change anything.
+ */
 export function pickSuggestedOllamaModel(
   models: OllamaModel[],
 ): string | undefined {
   const chatModels = models.filter(m => !isEmbeddingModel(m));
-  const preferred = chatModels.find(
+  const withTools = chatModels.filter(m => m.capabilities?.includes('tools'));
+  const candidates = withTools.length > 0 ? withTools : chatModels;
+  const preferred = candidates.find(
     m => /llama|qwen|mistral|gemma/i.test(m.model) && !/vision/i.test(m.model),
   );
 
-  return (preferred ?? chatModels[0] ?? models[0])?.model;
+  return (preferred ?? candidates[0] ?? models[0])?.model;
 }
 
 /**

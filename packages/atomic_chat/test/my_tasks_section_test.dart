@@ -753,6 +753,73 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('the choice on the page applies to the home at once, and later',
+        (tester) async {
+      _tablet(tester);
+      final tasks = [task('here'), task('there', drive: 'did:ad:other')];
+      await tester.pumpWidget(_shell(_TwoDrives(tasks)));
+      await tester.pumpAndSettle();
+      expect(find.text('Task there'), findsNothing);
+      await tester.tap(find.text('My tasks'));
+      await tester.pumpAndSettle();
+      Future<void> choose(String scope) async {
+        final page = tester.widget<ResourceView>(find.byType(ResourceView));
+        expect(await page.call!('taskScope', '["$scope"]'), 'true');
+        await tester.pumpAndSettle();
+        // Next to the page, which is still open.
+        expect(_controller(tester).topKind, ShellPage.listOf('tasks'));
+        expect(find.text('Task here'), findsOneWidget);
+        expect(find.text('Task there'),
+            scope == 'all' ? findsOneWidget : findsNothing);
+      }
+
+      await choose('all');
+      await choose('drive');
+      await choose('all');
+      await _done(tester);
+
+      await tester.pumpWidget(_shell(_TwoDrives(tasks)));
+      await tester.pumpAndSettle();
+      expect(find.text('Task there'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('a task of another drive names it, opens there and is ticked',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({'my_tasks_all_drives': true});
+      HomeLayout.fresh = HomeLayout.closed.openOnly(HomeSection.tasks);
+      final api =
+          _TwoDrives([task('here'), task('there', drive: 'did:ad:other')]);
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      expect(find.text(' · Team'), findsOneWidget);
+      expect(
+          _controller(tester)
+              .homeSections
+              .value
+              .where((e) => e.section == HomeSection.tasks && e.count == 2),
+          hasLength(1));
+      await tester.tap(find.text('Task there'));
+      await tester.pumpAndSettle();
+      final view = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect((view.subject, view.drive), ('there', 'did:ad:other'));
+      _controller(tester).goHome();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('task-timer-there')));
+      await tester.pumpAndSettle();
+      expect(api.timed, ['start there']);
+      await tester.drag(
+          find.byKey(const ValueKey('task-there')), const Offset(-600, 0));
+      await tester.pumpAndSettle();
+      expect(api.later.single, startsWith('there '));
+      await tester.tap(find.byKey(const ValueKey('task-done-there')));
+      await _leave(tester);
+      expect(api.done, [('there', true)]);
+      expect(find.text('Task here'), findsOneWidget);
+      expect(find.text('Task there'), findsNothing);
+      await _done(tester);
+    });
+
     testWidgets('nothing assigned: the panel stays and says so',
         (tester) async {
       await tester.pumpWidget(_shell(TasksApi([])));

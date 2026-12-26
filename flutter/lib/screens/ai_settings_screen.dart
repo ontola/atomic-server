@@ -248,7 +248,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   }
 
   Future<HostedAvailability> _voiceAvailability() async =>
-      accountVoiceAvailability(await const AtomicAssistantApi().hostedAi());
+      accountVoiceAvailability(await AtomicAssistantApi().hostedAi());
 
   Widget _radio(bool on) =>
       Icon(on ? Icons.radio_button_checked : Icons.radio_button_unchecked,
@@ -265,7 +265,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
       appBar: AppTopBar(title: t('AI settings')),
       body: LayoutBuilder(
         builder: (context, box) => ListView(
-          padding: readableHorizontalPadding(box.maxWidth),
+          padding: readableHorizontalPadding(box.maxWidth, gutter: 16),
           children: [
             if (widget.chat != null)
               shared.SyncSection(title: t('This chat'), children: [

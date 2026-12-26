@@ -96,6 +96,11 @@ List<String> errorTexts(Translate t) => [
       t('A browser cannot sync with a device directly. Use the app for that.'),
       // The app in flutter/.
       t('This device has no identity yet'),
+      t('Another account is signed in now'),
+      t('This account is no longer on this device'),
+      t('This is not a secret key'),
+      t('Sign out of this account to remove it'),
+      t('Secure storage holds other accounts'),
       t('The portal could not identify the account for this link'),
       t('Another drive was opened in the meantime.'),
       t('This drive is not on a server, so you can only share the whole drive with a link. Open the drive and share it from there.'),

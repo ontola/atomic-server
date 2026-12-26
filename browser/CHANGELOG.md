@@ -7,9 +7,13 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Desktop app: the assistant can now read and change single resources, and read back the code of an app it is making, in drives that are on your computer. Before, it said that scripts need the local database, which is off there. You see each edit and can undo it, as in the browser. In a drive on another server it says why it can't: the copy on your computer may be old.
 - `@tomic/lib`: `setShellRunner` lets an app without a local database run `runShell` scripts on its server.
 
-- Texts load again after a page showed a text with a `$` in it. From then on, every text opened later failed with "Cannot use 'in' operator to search for 'children' in undefined".
-
 - Desktop: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. The same goes for a web app that is connected to a server on another address. In such a frame a view shows images and fonts it has in its code or gets from the app, not ones it links to on the server.
+- Texts load again after a page showed a text with a `$` in it. From then on, every text opened later failed with "Cannot use 'in' operator to search for 'children' in undefined".
+- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places. A drive is called "drive", no longer "schijf".
+- My tasks: you can type the next task while the last one is still being saved. What you typed in that moment used to get lost.
+- Tables made in a shared drive keep their columns and options on other people's devices, also when you make the table right after opening the app. The table's row type is then listed in the drive's ontology as well. `@tomic/lib`: `store.newResource` loads the parent when it is not in memory, to find the drive the new item belongs to.
+- The "Create something new" page names the drive that the chosen folder is in, also when a link brought you to a folder in a drive you do not have open. A new Task goes into that drive too.
+- Keep several accounts in one browser and switch between them, in Settings > Profile & account and in the menu at the bottom of the sidebar. Accounts stay separate, also their OpenRouter key, their own AI agents and skills, and their remote MCP servers. Local MCP servers in the desktop app, the Ollama address and the default model are shared by all accounts on the device. Locking the device covers all of them, except an account whose only key may be on this device.
 - An app the assistant is making is in the sidebar from the start. Until its code works it shows that it is still being built, instead of an error, and then it opens by itself. If building stops halfway, the app says so and offers to ask the assistant to finish it.
 - The assistant takes you to what it makes: an app, table, document or dashboard opens while it works on it. It stops when you go somewhere yourself, until your next message. Turn it off with **Follow along** in the chat. A chat on its own page moves to the sidebar, where the reply carries on.
 - Tables the assistant makes for an app go under that app, so the app can use them. Asking for the same table twice no longer makes two.
@@ -30,14 +34,13 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Desktop: scripts the assistant writes to use several tools in one step (`run_code`) should now run in the app too: its security policy refused the way they were started.
 - When such a script calls a tool the wrong way, the assistant is told which tool and how to call it.
 - `@tomic/lib`: `createApp` works without `source`, `addAppTable` adds a table to the ones an app's view finds in `getData()`, and `appBuildingSince` and `setAppBuilding` read and set whether an app is still being built.
-
-- Dutch: the secret of your account is called "secret" everywhere, no longer "geheime sleutel" in some places.
+- My tasks in the sidebar shows the drives you chose on the My tasks page: this drive or all drives. A change on the page shows in the sidebar right away. Before, the sidebar only showed tasks of the open drive.
 
 - The page the native app shows resources in has a back arrow in its header when the app asks for it (`embed.html?back=1`). The edit, data, permissions and history pages leave out their own arrow then.
 
 - The "Create something new" page offers Task (assigned to you, in the tasks of the drive), and AI chat stands near the front. Plugin is gone from the list; searching for it still finds it. Click the drive name under the heading to create in another drive, without leaving the page or losing what you typed.
 
-- Choosing who answers in AI chats is one click: the AI settings start with atomic.place (included), Ollama and OpenRouter, and clicking one is the choice. "Included AI" is now called atomic.place. Clicking Ollama connects to the one on your computer and picks an installed model. The chat no longer says "Included AI isn't reachable" after you set up Ollama: it names the provider you use, and offers to switch to atomic.place when Ollama can't be reached. It notices by itself when you start Ollama or install a model. Chat titles follow the chosen provider, so their separate model setting is gone.
+- Choosing who answers in AI chats is one click: the AI settings start with atomic.place (included), Ollama and OpenRouter, and clicking one is the choice. "Included AI" is now called atomic.place. Clicking Ollama connects to the one on your computer and picks an installed model, preferably one that can use tools. The chat no longer says "Included AI isn't reachable" after you set up Ollama: it names the provider you use, and offers to switch to atomic.place when Ollama can't be reached. It notices by itself when you start Ollama or install a model. Chat titles follow the chosen provider, so their separate model setting is gone.
 
 - You can record a voice message in an AI chat while a reply is still being written. The message is sent as soon as that reply is finished. When you chose Ollama, Ollama now also answers voice messages; before, atomic.place answered them unless you had an OpenRouter key.
 

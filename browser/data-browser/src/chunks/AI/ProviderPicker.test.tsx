@@ -9,6 +9,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider, type DefaultTheme } from 'styled-components';
+import { Store, StoreContext } from '@tomic/react';
 import {
   AISettingsContextProvider,
   useAISettings,
@@ -106,17 +107,21 @@ const show = () =>
         } as unknown as DefaultTheme
       }
     >
-      <AISettingsContextProvider>
-        <Effective />
-        <ProviderPicker />
-      </AISettingsContextProvider>
+      <StoreContext.Provider value={new Store({ connect: false })}>
+        <AISettingsContextProvider>
+          <Effective />
+          <ProviderPicker />
+        </AISettingsContextProvider>
+      </StoreContext.Provider>
     </ThemeProvider>,
   );
 
 const radio = (name: RegExp) =>
   screen.getByRole<HTMLInputElement>('radio', { name });
 const probes = () =>
-  vi.mocked(fetch).mock.calls.filter(([url]) => String(url).includes(':11434'))
+  vi
+    .mocked(fetch)
+    .mock.calls.filter(([url]) => String(url).includes(':11434/api/tags'))
     .length;
 
 it('uses Ollama after one click, with an installed chat model', async () => {

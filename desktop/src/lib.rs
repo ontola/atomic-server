@@ -1,3 +1,4 @@
+mod kept_agents;
 mod launcher;
 mod mcp_import;
 mod mcp_stdio;
@@ -83,6 +84,14 @@ impl EmbeddedNode {
       .cloned()
       .ok_or_else(|| "The local node has not finished starting up.".to_string())
   }
+
+  fn require_config_file(&self) -> Result<&std::path::Path, String> {
+    self
+      .config_file
+      .get()
+      .map(std::path::PathBuf::as_path)
+      .ok_or_else(|| "The local node has no config path.".to_string())
+  }
 }
 
 /// Turn a store-open failure into advice, because the common cause has a cure
@@ -118,38 +127,48 @@ fn explain_startup_failure(error: &str) -> String {
 /// Persisted, because the browser cannot supply it twice: the agent's private
 /// key is stored non-extractable (`helpers/agentStorage.ts`), so sign-in is the
 /// one moment the secret exists outside the keystore.
+///
+/// `kept`: the other accounts on this device. The node keeps the secret of the
+/// one it leaves when it is among them, for `adopt_kept_agent`.
 #[tauri::command]
 async fn adopt_agent(
   secret: String,
+  kept: Vec<String>,
   node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
 ) -> Result<(), String> {
-  let store = node.require_store()?;
-  let config_file = node
-    .config_file
-    .get()
-    .ok_or("The local node has no config path.")?
-    .clone();
+  kept_agents::adopt(
+    &node.require_store()?,
+    node.require_config_file()?,
+    secret,
+    &kept,
+  )
+  .await
+}
 
-  use atomic_lib::Storelike;
-  store
-    .load_agent_from_secret(&secret)
-    .await
-    .map_err(|e| format!("Could not adopt that agent: {e}"))?;
+/// Switch to an account whose secret this node kept. False when it holds none:
+/// only signing in can hand it over.
+#[tauri::command]
+async fn adopt_kept_agent(
+  subject: String,
+  kept: Vec<String>,
+  node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
+) -> Result<bool, String> {
+  kept_agents::adopt_kept(
+    &node.require_store()?,
+    node.require_config_file()?,
+    &subject,
+    &kept,
+  )
+  .await
+}
 
-  let mut config = atomic_lib::config::read_config(Some(&config_file))
-    .map_err(|e| format!("Could not read the node config: {e}"))?;
-  config.shared.agent_secret = secret;
-  config.shared.initial_drive = store
-    .get_default_agent()
-    .ok()
-    .and_then(|agent| agent.initial_drive.map(|d| d.to_string()));
-  config
-    .save(&config_file)
-    .map_err(|e| format!("Could not persist the node agent: {e}"))?;
-
-  println!("[identity] the local node now acts as the signed-in agent");
-
-  Ok(())
+/// Delete the kept secret of an account that is not in use.
+#[tauri::command]
+async fn forget_agent(
+  subject: String,
+  node: tauri::State<'_, std::sync::Arc<EmbeddedNode>>,
+) -> Result<(), String> {
+  kept_agents::forget(node.require_config_file()?, &subject)
 }
 
 /// Run one script of the assistant on the embedded node, as the signed-in
@@ -751,6 +770,8 @@ pub fn run() {
     .invoke_handler(tauri::generate_handler![
       adopt_agent,
       run_script,
+      adopt_kept_agent,
+      forget_agent,
       discover_workspace,
       fetch_workspace,
       vault_export,
@@ -789,6 +810,8 @@ pub fn run() {
   let builder = builder.invoke_handler(tauri::generate_handler![
     adopt_agent,
     run_script,
+    adopt_kept_agent,
+    forget_agent,
     discover_workspace,
     fetch_workspace,
     vault_export,

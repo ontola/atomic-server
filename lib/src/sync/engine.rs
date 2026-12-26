@@ -15,6 +15,7 @@ use crate::db::trees::Tree;
 use crate::hierarchy::ParentDrive;
 use crate::loro::AtomicLoroDoc;
 use crate::{Db, Storelike};
+use std::borrow::Cow;
 
 use super::protocol;
 
@@ -2515,6 +2516,79 @@ async fn drive_of_stored(
     }
 }
 
+/// Where a `parent` chain leads.
+pub(crate) enum Chain {
+    /// To the drive that was asked about.
+    InDrive,
+    /// To another drive, to an item without a parent, or round in a loop.
+    Elsewhere,
+    /// Not known: this item (a `pure_id`) on the way is not held here.
+    Missing(String),
+}
+
+/// Walk up from `key` to `drive` (both a `pure_id`). Every step is looked up in
+/// `staged` and then in the store, and none may be a drive itself. The `drive`
+/// stamp of a step never decides.
+pub(crate) fn chain_to_drive<'a>(
+    store: &Db,
+    mut key: String,
+    drive: &str,
+    staged: &impl Fn(&str) -> Option<Cow<'a, crate::Resource>>,
+) -> Chain {
+    for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
+        if key == drive {
+            return Chain::InDrive;
+        }
+        let step = match staged(&key) {
+            Some(step) => step,
+            None => match store.get_resource_shallow(&key.as_str().into()) {
+                Ok(stored) => Cow::Owned(stored),
+                Err(_) => return Chain::Missing(key),
+            },
+        };
+        let own_drive = pure_value(store, &step, crate::urls::DRIVE_PROP);
+        if is_drive(&step) || own_drive.as_ref() == Some(&key) {
+            return Chain::Elsewhere;
+        }
+        match pure_value(store, &step, crate::urls::PARENT) {
+            Some(parent) => key = parent,
+            None => return Chain::Elsewhere,
+        }
+    }
+    Chain::Elsewhere
+}
+
+/// The subject `property` of `resource` names, as a `pure_id`.
+pub(crate) fn pure_value(store: &Db, resource: &crate::Resource, property: &str) -> Option<String> {
+    let value = resource.get(property).ok()?.to_string();
+    Some(store.normalize_subject(&value.into()).pure_id())
+}
+
+/// Whether a resource whose `drive` stamp is not `drive` is in it after all.
+/// Older clients stamped a resource with its parent instead of its drive when
+/// the parent was not loaded yet. What was made below it took over that stamp,
+/// and the resource itself may have been moved out of that parent since. So
+/// both have to lead to `drive`: its own parents, and the item the stamp names.
+pub(crate) fn stamped_in_drive<'a>(
+    store: &Db,
+    resource: &crate::Resource,
+    drive: &str,
+    staged: impl Fn(&str) -> Option<Cow<'a, crate::Resource>>,
+) -> Chain {
+    let mut leads = Chain::InDrive;
+    for property in [crate::urls::PARENT, crate::urls::DRIVE_PROP] {
+        let Some(start) = pure_value(store, resource, property) else {
+            return Chain::Elsewhere;
+        };
+        match chain_to_drive(store, start, drive, &staged) {
+            Chain::InDrive => {}
+            Chain::Elsewhere => return Chain::Elsewhere,
+            missing => leads = missing,
+        }
+    }
+    leads
+}
+
 /// Merge and materialize once. A delayed entry keeps this result until its
 /// parent is ready, and later deltas for the same subject wait behind it.
 fn prepare_sync_entry(
@@ -2784,7 +2858,8 @@ pub async fn import_sync_push(
             // A staged row is subsequently authoritative for its children. Its
             // explicit drive stamp must agree with the drive we admitted. One
             // that was stored already may be behind (a folder above it moved
-            // here); the check above went by the parents.
+            // here); the check above went by the parents. A new stamp may also
+            // name an item in the drive, see [`stamped_in_drive`].
             let drive_stamp = |r: &crate::Resource| {
                 r.get(crate::urls::DRIVE_PROP)
                     .ok()
@@ -2794,8 +2869,27 @@ pub async fn import_sync_push(
             if stamp.as_ref().is_some_and(|s| *s != admitted_drive)
                 && stamp != existing_resource.and_then(drive_stamp)
             {
-                skipped_other_drive += 1;
-                break 'entry;
+                let staged_row = |key: &str| {
+                    let row = staged_by_subject.get(key);
+                    row.map(|&i| Cow::Borrowed(&staged[i].0))
+                };
+                match stamped_in_drive(store, &resource, &admitted_drive, staged_row) {
+                    Chain::InDrive => {}
+                    // It may still come later in this frame.
+                    Chain::Missing(item)
+                        if !strict
+                            && item != snapshot_key
+                            && groups.contains_key(item.as_str()) =>
+                    {
+                        prepared.insert(idx, (resource, snapshot));
+                        waiting.entry(item).or_default().push(idx);
+                        continue 'schedule;
+                    }
+                    _ => {
+                        skipped_other_drive += 1;
+                        break 'entry;
+                    }
+                }
             }
 
             // A new subject: it may only enter the drive this push was admitted
@@ -3035,6 +3129,45 @@ pub async fn collect_readable_snapshots(
         );
     }
     entries
+}
+
+/// An ontology in `drive`, and two classes with a tag below each: one class in
+/// the ontology, one moved from there to the drive. The classes and tags are
+/// stamped with the ontology, as older clients did.
+#[cfg(test)]
+pub(crate) async fn stamped_with_ontology(store: &Db, drive: &str) -> [String; 5] {
+    use crate::urls;
+    let make = |class, parent: String| async move {
+        store
+            .create_resource(class, &parent, "Item", None)
+            .await
+            .unwrap()
+    };
+    let ontology = make(urls::ONTOLOGY, drive.to_string()).await;
+    let class = make(urls::CLASS, ontology.clone()).await;
+    let tag = make(urls::TAG, class.clone()).await;
+    let moved = make(urls::CLASS, drive.to_string()).await;
+    let moved_tag = make(urls::TAG, moved.clone()).await;
+    for subject in [&class, &tag, &moved, &moved_tag] {
+        restamp(store, subject, &ontology).await;
+    }
+    [ontology, class, tag, moved, moved_tag]
+}
+
+/// Write `drive` on a stored resource as it is, without a commit.
+#[cfg(test)]
+pub(crate) async fn restamp(store: &Db, subject: &str, drive: &str) {
+    let mut resource = store.get_resource(&subject.into()).await.unwrap();
+    resource
+        .set_unsafe(
+            crate::urls::DRIVE_PROP.into(),
+            crate::Value::AtomicUrl(drive.into()),
+        )
+        .unwrap();
+    store
+        .add_resource_opts(&resource, false, true, true)
+        .await
+        .unwrap();
 }
 
 #[cfg(test)]
@@ -4006,6 +4139,176 @@ mod bootstrap_and_sub_tests {
                 stored.get(crate::urls::DRIVE_PROP).is_err(),
                 "import must not stamp a drive onto the child"
             );
+        }
+    }
+
+    async fn push_of(source: &Db, drive: &str, subjects: &[&str]) -> protocol::DecodedSyncPush {
+        let bytes: Vec<Vec<u8>> = subjects
+            .iter()
+            .map(|s| source.get_loro_snapshot(&(*s).into()).unwrap())
+            .collect();
+        let entries: Vec<(&str, &[u8])> = subjects
+            .iter()
+            .zip(&bytes)
+            .map(|(s, b)| (*s, b.as_slice()))
+            .collect();
+        protocol::decode_sync_push(&protocol::encode_sync_push(drive, &entries, true)[1..]).unwrap()
+    }
+
+    /// A class made in an ontology that was not loaded yet, and a tag below the
+    /// class, name the ontology as their drive, also when the class is not in
+    /// the ontology any more. They arrive anyway: in either order, and when the
+    /// ontology or the class came in an earlier push.
+    #[tokio::test]
+    async fn items_stamped_with_an_item_in_the_drive_import() {
+        let source = Db::init_temp("folder_stamp_source").await.unwrap();
+        let (alice, drive) = source.setup("Alice").await.unwrap();
+        let made = stamped_with_ontology(&source, &drive).await;
+        let [ontology, class, tag, moved, moved_tag] = made.each_ref().map(|s| s.as_str());
+        let drive = drive.as_str();
+        let rounds: [&[&[&str]]; 5] = [
+            &[&[drive, ontology, class, tag, moved, moved_tag]],
+            &[&[moved_tag, moved, tag, class, ontology, drive]],
+            &[&[drive, ontology], &[class, moved], &[tag, moved_tag]],
+            &[&[drive, ontology], &[tag, class, moved_tag, moved]],
+            &[&[drive], &[moved_tag, tag, moved, class, ontology]],
+        ];
+        for (i, pushes) in rounds.into_iter().enumerate() {
+            let sink = Db::init_temp(&format!("folder_stamp_sink_{i}"))
+                .await
+                .unwrap();
+            for subjects in pushes {
+                let push = push_of(&source, drive, subjects).await;
+                let (count, _) = import_sync_push(&push, &sink, &ForAgent::from(&alice), false)
+                    .await
+                    .unwrap();
+                assert_eq!(count, subjects.len(), "round {i}: {subjects:?}");
+            }
+            for subject in [class, tag, moved, moved_tag] {
+                assert!(sink.get_resource(&subject.into()).await.is_ok());
+                assert!(!held_in_another_drive(&sink, subject, drive).await);
+            }
+        }
+    }
+
+    /// The whole exchange with somebody who may only read the drive: the items
+    /// are sent, taken, and the next sync finds both sides equal.
+    #[tokio::test]
+    async fn items_stamped_with_an_item_in_the_drive_sync_once() {
+        let source = Db::init_temp("folder_stamp_exchange").await.unwrap();
+        let (alice, drive) = source.setup("Alice").await.unwrap();
+        let subjects = stamped_with_ontology(&source, &drive).await;
+        let bob = crate::agents::Agent::new(Some("Bob")).unwrap();
+        let mut root = source.get_resource(&drive.as_str().into()).await.unwrap();
+        root.set_unsafe(
+            crate::urls::READ.into(),
+            crate::Value::ResourceArray(vec![bob.subject.to_string().into()]),
+        )
+        .unwrap();
+        source.add_resource(&root).await.unwrap();
+
+        let sink = Db::init_temp("folder_stamp_exchange_sink").await.unwrap();
+        let mut reader = ForAgent::from(&bob);
+        let mut answers = Vec::new();
+        for _ in 0..2 {
+            let held = collect_drive_subjects(&sink, &drive.as_str().into()).await;
+            let ask = encode_dense_sync(&drive, &build_drive_vvs(&sink, &held), None);
+            let frames = handle_frame(&ask, &source, &mut reader).await;
+            answers.push(frames[0][0]);
+            for frame in frames.iter().filter(|f| f[0] == tag::SYNC_PUSH) {
+                let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+                import_sync_push(&push, &sink, &ForAgent::from(&alice), false)
+                    .await
+                    .unwrap();
+            }
+        }
+        assert_eq!(answers, [tag::SYNC_DIFF, tag::SYNC_OK]);
+        for subject in &subjects {
+            assert!(sink.get_resource(&subject.as_str().into()).await.is_ok());
+        }
+    }
+
+    /// Only an item in the drive of the push may stand in the stamp, and only
+    /// of a resource that is in that drive itself.
+    #[tokio::test]
+    async fn items_stamped_with_anything_else_are_skipped() {
+        let source = Db::init_temp("folder_stamp_refused").await.unwrap();
+        let (alice, drive) = source.setup("Alice").await.unwrap();
+        let [ontology, class, item, moved, moved_tag] =
+            stamped_with_ontology(&source, &drive).await;
+        let (_, other) = source.setup("Alice elsewhere").await.unwrap();
+        let foreign = source
+            .create_resource(crate::urls::FOLDER, &other, "Elsewhere", None)
+            .await
+            .unwrap();
+        let foreign_child = source
+            .create_resource(crate::urls::FOLDER, &foreign, "Below it", None)
+            .await
+            .unwrap();
+        // A drive inside the drive, and an item in that one.
+        let nested = source
+            .create_resource(crate::urls::DRIVE, &drive, "Nested", None)
+            .await
+            .unwrap();
+        let in_nested = source
+            .create_resource(crate::urls::FOLDER, &nested, "In nested", None)
+            .await
+            .unwrap();
+
+        let known = [&*drive, &ontology, &class, &moved];
+        let no_ontology = [&*drive, &moved];
+        let cases: [(&str, &str, &str, &[&str]); 13] = [
+            ("another drive", &item, &other, &known),
+            ("an unknown id", &item, "atomic:unknown", &known),
+            ("itself", &item, &item, &known),
+            ("a folder in another drive", &item, &foreign, &known),
+            ("an item below that", &item, &foreign_child, &known),
+            (
+                "the same, on a moved class",
+                &moved_tag,
+                &foreign_child,
+                &known,
+            ),
+            ("a chain to another drive", &foreign_child, &foreign, &known),
+            (
+                "an item here, chain elsewhere",
+                &foreign_child,
+                &ontology,
+                &known,
+            ),
+            ("a nested drive", &item, &nested, &known),
+            ("an item in a nested drive", &item, &in_nested, &known),
+            ("a drive above it", &in_nested, &nested, &[&*drive, &nested]),
+            ("a missing parent", &item, &ontology, &[&*drive, &ontology]),
+            ("a missing item", &moved_tag, &ontology, &no_ontology),
+        ];
+        for (i, (case, subject, stamp, held)) in cases.into_iter().enumerate() {
+            let row = source.get_resource(&subject.into()).await.unwrap();
+            let own = row.get(crate::urls::DRIVE_PROP).unwrap().to_string();
+            restamp(&source, subject, stamp).await;
+            // The receiver holds the other drives and what is in them too.
+            for with_other in [false, true] {
+                let sink = Db::init_temp(&format!("folder_stamp_refused_{i}_{with_other}"))
+                    .await
+                    .unwrap();
+                let from = ForAgent::from(&alice);
+                let push = push_of(&source, &drive, held).await;
+                import_sync_push(&push, &sink, &from, false).await.unwrap();
+                if with_other {
+                    let there = [&other, &foreign, &foreign_child, &nested, &in_nested];
+                    for held in there.into_iter().filter(|held| *held != subject) {
+                        let row = source.get_resource(&held.as_str().into()).await.unwrap();
+                        sink.add_resource_opts(&row, false, true, true)
+                            .await
+                            .unwrap();
+                    }
+                }
+                let push = push_of(&source, &drive, &[subject]).await;
+                let (count, _) = import_sync_push(&push, &sink, &from, false).await.unwrap();
+                assert_eq!(count, 0, "{case}");
+                assert_no_snapshot(&sink, subject);
+            }
+            restamp(&source, subject, &own).await;
         }
     }
 

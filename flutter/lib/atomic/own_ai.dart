@@ -18,6 +18,9 @@ class OwnAi {
   static const _keyName = 'openrouter_api_key';
   static const _modeKey = 'ai_mode_own';
   static const _consentKey = 'ai_own_consent';
+  /// Settings of the account, not of the device (see `Accounts`).
+  static const accountKeys = [_modeKey, _consentKey];
+
   static const origin = 'https://openrouter.ai';
 
   /// The model used until one is chosen.
