@@ -7,6 +7,7 @@ import {
 } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { InputProps } from './ResourceField.js';
+import { useResourceFormContext } from './ResourceFormContext.js';
 import { ErrMessage } from '@tomic/ui/components/forms/InputStyles';
 import {
   ResourceSelector,
@@ -47,6 +48,7 @@ export default function InputResourceArray({
   autoFocus: _autoFocus,
   ...props
 }: InputResourceArrayProps): JSX.Element {
+  const newParent = useResourceFormContext().edits ?? resource.subject;
   const [draggingSubject, setDraggingSubject] = useState<string>();
   const [addingNewItem, setAddingNewItem] = useState(false);
 
@@ -160,7 +162,7 @@ export default function InputResourceArray({
                   setSubject={handleSetSubjectMemos[index]}
                   isA={property.classType}
                   handleRemove={handleRemoveRowList[index]}
-                  parent={resource.subject}
+                  parent={newParent}
                   allowsOnly={property.allowsOnly}
                   hideClearButton
                   onBlur={setTouched}
@@ -182,7 +184,7 @@ export default function InputResourceArray({
                 }}
                 isA={property.classType}
                 handleRemove={() => setAddingNewItem(false)}
-                parent={resource.subject}
+                parent={newParent}
                 allowsOnly={property.allowsOnly}
                 hideClearButton
                 onBlur={setTouched}
@@ -206,7 +208,7 @@ export default function InputResourceArray({
                     handleRemove={() => undefined}
                     hideClearButton
                     onBlur={setTouched}
-                    parent={resource.subject}
+                    parent={newParent}
                     {...props}
                   />
                 )}

@@ -257,7 +257,7 @@ export const ResourceSelector = memo(function ResourceSelector({
   );
 });
 
-/** The first table whose rows are of this class. */
+/** The table whose rows are of this class, when there is just one. */
 async function tableOfClass(
   store: Store,
   rowClass: string,
@@ -270,7 +270,7 @@ async function tableOfClass(
     ])
     .buildAndFetch();
 
-  for await (const table of tables) return table;
+  return tables.totalMembers === 1 ? tables.getMemberWithIndex(0) : undefined;
 }
 
 // We need Wrapper to be able to target this component.

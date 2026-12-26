@@ -1,4 +1,10 @@
-import { Core, JSONValue, useResource, useStore } from '@tomic/react';
+import {
+  type AtomicValue,
+  Core,
+  JSONValue,
+  useResource,
+  useStore,
+} from '@tomic/react';
 import { useState, useCallback, type JSX } from 'react';
 import { Button } from '@tomic/ui/components/Button';
 import {
@@ -15,6 +21,7 @@ export interface NewFormProps {
   classSubject: string;
 }
 import { NewFormTitle, NewFormTitleVariant } from './NewFormTitle.js';
+import { saveValues } from '../../../helpers/saveValues.js';
 import { SubjectField } from './SubjectField.js';
 import { useNewForm } from './useNewForm.js';
 
@@ -67,6 +74,7 @@ export const NewFormDialog = ({
   const saveEdits = useCallback(async () => {
     const target = await store.getResource(edits!);
     const before = initialProps ?? {};
+    const changed: Record<string, AtomicValue | undefined> = {};
 
     for (const property of new Set([
       ...Object.keys(before),
@@ -75,11 +83,10 @@ export const NewFormDialog = ({
     ])) {
       const value = resource.get(property);
       if (JSON.stringify(value) === JSON.stringify(before[property])) continue;
-      if (value === undefined) target.remove(property);
-      else await target.set(property, value);
+      changed[property] = value;
     }
 
-    await target.save();
+    await saveValues(store, target, changed);
   }, [store, edits, initialProps, klass, resource]);
 
   const [save, saving, error] = useSaveResource(
@@ -138,6 +145,7 @@ export const NewFormDialog = ({
           onSave={onResourceSave}
           onValidationChange={handleValidationChange}
           simple={simple}
+          edits={edits}
           onSubmit={simple ? saveIfValid : undefined}
         />
       </DialogContent>

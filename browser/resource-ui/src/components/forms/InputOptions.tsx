@@ -30,7 +30,8 @@ export function InputOptions({
   );
   const missing = required && chosen.length === 0 ? 'Required' : undefined;
   const { error, setError, setTouched } = useValidation(missing);
-  const options = property.allowsOnly ?? [];
+  // Also what is chosen and not among them, to see it and take it away.
+  const options = [...new Set([...(property.allowsOnly ?? []), ...chosen])];
 
   const choose = (next: string[]) => {
     setChosen(next.length > 0 ? next : undefined);

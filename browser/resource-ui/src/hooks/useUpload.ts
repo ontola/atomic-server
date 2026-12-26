@@ -10,7 +10,7 @@ export interface UseUploadResult {
 }
 
 export function useUpload(
-  parentResource: Resource,
+  { subject: parent }: Pick<Resource, 'subject'>,
   opts: { optimistic?: boolean } = {},
 ): UseUploadResult {
   const { reportError: errorHandler } = useResourceUIHost();
@@ -27,11 +27,9 @@ export function useUpload(
         // The uploaded files get `parent` set server-side; children are
         // resolved via the `parent=` query, so no explicit child list needs
         // maintaining here.
-        const allUploaded = await store.uploadFiles(
-          acceptedFiles,
-          parentResource.subject,
-          { optimistic },
-        );
+        const allUploaded = await store.uploadFiles(acceptedFiles, parent, {
+          optimistic,
+        });
         setIsUploading(false);
 
         return allUploaded;
@@ -43,7 +41,7 @@ export function useUpload(
         return [];
       }
     },
-    [parentResource, store, optimistic, errorHandler],
+    [parent, store, optimistic, errorHandler],
   );
 
   return {

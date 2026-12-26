@@ -6,6 +6,7 @@ import {
   currentDriveTitle,
   getCurrentSubject,
   openSubject,
+  waitForSynced,
 } from './test-utils';
 import { sendChatMessage } from './ai-mock';
 import { fakeOllama, useModel, type Call, type Reply } from './ollama-mock';
@@ -151,6 +152,20 @@ const ON_TABLE = (table: string, rowClass: string) =>
   });
   root.querySelectorAll('button')[1].onclick = () => plants[0].set(name, plants[0].get(name) + ' nat').save().then(() => say('Bewaard: ' + plants[0].get(name)), e => say('Fout: ' + e.message));
 }`;
+/** Opens the form of a row that was there. */
+const EDITS = (row: string) => `export async function view({ root, store }) {
+  const button = document.createElement('button');
+  button.textContent = 'Wijzig';
+  button.onclick = async () => {
+    try {
+      if (await store.ui.form({ subject: '${row}' })) root.append('Bewaard');
+    } catch (e) {
+      root.append(e.message);
+    }
+  };
+  root.append(button);
+}`;
+
 const appIn = (results: string[]) =>
   /"app":\s*"([^"]+)"/.exec(results.find(r => r.includes('"app":'))!)![1];
 const update =
@@ -233,6 +248,32 @@ const makePlants = (page: Page, drive: string) =>
 
     return { table, rowClass, row };
   }, drive);
+
+/** A column for a file, in the rows of `rowClass`. */
+const addFileColumn = (page: Page, drive: string, rowClass: string) =>
+  page.evaluate(
+    async ([parent, of]) => {
+      const p = 'https://atomicdata.dev/properties/';
+      const column = await window.store.newResource({
+        parent,
+        isA: 'https://atomicdata.dev/classes/Property',
+        propVals: {
+          [`${p}shortname`]: 'foto',
+          [`${p}name`]: 'Foto',
+          [`${p}description`]: 'Een foto',
+          [`${p}datatype`]: 'https://atomicdata.dev/datatypes/atomicURL',
+          [`${p}classtype`]: 'https://atomicdata.dev/classes/File',
+        },
+      });
+      await column.save();
+      const plant = await window.store.getResource(of);
+      await plant.set(`${p}recommends`, [`${p}name`, column.subject]);
+      await plant.save();
+
+      return column.subject;
+    },
+    [drive, rowClass],
+  );
 
 /** The table of an app, with a date and a select, and one that links to it. */
 const RECIPES: Call[] = [
@@ -958,6 +999,86 @@ test.describe('an app the assistant builds', () => {
         await expect(
           frame.getByRole('button', { name: 'Edit Snert' }),
         ).toHaveCount(0);
+      } finally {
+        model.close();
+      }
+    });
+
+  for (const hosted of [false, true])
+    test(`keeps a file that was added in the form of a row, on ${hosted ? 'a hosted drive' : 'a drive no server hosts'}`, async ({
+      page,
+    }) => {
+      let row = '';
+      const model = await fakeOllama([
+        () => ({ calls: CREATE.slice(0, 1) }),
+        results => update(EDITS(row))(results),
+        () => ({ text: 'Klaar.' }),
+      ]);
+
+      try {
+        await useModel(page, model.url);
+        const drive = hosted
+          ? await openDevDrive(page)
+          : await openUnhostedDrive(page);
+        const plants = await makePlants(page, drive);
+        row = plants.row;
+        const photo = await addFileColumn(page, drive, plants.rowClass);
+        await sendChatMessage(page, 'Maak een app bij Mijn planten');
+        for (let i = 0; i < 3; i++) await model.next();
+        await expect(page.getByText('Klaar.')).toBeVisible({ timeout: 40_000 });
+
+        const frame = page.locator('main').frameLocator('iframe');
+        const edit = frame.getByRole('button', { name: 'Wijzig' });
+        const dialog = page.getByRole('dialog');
+        await edit.click({ timeout: 20_000 });
+        await dialog
+          .getByRole('button', { name: 'Allow', exact: true })
+          .click();
+        await expect(
+          dialog.getByRole('heading', { name: 'Edit Monstera' }),
+        ).toBeVisible();
+        await dialog.getByLabel('Name').fill('Monstera deliciosa');
+        await dialog.getByRole('button', { name: 'Select File' }).click();
+        await page.getByLabel('Upload', { exact: true }).setInputFiles({
+          name: 'blad.txt',
+          mimeType: 'text/plain',
+          buffer: Buffer.from('een blad'),
+        });
+        await expect(dialog.getByText('blad.txt')).toBeVisible();
+        await expect(dialog.getByText('Preparing file…')).toHaveCount(0);
+        await dialog.getByRole('button', { name: 'Save' }).click();
+        await expect(frame.getByText('Bewaard')).toBeVisible();
+
+        const kept = () =>
+          page.evaluate(
+            async ([subject, property]) => {
+              const plant = await window.store.getResource(subject);
+              const file = await window.store.getResource(
+                String(plant.get(property)),
+              );
+
+              return {
+                plant: plant.title,
+                file: file.title,
+                isUnderRow:
+                  file.get('https://atomicdata.dev/properties/parent') ===
+                  subject,
+              };
+            },
+            [row, photo],
+          );
+        const all = {
+          plant: 'Monstera deliciosa',
+          file: 'blad.txt',
+          isUnderRow: true,
+        };
+        await expect.poll(kept).toEqual(all);
+        if (hosted) await waitForSynced(page);
+
+        await page.reload();
+        await edit.click({ timeout: 30_000 });
+        await expect(dialog.getByText('blad.txt')).toBeVisible();
+        expect(await kept()).toEqual(all);
       } finally {
         model.close();
       }
