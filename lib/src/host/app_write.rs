@@ -30,7 +30,8 @@ use crate::{
     agents::{Agent, ForAgent},
     app_rights::{
         as_stored, as_stored_for_removal, changed_properties, changes, moved_to, new_place,
-        refuse_installed, refuse_rights_outside_own_data, refuse_table_itself, within, AppOwnData,
+        refuse_installed, refuse_rights_outside_own_data, refuse_table_itself, sends_back, within,
+        AppOwnData,
     },
     commit::CommitResponse,
     db::app_agent::AppAgentKey,
@@ -280,12 +281,19 @@ impl Writer<'_> {
         let mut resource = self.load(subject).await?;
         self.may_edit(&resource, subject).await?;
         let before = as_stored(&resource);
+        let mut written = false;
 
         for (property, value) in &request.prop_vals {
             let value = self
                 .value_for(property, stamp_import_approval(property, value.clone()))
                 .await?;
-            resource.set_unsafe(property.clone(), value).map_err(err)?;
+            if !sends_back(&before, property, &value, self.app.subject.as_str()) {
+                resource.set_unsafe(property.clone(), value).map_err(err)?;
+                written = true;
+            }
+        }
+        if !written {
+            return Ok(resource.empty_commit_response(self.app.subject.clone()));
         }
         self.may_become(&before, Some(&resource)).await?;
 

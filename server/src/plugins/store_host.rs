@@ -10,7 +10,7 @@ use atomic_lib::{
     agents::ForAgent,
     app_rights::{
         as_stored, as_stored_for_removal, changed_properties, changes, moved_to, new_place,
-        AppOwnData,
+        sends_back, AppOwnData,
     },
     db::app_agent::AppAgentKey,
     hierarchy::check_write,
@@ -494,15 +494,25 @@ impl ApplyHost for StoreApplyHost {
             .await
             .map_err(|e| format!("{subject} could not be read: {e}"))?;
         let before = as_stored(&resource);
+        let agent = self.app_agent()?.map(|agent| agent.subject.to_string());
+        let agent = agent.unwrap_or_default();
+        let mut written = false;
 
         for (property, value) in prop_vals {
             let value = self
                 .value_for(&property, stamp_import_approval(&property, value))
                 .await?;
+            if sends_back(&before, &property, &value, &agent) {
+                continue;
+            }
 
             resource
                 .set_unsafe(property, value)
                 .map_err(|e| e.to_string())?;
+            written = true;
+        }
+        if !written {
+            return Ok(());
         }
         self.may_become(&before, &resource).await?;
 

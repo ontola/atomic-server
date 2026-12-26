@@ -35,7 +35,8 @@ owner decided: it may, after one question per table, and it can be taken back.
   `parent`, `grants`, the read, write and call scopes, `installationStatus`,
   the release and agent it is bound to, its catalog entry, version and download
   (`INSTALLATION_PROPERTIES`, `ORIGIN_SHORTNAMES`). Taking one away counts too,
-  and so does deleting or moving the Installation or what holds it. The same
+  and so does deleting or moving the Installation, and deleting, moving or
+  changing the rights (`read`, `write`, `append`) of what holds it. The same
   value sent back is no change. The rest, such as its name or settings, is its
   own.
   - One rule: `refuse_installed` (`lib/src/app_rights.rs`). It compares the
@@ -43,10 +44,29 @@ owner decided: it may, after one question per table, and it can be taken back.
     allowed it matters. `StoreApplyHost` and the device host ask it before they
     sign, `Db::refuse_app_commit` on every commit that is applied, and
     `Db::refuse_app_state` on state a peer sends without a commit.
-  - Who is an app: the agents in `Tree::AppAgent`, also replaced and revoked
-    ones, kept in memory (`Db::apps_of_agent`), so a person's commit costs no
-    read. A node without that key goes by the `pluginAgent` stored on the
-    Installation.
+  - Who is an app: the agents in `Tree::AppAgent`, kept in memory
+    (`Db::apps_of_agent`), so a person's commit costs no read. Replaced and
+    revoked ones stay an app's: `Tree::AppAgentNames` keeps their names. That is
+    a tree of its own because the rows of `Tree::AppAgent` are also read by
+    other versions of the program; their format does not change.
+  - A node without the app's key goes by what is stored on the Installation:
+    its `pluginAgent`. A node that knows an agent of the app does not use it.
+    The node's own agent, and whoever signed the genesis of the Installation or
+    of its drive, is a person whatever is stored. Such a node judges changes to
+    the Installation; for what holds it the app's key has to be known.
+    Activation does not store `pluginAgent`.
+  - What holds an app: its parents, or the `drive` it names where a parent is
+    not here (the walk of `hierarchy::check_rights`), and the drive of any app
+    this node knows. An invite signed by an app's agent follows the same rule
+    (`Db::refuse_app_invite`).
+  - The origin properties belong to the drive and are looked up in this store
+    only. One that is not here counts as an origin when the app already has it,
+    because installing may have put it there. One that the app adds is its own
+    setting, which can be there before its property is.
+  - A host does not write a value that is sent back as it was
+    (`app_rights::sends_back`; `valuesToWrite` in the browser, for what a person
+    decides), so it does not compete with a change made elsewhere. A signed
+    commit that holds one is accepted.
   - What was applied before stays: a snapshot is not judged by who once signed
     its parts, a commit that was applied before changes nothing, and a signed
     deletion is passed on by whoever may delete it.

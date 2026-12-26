@@ -12,6 +12,7 @@ import {
   INSTALLED,
   INSTALLED_MESSAGE,
   namesInstalled,
+  valuesToWrite,
 } from '@helpers/extensions/installed';
 import {
   server,
@@ -995,17 +996,14 @@ async function refuseAppItself(
 
   if (!sameSubject(subject, app)) return;
   const resource = await store.getResource(app);
-  const changed = changedProperties(
-    property => resource.get(property),
-    propVals,
-    properties,
-  );
+  const current = (property: string) => resource.get(property);
+  const changed = changedProperties(current, propVals, properties);
   const right = changed.find(property => RIGHTS.includes(property));
   if (right) throw new Error(ownRightsMistake(right));
 
   if (
     changed.some(property => INSTALLED.includes(property)) ||
-    (await changesOrigin(store, changed))
+    (await changesOrigin(store, changed, current))
   )
     throw new Error(INSTALLED_MESSAGE);
 }
@@ -1382,7 +1380,10 @@ async function writeOnDevice(
       resource.remove(property);
     }
   } else {
-    for (const [property, value] of Object.entries(request.propVals ?? {})) {
+    for (const [property, value] of valuesToWrite(
+      each => resource.get(each),
+      request.propVals,
+    )) {
       await resource.set(property, value as never);
     }
   }

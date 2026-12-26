@@ -1627,7 +1627,7 @@ impl Resource {
     }
 
     /// No-op save response when there is nothing to commit.
-    fn empty_commit_response(&self, signer: Subject) -> CommitResponse {
+    pub(crate) fn empty_commit_response(&self, signer: Subject) -> CommitResponse {
         CommitResponse {
             commit: crate::Commit {
                 subject: self.get_subject().clone(),

@@ -2147,6 +2147,73 @@ mod tests {
         assert!(let_through.is_empty(), "let through: {let_through:#?}");
     }
 
+    /// A view may send back everything it read. What stayed the same is not
+    /// written, so it does not undo what changes somewhere else meanwhile.
+    #[tokio::test]
+    async fn a_value_an_app_sends_back_is_not_written() {
+        use crate::Value;
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let subject: crate::Subject = app.subject.as_str().into();
+        let mut resource = d.store.get_resource(&subject).await.unwrap();
+        for (property, value) in [
+            (urls::GRANTS, Value::Json(json!(["storage"]))),
+            (urls::DESCRIPTION, Value::Markdown("[1]".into())),
+        ] {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource.save(&d.store).await.unwrap();
+        let writers = d.store.get_resource(&subject).await.unwrap();
+        let writers = json!(writers.get_subjects(urls::WRITE));
+        let person = d.store.get_default_agent().unwrap().subject.to_string();
+
+        let snapshot = d.store.get_loro_snapshot(&subject).unwrap();
+        let elsewhere = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+        elsewhere.use_fresh_peer().unwrap();
+        let only = Value::ResourceArray(vec![person.as_str().into()]);
+        let none = Value::Json(json!([]));
+        elsewhere.set_property(urls::WRITE, &only).unwrap();
+        elsewhere.set_property(urls::GRANTS, &none).unwrap();
+        elsewhere.commit_with_message("elsewhere");
+
+        let same = json!({
+            urls::WRITE: writers, urls::GRANTS: ["storage"], urls::NAME: "An app",
+            // This node knows its agent; it is not stored for being sent back.
+            urls::PLUGIN_AGENT: app.agent.subject.to_string(),
+        });
+        let mut and_more = same.clone();
+        and_more[urls::NAME] = json!("Renamed");
+        // Another text, also where it is the same as JSON.
+        and_more[urls::DESCRIPTION] = json!("[ 1 ]");
+        for (values, changes) in [(same.clone(), 0), (and_more, 2), (same, 1)] {
+            let request = json!({"op": "save", "subject": app.subject, "propVals": values});
+            let written =
+                super::super::app_write::app_write(&d.store, &d.drive, &app.subject, &request)
+                    .await
+                    .unwrap()
+                    .commit;
+            assert_eq!(
+                written.changed_props.len(),
+                changes,
+                "{:?}",
+                written.changed_props
+            );
+            assert_eq!(written.commit.signature.is_some(), changes > 0);
+        }
+
+        let update = elsewhere.export_snapshot();
+        crate::sync::ws_apply::apply_state_update(&d.store, &app.subject, &update)
+            .await
+            .unwrap();
+        let now = d.store.get_resource(&subject).await.unwrap();
+        assert_eq!(now.get_subjects(urls::WRITE), [person]);
+        assert_eq!(now.get(urls::GRANTS).unwrap().to_string(), "[]");
+        assert_eq!(now.get(urls::DESCRIPTION).unwrap().to_string(), "[ 1 ]");
+        assert!(now.get(urls::PLUGIN_AGENT).is_err());
+    }
+
     /// The same rule as the server's `StoreApplyHost`: a table outside the
     /// app that a person granted the app's agent takes the app's data, never
     /// changes to its `write`, `read` or `parent`, and no rows moved into it.

@@ -32,6 +32,10 @@ use crate::{agents::same_agent, urls, Resource, Storelike, Subject, Value};
 /// The properties that decide who may do what, and where a resource sits.
 pub const RIGHTS_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::PARENT];
 
+/// The properties of a resource that decide who may do what with what is in
+/// it, and where all of it sits.
+const HOLDER_PROPERTIES: [&str; 4] = [urls::WRITE, urls::READ, urls::APPEND, urls::PARENT];
+
 /// What a person approved when they installed something: what it may do and
 /// which release it is.
 pub const INSTALLATION_PROPERTIES: [&str; 8] = [
@@ -159,6 +163,24 @@ fn same_value(a: Option<&Value>, b: Option<&Value>) -> bool {
     a == b || matches!((a, b), (Some(a), Some(b)) if plain(a) == plain(b))
 }
 
+/// Whether a write by the app agent `agent` sends back what `stored` has, so
+/// that there is nothing to write. Writing it again could undo what somebody
+/// else changes at the same time.
+///
+/// A text that is spelled another way is another text, except where it holds
+/// what a person decides. And what the server fills in, which agent this is,
+/// is not stored for being sent back.
+pub fn sends_back(stored: &Resource, property: &str, value: &Value, agent: &str) -> bool {
+    let Ok(was) = stored.get(property) else {
+        return property == urls::PLUGIN_AGENT && same_agent(&value.to_string(), agent);
+    };
+    let is_text = |v: &Value| matches!(v, Value::String(_) | Value::Markdown(_));
+    let decided = RIGHTS_PROPERTIES.contains(&property)
+        || INSTALLATION_PROPERTIES.contains(&property)
+        || property == urls::IS_A;
+    was == value || ((decided || !(is_text(was) && is_text(value))) && plain(was) == plain(value))
+}
+
 /// The resource as it is now, without its history, to compare a change with.
 pub fn as_stored(resource: &Resource) -> Resource {
     Resource::from_propvals(
@@ -203,10 +225,92 @@ pub fn new_place(before: &Resource, after: &Resource) -> Option<String> {
 
 const NOT_INSTALLED_BY_AN_APP: &str = "An app may not change what is installed.";
 
+/// Whether `resource` is one of `apps` or an Installation.
+pub(crate) fn is_installed(apps: &[String], resource: &Resource) -> bool {
+    apps.contains(&resource.get_subject().pure_id()) || resource.has_class(urls::INSTALLATION)
+}
+
+/// Whether `app` is in `holder` (a pure id): below it by its parents or, where
+/// one of those is not here, by the `drive` it names. The same walk that finds
+/// who has rights on it. Reads this store only.
+async fn is_in(store: &impl Storelike, app: &str, holder: &str) -> Result<bool, String> {
+    use crate::errors::AtomicErrorType::NotFoundError;
+    let held = |subject: Subject| async move {
+        match store.get_resource_shallow(&subject).await {
+            Ok(resource) => Ok(Some(resource)),
+            Err(e) if e.error_type == NotFoundError => Ok(None),
+            Err(e) => Err(format!("{subject} could not be read: {e}")),
+        }
+    };
+    // An app that is gone is in nothing.
+    let mut current = held(app.into()).await?;
+    for _ in 0..=crate::hierarchy::MAX_PARENT_DEPTH {
+        let Some(resource) = current else {
+            return Ok(false);
+        };
+        let up = |property: &str| {
+            let subject = Subject::from(resource.get(property).ok()?.to_string());
+            (subject.pure_id() != resource.get_subject().pure_id()).then_some(subject)
+        };
+        current = None;
+        for next in [up(urls::PARENT), up(urls::DRIVE_PROP)]
+            .into_iter()
+            .flatten()
+        {
+            if next.pure_id() == holder {
+                return Ok(true);
+            }
+            current = held(next).await?;
+            if current.is_some() {
+                break;
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Refuses what gives an app's agent a say over an app or Installation by way
+/// of `resource`: that itself, or what one of `apps` is in.
+pub(crate) async fn refuse_over_installed(
+    store: &impl Storelike,
+    apps: &[String],
+    resource: &Resource,
+) -> Result<(), String> {
+    let refused = || Err(NOT_INSTALLED_BY_AN_APP.to_string());
+    if is_installed(apps, resource) {
+        return refused();
+    }
+    let holder = resource.get_subject().pure_id();
+    for app in apps {
+        if is_in(store, app, &holder).await? {
+            return refused();
+        }
+    }
+    Ok(())
+}
+
+/// Whether `property`, which an app changes on what is installed, says what
+/// that was installed from.
+///
+/// Such a property is the drive's own, so only this store is asked. When it is
+/// not here (it may still arrive), one the resource has (`stored`) is taken to
+/// be one: installing put it there. One the app adds is not: a setting of its
+/// own can be there before its property is.
+async fn is_origin(store: &impl Storelike, property: &str, stored: bool) -> bool {
+    const VOCABULARY: &str = "https://atomicdata.dev/";
+    match store.get_resource_shallow(&property.into()).await {
+        Ok(term) => term
+            .get(urls::SHORTNAME)
+            .is_ok_and(|name| ORIGIN_SHORTNAMES.contains(&name.to_string().as_str())),
+        Err(_) => stored && !property.starts_with(VOCABULARY),
+    }
+}
+
 /// Refuses a change by the agent of an app (`apps`, the pure ids of what it is
 /// the agent of) that only a person makes: to the rights, the place, the
 /// approval or the release of the app itself or of any Installation, to
-/// install one, or to delete or move one along with what it is in.
+/// install one, or to delete or move one, or change who may do what with it,
+/// by way of what it is in.
 ///
 /// `before` is absent for something new, `after` for a deletion. Only the two
 /// are compared, so it does not matter how the change was made or which right
@@ -224,26 +328,19 @@ pub async fn refuse_installed(
     let Some(before) = before else {
         return if installation { refused() } else { Ok(()) };
     };
-    let subject = before.get_subject().pure_id();
-    let itself = apps.contains(&subject);
+    let itself = apps.contains(&before.get_subject().pure_id());
 
-    let stays = after.is_some_and(|after| {
-        same_value(before.get(urls::PARENT).ok(), after.get(urls::PARENT).ok())
-    });
-    if !stays && !itself {
-        let roots = [subject];
-        for app in apps {
-            // An app that is gone is in nothing.
-            let Ok(app) = store.get_resource(&app.as_str().into()).await else {
-                continue;
-            };
-            if within(store, &app, Some(&roots)).await {
-                return refused();
-            }
-        }
-    }
     if !itself && !installation {
-        return Ok(());
+        let stays = after.is_some_and(|after| {
+            HOLDER_PROPERTIES
+                .into_iter()
+                .all(|p| same_value(before.get(p).ok(), after.get(p).ok()))
+        });
+        return if stays {
+            Ok(())
+        } else {
+            refuse_over_installed(store, apps, before).await
+        };
     }
     let Some(after) = after else {
         return refused();
@@ -275,13 +372,7 @@ pub async fn refuse_installed(
         return refused();
     }
     for property in changes(before, after) {
-        let is_origin = match store.get_resource(&property.as_str().into()).await {
-            Ok(term) => term
-                .get(urls::SHORTNAME)
-                .is_ok_and(|name| ORIGIN_SHORTNAMES.contains(&name.to_string().as_str())),
-            Err(_) => false,
-        };
-        if is_origin {
+        if is_origin(store, &property, before.get(&property).is_ok()).await {
             return refused();
         }
     }

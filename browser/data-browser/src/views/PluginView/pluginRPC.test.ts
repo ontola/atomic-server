@@ -190,10 +190,11 @@ it.each([
   const same = { subject: 'app', propVals: { [property]: ['stored'] } };
   expect((await ask('save', same)).error).toBeUndefined();
   expect(app.save).toHaveBeenCalledTimes(1);
+  if (property !== 'did:ad:p-catalog') expect(app.set).not.toHaveBeenCalled();
   f.adapter.stopServer();
 });
 
-it('neither deletes nor moves what holds the app, nor installs one', async () => {
+it('leaves what holds the app to the person, and installs none', async () => {
   const f = fixture();
   f.permission.mockResolvedValue(true);
   f.rows.get('app')!.get = ((p: string) =>
@@ -213,6 +214,12 @@ it('neither deletes nor moves what holds the app, nor installs one', async () =>
       { subject: 'outside', propVals: { [core.properties.isA]: isA } },
     ],
     [4, 'create', { parent: 'outside', isA }],
+    [
+      5,
+      'save',
+      { subject: 'outside', propVals: { [core.properties.write]: ['x'] } },
+    ],
+    [6, 'save', { subject: 'outside', remove: [core.properties.read] }],
   ] as const) {
     f.wire({ type: 'atomic.view.request', version: 1, id, op, args });
     await vi.waitFor(() =>

@@ -2,7 +2,7 @@
 import { canonicalizeScheme } from '@tomic/lib';
 import { core, server, type Resource, type Store } from '@tomic/react';
 import installed from './installed.json';
-import { canViewAccess } from './viewPolicy';
+import { canViewAccess, RIGHTS } from './viewPolicy';
 
 /**
  * What an app may do is changed only by a person. The same rule as
@@ -49,6 +49,9 @@ function plain(value: unknown): unknown {
   return canonicalizeScheme(value);
 }
 
+const same = (a: unknown, b: unknown) =>
+  JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+
 /** The properties a write changes: not a value that is sent back as it was. A
  *  removal always counts, as this page may not have the latest value yet. */
 export function changedProperties(
@@ -56,9 +59,6 @@ export function changedProperties(
   set: Record<string, unknown> = {},
   remove: string[] = [],
 ): string[] {
-  const same = (a: unknown, b: unknown) =>
-    JSON.stringify(plain(a)) === JSON.stringify(plain(b));
-
   return [
     ...Object.keys(set).filter(
       property => !same(set[property], current(property)),
@@ -67,20 +67,50 @@ export function changedProperties(
   ];
 }
 
-/** Whether one of `changed` binds an app to what it was installed from. */
+/**
+ * The values of a write by an app, without those only a person decides about
+ * and that it sends back as they were: writing one again could undo what the
+ * person changes on another device.
+ */
+export function valuesToWrite<T>(
+  current: (property: string) => unknown,
+  set: Record<string, T> = {},
+): [string, T][] {
+  const decided = [...RIGHTS, ...INSTALLED, core.properties.isA];
+
+  return Object.entries(set).filter(
+    ([property, value]) =>
+      !decided.includes(property) || !same(value, current(property)),
+  );
+}
+
+const VOCABULARY = 'https://atomicdata.dev/';
+
+/**
+ * Whether one of `changed` binds an app to what it was installed from. One
+ * that cannot be looked up now does when the app has it (`current`), as
+ * installing may have put it there. One the app adds is a setting of its own.
+ */
 export async function changesOrigin(
   store: Pick<Store, 'getResource'>,
   changed: string[],
+  current: (property: string) => unknown,
 ): Promise<boolean> {
-  const terms = await Promise.all(
-    changed.map(property => store.getResource(property).catch(() => undefined)),
+  const origins = await Promise.all(
+    changed.map(async property => {
+      const term = await store.getResource(property).catch(() => undefined);
+      if (!term || term.error || term.loading)
+        return (
+          current(property) !== undefined && !property.startsWith(VOCABULARY)
+        );
+
+      return installed.originShortnames.includes(
+        String(term.get(core.properties.shortname)),
+      );
+    }),
   );
 
-  return terms.some(term =>
-    installed.originShortnames.includes(
-      String(term?.get(core.properties.shortname)),
-    ),
-  );
+  return origins.includes(true);
 }
 
 /**

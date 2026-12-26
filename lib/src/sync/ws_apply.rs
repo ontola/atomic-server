@@ -740,6 +740,12 @@ impl ResolvedUpdate {
     ) -> AtomicResult<()> {
         let subject = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
         let existing = store.get_resource(&subject).await.ok();
+        // What waits for its base is not in the resource yet.
+        if self.pending.is_some() {
+            store
+                .refuse_app_state(agent, existing.as_ref(), None)
+                .await?;
+        }
         store
             .refuse_app_state(agent, existing.as_ref(), Some(&self.resource))
             .await?;

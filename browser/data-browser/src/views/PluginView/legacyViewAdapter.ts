@@ -22,6 +22,7 @@ import {
   INSTALLED,
   isInstalled,
   namesInstalled,
+  valuesToWrite,
 } from '@helpers/extensions/installed';
 import { sameSubject } from '@chunks/AppPage/tableQuestions';
 import { PLACE_AND_RIGHTS } from '@chunks/AppPage/checkAnswers.js';
@@ -366,7 +367,10 @@ export class LegacyViewAdapter {
 
         await this.ensureWrite(subject);
 
-        for (const [key, value] of Object.entries(commit.set ?? {}))
+        for (const [key, value] of valuesToWrite(
+          property => resource.get(property),
+          commit.set,
+        ))
           await resource.set(key, value as JSONValue);
 
         for (const key of commit.remove ?? []) resource.remove(key);
@@ -538,11 +542,11 @@ export class LegacyViewAdapter {
     if (!message.session.isActive()) return;
 
     try {
-      if (commit.set) {
-        for (const [key, value] of Object.entries(commit.set)) {
-          await resource.set(key, value as JSONValue);
-        }
-      }
+      for (const [key, value] of valuesToWrite(
+        property => resource.get(property),
+        commit.set,
+      ))
+        await resource.set(key, value as JSONValue);
 
       if (commit.remove) {
         for (const key of commit.remove as string[]) {
@@ -729,21 +733,22 @@ export class LegacyViewAdapter {
       (!installed && namesInstalled(commit.set?.[core.properties.isA]))
     )
       return true;
+    const current = (property: string) => resource.get(property);
     const changed = changedProperties(
-      property => resource.get(property),
+      current,
       commit.set,
       commit.remove as string[] | undefined,
     );
     if (!installed)
       return (
-        changed.includes(core.properties.parent) &&
+        changed.some(property => RIGHTS.includes(property)) &&
         (await holdsApp(this.store, resource.subject, app))
       );
 
     return (
       changed.some(property =>
         [...RIGHTS, ...INSTALLED, core.properties.isA].includes(property),
-      ) || (await changesOrigin(this.store, changed))
+      ) || (await changesOrigin(this.store, changed, current))
     );
   }
 }
@@ -788,7 +793,10 @@ function storeWrites(store: Store): ApplyHost {
     set: async (subject, propVals) => {
       const resource = await store.getResource(subject);
 
-      for (const [property, value] of Object.entries(propVals))
+      for (const [property, value] of valuesToWrite(
+        each => resource.get(each),
+        propVals,
+      ))
         await resource.set(property, value);
 
       await resource.save();

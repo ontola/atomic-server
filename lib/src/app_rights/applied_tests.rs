@@ -409,9 +409,371 @@ async fn state_its_agent_pushes_does_not_change_what_an_installation_may_do() {
 }
 
 async fn push(f: &Fixture, by: &Agent, bytes: &[u8]) {
-    let frame = protocol::encode_sync_push(&f.drive, &[(f.installation.as_str(), bytes)], true);
+    push_of(f, by, &f.installation, bytes).await
+}
+
+async fn push_of(f: &Fixture, by: &Agent, subject: &str, bytes: &[u8]) {
+    let frame = protocol::encode_sync_push(&f.drive, &[(subject, bytes)], true);
     let push = protocol::decode_sync_push(&frame[1..]).unwrap();
     import_sync_push(&push, &f.db, &ForAgent::from(by), false)
         .await
         .unwrap();
+}
+
+async fn commit_as(
+    f: &Fixture,
+    signer: &Agent,
+    subject: &str,
+    change: Change<'_>,
+) -> Result<(), String> {
+    let json = signed_for(f, signer, subject, change).await;
+    ingest_commit_json(&f.db, &json, &CommitIngestOpts::peer())
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// `property` of `subject` set to `value`, signed by `signer`.
+async fn set_as(
+    f: &Fixture,
+    signer: &Agent,
+    subject: &str,
+    property: &str,
+    value: Value,
+) -> Result<(), String> {
+    let set = |r: &mut Resource| {
+        r.set_unsafe(property.into(), value.clone()).unwrap();
+    };
+    commit_as(f, signer, subject, Some(&set)).await
+}
+
+/// Somebody who may write the drive, next to the ones the fixture has.
+async fn colleague(f: &Fixture) -> Agent {
+    let colleague = Agent::new(Some("Colleague")).unwrap();
+    let all = [&f.person, &f.app, &colleague].map(|a| a.subject.to_string());
+    let all = subjects(&all.each_ref().map(String::as_str));
+    set_as(f, &f.person, &f.drive, urls::WRITE, all)
+        .await
+        .unwrap();
+    colleague
+}
+
+fn forget_key(f: &Fixture) {
+    f.db.forget_app_agent(&AppAgentKey::new(&f.drive, &f.installation))
+        .unwrap();
+}
+
+/// Whoever is named as its agent: the key this node holds says who that is.
+#[tokio::test]
+async fn a_person_named_as_the_agent_stays_a_person() {
+    let named = |agent: &Agent| Value::AtomicUrl(agent.subject.clone());
+    let paused = || Value::String("paused".into());
+    // With the key, without it, and without it on a node of somebody else.
+    for node in ["with_key", "without_key", "elsewhere"] {
+        let f = fixture(&format!("named_{node}")).await;
+        let colleague = colleague(&f).await;
+        set_as(
+            &f,
+            &colleague,
+            &f.installation,
+            urls::PLUGIN_AGENT,
+            named(&f.person),
+        )
+        .await
+        .unwrap();
+        if node != "with_key" {
+            forget_key(&f);
+        }
+        if node == "elsewhere" {
+            f.db.set_default_agent(Agent::new(Some("Node")).unwrap());
+        }
+        let status = urls::INSTALLATION_STATUS;
+        set_as(&f, &f.person, &f.installation, status, paused())
+            .await
+            .unwrap_or_else(|e| panic!("{node}: {e}"));
+        let undo = |r: &mut Resource| r.remove_propval(urls::PLUGIN_AGENT).unwrap();
+        commit_as(&f, &f.person, &f.installation, Some(&undo))
+            .await
+            .unwrap_or_else(|e| panic!("{node}: {e}"));
+        set_as(
+            &f,
+            &colleague,
+            &f.installation,
+            urls::PLUGIN_AGENT,
+            named(&f.person),
+        )
+        .await
+        .unwrap();
+        commit_as(&f, &f.person, &f.installation, None)
+            .await
+            .unwrap_or_else(|e| panic!("{node}: {e}"));
+    }
+}
+
+/// On a node without the key: the maker of the drive, of an Installation that
+/// somebody else made, and the other way round.
+#[tokio::test]
+async fn the_maker_of_a_drive_or_an_installation_is_a_person() {
+    let f = fixture("makers").await;
+    let colleague = colleague(&f).await;
+    let mut theirs = Resource::new("did:ad:placeholder".into());
+    for (property, value) in [
+        (urls::IS_A, subjects(&[urls::INSTALLATION])),
+        (urls::PARENT, Value::AtomicUrl(f.drive.as_str().into())),
+        (urls::NAME, Value::String("Theirs".into())),
+        (urls::RELEASE_PROP, Value::String("blake3:one".into())),
+        (urls::RELEASE_ID, Value::String("blake3:one".into())),
+        (urls::INSTALLATION_STATUS, Value::String("active".into())),
+    ] {
+        theirs.set_unsafe(property.into(), value).unwrap();
+    }
+    theirs
+        .save_as_genesis_signed_by(&colleague, &f.db)
+        .await
+        .unwrap();
+    let theirs = theirs.get_subject().to_string();
+    f.db.set_default_agent(Agent::new(Some("Node")).unwrap());
+    let status = |s: &str| Value::String(s.into());
+    for who in [&f.person, &colleague] {
+        let name = Value::AtomicUrl(who.subject.clone());
+        set_as(&f, &f.person, &theirs, urls::PLUGIN_AGENT, name)
+            .await
+            .unwrap();
+        for value in ["paused", "active"] {
+            set_as(&f, who, &theirs, urls::INSTALLATION_STATUS, status(value))
+                .await
+                .unwrap();
+        }
+    }
+    // Something else than an Installation names no agent.
+    let page =
+        f.db.create_resource(urls::FOLDER, &f.drive, "Page", None)
+            .await
+            .unwrap();
+    let name = Value::AtomicUrl(colleague.subject.clone());
+    set_as(&f, &f.person, &page, urls::PLUGIN_AGENT, name)
+        .await
+        .unwrap();
+    let write = subjects(&[&colleague.subject.to_string()]);
+    set_as(&f, &colleague, &page, urls::WRITE, write)
+        .await
+        .unwrap();
+}
+
+/// Who may do what on a resource goes for what is in it.
+#[tokio::test]
+async fn the_rights_on_what_holds_an_app_are_a_persons() {
+    let f = fixture("holds").await;
+    let folder =
+        f.db.create_resource(urls::FOLDER, &f.drive, "Folder", None)
+            .await
+            .unwrap();
+    let nested =
+        f.db.create_resource(urls::FOLDER, &folder, "An app", None)
+            .await
+            .unwrap();
+    f.db.set_app_agent(
+        &AppAgentKey::new(&f.drive, &nested),
+        &AppAgent::new(f.app.subject.to_string(), f.app.build_secret().unwrap(), 0),
+    )
+    .unwrap();
+    let fresh = Agent::new(Some("Another key")).unwrap();
+    let all = [&f.person, &f.app, &fresh].map(|a| a.subject.to_string());
+    let more = subjects(&all.each_ref().map(String::as_str));
+
+    let mut let_through = Vec::new();
+    for subject in [&f.drive, &folder] {
+        for property in [urls::WRITE, urls::READ, urls::APPEND] {
+            for (door, opts) in doors() {
+                let set = |r: &mut Resource| {
+                    r.set_unsafe(property.into(), more.clone()).unwrap();
+                };
+                let json = signed_for(&f, &f.app, subject, Some(&set)).await;
+                if ingest_commit_json(&f.db, &json, &opts).await.is_ok() {
+                    let_through.push(format!("{door} {property} {subject}"));
+                }
+            }
+        }
+    }
+    // The folder is not here: the app's own `drive` says where it is.
+    let key = crate::Subject::from(folder.as_str()).pure_id();
+    let tree = crate::db::trees::Tree::Resources;
+    let row = f.db.kv.get(tree, key.as_bytes()).unwrap().unwrap();
+    forget_key(&f);
+    f.db.kv.remove(tree, key.as_bytes()).unwrap();
+    if set_as(&f, &f.app, &f.drive, urls::WRITE, more.clone())
+        .await
+        .is_ok()
+    {
+        let_through.push("through a folder that is not here".into());
+    }
+    f.db.kv.insert(tree, key.as_bytes(), &row).unwrap();
+    assert!(let_through.is_empty(), "let through: {let_through:#?}");
+
+    // Other data of the same resource, and rights elsewhere, are as they were.
+    let name = Value::String("Renamed".into());
+    set_as(&f, &f.app, &f.drive, urls::NAME, name)
+        .await
+        .unwrap();
+    let elsewhere =
+        f.db.create_resource(urls::FOLDER, &f.drive, "Elsewhere", None)
+            .await
+            .unwrap();
+    set_as(&f, &f.app, &elsewhere, urls::WRITE, more.clone())
+        .await
+        .unwrap();
+    for subject in [&f.drive, &folder] {
+        for property in [urls::WRITE, urls::READ, urls::APPEND] {
+            set_as(&f, &f.person, subject, property, more.clone())
+                .await
+                .unwrap();
+        }
+    }
+}
+
+/// The same for a drive in which something else is installed.
+#[tokio::test]
+async fn the_rights_on_a_drive_with_another_app_are_a_persons() {
+    let f = fixture("other_drive").await;
+    let other = f.db.create_drive("Other").await.unwrap();
+    let theirs =
+        f.db.create_resource(urls::FOLDER, &other, "Another app", None)
+            .await
+            .unwrap();
+    let agent = Agent::new(Some("Its agent")).unwrap();
+    f.db.set_app_agent(
+        &AppAgentKey::new(&other, &theirs),
+        &AppAgent::new(agent.subject.to_string(), agent.build_secret().unwrap(), 0),
+    )
+    .unwrap();
+    let both = [&f.person, &f.app].map(|a| a.subject.to_string());
+    let both = subjects(&both.each_ref().map(String::as_str));
+    set_as(&f, &f.person, &other, urls::WRITE, both)
+        .await
+        .unwrap();
+    let only = subjects(&[&f.app.subject.to_string()]);
+    set_as(&f, &f.app, &other, urls::WRITE, only)
+        .await
+        .unwrap_err();
+    commit_as(&f, &f.app, &other, None).await.unwrap_err();
+}
+
+/// The same for state that comes without a commit.
+#[tokio::test]
+async fn state_its_agent_pushes_does_not_change_the_rights_on_its_drive() {
+    let f = fixture("push_drive").await;
+    let snapshot = f.db.get_loro_snapshot_bytes(&f.drive).unwrap();
+    let doc = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+    doc.use_fresh_peer().unwrap();
+    let only = subjects(&[&f.person.subject.to_string()]);
+    doc.set_property(urls::WRITE, &only).unwrap();
+    doc.commit_with_message("elsewhere");
+    let writers = || async {
+        let drive = f.db.get_resource(&f.drive.as_str().into()).await.unwrap();
+        drive.get_subjects(urls::WRITE).len()
+    };
+    let before = writers().await;
+    push_of(&f, &f.app, &f.drive, &doc.export_snapshot()).await;
+    assert_eq!(writers().await, before);
+    push_of(&f, &f.person, &f.drive, &doc.export_snapshot()).await;
+    assert_eq!(writers().await, 1);
+}
+
+/// Asking whether the signer is an app reads nothing for a person.
+#[tokio::test]
+async fn a_persons_commit_reads_nothing_extra() {
+    let f = fixture("reads").await;
+    let agents = [&f.person, &f.app].map(|a| a.subject.to_string());
+    let writers = subjects(&agents.each_ref().map(String::as_str));
+    let mut reads = Vec::new();
+    for app_known in [true, false] {
+        if !app_known {
+            forget_key(&f);
+        }
+        let set = |r: &mut Resource| {
+            r.set_unsafe(urls::WRITE.into(), writers.clone()).unwrap();
+        };
+        let json = signed_for(&f, &f.person, &f.drive, Some(&set)).await;
+        f.db.reset_fetch_counters();
+        ingest_commit_json(&f.db, &json, &CommitIngestOpts::peer())
+            .await
+            .unwrap();
+        reads.push((
+            f.db.get_resource_call_count(),
+            f.db.get_resource_shallow_call_count(),
+        ));
+    }
+    assert_eq!(reads[0], reads[1]);
+}
+
+/// A property of the Installation that this node cannot look up may say where
+/// it came from. Its agent leaves the ones that are there, and adds its own.
+#[tokio::test]
+async fn a_property_this_node_does_not_hold() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    };
+    let f = fixture("unknown_term").await;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counted = requests.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            drop(stream);
+            counted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+    let text = |s: &str| Value::String(s.into());
+    for property in [
+        format!("http://{address}/term"),
+        "atomic:termnotheldhere".into(),
+    ] {
+        // One that is new here is its own.
+        set_as(&f, &f.app, &f.installation, &property, text("one"))
+            .await
+            .unwrap();
+        let other = set_as(&f, &f.app, &f.installation, &property, text("two")).await;
+        assert!(other.is_err(), "{property}");
+        let remove = |r: &mut Resource| r.remove_propval(&property).unwrap();
+        commit_as(&f, &f.app, &f.installation, Some(&remove))
+            .await
+            .unwrap_err();
+        // The rest of a commit that leaves it alone is not held up by it.
+        set_as(&f, &f.app, &f.installation, urls::DESCRIPTION, text("mine"))
+            .await
+            .unwrap();
+        set_as(&f, &f.person, &f.installation, &property, text("two"))
+            .await
+            .unwrap();
+        // And neither is a resource that is only in the drive.
+        set_as(&f, &f.app, &f.drive, &property, text("one"))
+            .await
+            .unwrap();
+        set_as(&f, &f.app, &f.drive, &property, text("two"))
+            .await
+            .unwrap();
+    }
+    assert_eq!(requests.load(Ordering::SeqCst), 0);
+}
+
+/// Without its key too, its agent does not pass on its own deletion.
+#[tokio::test]
+async fn a_named_agent_does_not_pass_on_a_deletion() {
+    let f = fixture("named_passed_on").await;
+    let name = Value::AtomicUrl(f.app.subject.clone());
+    set_as(&f, &f.person, &f.installation, urls::PLUGIN_AGENT, name)
+        .await
+        .unwrap();
+    forget_key(&f);
+    let deletion = signed(&f, &f.app, None).await;
+    let opts = CommitIngestOpts::peer();
+    for (by, may) in [(&f.app, false), (&f.person, true)] {
+        let applied = passed_on(
+            ForAgent::from(by),
+            ingest_commit_json(&f.db, &deletion, &opts),
+        );
+        assert_eq!(applied.await.is_ok(), may);
+    }
 }
