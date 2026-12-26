@@ -1,4 +1,4 @@
-import { core, dataBrowser, taskSchema, urls } from '@tomic/lib';
+import { core, dataBrowser, taskSchema, urls, workSchema } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
 import {
   before,
@@ -519,31 +519,193 @@ test('task timer follows the current task between the compact panel and the full
     .toBe(await links.first().getAttribute('about'));
   await expect(current).toHaveAttribute('data-paused', 'false');
   await expect(checks).toHaveCount(4);
-  await main.getByRole('button', { name: 'This week', exact: true }).click();
+  await main.getByRole('button', { name: 'Time spent', exact: true }).click();
   await expect(main.getByRole('button', { name: 'New task' })).toBeHidden();
   await expect(
     main.getByRole('searchbox', { name: 'Search tasks' }),
   ).toBeHidden();
-  const weekly = main.getByRole('region', {
-    name: 'My completed intervals this week',
-  });
-  const groupBy = weekly.getByRole('combobox', { name: 'Group by' });
-  await expect(groupBy).toHaveValue('project');
+  const timeSpent = main.getByRole('region', { name: 'Time spent' });
+  const groupBy = timeSpent.getByRole('combobox', { name: 'Group by' });
+  await expect(groupBy).toHaveValue('day');
   await groupBy.selectOption('task');
-  const row = weekly.getByRole('listitem').filter({ hasText: taskTitle });
+  const row = timeSpent.getByRole('listitem').filter({ hasText: taskTitle });
   await expect(row.getByRole('link', { name: taskTitle })).toBeVisible();
-  await expect(weekly.getByText('Total', { exact: true })).toBeVisible();
+  await expect(timeSpent.getByText('Total', { exact: true })).toBeVisible();
   await expect(row).toContainText(/\d+[smh]/);
-  await expect(weekly).not.toContainText(/billable/i);
+  await expect(timeSpent).not.toContainText(/billable/i);
 
   await active.getByRole('checkbox', { name: `Done ${nextTask}` }).click();
   await expect.poll(workingTask).toBeUndefined();
   await expect(active).toHaveCount(0);
   await expect(current).toHaveCount(0);
   await expect(panel.getByRole('link', { name: nextTask })).toHaveCount(0);
-  await expect(weekly.getByRole('link', { name: nextTask })).toBeVisible();
+  await expect(timeSpent.getByRole('link', { name: nextTask })).toBeVisible();
   await reloadReconnected(page);
   await expect(checks).toHaveCount(3);
   await expect(active).toHaveCount(0);
   await expect(panel.getByRole('link', { name: nextTask })).toHaveCount(0);
+});
+
+test('time spent can be corrected afterwards', async ({ page }) => {
+  await before({ page });
+  await page.evaluate(
+    async ({ name, assignees, folder }) => {
+      const store = window.store;
+      const home = await store.privateDriveSubject();
+
+      for (const title of ['Write report', 'Call customer']) {
+        const row = await store.newResource({
+          parent: home,
+          isA: folder,
+          propVals: { [name]: title, [assignees]: [store.getAgent()!.subject] },
+        });
+        await row.save();
+        store.notifyResourceManuallyCreated(row);
+      }
+    },
+    {
+      name: core.properties.name,
+      assignees: taskSchema.properties.assignees,
+      folder: dataBrowser.classes.folder,
+    },
+  );
+
+  const main = page.getByRole('main');
+  const panel = page.getByTestId('tasks-panel');
+  await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+  await panel.getByTestId('tasks-open-page').click();
+  const showTimeSpent = main.getByRole('button', {
+    name: 'Time spent',
+    exact: true,
+  });
+  const report = main.getByRole('region', { name: 'Time spent' });
+  await showTimeSpent.click();
+  await expect(report).toContainText('Start a task timer');
+
+  // The first timer makes the log.
+  const current = main.getByTestId('active-task-timer');
+  await panel.getByRole('button', { name: 'Start task timer' }).first().click();
+  await expect(current).toHaveAttribute('data-paused', 'false', {
+    timeout: 45_000,
+  });
+  await expect(current.locator('time')).toHaveText(/^[1-9]\d*\s?s$/);
+  await current.getByRole('button', { name: 'Pause task timer' }).click();
+  const newest = report.getByRole('button', { name: /^Edit time for/ });
+  await expect(newest).toHaveCount(1);
+
+  // Two intervals of last week, as if they arrive from another device while
+  // that week is open.
+  await report.getByRole('button', { name: 'Previous week' }).click();
+  await expect(report).toContainText('No time spent in that week.');
+  const { day, start } = await page.evaluate(
+    async ({ props, about }) => {
+      const store = window.store;
+      const tasks = [...store.resources.values()].filter(resource =>
+        ['Write report', 'Call customer'].includes(resource.title),
+      );
+      const timed = [...store.resources.values()].find(
+        resource => resource.get(props.end) !== undefined,
+      )!;
+      const tuesday = new Date();
+      tuesday.setHours(0, 0, 0, 0);
+      tuesday.setDate(tuesday.getDate() - ((tuesday.getDay() + 6) % 7) - 6);
+      const at = (hour: number, minute: number, second = 0) =>
+        new Date(tuesday).setHours(hour, minute, second);
+
+      for (const [title, from, to] of [
+        ['Write report', at(9, 0, 20), at(10, 30, 45)],
+        ['Call customer', at(14, 0), at(14, 45)],
+      ] as const) {
+        const row = await store.newResource({
+          parent: timed.get(props.parent) as string,
+          isA: timed.getClasses(),
+          propVals: {
+            [props.name]: title,
+            [props.start]: from,
+            [props.end]: to,
+            [about]: tasks.find(task => task.title === title)!.subject,
+          },
+        });
+        await row.save();
+      }
+
+      const pad = (value: number) => String(value).padStart(2, '0');
+
+      return {
+        day: `${tuesday.getFullYear()}-${pad(tuesday.getMonth() + 1)}-${pad(tuesday.getDate())}`,
+        start: at(9, 0, 20),
+      };
+    },
+    {
+      props: { ...core.properties, ...workSchema.properties },
+      about: dataBrowser.properties.about,
+    },
+  );
+  const written = report.getByRole('button', {
+    name: /^Edit time for Write report/,
+  });
+  const called = report.getByRole('button', {
+    name: /^Edit time for Call customer/,
+  });
+  const total = report.getByRole('definition');
+  await expect(written).toContainText('1h 30m');
+  await expect(called).toContainText('45m');
+  await expect(total).toHaveText('2h 15m');
+
+  // Shorter, by its duration. The start keeps its seconds.
+  await written.click();
+  const dialog = page.getByRole('dialog', { name: 'Edit time' });
+  const startField = dialog.getByLabel('Start', { exact: true });
+  const endField = dialog.getByLabel('End', { exact: true });
+  await expect(startField).toHaveValue(`${day}T09:00`);
+  await expect(endField).toHaveValue(`${day}T10:30`);
+  await dialog.getByLabel('Hours').fill('0');
+  await dialog.getByLabel('Minutes').fill('20');
+  await expect(endField).toHaveValue(`${day}T09:20`);
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(written).toBeFocused();
+  await expect(written).toContainText('20m');
+  await expect(total).toHaveText('1h 5m');
+  const starts = () =>
+    page.evaluate(
+      property =>
+        [...window.store.resources.values()].map(row => row.get(property)),
+      workSchema.properties.start,
+    );
+  expect(await starts()).toContain(start);
+
+  // By its start and end. It may overlap the other one.
+  await written.click();
+  await endField.fill(`${day}T08:00`);
+  await expect(dialog.getByRole('alert')).toContainText('after the start');
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await endField.fill(`${day}T15:00`);
+  await startField.fill(`${day}T13:00`);
+  await expect(dialog.getByRole('alert')).toBeHidden();
+  await expect(dialog.getByLabel('Hours')).toHaveValue('2');
+  await expect(dialog.getByLabel('Minutes')).toHaveValue('0');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(written).toContainText('2h');
+  await expect(total).toHaveText('2h 45m');
+
+  await reloadReconnected(page);
+  await showTimeSpent.click();
+  await expect(newest).toHaveCount(1);
+
+  // Without the newest interval the log is still there.
+  await newest.click();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await expect(dialog).toBeHidden();
+  await expect(newest).toHaveCount(0);
+  await expect(total).toHaveText('0s');
+  await report.getByRole('button', { name: 'Previous week' }).click();
+  await expect(written).toContainText('2h');
+  await expect(called).toContainText('45m');
+  await expect(total).toHaveText('2h 45m');
+  await report.getByRole('combobox', { name: 'Group by' }).selectOption('task');
+  await expect(
+    report.getByRole('listitem').filter({ hasText: 'Write report' }),
+  ).toContainText('2h');
+  await expect(total).toHaveText('2h 45m');
 });

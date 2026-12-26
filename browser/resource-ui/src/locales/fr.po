@@ -105,6 +105,7 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
@@ -1243,6 +1244,7 @@ msgstr "Ajouter une légende..."
 msgid "Alt text"
 msgstr "Texte alternatif"
 
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
@@ -1479,7 +1481,7 @@ msgid "Write"
 msgstr "Écrire"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Indisponible"
@@ -1952,6 +1954,7 @@ msgstr "Nouveau lecteur"
 msgid "New Article"
 msgstr "Nouvel article"
 
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: src/components/Tag/TagEditorPopover.tsx
 msgid "<0/> Delete"
 msgstr "<0/> Supprimer"
@@ -3273,6 +3276,7 @@ msgstr "Mois précédent"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Today"
@@ -3771,7 +3775,7 @@ msgstr "Association de l’appareil"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncActivity.tsx
@@ -4524,6 +4528,7 @@ msgid "Stop the running entry when another starts"
 msgstr "Arrêter l’entrée en cours quand une autre démarre"
 
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../table-page/src/TablePage/Timer/timerProperties.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -11230,6 +11235,7 @@ msgid "Trash"
 msgstr "Corbeille"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Moved to Trash"
 msgstr "Déplacé dans la corbeille"
@@ -11765,7 +11771,7 @@ msgstr "Temps écoulé entre"
 msgid "Days since"
 msgstr "Jours depuis"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Total"
 msgstr "Total"
@@ -13461,6 +13467,7 @@ msgid "Overdue"
 msgstr "En retard"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "This week"
 msgstr "Cette semaine"
 
@@ -14277,8 +14284,10 @@ msgid "No ontologies in this drive."
 msgstr "Aucune ontologie dans ce lecteur."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
@@ -14350,10 +14359,6 @@ msgstr "<0/> Terminées{0} <1/>"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "<0/> All{0} <1/>"
 msgstr "<0/> Toutes{0} <1/>"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> This week"
-msgstr "<0/> Cette semaine"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Task status"
@@ -14429,6 +14434,8 @@ msgid "Tomorrow"
 msgstr "Demain"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Next week"
 msgstr "Semaine prochaine"
 
@@ -14457,48 +14464,39 @@ msgstr "Démarrer le minuteur de la tâche"
 msgid "Elapsed task time"
 msgstr "Temps écoulé sur la tâche"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Open time log <0/>"
 msgstr "Ouvrir le relevé de temps <0/>"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "<0/> Private time log"
 msgstr "<0/> Relevé de temps privé"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Couldn’t load your time log."
 msgstr "Impossible de charger votre relevé de temps."
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Loading time log"
 msgstr "Chargement du relevé de temps"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "By project"
 msgstr "Par projet"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "By task"
 msgstr "Par tâche"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Group by"
 msgstr "Regrouper par"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Refresh week"
-msgstr "Actualiser la semaine"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Start a task timer and pause it to see your time here."
 msgstr "Démarrez le minuteur d’une tâche et mettez-le en pause pour voir le temps passé ici."
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "My completed intervals this week"
-msgstr "Mes intervalles terminés cette semaine"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Unassigned"
 msgstr "Non attribué"
 
@@ -17363,10 +17361,6 @@ msgid "Choose Add to Home Screen from the Share menu of your browser, or Install
 msgstr "Choisissez « Sur l’écran d’accueil » dans le menu « Partager » de votre navigateur, ou « Installer l’application » dans son menu. Ouvrez ensuite Atomic avec la nouvelle icône."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks."
-msgstr "Appuyez sur le bouton de lecture de cette tâche, puis sur pause pour la terminer. Vous seul voyez le temps enregistré, sous « Cette semaine » dans « Mes tâches »."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Click the circle to the left of the title. You find the task again under Done in My tasks."
 msgstr "Cliquez sur le cercle à gauche du titre. Vous retrouverez la tâche dans « Terminé », sous « Mes tâches »."
 
@@ -18441,6 +18435,8 @@ msgid "This app was updated. Refresh to use the new version."
 msgstr "Cette application a été mise à jour. Actualisez pour utiliser la nouvelle version."
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Refresh"
 msgstr "Actualiser"
 
@@ -18817,6 +18813,92 @@ msgstr "Elle n’est ni sur cet appareil ni sur le serveur. Elle a peut-être é
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Elle n’est pas sur cet appareil et son lecteur n’a pas de serveur à interroger. Elle a peut-être été supprimée, ou un autre appareil doit encore la synchroniser."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Fill in both a start and an end."
+msgstr "Indiquez un début et une fin."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "The end has to be after the start."
+msgstr "La fin doit être après le début."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "The end can’t be in the future."
+msgstr "La fin ne peut pas être dans le futur."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "This ends after the timer that is running now was started. Choose an earlier end, or pause that timer first."
+msgstr "Cette période se termine après le démarrage du minuteur en cours. Choisissez une fin plus tôt ou mettez d’abord ce minuteur en pause."
+
+#. 0: reason instanceof Error ? reason.message \\: 'unknown error'
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Couldn’t save this change: {0}"
+msgstr "Impossible d’enregistrer cette modification : {0}"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Edit time"
+msgstr "Modifier le temps"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Minutes"
+msgstr "Minutes"
+
+#. 0: formatElapsedExact(elapsed, locale)
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Exactly {0}"
+msgstr "Exactement {0}"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Start <0/>"
+msgstr "Début <0/>"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "End <0/>"
+msgstr "Fin <0/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Time spent"
+msgstr "<0/> Temps passé"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Previous week"
+msgstr "Semaine précédente"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Week"
+msgstr "Semaine"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "By day"
+msgstr "Par jour"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Time spent"
+msgstr "Temps passé"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Yesterday"
+msgstr "Hier"
+
+#. 0: label; 1: range; 2: duration
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Edit time for {0}, {1}, {2}"
+msgstr "Modifier le temps de {0}, {1}, {2}"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under Time spent in My tasks."
+msgstr "Appuyez sur le bouton de lecture de cette tâche, puis sur pause pour la terminer. Vous seul voyez le temps enregistré, sous « Temps passé » dans « Mes tâches »."
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "No time spent in that week."
+msgstr "Aucun temps passé cette semaine-là."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgctxt "duration"
+msgid "Hours"
+msgstr "Heures"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
