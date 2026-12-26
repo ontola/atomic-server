@@ -65,6 +65,17 @@ export function propertyMistake(property) {
     : `"${property}" is not a property. A value is set by the subject of its property; store.getColumns(rowClass) has those by the name of the column.`;
 }
 
+const MAX_PREFERENCE = 16_384;
+
+/** Why `value` cannot be a preference, or undefined when it can. Both hosts of
+ *  an app say this. */
+export function preferenceMistake(value) {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  if (text?.length <= MAX_PREFERENCE) return undefined;
+
+  return `Invalid app preference value: it takes text, a number, true, false, a list or an object, of at most ${MAX_PREFERENCE} characters, and null to remove it. This was ${text ? `${text.length} characters` : typeof value}.`;
+}
+
 const isSubject = value =>
   typeof value === 'string' &&
   /^(https?:\/\/|atomic:|did:|internal:|\/)/.test(value);
@@ -374,10 +385,10 @@ export function checkHost(known, { validate, changed } = {}) {
   function setPreference({ key, value }) {
     if (typeof key !== 'string' || key === '')
       invalid('Invalid app preference key');
-    if (value !== null && typeof value !== 'string')
-      invalid('Invalid app preference value');
+    const mistake = preferenceMistake(value);
+    if (mistake) invalid(mistake);
     if (value === null) delete preferences[key];
-    else preferences[key] = value;
+    else preferences[key] = JSON.parse(JSON.stringify(value));
 
     return null;
   }

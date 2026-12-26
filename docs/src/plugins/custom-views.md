@@ -145,8 +145,8 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.openResource(subject)` | Leaves this view for `subject`. |
 | `store.ui.openExternal(url)` | The host shows the full HTTP(S) destination. Opens it in a new tab if the person confirms and returns `true`. Cancelling returns `false`. |
 | `store.ui.getAppLaunchInfo()` | For an installed app, the canonical host URL and the allowlisted `url`, `title`, `description`, and `note` inputs from this app's current launch. Treat the inputs as untrusted. |
-| `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as a string-to-string map. |
-| `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
+| `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as an object by key. |
+| `store.ui.setPreference(key, value)` | Stores a browser-local preference: text, a number, `true`, `false`, a list or an object, of at most 16,384 characters. `getPreferences` gives it back as it was. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. AtomicServer v0.42.4 and older only takes text. |
 | `store.files.upload(file)` | Uploads a browser `File` under this app's write root and gives its subject. For a file the app makes itself too: `new File([blob], 'drawing.png', { type: 'image/png' })`. |
 | `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
 | `store.files.importFromUrl({ url, parent?, filename?, mimeType? })` | Has the drive's server download a public `https:` URL into a new File. Resolves to `{ subject }`. See [Documents and files from elsewhere](#documents-and-files-from-elsewhere). |
@@ -267,14 +267,14 @@ A drive app's view (an app made with `createApp`, or an Installation's app) runs
 Reads up to 100 resources in one round trip to the host, instead of one `getResource` per row. Each subject is read exactly as `getResource` reads it: through the signed-in person's store, so the app sees what they can see, including their own writes. The array is in the order asked. A subject that cannot be read is `{ subject, error }` in its place, so one missing row does not fail the rest. More than 100 subjects are refused, so ask in batches.
 
 ```js
-const subjects = await store.query({ property: PARENT, value: table });
-const rows = await store.getMany(subjects.slice(0, 100));
+const subjects = await store.query({ property: PARENT, value: folder, page: 0 });
+const rows = await store.getMany(subjects);
 for (const row of rows) if (!row.error) render(row.get(NAME));
 ```
 
 #### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
 
-What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. The name a column shows works as well, as in `column['Hourly rate']`, but only the shortnames are listed by `Object.keys` and `for...in`. A name that no column has gives `undefined`, so you can test for a column. Setting a value by it is refused, with an error that names the columns there are, and reading a value by it logs the same. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
+What `getData()` names for a table, read in one call. Use `getRows` for rows, not a query on the table as parent: the saved views of a table are children of it too, so that query gives them as well. `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. The name a column shows works as well, as in `column['Hourly rate']`, but only the shortnames are listed by `Object.keys` and `for...in`. A name that no column has gives `undefined`, so you can test for a column. Setting a value by it is refused, with an error that names the columns there are, and reading a value by it logs the same. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
 
 A relation column that holds several resources has an array of subjects. A select column holds an array with the subjects of the chosen options, not their names. The options are in the `enum` of the column, in the `constraints` of the row class.
 

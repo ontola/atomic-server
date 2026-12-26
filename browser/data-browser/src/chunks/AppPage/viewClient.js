@@ -744,7 +744,7 @@ export const store = {
       return send('getPreferences', {});
     },
 
-    /** Save one browser preference, or remove it with null. */
+    /** Save one browser preference (JSON), or remove it with null. */
     async setPreference(key, value) {
       await send('setPreference', { key, value });
     },

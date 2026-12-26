@@ -223,6 +223,20 @@ describe('the store an app has while it is checked', () => {
     expect(log.mock.calls).toEqual([[message.replace('set', 'read')]]);
   });
 
+  it('keeps a preference that is no text, and says what it cannot keep', async () => {
+    await store.ui.setPreference('werk', 30);
+    await store.ui.setPreference('rondes', { aantal: 8 });
+    await store.ui.setPreference('geluid', false);
+    await store.ui.setPreference('geluid', null);
+    expect(await store.ui.getPreferences()).toEqual({
+      werk: 30,
+      rondes: { aantal: 8 },
+    });
+    await expect(store.ui.setPreference('werk')).rejects.toThrow(
+      /takes text, a number, .* This was undefined/,
+    );
+  });
+
   it('refuses a column by its name, and a value of another type', async () => {
     const make = (propVals: object) =>
       store.newResource({

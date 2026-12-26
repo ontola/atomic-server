@@ -27,6 +27,8 @@ export function selectMistake(
 
 export function propertyMistake(property: string): string | undefined;
 
+export function preferenceMistake(value: unknown): string | undefined;
+
 export interface CheckHost {
   answer: (request: HostRequest) => HostReply;
   limited: () => boolean;
