@@ -1,6 +1,7 @@
 import UIKit
 import Flutter
 import Network
+import UserNotifications
 import workmanager_apple
 
 @UIApplicationMain
@@ -17,6 +18,8 @@ import workmanager_apple
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
+    // Taps on a notification (lib/atomic/notifications.dart).
+    UNUserNotificationCenter.current().delegate = self as UNUserNotificationCenterDelegate
     // Background sync (lib/atomic/background_sync.dart): the plugins the
     // background engine needs, and the task identifier, which must also be in
     // Info.plist (BGTaskSchedulerPermittedIdentifiers) and match

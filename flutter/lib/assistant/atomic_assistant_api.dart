@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -13,6 +14,7 @@ import '../atomic/account_store.dart';
 import '../atomic/atomic_client.dart';
 import '../atomic/invite_link.dart';
 import '../atomic/new_drive_server.dart';
+import '../atomic/notifications.dart';
 import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../atomic/session.dart';
@@ -163,13 +165,16 @@ class AtomicAssistantApi extends AssistantApi {
           {String? resource,
           String? following,
           String? session,
-          Map<String, Object?>? extra}) =>
-      _mine(() => AtomicClient.setPresence(drive, {
-            ...?extra,
-            'resource': resource,
-            'following': following,
-            'session': session,
-          }));
+          Map<String, Object?>? extra}) {
+    unawaited(Notifications.instance.opened(resource));
+    return _mine(() => AtomicClient.setPresence(drive, {
+          ...?extra,
+          'resource': resource,
+          'following': following,
+          'session': session,
+        }));
+  }
+
   @override
   Future<void> clearPresence(String drive) =>
       _mine(() => AtomicClient.clearPresence(drive));
@@ -243,8 +248,11 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<Uint8List?> fileBytes(String file) => AtomicClient.readFileBytes(file);
   @override
-  void noteOpened(String drive, String subject) =>
-      AtomicClient.noteResourceOpened(drive, subject);
+  void noteOpened(String drive, String subject) {
+    unawaited(Notifications.instance.opened(subject));
+    AtomicClient.noteResourceOpened(drive, subject);
+  }
+
   @override
   Future<String?> agentName() async =>
       (await AtomicClient.getActiveAgent())?.name;
@@ -362,7 +370,15 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<ChatPage<ChatRoomMessage>> chatRoomMessagesPage(String subject,
           {String? before, int limit = 50}) =>
-      AtomicClient.readChatRoomPage(subject, before: before, limit: limit);
+      _opened(subject, before,
+          AtomicClient.readChatRoomPage(subject, before: before, limit: limit));
+
+  /// Reading the newest messages takes the notification about them away.
+  Future<T> _opened<T>(String subject, String? before, Future<T> page) {
+    if (before == null) unawaited(Notifications.instance.opened(subject));
+    return page;
+  }
+
   @override
   Future<ChatPage<ChatRoomMessage>> chatRoomMessagesAfter(
           String subject, String after,
@@ -371,7 +387,11 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<ChatPage<ConversationMessage>> conversationMessagesPage(String subject,
           {String? before, int limit = 50}) =>
-      AtomicClient.readConversationPage(subject, before: before, limit: limit);
+      _opened(
+          subject,
+          before,
+          AtomicClient.readConversationPage(subject,
+              before: before, limit: limit));
   @override
   Future<ChatPage<ConversationMessage>> conversationMessagesAfter(
           String subject, String after,

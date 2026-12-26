@@ -518,7 +518,7 @@ async fn task_link(store: &Db, task: &Resource, subject: &str) -> TaskLink {
 /// The subjects of every resource on this device whose assignees name
 /// `agent`, in every drive: one indexed property/value lookup per spelling,
 /// as the web asks its local database. Trashed ones are left out.
-async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
+pub(super) async fn assigned_subjects(store: &Db, agent: &str) -> AtomicResult<Vec<String>> {
     let mut found: Vec<String> = Vec::new();
     let mut seen = HashSet::new();
     for value in agent_spellings(agent) {

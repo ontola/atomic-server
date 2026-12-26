@@ -62,6 +62,43 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
   drive when the store holds it, else that of the drive the app passes. It
   never copies an address from another Inbox; `Inbox.addressElsewhere` lets
   the app ask the person to enter it again.
+- [x] System notifications of the Flutter app (2026-12-26), decided by the
+  phone itself from what it has synced, because most private drives are on no
+  server and a direct message can only be read on a device.
+  `lib/src/host/news.rs` lists what is new (one item per conversation, chat,
+  comment and task) and remembers what was told per agent in
+  `Tree::PluginMeta`; an event that is in the Inbox too is one item.
+  `flutter/lib/atomic/notifications.dart` shows it. `lookForNews()` is the
+  one entry point: after a background sync, on a store change while the app is
+  in the background, and later for a push message. What was there before the
+  first look, or arrives with a whole drive, is not told.
+  - Who assigned a task is read from the change that added the assignee: made
+    with the task (then its creator), signed in a kept envelope, or asked from
+    `/history-attribution`. A server sync sends no signers and a server keeps
+    only the newest one, so it can stay unknown: the task is then told without
+    a name.
+  - Not yet: drives on another server than the one signed in to, taking a
+    notification away because it was read on another device, `created` and
+    `changed` of what someone follows.
+- [x] Waking a phone (2026-12-26, server part): `POST` and `DELETE
+  /push-devices` (`server/src/push_devices.rs`) keep push endpoints per agent
+  in `Tree::PluginMeta`, because most private drives, and so most
+  `PushRegistration`s, are on no server. `lib/src/host/wake.rs` decides whose
+  phone a commit or a synced state concerns, with the rules of `news.rs`;
+  `server/src/wake.rs` sends `{"wake":"sync"}`, at once and then at most once
+  per ten seconds per agent.
+  - Chat room lines and sealed messages wake the members named in the rights,
+    not everyone who may read a public chat. Other chat lines and comments
+    wake who is mentioned, answered, or made what is commented on. Tasks wake
+    the newly assigned only.
+  - A synced state has no signer and does not say what is new. What was made
+    in the last 24 hours counts, once per process, so a restart can cause one
+    extra wake-up.
+  - The notifier wakes phones for mentions in documents and announcements in
+    an Inbox it hosts, and does not push to a phone that is woken already.
+  - Not yet: trying again when the push service fails (the 15 minute task
+    finds it), and mentions in documents for someone whose private drive is on
+    no server.
 - Not yet: auto-follows, the client listening to the Inbox instead of
   recording, access and meeting kinds, server Inbox `append` right (the
   server writes as itself, locally).

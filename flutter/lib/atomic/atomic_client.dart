@@ -287,6 +287,21 @@ class AtomicClient {
   static Future<void> markNotificationRead(String subject) =>
       assistant.markNotificationRead(subject: subject);
 
+  /// What is new since the person was last told, for system notifications:
+  /// `{token, agent, items}` (`atomic_lib::host::news`).
+  static Future<Map<String, dynamic>> listNews() async =>
+      jsonDecode(await assistant.listNews()) as Map<String, dynamic>;
+
+  /// The news of [token] was shown.
+  static Future<void> acknowledgeNews(int token) =>
+      assistant.acknowledgeNews(token: token);
+
+  /// Everything on this device counts as told.
+  static Future<void> skipNews() => assistant.skipNews();
+
+  /// What [setAppForeground] said last, in any isolate of this process.
+  static bool isAppInForeground() => ffi.isAppInForeground();
+
   /// My tasks: the open things assigned to this agent, in every drive on
   /// this device, in the web app's order.
   static Future<List<TaskItem>> myTasks() async =>

@@ -666,6 +666,16 @@ pub fn change_not_taken(drive: &str, node_id: &str, change: Change, connect_to_g
     with(|r| r.change_not_taken(drive, party, change, connect_to_get, now));
 }
 
+/// Whether `drive` may be here in part: an exchange about it is under way, or
+/// the last one broke off after the other side answered.
+pub fn is_arriving(drive: &str) -> bool {
+    with(|r| {
+        r.drives.get(&key(drive)).is_some_and(|d| {
+            d.runs.iter().any(|run| run.connected) || d.failures.values().any(|f| f.connected)
+        })
+    })
+}
+
 /// Forget the changes that were not taken and that `store` has by now: they
 /// arrived by another route. Call it before [`snapshot`].
 pub fn settle(store: &crate::Db) {

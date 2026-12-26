@@ -71,6 +71,17 @@ String activityVerb(String kind) => switch (kind) {
       _ => kind,
     };
 
+/// A page the app is asked to open from outside: a resource, for a [task] when
+/// it is one, with the Notification ([inbox]) that opening it reads.
+typedef LinkedPage = ({
+  String drive,
+  String subject,
+  String title,
+  String classUrl,
+  String? task,
+  String? inbox,
+});
+
 /// Home screen: one scrollable page of small sections (Drives, Activity,
 /// AI Chats), each with its newest few items. A section's heading folds it on
 /// a tap and arranges the sections on a hold. Below the first few items a
@@ -95,6 +106,10 @@ class ChatsScreen extends StatefulWidget {
   /// null again.
   final ValueNotifier<String?>? openTask;
 
+  /// A page to open once the home is there: what a tapped notification is
+  /// about. Back to null when it was taken.
+  final ValueNotifier<LinkedPage?>? openPage;
+
   const ChatsScreen({
     super.key,
     required this.drive,
@@ -102,6 +117,7 @@ class ChatsScreen extends StatefulWidget {
     this.onSignOut,
     this.profile,
     this.openTask,
+    this.openPage,
   });
 
   @override
@@ -391,6 +407,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
       widget.api.warmSearch().catchError((Object _) {});
       _checkPractice();
       _openLinkedTask();
+      _openLinkedPage();
     });
     HomeLayout.load().then((layout) {
       if (mounted) setState(() => _layout = layout);
@@ -400,6 +417,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     widget.api.storeChanges?.addListener(_storeChanged);
     BackgroundActivity.instance.addListener(_syncChanged);
     widget.openTask?.addListener(_openLinkedTask);
+    widget.openPage?.addListener(_openLinkedPage);
   }
 
   void _syncChanged() {
@@ -754,6 +772,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     widget.api.storeChanges?.removeListener(_storeChanged);
     BackgroundActivity.instance.removeListener(_syncChanged);
     widget.openTask?.removeListener(_openLinkedTask);
+    widget.openPage?.removeListener(_openLinkedPage);
     _driveRefresh?.cancel();
     _driveSearch.dispose();
     _shell?.drive.removeListener(_onShellDrive);
@@ -1330,13 +1349,47 @@ class _ChatsScreenState extends State<ChatsScreen> {
     final subject = widget.openTask?.value;
     if (subject == null) return;
     widget.openTask!.value = null;
+    await _openMyTask(subject);
+  }
+
+  /// Opens [subject] as its row in My tasks does; false when it is not (any
+  /// more) an open task of this person.
+  Future<bool> _openMyTask(String subject) async {
     try {
       final tasks = await widget.api.myTasks();
       final task = tasks.where((t) => t.subject == subject).firstOrNull;
-      if (task != null && mounted) await _openTaskRow(task);
+      if (task == null || !mounted) return false;
+      await _openTaskRow(task);
+      return true;
     } catch (e) {
       debugPrint('Linked task not opened: $e');
+      return false;
     }
+  }
+
+  Future<void> _openLinkedPage() async {
+    final page = widget.openPage?.value;
+    if (page == null) return;
+    widget.openPage!.value = null;
+    if (page.inbox case final notification?) {
+      widget.api.markNotificationRead(notification).then((_) {
+        if (mounted) setState(() => _notifications = _loadNotifications());
+      }, onError: (Object _) {});
+    }
+    final task = page.task;
+    if (task != null && await _openMyTask(task)) return;
+    if (!mounted) return;
+    final drive = page.drive.isEmpty ? _drive : page.drive;
+    _visit(
+        openResourceView(
+            api: widget.api,
+            drive: drive,
+            subject: page.subject,
+            title: page.title,
+            classUrl: page.classUrl,
+            task: task),
+        drive: drive,
+        subject: page.subject);
   }
 
   String _postponeLabel(TaskItem task) {

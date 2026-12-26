@@ -417,7 +417,7 @@ fn mention_spans(text: &str) -> Vec<(std::ops::Range<usize>, String, String)> {
 }
 
 /// The message as a person reads it: each mention as `@label`.
-fn plain_text(text: &str) -> String {
+pub(crate) fn plain_text(text: &str) -> String {
     let mut out = String::new();
     let mut last = 0;
     for (range, _, label) in mention_spans(text) {

@@ -52,6 +52,24 @@ The phone app talks to the watch only when it is built with
 `--dart-define=ATOMIC_WEAR=true`. The workflow does this. Add it yourself to a
 release you build outside GitHub.
 
+## Push messages
+
+The app gets push messages through Firebase when the build has these. Without
+them it builds and runs too, and looks for news every 15 minutes at most
+(`lib/atomic/push_config.dart` says where in `google-services.json` each is):
+
+```
+--dart-define=FIREBASE_PROJECT_ID=...
+--dart-define=FIREBASE_SENDER_ID=...
+--dart-define=FIREBASE_API_KEY=...
+--dart-define=FIREBASE_APP_ID=...        # io.ontola.atomic, release builds
+--dart-define=FIREBASE_APP_ID_DEBUG=...  # io.ontola.atomic.debug, debug and profile
+```
+
+`PUSH_GATEWAY` is the server that hands messages to Firebase, by default
+`https://node1.atomic.place`. That server needs `--push-fcm-credentials` of the
+same Firebase project.
+
 ## First build
 
 Version 1.0.0 (1), CI run 39424359675, artifact `atomic-place-aab`

@@ -59,9 +59,34 @@ fn link_for(template: Option<&str>, subject: &str) -> Option<String> {
     Some(t.replace("{subject}", &urlencoding::encode(subject)))
 }
 
+/// The kinds a phone shows that [`crate::wake`] can miss: a mention in a
+/// document and an announcement are found by the notifier only.
+const NEWS_KINDS: [&str; 2] = ["mention", "announcement"];
+
+/// Whether [`crate::wake`] woke the person's phones when this happened: for a
+/// task, and for a chat line or comment (`<page>#<entry>`).
+fn is_woken(store: &atomic_lib::Db, d: &Delivery) -> bool {
+    use atomic_lib::host::notifications::NOTIFICATION_SOURCE;
+    d.kind == "assigned"
+        || store
+            .get_resource_shallow(&d.notification.as_str().into())
+            .and_then(|n| n.get(NOTIFICATION_SOURCE).map(|s| s.to_string()))
+            .is_ok_and(|source| source.contains('#'))
+}
+
 async fn send(client: &reqwest::Client, appstate: &AppState, d: &Delivery) {
     let link = link_for(appstate.config.opts.notify_link.as_deref(), &d.about);
+    let with_content = appstate.config.opts.notify_push_content;
+    let woken = is_woken(&appstate.store, d);
+    let wakes = woken || NEWS_KINDS.contains(&d.kind.as_str());
+    if wakes && !woken {
+        appstate.wakes.agent(&d.agent);
+    }
     for endpoint in &d.push_endpoints {
+        // This phone is told to sync, and finds the Notification itself.
+        if wakes && !with_content && appstate.wakes.is_device(&d.agent, endpoint) {
+            continue;
+        }
         let request = atomic_lib::client::helpers::notification_post(
             endpoint,
             appstate.config.opts.notify_private_push_origin.as_ref(),
@@ -72,7 +97,7 @@ async fn send(client: &reqwest::Client, appstate: &AppState, d: &Delivery) {
         };
         let response = request
             .header("content-type", "application/json")
-            .body(push_body(d, appstate.config.opts.notify_push_content).to_string())
+            .body(push_body(d, with_content).to_string())
             .send()
             .await;
         if !response.is_ok_and(|r| r.status().is_success()) {

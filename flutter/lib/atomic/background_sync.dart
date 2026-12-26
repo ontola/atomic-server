@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show nativeLibrary, sameAgent;
 import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show parsePastedSecret;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show DriveSyncState, parsePastedSecret;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
@@ -11,6 +11,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import 'atomic_client.dart';
+import 'notifications.dart';
+import 'one_run.dart';
+import 'push_wake.dart';
 import 'session.dart';
 import 'store_location.dart';
 import 'watch_tasks.dart';
@@ -27,7 +30,9 @@ const backgroundSyncEnabledKey = 'background_sync_enabled';
 /// app, so it must be a top-level function the engine can find by name.
 @pragma('vm:entry-point')
 void backgroundSyncDispatcher() {
-  Workmanager().executeTask((task, inputData) => BackgroundSync().runOnce());
+  Workmanager().executeTask((task, inputData) => task == pushWakeTaskId
+      ? PushWake().run()
+      : BackgroundSync().runOnce());
 }
 
 /// What a run can say to the OS: done (or nothing to do), or try again soon.
@@ -65,8 +70,8 @@ class WorkmanagerScheduler implements BackgroundScheduler {
 /// Syncs once while the app is closed or in the background, and schedules
 /// that to repeat. No sync code of its own: it opens the store, signs in the
 /// way a resume does (which opens the WebSocket session, drains the outbox and
-/// catches up), waits for the host to go quiet, exchanges tasks with the watch
-/// and makes the writes durable.
+/// catches up), waits for the host to go quiet, exchanges tasks with the watch,
+/// shows what is new and makes the writes durable.
 ///
 /// Every step is a constructor seam, the way `bootstrap()` does it.
 class BackgroundSync {
@@ -80,6 +85,7 @@ class BackgroundSync {
     Future<void> Function(BackgroundSession session)? resume,
     int Function()? activeJobs,
     Future<void> Function()? watch,
+    Future<void> Function()? lookForNews,
     Future<void> Function()? flush,
     Future<void> Function()? closeSession,
     Future<void> Function(Duration)? delay,
@@ -99,9 +105,9 @@ class BackgroundSync {
         _storeAlreadyLive = storeAlreadyLive ??
             (() async => await AtomicClient.getActiveAgent() != null),
         _resume = resume ?? _defaultResume,
-        _activeJobs =
-            activeJobs ?? (() => AtomicClient.backgroundActivity().total),
+        _activeJobs = activeJobs ?? _jobsAndDrives,
         _watch = watch ?? (() => WatchTasks().sync()),
+        _lookForNews = lookForNews ?? Notifications.instance.lookForNews,
         _flush = flush ?? AtomicClient.flushDb,
         _closeSession = closeSession ?? AtomicClient.closeWsSync,
         _delay = delay ?? Future<void>.delayed,
@@ -132,6 +138,7 @@ class BackgroundSync {
   final Future<void> Function(BackgroundSession session) _resume;
   final int Function() _activeJobs;
   final Future<void> Function() _watch;
+  final Future<void> Function() _lookForNews;
   final Future<void> Function() _flush;
   final Future<void> Function() _closeSession;
   final Future<void> Function(Duration) _delay;
@@ -165,7 +172,12 @@ class BackgroundSync {
   /// Syncs once. `true` when done or when there was nothing to do (no
   /// session, a secret that cannot be read); `false` asks the OS to try again
   /// soon, for a failure that a later run may not have. Never throws.
-  Future<bool> runOnce() async {
+  ///
+  /// One at a time: the periodic task and a push can start one each, and the
+  /// first to end would close the session the other is catching up over.
+  Future<bool> runOnce() => oneRunAtATime(backgroundSyncTaskId, _run);
+
+  Future<bool> _run() async {
     var weOpenedTheSession = false;
     try {
       await _initRust();
@@ -195,6 +207,13 @@ class BackgroundSync {
         await _watch().timeout(maxWait);
       } catch (e) {
         _log('Syncing the watch failed: $e');
+      }
+      // Before the session closes, which knows names this device does not, and
+      // before the flush, which keeps what was told.
+      try {
+        await _lookForNews().timeout(maxWait);
+      } catch (e) {
+        _log('Looking for news failed: $e');
       }
       await _flush();
       return true;
@@ -269,9 +288,13 @@ class BackgroundSync {
     }
   }
 
+  /// Fires when the switch was used.
+  static final switched = ValueNotifier(0);
+
   /// The switch: remembers the choice and schedules or cancels.
   Future<void> setEnabled(bool enabled) async {
     await _writeEnabled(enabled);
+    switched.value++;
     if (enabled) {
       await schedule();
     } else {
@@ -296,6 +319,14 @@ class BackgroundSync {
       debugPrint('Initialising background sync failed: $e');
     }
   }
+}
+
+/// The host's jobs, and the drives whose missing changes were asked for and
+/// have not all arrived: the host counts asking as a job, not the answer.
+int _jobsAndDrives() {
+  final now = AtomicClient.backgroundActivity();
+  return now.total +
+      now.drives.where((d) => d.state == DriveSyncState.syncing).length;
 }
 
 /// The library loads once per isolate: `RustLib.init` refuses a second call,

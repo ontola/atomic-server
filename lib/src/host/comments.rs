@@ -152,7 +152,7 @@ async fn all_comment_pages(store: &Db, drive: Option<&str>) -> AtomicResult<Vec<
         .collect())
 }
 
-fn page_doc(store: &Db, page: &str) -> Option<AtomicLoroDoc> {
+pub(super) fn page_doc(store: &Db, page: &str) -> Option<AtomicLoroDoc> {
     count_page_decode();
     let subject = Subject::from(page);
     match store.get_loro_snapshot(&subject) {

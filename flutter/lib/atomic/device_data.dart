@@ -9,6 +9,7 @@ import 'account_store.dart';
 import 'accounts.dart';
 import 'atomic_client.dart';
 import 'background_sync.dart';
+import 'notifications.dart';
 import 'own_ai.dart';
 import 'peer_sync_host.dart';
 import 'session.dart';
@@ -105,6 +106,7 @@ class DeviceData {
 
   static Future<void> _stop() async {
     if (BackgroundSync.supported) await BackgroundSync().cancel();
+    await Notifications.instance.clear();
     await VaultBackupHost.instance.stop();
     await PeerSyncHost.instance.stop();
     await AtomicClient.closeWsSync();

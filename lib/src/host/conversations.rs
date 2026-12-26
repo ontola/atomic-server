@@ -89,7 +89,7 @@ impl Conversations {
 
     /// A conversation has no name of its own: its title is who else is in it
     /// (its `read` list minus this agent), as the web app shows it.
-    async fn title(&self, store: &Db, conversation: &Resource, me: &str) -> String {
+    pub(super) async fn title(&self, store: &Db, conversation: &Resource, me: &str) -> String {
         let members = members_of(conversation);
         let others = members.iter().filter(|m| !same_agent(m, me));
         let names =
@@ -414,6 +414,28 @@ impl Conversations {
         }))
     }
 
+    /// The messages `wanted` of a conversation, as [`Self::read`] gives them.
+    /// `None` when this agent holds no key of it (yet).
+    pub(super) async fn read_these(
+        &self,
+        store: &Db,
+        subject: &str,
+        wanted: &[Subject],
+    ) -> AtomicResult<Option<Vec<Json>>> {
+        let (me, keys) = self.reader(store, subject).await?;
+        if keys.is_empty() {
+            return Ok(None);
+        }
+        let mut messages = Vec::new();
+        for message in wanted {
+            if let Some(m) = self.open_message(store, &me, subject, &keys, message).await {
+                messages.push((m.created_at, message.to_string(), m));
+            }
+        }
+        messages.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        Ok(Some(self.rows(store, &me, messages).await))
+    }
+
     /// This agent and the epoch keys it can open in `subject`.
     async fn reader(
         &self,
@@ -506,7 +528,7 @@ pub async fn send_message(
 
 /// The conversations this device holds that `me` is a member of, in no
 /// particular order.
-async fn held_conversations(store: &Db, me: &str) -> Vec<String> {
+pub(super) async fn held_conversations(store: &Db, me: &str) -> Vec<String> {
     let mut query = Query::new_prop_val(urls::IS_A, urls::CONVERSATION);
     query.limit = Some(500);
     let Ok(found) = store.query(&query).await else {
@@ -530,7 +552,7 @@ fn drive_key(subject: &str) -> String {
 }
 
 /// The members of a conversation: its `read` list.
-fn members_of(conversation: &Resource) -> Vec<String> {
+pub(super) fn members_of(conversation: &Resource) -> Vec<String> {
     conversation
         .get(urls::READ)
         .ok()
@@ -601,7 +623,7 @@ fn keyring_of(conversation: &Resource) -> String {
 /// The subjects of the messages in a conversation (children of it), oldest
 /// first by creation time; the newest `limit` only (still oldest first) when
 /// given.
-async fn message_subjects(
+pub(super) async fn message_subjects(
     store: &Db,
     conversation: &str,
     limit: Option<usize>,
@@ -658,7 +680,7 @@ async fn message_window(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::conversation::{
         encryption_public_key, open_message as open_sealed, seal_message, Keyring, Member,
@@ -790,17 +812,17 @@ mod tests {
         assert!(row(&group).get("peer").is_none());
     }
 
-    struct Talk {
-        conversation: String,
+    pub(in crate::host) struct Talk {
+        pub conversation: String,
         keyring: Keyring,
-        other: Agent,
+        pub other: Agent,
         other_proof: Vec<u8>,
     }
 
     /// A conversation between the device's agent and a new agent called
     /// `name` (whose Agent resource this device holds, so the name is known),
     /// with a keyring both can open, as the web app makes them.
-    async fn new_talk(d: &Device, name: &str) -> Talk {
+    pub(in crate::host) async fn new_talk(d: &Device, name: &str) -> Talk {
         let me = d.store.get_default_agent().unwrap();
         let other = Agent::new(Some(name)).unwrap();
         d.store
@@ -854,7 +876,7 @@ mod tests {
 
     impl Talk {
         /// A message the other agent signed and sealed with the shared keyring.
-        async fn say_as_other(&self, d: &Device, text: &str) {
+        pub async fn say_as_other(&self, d: &Device, text: &str) {
             let key = self
                 .keyring
                 .open_current(&self.other.subject.to_string(), &self.other_proof)

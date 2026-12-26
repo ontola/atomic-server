@@ -644,6 +644,36 @@ the retry. `embed/embedStore.test.ts` covers the phone page asking its host agai
 for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
 bridge) the store events the app relies on. No test opens the app during a sync.
 
+System notifications of the Flutter app: `lib/src/host/news.rs` tests decide
+what is new (first look silent, a drive that arrives whole, late lines, own and
+blocked authors, answered chats, mentions, replies and comments, sealed direct
+messages, who gave a task, one item for an event that is in the Inbox too).
+`flutter/test/atomic/notifications_test.dart` covers the words, the stable id,
+acknowledging only after showing, foreground and account rules and taps;
+`flutter/test/screens/notifications_row_test.dart` the question, a refusal and
+the settings row; `background_sync_test.dart` the look at the end of a run.
+Not covered: the plugin on a real phone (lock screen, a cold-start tap, Doze),
+iOS, and a background run against a real server.
+
+Waking phones: `lib/src/host/wake/tests.rs` decides whose phone a commit or a
+synced state wakes (members, public chats, no rights, own changes, edits,
+assignees). `server/src/push_devices.rs` tests cover the signature, the rate
+limit, refused endpoints, the cap and a phone that changes account;
+`server/src/wake.rs` the pace; `push_gateway.rs` which FCM answer drops a token.
+`server/tests/it/push_wake.rs` runs a real server with a local push service: one
+empty wake-up for the other person, and a device forgotten after `410`. Not
+covered: real FCM, a sync from a peer end to end, and the notifier leaving out a
+push to a phone that was woken.
+
+Push messages of the Flutter app: `flutter/test/atomic/push_test.dart` covers
+which servers get the endpoint and when (off without a Firebase project, a new
+token, a new server, an older server, sign-out with and without a connection,
+another account) with a fake Firebase and fake servers;
+`flutter/test/atomic/push_wake_test.dart` what a push starts (one run for a
+burst, a push during a run, one run at a time per process, one look for news).
+Not covered: a real Firebase message, WorkManager on a phone, Doze, and
+`/push-devices` of a real server.
+
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
 creation/table linking while later filter edits arrive, then verifies the latest
 owned draft is saved. It also covers coalesced creation, table/view navigation,

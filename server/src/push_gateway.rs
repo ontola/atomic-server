@@ -10,9 +10,9 @@
 //! on one server they operate (`--push-fcm-credentials`). Every other server,
 //! self-hosted ones too, just POSTs to that URL and needs no keys.
 //!
-//! The JSON body becomes the FCM message's `data` (FCM wants string values).
-//! When it carries a `title`, the message also gets a visible notification;
-//! otherwise it is a high priority data message the app turns into one.
+//! Whatever the body says, the phone gets only `{"wake":"sync"}`: the app
+//! syncs and decides itself what to show. The route takes no credentials, so
+//! what a sender writes never reaches a screen.
 
 use std::sync::OnceLock;
 
@@ -97,41 +97,19 @@ fn now_secs() -> u64 {
         .unwrap_or_default()
 }
 
-/// The FCM message for one push body (see the module docs).
-fn fcm_message(token: &str, body: &serde_json::Value) -> serde_json::Value {
-    let mut data = serde_json::Map::new();
-    if let Some(obj) = body.as_object() {
-        for (k, v) in obj {
-            let s = match v {
-                serde_json::Value::String(s) => s.clone(),
-                serde_json::Value::Null => continue,
-                other => other.to_string(),
-            };
-            data.insert(k.clone(), serde_json::Value::String(s));
-        }
-    }
-    let title = body.get("title").and_then(|t| t.as_str());
-    let mut message = serde_json::json!({
+/// The FCM message that wakes the app with this token.
+fn fcm_message(token: &str) -> serde_json::Value {
+    serde_json::json!({ "message": {
         "token": token,
-        "data": data,
-        "android": { "priority": "high" },
-    });
-    match title {
-        Some(title) => {
-            message["notification"] = serde_json::json!({
-                "title": title,
-                "body": body.get("body").and_then(|b| b.as_str()).unwrap_or_default(),
-            });
-        }
-        None => {
-            // Wakes the iOS app in the background to show its own text.
-            message["apns"] = serde_json::json!({
-                "headers": { "apns-priority": "5", "apns-push-type": "background" },
-                "payload": { "aps": { "content-available": 1 } },
-            });
-        }
-    }
-    serde_json::json!({ "message": message })
+        "data": { "wake": "sync" },
+        // Of the wake-ups a phone that is off missed, one is enough.
+        "android": { "priority": "high", "collapse_key": "wake" },
+        // Wakes the iOS app in the background to show its own text.
+        "apns": {
+            "headers": { "apns-priority": "5", "apns-push-type": "background" },
+            "payload": { "aps": { "content-available": 1 } },
+        },
+    }})
 }
 
 impl FcmGateway {
@@ -213,7 +191,7 @@ impl FcmGateway {
         Ok(token)
     }
 
-    async fn send(&self, token: &str, body: &serde_json::Value) -> Result<u16, String> {
+    async fn send(&self, token: &str) -> Result<u16, String> {
         let access = self.access_token().await?;
         let url = format!(
             "https://fcm.googleapis.com/v1/projects/{}/messages:send",
@@ -223,27 +201,48 @@ impl FcmGateway {
             .client
             .post(url)
             .bearer_auth(access)
-            .json(&fcm_message(token, body))
+            .json(&fcm_message(token))
             .send()
             .await
             .map_err(|e| e.to_string())?;
         let status = res.status().as_u16();
-        if status >= 400 && status != 404 {
-            let text = res.text().await.unwrap_or_default();
-            tracing::warn!("push gateway: FCM answered {status}: {text}");
+        if status < 400 {
+            return Ok(status);
         }
+        let answer = res.text().await.unwrap_or_default();
+        if is_unregistered(status, &answer) {
+            return Ok(UNREGISTERED);
+        }
+        tracing::warn!("push gateway: FCM answered {status}: {answer}");
         Ok(status)
     }
 }
 
-/// `POST /push/fcm/{token}`: forwards the JSON body to that FCM token. Answers
-/// 410 when FCM no longer knows the token, so a sender can drop it.
+/// What [`FcmGateway::send`] answers for a token FCM no longer knows.
+const UNREGISTERED: u16 = 410;
+
+/// Whether FCM says that this token is gone. A 404 can also mean that the
+/// project was not found, which is no reason to drop a token.
+fn is_unregistered(status: u16, answer: &str) -> bool {
+    let json: serde_json::Value = serde_json::from_str(answer).unwrap_or_default();
+    let details = json["error"]["details"].as_array();
+    status == 404 && details.is_some_and(|all| all.iter().any(|d| d["errorCode"] == "UNREGISTERED"))
+}
+
+/// `POST /push/fcm/{token}`: wakes the app with that FCM token. Answers
+/// 410 when FCM no longer knows the token, so a sender can drop it. A gateway
+/// whose credentials do not load answers 503, not the 404 of a server that is
+/// none: a sender drops a token for that too.
 pub async fn handle(
+    appstate: web::Data<crate::appstate::AppState>,
     req: actix_web::HttpRequest,
     token: web::Path<String>,
     body: web::Bytes,
 ) -> HttpResponse {
     let Some(gateway) = GATEWAY.get() else {
+        if appstate.config.opts.push_fcm_credentials.is_some() {
+            return HttpResponse::ServiceUnavailable().finish();
+        }
         return HttpResponse::NotFound().finish();
     };
     if let Err(limited) = SENDERS.check(&crate::helpers::peer_ip(&req), true) {
@@ -254,13 +253,9 @@ pub async fn handle(
     if body.len() > MAX_BODY {
         return HttpResponse::PayloadTooLarge().finish();
     }
-    let json: serde_json::Value = match serde_json::from_slice(&body) {
-        Ok(v @ serde_json::Value::Object(_)) => v,
-        _ => return HttpResponse::BadRequest().body("expected a JSON object"),
-    };
-    match gateway.send(&token, &json).await {
+    match gateway.send(&token).await {
         Ok(s) if s < 300 => HttpResponse::Created().finish(),
-        Ok(404) => HttpResponse::Gone().finish(),
+        Ok(UNREGISTERED) => HttpResponse::Gone().finish(),
         Ok(400) => HttpResponse::BadRequest().body("FCM rejected the message"),
         Ok(_) | Err(_) => HttpResponse::BadGateway().finish(),
     }
@@ -281,20 +276,26 @@ mod tests {
     }
 
     #[test]
-    fn data_values_become_strings_and_titles_become_notifications() {
-        let quiet = fcm_message(
-            "t",
-            &serde_json::json!({"kind": "changed", "actionRequired": false, "count": 2}),
-        );
-        let m = &quiet["message"];
-        assert_eq!(m["token"], "t");
-        assert_eq!(m["data"]["actionRequired"], "false");
-        assert_eq!(m["data"]["count"], "2");
-        assert!(m.get("notification").is_none());
-        assert_eq!(m["apns"]["payload"]["aps"]["content-available"], 1);
+    fn only_an_unregistered_token_is_gone() {
+        let answer = |code: &str| {
+            serde_json::json!({ "error": { "code": 404, "status": "NOT_FOUND", "details": [
+                { "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", "errorCode": code }
+            ]}})
+            .to_string()
+        };
+        assert!(is_unregistered(404, &answer("UNREGISTERED")));
+        assert!(!is_unregistered(404, &answer("OTHER")));
+        assert!(!is_unregistered(404, "Not found"));
+        assert!(!is_unregistered(500, &answer("UNREGISTERED")));
+    }
 
-        let loud = fcm_message("t", &serde_json::json!({"title": "Hoi", "body": "x"}));
-        assert_eq!(loud["message"]["notification"]["title"], "Hoi");
-        assert!(loud["message"].get("apns").is_none());
+    #[test]
+    fn the_message_only_wakes() {
+        let m = &fcm_message("t")["message"];
+        assert_eq!(m["token"], "t");
+        assert_eq!(m["data"], serde_json::json!({ "wake": "sync" }));
+        assert_eq!(m["android"]["priority"], "high");
+        assert_eq!(m["apns"]["payload"]["aps"]["content-available"], 1);
+        assert!(m.get("notification").is_none());
     }
 }

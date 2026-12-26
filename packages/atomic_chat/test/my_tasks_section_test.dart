@@ -651,6 +651,38 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('a tapped notification opens its task, or else its page',
+        (tester) async {
+      LinkedPage page(String subject, {String? task}) => (
+            drive: 'did:ad:drive',
+            subject: subject,
+            title: '',
+            classUrl: '',
+            task: task,
+            inbox: null,
+          );
+      final link =
+          ValueNotifier<LinkedPage?>(page('did:ad:doc', task: 'b'));
+      addTearDown(link.dispose);
+      final api = TasksApi([task('b', open: 'did:ad:doc')]);
+      await tester.pumpWidget(app(AppShell(
+        api: api,
+        drive: 'did:ad:drive',
+        warmPool: (_) => null,
+        home: ChatsScreen(drive: 'did:ad:drive', api: api, openPage: link),
+      )));
+      await tester.pumpAndSettle();
+      ResourceView view() =>
+          tester.widgetList<ResourceView>(find.byType(ResourceView)).last;
+      expect((view().subject, view().task), ('did:ad:doc', 'b'));
+      expect(link.value, isNull);
+      // Done meanwhile, or no task at all: the page itself.
+      link.value = page('did:ad:comments');
+      await tester.pumpAndSettle();
+      expect((view().subject, view().task), ('did:ad:comments', null));
+      await _done(tester);
+    });
+
     testWidgets(
         'on a narrow phone with a running timer the project is cut off, '
         'the date and the title keep room', (tester) async {

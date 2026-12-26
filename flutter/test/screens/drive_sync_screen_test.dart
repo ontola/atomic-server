@@ -160,11 +160,17 @@ void main() {
         expectWhole(tester, find.byType(OtherDrivesSync));
         expectWhole(tester, find.byKey(const Key('background-activity-row')));
         expectWhole(tester, find.byKey(const Key('background-sync-row')));
-        // The switch stays inside its card.
-        final card = tester.getRect(find.ancestor(
-            of: find.byType(Switch), matching: find.byType(SyncCard)));
-        expect(tester.getRect(find.byType(Switch)).right,
-            lessThanOrEqualTo(card.right - 1));
+        expectWhole(tester, find.byKey(const Key('notifications-row')));
+        // The switches stay inside their card.
+        final switches = find.byType(Switch);
+        expect(switches, findsNWidgets(2));
+        final card = tester.getRect(find
+            .ancestor(of: switches.first, matching: find.byType(SyncCard))
+            .first);
+        for (var i = 0; i < 2; i++) {
+          expect(tester.getRect(switches.at(i)).right,
+              lessThanOrEqualTo(card.right - 1));
+        }
         debugDefaultTargetPlatformOverride = null;
       });
     }

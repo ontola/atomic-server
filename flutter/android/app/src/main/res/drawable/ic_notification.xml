@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark (brand/src/place-mark-mono.svg) for the status bar, which uses
+     only its shape. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="68"
+    android:viewportHeight="68">
+    <group android:translateX="-16" android:translateY="-18">
+        <path
+            android:pathData="M74,52 A24,24 0 1,1 50,28"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="11"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M38,52 a12,12 0 1,0 24,0 a12,12 0 1,0 -24,0" />
+    </group>
+</vector>

@@ -320,6 +320,7 @@ pub struct AtomicStore {
     pub(crate) conversations: Conversations,
     pub(crate) chat_rooms: ChatRooms,
     pub(crate) profiles: AgentProfiles,
+    pub(crate) news: atomic_lib::host::news::News,
     /// A run of `follow_conversations` is going.
     pub(crate) following: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The store file is encrypted at rest.
@@ -348,6 +349,7 @@ impl AtomicStore {
             conversations: Conversations::new(profiles.clone()),
             chat_rooms: ChatRooms::new(profiles.clone()),
             profiles,
+            news: Default::default(),
             following: Default::default(),
             encrypted: open.encrypted,
             editing: Default::default(),

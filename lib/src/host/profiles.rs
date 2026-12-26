@@ -76,6 +76,19 @@ pub fn last_editor_from_json(body: &str) -> Option<LastEditor> {
         .reduce(|best, a| if a.at >= best.at { a } else { best })
 }
 
+/// Who signed the change `token` (a Loro change message), when a
+/// `/history-attribution` body says so.
+fn signer_from_json(body: &str, token: &str) -> Option<String> {
+    let json: Json = serde_json::from_str(body).ok()?;
+    let signed = json.get("attributions")?.as_array()?.iter().find(|a| {
+        a.get("verified").and_then(Json::as_bool) == Some(true)
+            && a.get("tokens")
+                .and_then(Json::as_array)
+                .is_some_and(|tokens| tokens.iter().any(|t| t.as_str() == Some(token)))
+    })?;
+    Some(signed.get("signer")?.as_str()?.to_string())
+}
+
 /// The shared, in-memory cache of fetched agent profiles. Cheap to clone.
 #[derive(Clone)]
 pub struct AgentProfiles(Arc<Inner>);
@@ -158,6 +171,15 @@ impl AgentProfiles {
     /// [`AgentProfileFetcher::fetch_missing`]. Nothing of it is cached here.
     pub(super) async fn fetch_missing(&self, subject: &str, server: Option<&str>) -> super::Lookup {
         self.0.fetcher.fetch_missing(subject, server).await
+    }
+
+    /// Who signed the change `token` of `subject`, from the connected server.
+    /// A server that keeps only the newest commit of a resource knows it only
+    /// until the next change. Bounded by the cache's timeout.
+    pub(super) async fn signer_of(&self, subject: &str, token: &str) -> Option<String> {
+        let ask = self.0.fetcher.fetch_history_attribution(subject);
+        let body = tokio::time::timeout(self.0.timeout, ask).await.ok()??;
+        signer_from_json(&body, token)
     }
 
     /// Who signed the newest change of `subject`, from the connected server.

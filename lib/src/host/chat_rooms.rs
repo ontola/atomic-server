@@ -38,13 +38,13 @@ pub const KIND_EVENT: &str = "event";
 
 /// One line of a chat room before names are resolved.
 #[derive(Clone, Debug, PartialEq)]
-struct Line {
-    id: String,
-    author: String,
-    text: String,
-    created_at: i64,
-    event: bool,
-    reply_to: Option<String>,
+pub(super) struct Line {
+    pub(super) id: String,
+    pub(super) author: String,
+    pub(super) text: String,
+    pub(super) created_at: i64,
+    pub(super) event: bool,
+    pub(super) reply_to: Option<String>,
 }
 
 /// Reads chat rooms. Keeps the shared [`AgentProfiles`] to name authors this
@@ -292,7 +292,7 @@ fn entry_text(entry: &Json) -> String {
         .unwrap_or_default()
 }
 
-fn line_of_entry(entry: &Json, created_at: i64) -> Option<Line> {
+pub(super) fn line_of_entry(entry: &Json, created_at: i64) -> Option<Line> {
     let text = entry_text(entry);
     if text.trim().is_empty() {
         return None;

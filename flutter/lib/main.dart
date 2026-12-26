@@ -14,6 +14,7 @@ import 'package:atomic_chat/atomic_chat.dart'
         AppSidebarIcons,
         AppThemeMode,
         ChatsScreen,
+        LinkedPage,
         ToastController,
         ToastHost,
         defaultAttachmentPicker;
@@ -28,6 +29,7 @@ import 'bootstrap.dart';
 import 'perf_seed.dart';
 import 'screens/device_data_removed_screen.dart';
 import 'screens/login_screen.dart';
+import 'screens/notifications_row.dart';
 import 'screens/pair_screen.dart';
 import 'screens/store_recovery_screen.dart';
 import 'screens/accounts_sheet.dart';
@@ -50,7 +52,9 @@ import 'atomic/device_data.dart';
 import 'atomic/drive_server.dart';
 import 'atomic/get_started.dart';
 import 'atomic/network_meter.dart';
+import 'atomic/notifications.dart';
 import 'atomic/peer_sync_host.dart';
+import 'atomic/push.dart';
 import 'atomic/session.dart';
 import 'atomic/startup_timings.dart';
 import 'atomic/store_changes.dart';
@@ -188,12 +192,17 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   bool _backgroundSyncRunning = false;
   final _toasts = ToastController();
   final _linkedTask = ValueNotifier<String?>(null);
+  final _linkedPage = ValueNotifier<LinkedPage?>(null);
+
+  /// The notification that was tapped, until someone is signed in.
+  String? _tapped;
+  Timer? _newsTimer;
   int _syncFailures = 0;
   Timer? _syncRetry;
   Timer? _storeTick;
-  final _storeChanges = StoreChanges(
+  late final _storeChanges = StoreChanges(
     poll: () => AtomicClient.pollDbEvent(timeoutMs: 30000),
-    onChanged: AtomicClient.notifyResourcesChanged,
+    onChanged: _storeChanged,
   );
 
   @override
@@ -233,8 +242,17 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }, onError: (Object e) => debugPrint('Reading the notice time failed: $e'));
     _linkChannel.setMethodCallHandler(_handleLinkCall);
     _handleInitialLink();
+    unawaited(Notifications.instance.onTap((payload) {
+      _tapped = payload;
+      _openTapped();
+    }));
+    for (final change in _pushChanges) {
+      change.addListener(_updatePush);
+    }
+    unawaited(Push.instance.finishLeaving());
     networkChannel.setMethodCallHandler((call) async {
       if (call.method != 'changed') return;
+      _loggedIn ? _updatePush() : unawaited(Push.instance.finishLeaving());
       AtomicClient.peerSearchAgain();
       // A drive opened without a network is still on the previous server.
       unawaited(connectDriveServer());
@@ -285,6 +303,38 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   bool handleStartBackGesture(PredictiveBackEvent backEvent) =>
       _accounts.busy.value;
 
+  /// An update arrived or something was edited here. With the app open that
+  /// needs no notification, only to be known as told, so it can wait longer.
+  void _storeChanged(List<String> subjects) {
+    AtomicClient.notifyResourcesChanged(subjects);
+    if (!_loggedIn) return;
+    _newsTimer ??= Timer(Duration(seconds: _inForeground ? 10 : 2), () {
+      _newsTimer = null;
+      if (_loggedIn) unawaited(Notifications.instance.lookForNews());
+    });
+  }
+
+  /// What decides, besides who is signed in, which servers may wake this phone.
+  final _pushChanges = [
+    Notifications.instance.switched,
+    BackgroundSync.switched,
+    AtomicSession.serverAdded,
+    driveServerChanges,
+  ];
+
+  void _updatePush() {
+    if (_loggedIn) unawaited(Push.instance.update());
+  }
+
+  /// Opens what the tapped notification is about, on the home.
+  Future<void> _openTapped() async {
+    final payload = _tapped;
+    if (payload == null || !_loggedIn) return;
+    _tapped = null;
+    final page = await Notifications.instance.pageOf(payload);
+    if (page != null && mounted && _loggedIn) _linkedPage.value = page;
+  }
+
   @override
   void dispose() {
     unawaited(_accountChanges.cancel());
@@ -294,9 +344,14 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     BackgroundActivity.instance.hostPoller = null;
     _storeTick?.cancel();
     _storeChanges.stop();
+    _newsTimer?.cancel();
+    for (final change in _pushChanges) {
+      change.removeListener(_updatePush);
+    }
     _syncRetry?.cancel();
     _toasts.dispose();
     _linkedTask.dispose();
+    _linkedPage.dispose();
     AppThemeMode.mode.removeListener(_themeChanged);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -318,6 +373,12 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         state == AppLifecycleState.detached) {
       AtomicClient.flushDb().catchError(
           (Object e) => debugPrint('Flushing the store failed: $e'));
+    }
+    // What is here now was on the screen or in its lists.
+    if (state == AppLifecycleState.hidden && _loggedIn) {
+      _newsTimer?.cancel();
+      _newsTimer = null;
+      unawaited(Notifications.instance.seen());
     }
     _inForeground = state == AppLifecycleState.resumed;
     // No requests to the device directory in the background. `inactive` is a
@@ -444,7 +505,14 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         !(_loginKey.currentState?.restoring ?? false)) {
       StartupTimings.current?.waitsForPerson();
     }
+    final first = !_loggedIn;
     setState(() => _loggedIn = true);
+    if (first) {
+      // The lifecycle says it only when it changes.
+      AtomicClient.setAppForeground(_inForeground);
+      unawaited(_openTapped());
+      _askForNotifications();
+    }
     _watch.connect();
     unawaited(perfSeedIfAsked());
     _storeChanges.start();
@@ -456,6 +524,20 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     VaultBackupHost.instance.start();
     // Keeps the task registered (a no-op when it already is) unless switched off.
     if (BackgroundSync.supported) unawaited(BackgroundSync().schedule());
+    _updatePush();
+  }
+
+  /// Once, over the home of someone who has an account. Not on the Welcome page
+  /// of a new one, where nobody can send anything yet: then at the next start.
+  void _askForNotifications() {
+    if (_firstRun != null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final context = _navKey.currentContext;
+      if (_loggedIn && context != null) {
+        askForNotifications(context).catchError((Object e) =>
+            debugPrint('Asking for notifications failed: $e'));
+      }
+    });
   }
 
   /// WebRTC rooms of the drives, where the browser of the same person meets
@@ -528,6 +610,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
         // What it imported (and what the open sync session brought meanwhile)
         // is in the store: lists and open conversations read it again.
         AtomicClient.notifyStoreChanged();
+        // A drive it brought can be on a server that is new here.
+        _updatePush();
         if (!mounted) return;
 
         // Only a failure is worth a notice; being connected is the normal case.
@@ -566,6 +650,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     VaultBackupHost.instance.start();
     setState(() => _accountSwitches++);
     AtomicClient.notifyStoreChanged();
+    _updatePush();
   }
 
   /// Closes every screen of the account that was signed in.
@@ -575,6 +660,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
       _toasts.dismiss(toast.key);
     }
     _linkedTask.value = null;
+    _linkedPage.value = null;
+    unawaited(Notifications.instance.clear());
     _firstRun = null;
     _api = AtomicAssistantApi();
     unawaited(_watch.signOut());
@@ -583,6 +670,8 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void _signedOut() {
     _leaveAccount();
     if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
+    // Goes on by itself, and later when there is no connection now.
+    unawaited(Push.instance.update());
     unawaited(PeerSyncHost.instance.stop());
     unawaited(VaultBackupHost.instance.stop());
     _syncRetry?.cancel();
@@ -694,6 +783,7 @@ supportedLocales: appLocales,
                     api: _api,
                     drive: AtomicClient.getActiveDrive() ?? '',
                     openTask: _linkedTask,
+                    openPage: _linkedPage,
                   ),
                 ),
     );

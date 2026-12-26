@@ -44,6 +44,12 @@ dependencies:
   web_socket_channel: ^3.0.3
   crypto: ^3.0.6
   workmanager: ^0.10.10
+  # Not 23: that needs the Android Gradle Plugin 9 and compileSdk 37.
+  flutter_local_notifications: ^22.3.3
+  # Android only, and the last majors for the Android Gradle Plugin 8: 5 and 17
+  # are built for 9 (lib/atomic/push.dart).
+  firebase_core: ^4.15.2
+  firebase_messaging: ^16.7.1
   wear_sync:
     path: wear_sync
 

@@ -210,6 +210,32 @@ impl AtomicStore {
         .map_err(AtomicError::from)
     }
 
+    /// What is new for the person since they were last told, for system
+    /// notifications: `atomic_lib::host::news::News::list`, as JSON. Hand its
+    /// `token` to [`Self::acknowledge_news`] once shown.
+    pub async fn list_news(&self) -> Result<String, AtomicError> {
+        json(
+            &self
+                .news
+                .list(&self.db, &self.conversations, &self.profiles, local_clock())
+                .await
+                .map_err(AtomicError::from)?,
+        )
+    }
+
+    /// The news of `token` was shown; it is not told again.
+    pub async fn acknowledge_news(&self, token: u32) -> Result<(), AtomicError> {
+        self.news.acknowledge(&self.db, token.into()).map_err(AtomicError::from)
+    }
+
+    /// Everything on this device counts as told: the person has the app open.
+    pub async fn skip_news(&self) -> Result<(), AtomicError> {
+        self.news
+            .skip(&self.db, &self.conversations, &self.profiles, local_clock())
+            .await
+            .map_err(AtomicError::from)
+    }
+
     /// My tasks: the open resources whose `task/v1/assignees` name this
     /// device's agent, in every drive on this device, by due date (none last)
     /// then oldest first, as the web app's My tasks lists them. JSON
@@ -1189,6 +1215,21 @@ pub async fn list_notifications(limit: u32) -> Result<String, String> {
 /// [`AtomicStore::mark_notification_read`] on the default store.
 pub async fn mark_notification_read(subject: String) -> Result<(), String> {
     store()?.mark_notification_read(subject).await.map_err(msg)
+}
+
+/// [`AtomicStore::list_news`] on the default store.
+pub async fn list_news() -> Result<String, String> {
+    store()?.list_news().await.map_err(msg)
+}
+
+/// [`AtomicStore::acknowledge_news`] on the default store.
+pub async fn acknowledge_news(token: u32) -> Result<(), String> {
+    store()?.acknowledge_news(token).await.map_err(msg)
+}
+
+/// [`AtomicStore::skip_news`] on the default store.
+pub async fn skip_news() -> Result<(), String> {
+    store()?.skip_news().await.map_err(msg)
 }
 
 /// [`AtomicStore::list_my_tasks`] on the default store.
