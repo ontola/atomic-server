@@ -25,6 +25,7 @@ export 'src/interaction_theme.dart';
 
 export 'src/copyable_error.dart';
 export 'src/error_snack.dart';
+export 'src/error_texts.dart';
 export 'src/perf.dart';
 
 export 'src/device_stats.dart';

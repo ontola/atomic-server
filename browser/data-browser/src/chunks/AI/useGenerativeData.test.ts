@@ -2,9 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   cleanGeneratedTextLine,
   optionalGeneratedData,
-  selectGenerativeFeaturesModel,
 } from './useGenerativeData';
-import { AIProvider } from '@components/AI/aiContstants';
 
 describe('optionalGeneratedData', () => {
   afterEach(() => {
@@ -50,38 +48,5 @@ describe('cleanGeneratedTextLine', () => {
     expect(cleanGeneratedTextLine('<think>reasoning only</think>')).toBe(
       undefined,
     );
-  });
-});
-
-describe('selectGenerativeFeaturesModel', () => {
-  const openRouterModel = {
-    id: 'google/gemma-3-4b-it',
-    provider: AIProvider.OpenRouter,
-  };
-  const ollamaModel = {
-    id: 'qwen3:6b',
-    provider: AIProvider.Ollama,
-  };
-
-  it('uses the configured generative features model when available', () => {
-    expect(
-      selectGenerativeFeaturesModel(openRouterModel, ollamaModel, () => true),
-    ).toBe(openRouterModel);
-  });
-
-  it('falls back to the default chat model when the generative features provider is unavailable', () => {
-    expect(
-      selectGenerativeFeaturesModel(
-        openRouterModel,
-        ollamaModel,
-        provider => provider === AIProvider.Ollama,
-      ),
-    ).toBe(ollamaModel);
-  });
-
-  it('returns undefined when neither provider is available', () => {
-    expect(
-      selectGenerativeFeaturesModel(openRouterModel, ollamaModel, () => false),
-    ).toBeUndefined();
   });
 });

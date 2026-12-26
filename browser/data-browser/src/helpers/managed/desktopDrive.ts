@@ -178,6 +178,8 @@ const isSilence = (error?: Error) =>
 type Route = {
   drive: string;
   origin?: string;
+  /** Who named `origin`, when that is known. */
+  by?: DriveHost['by'];
   pending?: Promise<void>;
   signingIn?: boolean;
   /** Its host can still turn up, also after `pending`. */
@@ -638,6 +640,7 @@ function desktopRouter(store: Store) {
       if (!current()) return;
       shared.set(key, { origin, at: Date.now() });
       route.origin = origin;
+      route.by = by;
       store.setDriveServer(drive, origin);
       if (store.getServerUrl() !== origin) store.setServerUrl(origin);
 
@@ -697,11 +700,14 @@ function desktopRouter(store: Store) {
     async function mergeCopy() {
       const origin = route.origin;
       if (!agent || !origin || !current() || origin === home()) return;
-      // Any host may name itself for a drive. A personal one only goes to the
-      // host that the person's own account names.
+      // Any host may name itself for a drive, so only one that the account
+      // service names gets the copy. A personal drive only goes to the host
+      // in the person's own list.
       const own = savedHost(key);
+      const by = own?.origin === origin ? own.by : route.by;
+      if (by !== 'placement' && by !== 'directory') return;
 
-      if (own?.by !== 'placement' || own.origin !== origin) {
+      if (by === 'directory') {
         const personal = await agent
           .privateDriveSubject()
           .catch(() => undefined);

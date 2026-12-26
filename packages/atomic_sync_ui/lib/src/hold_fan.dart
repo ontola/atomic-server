@@ -576,7 +576,7 @@ class _HoldFanState<T> extends State<HoldFan<T>>
               child: Text(
                 widget.tooltip == null
                     ? _menuLabel
-                    : '${widget.tooltip}: ${_menuLabel.toLowerCase()}',
+                    : '${widget.tooltip}: $_menuLabel',
                 style: Theme.of(context).textTheme.titleMedium,
               ),
             ),

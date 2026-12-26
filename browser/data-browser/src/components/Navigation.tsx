@@ -283,6 +283,9 @@ const barsHeight = (p: {
     ? `2 * ${p.theme.heights.breadCrumbBar}`
     : p.theme.heights.breadCrumbBar;
 
+/** The page is there at once, without fading in. */
+const startsShown = () => isRunningInTauri() || isEmbedded();
+
 const SideBarWrapper = styled.div<{
   top: boolean;
   fullViewportContent?: boolean;
@@ -316,9 +319,11 @@ const SideBarWrapper = styled.div<{
   right: 0;
 
   opacity: 1;
-  transition: ${isRunningInTauri() ? 'none' : 'opacity 0.3s ease-out'};
+  /* Not in the Flutter app either: it covers the page until there is content,
+     and a fade after that shows an empty page without its back arrow. */
+  transition: ${() => (startsShown() ? 'none' : 'opacity 0.3s ease-out')};
   @starting-style {
-    opacity: ${isRunningInTauri() ? 1 : 0};
+    opacity: ${() => (startsShown() ? 1 : 0)};
   }
 
   @media print {

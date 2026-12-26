@@ -310,7 +310,10 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
       await expect(
         main.getByText('Folder only on the Cloud Server').first(),
       ).toBeVisible();
-      expect(reads.root).toBe(1);
+      // Once to open it, and once more before the copy on this device is
+      // merged with the Cloud Server.
+      expect(reads.root).toBeGreaterThan(0);
+      expect(reads.root).toBeLessThanOrEqual(2);
       // The sidebar and drive page can ask for different page sizes.
       expect(reads.children).toBeGreaterThan(0);
       expect(reads.children).toBeLessThanOrEqual(2);

@@ -408,6 +408,77 @@ async fn merging_a_copy_with_its_host_loses_nothing_on_either_side() {
     assert_eq!((again.pushed, again.pulled), (0, 0), "{again:?}");
 }
 
+/// A mark without a signature for something that one side really lost, and a
+/// deletion somebody signed. Neither removes anything on the other side, and
+/// neither is undone where it was made.
+#[tokio::test]
+async fn merging_removes_nothing_the_other_side_still_has() {
+    let (port, host) = start_server_with_store("replicate_merge_marks", &[]);
+    wait_for_server(port).await;
+    let ws_url = format!("ws://localhost:{port}/ws");
+    let (copy_port, copy) = start_server_with_store("replicate_merge_marks_copy", &[]);
+    wait_for_server(copy_port).await;
+    let (alice, drive) = copy.setup("Alice").await.unwrap();
+
+    let mut items = Vec::new();
+    for label in [
+        "Lost in the copy",
+        "Lost on the host",
+        "Deleted in the copy",
+        "Deleted on the host",
+    ] {
+        items.push(
+            copy.create_resource(urls::FOLDER, &drive, label, None)
+                .await
+                .unwrap(),
+        );
+    }
+    merge_drive_with_host(&copy, &drive, &ws_url, alice.clone())
+        .await
+        .expect("the first upload");
+
+    for (db, index) in [(&copy, 0), (&host, 1)] {
+        db.remove_resource(&items[index].as_str().into())
+            .await
+            .unwrap();
+        tombstones::record_tombstone(db, &items[index]);
+        assert!(tombstones::destroy_envelope(db, &items[index]).is_none());
+    }
+    let node = host.get_default_agent().unwrap();
+    host.set_default_agent(alice.clone());
+    for (db, index) in [(&copy, 2), (&host, 3)] {
+        let subject = items[index].as_str().into();
+        let mut resource = db.get_resource(&subject).await.unwrap();
+        resource.destroy(db).await.unwrap();
+        assert!(tombstones::destroy_envelope(db, &items[index]).is_some());
+    }
+    host.set_default_agent(node);
+    // Something real to send, so that the marks travel in a working exchange.
+    let chores = copy
+        .create_resource(urls::FOLDER, &drive, "Household chores", None)
+        .await
+        .unwrap();
+
+    // The app asks again at a later visit, so what holds once has to stay so.
+    for round in 1..=2 {
+        ask_to_merge(copy_port, port, &drive, &alice).await;
+
+        assert!(name(&host, &chores).await.is_some(), "round {round}");
+        for (index, on_copy, on_host) in [
+            (0, false, true),
+            (1, true, false),
+            (2, false, true),
+            (3, true, false),
+        ] {
+            let found = (
+                name(&copy, &items[index]).await.is_some(),
+                name(&host, &items[index]).await.is_some(),
+            );
+            assert_eq!(found, (on_copy, on_host), "item {index}, round {round}");
+        }
+    }
+}
+
 /// The host decides who may write: a copy of somebody without rights there
 /// changes nothing.
 #[tokio::test]

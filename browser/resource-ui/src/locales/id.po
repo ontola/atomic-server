@@ -28,10 +28,8 @@ msgstr "Obrolan baru"
 msgid "Close AI Sidebar"
 msgstr "Tutup bilah samping AI"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/components/AI/providerLabel.ts
 msgid "OpenRouter"
 msgstr "OpenRouter"
 
@@ -49,15 +47,6 @@ msgstr "Ukuran: {0}"
 msgid "Format: {0}"
 msgstr "Format: {0}"
 
-#. 0: ollamaUrl ? ` at ${ollamaUrl}` \\: ''
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Can't reach Ollama{0}. Make sure it's running, or switch to a cloud model — you can keep typing in the meantime."
-msgstr "Tidak dapat menghubungi Ollama{0}. Pastikan Ollama berjalan, atau beralih ke model cloud — Anda tetap dapat mengetik sementara itu."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "No AI model provider is available. Set one up to send — you can keep typing in the meantime."
-msgstr "Tidak ada penyedia model AI yang tersedia. Siapkan penyedia untuk mengirim pesan — Anda tetap dapat mengetik sementara itu."
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Generating"
 msgstr "Sedang membuat"
@@ -73,10 +62,6 @@ msgstr "Mengumpulkan konteks"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Compacting context"
 msgstr "Meringkas konteks"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Set up a model"
-msgstr "Siapkan model"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Remove file"
@@ -234,6 +219,7 @@ msgid "Give the agent access to skills that provide domain-specific knowledge an
 msgstr "Beri agen akses ke keterampilan yang menyediakan pengetahuan dan panduan bidang tertentu. Daftar keterampilan akan ditambahkan di akhir prompt sistem."
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Model"
@@ -288,13 +274,10 @@ msgstr "Ringkas percakapan secara otomatis saat token input melebihi persentase 
 msgid "Remove"
 msgstr "Hapus"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Choose a default model"
-msgstr "Pilih model bawaan"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/embed/EmbedBack.tsx
+#: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Kembali"
@@ -303,28 +286,23 @@ msgstr "Kembali"
 msgid "Start chatting"
 msgstr "Mulai mengobrol"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "or"
 msgstr "atau"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Paste API key"
-msgstr "Tempel kunci API"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "OpenRouter API key"
 msgstr "Kunci API OpenRouter"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "Ollama URL"
 msgstr "URL Ollama"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/AI/providerLabel.ts
 msgid "Ollama"
 msgstr "Ollama"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Continue"
@@ -344,18 +322,7 @@ msgstr "Anda"
 msgid "Show summary"
 msgstr "Tampilkan ringkasan"
 
-#. 0: ' '
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "OpenRouter API key is not configured. Go to{0} <0>Settings</0>."
-msgstr "Kunci API OpenRouter belum dikonfigurasi. Buka{0} <0>Pengaturan</0>."
-
-#. 0: ' '
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Ollama URL is not configured. Go to{0} <0>Settings</0>."
-msgstr "URL Ollama belum dikonfigurasi. Buka{0} <0>Pengaturan</0>."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Provider"
 msgstr "Penyedia"
 
@@ -636,41 +603,14 @@ msgstr "Berpikir"
 msgid "Loading..."
 msgstr "Memuat..."
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Check your Ollama URL and that the server is running"
-msgstr "Periksa URL Ollama Anda dan pastikan server berjalan"
-
-#. 0: models.length
 #. 0: modelList.length
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "{0} Models"
 msgstr "Model {0}"
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Format:"
-msgstr "Format:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parent Model:"
-msgstr "Model induk:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Family:"
-msgstr "Keluarga:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parameter Size:"
-msgstr "Ukuran parameter:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "Select a model"
 msgstr "Pilih model"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
-msgid "Add an OpenRouter API key in settings"
-msgstr "Tambahkan kunci API OpenRouter di pengaturan"
 
 #. 0: formatter.format(selectedModel?.pricing.completion * 1000000)
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
@@ -2337,30 +2277,9 @@ msgstr "JSON tidak valid"
 msgid "Editing LoroDoc directly is not supported"
 msgstr "Menyunting LoroDoc secara langsung tidak didukung"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "OpenRouter API Key"
-msgstr "Kunci API OpenRouter"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "Enter your OpenRouter API key"
 msgstr "Masukkan kunci API OpenRouter Anda"
-
-#. 0: ' '
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Host your own AI models locally using{0} <0>Ollama</0>"
-msgstr "Jalankan model AI Anda sendiri secara lokal menggunakan{0} <0>Ollama</0>"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Server found"
-msgstr "Server ditemukan"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Server not responding"
-msgstr "Server tidak merespons"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Ollama API Url"
-msgstr "URL API Ollama"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Generative features"
@@ -3497,10 +3416,6 @@ msgstr "Atomic Data Browser"
 msgid "This removes drives created for automated tests or local dev: names containing <0/> (E2E), or descriptions containing{0} <1/> (from{1} <2/>)."
 msgstr "Ini menghapus drive yang dibuat untuk pengujian otomatis atau pengembangan lokal: nama yang mengandung <0/> (E2E), atau deskripsi yang mengandung{0} <1/> (dari{1} <2/>)."
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "This pre-selects a model for built-in agents and new custom agents. You can change each agent's model individually later."
-msgstr "Ini memilih model awal untuk agen bawaan dan agen kustom baru. Anda dapat mengubah model masing-masing agen nanti."
-
 #. 0: agentToDuplicate.name
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "{0} - Copy"
@@ -3561,14 +3476,6 @@ msgstr "Salinan {0}"
 #: ../ui/src/helpers/transition.ts
 msgid "{0} {1} ease-in-out"
 msgstr "{0} {1} ease-in-out"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "OpenRouter provides a unified API that gives you access to hundreds of AI models from all major vendors, while automatically handling fallbacks and selecting the most cost-effective options."
-msgstr "OpenRouter menyediakan API terpadu yang memberi Anda akses ke ratusan model AI dari semua penyedia utama, sambil menangani peralihan cadangan secara otomatis dan memilih opsi paling hemat biaya."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "The generative features model uses a provider that is not available."
-msgstr "Model fitur generatif menggunakan penyedia yang tidak tersedia."
 
 #. 0: status.blockedCount
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
@@ -4759,15 +4666,10 @@ msgstr "Jumlahkan kolom ini"
 msgid "Unknown error"
 msgstr "Kesalahan tidak dikenal"
 
-#. 0: providerLabel; 1: requestError
+#. 0: activeProviderName; 1: requestError
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "No answer from {0}: {1}"
 msgstr "Tidak ada jawaban dari {0}: {1}"
-
-#. 0: ollamaUrl ? ` at ${ollamaUrl}` \\: ''
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Ollama{0}"
-msgstr "Ollama{0}"
 
 #: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "This column holds an action, not a value, so there is nothing to total."
@@ -5829,26 +5731,6 @@ msgstr "Foto profil (opsional)"
 msgid "Your selected avatar"
 msgstr "Avatar yang Anda pilih"
 
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Local Ollama detected"
-msgstr "Ollama lokal terdeteksi"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Looking for local Ollama…"
-msgstr "Mencari Ollama lokal…"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Local Ollama could not be reached. Start Ollama and connect."
-msgstr "Ollama lokal tidak dapat dihubungi. Jalankan Ollama lalu hubungkan."
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Use local Ollama"
-msgstr "Gunakan Ollama lokal"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Connect local Ollama"
-msgstr "Hubungkan Ollama lokal"
-
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Connection details"
 msgstr "Detail koneksi"
@@ -6039,7 +5921,7 @@ msgstr "Masukkan kode pemulihan untuk membuka cadangan Anda. Kode pemulihan yang
 msgid "Checking local copy…"
 msgstr "Memeriksa salinan lokal…"
 
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "In"
 msgstr "Di"
 
@@ -7465,10 +7347,6 @@ msgid "AI chat"
 msgstr "Obrolan AI"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Also use for chat titles"
-msgstr "Gunakan juga untuk judul obrolan"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 msgid "Connect a model to use AI chat"
 msgstr "Hubungkan model untuk menggunakan obrolan AI"
 
@@ -7489,71 +7367,21 @@ msgstr "OpenRouter tidak mengembalikan kode otorisasi. Coba hubungkan lagi."
 msgid "Your OpenRouter login session is missing. Try connecting again in this browser."
 msgstr "Sesi login OpenRouter Anda tidak ditemukan. Coba hubungkan lagi di browser ini."
 
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI"
-msgstr "AI bawaan paket"
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Uses your account credits"
 msgstr "Menggunakan kredit akun Anda"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI is unavailable or your credits have run out. Check your account allowance or use your own provider. There are no automatic extra charges."
-msgstr "AI bawaan paket tidak tersedia atau kredit Anda habis. Periksa jatah akun Anda atau gunakan penyedia sendiri. Tidak ada biaya tambahan otomatis."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Could not start included AI. Please try again."
-msgstr "Tidak dapat memulai AI bawaan paket. Silakan coba lagi."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Advanced AI settings"
-msgstr "Pengaturan AI lanjutan"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "By sending, you enable included AI. Your messages and selected document context are sent through Atomic to its AI providers."
-msgstr "Dengan mengirim, Anda mengaktifkan AI bawaan paket. Pesan dan konteks dokumen yang dipilih dikirim melalui Atomic ke penyedia AI-nya."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI · model managed by Atomic"
-msgstr "AI bawaan paket · model dikelola oleh Atomic"
-
-#. 0: Math.floor(hostedAI.remaining_micros / 1000); 1: Math.floor(hostedAI.allowance_micros / 1000)
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "{0} of {1} credits remaining this month, shared across your drives."
-msgstr "{0} dari {1} kredit tersisa bulan ini, digunakan bersama di semua drive Anda."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Could not enable included AI."
-msgstr "Tidak dapat mengaktifkan AI bawaan paket."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "AI included with your account"
-msgstr "AI termasuk dalam akun Anda"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Prompts and selected document content pass through Atomic and our AI provider. Atomic does not save prompt or response content in the AI service. Your own provider and local models remain available below."
-msgstr "Prompt dan konten dokumen yang dipilih melewati Atomic dan penyedia AI kami. Atomic tidak menyimpan konten prompt atau respons dalam layanan AI. Penyedia Anda sendiri dan model lokal tetap tersedia di bawah."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Use included AI"
-msgstr "Gunakan AI bawaan paket"
-
 #. 0: Math.floor(hostedAI.remaining_micros / 1000)
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "{0} credits remaining across your drives."
 msgstr "{0} kredit tersisa untuk semua drive Anda."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Use included model"
-msgstr "Gunakan model bawaan paket"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Agent"
 msgstr "Agen"
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "AI settings"
@@ -7651,20 +7479,12 @@ msgid "Processing · click to cancel"
 msgstr "Memproses · klik untuk membatalkan"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
-msgid "Wait for the current reply to finish."
-msgstr "Tunggu hingga balasan saat ini selesai."
-
-#: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Start voice message · uses your OpenRouter key"
 msgstr "Mulai pesan suara · menggunakan kunci OpenRouter Anda"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Speech preview"
 msgstr "Pratinjau ucapan"
-
-#: ../data-browser/src/chunks/AI/ProviderModelSettings.tsx
-msgid "Default chat model"
-msgstr "Model obrolan bawaan"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Chat agent"
@@ -7709,10 +7529,6 @@ msgstr "Aktifkan keterampilan"
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "Use Default Model"
 msgstr "Gunakan model bawaan"
-
-#: ../data-browser/src/chunks/AI/ProviderModelSettings.tsx
-msgid "Choose a model to use this provider for new chats"
-msgstr "Pilih model untuk menggunakan penyedia ini dalam obrolan baru"
 
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 msgid "Add Reference"
@@ -10082,10 +9898,6 @@ msgstr "Hentikan pengunggahan perubahan ini? Perubahan tetap di perangkat ini te
 msgid "Discard upload"
 msgstr "Buang unggahan"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
-msgstr "AI bawaan paket tidak dapat dihubungi saat ini. Periksa koneksi dan status masuk Anda, lalu muat ulang untuk mencoba lagi."
-
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
@@ -10506,10 +10318,6 @@ msgstr "<0/> Sunting"
 msgid "Waiting for others to join…"
 msgstr "Menunggu orang lain bergabung…"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Use OpenRouter (cloud models) or Ollama (local models). At least one provider must be connected before you can continue."
-msgstr "Gunakan OpenRouter (model cloud) atau Ollama (model lokal). Setidaknya satu penyedia harus terhubung sebelum Anda dapat melanjutkan."
-
 #. 0: omittedMessages
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "{0} earlier messages were omitted to fit the report. The most recent messages are included."
@@ -10565,10 +10373,6 @@ msgstr "Digunakan sebagai <0/>. URL-nya disusun saat dijalankan, jadi tentukan o
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} peristiwa dalam antrean. Peristiwa tetap tersimpan sambil menunggu peninjauan."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "<0/> or"
-msgstr "<0/> atau"
 
 #. 0: index + 1; 1: id === status.state?.active ? ' (live)' \\: ''
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
@@ -12558,11 +12362,6 @@ msgstr "Tampilkan ikon di bilah samping"
 msgid "Show icons and pictures next to items in the sidebar"
 msgstr "Tampilkan ikon dan gambar di samping item dalam bilah samping"
 
-#. 0: intl.format(creditUsage.used); 1: ' '; 2: intl.format(creditUsage.total)
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Credits used: {0} /{1} {2}"
-msgstr "Kredit terpakai: {0} /{1} {2}"
-
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 msgid "Edit profile"
 msgstr "Edit profil"
@@ -13116,10 +12915,6 @@ msgid "Back to the plain link"
 msgstr "Kembali ke tautan biasa"
 
 #: ../data-browser/src/views/Importer/WebImport.tsx
-msgid "AI can read this page and file it under a better kind of item. Set up a model first."
-msgstr "AI dapat membaca halaman ini dan menyimpannya sebagai jenis item yang lebih sesuai. Siapkan model terlebih dahulu."
-
-#: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "AI is turned off. Turn it on in the settings to let it read this page and file it under a better kind of item."
 msgstr "AI dimatikan. Nyalakan di pengaturan agar AI dapat membaca halaman ini dan menyimpannya sebagai jenis item yang lebih sesuai."
 
@@ -13213,10 +13008,6 @@ msgstr "Ekspor ke PDF"
 msgid "Print this document to a PDF file"
 msgstr "Cetak dokumen ini ke file PDF"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
-msgstr "Masuk untuk memakai AI bawaan, atau tambahkan kunci OpenRouter atau server Ollama milikmu sendiri di bawah."
-
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Ontologies panel"
 msgstr "Tampilkan panel ‘Ontologi’"
@@ -13225,14 +13016,6 @@ msgstr "Tampilkan panel ‘Ontologi’"
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show AI Chats panel"
 msgstr "Tampilkan panel ‘Obrolan AI’"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
-msgstr "Kunci OpenRouter belum diatur. Tambahkan di bagian OpenRouter di bawah."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Ollama URL is not configured. Add it in the Ollama section below."
-msgstr "URL Ollama belum diatur. Tambahkan di bagian Ollama di bawah."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
@@ -13632,6 +13415,7 @@ msgid "Could not add the task"
 msgstr "Tidak dapat menambahkan tugas"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Add a task assigned to you in this drive."
 msgstr "Tambahkan tugas yang ditugaskan kepada Anda di drive ini."
 
@@ -14472,6 +14256,7 @@ msgstr "Tidak ada ontologi di drive ini."
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Tugas"
@@ -17565,15 +17350,6 @@ msgstr "Beri nama drive Anda di sini"
 msgid "Name or Atomic ID"
 msgstr "Nama atau Atomic ID"
 
-#. 0: accountServiceHost
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Sign in to {0} to use the included AI, or set up a model of your own. You can keep typing in the meantime."
-msgstr "Masuk ke {0} untuk memakai AI bawaan, atau siapkan model Anda sendiri. Anda tetap bisa mengetik sementara itu."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime."
-msgstr "AI memerlukan model sebelum dapat menjawab. Siapkan dulu satu model; Anda tetap bisa mengetik sementara itu."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "On this device"
 msgstr "Di perangkat ini"
@@ -18750,10 +18526,6 @@ msgstr "Beberapa file tidak dapat dipulihkan. Tidak ada yang dihapus dari cadang
 msgid "Part of the history of your documents could not be restored. Nothing was removed from your backup, and restoring again is safe."
 msgstr "Sebagian riwayat dokumen Anda tidak dapat dipulihkan. Tidak ada yang dihapus dari cadangan Anda, dan Anda dapat memulihkan lagi dengan aman."
 
-#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
-msgid "Due date…"
-msgstr "Tanggal tenggat…"
-
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "Sign in to your account to join this call."
 msgstr "Masuk ke akun Anda untuk bergabung dengan panggilan ini."
@@ -18765,6 +18537,7 @@ msgstr "Anda tidak memiliki akses ke panggilan ini. Minta seseorang yang dapat m
 #: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
 msgid "The call could not be joined. Try again later."
 msgstr "Tidak dapat bergabung dengan panggilan. Coba lagi nanti."
+
 
 #: src/views/ResourceRow.tsx
 msgid "You don’t have access to this item"
@@ -18778,3 +18551,118 @@ msgstr "Item ini tidak dapat dimuat"
 msgid "# item could not be loaded"
 msgid_plural "# items could not be loaded"
 msgstr[0] "# item tidak dapat dimuat"
+
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Tanggal tenggat…"
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "Buat di drive lain, sekarang {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "Buat di drive lain"
+
+#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Could not start. Please try again."
+msgstr "Tidak dapat memulai. Silakan coba lagi."
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Models on your own computer"
+msgstr "Model di komputer Anda sendiri"
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Cloud models with your own key"
+msgstr "Model cloud dengan kunci Anda sendiri"
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Prompts and selected document content pass through Atomic and our AI provider. Atomic does not save prompt or response content in the AI service."
+msgstr "Prompt dan isi dokumen yang dipilih melewati Atomic dan penyedia AI kami. Atomic tidak menyimpan isi prompt atau jawaban di layanan AI."
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "AI provider"
+msgstr "Penyedia AI"
+
+#. 0: usd.format(usage.used); 1: usd.format(usage.total)
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Credits used: {0} / {1}"
+msgstr "Kredit terpakai: {0} / {1}"
+
+#. 0: ollamaUrl
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Ollama at {0}"
+msgstr "Ollama di {0}"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Ollama has no models installed yet."
+msgstr "Belum ada model yang terpasang di Ollama."
+
+#. 0: ollamaName
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Can't reach {0}. Make sure it is running."
+msgstr "Tidak dapat menghubungi {0}. Pastikan sudah berjalan."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Your {0} credits have run out. There are no automatic extra charges."
+msgstr "Kredit {0} Anda sudah habis. Tidak ada biaya tambahan otomatis."
+
+#. 0: accountServiceHost
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Sign in to {0} to use its AI, or choose another provider."
+msgstr "Masuk ke {0} untuk memakai AI-nya, atau pilih penyedia lain."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Can't reach {0} right now. Check your connection and sign-in, then reload."
+msgstr "Tidak dapat menghubungi {0} saat ini. Periksa koneksi dan login Anda, lalu muat ulang."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Choose an AI provider to get an answer."
+msgstr "Pilih penyedia AI untuk mendapat jawaban."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "By sending, you turn on {0} AI. Your messages and selected document context go through Atomic to its AI providers."
+msgstr "Dengan mengirim, Anda mengaktifkan AI {0}. Pesan dan konteks dokumen yang dipilih dikirim melalui Atomic ke penyedia AI-nya."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Use {0}"
+msgstr "Gunakan {0}"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use {0} AI, or choose another provider below."
+msgstr "Masuk untuk memakai AI {0}, atau pilih penyedia lain di bawah."
+
+#: ../data-browser/src/views/Importer/WebImport.tsx
+msgid "AI can read this page and file it under a better kind of item. Choose an AI provider first."
+msgstr "AI dapat membaca halaman ini dan menyimpannya sebagai jenis item yang lebih sesuai. Pilih penyedia AI terlebih dahulu."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Choose an AI provider in the AI settings first."
+msgstr "Pilih penyedia AI di pengaturan AI terlebih dahulu."
+
+#. 0: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Ollama has no models installed yet. Install one, for example with{0} <0/>, and come back here."
+msgstr "Belum ada model yang terpasang di Ollama. Pasang satu, misalnya dengan{0} <0/>, lalu kembali ke sini."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AI/providerLabel.ts
+msgid "{0} (included)"
+msgstr "{0} (termasuk)"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Click to cancel this message"
+msgstr "Klik untuk membatalkan pesan ini"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Sends after the current reply"
+msgstr "Dikirim setelah balasan saat ini"

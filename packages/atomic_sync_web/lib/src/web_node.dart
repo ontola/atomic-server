@@ -214,6 +214,21 @@ class _WebDrives implements Drives {
     await _node.sync.follow(subject);
     _node.store.drive = subject;
   }
+
+  /// Nothing is kept on this device, so there is nothing to drop.
+  @override
+  Future<DroppedDrives> keepOnly(List<String> subjects) async =>
+      const DroppedDrives();
+
+  @override
+  Future<List<DriveInfo>> unlisted() async => const [];
+
+  @override
+  Future<DroppedDrives> dropLocal(List<String> subjects) async =>
+      const DroppedDrives();
+
+  @override
+  Future<void> keepAll() async {}
 }
 
 class _WebSync implements ServerSync {

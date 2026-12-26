@@ -320,7 +320,7 @@ export function useOnboardingProgress(
   const profile = useResource(agent?.subject ?? unknownSubject);
   const [profileName] = useString(profile, core.properties.name);
   const { privateDrive } = usePrivateDrive();
-  const { enableAI, availableProviders } = useAISettings();
+  const { enableAI, defaultChatModel, isProviderAvailable } = useAISettings();
   const chats = useDriveChats(privateDrive);
   const [welcomeDrive] = useUserSetting<string | undefined>(
     userSettingProps.welcomeDrive,
@@ -417,7 +417,7 @@ export function useOnboardingProgress(
     templateChildCount,
     hasAIChat: chats.length > 0,
     aiEnabled: enableAI,
-    aiAvailable: enableAI && availableProviders.length > 0,
+    aiAvailable: enableAI && isProviderAvailable(defaultChatModel.provider),
     otherAgentsOnDrives: others,
     inviteSent,
     accountLinked,

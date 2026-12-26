@@ -79,8 +79,7 @@ void main() {
     await _open(tester, PairScreen(initialNodeId: _node, backend: backend));
 
     expect(backend.dialed, isEmpty);
-    expect(
-        find.text('It can add its workspace to this device.'), findsOneWidget);
+    expect(find.text('It can add its drive to this device.'), findsOneWidget);
   });
 
   testWidgets('a node ID entered in the app and sent with a press is dialed',
