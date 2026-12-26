@@ -182,6 +182,7 @@ class HostedAi {
     this.acceptsImages = false,
     this.portal,
     this.loadModels,
+    this.maxToolRounds = maxSteps,
   })  : assert(
             stream != null || completions != null || chatCompletions != null),
         _stream = stream,
@@ -223,9 +224,13 @@ class HostedAi {
   static const maxHistoryMessages = 40;
   static const maxHistoryChars = 24000;
 
-  /// The most rounds of tool calls in one answer (as the web app's hosted
-  /// chat).
+  /// The most rounds of tool calls in one answer, unless the host sets
+  /// [maxToolRounds] (as the web app's hosted chat).
   static const maxSteps = 8;
+
+  /// The most rounds of tool calls in one answer. Building an app with several
+  /// tables can take more than [maxSteps]; every round costs credits.
+  final int maxToolRounds;
 
   /// How long a tool call may take before it is given up (the model is told).
   static Duration toolTimeout = const Duration(seconds: 60);
@@ -240,7 +245,8 @@ class HostedAi {
   /// opens, so this is only felt on a cold page). After this the request goes
   /// with the short prompt and the built-in tools, an [AiNotice] says the
   /// web tools are missing, and the web ones are used from the next step or
-  /// answer on if they come up.
+  /// answer on if they come up. Later answers do not wait again until they
+  /// did.
   static Duration webGrace = const Duration(seconds: 10);
 
   /// The web chat's search tool: when the web app lacks it, the answer has
@@ -522,7 +528,7 @@ class HostedAi {
 
   /// The answer to [history] (oldest first): its text as it is written, and
   /// each call to one of [tools] as it starts and ends. Calls are run here,
-  /// and the model goes on with their results, at most [maxSteps] rounds.
+  /// and the model goes on with their results, at most [maxToolRounds] rounds.
   ///
   /// [context], when given, is sent as a second system message ahead of the
   /// history: resources the person attached. It is not part of the chat.
@@ -552,9 +558,10 @@ class HostedAi {
         bridge != null && _completions != null ? _prepare(bridge) : null;
     if (webState != null) {
       var web = webState.ready;
-      if (web == null && webGrace > Duration.zero) {
+      if (web == null && !webState.missed && webGrace > Duration.zero) {
         // Not ready: wait a moment at most (a warm page answers at once).
         web = await webState.future.timeout(webGrace, onTimeout: () => null);
+        webState.missed = web == null;
       }
       // The page's web search is not missed: the device has its own, or the
       // host left it out.
@@ -612,7 +619,7 @@ class HostedAi {
     var calledTools = false;
     var chunks = 0;
     try {
-      for (var step = 0; step < maxSteps; step++) {
+      for (var step = 0; step < maxToolRounds; step++) {
         if (webState != null && !usedWeb) {
           // The page became ready meanwhile: its tools and prompt from here on.
           final web = webState.ready;
@@ -976,6 +983,7 @@ class HostedAi {
     shared.AtomicAccountClient? client,
     ChatCompletionChunks Function(ChatCompletionChunks send)? requests,
     bool acceptsImages = false,
+    int maxToolRounds = maxSteps,
   }) async {
     final origin = shared.AtomicAccountClient.sessionOrigin(session);
     final account = client ?? shared.AtomicAccountClient(origin.toString());
@@ -992,6 +1000,7 @@ class HostedAi {
     final ai = HostedAi(
       status: status,
       acceptsImages: acceptsImages,
+      maxToolRounds: maxToolRounds,
       chatCompletions: requests == null ? send : requests(send),
       enable: account.aiConsent,
       transcribe: (wav, {language}) =>
@@ -1025,6 +1034,10 @@ class _WebSetup {
 /// is kept).
 class _WebState {
   _WebSetup? ready;
+
+  /// An answer waited for it in vain. It is still read again for every answer,
+  /// but none waits for that.
+  bool missed = false;
   Future<_WebSetup?>? loading;
   Future<_WebSetup?> future = Future.value(null);
 }

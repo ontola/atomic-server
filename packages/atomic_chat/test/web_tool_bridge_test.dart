@@ -80,6 +80,7 @@ class _Bridge implements WebToolBridge {
   final List<ToolDef> tools;
   final String prompt = 'WEB PROMPT';
   Object? listError;
+  Future<void>? until;
   Object? promptError;
   final Future<String> Function(String name, Map<String, dynamic> args)? onRun;
   final ran = <(String, Map<String, dynamic>)>[];
@@ -87,6 +88,7 @@ class _Bridge implements WebToolBridge {
   @override
   Future<List<ToolDef>> listTools() async {
     if (listError != null) throw listError!;
+    await until;
     return tools;
   }
 
@@ -427,6 +429,21 @@ void main() {
       await pumpEventQueue();
       channel.close('gone');
       await expectLater(waiting, throwsA(isA<StateError>()));
+    });
+
+    test('on macOS a script keeps the page awake while a call runs', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final scripts = <String>[];
+      final channel = AiCallChannel(runScript: (js) async => scripts.add(js));
+      final answer = channel.call('run', const []);
+      await Future<void>.delayed(const Duration(milliseconds: 1200));
+      expect(scripts.skip(1), ['void 0', 'void 0']);
+      channel.handleMessage(jsonEncode(
+          {'method': 'aiResult', 'callId': 1, 'ok': true, 'payload': 'P'}));
+      expect(await answer, 'P');
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(scripts, hasLength(3));
     });
 
     test('calls wait for the page to be ready', () async {

@@ -44,7 +44,8 @@ class _Fake {
   final toolLists = <List<Map<String, dynamic>>?>[];
   _Fake(this.steps);
 
-  HostedAi ai() => HostedAi(
+  HostedAi ai({int maxToolRounds = HostedAi.maxSteps}) => HostedAi(
+        maxToolRounds: maxToolRounds,
         status: {'enabled': true, 'consent': true, 'model': 'm'},
         completions: (messages, model, tools) {
           // Naming a new chat is not one of the steps.
@@ -190,18 +191,15 @@ void main() {
         () => Stream.fromIterable([_text('Done.')]),
       ]);
       await fake.ai().run(
-        [
-          ChatEntry.text((id: 'u', role: 'user', text: 'Go', createdAt: 0))
-        ],
+        [ChatEntry.text((id: 'u', role: 'user', text: 'Go', createdAt: 0))],
         tools: assistantTools(_Api(fake.ai())),
       ).drain<void>();
       final asked = [
         for (final m in fake.requests.last)
           if (m['role'] == 'assistant') m
       ];
-      expect([
-        for (final d in asked[0]['reasoning_details'] as List) d['data']
-      ], ['a', 'b']);
+      expect([for (final d in asked[0]['reasoning_details'] as List) d['data']],
+          ['a', 'b']);
       expect(asked[1], isNot(contains('reasoning_details')));
     });
 
@@ -241,6 +239,20 @@ void main() {
           tools: assistantTools(_Api(fake.ai()))).toList();
       expect(fake.requests.length, HostedAi.maxSteps);
       expect(events.whereType<AiToolFinished>().length, HostedAi.maxSteps);
+    });
+
+    test('the host sets how many rounds of tool calls an answer may take',
+        () async {
+      final fake = _Fake([
+        for (var i = 0; i < 20; i++)
+          () => Stream.fromIterable([
+                _call(0, id: 'c$i', name: 'sh', args: '{"script":"ls"}'),
+              ]),
+      ]);
+      await fake.ai(maxToolRounds: 12).run(
+          [ChatEntry.text((id: 'u', role: 'user', text: 'x', createdAt: 0))],
+          tools: assistantTools(_Api(fake.ai()))).toList();
+      expect(fake.requests.length, 12);
     });
 
     test('an error mid-stream ends the run with it', () async {

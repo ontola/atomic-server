@@ -3408,7 +3408,6 @@ Uri? launchableLink(String url) {
 
 /// The resource a chat link points to: a subject itself, or the web app's
 /// `…?subject=` link to one. Null for anything else.
-@visibleForTesting
 String? linkSubject(String url) {
   bool isSubject(String s) =>
       s.startsWith('atomic:') || s.startsWith('did:ad:');

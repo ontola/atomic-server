@@ -1,5 +1,14 @@
 ## Unreleased
 
+* The app builder works in a drive that was made in a Flutter app: the drive gets
+  its default ontology when the page with the web app's tools first opens.
+* On macOS a tool of the web app no longer stops halfway: the system suspended its
+  hidden page.
+* `WebViewToolBridge` makes one page when its tools and prompt are asked for at
+  the same time, not two.
+* `HostedAi.maxToolRounds` sets how many rounds of tool calls an answer may take
+  (8 by default). After one answer waited in vain for the web app's tools, the
+  next ones do not wait for them. `linkSubject` is public.
 * `HostedAi.forSession` takes the host's own account `client`, a wrapper around
   the `requests` to the model, and `acceptsImages`. `mediaTypeOf` gives the
   media type of a file name. The title of an AI chat is as wide as its text, so

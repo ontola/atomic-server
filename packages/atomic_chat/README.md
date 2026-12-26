@@ -151,6 +151,12 @@ adding `'sh'`, or have your own in `tools` (`assistantTools` has it when the hos
 runs scripts). Make both once per chat screen, not in `build`, and call `page.close()` when the
 screen goes. Reviewing edits (Keep, Undo) works as without the wrapper.
 
+The classes of an app or a table go into the drive's default ontology. A drive
+made in the web app has one; for another drive `WebViewToolBridge` has the store
+make it before the page opens (`embedCall('ensureDefaultOntology')`), if the
+person may edit the drive. An answer has at most 8 rounds of tool calls:
+`HostedAi(maxToolRounds: …)`, also on `forSession`, sets another limit.
+
 **Undoing the AI's edits.** Edits are saved at once. The bar over the field
 counts those of the web app's tools (a `toolBridge` that is a `ReviewableBridge`)
 and of the host's tools (`changes`), and undoes each where it was made. For tools
