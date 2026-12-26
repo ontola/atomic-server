@@ -861,7 +861,13 @@ async fn fetching_again_refreshes_what_came_from_that_server() {
         atomic_lib::sync::first_transfer::completed(&device.db, &far, "", true).unwrap();
         rename_at(&hub, &page, "Renamed again").await;
         fetch(page.clone()).await;
-        assert_eq!(name_of(&device, &page).await, "Renamed");
+        // Its server is known once it answers for the drive itself.
+        let (name, server) = match root_is_readable {
+            true => ("Renamed again", Some(&hub.origin)),
+            false => ("Renamed", None),
+        };
+        assert_eq!(name_of(&device, &page).await, name);
+        assert_eq!(server_of(&device, &far).as_ref(), server);
 
         let mut copy = device.db.get_resource(&kept.as_str().into()).await.unwrap();
         copy.set_unsafe(urls::READ.into(), readers()).unwrap();
@@ -871,6 +877,53 @@ async fn fetching_again_refreshes_what_came_from_that_server() {
         assert_eq!(name_of(&device, &kept).await, "Kept");
         assert_eq!(server_of(&device, &made.drive), None);
     }
+}
+
+/// A drive of which a part is here, from before servers were recorded. What is
+/// missing comes from the server in use when that has the drive.
+#[tokio::test]
+async fn a_missing_part_of_a_drive_without_a_recorded_server_arrives() {
+    use atomic_lib::host::Lookup;
+
+    let device = open(&temp_dir("part")).await;
+    let made = device.setup("Reader".into()).await.unwrap();
+    let owner = open(&temp_dir("part-owner")).await;
+    let far = owner.setup("Owner".into()).await.unwrap().drive;
+    let here = owner.create_resource_with_values(folder("Here", &far)).await.unwrap();
+    let list = owner.create_resource_with_values(folder("List", &far)).await.unwrap();
+    let page = owner.create_resource_with_values(folder("Page", &list)).await.unwrap();
+    let mut root = owner.db.get_resource(&far.as_str().into()).await.unwrap();
+    let readers = vec![made.agent_subject.clone().into()];
+    root.set_unsafe(urls::READ.into(), atomic_lib::Value::ResourceArray(readers))
+        .unwrap();
+    owner.db.add_resource_opts(&root, false, true, true).await.unwrap();
+    for subject in [&far, &here] {
+        let resource = owner.db.get_resource(&subject.as_str().into()).await.unwrap();
+        device.db.add_resource_opts(&resource, false, true, true).await.unwrap();
+    }
+
+    // The server in use has a page of the drive, but not the drive.
+    let other = Hub::holding("part-other", &owner, &[&page]).await;
+    let mut shared = other.store.db.get_resource(&page.as_str().into()).await.unwrap();
+    let readers = vec![made.agent_subject.clone().into()];
+    shared
+        .set_unsafe(urls::READ.into(), atomic_lib::Value::ResourceArray(readers))
+        .unwrap();
+    other.store.db.add_resource_opts(&shared, false, true, true).await.unwrap();
+    device.open_ws_sync(other.origin.clone(), true).await.ok();
+    device.sync.fetch_missing(&device.db, &page, None).await;
+    assert_eq!(server_of(&device, &far), None);
+
+    let hub = Hub::holding("part-hub", &owner, &[&far, &here, &list, &page]).await;
+    device.open_ws_sync(hub.origin.clone(), true).await.ok();
+    assert_eq!(server_of(&device, &far), None, "nobody opened the drive yet");
+    let args = serde_json::json!([list, far]).to_string();
+    let answer = device.embed_call("fetchMissing".into(), args).await.unwrap();
+    assert_eq!(answer, "\"found\"");
+    let answer = device.sync.fetch_missing(&device.db, &page, None).await;
+    assert_eq!(answer, Lookup::Found);
+    assert!(device.db.has_resource_locally(&list));
+    assert_eq!(server_of(&device, &far).as_ref(), Some(&hub.origin));
 }
 
 /// Someone moves a page to a drive on another server. The session is on one

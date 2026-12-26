@@ -773,6 +773,24 @@ impl SyncSession {
         if !store.get_default_agent().is_ok_and(|a| a.subject == agent.subject) {
             return Lookup::Unreachable;
         }
+        // A drive that was here before servers were recorded: its missing parts
+        // may come from this server once that shows it has the drive.
+        let found = ws_apply::resolve_update(&account, subject, &state).await;
+        let named = found.as_ref().and_then(|f| f.resource().get_drive()).map(|d| d.to_string());
+        let unrecorded = found.map(|f| f.drive_subject).into_iter().chain(named).find(|drive| {
+            store
+                .get_resource_shallow(&drive.as_str().into())
+                .is_ok_and(|root| root.has_class(atomic_lib::urls::DRIVE))
+                && matches!(Outbox::drive_server(&account, drive), Ok(None))
+        });
+        if let Some(drive) = unrecorded {
+            let link = self.connection().link.clone();
+            let confirm =
+                Self::confirm_drive(&account, &client, &link, &self.denied, &drive, false);
+            if let Ok(Err(e)) = tokio::time::timeout_at(deadline, confirm).await {
+                tracing::debug!("[ws_sync] {origin} does not serve {drive}: {e}");
+            }
+        }
         let mut asked = BTreeSet::from([subject.to_string()]);
         let hit = vec![(subject.to_string(), state)];
         if let Err(e) = Self::store_hits(&client, &account, hit, &mut asked, deadline).await {
