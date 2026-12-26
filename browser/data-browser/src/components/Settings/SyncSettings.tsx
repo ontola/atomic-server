@@ -2,6 +2,7 @@ import { ServiceGroup, ServiceSection } from '@tomic/service-ui';
 import '@tomic/service-ui/styles.css';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import {
+  connectedUnpaired,
   readKnownPeers,
   writeKnownPeers,
   type KnownPeer,
@@ -9,7 +10,7 @@ import {
 import { syncPeer } from '../../helpers/pairing';
 import { resumePeerLinks } from '../../helpers/browserPeerSync';
 import {
-  syncSummary,
+  noBackupWarning,
   showSavedServer,
   localStorageLabel,
 } from '../../helpers/syncPresentation';
@@ -35,7 +36,6 @@ import {
 } from '../../components/BrowserPeerPanel';
 import { parseConnectedPeers } from '../../helpers/browserPeerSync';
 import { useSyncStatus } from '../SideBar/syncStatus';
-import { HostingHint } from '../../components/HostingHint';
 import { HostingPaymentRequiredError } from '../../helpers/managed/enrollment';
 import { DiscoverWorkspace } from '../../views/getting-started/DiscoverWorkspace';
 import {
@@ -89,12 +89,15 @@ import {
 import { Button } from '@tomic/ui/components/Button';
 import { VaultPanel } from '../../components/Vault/VaultPanel';
 import {
+  ServicePoints,
   ServiceRow,
   ServiceRows,
   type ServiceStanding,
   type ServiceTone,
 } from '../../components/Cloud/ServiceRow';
 import { CloudServerDetails } from '../../components/Cloud/CloudServerDetails';
+import { CloudServerUpgrade } from '../../components/Cloud/CloudServerUpgrade';
+import { SyncActivity } from './SyncActivity';
 import { SyncProblemBanner } from '../../components/SyncProblemBanner';
 import {
   describeChangesElsewhere,
@@ -105,12 +108,7 @@ import {
   reportSyncProblem,
 } from '../../helpers/sentry';
 import { SyncProviderAccount } from '../../components/Cloud/SyncProviderAccount';
-import {
-  accountAddress,
-  getManagedAccount,
-  onManagedSessionChanged,
-  type ManagedAccount,
-} from '../../helpers/managed/session';
+import { type ManagedAccount } from '../../helpers/managed/session';
 import { hasManagedApi, managedFetch } from '../../helpers/managed/api';
 import {
   envelopeWrapperKinds,
@@ -168,8 +166,7 @@ import {
 import { paths } from '../../routes/paths';
 import { useSettings } from '../../helpers/AppSettings';
 import { useConnectDeviceProps } from '../../hooks/useConnectDeviceProps';
-import { useAccountAddress } from '../SideBar/useAccountAddress';
-import { pickAccountAddress } from '../SideBar/accountRowName';
+import { useAccountState } from '../../hooks/useAccountState';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
 import { nodeDidToRaw } from '../../helpers/serverOntology';
 
@@ -226,7 +223,6 @@ type ServerCardProps = {
   hasWorkingLocalStore: boolean;
   nodeUsage: NodeDriveUsage | null;
   quotaBytes: number | null;
-  serverNodeId: string | null;
   onSwitch: (server: string) => void;
   onRemove: (server: string) => void;
 };
@@ -261,7 +257,7 @@ function externalLinkProps(url: string) {
  * Rendered in two places, which is why it is a component: a managed node is no
  * longer listed among the devices, because it is one of the provider's
  * services and belongs inside the account card. Both places want the same
- * content — status, usage, node id, the way to disconnect — and one renderer
+ * content — status, usage, the way to disconnect — and one renderer
  * is what stops the two copies drifting.
  *
  * At module scope with every input passed in, even though all of them are to
@@ -280,7 +276,6 @@ export function ServerCard({
   hasWorkingLocalStore,
   nodeUsage,
   quotaBytes,
-  serverNodeId,
   onSwitch,
   onRemove,
 }: ServerCardProps) {
@@ -312,16 +307,6 @@ export function ServerCard({
   // turn sync off even though the server will not answer.
   const refusedByServer =
     isSelectedServer && store.isDriveRefusedByServer(status.drive);
-  // On the provider's node such a drive is not "refused": it is a drive that
-  // lives on the person's devices. No sync switch, no problem, no hosting
-  // warning; the card says so and points at Cloud Server.
-  const unhostedOnProvider =
-    isActive &&
-    driveUnhostedOnProvider({
-      managed: managedInfo.managed,
-      refusedByServer,
-      cloudEnrolled,
-    });
   const showWorkspaceSyncToggle =
     isSelectedServer &&
     !isRunningInTauri() &&
@@ -391,7 +376,6 @@ export function ServerCard({
     );
   }
 
-  // Shown next to the "in use" line at the top of the card.
   const syncedFact = driveSync
     ? syncedAgo
       ? `Synced ${syncedAgo}`
@@ -441,16 +425,14 @@ export function ServerCard({
       status={
         unhostedDrive
           ? { tone: 'unknown', label: 'Drive sync off' }
-          : unhostedOnProvider
-            ? { tone: 'unknown', label: 'Not used here' }
-            : refusedByServer
-              ? { tone: 'offline', label: 'Not hosted here' }
-              : isActive
-                ? {
-                    tone: serverStatus,
-                    label: serverStatusLabel(serverStatus, !!nodeUsage),
-                  }
-                : { tone: 'unknown', label: 'Not connected' }
+          : refusedByServer
+            ? { tone: 'offline', label: 'Not hosted here' }
+            : isActive
+              ? {
+                  tone: serverStatus,
+                  label: serverStatusLabel(serverStatus, !!nodeUsage),
+                }
+              : { tone: 'unknown', label: 'Not connected' }
       }
       controls={
         isSelectedServer && !driveElsewhere ? (
@@ -484,25 +466,12 @@ export function ServerCard({
       }
       subtitle={
         isActive
-          ? isCloud
-            ? serverHostname
-            : [
-                onProvider ? serverHostname : null,
-                unhostedOnProvider ? null : 'Always-on · in use',
-                unhostedOnProvider ? null : syncedFact,
-              ]
-                .filter(Boolean)
-                .join(' · ')
-          : 'Always-on device'
-      }
-      facts={isActive && !unhostedOnProvider ? facts : undefined}
-      // A node id identifies this server's node, so it belongs on the server —
-      // not buried in Developer.
-      nodeId={
-        !isCloud && isActive && serverNodeId
-          ? rawToNodeDid(serverNodeId)
+          ? [onProvider ? serverHostname : null, isCloud ? null : syncedFact]
+              .filter(Boolean)
+              .join(' · ')
           : undefined
       }
+      facts={isActive ? facts : undefined}
       footer={
         !isSelectedServer ? (
           // Removing the server you're using would strand the app.
@@ -512,26 +481,13 @@ export function ServerCard({
         ) : undefined
       }
     >
-      {refusedByServer && !unhostedOnProvider && (
+      {refusedByServer && (
         <ConnError role='alert'>
           <FaCircleExclamation aria-hidden />
           <span>
-            This server doesn’t host this drive, so it refuses its changes. Set
-            up Cloud Server to sync it here, or turn off sync to keep it on this
-            device only.
+            This server doesn’t host this drive, so it refuses its changes.
           </span>
         </ConnError>
-      )}
-      {unhostedOnProvider && (
-        <>
-          <ConnMeta>
-            This server does not report active hosting for this drive.
-          </ConnMeta>
-          <HostingHint
-            reason='no-always-on-device'
-            drive={status.drive ?? undefined}
-          />
-        </>
       )}
       {showWorkspaceSyncToggle && (
         <WorkspaceSyncRow>
@@ -551,9 +507,8 @@ export function ServerCard({
             </label>
           </WorkspaceSyncControl>
           <ConnMeta>
-            Off stops server sync for this drive on this browser. The server’s
-            existing copy and other devices are unchanged; browser sync can
-            still connect open browsers.
+            Turning this off keeps the drive in this browser. The copy on the
+            server stays.
           </ConnMeta>
           {syncChange && syncChange.drive === status.drive && (
             <ConnMeta role='status'>
@@ -587,8 +542,7 @@ export function ServerCard({
  * peer, and this device — sharing the styled pieces but not a shape. They drifted:
  * the same "Disconnect" verb sat top-right on one card and bottom-left on
  * another, telemetry lived in the subtitle on peers and in a facts line on the
- * server, and the node-id copy was written three times, once without the error
- * handling the other two had.
+ * server.
  *
  * So the differences between the cards are data now, and the arrangement is
  * decided once. Two slots, by what the control DOES rather than where it looks
@@ -609,10 +563,8 @@ interface SyncCardProps {
   /** What is true of this connection, joined by dots. Empty entries drop out,
    *  so callers can build the list conditionally without filtering. */
   facts?: ReactNode[];
-  /** Anything between the facts and the node id, such as errors. */
+  /** Anything else, such as errors. */
   children?: ReactNode;
-  /** Rendered as a click-to-copy row. Pass the full `did:ad:node:…`. */
-  nodeId?: string;
   footer?: ReactNode;
   /** Run by the provider: drawn in the account's blue. */
   provider?: boolean;
@@ -628,11 +580,9 @@ function SyncCard({
   subtitle,
   facts,
   children,
-  nodeId,
   footer,
   provider,
 }: SyncCardProps): JSX.Element {
-  const store = useStore();
   const shown = (facts ?? []).filter(f => !!f);
 
   return (
@@ -672,30 +622,62 @@ function SyncCard({
           </ConnMeta>
         )}
 
-        {nodeId && (
-          <NodeIdRow>
-            <NodeIdLabel>Node ID</NodeIdLabel>
-            <NodeIdValue
-              title={`Copy ${nodeId}`}
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(nodeId);
-                  toast.success('Node ID copied');
-                } catch (e) {
-                  // Written three ways before this, one of them swallowing the
-                  // rejection: a denied clipboard looked like a dead button.
-                  store.notifyError(e as Error);
-                }
-              }}
-            >
-              {nodeId}
-            </NodeIdValue>
-          </NodeIdRow>
-        )}
-
         {footer && <ConnActions>{footer}</ConnActions>}
       </ConnBody>
     </ConnCard>
+  );
+}
+
+/** Cloud Server, for a drive that the provider's node knows but does not host. */
+export function CloudServerOffer({
+  tagline,
+  points,
+  upgrade,
+}: {
+  tagline: string;
+  points: string[];
+  upgrade: ReactNode;
+}): JSX.Element {
+  return (
+    <SyncCard
+      provider
+      icon={<FaCloud />}
+      iconTone='provider'
+      title='Cloud Server'
+      subtitle={tagline}
+      footer={upgrade}
+    >
+      <ServicePoints points={points} />
+    </SyncCard>
+  );
+}
+
+function NodeIdRow({
+  label,
+  nodeId,
+}: {
+  label: string;
+  nodeId: string;
+}): JSX.Element {
+  const store = useStore();
+
+  return (
+    <DevRow>
+      <DetailLabel>{label}</DetailLabel>
+      <NodeIdValue
+        title={`Copy ${nodeId}`}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(nodeId);
+            toast.success('Node ID copied');
+          } catch (e) {
+            store.notifyError(e as Error);
+          }
+        }}
+      >
+        {nodeId}
+      </NodeIdValue>
+    </DevRow>
   );
 }
 
@@ -812,9 +794,9 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
    * managed node: Cloud Vault is blind backup and needs no hosting, so a user
    * can be signed in with nothing managed in sight.
    */
-  const [managedAccount, setManagedAccount] = useState<ManagedAccount | null>(
-    null,
-  );
+  const accountState = useAccountState();
+  const managedAccount =
+    accountState.status === 'signed-in' ? accountState.account : null;
 
   const [subscriptionStatus, setSubscriptionStatus] = useState<string | null>(
     null,
@@ -969,49 +951,6 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       cancelled = true;
     };
   }, [managedAccount, store]);
-
-  useEffect(() => {
-    let cancelled = false;
-
-    let generation = 0;
-
-    const refreshAccount = async () => {
-      const requestGeneration = ++generation;
-      // Asked even when this device is already linked. The link only settles
-      // *how* this client authenticates; it says nothing about who, and the
-      // portal link needs the account itself.
-
-      try {
-        const account = await getManagedAccount();
-
-        if (cancelled || requestGeneration !== generation) return;
-
-        setManagedAccount(account);
-      } catch {
-        // Unreachable control plane. Offering to link is the useful answer —
-        // the alternative is a Sync page that silently omits backup with no
-        // way to ask for it.
-        if (!cancelled && requestGeneration === generation) {
-          setManagedAccount(null);
-        }
-      }
-    };
-
-    const onFocus = () => void refreshAccount();
-
-    void refreshAccount();
-    window.addEventListener('focus', onFocus);
-    const unsubscribe = store.on(StoreEvents.AgentChanged, onFocus);
-    // Signing in from the account row's dialog lands here without a reload.
-    const unsubscribeSession = onManagedSessionChanged(onFocus);
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-      unsubscribeSession();
-      window.removeEventListener('focus', onFocus);
-    };
-  }, [status.drive, store]);
 
   useEffect(() => {
     const serverUrl = status.serverUrl;
@@ -1322,13 +1261,19 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   // display-only: reaching them is the server's job, not this tab's.
   const serverPeers =
     !isNode && showServerConn ? (managedInfo.peers ?? []) : [];
+  // The same for this device's own node: a phone that found it by itself was
+  // never paired on this page.
+  const foundPeers = isNode
+    ? connectedUnpaired(localInfo.peers, knownPeers, serverNodeId)
+    : [];
+  const reportedPeers = [...serverPeers, ...foundPeers];
   const browserPeers = parseConnectedPeers(
     usePeerLinkStatus(status.drive ?? undefined),
   );
   const connectionCount =
     (showServerConn ? 1 : 0) +
     pairedPeers.length +
-    serverPeers.length +
+    reportedPeers.length +
     (browserPeers ? 1 : 0);
 
   // Every known server, in one stable list — the active one is *styled*, not
@@ -1396,9 +1341,11 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
     if (cloudEnrolled === null || desktopRoute === 'checking') {
       // The enrollment list needs a portal session. Without one the answer
       // never arrives, so say what would get it instead of waiting forever.
-      return managedAccount
+      return managedAccount || accountState.status === 'checking'
         ? 'Checking whether this drive is hosted…'
-        : `Sign in to ${PRODUCT_NAME} to see whether this drive is hosted.`;
+        : accountState.status === 'unreachable'
+          ? `${PRODUCT_NAME} could not be reached, so we cannot tell whether this drive is hosted.`
+          : `Sign in to ${PRODUCT_NAME} to see whether this drive is hosted.`;
     }
 
     if (!isAtomicIdentifier(status.drive)) {
@@ -1411,14 +1358,6 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   /** Evaluated once: three JSX call sites want the same answer. */
   const cloudServerBlocked = cloudServerBlocker();
 
-  const desktopVaultHost =
-    embeddedActive &&
-    managedAccount &&
-    accountPortalUrl &&
-    vault.status.state === 'on'
-      ? serverLabel(accountPortalUrl)
-      : undefined;
-
   // Turned on is not yet backed up, and a paused backup still exists.
   const backedUp =
     vault.status.state === 'on'
@@ -1429,26 +1368,25 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           ? false
           : undefined;
 
-  function summaryLine(): string {
-    return syncSummary({
-      missing: driveMissing,
-      local: localPresent === true,
-      // A drive made local keeps a copy on the node it came from.
-      onlyHere:
-        unhostedDrive &&
-        !hasPairedDevice &&
-        !browserPeers &&
-        isOriginWithoutNode(store.getServerUrl()),
-      backedUp: unhostedDrive ? backedUp : undefined,
-      serverSync: showServerConn,
-      hosting: cloudEnrolled,
-      managed: managedInfo.managed,
-      vaultOn:
-        vault.status.state === 'on' &&
-        vault.status.enrollment.status === 'active',
-      desktopVaultHost,
-    });
-  }
+  const refusedByServer = store.isDriveRefusedByServer(status.drive);
+  const unhostedOnProvider = driveUnhostedOnProvider({
+    managed: managedInfo.managed,
+    refusedByServer,
+    cloudEnrolled,
+  });
+
+  const warning = noBackupWarning({
+    missing: driveMissing,
+    local: localPresent === true,
+    // A drive made local keeps a copy on the node it came from.
+    onlyHere:
+      !hasPairedDevice &&
+      !browserPeers &&
+      isOriginWithoutNode(store.getServerUrl()),
+    // The provider's node may refuse a drive before the app marks it unhosted.
+    onServer: !unhostedDrive && !(refusedByServer && unhostedOnProvider),
+    backedUp,
+  });
 
   const cloudHosted = hasHostedDriveConnection(
     !!status.drive && store.isLiveSyncedDrive(status.drive),
@@ -1501,13 +1439,6 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
    * its own embedded node, say — without inventing a URL for a node that has
    * never heard of a portal.
    */
-  // Never the opaque `acct_` id: the address, else a generic label.
-  const knownAddress = useAccountAddress();
-  const accountAddressLabel = pickAccountAddress(
-    managedAccount ? accountAddress(managedAccount) : undefined,
-    knownAddress,
-  );
-
   async function promoteDrive() {
     if (!status.drive || promoting) return;
     setPromoting(true);
@@ -1908,21 +1839,39 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       status: cloudServerBlocked
         ? { tone: 'muted', text: cloudServerBlocked }
         : null,
-      actions:
-        !cloudServerBlocked && accountPortalUrl && status.drive ? (
-          <Button
-            data-testid='cloud-server-upgrade'
-            onClick={() =>
-              void openExternal(
-                cloudServerSalesUrl(accountPortalUrl, status.drive, driveName),
-              )
-            }
-          >
-            Upgrade to Cloud Server
-          </Button>
-        ) : undefined,
+      actions: undefined,
     };
   })();
+
+  // On the provider's node such a drive is not a problem: it lives on the
+  // person's devices. Its card in the list offers Cloud Server instead, unless
+  // the plan row already says the plan is waiting, moving or paid.
+  const cloudServerUpgrade = serverRow.state === 'off' &&
+    !serverRow.standing &&
+    !cloudServerBlocked &&
+    accountPortalUrl &&
+    status.drive && (
+      <CloudServerUpgrade
+        portal={accountPortalUrl}
+        drive={status.drive}
+        driveName={driveName}
+      />
+    );
+  const unhostedServer =
+    unhostedOnProvider && showServerConn ? status.serverUrl : undefined;
+  // The offer replaces the plan row, so the page names Cloud Server once.
+  const offerInList =
+    !!cloudServerUpgrade &&
+    connectionServers.some(server => sameOrigin(server, unhostedServer));
+  // Declared in here, not at module level, so the translation extractor sees
+  // them.
+  const cloudServerTagline =
+    'Keeps this drive online, also when your devices are off. Our servers can read it.';
+  const cloudServerPoints = [
+    'Shareable links and API access',
+    'Search across everything',
+    'A web address of its own',
+  ];
 
   function savePeers(peers: KnownPeer[]) {
     setKnownPeers(peers);
@@ -2044,15 +1993,10 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
 
   // Why this drive is not syncing, if it is not. An unhosted drive is
   // not supposed to be, so it has nothing to explain.
-  const refusedByServer = store.isDriveRefusedByServer(status.drive);
   const syncProblemInput = {
     status,
     refusedByServer,
-    unhostedOnProvider: driveUnhostedOnProvider({
-      managed: managedInfo.managed,
-      refusedByServer,
-      cloudEnrolled,
-    }),
+    unhostedOnProvider,
     entries: store.outbox.pending(),
     serverName: serverLabel(status.serverUrl ?? ''),
     heldRoute: (subject: string) => store.heldRoute(subject),
@@ -2163,44 +2107,37 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       <SyncProviderAccount
         key={accountPortalUrl}
         portalUrl={accountPortalUrl}
-        email={managedAccount ? (accountAddressLabel ?? 'Your account') : null}
+        account={accountState}
         emailRecoveryOn={recoveryBackup === 'stored'}
       />
 
       {/* Only when it needs you: signed out, or no backup that gets you
                 back in on a new device. Set up, it is one phrase in the
                 header; unknown, the header just shows the account. */}
-      {(!managedAccount ||
+      {(accountState.status === 'needs-sign-in' ||
+        accountState.status === 'none' ||
         recoveryBackup === 'none' ||
         recoveryBackup === 'device-only' ||
         recoveryBackup === 'sign-in-not-on' ||
         recoveryBackup === 'passkey-only') && (
         <ProviderService data-testid='recovery-row'>
-          <CardIcon
-            $tone={
-              managedAccount && recoveryBackup === 'stored'
-                ? 'provider'
-                : 'neutral'
-            }
-          >
+          <CardIcon>
             <FaKey />
           </CardIcon>
           <ConnBody>
             <ConnTitle>Email recovery</ConnTitle>
             <ConnSub>
-              {!managedAccount
-                ? `Sign in to your ${PRODUCT_NAME} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account.`
-                : recoveryBackup === null
-                  ? `Signed in as ${accountAddressLabel ?? 'your account'}.`
-                  : recoveryBackup === 'stored'
-                    ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, so this email gets you back in on a new device.`
-                    : recoveryBackup === 'sign-in-not-on'
-                      ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, but signing in does not open it yet. Confirm once with your passkey or recovery code to turn that on.`
-                      : recoveryBackup === 'passkey-only'
-                        ? `${accountAddressLabel ?? 'Your account'}. We hold your key sealed, but only your passkey opens it. A browser your passkey has not synced to cannot get you back in — a recovery code would.`
-                        : recoveryBackup === 'device-only'
-                          ? `${accountAddressLabel ?? 'Your account'}. Your backup is sealed in this browser and nowhere else, so it unlocks here but a new device could not get you back in.`
-                          : `${accountAddressLabel ?? 'Your account'}. No recovery backup stored, so losing every device loses this drive.`}
+              {accountState.status === 'needs-sign-in'
+                ? `Sign in to ${PRODUCT_NAME} again to check email recovery.`
+                : !managedAccount
+                  ? `Sign in to your ${PRODUCT_NAME} account to check email recovery.`
+                  : recoveryBackup === 'sign-in-not-on'
+                    ? 'Your key is stored, but signing in does not open it yet.'
+                    : recoveryBackup === 'passkey-only'
+                      ? 'Only your passkey opens your stored key. A recovery code works in any browser.'
+                      : recoveryBackup === 'device-only'
+                        ? 'Your backup is only in this browser, so a new device cannot get you back in.'
+                        : 'There is no backup of your key. If you lose all your devices, you lose this drive.'}
             </ConnSub>
             {/* Signed out, use the account header's sign-in action.
                       Signed in with nothing stored, the flow is in settings,
@@ -2259,33 +2196,31 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />
-        <ServiceRow
-          data-testid='cloud-server-row'
-          data-state={serverRow.state}
-          kind='server'
-          title='Cloud Server'
-          standing={serverRow.standing}
-          tagline='Everything in Cloud Vault, plus a hosted drive on atomic.place, always online. Our servers process what you put here.'
-          points={[
-            'Shareable links and API access',
-            'Search across everything',
-            'No need for another device to be awake',
-          ]}
-          status={serverRow.status}
-          details={serverRow.details}
-          notice={
-            serverRow.state === 'offered' ? (
-              <>
-                <strong>Before you turn it on:</strong> unlike Cloud Vault,
-                Cloud Server stores a readable, unencrypted copy of this drive
-                on our servers, so we can run search, shareable links and the
-                API for it. Your sharing permissions still control who else sees
-                it, and you can turn it off at any time.
-              </>
-            ) : undefined
-          }
-          actions={serverRow.actions}
-        />
+        {!offerInList && (
+          <ServiceRow
+            data-testid='cloud-server-row'
+            data-state={serverRow.state}
+            kind='server'
+            title='Cloud Server'
+            standing={serverRow.standing}
+            tagline={cloudServerTagline}
+            points={cloudServerPoints}
+            status={serverRow.status}
+            details={serverRow.details}
+            notice={
+              serverRow.state === 'offered' ? (
+                <>
+                  <strong>Before you turn it on:</strong> unlike Cloud Vault,
+                  Cloud Server stores a readable, unencrypted copy of this drive
+                  on our servers, so we can run search, shareable links and the
+                  API for it. Your sharing permissions still control who else
+                  sees it, and you can turn it off at any time.
+                </>
+              ) : undefined
+            }
+            actions={serverRow.actions ?? cloudServerUpgrade}
+          />
+        )}
       </ServiceRows>
       {/* Credits belong to the account, not to a plan or a drive: shown
                 with or without a Cloud Server, only while signed in. */}
@@ -2295,8 +2230,9 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
 
   return (
     <>
+      <SyncActivity />
       {providerCard}
-      <Lead>{summaryLine()}</Lead>
+      {warning && <Lead>{warning}</Lead>}
       {syncProblem && (
         <SyncProblemBanner
           problem={syncProblem}
@@ -2372,8 +2308,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
             </CardIcon>
             <ConnBody>
               <ConnTitle>Server sync is off</ConnTitle>
-              {/* The one place the sentence is the warning: let it wrap. */}
-              <ConnSub style={{ whiteSpace: 'normal' }}>
+              <ConnSub>
                 Connect a server to sync this drive. You can also pair another
                 device.
               </ConnSub>
@@ -2405,7 +2340,6 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         <SyncCard
           icon={<FaLaptop />}
           title='This device'
-          footer={<BrowserPeerPanel drive={status.drive ?? undefined} />}
           subtitle={localStorageLabel({
             desktop: isNode,
             enabled: clientDbOn,
@@ -2413,34 +2347,14 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
             failed: !!status.clientDbError,
             present: localPresent,
           })}
-          nodeId={isNode && localNodeId ? localNodeId : undefined}
-        />
+        >
+          <BrowserPeerPanel drive={status.drive ?? undefined} />
+        </SyncCard>
 
-        {(pairedPeers.length > 0 || serverPeers.length > 0) && (
-          <ConnNote>
-            A connected device may not have everything in this drive.
-          </ConnNote>
-        )}
-
-        {/* About *other* devices specifically. This device and any cloud
-              services are listed above, so the old "not syncing anywhere"
-              wording now sat under entries proving otherwise. */}
         {!driveMissing &&
-          !desktopVaultHost &&
           connectionCount === 0 &&
           connectionServers.length === 0 && (
-            <EmptyConnections>
-              <p>No other devices connected.</p>
-              <p>
-                {isNode
-                  ? 'Pair another device to sync directly, or connect an always-on one to reach your data from anywhere.'
-                  : 'Connect an always-on device to back up your data and reach it from anywhere.'}
-              </p>
-              <HostingHint
-                reason='no-always-on-device'
-                drive={status.drive ?? undefined}
-              />
-            </EmptyConnections>
+            <EmptyConnections>No other devices connected.</EmptyConnections>
           )}
 
         {/* Every server, Cloud Server included, in one stable list; the
@@ -2459,23 +2373,33 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
                   sameOrigin(server, status.serverUrl),
               }),
           )
-          .map(server => (
-            <ServerCard
-              key={server}
-              server={server}
-              status={status}
-              managedInfo={managedInfo}
-              cloudHosted={cloudHosted}
-              cloudEnrolled={cloudEnrolled}
-              serverStatus={nodes.server}
-              hasWorkingLocalStore={hasWorkingLocalStore}
-              nodeUsage={nodeUsage}
-              quotaBytes={quotaBytes}
-              serverNodeId={serverNodeId}
-              onSwitch={switchToServer}
-              onRemove={removeServer}
-            />
-          ))}
+          .map(server =>
+            sameOrigin(server, unhostedServer) ? (
+              offerInList && (
+                <CloudServerOffer
+                  key={server}
+                  tagline={cloudServerTagline}
+                  points={cloudServerPoints}
+                  upgrade={cloudServerUpgrade}
+                />
+              )
+            ) : (
+              <ServerCard
+                key={server}
+                server={server}
+                status={status}
+                managedInfo={managedInfo}
+                cloudHosted={cloudHosted}
+                cloudEnrolled={cloudEnrolled}
+                serverStatus={nodes.server}
+                hasWorkingLocalStore={hasWorkingLocalStore}
+                nodeUsage={nodeUsage}
+                quotaBytes={quotaBytes}
+                onSwitch={switchToServer}
+                onRemove={removeServer}
+              />
+            ),
+          )}
 
         {/* Other browsers linked over WebRTC, counted as one card. */}
         {browserPeers && (
@@ -2488,10 +2412,6 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
                 ? 'Connected to 1 browser'
                 : `Connected to ${browserPeers.browsers} browsers`
             }
-            facts={[
-              browserPeers.relayed > 0 && `${browserPeers.relayed} relayed`,
-              'Peer-to-peer for this drive',
-            ]}
           />
         )}
 
@@ -2527,19 +2447,11 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
                   {peerSyncing ? 'Syncing…' : 'Sync now'}
                 </NodeAction>
               }
-              subtitle='Paired device · activity across all drives'
-              facts={[
+              subtitle={
                 lastSynced
                   ? `Synced ${formatTimeAgo(new Date(lastSynced)) ?? 'just now'}`
-                  : 'Not synced yet',
-                // Only what this side actually counted — the accepting node
-                // answers frames through the engine and does not tally what
-                // it served, and a fabricated 0 would be the same lie this
-                // is meant to remove.
-                reported?.lastSent !== undefined && `sent ${reported.lastSent}`,
-                reported?.lastReceived !== undefined &&
-                  `received ${reported.lastReceived}`,
-              ]}
+                  : 'Not synced yet'
+              }
               footer={
                 <NodeActionSubtle onClick={() => removePeer(peer.nodeId)}>
                   Remove
@@ -2551,8 +2463,9 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
 
         {/* Devices paired with the server this browser reads from — a phone
               that scanned the code. The server reports them; this tab only
-              shows them. */}
-        {serverPeers.map(peer => {
+              shows them. In the desktop app: devices that connected to this
+              one by themselves. */}
+        {reportedPeers.map(peer => {
           const raw = nodeDidToRaw(peer.nodeId);
           const name =
             peer.deviceName ?? (raw ? `${raw.slice(0, 12)}…` : peer.nodeId);
@@ -2568,26 +2481,23 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
                 label: peer.live ? 'Connected' : 'Offline',
               }}
               controls={
-                <NodeAction onClick={() => disconnectServerPeer(peer.nodeId)}>
-                  Disconnect
-                </NodeAction>
+                // It would connect again by itself.
+                isNode ? undefined : (
+                  <NodeAction onClick={() => disconnectServerPeer(peer.nodeId)}>
+                    Disconnect
+                  </NodeAction>
+                )
               }
-              subtitle={`Paired with ${serverLabel(status.serverUrl ?? '')}`}
-              facts={[
-                // "Connected" only says a socket is open. Say when data last
-                // actually moved, so a link that is up but carrying nothing
-                // is distinguishable from a healthy one.
+              // "Connected" only says a socket is open, so say when data last
+              // moved.
+              subtitle={
                 peer.lastSeen
                   ? `Synced ${formatTimeAgo(new Date(peer.lastSeen)) ?? 'just now'}`
-                  : 'Not synced yet',
-                // What that sync moved. Deliberately the last pass, not a
-                // lifetime total — see `KnownPeer::last_sent`.
-                !!peer.lastSeen &&
-                  (peer.lastSent !== undefined ||
-                    peer.lastReceived !== undefined) &&
-                  `sent ${peer.lastSent ?? 0}, received ${peer.lastReceived ?? 0}`,
-              ]}
-              nodeId={peer.nodeId}
+                  : // An unpaired device has no record of its last sync.
+                    isNode
+                    ? undefined
+                    : 'Not synced yet'
+              }
             />
           );
         })}
@@ -2611,8 +2521,18 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         <DevSummary>Developer</DevSummary>
 
         <DevGrid>
-          {/* Node ID now lives on the server card / "This device" — it's
-                node identity, not a developer detail. */}
+          {isNode && localNodeId && (
+            <NodeIdRow
+              label='Node ID of this device'
+              nodeId={rawToNodeDid(localNodeId)}
+            />
+          )}
+          {showServerConn && serverNodeId && (
+            <NodeIdRow
+              label='Node ID of the server'
+              nodeId={rawToNodeDid(serverNodeId)}
+            />
+          )}
           <DevRow>
             <DetailLabel>Local database</DetailLabel>
             <LocalDbControl
@@ -2945,22 +2865,7 @@ const PlanLabel = styled.span`
 `;
 
 const ProviderService = styled(ServiceSection)`
-  display: flex;
-  align-items: flex-start;
-  gap: 0.9rem;
-  padding: 0.9rem 1rem;
-  border-top: 1px solid ${p => `${p.theme.colors.main}33`};
-  min-width: 0;
-
-  /* A connection row is one ellipsised line because a server origin has no
-     useful second line. These rows explain a service, so their text wraps —
-     otherwise the recovery row trails off mid-sentence. */
-  p,
-  span {
-    overflow: visible;
-    text-overflow: clip;
-    white-space: normal;
-  }
+  ${providerRowCss}
 `;
 
 /** One gap between every card in the list, whatever kind of card it is. */
@@ -3056,24 +2961,10 @@ const PendingCount = styled.span`
 
 const cardBase = cardSurface;
 
-/** The "This device" card. Same surface as the rest of the list — it is one
- *  of the devices, not a different kind of object. */
-const NodeIdRow = styled.div`
-  display: flex;
-  align-items: baseline;
-  gap: 0.5rem;
-  margin-top: 0.35rem;
-  font-size: 0.75rem;
-`;
-
-const NodeIdLabel = styled.span`
-  color: ${p => p.theme.colors.textLight};
-  flex-shrink: 0;
-`;
-
 const NodeIdValue = styled.button`
   font-family: monospace;
   font-size: 0.75rem;
+  text-align: start;
   color: ${p => p.theme.colors.text};
   background: none;
   border: none;
@@ -3109,12 +3000,6 @@ const ConnCard = styled.div<{ $provider?: boolean }>`
 const LocalDriveNotice = styled.div`
   ${cardBase}
   margin-bottom: 1.5rem;
-`;
-
-const ConnNote = styled.p`
-  margin: 0;
-  color: ${p => p.theme.colors.textLight};
-  font-size: 0.82rem;
 `;
 
 const ConnBody = styled.div`
@@ -3169,9 +3054,7 @@ const ConnTitle = styled.span`
 const ConnSub = styled.span`
   color: ${p => p.theme.colors.textLight};
   font-size: 0.82rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-wrap: pretty;
 `;
 
 const ConnMeta = styled.span`
@@ -3198,7 +3081,7 @@ const ConnError = styled.div`
 const ConnActions = styled.div`
   display: flex;
   align-items: center;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
   margin-top: 0.5rem;
   flex-wrap: wrap;
 `;
@@ -3246,21 +3129,13 @@ const StatusPill = styled.span<{ $status: NodeStatus }>`
   }
 `;
 
-const EmptyConnections = styled.div`
-  padding: 1rem 1.1rem;
+const EmptyConnections = styled.p`
+  margin: 0;
+  padding: 0.9rem 1rem;
   border-radius: ${p => p.theme.radius};
   background: ${p => p.theme.colors.bg1};
-  margin-bottom: 0.8rem;
-
-  p {
-    margin: 0;
-    color: ${p => p.theme.colors.textLight};
-    font-size: 0.88rem;
-  }
-
-  p + p {
-    margin-top: 0.4rem;
-  }
+  color: ${p => p.theme.colors.textLight};
+  font-size: ${CARD_SUB_FONT};
 `;
 
 // --- Developer disclosure ---

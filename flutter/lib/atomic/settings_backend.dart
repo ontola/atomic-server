@@ -58,7 +58,7 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
       };
 
   @override
-  Future<shared.ProfilePicture?> Function() get pickProfilePicture =>
+  Future<shared.ProfilePicture?> Function(BuildContext context) get pickProfilePicture =>
       pickProfileImage;
 
   @override

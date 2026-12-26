@@ -125,9 +125,9 @@ class _Backend extends shared.AtomicSettingsBackend {
             }
           : null;
   @override
-  Future<shared.ProfilePicture?> Function()? get pickProfilePicture =>
-      editable && toPick != null
-          ? () async {
+  Future<shared.ProfilePicture?> Function(BuildContext context)?
+      get pickProfilePicture => editable && toPick != null
+          ? (_) async {
               picks++;
               return toPick;
             }
@@ -455,6 +455,33 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.savedPicture?.name, 'me.png');
     expect(backend.removedPicture, isNull);
+  });
+
+  testWidgets('tapping the picture picks one too', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final backend = _Backend(editable: true)
+      ..toPick = shared.ProfilePicture(
+          name: 'me.png', mimeType: 'image/png', bytes: _png);
+    await tester.pumpWidget(_app(SyncScreen(
+      backend: backend,
+      loadAccount: (_) async => null,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit profile'));
+    await tester.pumpAndSettle();
+    final picture = find.byKey(const Key('profile-picture'));
+    expect(
+        tester.getSemantics(picture),
+        isSemantics(
+            label: 'Add photo',
+            isButton: true,
+            isEnabled: true,
+            hasTapAction: true));
+    await tester.tap(picture);
+    await tester.pumpAndSettle();
+    expect(backend.picks, 1);
+    expect(tester.getSemantics(picture), isSemantics(label: 'Change photo'));
+    semantics.dispose();
   });
 
   testWidgets('Remove photo is saved as removing the picture', (tester) async {

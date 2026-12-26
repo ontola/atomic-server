@@ -25,7 +25,9 @@ const state = vi.hoisted(() => ({
   inTauri: false,
   requested: [] as (string | undefined)[],
   awaitLink: vi.fn((): Promise<string> => new Promise(() => undefined)),
-  signInWithAgent: vi.fn(async () => true),
+  signInWithIdentity: vi.fn(
+    async (_agent?: unknown): Promise<string> => 'signed-in',
+  ),
   redeem: vi.fn(async (..._args: unknown[]) => true),
   account: null as null | { email: string; fresh_sign_in?: boolean },
   sendLink: vi.fn(
@@ -49,7 +51,7 @@ vi.mock('../../helpers/managed/accountProviders', async original => ({
   getAccountProviders: async () => state.providers,
 }));
 vi.mock('../../helpers/managed/agentSession', () => ({
-  signInAccountWithAgent: state.signInWithAgent,
+  signInWithIdentity: state.signInWithIdentity,
 }));
 vi.mock('../../helpers/managed/deviceLink', async original => ({
   parseAccountReturn: (
@@ -91,7 +93,7 @@ afterEach(() => {
   state.inTauri = false;
   state.requested = [];
   state.awaitLink.mockClear();
-  state.signInWithAgent.mockClear();
+  state.signInWithIdentity.mockReset().mockResolvedValue('signed-in');
   state.sendLink.mockReset().mockResolvedValue(LINK_ONLY);
   state.redeemCode.mockReset().mockResolvedValue(undefined);
   state.openExternal.mockClear();
@@ -272,8 +274,21 @@ it('signs in with a secret without opening the browser', async () => {
   );
   expect(onSignedIn).not.toHaveBeenCalled();
 
+  // Two different things: the service knows no such account, or did not say.
+  state.signInWithIdentity.mockResolvedValueOnce('unlinked');
   await submit(secret);
-  expect(state.signInWithAgent).toHaveBeenCalledOnce();
+  expect(screen.getByRole('alert').textContent).toContain(
+    'No atomic.place account uses this secret yet',
+  );
+  state.signInWithIdentity.mockResolvedValueOnce('unavailable');
+  await submit(secret);
+  expect(screen.getByRole('alert').textContent).toContain(
+    'could not check this secret',
+  );
+  expect(onSignedIn).not.toHaveBeenCalled();
+
+  await submit(secret);
+  expect(state.signInWithIdentity).toHaveBeenCalledTimes(3);
   expect(onSignedIn).toHaveBeenCalledOnce();
   expect(state.requested).toEqual([]);
   expect(state.openExternal).not.toHaveBeenCalled();

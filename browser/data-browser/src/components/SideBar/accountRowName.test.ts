@@ -6,31 +6,26 @@ it('calls an unlinked identity a guest when there is no portal to ask', () => {
   expect(
     fallbackAccountName({
       loading: false,
-      hasAccount: undefined,
       linked: false,
     }),
   ).toBe('Guest');
 });
 
 it('calls it a guest when the check settled with no account', () => {
-  expect(
-    fallbackAccountName({ loading: false, hasAccount: false, linked: false }),
-  ).toBe('Guest');
+  expect(fallbackAccountName({ loading: false, linked: false })).toBe('Guest');
 });
 
 it('shows the account address for a linked identity or account session', () => {
   expect(
     fallbackAccountName({
       loading: false,
-      hasAccount: true,
-      linked: false,
+      linked: true,
       email: 'a@b.com',
     }),
   ).toBe('a@b.com');
   expect(
     fallbackAccountName({
       loading: false,
-      hasAccount: undefined,
       linked: true,
       email: 'a@b.com',
     }),
@@ -38,13 +33,10 @@ it('shows the account address for a linked identity or account session', () => {
 });
 
 it('says Account when a linked identity has no known address', () => {
-  expect(
-    fallbackAccountName({ loading: false, hasAccount: true, linked: false }),
-  ).toBe('Account');
+  expect(fallbackAccountName({ loading: false, linked: true })).toBe('Account');
   expect(
     fallbackAccountName({
       loading: false,
-      hasAccount: undefined,
       linked: true,
       email: 'acct_1234',
     }),
@@ -61,7 +53,6 @@ it('does not show an address to a guest', () => {
   expect(
     fallbackAccountName({
       loading: false,
-      hasAccount: false,
       linked: false,
       email: 'a@b.com',
     }),
@@ -69,7 +60,5 @@ it('does not show an address to a guest', () => {
 });
 
 it('shows nothing while the profile loads', () => {
-  expect(
-    fallbackAccountName({ loading: true, hasAccount: false, linked: false }),
-  ).toBe('');
+  expect(fallbackAccountName({ loading: true, linked: false })).toBe('');
 });

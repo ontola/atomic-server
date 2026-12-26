@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('@tomic/lib', () => ({
   StoreEvents: { AgentChanged: 'agent' },
+  DATABASE_HELD_ERROR_NAME: 'DatabaseHeldError',
   perfSpan: () => () => {},
   ClientDbWorker: class {
     ready = Promise.withResolvers<void>();

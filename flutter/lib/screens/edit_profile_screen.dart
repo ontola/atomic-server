@@ -20,7 +20,8 @@ class EditProfileScreen extends StatefulWidget {
 
   /// Lets the person pick a picture; null when they cancel. Null here: the
   /// picture cannot be changed.
-  final Future<shared.ProfilePicture?> Function()? pickPicture;
+  final Future<shared.ProfilePicture?> Function(BuildContext context)?
+      pickPicture;
 
   /// Starts typing in the name field, with the present name selected.
   final bool editName;
@@ -58,7 +59,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final pick = widget.pickPicture;
     if (pick == null || _saving) return;
     try {
-      final picture = await pick();
+      final picture = await pick(context);
       if (picture == null || !mounted) return;
       setState(() {
         _picked = picture;
@@ -121,6 +122,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final photoLabel = _hasPicture ? t('Change photo') : t('Add photo');
     final canSave = _name.text.trim().isNotEmpty && !_saving;
     return Scaffold(
       backgroundColor: c.bgBody,
@@ -139,16 +141,43 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         padding: const EdgeInsets.all(16),
         children: [
           Center(
-            child: ProfileAvatar(
-              key: ValueKey(_picked ?? _removed),
-              name: _name.text,
-              imageUrl:
-                  _picked != null || _removed ? null : widget.agent.imageUrl,
-              imageBytes: _picked != null
-                  ? _picked!.bytes
-                  : (_removed ? null : widget.agent.imageBytes),
-              emoji: widget.agent.emoji,
-              radius: 44,
+            child: Stack(
+              children: [
+                ExcludeSemantics(
+                  excluding: widget.pickPicture != null,
+                  child: ProfileAvatar(
+                    key: ValueKey(_picked ?? _removed),
+                    name: _name.text,
+                    imageUrl: _picked != null || _removed
+                        ? null
+                        : widget.agent.imageUrl,
+                    imageBytes: _picked != null
+                        ? _picked!.bytes
+                        : (_removed ? null : widget.agent.imageBytes),
+                    emoji: widget.agent.emoji,
+                    radius: 44,
+                  ),
+                ),
+                if (widget.pickPicture != null)
+                  // Over the picture, which would hide the ink.
+                  Positioned.fill(
+                    child: MergeSemantics(
+                      child: Semantics(
+                        button: true,
+                        enabled: !_saving,
+                        label: photoLabel,
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: InkWell(
+                            key: const Key('profile-picture'),
+                            customBorder: const CircleBorder(),
+                            onTap: _saving ? null : _pick,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           if (widget.pickPicture != null) ...[
@@ -162,7 +191,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                   style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
                   onPressed: _saving ? null : _pick,
                   icon: const Icon(Icons.photo_outlined, size: 20),
-                  label: Text(_hasPicture ? t('Change photo') : t('Add photo')),
+                  label: Text(photoLabel),
                 ),
                 if (_hasPicture)
                   TextButton.icon(

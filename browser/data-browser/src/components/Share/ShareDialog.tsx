@@ -39,12 +39,11 @@ import { useIsPrivateDrive } from '@hooks/useIsPrivateDrive';
 import { useInheritedRights } from '../../routes/Share/useInheritedRights';
 import { HostingHint } from '../HostingHint';
 import { getAccountServiceUrl } from '../../helpers/managed/cloudSync';
-import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
+import { useAccountState } from '../../hooks/useAccountState';
 import {
   accountAddress,
   getManagedAccount,
 } from '../../helpers/managed/session';
-import { useIsLinkedToAccount } from '@hooks/useIsLinkedToAccount';
 import { isEmbedded } from '../../helpers/embedMode';
 import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
 import { sendShareInvites } from '../../helpers/managed/shareInvites';
@@ -211,8 +210,8 @@ function ShareOverview({
   classLabel: string;
   onDone: () => void;
 }): JSX.Element {
-  const hasAccount = useHasManagedAccount() === true;
-  const accountLinked = useIsLinkedToAccount();
+  const accountState = useAccountState();
+  const hasAccount = accountState.status === 'signed-in';
   const isPrivateDrive = useIsPrivateDrive(resource.subject);
   const store = useStore();
   const isDrive = resource.hasClasses(server.classes.drive);
@@ -442,20 +441,17 @@ function ShareOverview({
             </>
           )}
           {err && <ErrorLook>{err.message}</ErrorLook>}
-          {canWrite &&
-            !hasAccount &&
-            !accountLinked &&
-            getAccountServiceUrl() && (
-              <Button
-                subtle
-                onClick={() => {
-                  onDone();
-                  openSaveWorkDialog();
-                }}
-              >
-                Register with email
-              </Button>
-            )}
+          {canWrite && !accountState.linked && getAccountServiceUrl() && (
+            <Button
+              subtle
+              onClick={() => {
+                onDone();
+                openSaveWorkDialog();
+              }}
+            >
+              Register with email
+            </Button>
+          )}
         </Stack>
       </Dialog.Content>
       <Actions>

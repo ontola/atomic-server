@@ -61,6 +61,7 @@ import Markdown from '../../components/datatypes/Markdown';
 import { Detail } from '../../components/Detail';
 import { Spinner } from '../../components/Spinner';
 import { editURL } from '../../helpers/navigation';
+import { otherDesktopServer } from '../../helpers/managed/desktopDrive';
 import { formatCompactDateTime } from '../../helpers/dates/compactDateTime';
 import { ResourceInline } from '../ResourceInline';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
@@ -1560,6 +1561,10 @@ export function useChatMessages(
     threadDrive ??
     (classes.includes(server.classes.drive) ? subject : undefined);
 
+  // In the desktop app a chat can be on another server than the open drive, and
+  // only that one lists its messages.
+  const chatServer = otherDesktopServer(store, drive ?? subject);
+
   const { collection, ready, invalidateCollection } = useCollection(
     {
       property,
@@ -1569,9 +1574,19 @@ export function useChatMessages(
       sort_desc: false,
       drive,
     },
-    { pageSize: CHAT_PAGE_SIZE, preferServer: true },
+    {
+      pageSize: CHAT_PAGE_SIZE,
+      preferServer: true,
+      server: chatServer,
+    },
   );
-  const logPages = useChatLogPages(property, subject, drive, !sealed);
+  const logPages = useChatLogPages(
+    property,
+    subject,
+    drive,
+    !sealed,
+    chatServer,
+  );
   // Entries are not properties: an entry from another tab or agent, or one
   // added here changes the page’s Loro version.
   const revision = useChatLogRevision(view.loadedPages);
@@ -1708,7 +1723,7 @@ export function useChatMessages(
   ) => {
     const known = pagesReady
       ? pages
-      : await queryPages(store, property, subject, drive);
+      : await queryPages(store, property, subject, drive, chatServer);
 
     await appendToChatLog(store, {
       parent,

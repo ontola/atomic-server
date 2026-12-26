@@ -1,6 +1,9 @@
 import { useResource } from '@tomic/react';
 import type { JSX } from 'react';
-import { useConversations } from '../../helpers/conversations/useConversations';
+import {
+  useConversations,
+  useConversationsNotice,
+} from '../../helpers/conversations/useConversations';
 import { ConversationIcon } from '../../views/Conversation/ConversationIcon';
 import { ConversationTitle } from '../../views/Conversation/ConversationTitle';
 import {
@@ -21,6 +24,7 @@ export function MessagesPanel({
   onItemClick,
 }: MessagesPanelProps): JSX.Element {
   const conversations = useConversations();
+  const notice = useConversationsNotice();
 
   return (
     <SideBarPanel
@@ -29,8 +33,11 @@ export function MessagesPanel({
       initialHeight={200}
       data-testid='messages-panel'
     >
+      {/* Why, and Retry, are on the Messages page. */}
       {conversations.length === 0 && (
-        <PanelNotice>No messages yet.</PanelNotice>
+        <PanelNotice>
+          {notice ? notice.issues[0].summary : 'No messages yet.'}
+        </PanelNotice>
       )}
       {conversations.map(subject => (
         <ConversationLink

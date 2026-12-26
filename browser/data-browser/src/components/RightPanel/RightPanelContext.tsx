@@ -12,6 +12,7 @@ import React, {
 import {
   closePanelState,
   emptyPanelState,
+  panelStateFor,
   updatePanelState,
   type RightPanelId,
 } from './panelState';
@@ -23,12 +24,16 @@ import { RightPanelContext } from '@tomic/resource-ui/context/RightPanelContext'
 export { useRightPanel } from '@tomic/resource-ui/context/RightPanelContext';
 
 export const RightPanelProvider: React.FC<
-  React.PropsWithChildren<{ scope: string }>
-> = ({ children, scope }) => {
+  React.PropsWithChildren<{
+    scope: string;
+    /** `scope` as it is while the drive is not known yet. */
+    undecidedScope?: string;
+  }>
+> = ({ children, scope, undecidedScope }) => {
   // Open panels are transient context, not a browser preference. Persisting only
   // the panel ID resurrected empty meeting drawers after a new session.
   const [state, setState] = useState(() => emptyPanelState(scope));
-  const current = state.scope === scope ? state : emptyPanelState(scope);
+  const current = panelStateFor(state, scope, undecidedScope);
   if (state.scope !== scope) setState(current);
   const { activePanel, selectedMeeting, commentSubject } = current;
   const { setSideBarLocked } = useSettings();

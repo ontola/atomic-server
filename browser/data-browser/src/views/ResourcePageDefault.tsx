@@ -2,6 +2,8 @@ import {
   useCreatedBy,
   useCreatedAt,
   useCanWrite,
+  useResource,
+  useTitle,
   core,
   type Resource,
 } from '@tomic/react';
@@ -9,6 +11,8 @@ import { lazy, useState } from 'react';
 import { useIsTaskRow } from '@tomic/resource-ui/hooks/useTaskDone';
 import { styled } from 'styled-components';
 import AllProps from '@tomic/resource-ui/components/AllProps';
+import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
+import { useItemTask } from '../components/MyTasks/useTaskLink';
 import { ClassDetail } from '../components/ClassDetail';
 import { ContainerNarrow } from '../components/Containers';
 import { ResourcePageProps } from './ResourcePage';
@@ -55,6 +59,28 @@ export function ResourcePageDefault({
   const createdAt = useCreatedAt(resource);
   const inlineAffordances = useInlineTitleAffordances();
   const [iconPickerOpen, setIconPickerOpen] = useState<boolean>();
+
+  const itemTask = useItemTask(resource);
+
+  if (itemTask) {
+    return (
+      <ContainerNarrow>
+        <Column gap='1.25rem'>
+          <h1>{itemTask.title}</h1>
+          <TaskFields
+            resource={resource}
+            partOf={
+              itemTask.linkTo && (
+                <AtomicLink path={itemTask.path}>
+                  <ResourceTitle subject={itemTask.linkTo} />
+                </AtomicLink>
+              )
+            }
+          />
+        </Column>
+      </ContainerNarrow>
+    );
+  }
 
   if (isTask) {
     return (
@@ -114,6 +140,12 @@ export function ResourcePageDefault({
       )}
     </>
   );
+}
+
+function ResourceTitle({ subject }: { subject: string }) {
+  const [title] = useTitle(useResource(subject));
+
+  return <>{title}</>;
 }
 
 const Header = styled(Column)`

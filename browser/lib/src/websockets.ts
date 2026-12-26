@@ -17,7 +17,7 @@ import {
   emitSubjectForCaps,
 } from './subject.js';
 import { Resource } from './resource.js';
-import type { ClientDbWorker } from './client-db.js';
+import type { StoreDatabase } from './client-db.native.js';
 import { recordServerVersionFromWsProtocol } from './serverCapabilities.js';
 import { StoreEvents, type Store, type DriveSyncSession } from './store.js';
 import type { DriveItem } from './local-drive-copy.js';
@@ -145,7 +145,7 @@ function takePending<T, Context>(
 }
 
 interface BackgroundDatabaseContext {
-  db: ClientDbWorker;
+  db: StoreDatabase;
   agent: string | undefined;
   signal: AbortSignal;
   stopWaiting?: () => void;
@@ -2932,7 +2932,7 @@ export class WSClient {
     if (entries.length > 0) {
       // Our retained envelopes ride with the snapshots, so the server can
       // attribute history it never saw applied live.
-      const envelopes = clientDb
+      const envelopes = clientDb?.envelopesFor
         ? await clientDb.envelopesFor(entries.map(e => e.subject))
         : {};
       if (!current()) return;

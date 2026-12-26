@@ -124,3 +124,48 @@ it('uses frequent opens only for similar title hits, before limiting the list', 
     rankSearchHits('body', hits, () => undefined, Infinity, opens).listed,
   ).toEqual(hits);
 });
+
+it('ranks another drive above resources, except those with the exact title', () => {
+  const names = new Map([
+    ['doc-exact', 'Work'],
+    ['doc-prefix', 'Work plan'],
+    ['doc-visited', 'Work notes'],
+    ['drive-word', 'My work'],
+    ['drive-prefix', 'Workspace'],
+    ['drive-inside', 'Homework'],
+    ['drive-body', 'Family'],
+  ]);
+  const rank = (query: string) =>
+    rankSearchHits(
+      query,
+      [...names.keys()],
+      id => names.get(id),
+      Infinity,
+      new Map([['doc-visited', 50]]),
+      id => id.startsWith('drive'),
+    ).listed;
+
+  expect(rank('work')).toEqual([
+    'doc-exact',
+    'drive-prefix',
+    'drive-word',
+    'doc-visited',
+    'doc-prefix',
+    'drive-inside',
+    'drive-body',
+  ]);
+
+  names.set('drive-prefix', 'Work');
+  expect(rank('work').slice(0, 2)).toEqual(['drive-prefix', 'doc-exact']);
+});
+
+it('breaks ties between drives by visits and boosts before limiting the list', () => {
+  const docs = Array.from({ length: 20 }, (_, i) => 'Team doc ' + i);
+  const drives = ['Team A', 'Team B'];
+  const isDrive = (id: string) => drives.includes(id);
+  const visits = new Map([['Team B', 3]]);
+  expect(
+    rankSearchHits('team', [...docs, ...drives], id => id, 3, visits, isDrive)
+      .listed,
+  ).toEqual(['Team B', 'Team A', 'Team doc 0']);
+});

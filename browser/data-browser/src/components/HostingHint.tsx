@@ -1,7 +1,6 @@
 import { useEffect, useState, type JSX } from 'react';
 import { styled } from 'styled-components';
 import { Price } from '../helpers/cloudServerPrice';
-import { getCloudServerPrice } from '../helpers/managed/accountProviders';
 import { hasManagedApi } from '../helpers/managed/api';
 import {
   driveHasCloudEnrollment,
@@ -9,12 +8,11 @@ import {
 } from '../helpers/managed/cloudSync';
 import { cloudServerSalesUrl } from '../helpers/driveBillingUrl';
 import { openExternal } from '../helpers/openExternal';
+import { useCloudServerPrice } from '../hooks/useCloudServerPrice';
 
 export type HostingHintReason =
-  | 'no-always-on-device'
   | 'peer-limit'
   | 'own-server'
-  | 'new-device'
   | 'no-local-storage'
   | 'invited-people';
 
@@ -34,21 +32,17 @@ export function HostingHint({
   driveName?: string;
 }): JSX.Element | null {
   const service = getAccountServiceUrl();
-  const [price, setPrice] = useState<string>();
+  const price = useCloudServerPrice(service);
   const amount = price ? <Price value={price} /> : null;
   const [hosted, setHosted] = useState(false);
 
   useEffect(() => {
-    if (!service) return;
+    if (!service || !drive || !hasManagedApi()) return;
 
     let live = true;
-    void getCloudServerPrice(service).then(p => live && setPrice(p));
-
-    if (drive && hasManagedApi()) {
-      driveHasCloudEnrollment(drive)
-        .then(has => live && setHosted(has))
-        .catch(() => undefined);
-    }
+    driveHasCloudEnrollment(drive)
+      .then(has => live && setHosted(has))
+      .catch(() => undefined);
 
     return () => {
       live = false;
@@ -56,19 +50,11 @@ export function HostingHint({
   }, [service, drive]);
 
   const copy: Record<HostingHintReason, [text: string, link: string]> = {
-    'no-always-on-device': [
-      'Nothing keeps this drive online while your devices are off.',
-      'Get an always-on server',
-    ],
     'peer-limit': [
       'Browser sync has reached its limit of peer connections.',
       'Keep everyone in sync with a Cloud Server',
     ],
     'own-server': ['Want a server of your own?', 'Get one hosted'],
-    'new-device': [
-      'Free browser sync is meant for small groups of up to 4 people.',
-      'For more people, use a Cloud Server',
-    ],
     'no-local-storage': [
       'A Cloud Server keeps your drives online, so any browser can open them.',
       'Get a Cloud Server',

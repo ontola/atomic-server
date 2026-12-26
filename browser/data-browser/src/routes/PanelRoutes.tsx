@@ -1,10 +1,11 @@
 import { createRoute } from '@tanstack/react-router';
 import { core, urls } from '@tomic/react';
-import { useEffect } from 'react';
+import { useEffect, type ComponentProps } from 'react';
 import { useAISettings } from '../components/AI/AISettingsContext';
 import { useAISidebar } from '../components/AI/AISidebarContext';
 import { Dialog, useDialog } from '../components/Dialog';
 import { Main } from '../components/Main';
+import { DriveLoadNotice } from '../components/Drives/DriveLoadNotice';
 import {
   PanelPage,
   PanelList,
@@ -26,7 +27,10 @@ import { useOntologies } from '../components/SideBar/OntologySideBar/OntologiesP
 import { Panel } from '../components/SideBar/usePanelList';
 import { showWebAI } from '../embed/settings';
 import { useSettings } from '../helpers/AppSettings';
-import { useConversations } from '../helpers/conversations/useConversations';
+import {
+  useConversations,
+  useConversationsNotice,
+} from '../helpers/conversations/useConversations';
 import { useNavigateWithTransition } from '../hooks/useNavigateWithTransition';
 import { usePrivateDrive } from '../hooks/usePrivateDrive';
 import { usePrivateDriveList } from '../hooks/usePrivateDriveList';
@@ -40,6 +44,7 @@ function ResourcePanel({
   subjects,
   drive,
   empty,
+  notice,
   create,
 }: {
   panel: Panel;
@@ -47,6 +52,8 @@ function ResourcePanel({
   /** The drive all subjects are in, when that is known. */
   drive?: string;
   empty: string;
+  /** Why the subjects are not known. Shown while there are none. */
+  notice?: ComponentProps<typeof DriveLoadNotice>;
   create?: React.ReactNode;
 }) {
   const search = usePanelSearch();
@@ -67,6 +74,7 @@ function ResourcePanel({
   // A conversation has a row of its own for one that did not load.
   const failures = usePanelFailures(messages ? [] : (subjects ?? []), drive);
   const items = results.filter(subject => !failures.failed.includes(subject));
+  const unknown = subjects?.length ? undefined : notice;
 
   return (
     <Main>
@@ -81,7 +89,7 @@ function ResourcePanel({
           loading={!subjects}
           empty={
             // Nothing could be read, which is not the same as nothing there.
-            failures.failed.length && !search.term ? undefined : (
+            unknown || (failures.failed.length && !search.term) ? undefined : (
               <PanelEmpty search={search} title={empty} />
             )
           }
@@ -92,6 +100,7 @@ function ResourcePanel({
             </PanelResourceRow>
           )}
         </PanelList>
+        {unknown && <DriveLoadNotice {...unknown} />}
         <PanelFailures {...failures} />
       </PanelPage>
     </Main>
@@ -152,6 +161,7 @@ function AIChatsPage() {
 
 function MessagesPage() {
   const conversations = useConversations();
+  const notice = useConversationsNotice();
   const [dialog, show, close, visible] = useDialog();
   const compose = MessagesRoute.useSearch({ select: search => search.new });
   const navigate = MessagesRoute.useNavigate();
@@ -170,6 +180,7 @@ function MessagesPage() {
         panel={Panel.Messages}
         subjects={conversations}
         empty='No messages yet.'
+        notice={notice}
         create={<PanelCreate onClick={() => show()}>New message</PanelCreate>}
       />
       <Dialog {...dialog} width='30rem'>

@@ -327,7 +327,7 @@ test('Sync does not claim an unreadable drive is cached or on another device', a
   await expect(
     page.getByText('Local copy not confirmed', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText(/Drive cached locally/)).toBeHidden();
+  await expect(page.getByText('Has this drive', { exact: true })).toBeHidden();
   await expect
     .soft(page.getByText('Your data is on another device', { exact: true }))
     .toBeHidden();

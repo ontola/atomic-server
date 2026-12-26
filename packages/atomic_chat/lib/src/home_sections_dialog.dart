@@ -29,7 +29,7 @@ Future<void> showHomeSectionsDialog(
   required ValueChanged<HomeLayout> onChanged,
   required bool split,
 }) {
-  final body = _HomeSectionsBody(initial: layout(), onChanged: onChanged);
+  final body = _HomeSectionsBody(layout: layout, onChanged: onChanged);
   if (split) {
     return showDialog<void>(
       context: context,
@@ -50,18 +50,21 @@ Future<void> showHomeSectionsDialog(
 }
 
 class _HomeSectionsBody extends StatefulWidget {
-  final HomeLayout initial;
+  final HomeLayout Function() layout;
   final ValueChanged<HomeLayout> onChanged;
-  const _HomeSectionsBody({required this.initial, required this.onChanged});
+  const _HomeSectionsBody({required this.layout, required this.onChanged});
 
   @override
   State<_HomeSectionsBody> createState() => _HomeSectionsBodyState();
 }
 
 class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
-  late HomeLayout _layout = widget.initial;
+  late HomeLayout _layout = widget.layout();
 
-  void _set(HomeLayout l) {
+  /// Changes the layout as it is now: another device may have changed it
+  /// since this opened.
+  void _set(HomeLayout Function(HomeLayout now) change) {
+    final l = change(widget.layout());
     setState(() => _layout = l);
     widget.onChanged(l);
   }
@@ -88,7 +91,7 @@ class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
                       fontWeight: FontWeight.w600)),
               Wrap(children: [
                 TextButton(
-                  onPressed: () => _set(_layout.reset()),
+                  onPressed: () => _set((l) => l.reset()),
                   child: Text(tOf(context)('Reset to default')),
                 ),
                 TextButton(
@@ -103,7 +106,7 @@ class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
           child: ReorderableListView(
             shrinkWrap: true,
             buildDefaultDragHandles: false,
-            onReorderItem: (a, b) => _set(_layout.reorder(a, b)),
+            onReorderItem: (a, b) => _set((l) => l.reorder(a, b)),
             children: [
               for (var i = 0; i < _layout.order.length; i++)
                 _row(_layout.order[i], i, c),
@@ -123,12 +126,13 @@ class _HomeSectionsBodyState extends State<_HomeSectionsBody> {
         height: 48,
         child: InkWell(
           mouseCursor: WidgetStateMouseCursor.clickable,
-          onTap: () => _set(_layout.setHidden(s, on)),
+          onTap: () => _set((l) => l.setHidden(s, on)),
           child: Row(children: [
             const SizedBox(width: 8),
             Checkbox(
               value: on,
-              onChanged: (v) => _set(_layout.setHidden(s, !(v ?? false))),
+              onChanged: (v) =>
+                  _set((l) => l.setHidden(s, !(v ?? false))),
             ),
             Icon(homeSectionIcon(s), size: 22, color: c.textSecondary),
             const SizedBox(width: 12),

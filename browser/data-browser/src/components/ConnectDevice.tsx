@@ -37,7 +37,7 @@ interface ConnectDeviceProps {
   /** The address a browser tab reads from, named when showing its code. */
   serverName: string;
   onAddServer: (url: string) => void;
-  /** Smaller and quieter for a dialog: no explanatory note, a smaller QR. */
+  /** Smaller and quieter for a dialog: a smaller QR. */
   compact?: boolean;
 }
 
@@ -123,13 +123,6 @@ export function ConnectDevice({
       data-testid='connect-device'
       $embedded={compact}
     >
-      {!compact && (showPairing || canTakeCode) && (
-        <Note>
-          {showPairing
-            ? 'Codes only route. Your key still decides what syncs.'
-            : 'An always-on device has an address. One you carry has a code.'}
-        </Note>
-      )}
       <Card>
         {showPairing && pairNodeDid && (
           <Side data-testid='connect-device-show'>
@@ -152,11 +145,11 @@ export function ConnectDevice({
         {showPairing && pairNodeDid && <Divider aria-hidden />}
         <Side data-testid='connect-device-add'>
           <Label>{canTakeCode ? 'Add a device' : 'Connect a server'}</Label>
-          <Hint>
-            {canTakeCode
-              ? 'Paste a pairing code, or type the address of an always-on device.'
-              : 'Type the address of a server you run, such as https://example.com.'}
-          </Hint>
+          {!canTakeCode && (
+            <Hint>
+              Type the address of a server you run, such as https://example.com.
+            </Hint>
+          )}
           <Form
             onSubmit={e => {
               e.preventDefault();
@@ -211,12 +204,6 @@ const Section = styled.section<{ $embedded?: boolean }>`
   &:focus {
     outline: none;
   }
-`;
-
-const Note = styled.p`
-  margin: 0 0 0.6rem;
-  color: ${p => p.theme.colors.textLight};
-  font-size: 0.82rem;
 `;
 
 /** The halves side by side: one card, not two. */

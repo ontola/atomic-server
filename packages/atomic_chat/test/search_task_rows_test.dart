@@ -96,9 +96,9 @@ void main() {
       await _show(tester, api, query: query);
 
       expect(_row(tester, 'Water').detail,
-          'Garden · 1/2 · Today · Mira, Sam · Home');
-      expect(find.text('Garden'), findsOneWidget);
-      expect(find.text(' · 1/2 · Today · Mira, Sam · Home'), findsOneWidget);
+          'Home · Garden · 1/2 · Today · Mira, Sam');
+      expect(find.text(' · Garden'), findsOneWidget);
+      expect(find.text(' · 1/2 · Today · Mira, Sam'), findsOneWidget);
       expect(_circle(tester, 'Water').value, isFalse);
       expect(_circle(tester, 'Invoice').value, isTrue);
       expect(_row(tester, 'Invoice').detail, 'Home');
