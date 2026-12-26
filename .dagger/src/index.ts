@@ -55,6 +55,8 @@ const TOUCH_WORKSPACE_SOURCES = [
 const SERVER_SHARED_FILES = [
   'browser/data-browser/src/chunks/AppPage/viewClient.js',
   'browser/data-browser/src/chunks/AppPage/checkAnswers.js',
+  'browser/data-browser/src/chunks/AppPage/checkDriver.js',
+  'browser/data-browser/src/chunks/AppPage/appTrySteps.js',
   'browser/data-browser/src/chunks/AppPage/appGuide.md',
   'browser/lib/src/plugin-schema-terms.json',
 ];
@@ -2741,6 +2743,11 @@ export class AtomicServer {
         .withFile(
           '/desktop/tauri.conf.json',
           this.source.file('desktop/tauri.conf.json'),
+        )
+        // ... and runs the script the desktop app puts in every frame.
+        .withFile(
+          '/desktop/src/frame_handles.js',
+          this.source.file('desktop/src/frame_handles.js'),
         )
         // apps.spec.ts reads the app SDK with a plain `readFileSync` at
         // `../../data-browser/src/chunks/AppPage/viewClient.js`; this fresh

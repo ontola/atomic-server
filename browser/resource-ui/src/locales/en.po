@@ -259,6 +259,8 @@ msgstr "Automatically compact the conversation when input tokens exceed this per
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -7558,6 +7560,7 @@ msgstr "The selected model is not in the zero-retention list. Choose another mod
 msgid "<0/> Copy link"
 msgstr "<0/> Copy link"
 
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -8210,11 +8213,14 @@ msgstr "{0} in {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 #: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "Someone"
 msgstr "Someone"
 
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Unread"
 msgstr "Unread"
@@ -13580,6 +13586,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Make someone responsible for this. It shows up in their My tasks."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "Assign to me"
@@ -13625,10 +13632,6 @@ msgstr "Assigned"
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Search people"
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign me"
-msgstr "<0/> Assign me"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."
@@ -17332,10 +17335,6 @@ msgstr "Looking for your servers…"
 msgid "From the drive “{0}”"
 msgstr "From the drive “{0}”"
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
 msgstr "Organize data in rows, boards and other views."
@@ -18363,10 +18362,6 @@ msgstr "Open “{0}” again?"
 msgid "The code of this app changed since you last opened it."
 msgstr "The code of this app changed since you last opened it."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18713,6 +18708,70 @@ msgstr "This code no longer works. Ask for a new email."
 msgid "Could not sign in with the code. Try again."
 msgstr "Could not sign in with the code. Try again."
 
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "What “{0}” can read"
+msgstr "What “{0}” can read"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it read everything that you can read."
+msgstr "You let it read everything that you can read."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "It can only read its own data. It asks you for anything else."
+msgstr "It can only read its own data. It asks you for anything else."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "Besides its own data, you let it read these on this device:"
+msgstr "Besides its own data, you let it read these on this device:"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Only open it if you trust who changed it."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Someone else may have made this app."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Only open it if you trust who made it."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read"
+msgstr "What it can read"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read"
+msgstr "See and take back what you let this app read"
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "“{0}” wants to read the whole drive “{1}”, with everything in it."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "“{0}” wants to read “{1}” and everything in it."
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read” in the menu of the app."
+msgstr "You can take this back later: choose “What it can read” in the menu of the app."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "The app can then read what you choose, and everything in it."
+
 #. 0: accountName
 #. 0: name
 #: ../data-browser/src/components/AgentProfileHeader.tsx
@@ -18930,6 +18989,12 @@ msgstr "Signing in gives you your account: billing, hosted drives and your encry
 msgid "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
 msgstr "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
 
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "an item"
+msgstr "an item"
+
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good."
 msgstr "This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good."
@@ -18938,6 +19003,31 @@ msgstr "This app cannot find a backup of your secret in your account. Only sign 
 msgid "Back up my secret first"
 msgstr "Back up my secret first"
 
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> Assign to me"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "This assignment was deleted for good. Assign the item again."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Could not load all tasks"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "Couldn’t load your messages"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "Couldn’t read them from the server. Check your connection and try again."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Switch to this drive"
+
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This drive is only on this device. There is no backup."
 msgstr "This drive is only on this device. There is no backup."
@@ -18945,6 +19035,11 @@ msgstr "This drive is only on this device. There is no backup."
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Has this drive"
 msgstr "Has this drive"
+
+#. 0: amount
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
+msgid "From {0}"
+msgstr "From {0}"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes."
@@ -18955,8 +19050,12 @@ msgid "Turning this off keeps the drive in this browser. The copy on the server 
 msgstr "Turning this off keeps the drive in this browser. The copy on the server stays."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Keep this drive online, also when your devices are off."
-msgstr "Keep this drive online, also when your devices are off."
+msgid "Keeps this drive online, also when your devices are off. Our servers can read it."
+msgstr "Keeps this drive online, also when your devices are off. Our servers can read it."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A web address of its own"
+msgstr "A web address of its own"
 
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -18976,8 +19075,8 @@ msgid "Your backup is only in this browser, so a new device cannot get you back 
 msgstr "Your backup is only in this browser, so a new device cannot get you back in."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Keeps your drive online on atomic.place. Our servers can read it."
-msgstr "Keeps your drive online on atomic.place. Our servers can read it."
+msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
+msgstr "There is no backup of your key. If you lose all your devices, you lose this drive."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID of this device"
@@ -18986,16 +19085,3 @@ msgstr "Node ID of this device"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID of the server"
 msgstr "Node ID of the server"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
-msgstr "There is no backup of your key. If you lose all your devices, you lose this drive."
-
-#. 0: amount
-#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
-msgid "From {0}"
-msgstr "From {0}"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "A web address of its own"
-msgstr "A web address of its own"

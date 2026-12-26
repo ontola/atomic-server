@@ -91,6 +91,7 @@ it('offers Cloud Server for this drive, with the price of the service', async ()
   render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
       <CloudServerOffer
+        tagline='Our servers can read it.'
         points={['Search across everything']}
         upgrade={
           <CloudServerUpgrade

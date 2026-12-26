@@ -259,6 +259,8 @@ msgstr "Ringkas percakapan secara otomatis saat token input melebihi persentase 
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -7556,6 +7558,7 @@ msgstr "Model yang dipilih tidak ada dalam daftar tanpa retensi. Pilih model lai
 msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -8207,11 +8210,14 @@ msgstr "{0} di {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 #: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "Someone"
 msgstr "Seseorang"
 
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Unread"
 msgstr "Belum dibaca"
@@ -13569,6 +13575,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Jadikan seseorang bertanggung jawab atas ini. Ini muncul di Tugas saya miliknya."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "Tugaskan ke saya"
@@ -13614,10 +13621,6 @@ msgstr "Ditugaskan"
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Cari orang"
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign me"
-msgstr "<0/> Tugaskan ke saya"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."
@@ -17319,10 +17322,6 @@ msgstr "Mencari server Anda…"
 msgid "From the drive “{0}”"
 msgstr "Dari drive “{0}”"
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Aplikasi ini mungkin dibuat oleh orang lain. Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai pembuatnya."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
 msgstr "Atur data dalam baris, papan, dan tampilan lain."
@@ -18344,10 +18343,6 @@ msgstr "Buka “{0}” lagi?"
 msgid "The code of this app changed since you last opened it."
 msgstr "Kode aplikasi ini berubah sejak terakhir kali Anda membukanya."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai orang yang mengubahnya."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18693,6 +18688,70 @@ msgstr "Kode ini tidak berlaku lagi. Minta email baru."
 msgid "Could not sign in with the code. Try again."
 msgstr "Tidak dapat masuk dengan kode. Coba lagi."
 
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "What “{0}” can read"
+msgstr "Yang dapat dibaca “{0}”"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it read everything that you can read."
+msgstr "Anda mengizinkannya membaca semua yang dapat Anda baca."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "It can only read its own data. It asks you for anything else."
+msgstr "Aplikasi ini hanya dapat membaca datanya sendiri. Untuk hal lain, aplikasi akan bertanya kepada Anda."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "Besides its own data, you let it read these on this device:"
+msgstr "Selain datanya sendiri, aplikasi ini boleh membaca ini di perangkat ini:"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Buka hanya jika Anda memercayai orang yang mengubahnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Aplikasi ini mungkin dibuat oleh orang lain."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Buka hanya jika Anda memercayai pembuatnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri, “{0}” beserta semua isinya, dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read"
+msgstr "Yang dapat dibaca aplikasi"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read"
+msgstr "Lihat dan cabut apa yang Anda izinkan untuk dibaca aplikasi ini"
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "“{0}” ingin membaca seluruh drive “{1}”, beserta semua isinya."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "“{0}” ingin membaca “{1}” beserta semua isinya."
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read” in the menu of the app."
+msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca aplikasi” di menu aplikasi."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Setelah itu, aplikasi dapat membaca yang Anda pilih beserta semua isinya."
+
 #. 0: accountName
 #. 0: name
 #: ../data-browser/src/components/AgentProfileHeader.tsx
@@ -18910,6 +18969,12 @@ msgstr "Dengan masuk, Anda mendapat akses ke akun Anda: tagihan, drive yang diho
 msgid "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
 msgstr "Kami mengirim tautan yang berfungsi satu kali, dalam 24 jam, dan kode untuk diketik di tempat Anda meminta email. Kode berfungsi satu kali, selama 10 menit, dan tidak di tempat lain. Siapa pun yang dapat membaca kotak masuk Anda dapat masuk. Email dikirim lewat penyedia email kami, Postmark."
 
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "an item"
+msgstr "sebuah item"
+
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 msgid "This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good."
 msgstr "Aplikasi ini tidak menemukan cadangan secret Anda di akun Anda. Keluar hanya jika Anda sudah menyimpan secret itu sendiri. Tanpa secret itu, Anda kehilangan akses ke identitas ini dan drive-nya untuk selamanya."
@@ -18918,6 +18983,31 @@ msgstr "Aplikasi ini tidak menemukan cadangan secret Anda di akun Anda. Keluar h
 msgid "Back up my secret first"
 msgstr "Cadangkan secret saya dulu"
 
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> Tugaskan ke saya"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "Penugasan ini telah dihapus permanen. Tugaskan item ini lagi."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Tidak dapat memuat semua tugas"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "Tidak dapat memuat pesan Anda"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "Tidak dapat membacanya dari server. Periksa koneksi Anda dan coba lagi."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Beralih ke drive ini"
+
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This drive is only on this device. There is no backup."
 msgstr "Drive ini hanya ada di perangkat ini. Tidak ada cadangan."
@@ -18925,6 +19015,11 @@ msgstr "Drive ini hanya ada di perangkat ini. Tidak ada cadangan."
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Has this drive"
 msgstr "Memiliki drive ini"
+
+#. 0: amount
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
+msgid "From {0}"
+msgstr "Mulai {0}"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes."
@@ -18935,8 +19030,12 @@ msgid "Turning this off keeps the drive in this browser. The copy on the server 
 msgstr "Jika dimatikan, drive tetap ada di browser ini. Salinan di server tetap ada."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Keep this drive online, also when your devices are off."
-msgstr "Jaga drive ini tetap online, juga saat perangkat Anda mati."
+msgid "Keeps this drive online, also when your devices are off. Our servers can read it."
+msgstr "Menjaga drive ini tetap online, juga saat perangkat Anda mati. Server kami dapat membaca isinya."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A web address of its own"
+msgstr "Alamat web sendiri"
 
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -18956,8 +19055,8 @@ msgid "Your backup is only in this browser, so a new device cannot get you back 
 msgstr "Cadangan Anda hanya ada di browser ini, jadi Anda tidak bisa masuk lagi dari perangkat baru."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Keeps your drive online on atomic.place. Our servers can read it."
-msgstr "Menjaga drive Anda tetap online di atomic.place. Server kami dapat membacanya."
+msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
+msgstr "Tidak ada cadangan kunci Anda. Jika semua perangkat hilang, drive ini ikut hilang."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID of this device"
@@ -18966,16 +19065,3 @@ msgstr "ID node perangkat ini"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID of the server"
 msgstr "ID node server"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
-msgstr "Tidak ada cadangan kunci Anda. Jika semua perangkat hilang, drive ini ikut hilang."
-
-#. 0: amount
-#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
-msgid "From {0}"
-msgstr "Mulai {0}"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "A web address of its own"
-msgstr "Alamat web sendiri"

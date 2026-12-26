@@ -5,9 +5,11 @@ import {
   dataBrowser,
   forms,
   getEffectiveConstraint,
+  resolveDownloadUrl,
   server,
   Store,
   type JSONValue,
+  type Resource,
 } from '@tomic/react';
 import { isChoiceField, infoBoxStyle } from '@tomic/form-renderer';
 import { optionSubjects } from '@tomic/resource-ui/helpers/withConstraint';
@@ -127,9 +129,7 @@ async function buildStyling(
 
   if (coverImage) {
     const file = await store.getResource(coverImage);
-    styling.imageUrl = file.get(server.properties.downloadUrl) as
-      | string
-      | undefined;
+    styling.imageUrl = fileUrl(store, file);
     styling.imagePosition = form.get(forms.properties.imagePosition) as
       | string
       | undefined;
@@ -447,6 +447,13 @@ function rowLabel(
   return undefined;
 }
 
+/** Where the preview loads a picture's File from. */
+function fileUrl(store: Store, file: Resource): string | undefined {
+  const url = file.get(server.properties.downloadUrl);
+
+  return typeof url === 'string' ? resolveDownloadUrl(store, url) : undefined;
+}
+
 async function buildOption(
   store: Store,
   resource: Awaited<ReturnType<Store['getResource']>>,
@@ -457,9 +464,7 @@ async function buildOption(
 ): Promise<FieldOption> {
   const imageSubject = nonEmpty(resource.get(forms.properties.coverImage));
   const image = imageSubject
-    ? ((await store.getResource(imageSubject)).get(
-        server.properties.downloadUrl,
-      ) as string | undefined)
+    ? fileUrl(store, await store.getResource(imageSubject))
     : undefined;
 
   const option: FieldOption = {

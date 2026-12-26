@@ -4,6 +4,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import {
   AtomicError,
   core,
+  dataBrowser,
   ErrorType,
   localNetworkHeldError,
   Resource,
@@ -297,4 +298,48 @@ it('leaves out an open subtask while its parent is done, and brings it back', as
     store.notifyResourceUpdated(parent);
   });
   expect(shown()).toEqual(['atomic:open', 'atomic:ticked', 'atomic:comment']);
+});
+
+it('leaves out a task once a folder above its parent goes to the Trash', async () => {
+  const known = (subject: string, values: [string, unknown][]) => {
+    const resource = new Resource(subject);
+    resource.applyHydratedValues(values as never);
+    resource.loading = false;
+    store.addResource(resource);
+
+    return store.resources.get(store.normalizeSubject(subject))!;
+  };
+
+  store.resources.delete(work);
+  known(work, [[dataBrowser.properties.trashFolder, 'atomic:trash']]);
+  known('atomic:trash', [[core.properties.parent, work]]);
+  known('atomic:table', [[core.properties.parent, 'atomic:folder']]);
+  const reads = vi
+    .spyOn(store, 'fetchResourceFromServer')
+    .mockReturnValue(new Promise(() => {}));
+  store.setServerConnected(true);
+
+  for (const subject of ['atomic:a', 'atomic:b']) {
+    const task = known(subject, [
+      [core.properties.parent, 'atomic:table'],
+      [taskSchema.properties.assignees, ['atomic:me']],
+    ]);
+    resources.set(subject, task);
+    driveBySubject.set(subject, work);
+  }
+
+  const { result } = renderHook(() => useAssignedTasks('atomic:me'));
+  const shown = () => result.current.tasks.map(task => task.subject);
+  // The query listed them, so they stay while the folder is loading.
+  expect(shown()).toEqual(['atomic:a', 'atomic:b']);
+  await vi.waitFor(() =>
+    expect(
+      reads.mock.calls.filter(([subject]) => subject === 'atomic:folder'),
+    ).toEqual([['atomic:folder', { drive: work }]]),
+  );
+
+  await act(async () => {
+    known('atomic:folder', [[core.properties.parent, 'atomic:trash']]);
+  });
+  expect(shown()).toEqual([]);
 });

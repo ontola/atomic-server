@@ -252,8 +252,11 @@ browser builds the byte-identical string and hashes it with
   that follow immediately in the same response batch.
 - `remove`: subjects the receiver should delete locally. The sender holds a
   tombstone for them and they are absent from its version vectors. Without
-  this, a bulk reconcile resurrects deleted resources. Between peers only an
-  entry with a signed destroy in `removeCommits` is applied.
+  this, a bulk reconcile resurrects deleted resources. Between peers only a
+  subject with a signed destroy in `removeCommits` is named, and only such an
+  entry is applied. When something else is gone and nothing differs otherwise, a
+  peer answers `SYNC_OK`. A server also names other subjects, so that a browser
+  drops its cached copies.
 - `pullFrom`: for each `pull` subject, the sender's own version vector, so
   the receiver exports updates *since* that vector rather than a full
   snapshot. A subject absent from `pullFrom`, or mapped to `{}`, means "send

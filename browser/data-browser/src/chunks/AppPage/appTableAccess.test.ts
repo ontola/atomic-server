@@ -41,6 +41,10 @@ function fakeStore(records: Records, person: string | undefined = ME) {
         subject,
         error: undefined,
         get: (property: string) => props[property],
+        hasClasses: (...classes: string[]) =>
+          classes.every(c =>
+            (props[core.properties.isA] as string[] | undefined)?.includes(c),
+          ),
         canWrite: async (agent: string) => [
           canWrite(subject, agent),
           undefined,
@@ -169,6 +173,7 @@ describe('isWithinApp', () => {
     const { store } = fakeStore({
       [DRIVE]: { [core.properties.write]: [ME] },
       [INSTALLATION]: {
+        [core.properties.isA]: [server.classes.installation],
         [core.properties.parent]: DRIVE,
         [server.properties.pluginAgent]: PLUGIN_AGENT,
       },

@@ -2,6 +2,7 @@ import { ServiceGroup, ServiceSection } from '@tomic/service-ui';
 import '@tomic/service-ui/styles.css';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import {
+  connectedUnpaired,
   readKnownPeers,
   writeKnownPeers,
   type KnownPeer,
@@ -629,9 +630,11 @@ function SyncCard({
 
 /** Cloud Server, for a drive that the provider's node knows but does not host. */
 export function CloudServerOffer({
+  tagline,
   points,
   upgrade,
 }: {
+  tagline: string;
   points: string[];
   upgrade: ReactNode;
 }): JSX.Element {
@@ -641,7 +644,7 @@ export function CloudServerOffer({
       icon={<FaCloud />}
       iconTone='provider'
       title='Cloud Server'
-      subtitle='Keep this drive online, also when your devices are off.'
+      subtitle={tagline}
       footer={upgrade}
     >
       <ServicePoints points={points} />
@@ -1258,13 +1261,19 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   // display-only: reaching them is the server's job, not this tab's.
   const serverPeers =
     !isNode && showServerConn ? (managedInfo.peers ?? []) : [];
+  // The same for this device's own node: a phone that found it by itself was
+  // never paired on this page.
+  const foundPeers = isNode
+    ? connectedUnpaired(localInfo.peers, knownPeers, serverNodeId)
+    : [];
+  const reportedPeers = [...serverPeers, ...foundPeers];
   const browserPeers = parseConnectedPeers(
     usePeerLinkStatus(status.drive ?? undefined),
   );
   const connectionCount =
     (showServerConn ? 1 : 0) +
     pairedPeers.length +
-    serverPeers.length +
+    reportedPeers.length +
     (browserPeers ? 1 : 0);
 
   // Every known server, in one stable list — the active one is *styled*, not
@@ -1845,9 +1854,16 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
         driveName={driveName}
       />
     );
-  const offerInList = unhostedOnProvider && showServerConn;
+  const unhostedServer =
+    unhostedOnProvider && showServerConn ? status.serverUrl : undefined;
+  // The offer replaces the plan row, so the page names Cloud Server once.
+  const offerInList =
+    !!cloudServerUpgrade &&
+    connectionServers.some(server => sameOrigin(server, unhostedServer));
   // Declared in here, not at module level, so the translation extractor sees
   // them.
+  const cloudServerTagline =
+    'Keeps this drive online, also when your devices are off. Our servers can read it.';
   const cloudServerPoints = [
     'Shareable links and API access',
     'Search across everything',
@@ -2177,31 +2193,31 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />
-        <ServiceRow
-          data-testid='cloud-server-row'
-          data-state={serverRow.state}
-          kind='server'
-          title='Cloud Server'
-          standing={serverRow.standing}
-          tagline='Keeps your drive online on atomic.place. Our servers can read it.'
-          points={offerInList ? undefined : cloudServerPoints}
-          status={serverRow.status}
-          details={serverRow.details}
-          notice={
-            serverRow.state === 'offered' ? (
-              <>
-                <strong>Before you turn it on:</strong> unlike Cloud Vault,
-                Cloud Server stores a readable, unencrypted copy of this drive
-                on our servers, so we can run search, shareable links and the
-                API for it. Your sharing permissions still control who else sees
-                it, and you can turn it off at any time.
-              </>
-            ) : undefined
-          }
-          actions={
-            serverRow.actions ?? (offerInList ? undefined : cloudServerUpgrade)
-          }
-        />
+        {!offerInList && (
+          <ServiceRow
+            data-testid='cloud-server-row'
+            data-state={serverRow.state}
+            kind='server'
+            title='Cloud Server'
+            standing={serverRow.standing}
+            tagline={cloudServerTagline}
+            points={cloudServerPoints}
+            status={serverRow.status}
+            details={serverRow.details}
+            notice={
+              serverRow.state === 'offered' ? (
+                <>
+                  <strong>Before you turn it on:</strong> unlike Cloud Vault,
+                  Cloud Server stores a readable, unencrypted copy of this drive
+                  on our servers, so we can run search, shareable links and the
+                  API for it. Your sharing permissions still control who else
+                  sees it, and you can turn it off at any time.
+                </>
+              ) : undefined
+            }
+            actions={serverRow.actions ?? cloudServerUpgrade}
+          />
+        )}
       </ServiceRows>
       {/* Credits belong to the account, not to a plan or a drive: shown
                 with or without a Cloud Server, only while signed in. */}
@@ -2355,10 +2371,11 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
               }),
           )
           .map(server =>
-            offerInList && sameOrigin(server, status.serverUrl) ? (
-              cloudServerUpgrade && (
+            sameOrigin(server, unhostedServer) ? (
+              offerInList && (
                 <CloudServerOffer
                   key={server}
+                  tagline={cloudServerTagline}
                   points={cloudServerPoints}
                   upgrade={cloudServerUpgrade}
                 />
@@ -2443,8 +2460,9 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
 
         {/* Devices paired with the server this browser reads from — a phone
               that scanned the code. The server reports them; this tab only
-              shows them. */}
-        {serverPeers.map(peer => {
+              shows them. In the desktop app: devices that connected to this
+              one by themselves. */}
+        {reportedPeers.map(peer => {
           const raw = nodeDidToRaw(peer.nodeId);
           const name =
             peer.deviceName ?? (raw ? `${raw.slice(0, 12)}…` : peer.nodeId);
@@ -2460,16 +2478,22 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
                 label: peer.live ? 'Connected' : 'Offline',
               }}
               controls={
-                <NodeAction onClick={() => disconnectServerPeer(peer.nodeId)}>
-                  Disconnect
-                </NodeAction>
+                // It would connect again by itself.
+                isNode ? undefined : (
+                  <NodeAction onClick={() => disconnectServerPeer(peer.nodeId)}>
+                    Disconnect
+                  </NodeAction>
+                )
               }
               // "Connected" only says a socket is open, so say when data last
               // moved.
               subtitle={
                 peer.lastSeen
                   ? `Synced ${formatTimeAgo(new Date(peer.lastSeen)) ?? 'just now'}`
-                  : 'Not synced yet'
+                  : // An unpaired device has no record of its last sync.
+                    isNode
+                    ? undefined
+                    : 'Not synced yet'
               }
             />
           );

@@ -13,13 +13,18 @@ use atomic_lib::{
         ws::{WsClient, WsMessage},
     },
     errors::AtomicResult,
+    sync::protocol,
+    Storelike,
 };
+use futures_util::{SinkExt, StreamExt};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU16, Ordering};
 use std::time::Duration;
+use tokio_tungstenite::tungstenite::Message;
 
 static REQ_ID: AtomicU16 = AtomicU16::new(1);
 
-use crate::common::{start_server, wait_for_server};
+use crate::common::{start_server, start_server_with_store, wait_for_server};
 
 #[tokio::test]
 async fn ws_destroy_broadcasts_to_subscriber() -> AtomicResult<()> {
@@ -100,5 +105,61 @@ async fn ws_destroy_broadcasts_to_subscriber() -> AtomicResult<()> {
     .ok_or_else(|| atomic_lib::errors::AtomicError::from("WS closed before any frame arrived"))?;
 
     outcome.map_err(atomic_lib::errors::AtomicError::from)?;
+    Ok(())
+}
+
+/// A browser drops chat messages that the server packed into log pages when
+/// `SYNC_DIFF.remove` names them. No signed deletion exists for those, and
+/// between devices they are left out, so the WebSocket has to ask for them.
+#[tokio::test]
+async fn a_sync_over_the_websocket_names_unsigned_removals() -> AtomicResult<()> {
+    let (port, store) = start_server_with_store("ws_unsigned_removals", &[]);
+    wait_for_server(port).await;
+
+    let client = Client::new(&format!("http://localhost:{port}")).await?;
+    let agent = client.new_agent("Alice").await?;
+    let drive = client.new_public_drive(&agent, "Chat drive").await?;
+    let mut message = client.new_resource(&drive)?;
+    message.set_name("Packed message")?;
+    let message = message.save_remote(client.store()).await?;
+    // As the chat migration does: gone here, without a signed deletion.
+    store.remove_resource(&message.as_str().into()).await?;
+
+    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://localhost:{port}/ws"))
+        .await
+        .map_err(|e| format!("ws handshake: {e}"))?;
+    let held = HashMap::from([(message.clone(), vec![1])]);
+    let sync = protocol::encode_sync(&drive, "", &["1".to_string()], &held);
+    ws.send(Message::Binary(sync.into())).await.unwrap();
+
+    let diff = tokio::time::timeout(Duration::from_secs(20), async {
+        loop {
+            let Some(Ok(frame)) = ws.next().await else {
+                panic!("the socket closed before the answer");
+            };
+            let Message::Binary(frame) = frame else {
+                continue;
+            };
+            match frame[0] {
+                protocol::tag::SYNC_DIFF => {
+                    return protocol::decode_sync_diff(&frame[1..]).unwrap();
+                }
+                protocol::tag::SYNC_OK | protocol::tag::ERROR => {
+                    panic!("the removal was not named: frame {:#x}", frame[0]);
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("no answer to SYNC");
+    // No HELLO was sent, so the answer uses the old `did:ad:` spelling.
+    let named: Vec<_> = diff
+        .remove
+        .iter()
+        .map(|s| atomic_lib::identifiers::canonicalize_scheme(s))
+        .collect();
+    assert_eq!(named, [message]);
+    assert!(diff.remove_commits.is_empty());
     Ok(())
 }

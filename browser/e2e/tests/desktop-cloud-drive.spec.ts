@@ -344,6 +344,18 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
         const row = main.getByRole('button', {
           name: /New message in Feedback/,
         });
+        browserDiagnostics.expect(
+          'error',
+          /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/,
+          'The node on this device is asked too, and does not have the room.',
+          1,
+          /^http:\/\/localhost:9883\/resource\?subject=atomic%3Acloud-chat$/,
+        );
+        browserDiagnostics.expect(
+          'error',
+          /^atomic:cloud-chat .*?not found/,
+          'The SDK reports that 404 once.',
+        );
         await row.click();
         await expect(page.getByText(/This item was not found/)).toBeVisible();
         await expect(row).toBeVisible();

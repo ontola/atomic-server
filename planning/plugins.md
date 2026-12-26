@@ -405,10 +405,11 @@ less review:
   what the user cannot. This limits a plugin WITHIN the user's reach; it is
   not what protects the drive.
 
-  Narrowing costs more than it buys: denial prompts on `getResource`, but
-  `query` and `search` filter silently, so results would quietly get smaller
-  and look like a bug. Record the condition, spend the effort on
-  `connect-src`.
+  This is about packaged views. Narrowing this scope further is still not
+  worth it: denial prompts on `getResource`, but `query` and `search` filter
+  silently, so results would quietly get smaller and look like a bug. Drive
+  apps are narrowed since 26 Dec 2026, see B3 below, which also says what was
+  done about the silent part.
 - **Defanged.** `pluginFile` changing auto-executes an install — but only for
   someone who can already write the plugin resource, which is the rights model
   working. What made it sharp was consent outliving the code; now that the
@@ -631,10 +632,26 @@ So `view` moves onto that substrate, and the work is:
 
   **Writes are confined to the app's own subtree**, which is what makes this
   usable before B4 exists: an app writing its own data needs no dialog, and
-  anything else is refused with a message saying so. Reads are deliberately
-  *not* narrowed — they go through the host page's store and are already
-  bounded by what the signed-in person may see, and narrowing further would
-  stop an app showing data it was pointed at.
+  anything else is refused with a message saying so. Reads were
+  deliberately left open at first: they go through the host page's store, so
+  they were bounded by what the signed-in person may see.
+
+  **Reads are confined too (2026-12-26).** An app reads its own subtree, what
+  the host opened it on (the table of its tab, the resource it is the page
+  of), what names its agent and what is public. For anything else the person
+  is asked, about the enclosing table or the resource itself
+  (`chunks/AppPage/appReads.ts`). Why this changed: apps are now made by
+  others and shared, and someone who opens one does not expect it to see their
+  other drives. The two objections above were met like this. An app shows data
+  it was pointed at because the host names that data, and a picked resource
+  counts as allowed. A `query` on a `parent` asks instead of returning
+  nothing, and any other query or search that leaves something out says so in
+  the console, for the author.
+
+  Kept: schema by its id without a question, since every column would be one.
+  Open: Installations have a `readScope` for server code; a frame does not
+  look at it yet. A permission is stored per person and device, so it does not
+  travel along.
 
   Still on the old vocabulary: installed plugins, which keep the
   `MessageType.*` RPC until they are ported or retired.

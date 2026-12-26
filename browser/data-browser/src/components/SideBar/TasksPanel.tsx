@@ -10,7 +10,6 @@ import { useTaskCompletion } from '../MyTasks/useTaskCompletion';
 import { groupTasks, type TaskLike } from '../../helpers/tasks/myTasks';
 import { TaskTimerButton, useTaskTimer } from '../MyTasks/TaskTimerControl';
 import { useAssignedTasks } from '../MyTasks/useAssignedTasks';
-import { DriveLoadNotice } from '../Drives/DriveLoadNotice';
 import { useTaskLink } from '../MyTasks/useTaskLink';
 import { SideBarMenuItemLink, SideBarMenuRow } from './SideBarMenuItem';
 
@@ -88,8 +87,13 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
 
   return (
     <>
-      {!loadNotice && !rows.length && (
-        <PanelNotice>No open tasks assigned to you</PanelNotice>
+      {/* Which drives failed, and Retry, are on the My tasks page. */}
+      {!rows.length && (
+        <PanelNotice>
+          {loadNotice
+            ? 'Could not load all tasks'
+            : 'No open tasks assigned to you'}
+        </PanelNotice>
       )}
       {rows.map(task => (
         <Task
@@ -102,7 +106,6 @@ function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
           onItemClick={onItemClick}
         />
       ))}
-      {loadNotice && <DriveLoadNotice {...loadNotice} compact />}
     </>
   );
 }
