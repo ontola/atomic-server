@@ -14,11 +14,12 @@ use super::{
     LocalWritePusher,
 };
 use crate::{
-    errors::AtomicResult, runtime::AtomicNode, storelike::Query, urls, Db, Storelike, Subject,
-    Value,
+    errors::AtomicResult, identifiers::identifier_body, notify::NOTIFY_LANGUAGE,
+    runtime::AtomicNode, storelike::Query, urls, Db, Storelike, Subject, Value,
 };
+use regex::{Captures, Regex};
 use serde_json::{json, Value as Json};
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::LazyLock};
 
 /// `notifications:inbox`: on the private drive, the Inbox.
 pub const INBOX: &str = "https://atomicdata.dev/properties/inbox";
@@ -49,10 +50,61 @@ fn text(resource: &crate::Resource, property: &str) -> String {
         .unwrap_or_default()
 }
 
+/// An Atomic identifier in running text. A `:` or `.` after it is punctuation,
+/// not part of the id. Only agent ids may be short: the others need the length
+/// of a real id, so a word after `atomic:` stays. The web app's twin is
+/// `browser/data-browser/src/helpers/notifications/withoutIds.ts`.
+static ID: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?:atomic|did:ad):(?:(agent:)[A-Za-z0-9_+/-]+|(?:[a-z]+:)?[A-Za-z0-9_+/-]{20,})={0,2}(?:[?#][A-Za-z0-9_%&=:+/.-]*[A-Za-z0-9_=/-])?",
+    )
+    .unwrap()
+});
+
+/// What a notification in `language` calls a person and a thing without a
+/// name.
+pub(crate) fn unnamed(language: &str) -> (&'static str, &'static str) {
+    if language.starts_with("nl") {
+        ("Iemand", "een item")
+    } else {
+        ("Someone", "an item")
+    }
+}
+
+/// `text` with the bare id of `actor` (subject, name) replaced by their name,
+/// every other bare agent id by `someone`, and every other bare id by `item`
+/// (kept when None). Ids inside a URL, a mention (`[@id="..."]`) or a Markdown
+/// link are not shown, so they stay.
+pub(crate) fn without_ids(
+    text: &str,
+    actor: (&str, &str),
+    someone: &str,
+    item: Option<&str>,
+) -> String {
+    ID.replace_all(text, |found: &Captures| {
+        let id = &found[0];
+        let before = &text[..found.get(0).unwrap().start()];
+        if before.ends_with("](")
+            || before.ends_with(|c: char| c.is_ascii_alphanumeric() || "_/\"".contains(c))
+        {
+            id
+        } else if found.get(1).is_none() {
+            item.unwrap_or(id)
+        } else if identifier_body(id) == identifier_body(actor.0) {
+            actor.1
+        } else {
+            someone
+        }
+        .to_string()
+    })
+    .into_owned()
+}
+
 /// The notifications of the person's Inbox, newest first, one per source, as
 /// `[{subject, title, body, about, kind, actor, source, occurred_at, read}]`
 /// (`title` is the Notification's `name`, `body` its `description`, `about`
-/// what to open, "" when absent). What someone this person blocked did is left
+/// what to open, "" when absent). A bare id in a stored title or body is shown
+/// as a name. What someone this person blocked did is left
 /// out. Empty when there is no Inbox on this device.
 pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Json>> {
     let Some(inbox) = super::lists::private_drive_list_one(store, INBOX).await? else {
@@ -62,6 +114,11 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
         .query(&Query::new_prop_val(urls::PARENT, &inbox))
         .await?;
 
+    let language = row_resource(store, &Subject::from(inbox.as_str()))
+        .await
+        .map(|r| text(&r, NOTIFY_LANGUAGE))
+        .unwrap_or_default();
+    let (someone, item) = unnamed(&language);
     let blocked = BlockList::read(store).await;
     let mut by_source: HashMap<String, Item> = HashMap::new();
     for subject in &members.subjects {
@@ -100,10 +157,16 @@ pub async fn list_notifications(store: &Db, limit: usize) -> AtomicResult<Vec<Js
         } else {
             agent_picture(store, &actor).await
         };
+        let name = actor_picture
+            .as_ref()
+            .and_then(|p| p["name"].as_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or(someone);
+        let named = (actor.as_str(), name);
         let mut json = json!({
             "subject": subject,
-            "title": text(&n, urls::NAME),
-            "body": text(&n, urls::DESCRIPTION),
+            "title": without_ids(&text(&n, urls::NAME), named, someone, Some(item)),
+            "body": without_ids(&text(&n, urls::DESCRIPTION), named, someone, None),
             "about": text(&n, urls::ABOUT),
             "kind": text(&n, NOTIFICATION_KIND),
             "actor": actor,
@@ -321,6 +384,80 @@ mod tests {
         assert!(list
             .iter()
             .any(|r| r["title"] == "Stranger" && r.get("actor_picture").is_none()));
+    }
+
+    #[test]
+    fn a_bare_id_becomes_a_name() {
+        let ada = "atomic:agent:QmfpRIBnx7+/_-Zk0VqYt5oWc3uJd8sLhEa1GiNb2M4=";
+        let bob = "did:ad:agent:BoblRIBnx7Zk0VqYt5oWc3uJd8sLhEa1GiNb2M4aaaa=";
+        let thing = format!("atomic:{}x==", "aB3_-".repeat(17));
+        let title = |t: &str| without_ids(t, (ada, "Ada"), "Someone", Some("an item"));
+
+        assert_eq!(
+            title(&format!("{ada} and {bob} commented on {thing}")),
+            "Ada and Someone commented on an item"
+        );
+        let legacy = crate::identifiers::to_legacy_scheme(ada);
+        assert_eq!(
+            title(&format!("{legacy}: hi ({thing}).")),
+            "Ada: hi (an item)."
+        );
+        assert_eq!(
+            title(&format!("{thing}?drive={thing}: {thing}#k1")),
+            "an item: an item"
+        );
+        // A body keeps ids that are not an agent's.
+        assert_eq!(
+            without_ids(&format!("{bob}: {thing}"), (ada, "Ada"), "Someone", None),
+            format!("Someone: {thing}")
+        );
+        for same in [
+            "The atomic:place launch".to_string(),
+            format!("https://atomic.place/{thing}"),
+            format!("[@id=\"{ada}\" label=\"Ada\"] hi"),
+            format!("[Ada]({ada})"),
+        ] {
+            assert_eq!(title(&same), same);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stored_id_is_listed_as_a_name() {
+        let d = Device::new().await;
+        let inbox = inbox(&d).await;
+        let dora = crate::agents::Agent::new(Some("Dora")).unwrap();
+        d.store
+            .add_resource(&dora.to_resource().unwrap())
+            .await
+            .unwrap();
+        // Not on this device.
+        let stranger = crate::agents::Agent::new(None).unwrap();
+        for actor in [&dora, &stranger] {
+            let actor = actor.subject.to_string();
+            d.store
+                .create_resource(
+                    NOTIFICATION,
+                    &inbox,
+                    &format!("{actor} assigned you something in {}", d.drive),
+                    Some(vec![
+                        (urls::DESCRIPTION, Value::String(format!("{actor}: hi"))),
+                        (ACTOR, Value::AtomicUrl(actor.as_str().into())),
+                    ]),
+                )
+                .await
+                .unwrap();
+        }
+
+        let list = list_notifications(&d.store, 10).await.unwrap();
+        for name in ["Dora", "Someone"] {
+            assert!(
+                list.iter().any(|n| {
+                    n["title"] == format!("{name} assigned you something in an item")
+                        && n["body"] == format!("{name}: hi")
+                }),
+                "{name}: {list:?}"
+            );
+        }
     }
 
     #[tokio::test]

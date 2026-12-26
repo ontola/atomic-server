@@ -30,6 +30,7 @@ import { PRODUCT_NAME } from '../../helpers/managed/product';
 import { LinkProviderPanel } from '../../components/Vault/LinkProviderPanel';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
+import { DatabaseBlockedNotice } from '../../components/DatabaseBlockedNotice';
 import { PairingCode } from '../../components/PairingCode';
 import { ConnectToDeviceForm } from '../../components/ConnectToDeviceForm';
 import {
@@ -629,6 +630,7 @@ export function ConnectDeviceStep({
 
   return (
     <Page>
+      <DatabaseBlockedNotice />
       {retry ? (
         <>
           <Title>Couldn’t open your drive</Title>

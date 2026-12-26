@@ -367,6 +367,21 @@ export function blobSubjectFromDownloadUrl(url: string): string | undefined {
   return hash ? blobSubject(hash.toLowerCase()) : undefined;
 }
 
+/**
+ * A File's `downloadURL` as something to load. A File made on a device without
+ * a known server has only the path every server serves its bytes at
+ * (`/download/files/<hash>`); that is resolved against the server of `store`.
+ * Any other URL, and a path in a store without a server, comes back as it is.
+ */
+export function resolveDownloadUrl(
+  store: { noServer?: boolean; getServerUrl(): string },
+  url: string,
+): string {
+  if (store.noServer || !url.startsWith('/download/files/')) return url;
+
+  return new URL(url, store.getServerUrl()).toString();
+}
+
 export function nodeSubject(id: string): string {
   return ATOMIC_NODE_PREFIX + id;
 }

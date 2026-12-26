@@ -7,6 +7,7 @@ import {
   server,
   unknownSubject,
   useArray,
+  useFileObjectUrl,
   useResource,
   useString,
   useTitle,
@@ -266,6 +267,9 @@ function FileUploadContainer({
 }: FileUploadContainerProps): JSX.Element {
   const [mimeType] = useString(cellResource, server.properties.mimetype);
   const [downloadUrl] = useString(cellResource, server.properties.downloadUrl);
+  // The bytes on this device first: for a drive without a server they are the
+  // only copy, and the URL names nothing.
+  const src = useFileObjectUrl(cellResource, downloadUrl);
   const [filename] = useString(cellResource, server.properties.filename);
   const [description] = useString(cellResource, core.properties.description);
 
@@ -284,9 +288,7 @@ function FileUploadContainer({
 
   return (
     <ViewerWrapper>
-      {isImage && (
-        <PreviewImg src={downloadUrl ?? ''} alt={description ?? ''} />
-      )}
+      {isImage && <PreviewImg src={src} alt={description ?? ''} />}
       {!isImage ? (
         <AtomicLink subject={cellResource.subject}>{filename}</AtomicLink>
       ) : null}

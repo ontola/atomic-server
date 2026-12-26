@@ -95,7 +95,7 @@ test.describe('ClientDb Web Locks leadership', () => {
     );
     await waitForDriveSettled(other);
     await expect(
-      other.getByText('Server sync is configured for this drive.'),
+      other.getByRole('button', { name: 'Disconnect', exact: true }),
     ).toBeVisible();
 
     // Read the node directly. Both tabs use the same local database, so a
@@ -117,7 +117,7 @@ test.describe('ClientDb Web Locks leadership', () => {
     const hostedBefore = await serverVersion(hosted);
     const localBefore = await serverVersion(local);
     await page.evaluate(drive => window.store.makeDriveLocal(drive), local);
-    const localSummary = 'You can sync this drive with another browser.';
+    const localSummary = 'Server sync is off';
     await expect(other.getByText(localSummary)).toBeVisible();
 
     // Save from the tab that did not initiate the change, before it closes.

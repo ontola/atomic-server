@@ -44,7 +44,8 @@ export function savedPeerLinks(store: Store): SavedPeerLink[] {
 }
 
 export function peerLinkStatus(drive: string): string {
-  return statuses.get(drive) ?? 'Not connected';
+  // Compared by its callers, so it stays in English like the other statuses.
+  return statuses.get(drive) ?? /* @wc-ignore */ 'Not connected';
 }
 
 /**

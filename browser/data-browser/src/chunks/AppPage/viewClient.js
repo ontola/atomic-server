@@ -97,6 +97,13 @@ const isTyping = () =>
   });
 
 function receive(message) {
+  // The host asks the person something first, who may take their time.
+  if (message?.type === 'atomic.view.waiting') {
+    clearTimeout(pending.get(message.id)?.timer);
+
+    return;
+  }
+
   if (message?.type !== 'atomic.view.response' || message.version !== 1) return;
 
   if (!message || message.id === undefined) return;

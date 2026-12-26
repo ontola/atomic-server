@@ -65,8 +65,16 @@ export const resetDismissedOnEdit =
   ({ match }) =>
     dismissal.current !== undefined && match.text !== dismissal.current.text;
 
+/**
+ * Above the lists and tables (100, the default). Their Enter and arrow keys
+ * would otherwise come first when they are registered after the menu: Enter in
+ * a checklist item then made a new item instead of picking the option.
+ */
+export const SUGGESTION_PRIORITY = 200;
+
 export const SlashCommands = Extension.create({
   name: 'slashCommands',
+  priority: SUGGESTION_PRIORITY,
   addOptions() {
     return {
       suggestion: {
@@ -233,6 +241,9 @@ export const dismissableRenderer = <ItemType>(
   };
 };
 
+const startsWith = (item: SuggestionItem, query: string) =>
+  Number(item.title.toLowerCase().startsWith(query.toLowerCase()));
+
 export const buildSuggestion = (
   container: HTMLElement,
   extraItems: SuggestionItem[] = [],
@@ -361,7 +372,10 @@ export const buildSuggestion = (
         command: ({ editor, range }) =>
           editor.chain().focus().deleteRange(range).setNode('paragraph').run(),
       } as SuggestionItem,
-    ].filter(item => item.title.toLowerCase().includes(query.toLowerCase())),
+    ]
+      .filter(item => item.title.toLowerCase().includes(query.toLowerCase()))
+      // "/as" means Assign, not the "as" in Task List.
+      .sort((a, b) => startsWith(b, query) - startsWith(a, query)),
 
   ...dismissableRenderer<SuggestionItem>(container),
 });

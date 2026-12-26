@@ -259,6 +259,8 @@ msgstr "Komprimiere die Unterhaltung automatisch, wenn die Eingabe-Tokens diesen
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -288,6 +290,7 @@ msgid "Start chatting"
 msgstr "Chat starten"
 
 #: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "or"
 msgstr "oder"
 
@@ -1187,7 +1190,6 @@ msgstr "Dokument"
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
@@ -1208,10 +1210,6 @@ msgstr "Änderungen konnten nicht synchronisiert werden"
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Changes pending"
 msgstr "Ausstehende Änderungen"
-
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
-msgid "Syncing..."
-msgstr "Wird synchronisiert …"
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Left"
@@ -1776,6 +1774,7 @@ msgstr "Wert bearbeiten"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SignInButton.tsx
@@ -1785,6 +1784,7 @@ msgstr "Wert bearbeiten"
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "Sign in"
 msgstr "Anmelden"
@@ -3720,20 +3720,16 @@ msgstr "Meine Laufwerke"
 msgid "{0}% used"
 msgstr "{0}% belegt"
 
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Syncing…"
 msgstr "Wird synchronisiert …"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Sync now"
 msgstr "Jetzt synchronisieren"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Node ID"
-msgstr "Knoten-ID"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Local database"
@@ -3776,6 +3772,8 @@ msgstr "Gerät wird gekoppelt"
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
@@ -3799,6 +3797,7 @@ msgstr "Arbeitsbereich öffnen"
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../table-page/src/TablePage/Issues/IssueRow.tsx
 #: src/components/UiHint.tsx
 #: src/components/UiHint.tsx
@@ -3829,9 +3828,7 @@ msgstr "Dein Arbeitsbereich ist da"
 msgid "Bring your workspace over"
 msgstr "Deinen Arbeitsbereich übertragen"
 
-#. 0: serverLabel(status.serverUrl ?? '')
 #. 0: device
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/pairing/PairingFlowProvider.tsx
 msgid "Paired with {0}"
 msgstr "Mit {0} gekoppelt"
@@ -4005,22 +4002,6 @@ msgstr "Gerät verbinden"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connect a device below first."
 msgstr "Verbinde zuerst unten ein Gerät."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Pair another device to sync directly, or connect an always-on one to reach your data from anywhere."
-msgstr "Kopple ein weiteres Gerät zur direkten Synchronisierung oder verbinde ein dauerhaft eingeschaltetes Gerät, um deine Daten überall zu erreichen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connect an always-on device to back up your data and reach it from anywhere."
-msgstr "Verbinde ein dauerhaft eingeschaltetes Gerät, um deine Daten zu sichern und überall zu erreichen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on · in use"
-msgstr "Dauerhaft eingeschaltet · in Verwendung"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Always-on device"
-msgstr "Dauerhaft eingeschaltetes Gerät"
 
 #: ../data-browser/src/views/getting-started/ConnectDeviceStep.tsx
 msgid "Scan this from that device"
@@ -4450,7 +4431,7 @@ msgstr "Abmelden und die Kopie deiner verschlüsselten Sicherung auf diesem Ger�
 msgid "Sign out & forget this device"
 msgstr "Abmelden und dieses Gerät vergessen"
 
-#. 0: accountAddress(account); 1: PRODUCT_NAME
+#. 0: accountName; 1: PRODUCT_NAME
 #: ../data-browser/src/components/AgentProfileHeader.tsx
 msgid "Manage {0} on {1}"
 msgstr "{0} auf {1} verwalten"
@@ -4988,6 +4969,7 @@ msgstr "Bearer {0}"
 #: ../data-browser/src/components/NewDrivePlaceField.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Cloud Server"
 msgstr "Cloud Server"
 
@@ -5102,7 +5084,6 @@ msgid "Reconnect"
 msgstr "Erneut verbinden"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/helpers/browserPeerSync.ts
 msgid "Not connected"
 msgstr "Nicht verbunden"
 
@@ -5110,9 +5091,7 @@ msgstr "Nicht verbunden"
 msgid "Switch"
 msgstr "Wechseln"
 
-#. 0: accountAddressLabel ?? 'your account'
 #. 0: accountAddress(phase.account)
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/routes/SendIdentityRoute.tsx
 msgid "Signed in as {0}."
 msgstr "Angemeldet als {0}."
@@ -5195,11 +5174,6 @@ msgstr "{0} fehlgeschlagen: {1}"
 msgid "Sign in →"
 msgstr "Anmelden →"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, so this email gets you back in on a new device."
-msgstr "{0}. Wir bewahren deinen Schlüssel verschlüsselt auf. Mit dieser E-Mail erhältst du auf einem neuen Gerät wieder Zugriff."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Set up email recovery"
 msgstr "Wiederherstellung per E-Mail einrichten"
@@ -5268,11 +5242,6 @@ msgstr "Wird gespeichert …"
 msgid "Store it with {0}"
 msgstr "Bei {0} speichern"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. Your backup is sealed in this browser and nowhere else, so it unlocks here but a new device could not get you back in."
-msgstr "{0}. Deine Sicherung ist nur in diesem Browser verschlüsselt gespeichert. Sie lässt sich hier entsperren, aber ein neues Gerät könnte dir keinen Zugriff verschaffen."
-
 #. 0: detail
 #: ../data-browser/src/actions/resourceActions.tsx
 msgid "Could not delete: {0}"
@@ -5306,11 +5275,6 @@ msgstr "Aus Cloud Vault wiederherstellen"
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Only your passkey opens this account. If it isn't on this device, unlock on the one where you set it up and add a recovery code under Settings — that gets you in anywhere."
 msgstr "Nur dein Passkey öffnet dieses Konto. Ist er nicht auf diesem Gerät, entsperre das Konto auf dem Gerät, auf dem du ihn eingerichtet hast, und füge in den Einstellungen einen Wiederherstellungscode hinzu. Damit erhältst du überall Zugriff."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but only your passkey opens it. A browser your passkey has not synced to cannot get you back in — a recovery code would."
-msgstr "{0}. Wir bewahren deinen Schlüssel verschlüsselt auf, aber nur dein Passkey öffnet ihn. In einem Browser, mit dem dein Passkey nicht synchronisiert wurde, erhältst du keinen Zugriff. Ein Wiederherstellungscode würde das ermöglichen."
 
 #: ../data-browser/src/components/AccountRecoveryCard.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -5565,6 +5529,7 @@ msgid "Email for a reply (optional) <0/>"
 msgstr "E-Mail für eine Antwort (optional) <0/>"
 
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: src/components/forms/ResourceForm.tsx
 msgid "Advanced"
 msgstr "Erweitert"
@@ -7592,6 +7557,7 @@ msgstr "Das ausgewählte Modell steht nicht in der Liste der Modelle ohne Datens
 msgid "<0/> Copy link"
 msgstr "<0/> Link kopieren"
 
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -7614,10 +7580,6 @@ msgstr "KI-Einstellungen …"
 #: ../data-browser/src/actions/appActions.ts
 msgid "User"
 msgstr "Benutzer"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This workspace could not be read on this device. Try opening it again."
-msgstr "Dieser Arbeitsbereich konnte auf diesem Gerät nicht gelesen werden. Versuche, ihn erneut zu öffnen."
 
 #. 0: ' '
 #: ../data-browser/src/helpers/privateHomeNudge.tsx
@@ -8248,11 +8210,14 @@ msgstr "{0} in {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 #: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "Someone"
 msgstr "Jemand"
 
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Unread"
 msgstr "Ungelesen"
@@ -9540,8 +9505,8 @@ msgstr "Wert festlegen"
 msgid "Set {0} values"
 msgstr "{0} Werte festlegen"
 
-#. 0: getSyncLabel(syncStatus)
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+#. 0: label
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
 msgid "Sync: {0}"
 msgstr "Synchronisierung: {0}"
 
@@ -10161,11 +10126,13 @@ msgstr "Der Tarif dieses Laufwerks enthält noch keinen Cloud Server."
 msgid "Could not start Cloud Server."
 msgstr "Cloud Server konnte nicht gestartet werden."
 
-#. 0: email
+#. 0: name
 #: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "{0} · Email recovery on"
 msgstr "{0} · E-Mail-Wiederherstellung aktiviert"
 
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Trying again…"
@@ -10187,10 +10154,6 @@ msgstr "Teilbare Links und API-Zugriff"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Search across everything"
 msgstr "Alles durchsuchen"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "No need for another device to be awake"
-msgstr "Kein weiteres Gerät muss eingeschaltet sein"
 
 #. 0: PRODUCT_NAME
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
@@ -10215,7 +10178,7 @@ msgstr "Tarif verwalten"
 msgid "Turn on Cloud Server"
 msgstr "Cloud Server aktivieren"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
 msgid "Upgrade to Cloud Server"
 msgstr "Auf Cloud Server upgraden"
 
@@ -10670,11 +10633,6 @@ msgstr "Mit deinem Passkey bestätigen"
 msgid "Confirm with your code"
 msgstr "Mit deinem Code bestätigen"
 
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. We hold your key sealed, but signing in does not open it yet. Confirm once with your passkey or recovery code to turn that on."
-msgstr "{0}. Wir bewahren deinen Schlüssel verschlüsselt auf, aber eine Anmeldung öffnet ihn noch nicht. Bestätige einmal mit deinem Passkey oder Wiederherstellungscode, um dies zu aktivieren."
-
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Turn it on"
 msgstr "Aktivieren"
@@ -10849,20 +10807,8 @@ msgid "That is not a server address."
 msgstr "Das ist keine Serveradresse."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Codes only route. Your key still decides what syncs."
-msgstr "Codes dienen nur der Verbindung. Dein Schlüssel bestimmt weiterhin, was synchronisiert wird."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "An always-on device has an address. One you carry has a code."
-msgstr "Ein dauerhaft eingeschaltetes Gerät hat eine Adresse. Ein mobiles Gerät hat einen Code."
-
-#: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Show this device"
 msgstr "Dieses Gerät anzeigen"
-
-#: ../data-browser/src/components/ConnectDevice.tsx
-msgid "Paste a pairing code, or type the address of an always-on device."
-msgstr "Kopplungscode einfügen oder Adresse eines dauerhaft eingeschalteten Geräts eingeben."
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "Pairing code or server address"
@@ -11585,10 +11531,6 @@ msgid "Sync this drive with this server"
 msgstr "Dieses Laufwerk mit diesem Server synchronisieren"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Off stops server sync for this drive on this browser. The server’s existing copy and other devices are unchanged; browser sync can still connect open browsers."
-msgstr "Deaktivieren stoppt die Serversynchronisierung dieses Laufwerks in diesem Browser. Die vorhandene Serverkopie und andere Geräte bleiben unverändert. Browser-Synchronisierung kann weiterhin geöffnete Browser verbinden."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Drive sync off"
 msgstr "Laufwerksynchronisierung aus"
 
@@ -11633,20 +11575,6 @@ msgstr "{0} hat Cloud Server zu diesem Laufwerk hinzugefügt. Es wartet auf dein
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This drive’s plan includes Cloud Server. It waits for your consent."
 msgstr "Der Tarif dieses Laufwerks enthält Cloud Server. Es wartet auf deine Zustimmung."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Sign in to your {0} account to check email recovery. Signing in to this drive with a passkey or secret does not by itself connect your cloud account."
-msgstr "Melde dich bei deinem {0}-Konto an, um die E-Mail-Wiederherstellung zu prüfen. Die Anmeldung bei diesem Laufwerk mit Passkey oder Geheimnis verbindet dein Cloud-Konto nicht automatisch."
-
-#. 0: accountAddressLabel ?? 'Your account'
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0}. No recovery backup stored, so losing every device loses this drive."
-msgstr "{0}. Keine Wiederherstellungssicherung gespeichert. Wenn du alle Geräte verlierst, verlierst du dieses Laufwerk."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Everything in Cloud Vault, plus a hosted drive on atomic.place, always online. Our servers process what you put here."
-msgstr "Alles aus Cloud Vault, dazu ein gehostetes, jederzeit erreichbares Laufwerk auf atomic.place. Unsere Server verarbeiten die Inhalte, die du hier ablegst."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "<0>Before you turn it on:</0> unlike Cloud Vault, Cloud Server stores a readable, unencrypted copy of this drive on our servers, so we can run search, shareable links and the API for it. Your sharing permissions still control who else sees it, and you can turn it off at any time."
@@ -12186,12 +12114,8 @@ msgstr "Deine Arbeit wird in deinem Konto gespeichert…"
 msgid "Switch back to your previous drive here"
 msgstr "Wechsle hier zurück zu deinem vorherigen Drive"
 
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
 msgid "Your account"
 msgstr "Dein Konto"
 
@@ -12327,10 +12251,6 @@ msgstr "Wiederhergestellt, aber nicht alles: {0}. Lade die Seite neu, um das Wie
 msgid "Encrypted backup of your data and files. Only you can read it."
 msgstr "Verschlüsselte Sicherung deiner Daten und Dateien. Nur du kannst sie lesen."
 
-#: ../data-browser/src/components/Vault/VaultPanel.tsx
-msgid "Files are included. They are encrypted on this device like everything else, and count toward this backup's Cloud Vault storage."
-msgstr "Dateien sind enthalten. Sie werden auf diesem Gerät verschlüsselt wie alles andere und zählen zum Cloud-Vault-Speicher dieser Sicherung."
-
 #. 0: formatBytes(usage.reclaimable_bytes)
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "{0} of old history can be removed. Nothing you can see is lost."
@@ -12394,14 +12314,6 @@ msgid "<0/> Report"
 msgstr "<0/> Melden"
 
 #: ../data-browser/src/components/HostingHint.tsx
-msgid "Nothing keeps this drive online while your devices are off."
-msgstr "Nichts hält dieses Laufwerk online, solange deine Geräte aus sind."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Get an always-on server"
-msgstr "Hol dir einen Server, der immer läuft"
-
-#: ../data-browser/src/components/HostingHint.tsx
 msgid "Browser sync has reached its limit of peer connections."
 msgstr "Die Browser-Synchronisierung hat ihr Limit an Peer-Verbindungen erreicht."
 
@@ -12416,14 +12328,6 @@ msgstr "Du möchtest einen eigenen Server?"
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get one hosted"
 msgstr "Lass einen hosten"
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "Free browser sync is meant for small groups of up to 4 people."
-msgstr "Die kostenlose Browser-Synchronisierung ist für kleine Gruppen mit bis zu 4 Personen gedacht."
-
-#: ../data-browser/src/components/HostingHint.tsx
-msgid "For more people, use a Cloud Server"
-msgstr "Für mehr Personen nutze einen Cloud Server"
 
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 msgid "Only this browser can open your work. Sign in or register with your email, or connect another device, so you can open it elsewhere and don't lose access."
@@ -12625,10 +12529,6 @@ msgstr "Alle Schreibzugriffe dieser App erlauben"
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "That is not an Atomic secret. Copy the whole secret and try again."
 msgstr "Das ist kein Atomic-Secret. Kopiere das ganze Secret und versuche es erneut."
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "This secret is not linked to an atomic.place account, or could not be checked. Try another way to sign in."
-msgstr "Dieses Secret ist mit keinem atomic.place-Konto verknüpft oder konnte nicht geprüft werden. Versuche eine andere Anmeldemethode."
 
 #: ../data-browser/src/chunks/Templates/welcome.ts
 msgid "Welcome to Atomic"
@@ -13042,16 +12942,8 @@ msgid "Show AI Chats panel"
 msgstr "Bereich „KI-Chats“ anzeigen"
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
-msgstr "Dieser Server hostet dieses Laufwerk nicht und lehnt deshalb seine Änderungen ab. Richte Cloud Server ein, um es hier zu synchronisieren, oder deaktiviere die Synchronisierung, um es nur auf diesem Gerät zu behalten."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Not hosted here"
 msgstr "Hier nicht gehostet"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Not used here"
-msgstr "Hier nicht verwendet"
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 msgid "Import from other apps"
@@ -13222,11 +13114,6 @@ msgstr "Mit 1 Browser verbunden"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Connected to {0} browsers"
 msgstr "Mit {0} Browsern verbunden"
-
-#. 0: browserPeers.relayed
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} relayed"
-msgstr "{0} weitergeleitet"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -13618,6 +13505,7 @@ msgstr "Der Cloud-Server für dieses Laufwerk auf atomic.place meldet einen Stat
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "In diesem Tab ist ein Fehler aufgetreten, und Änderungen können nicht mehr gespeichert werden. Lade die Seite neu, um fortzufahren."
 
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "Reload"
 msgstr "Neu laden"
@@ -13664,7 +13552,9 @@ msgid "{0}: {1} mentions of you in {2}"
 msgstr "{0}: {1} Erwähnungen von dir in {2}"
 
 #. 0: email
+#. 0: email
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
 msgid "Signed in as {0}"
 msgstr "Angemeldet als {0}"
 
@@ -13693,6 +13583,7 @@ msgid "Make someone responsible for this. It shows up in their My tasks."
 msgstr "Jemanden dafür verantwortlich machen. Es erscheint in deren Meine Aufgaben."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 msgid "Assign to me"
 msgstr "Mir zuweisen"
@@ -13738,10 +13629,6 @@ msgstr "Zugewiesen"
 #: ../data-browser/src/components/Assign/AssigneePicker.tsx
 msgid "Search people"
 msgstr "Personen suchen"
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign me"
-msgstr "<0/> Mir zuweisen"
 
 #: ../data-browser/src/components/Settings/VirtualDriveSettings.tsx
 msgid "The folder is unmounted. The virtual drive service is still running."
@@ -13856,10 +13743,6 @@ msgstr "Zuweisen abbrechen [esc]"
 #: ../data-browser/src/views/ChatRoom/ComposerAssign.tsx
 msgid "Assign this message to someone"
 msgstr "Diese Nachricht jemandem zuweisen"
-
-#: ../data-browser/src/components/Drives/DriveLoading.tsx
-msgid "Syncing drives…"
-msgstr "Laufwerke werden synchronisiert …"
 
 #: ../data-browser/src/components/Drives/DriveLoading.tsx
 msgid "Loading drives…"
@@ -15927,6 +15810,7 @@ msgid "Maybe"
 msgstr "Vielleicht"
 
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 #: src/helpers/sharedTermLabel.ts
 msgid "Email"
@@ -16931,35 +16815,6 @@ msgid "Could not check the encrypted backup for this drive."
 msgstr "Die verschlüsselte Sicherung dieses Laufwerks konnte nicht geprüft werden."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is available in local storage."
-msgstr "Dieses Laufwerk ist im lokalen Speicher verfügbar."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Server hosting is not confirmed for this drive."
-msgstr "Das Hosting auf Cloud Server ist für dieses Laufwerk nicht bestätigt."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Server sync is configured for this drive."
-msgstr "Die Serversynchronisierung ist für dieses Laufwerk eingerichtet."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "You can sync this drive with another browser."
-msgstr "Du kannst dieses Laufwerk mit einem anderen Browser synchronisieren."
-
-#. 0: input.desktopVaultHost
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is enabled at {0}."
-msgstr "Cloud Vault ist unter {0} aktiviert."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Cloud Vault is on."
-msgstr "Cloud Vault ist aktiviert."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "No local copy has been confirmed for this drive."
-msgstr "Für dieses Laufwerk ist keine lokale Kopie bestätigt."
-
-#: ../data-browser/src/helpers/syncPresentation.ts
 msgid "Local storage is off"
 msgstr "Lokaler Speicher ist deaktiviert"
 
@@ -16975,14 +16830,6 @@ msgstr "Lokale Datenbank noch nicht bereit"
 msgid "Local copy not confirmed"
 msgstr "Lokale Kopie nicht bestätigt"
 
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive found on the embedded server"
-msgstr "Laufwerk auf dem integrierten Server gefunden"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "Drive cached locally · some files may need a connection"
-msgstr "Laufwerk lokal zwischengespeichert · einige Dateien erfordern möglicherweise eine Verbindung"
-
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "No backup or paired device was found. This may be your only copy. Deleting this drive cannot be undone."
 msgstr "Keine Sicherung und kein gekoppeltes Gerät gefunden. Dies könnte deine einzige Kopie sein. Das Löschen dieses Laufwerks lässt sich nicht rückgängig machen."
@@ -16990,10 +16837,6 @@ msgstr "Keine Sicherung und kein gekoppeltes Gerät gefunden. Dies könnte deine
 #: ../data-browser/src/components/Drives/DriveMenu.tsx
 msgid "Deleting this drive cannot be undone. It can also remove data from paired devices and Cloud Vault."
 msgstr "Das Löschen dieses Laufwerks lässt sich nicht rückgängig machen. Dabei können auch Daten auf gekoppelten Geräten und in Cloud Vault gelöscht werden."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "This server does not report active hosting for this drive."
-msgstr "Dieser Server meldet kein aktives Hosting für dieses Laufwerk."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Server sync is off"
@@ -17006,14 +16849,6 @@ msgstr "Verbinde einen Server, um dieses Laufwerk zu synchronisieren. Du kannst 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "No other devices connected."
 msgstr "Keine weiteren Geräte verbunden."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Peer-to-peer for this drive"
-msgstr "Peer-to-Peer für dieses Laufwerk"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Paired device · activity across all drives"
-msgstr "Gekoppeltes Gerät · Aktivität auf allen Laufwerken"
 
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Another account enabled Vault. Waiting for the first backup."
@@ -17056,10 +16891,6 @@ msgstr "Dein Browser hat die Passkey-Abfrage nie angezeigt. Versuche es auf ande
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Connect to {0}"
 msgstr "Mit {0} verbinden"
-
-#: ../data-browser/src/helpers/syncPresentation.ts
-msgid "This drive is only on this device."
-msgstr "Dieses Laufwerk ist nur auf diesem Gerät."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "There is no backup."
@@ -17109,10 +16940,6 @@ msgstr "Einige Änderungen in {0} warten"
 #: ../data-browser/src/helpers/syncProblem.ts
 msgid "They cannot go to the server you are connected to, so they stay on this device. Open that drive and return to this page to see which server they need."
 msgstr "Sie können nicht an den Server gesendet werden, mit dem du verbunden bist, und bleiben deshalb auf diesem Gerät. Öffne das Laufwerk und kehre zu dieser Seite zurück, um zu sehen, welchen Server sie brauchen."
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "A connected device may not have everything in this drive."
-msgstr "Ein verbundenes Gerät hat möglicherweise nicht alles aus diesem Laufwerk."
 
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "Server not found yet"
@@ -17504,10 +17331,6 @@ msgstr "Deine Server werden gesucht …"
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "From the drive “{0}”"
 msgstr "Aus dem Laufwerk „{0}“"
-
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Vielleicht hat jemand anderes diese App erstellt. Sobald sie geöffnet ist, kann sie alles lesen, was du lesen kannst, auch in deinen anderen Laufwerken. Öffne sie nur, wenn du der Person vertraust, die sie erstellt hat."
 
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
@@ -18536,10 +18359,6 @@ msgstr "„{0}“ erneut öffnen?"
 msgid "The code of this app changed since you last opened it."
 msgstr "Der Code dieser App hat sich geändert, seit du sie zuletzt geöffnet hast."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Sobald sie geöffnet ist, kann sie alles lesen, was du lesen kannst, auch in deinen anderen Laufwerken. Öffne sie nur, wenn du der Person vertraust, die sie geändert hat."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18866,6 +18685,7 @@ msgid "We sent an email to <0/>. Open the link in it, or type the code here. The
 msgstr "Wir haben eine E-Mail an <0/> gesendet. Öffne den Link darin oder gib hier den Code ein. Der Code gilt 10 Minuten."
 
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "Sending"
 msgstr "Wird gesendet"
 
@@ -18884,3 +18704,381 @@ msgstr "Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an."
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not sign in with the code. Try again."
 msgstr "Die Anmeldung mit dem Code ist fehlgeschlagen. Versuche es erneut."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "What “{0}” can read"
+msgstr "Was „{0}“ lesen kann"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it read everything that you can read."
+msgstr "Du lässt die App alles lesen, was du lesen kannst."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "It can only read its own data. It asks you for anything else."
+msgstr "Diese App kann nur ihre eigenen Daten lesen. Für alles andere fragt sie dich."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "Besides its own data, you let it read these on this device:"
+msgstr "Neben ihren eigenen Daten darf diese App auf diesem Gerät auch das hier lesen:"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Öffne sie nur, wenn du der Person vertraust, die sie geändert hat."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Vielleicht hat jemand anderes diese App gemacht."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Öffne sie nur, wenn du der Person vertraust, die sie gemacht hat."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "Sie kann ihre eigenen Daten lesen und das, was du ihr schon erlaubt hast. Bevor sie etwas anderes liest, fragt sie dich."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "Sie kann ihre eigenen Daten lesen, „{0}“ mit allem, was darin steht, und das, was du ihr schon erlaubt hast. Bevor sie etwas anderes liest, fragt sie dich."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read"
+msgstr "Was die App lesen kann"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read"
+msgstr "Ansehen und zurücknehmen, was du diese App lesen lässt"
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "„{0}“ möchte den ganzen Drive „{1}“ lesen, mit allem, was darin steht."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "„{0}“ möchte „{1}“ lesen, mit allem, was darin steht."
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read” in the menu of the app."
+msgstr "Du kannst das später zurücknehmen: Wähle „Was die App lesen kann“ im Menü der App."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Die App kann danach lesen, was du auswählst, und alles, was darin ist."
+
+#. 0: accountName
+#. 0: name
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} · Not signed in"
+msgstr "{0} · Nicht angemeldet"
+
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Sign in again"
+msgstr "Erneut anmelden"
+
+#. 0: PRODUCT_NAME
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "{0} could not be reached"
+msgstr "{0} ist nicht erreichbar"
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Another tab blocks your data"
+msgstr "Ein anderer Tab blockiert deine Daten"
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+msgid "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
+msgstr "Diese App ist auch in einem anderen Tab oder Fenster dieses Browsers geöffnet. Dieser Tab antwortet nicht, deshalb können deine Drives hier nicht angezeigt oder synchronisiert werden. Schließe die anderen Tabs dieser App und lade dann diese Seite neu."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Checking your account…"
+msgstr "Dein Konto wird geprüft …"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} could not be reached. Your account is checked again when you are back online."
+msgstr "{0} ist nicht erreichbar. Dein Konto wird erneut geprüft, sobald du wieder online bist."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Sign in again →"
+msgstr "Erneut anmelden →"
+
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
+msgid "Sign in with another secret"
+msgstr "Mit einem anderen Geheimnis anmelden"
+
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+msgid "Signed in"
+msgstr "Angemeldet"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
+msgstr "{0} konnte dein Konto nicht prüfen, du bist also noch nicht angemeldet. Prüfe deine Verbindung und versuche es erneut."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "Sign in another way"
+msgstr "Anders anmelden"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
+msgstr "Diese App ist mit deinem Geheimnis geöffnet, aber noch kein Konto bei {0} erkennt es. Melde dich mit einem Passkey, deiner E-Mail oder Google an."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
+msgstr "Hat dein Konto eine Sicherung genau dieses Geheimnisses oder noch gar kein Geheimnis, werden beide gleich nach der Anmeldung verknüpft. Verwendet dein Konto ein anderes Geheimnis, bleibt das so."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} could not be reached, so we cannot tell whether this drive is hosted."
+msgstr "{0} ist nicht erreichbar. Deshalb wissen wir nicht, ob dieses Drive gehostet wird."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to {0} again to check email recovery."
+msgstr "Melde dich erneut bei {0} an, um die E-Mail-Wiederherstellung zu prüfen."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "You are not signed in to {0}. Sign in again."
+msgstr "Du bist nicht bei {0} angemeldet. Melde dich erneut an."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Sync progress"
+msgstr "Fortschritt der Synchronisierung"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} is downloaded and is being stored on this device."
+msgstr "{0} ist heruntergeladen und wird auf diesem Gerät gespeichert."
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Now syncing: {0}"
+msgstr "Wird gerade synchronisiert: {0}"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} could not be restored"
+msgstr "{0} konnte nicht wiederhergestellt werden"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Your other drives could not be looked up"
+msgstr "Deine anderen Drives konnten nicht abgerufen werden"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "The storage of this browser did not answer. Close other tabs of this app, then try again."
+msgstr "Der Speicher dieses Browsers hat nicht geantwortet. Schließe andere Tabs dieser App und versuche es dann erneut."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Cloud Vault could not be reached. Check your internet connection, then try again."
+msgstr "Cloud Vault war nicht erreichbar. Prüfe deine Internetverbindung und versuche es dann erneut."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Something went wrong while it was being restored. Your backup is still in Cloud Vault."
+msgstr "Bei der Wiederherstellung ist etwas schiefgelaufen. Deine Sicherung liegt weiterhin in Cloud Vault."
+
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
+msgid "Open the sync settings"
+msgstr "Synchronisierungseinstellungen öffnen"
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Not all drives could be restored"
+msgstr "Nicht alle Drives konnten wiederhergestellt werden"
+
+#. 0: done; 1: total
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Syncing, {0} of {1} drives done"
+msgstr "Wird synchronisiert, {0} von {1} Drives fertig"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "That is the secret this app is already open with. Sign in another way."
+msgstr "Mit diesem Geheimnis ist die App bereits geöffnet. Melde dich anders an."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "No {0} account uses this secret yet. Sign in another way."
+msgstr "Noch kein Konto bei {0} verwendet dieses Geheimnis. Melde dich anders an."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "{0} could not check this secret. Check your connection and try again."
+msgstr "{0} konnte dieses Geheimnis nicht prüfen. Prüfe deine Verbindung und versuche es erneut."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sign in with passkey"
+msgstr "Mit Passkey anmelden"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sign in with secret"
+msgstr "Mit Geheimnis anmelden"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Your Atomic secret"
+msgstr "Dein Atomic-Geheimnis"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Email me a link"
+msgstr "Link per E-Mail senden"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "How safe is each option?"
+msgstr "Wie sicher ist jede Option?"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Passkey"
+msgstr "Passkey"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The safest. Your fingerprint, face or screen lock proves it is you. The key stays on your device or in your password manager, a fake website cannot use it, and nobody else is involved."
+msgstr "Am sichersten. Dein Fingerabdruck, dein Gesicht oder die Displaysperre beweist, dass du es bist. Der Schlüssel bleibt auf deinem Gerät oder in deinem Passwortmanager, eine gefälschte Website kann ihn nicht verwenden, und niemand sonst ist beteiligt."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Google confirms your email address to us, and that address is all we receive. Google learns that you signed in to Atomic. Whoever controls your Google account can sign in."
+msgstr "Google bestätigt uns deine E-Mail-Adresse, und nur diese Adresse erhalten wir. Google erfährt, dass du dich bei Atomic angemeldet hast. Wer Zugriff auf dein Google-Konto hat, kann sich anmelden."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The same as Google, with your Apple Account. Apple can hide your real address and give us a private relay address that forwards to you. Whoever controls your Apple Account can sign in."
+msgstr "Wie bei Google, mit deinem Apple Account. Apple kann deine echte Adresse verbergen und uns eine private Weiterleitungsadresse geben. Wer Zugriff auf deinen Apple Account hat, kann sich anmelden."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "GitHub tells us your account number and your verified email addresses, and we use the main one. We ask to read nothing else, and do not keep GitHub's access. Whoever controls your GitHub account can sign in."
+msgstr "GitHub nennt uns deine Kontonummer und deine bestätigten E-Mail-Adressen, und wir verwenden die Hauptadresse. Mehr wollen wir nicht lesen, und den Zugriff auf GitHub behalten wir nicht. Wer Zugriff auf dein GitHub-Konto hat, kann sich anmelden."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "For a work or school account (Entra ID). Microsoft tells us which organisation you belong to, your name, your account number there and your work address. Your organisation decides whether you may sign in and if you need a second step, and its administrators control your account."
+msgstr "Für ein Arbeits- oder Schulkonto (Entra ID). Microsoft nennt uns deine Organisation, deinen Namen, deine Kontonummer dort und deine Arbeitsadresse. Deine Organisation entscheidet, ob du dich anmelden darfst und ob du einen zweiten Schritt brauchst, und ihre Administratoren verwalten dein Konto."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Email link"
+msgstr "E-Mail-Link"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Secret"
+msgstr "Geheimnis"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "The key of your Atomic identity itself. It never leaves your device: it only signs a one-time challenge, and nobody else is involved. Whoever has it is you, so keep it somewhere safe, like a password manager."
+msgstr "Der Schlüssel deiner Atomic-Identität selbst. Er verlässt dein Gerät nie: Er signiert nur eine einmalige Aufgabe, und niemand sonst ist beteiligt. Wer ihn hat, ist du. Bewahre ihn also sicher auf, zum Beispiel in einem Passwortmanager."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "What signing in opens"
+msgstr "Was die Anmeldung öffnet"
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Any of these is enough to open your Atomic identity on a new device. That works because Atomic keeps a key that, together with our database, can unlock your encrypted identity backup. Our service only hands it to your own account right after you sign in. So this is convenient, but not zero-knowledge: someone who got hold of both that key and our database could open your identity. You can turn this off under account recovery in the app, and rely only on your passkey or recovery code."
+msgstr "Jede dieser Optionen genügt, um deine Atomic-Identität auf einem neuen Gerät zu öffnen. Das geht, weil Atomic einen Schlüssel aufbewahrt, der zusammen mit unserer Datenbank deine verschlüsselte Identitätssicherung öffnen kann. Unser Dienst gibt ihn nur an dein eigenes Konto, direkt nach der Anmeldung. Das ist bequem, aber nicht Zero-Knowledge: Wer sowohl diesen Schlüssel als auch unsere Datenbank bekommt, könnte deine Identität öffnen. Du kannst das in der App unter Kontowiederherstellung ausschalten und dich nur auf deinen Passkey oder Wiederherstellungscode verlassen."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Signing in gives you your account: billing, hosted drives and your encrypted backup. Opening your Atomic identity on a new device also needs your passkey or recovery code, which Atomic cannot read."
+msgstr "Mit der Anmeldung öffnest du dein Konto: Abrechnung, gehostete Drives und deine verschlüsselte Sicherung. Um deine Atomic-Identität auf einem neuen Gerät zu öffnen, brauchst du außerdem deinen Passkey oder Wiederherstellungscode, den Atomic nicht lesen kann."
+
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
+msgstr "Wir senden einen Link, der einmal und nur 24 Stunden lang funktioniert, und einen Code, den du dort eingibst, wo du die E-Mail angefordert hast. Der Code funktioniert einmal, 10 Minuten lang, und nirgendwo sonst. Wer dein Postfach lesen kann, kann sich anmelden. Die E-Mail wird über unseren Mailanbieter Postmark versendet."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "an item"
+msgstr "ein Element"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good."
+msgstr "Diese App findet in deinem Konto kein Backup deines Secrets. Melde dich nur ab, wenn du dein Secret selbst gespeichert hast. Ohne das Secret verlierst du den Zugriff auf diese Identität und ihre Drives für immer."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Back up my secret first"
+msgstr "Zuerst mein Secret sichern"
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> Mir zuweisen"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "Diese Zuweisung wurde endgültig gelöscht. Weise das Element erneut zu."
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Nicht alle Aufgaben konnten geladen werden"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "Deine Nachrichten konnten nicht geladen werden"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "Sie konnten nicht vom Server gelesen werden. Prüfe deine Verbindung und versuche es erneut."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Zu diesem Laufwerk wechseln"
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "This drive is only on this device. There is no backup."
+msgstr "Dieses Laufwerk ist nur auf diesem Gerät. Es gibt keine Sicherung."
+
+#: ../data-browser/src/helpers/syncPresentation.ts
+msgid "Has this drive"
+msgstr "Hat dieses Laufwerk"
+
+#. 0: amount
+#: ../data-browser/src/components/Cloud/CloudServerUpgrade.tsx
+msgid "From {0}"
+msgstr "Ab {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "This server doesn’t host this drive, so it refuses its changes."
+msgstr "Dieser Server hostet dieses Laufwerk nicht und lehnt daher dessen Änderungen ab."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Turning this off keeps the drive in this browser. The copy on the server stays."
+msgstr "Wenn du dies ausschaltest, bleibt das Laufwerk in diesem Browser. Die Kopie auf dem Server bleibt bestehen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Keeps this drive online, also when your devices are off. Our servers can read it."
+msgstr "Hält dieses Drive online, auch wenn deine Geräte aus sind. Unsere Server können den Inhalt lesen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "A web address of its own"
+msgstr "Eine eigene Webadresse"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to your {0} account to check email recovery."
+msgstr "Melde dich bei deinem {0}-Konto an, um die E-Mail-Wiederherstellung zu prüfen."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your key is stored, but signing in does not open it yet."
+msgstr "Dein Schlüssel ist gespeichert, aber die Anmeldung öffnet ihn noch nicht."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Only your passkey opens your stored key. A recovery code works in any browser."
+msgstr "Nur dein Passkey öffnet deinen gespeicherten Schlüssel. Ein Wiederherstellungscode funktioniert in jedem Browser."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Your backup is only in this browser, so a new device cannot get you back in."
+msgstr "Deine Sicherung ist nur in diesem Browser, daher kommst du auf einem neuen Gerät nicht wieder hinein."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "There is no backup of your key. If you lose all your devices, you lose this drive."
+msgstr "Es gibt keine Sicherung deines Schlüssels. Wenn du alle Geräte verlierst, verlierst du dieses Laufwerk."
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of this device"
+msgstr "Node-ID dieses Geräts"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Node ID of the server"
+msgstr "Node-ID des Servers"

@@ -1,13 +1,6 @@
 // @wc-ignore-file
 import type { AppVerdict } from './appCheck';
-
-/** `.set()` alone keeps nothing, and says nothing. */
-export const unsavedNote = (what: string[]) =>
-  `Set with .set() and not saved: ${what.join(', ')}. That is right for a form that is still open or was cancelled. Otherwise the change is lost: call \`await row.save()\`.`;
-
-/** What a model has to know about rows that nobody typed. */
-export const madeUpNote = (tables: string[]) =>
-  `The rows of ${tables.map(name => `"${name}"`).join(', ')} are made up here, from the columns alone ("Example 1", 1, a date). The user's rows are other ones: do not tell the user what these show, and do not write code for them.`;
+import { madeUpNote, unsavedNote } from './appTrySteps.js';
 
 /**
  * Turns the result of running an app into something a model will act on.

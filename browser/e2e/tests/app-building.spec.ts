@@ -647,6 +647,13 @@ test.describe('an app the assistant builds', () => {
       expect(answers.join()).not.toContain('Monstera');
       await model.next();
 
+      // The table is not the app's, so it asks for it once.
+      await page
+        .getByRole('dialog')
+        .filter({ hasText: 'wants to read “Mijn planten”' })
+        .getByRole('button', { name: 'Allow' })
+        .click({ timeout: 20_000 });
+
       // For the person: their own row, and the same form.
       const frame = page.locator('main').frameLocator('iframe');
       await expect(frame.getByText('Planten: Monstera')).toBeVisible({

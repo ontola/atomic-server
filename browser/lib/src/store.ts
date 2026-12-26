@@ -95,6 +95,7 @@ import {
   SaveQueuedError,
   unknownSubject,
   type ResourceReadState,
+  type SaveOptions,
 } from './resource.js';
 import {
   type SearchOpts,
@@ -174,12 +175,12 @@ import {
   type GenesisCert,
 } from './genesis.js';
 import type {
-  ClientDbWorker,
   ClientDbOutboxWrite,
   ClientDbRow,
   ClientDbQueryOpts,
   ClientDbQueryResult,
 } from './client-db.js';
+import type { StoreDatabase } from './client-db.native.js';
 import {
   DrivePresenceManager,
   type LocalPresenceListener,
@@ -866,7 +867,7 @@ const VV_SLICE = 500;
  *  worker run between them. One call for 10k resources held the worker for
  *  about 0.8 s and the screen's first reads waited that long. */
 async function readDriveVersionVectors(
-  db: ClientDbWorker,
+  db: StoreDatabase,
   drive: string,
 ): Promise<Record<string, Record<string, number>>> {
   if (!db.getDriveSubjects || !db.getVersionVectorsForSubjects) {
@@ -1127,7 +1128,7 @@ export class Store {
   private webSockets: Map<string, WSClient>;
 
   /** Optional WASM-backed client-side database running in a Web Worker. */
-  private clientDb?: ClientDbWorker;
+  private clientDb?: StoreDatabase;
   private unsubscribeClientDbOpen?: () => void;
   /** Whether one is on its way — see {@link expectClientDb}. */
   private clientDbExpected = false;
@@ -1454,7 +1455,7 @@ export class Store {
   }
 
   /**
-   * Set a ClientDbWorker for local indexed queries and resource caching.
+   * Set the database for local indexed queries and resource caching.
    * The worker runs the WASM ClientDb in a background thread.
    * Call this after constructing the Store — the worker initializes lazily.
    */
@@ -1530,7 +1531,7 @@ export class Store {
 
   /** Older builds queued edits without their drive. Read it from the stored
    *  documents, so an edit does not wait until somebody opens that document. */
-  private async findDrivesOfOldEntries(db: ClientDbWorker): Promise<void> {
+  private async findDrivesOfOldEntries(db: StoreDatabase): Promise<void> {
     const property = 'https://atomicdata.dev/properties/drive';
     const agent = this.agent;
     const own = agent?.subject && agentKeyOf(agent.subject);
@@ -1662,7 +1663,7 @@ export class Store {
     }
   }
 
-  public setClientDb(clientDb: ClientDbWorker | undefined): void {
+  public setClientDb(clientDb: StoreDatabase | undefined): void {
     // `initClientDb` calls this three times per page load (eager,
     // post-init, post-init-error) to refresh sync status. Only the
     // first call introduces a new worker; the others just want
@@ -2110,7 +2111,7 @@ export class Store {
    *  that follows to count. */
   private async downloadIntoClientDb(
     ws: WSClient,
-    db: ClientDbWorker,
+    db: StoreDatabase,
     subjects: string[],
     onProgress?: (progress: DriveDownloadProgress) => void,
   ): Promise<void> {
@@ -2574,8 +2575,8 @@ export class Store {
     return this.saveAcceptances.get(resource.__internalObject);
   }
 
-  /** Returns the ClientDbWorker if one has been set (may still be initializing). */
-  public getClientDb(): ClientDbWorker | undefined {
+  /** Returns the local database if one has been set (may still be initializing). */
+  public getClientDb(): StoreDatabase | undefined {
     return this.clientDb;
   }
 
@@ -5952,6 +5953,12 @@ export class Store {
       throw new Error('The local database is not available to export from');
     }
 
+    if (!db.exportCsv) {
+      throw new Error(
+        'This app cannot export a table yet. Open the table in a browser to export it.',
+      );
+    }
+
     const { name, csv } = await db.exportCsv(subject, displayRefsAsName);
 
     return { filename: csvFilename(name), csv };
@@ -8813,21 +8820,32 @@ export class Store {
   }
 
   /** The drive's Trash folder, created on first use. */
-  public getOrCreateTrashFolder(drive: string): Promise<string> {
-    return trashOps.getOrCreateTrashFolder(this, drive);
+  public getOrCreateTrashFolder(
+    drive: string,
+    opts?: SaveOptions,
+  ): Promise<string> {
+    return trashOps.getOrCreateTrashFolder(this, drive, opts);
   }
 
   /**
    * Parks a resource in the drive's Trash and remembers its old parent.
    * Throws for content-addressed properties; false when nothing was done.
    */
-  public trash(subject: string, drive: string): Promise<boolean> {
-    return trashOps.moveToTrash(this, subject, drive);
+  public trash(
+    subject: string,
+    drive: string,
+    opts?: SaveOptions,
+  ): Promise<boolean> {
+    return trashOps.moveToTrash(this, subject, drive, opts);
   }
 
   /** Moves a trashed resource back to where it came from (or the drive root). */
-  public restore(subject: string, drive: string): Promise<void> {
-    return trashOps.restoreFromTrash(this, subject, drive);
+  public restore(
+    subject: string,
+    drive: string,
+    opts?: SaveOptions,
+  ): Promise<void> {
+    return trashOps.restoreFromTrash(this, subject, drive, opts);
   }
 
   /**
@@ -10581,9 +10599,12 @@ export class Store {
       await resource.set(server.properties.mimetype, blob.type, false);
       await resource.set(INTERNAL_ID, hash, false);
       await resource.set(BLOB, blobSubject(hash), false);
+      // Required by `File`, and synced to other devices. Without a server
+      // (`noServer`) it is only the path, as in `host::files` of `atomic_lib`:
+      // the URL this store was made with then names nothing.
       await resource.set(
         server.properties.downloadUrl,
-        `${this.getServerUrl()}/download/files/${hash}`,
+        `${this.noServer ? '' : this.getServerUrl()}/download/files/${hash}`,
         false,
       );
 
@@ -10956,7 +10977,7 @@ export class Store {
    * @internal
    */
   public persistState(
-    db: ClientDbWorker,
+    db: StoreDatabase,
     subject: string,
     row: ClientDbRow,
     {
@@ -11292,7 +11313,7 @@ export interface FetchOpts {
 }
 
 interface PersistedState {
-  db: ClientDbWorker;
+  db: StoreDatabase;
   stamp: number;
   replace: boolean;
   done: Promise<void>;

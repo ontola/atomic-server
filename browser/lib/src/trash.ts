@@ -1,7 +1,7 @@
 import { getOrCreateDriveLocation } from './drive-location.js';
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
-import type { Resource } from './resource.js';
+import type { Resource, SaveOptions } from './resource.js';
 import type { Store } from './store.js';
 import { isPropertySubject } from './subject.js';
 
@@ -30,11 +30,15 @@ export const peekTrashFolder = (
 export const getOrCreateTrashFolder = (
   store: Store,
   drive: string,
+  save?: SaveOptions,
 ): Promise<string> =>
-  getOrCreateDriveLocation(store, drive, dataBrowser.properties.trashFolder, {
-    isA: dataBrowser.classes.folder,
-    name: 'Trash',
-  });
+  getOrCreateDriveLocation(
+    store,
+    drive,
+    dataBrowser.properties.trashFolder,
+    { isA: dataBrowser.classes.folder, name: 'Trash' },
+    save,
+  );
 
 export type IsTrashedOptions = {
   /** Also true when any ancestor sits in the Trash. Default: direct parent only. */
@@ -94,13 +98,14 @@ export async function moveToTrash(
   store: Store,
   subject: string,
   drive: string,
+  opts?: SaveOptions,
 ): Promise<boolean> {
   // A content-addressed property's parent is part of its ID: it cannot move.
   if (isPropertySubject(subject)) {
     throw new Error("A property can't be moved to the trash.");
   }
 
-  const trash = await getOrCreateTrashFolder(store, drive);
+  const trash = await getOrCreateTrashFolder(store, drive, opts);
   const resource = await store.getResource(subject);
   const parent = resource.get(core.properties.parent) as string | undefined;
 
@@ -114,7 +119,7 @@ export async function moveToTrash(
   }
 
   await resource.set(core.properties.parent, trash);
-  await resource.save();
+  await resource.save(opts);
 
   return true;
 }
@@ -127,6 +132,7 @@ export async function restoreFromTrash(
   store: Store,
   subject: string,
   drive: string,
+  opts?: SaveOptions,
 ): Promise<void> {
   const resource = await store.getResource(subject);
   const from = resource.get(dataBrowser.properties.trashedFrom) as
@@ -144,5 +150,5 @@ export async function restoreFromTrash(
 
   await resource.set(core.properties.parent, target);
   resource.remove(dataBrowser.properties.trashedFrom);
-  await resource.save();
+  await resource.save(opts);
 }

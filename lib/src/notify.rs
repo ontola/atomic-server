@@ -104,9 +104,12 @@ use crate::{
     errors::AtomicResult,
     hierarchy,
     host::notifications::{
-        ACTOR, INBOX, NOTIFICATION, NOTIFICATION_KIND, NOTIFICATION_SOURCE, OCCURRED_AT, READ_AT,
+        unnamed, without_ids, ACTOR, INBOX, NOTIFICATION, NOTIFICATION_KIND, NOTIFICATION_SOURCE,
+        OCCURRED_AT, READ_AT,
     },
+    identifiers::identifier_kind,
     storelike::Query,
+    subject::DidKind,
     urls, Db, Resource, Storelike, Subject, Value,
 };
 
@@ -504,11 +507,11 @@ pub(crate) async fn doc_item_of(store: &Db, task: &Resource, subject: &str) -> O
 /// task: the editor saves the task right after the document.
 const PENDING_TASK_MS: i64 = 60_000;
 
-fn name_of(r: &Resource) -> String {
+/// What a text calls `r`, None when it has no name. Never its subject.
+fn name_of(r: &Resource) -> Option<String> {
     text(r, urls::NAME)
         .or_else(|| text(r, urls::SHORTNAME))
         .or_else(|| text(r, urls::DESCRIPTION).map(|d| d.chars().take(60).collect()))
-        .unwrap_or_else(|| r.get_subject().to_string())
 }
 
 impl Notifier {
@@ -1382,11 +1385,17 @@ impl Notifier {
                 continue;
             }
             // The line around the mention, with each `@` as its name.
+            let (someone, item) = unnamed(&owner.prefs.language);
             let mut labels = HashMap::new();
             for m in crate::document_text::resource_mentions(mention.line) {
                 if let std::collections::hash_map::Entry::Vacant(slot) = labels.entry(m.subject) {
                     let name = self.label(slot.key()).await;
-                    slot.insert(name);
+                    // An `@` can also name a page.
+                    let fallback = match identifier_kind(slot.key()) {
+                        Some(DidKind::Agent) => someone,
+                        _ => item,
+                    };
+                    slot.insert(name.unwrap_or_else(|| fallback.into()));
                 }
             }
             let line = crate::document_text::line_text(
@@ -1667,22 +1676,22 @@ impl Notifier {
         Ok(out)
     }
 
-    async fn label(&self, subject: &str) -> String {
-        match self
+    /// The name of `subject`, None when this store does not know it.
+    async fn label(&self, subject: &str) -> Option<String> {
+        let r = self
             .store
             .get_resource(&Subject::from(subject.to_string()))
             .await
-        {
-            Ok(r) => name_of(&r),
-            Err(_) => subject.to_string(),
-        }
+            .ok()?;
+        name_of(&r)
     }
 
     async fn texts(&self, owner: &Owner, q: &Queued) -> (String, String) {
         let nl = owner.prefs.language.starts_with("nl");
+        let (someone, item) = unnamed(&owner.prefs.language);
         let mut names = Vec::new();
         for a in q.actors.iter().rev().take(2) {
-            names.push(self.label(a).await);
+            names.push(self.label(a).await.unwrap_or_else(|| someone.into()));
         }
         let who = match names.len() {
             0 => String::new(),
@@ -1694,7 +1703,7 @@ impl Notifier {
                 names[1]
             ),
         };
-        let what = self.label(&q.about).await;
+        let what = self.label(&q.about).await.unwrap_or_else(|| item.into());
         let title = match q.kind.as_str() {
             "announcement" => {
                 let t = q.title.clone().unwrap_or_else(|| what.clone());
@@ -1780,7 +1789,7 @@ impl Notifier {
                     if [urls::LAST_COMMIT, urls::LORO_UPDATE].contains(&p.as_str()) {
                         continue;
                     }
-                    labels.push(self.label(p).await);
+                    labels.extend(self.label(p).await);
                 }
                 let changes = if q.count == 1 {
                     if nl {
@@ -2017,11 +2026,21 @@ impl Notifier {
                 {
                     continue;
                 }
+                // One stored before ids were kept out of these texts.
+                let (someone, item) = unnamed(&owner.prefs.language);
+                let actor = text(&r, ACTOR).unwrap_or_default();
+                let name = self.label(&actor).await;
+                let actor = (actor.as_str(), name.as_deref().unwrap_or(someone));
                 lines.push(format!(
                     "- {}{}",
-                    name_of(&r),
+                    without_ids(
+                        &name_of(&r).unwrap_or_else(|| item.into()),
+                        actor,
+                        someone,
+                        Some(item)
+                    ),
                     text(&r, urls::DESCRIPTION)
-                        .map(|d| format!(": {d}"))
+                        .map(|d| format!(": {}", without_ids(&d, actor, someone, None)))
                         .unwrap_or_default()
                 ));
             }

@@ -523,6 +523,15 @@ pub(super) fn is_loose_invite(parent: &Resource, child: &Resource) -> bool {
         && parent.has_class(urls::DRIVE)
 }
 
+/// Is it a private note on an agent (a PlainText `about` it) or the profile
+/// picture of one (a File `about` it)? The agent's page and picture show those.
+/// Any other `about` stays listed: people can set it on their own documents.
+/// `isHiddenFromChildLists` in the web app's `hiddenFromChildLists.ts`.
+fn is_about_an_agent(child: &Resource, about: &str) -> bool {
+    crate::identifiers::is_agent_id(about)
+        && (child.has_class(urls::PLAIN_TEXT) || child.has_class(urls::FILE))
+}
+
 /// `ai.properties.aiChatsFolder` (`browser/lib/src/ontologies/ai.ts`).
 const AI_CHATS_FOLDER: &str =
     "https://atomicdata.dev/01jtjxtsa9syxmfca2zx5gcnmj/property/ai-chats-folder";
@@ -593,7 +602,7 @@ pub async fn list_children(store: &Db, parent: &str, limit: usize) -> AtomicResu
             .get(urls::ABOUT)
             .map(|v| v.to_string())
             .unwrap_or_default();
-        if resource.has_class(urls::PLAIN_TEXT) && about.starts_with("did:ad:agent:") {
+        if is_about_an_agent(&resource, &about) {
             continue;
         }
         // The task of a checklist item or comment, shown there (`isItemTask`).
@@ -1150,6 +1159,40 @@ mod tests {
         assert_eq!(find(rows, &third)["expandable"], false);
         assert_eq!(find(rows, &first)["expandable"], true);
         assert_eq!(find(rows, &first)["title"], "Zebra first");
+    }
+
+    #[tokio::test]
+    async fn children_leave_out_notes_and_pictures_of_agents() {
+        let d = Device::new().await;
+        let make = |class: &'static str, about: Option<&'static str>| {
+            let d = &d;
+            async move {
+                let props = about.map(|a| vec![(urls::ABOUT, crate::Value::AtomicUrl(a.into()))]);
+                d.store
+                    .create_resource(class, &d.drive, "x", props)
+                    .await
+                    .unwrap()
+            }
+        };
+        let mut hidden = Vec::new();
+        for class in [urls::PLAIN_TEXT, urls::FILE] {
+            for agent in ["atomic:agent:abc", "did:ad:agent:abc"] {
+                hidden.push(make(class, Some(agent)).await);
+            }
+        }
+        let shown = [
+            make(urls::FILE, None).await,
+            make(urls::FILE, Some("atomic:abc")).await,
+            make(urls::DOCUMENT_V2, Some("atomic:agent:abc")).await,
+        ];
+        let out = list_children(&d.store, &d.drive, 50).await.unwrap();
+        let rows = out["children"].as_array().unwrap();
+        for s in &hidden {
+            assert!(!rows.iter().any(|r| r["subject"] == s.as_str()), "{s}");
+        }
+        for s in &shown {
+            assert!(rows.iter().any(|r| r["subject"] == s.as_str()), "{s}");
+        }
     }
 
     #[tokio::test]

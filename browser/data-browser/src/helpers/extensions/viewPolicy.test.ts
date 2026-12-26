@@ -16,7 +16,7 @@ const app: ViewPolicy = { kind: 'app', root: 'root' };
 const packaged: ViewPolicy = {
   kind: 'packaged',
   root: 'root',
-  classes: ['class'],
+  readRoots: ['class'],
   agent: 'plugin-agent',
 };
 
@@ -111,4 +111,33 @@ it("lets an app write where a resource's rights name its agent", async () => {
   );
   // Without its agent, the same app stays in its own subtree.
   expect(await canViewAccess(db as never, 'row', app, 'write')).toBe(false);
+});
+
+it('bounds what an app reads to its subtree, its read roots and its agent', async () => {
+  const db = store({
+    'did:ad:row': { [core.properties.parent]: 'did:ad:table' },
+    'did:ad:table': { [core.properties.parent]: 'drive' },
+    drive: { [core.properties.write]: ['person'] },
+    shared: { [core.properties.read]: ['plugin-agent'] },
+    own: { [core.properties.parent]: 'root' },
+  });
+  const can = (subject: string, more: Partial<ViewPolicy> = {}) =>
+    canViewAccess(db as never, subject, { ...app, ...more }, 'read');
+
+  expect(await can('own')).toBe(true);
+  expect(await can('did:ad:row')).toBe(false);
+  // The same place in its other spelling.
+  expect(await can('did:ad:row', { readRoots: ['atomic:table'] })).toBe(true);
+  expect(await can('drive', { readRoots: ['atomic:table'] })).toBe(false);
+  expect(await can('shared')).toBe(false);
+  expect(await can('shared', { agent: 'plugin-agent' })).toBe(true);
+  // What it may read it may not write.
+  expect(
+    await canViewAccess(
+      db as never,
+      'did:ad:row',
+      { ...app, readRoots: ['atomic:table'] },
+      'write',
+    ),
+  ).toBe(false);
 });

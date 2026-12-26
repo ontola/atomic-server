@@ -134,6 +134,11 @@ test.describe('sync page devices', () => {
     // A self-hosted browser origin cannot carry the account session from a
     // secret, so only the apps offer it.
     await expect(dialog.locator('[data-test="secret-sign-in"]')).toHaveCount(0);
+    // Pairing and adding a server are there, but not in the way.
+    await expect(dialog.getByTestId('connect-device')).toBeHidden();
+    await dialog.getByText('Advanced', { exact: true }).click();
+    await expect(dialog.getByTestId('connect-device')).toBeVisible();
+    await dialog.getByText('Advanced', { exact: true }).click();
     const browserTab = page.context().waitForEvent('page');
     await dialog
       .getByRole('button', { name: `Sign in with 127.0.0.1:${port}` })
@@ -225,12 +230,8 @@ test.describe('sync page devices', () => {
     await expect(page.getByTestId('provider-account')).toContainText(
       'sync-account@example.com',
     );
-    await expect(
-      cloud.getByRole('button', {
-        name: 'Upgrade to Cloud Server',
-        exact: true,
-      }),
-    ).toBeVisible();
+    // The node does not host the drive: its card in the list has the offer.
+    await expect(page.getByTestId('cloud-server-upgrade')).toBeVisible();
     await expect(page.getByTestId('link-provider-panel')).not.toBeVisible();
   });
 

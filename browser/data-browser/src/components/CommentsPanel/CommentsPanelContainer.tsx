@@ -8,11 +8,13 @@ import {
   taskSchema,
   useArray,
   useCurrentAgent,
+  useProperty,
   useResource,
   useStore,
   useTitle,
 } from '@tomic/react';
 import { TaskAssignees } from '@tomic/table-page/TablePage/TaskAssignees';
+import { AssignMeButton } from '@tomic/resource-ui/components/forms/ValueForm/AssignMeButton';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 import { styled } from 'styled-components';
 import { canAssign } from '../../actions/resourceActions';
@@ -29,7 +31,7 @@ import { ChatView, useChatMessages } from '../../views/ChatRoom/ChatRoomView';
 import { CommentsAboutContext } from '../../views/ChatRoom/commentPeople';
 import { refreshBlockedPeople } from '../../embed/hostPeople';
 import type { EntryAssignment } from '../../helpers/tasks/commentTask';
-import { Column } from '@tomic/ui/components/Row';
+import { Column, Row } from '@tomic/ui/components/Row';
 
 /**
  * Right-side panel showing the comments on the current resource. Comments are
@@ -172,11 +174,22 @@ function Comments({
 
 function CommentAssignees({ subject }: { subject: string }) {
   const ctx = useActionContext(subject);
+  const [agent] = useCurrentAgent();
+  const property = useProperty(taskSchema.properties.assignees);
 
   return (
     <AssignmentStrip data-testid='comment-assignees'>
       <span>Assignees</span>
-      <TaskAssignees resource={ctx.resource} label='Assignees' />
+      <Row align='center' wrapItems gap='0.25rem'>
+        <TaskAssignees resource={ctx.resource} label='Assignees' />
+        {canAssign(ctx) && (
+          <AssignMeButton
+            resource={ctx.resource}
+            property={property}
+            me={agent?.subject}
+          />
+        )}
+      </Row>
       {canAssign(ctx) && (
         <IconButton
           type='button'
