@@ -181,6 +181,8 @@ pub enum WithoutHost<'a> {
     /// approve, an app to check. There may be many of those, so they never
     /// share a place with what a running plugin needs.
     Check,
+    /// There too, for an app that is used: that stops itself in time.
+    Try,
 }
 
 impl WithoutHost<'_> {
@@ -191,7 +193,7 @@ impl WithoutHost<'_> {
             Self::In(_) => return Ok(None),
             // As long as it takes: few can wait here, each for a short run.
             Self::Action => ACTION.acquire().await,
-            Self::Check => tokio::time::timeout(CHECK_WAIT, CHECK.acquire())
+            Self::Check | Self::Try => tokio::time::timeout(CHECK_WAIT, CHECK.acquire())
                 .await
                 .map_err(|_| busy())?,
         };

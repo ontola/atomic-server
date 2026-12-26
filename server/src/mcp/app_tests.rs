@@ -615,6 +615,365 @@ async fn a_check_knows_the_tables_of_the_app_and_not_what_is_in_them() {
     assert_eq!(verdict["verdict"], "could not tell", "{verdict}");
 }
 
+/// An app as a model writes one: it adds rows with a form, and counts.
+const LOG: &str = r#"export async function view({ root, store }) {
+  const { table, rowClass } = await store.getData();
+  const columns = await store.getColumns(rowClass);
+  let count = 0;
+  root.innerHTML = `<style>.away { display: none } .dialog { display: flex }</style>
+    <button id="plus">Plus</button><p id="count">0 times</p><button disabled>Later</button>
+    <form><label>Name <input name="name" required></label><button>Save</button></form>
+    <ul></ul><input placeholder="Search"><p id="found"></p>
+    <p class="away">In the drawer</p><p hidden>By attribute</p><p style="visibility: hidden">By style</p>`;
+  const $ = selector => root.querySelector(selector);
+  $('#plus').onclick = () => { $('#count').textContent = `${++count} times`; };
+  $('[placeholder]').addEventListener('keydown', event => {
+    if (event.key === 'Enter') $('#found').textContent = `Nothing like ${event.target.value}`;
+  });
+  const draw = async () => {
+    const rows = await store.getRows({ table, rowClass });
+    $('ul').replaceChildren(...rows.map(row =>
+      Object.assign(document.createElement('li'), { textContent: row.title })));
+  };
+  $('form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const name = new FormData(event.target).get('name');
+    await store.newResource({ parent: table, isA: [rowClass], propVals: { [columns.name]: name } });
+    event.target.reset();
+    await store.ui.toast('Saved it');
+    await draw();
+  });
+  await draw();
+}"#;
+
+/// `app try` of a source that is not saved, or not yet in `app`. Holds the
+/// exit code to the report.
+async fn try_source(
+    appstate: &AppState,
+    grant: &Grant,
+    app: &str,
+    source: &str,
+    steps: Json,
+) -> Json {
+    let script = format!("app try {app} '{steps}' <<'EOF'\n{source}\nEOF");
+    let ran = sh(appstate, grant, &script).await;
+    let report: Json = serde_json::from_str(&ran.stdout)
+        .unwrap_or_else(|e| panic!("{steps}: {e}: {}", ran.output));
+    let failed = report["tried"] == "failed";
+    assert_eq!(ran.exit_code, i32::from(failed), "{report}");
+    report
+}
+
+fn step(report: &Json, at: usize) -> &str {
+    report["steps"][at]
+        .as_str()
+        .unwrap_or_else(|| panic!("no step {at}: {report:#}"))
+}
+
+#[actix_rt::test]
+async fn an_app_is_used_as_a_person_does() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    let made = create(&appstate, &grant, "", LOG).await;
+    assert_eq!(made["check"]["verdict"], "ok", "{made}");
+    let app = made["app"].as_str().unwrap();
+    let steps = json!([
+        {"press": "Plus"}, {"press": "Plus"}, {"see": "2 times"},
+        {"type": "Oma", "into": "Name"}, {"press": "Save"}, {"see": "oma"}, {"see": "Saved it"},
+        {"type": "Opa", "into": "Search", "key": "Enter"}, {"see": "Nothing like Opa"},
+        {"reopen": true}, {"see": "Oma"}, {"see": "0 times"},
+    ]);
+    // Steps as an argument or on stdin.
+    let given = ok(&appstate, &grant, &format!("app try {app} '{steps}'")).await;
+    let piped = ok(&appstate, &grant, &format!("app try {app} <<< '{steps}'")).await;
+    assert_eq!(given, piped);
+    let report: Json = serde_json::from_str(&given).unwrap();
+    assert_eq!(report["tried"], "ok", "{report:#}");
+    assert_eq!(step(&report, 0), "1. press \"Plus\": done");
+    assert_eq!(step(&report, 2), "3. see \"2 times\": there");
+    assert_eq!(step(&report, 5), "   the app told the person: Saved it");
+    assert_eq!(
+        step(&report, 7),
+        "7. see \"Saved it\": there, in a message to the person"
+    );
+    assert_eq!(
+        report["saved"],
+        json!({"Measurements": {"rows": 1, "values": [{"name": "Oma"}]}})
+    );
+    assert!(report["couldNotTell"].is_null(), "{report:#}");
+
+    // Nothing of it reached the drive.
+    let class = made["rowClass"].as_str().unwrap();
+    let rows = ok(&appstate, &grant, &format!("query --class {class}")).await;
+    assert_eq!(rows.trim(), "");
+
+    // Who may read the app may try it, as with `app check`.
+    let reader = Grant {
+        write: false,
+        ..grant.clone()
+    };
+    ok(&appstate, &reader, &format!("app try {app} '{steps}'")).await;
+}
+
+#[actix_rt::test]
+async fn a_try_fails_when_the_app_does_not_do_it() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    let made = create(&appstate, &grant, "", VIEW).await;
+    let app = made["app"].as_str().unwrap();
+    let fails = async |source: &str, steps: Json, says: &str| {
+        let report = try_source(&appstate, &grant, app, source, steps).await;
+        assert_eq!(report["tried"], "failed", "{report:#}");
+        assert!(report.to_string().contains(says), "{says}: {report:#}");
+        assert!(
+            report["next"].is_string() || report["error"].is_string(),
+            "{report:#}"
+        );
+    };
+    fails(
+        LOG,
+        json!([{"press": "Later"}]),
+        "is there, but it is disabled",
+    )
+    .await;
+    fails(LOG, json!([{"press": "Delete"}]), "What can be pressed:").await;
+    // The form checks its fields first, as in a browser.
+    fails(
+        LOG,
+        json!([{"press": "Save"}, {"see": "Saved it"}]),
+        "Please fill out this field.",
+    )
+    .await;
+    // Text that is there, but not for a person.
+    for hidden in ["In the drawer", "By attribute", "By style"] {
+        fails(LOG, json!([{"see": hidden}]), "NOT there. The app shows:").await;
+    }
+    // A message from before the last thing that was done proves nothing.
+    fails(
+        "export const view = ({ root, store }) => { root.innerHTML = '<button>A</button><button>B</button>'; root.firstChild.onclick = () => store.ui.toast('Saved'); };",
+        json!([{"press": "A"}, {"see": "Saved"}, {"press": "B"}, {"see": "Saved"}]),
+        "4. see \\\"Saved\\\": NOT there",
+    )
+    .await;
+    // Broken on purpose: it draws the row and does not keep it.
+    fails(
+        "export function view({ root }) {
+  root.innerHTML = '<input placeholder=\"Name\"><button>Save</button><ul></ul>';
+  root.querySelector('button').onclick = () => {
+    const row = document.createElement('li');
+    row.textContent = root.querySelector('input').value;
+    root.querySelector('ul').append(row);
+  };
+}",
+        json!([{"type": "Oma", "into": "Name"}, {"press": "Save"}, {"see": "Oma"}, {"reopen": true}, {"see": "Oma"}]),
+        "5. see \\\"Oma\\\": NOT there",
+    )
+    .await;
+    // An error in a handler, with its line, also after an await.
+    for handler in ["", "async "] {
+        fails(
+            &format!(
+                "export function view({{ root, store }}) {{
+  root.innerHTML = '<button>Go</button>';
+  root.firstChild.addEventListener('click', {handler}() => {{
+    {}nope();
+  }});
+}}",
+                if handler.is_empty() {
+                    ""
+                } else {
+                    "await store.getApp(); "
+                }
+            ),
+            json!([{"press": "Go"}]),
+            "the app THREW: nope is not defined (app:4:",
+        )
+        .await;
+    }
+    fails(
+        "export function view() { nope(); }",
+        json!([{"press": "Go"}]),
+        "The app does not open: ",
+    )
+    .await;
+    fails(
+        "export function view({ root }) { root.innerHTML = '<button onclick=\"go()\">Go</button>'; }",
+        json!([{"press": "Go"}]),
+        "never runs",
+    )
+    .await;
+}
+
+#[actix_rt::test]
+async fn time_passes_at_once_in_a_try() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    let source = "export function view({ root }) {
+  root.innerHTML = '<button>Start</button><p></p>';
+  root.firstChild.onclick = () => {
+    const from = Date.now();
+    const show = () => { root.lastChild.textContent = `${Math.floor((Date.now() - from) / 1000)} seconds`; };
+    setInterval(show, 1000);
+    setTimeout(() => root.append('The egg is done'), 5 * 60 * 1000);
+  };
+}";
+    let report = try_source(
+        &appstate,
+        &grant,
+        "",
+        source,
+        json!([{"press": "Start"}, {"wait": 60}, {"see": "60 seconds"}, {"wait": "240"}, {"see": "The egg is done"}]),
+    )
+    .await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+    let hour = json!([{"press": "Start"}, {"wait": 3600}, {"see": "3600 seconds"}]);
+    try_source(&appstate, &grant, "", source, hour).await;
+}
+
+/// What only a browser can do or show is no fault of the app.
+#[actix_rt::test]
+async fn a_try_says_what_it_could_not_tell() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    let app = |body: &str| {
+        format!("export function view({{ root, store }}) {{\n  root.innerHTML = '<button>Go</button><p>Here</p><div id=\"a\">Card</div><div id=\"b\">Done</div>';\n  const go = root.firstChild;\n  {body}\n}}")
+    };
+    for (body, steps, says) in [
+        // An endless loop, of any kind, and what was done before it.
+        ("go.onclick = () => { while (true) {} };", json!([{"see": "Here"}, {"press": "Go"}, {"see": "Here"}]), "as with an endless loop"),
+        ("go.onclick = async () => { while (true) await null; };", json!([{"press": "Go"}]), "as with an endless loop"),
+        ("while (true) {}", json!([{"press": "Go"}]), "as with an endless loop"),
+        // A canvas.
+        ("root.append(document.createElement('canvas'));", json!([{"see": "Score"}]), "cannot read a canvas"),
+        ("root.append(document.createElement('canvas'));", json!([{"drag": "canvas"}]), "no layout"),
+        ("document.createElement('canvas').getContext('2d').fillRect(0, 0, 1, 1);", json!([{"press": "Go"}]), "getContext"),
+        // Where things are.
+        ("root.querySelector('#a').onpointerdown = event => { if (event.clientX < 1) throw new Error('left'); };", json!([{"drag": "Card", "to": "Done"}]), "no layout"),
+        ("go.onclick = () => { if (!go.offsetWidth) throw new Error('narrow'); };", json!([{"press": "Go"}]), "layout (offsetWidth)"),
+        ("go.onclick = () => { new ResizeObserver(() => {}); };", json!([{"press": "Go"}]), "ResizeObserver"),
+        // How a browser writes it, and what a style it cannot read hides.
+        ("go.onclick = () => root.append((1234.5).toLocaleString('nl-NL'));", json!([{"press": "Go"}, {"see": "1.234,5"}]), "writes dates and numbers"),
+        ("root.insertAdjacentHTML('beforeend', '<style>p:has(b) { display: none }</style>');", json!([{"see": "Here"}]), "p:has(b)"),
+        // A window of Atomic itself.
+        ("go.onclick = () => store.ui.pickFile();", json!([{"press": "Go"}]), "store.ui.pickFile()"),
+    ] {
+        let report = try_source(&appstate, &grant, "", &app(body), steps).await;
+        assert_eq!(report["tried"], "unknown", "{body}: {report:#}");
+        assert!(report.to_string().contains(says), "{says}: {report:#}");
+        if report["error"].is_null() {
+            assert!(
+                report["couldNotTell"].to_string().contains("Open the app"),
+                "{report:#}"
+            );
+        }
+    }
+    // A style that this cannot read may show what is hidden here.
+    for style in [
+        ".t:has(b) .p { display: block }",
+        ".t:has(#one:checked) .p { visibility: visible; display: flex }",
+        ".t { & .p { display: block } }",
+        ".p:nth-child(even) { display: block }",
+        ".p:last-of-type { display: block }",
+        "@container (width > 1px) { .p { display: block } }",
+        "@media (orientation: landscape) { .p { display: block } }",
+    ] {
+        let source = format!("export function view({{ root }}) {{ root.innerHTML = `<style>.p {{ display: none }} {style}</style><div class=\"t\"><b>Tab</b><input type=\"checkbox\" id=\"one\" checked><div class=\"p\">Balance <button>Pay</button><input placeholder=\"Amount\"></div></div>`; }}");
+        for steps in [
+            json!([{"see": "balance"}]),
+            json!([{"press": "Pay"}]),
+            json!([{"type": "5", "into": "Amount"}]),
+        ] {
+            let report = try_source(&appstate, &grant, "", &source, steps).await;
+            assert_eq!(report["tried"], "unknown", "{style}: {report:#}");
+            assert!(
+                report.to_string().contains("may show it"),
+                "{style}: {report:#}"
+            );
+        }
+        // What is nowhere in the app is not there, whatever the style.
+        for steps in [json!([{"see": "Total"}]), json!([{"press": "Refund"}])] {
+            let report = try_source(&appstate, &grant, "", &source, steps).await;
+            assert_eq!(report["tried"], "failed", "{style}: {report:#}");
+        }
+    }
+    // Dragging what the browser itself drags needs no layout.
+    let dragged = app("const [card, done] = [root.querySelector('#a'), root.querySelector('#b')];
+  card.draggable = true;
+  card.ondragstart = event => event.dataTransfer.setData('text/plain', card.textContent);
+  done.ondragover = event => event.preventDefault();
+  done.ondrop = event => { done.textContent = `Done: ${event.dataTransfer.getData('text/plain')}`; };");
+    let steps = json!([{"drag": "Card", "to": "Done"}, {"see": "Done: Card"}]);
+    let report = try_source(&appstate, &grant, "", &dragged, steps).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+
+    // Markup that is added is no reason for a doubt.
+    let added = app("root.insertAdjacentHTML('beforeend', '<svg><g></g></svg><i>More</i>');");
+    let report = try_source(&appstate, &grant, "", &added, json!([{"see": "More"}])).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+    let report = try_source(&appstate, &grant, "", &added, json!([{"see": "Less"}])).await;
+    assert_eq!(report["tried"], "failed", "{report:#}");
+
+    // Much work in many small parts: time ends it, with what was done by then.
+    let busy = app("setInterval(() => { for (let i = 0; i < 20000; i++) Math.sqrt(i); }, 10);");
+    let mut steps = vec![json!({"wait": 3600}); 30];
+    steps.insert(0, json!({"press": "Go"}));
+    let steps = Json::Array(steps);
+    let report = try_source(&appstate, &grant, "", &busy, steps).await;
+    assert_eq!(report["tried"], "unknown", "{report:#}");
+    assert_eq!(step(&report, 0), "1. press \"Go\": done", "{report:#}");
+
+    // The app and what writes the report share no objects.
+    let apart = app("globalThis.__atomicHostPort.then(port => port.addEventListener('message', ({ data }) => {
+    if (data.step) root.querySelector('p').textContent = `${typeof globalThis.__desk} ${data.step.constructor === Object}`;
+  }));");
+    let steps = json!([{"press": "Go"}, {"see": "undefined true"}]);
+    let report = try_source(&appstate, &grant, "", &apart, steps).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+
+    let steps = Json::Array(vec![json!({"press": "Go"}); 42]);
+    let report = try_source(&appstate, &grant, "", &app(""), steps).await;
+    assert_eq!(report["tried"], "unknown", "{report:#}");
+    assert_eq!(step(&report, 39), "40. press \"Go\": done");
+    assert!(
+        step(&report, 40).ends_with("2 more not tried."),
+        "{report:#}"
+    );
+}
+
+#[actix_rt::test]
+async fn steps_that_are_wrong_are_explained() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    for (steps, says) in [
+        ("[{\"click\": \"Save\"}]", "step 1: there is no \"click\""),
+        (
+            "[{\"see\": \"x\"}, {}]",
+            "step 2: it is not an object that says what to do",
+        ),
+        ("[{\"press\": [\"Save\"]}]", "\"press\" takes text"),
+        ("[{\"wait\": \"long\"}]", "number of seconds"),
+        ("[]", "at least one step"),
+        ("{\"press\": \"Save\"}", "JSON list"),
+        ("[{press: 1}]", "not valid JSON"),
+    ] {
+        let error = refused(
+            &appstate,
+            &grant,
+            &format!("app try '{steps}' <<< '{VIEW}'"),
+        )
+        .await;
+        assert!(error.contains(says), "{steps}: {error}");
+        assert!(error.contains("Example: '[{\"type\":\"Oma\""), "{error}");
+    }
+    let error = refused(&appstate, &grant, "app try '[{\"press\": \"Save\"}]'").await;
+    assert!(error.contains("needs the subject of an app"), "{error}");
+}
+
 /// No network, no store and no secrets: a check cannot do anything.
 #[actix_rt::test]
 async fn a_check_reaches_nothing() {
@@ -1019,8 +1378,9 @@ async fn the_help_is_a_guide_without_tools_that_are_not_here() {
         "store.getData()",
         "store.ui.confirm",
         "store.getColumns",
-        "ONE RESOURCE PER ROW",
+        "STORE EACH THING AS ITS OWN RESOURCE",
         "app check",
+        "app try",
         "Do not invent demo data",
         "--fields",
     ] {

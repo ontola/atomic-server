@@ -109,9 +109,10 @@ const viewCatalogUrl = checkSeed(
 );
 
 const config: PlaywrightTestConfig = {
-  // docs-screenshots/ has its own config (`pnpm docs:screenshots`) and is not
-  // part of the e2e suite.
-  testIgnore: '**/docs-screenshots/**',
+  // Neither is part of the e2e suite: docs-screenshots/ (`pnpm
+  // docs:screenshots`) and live/ (`pnpm test-live-ai`, which needs a real
+  // model) have their own config.
+  testIgnore: ['**/docs-screenshots/**', '**/live/**'],
   // Default `expect` timeout. Playwright's built-in is 5s; bump to 10s
   // so retrying assertions match the action timeout below. Tests that
   // need a longer specific budget still pass `{ timeout: ... }` directly.

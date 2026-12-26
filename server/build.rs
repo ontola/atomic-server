@@ -538,7 +538,7 @@ fn copy_form_assets(dirs: &Dirs) -> std::io::Result<()> {
 /// (`SERVER_SHARED_FILES` in `.dagger/src/index.ts`), so does the Nix build
 /// (`fileset` in `flake.nix`), and `scripts/package-server-crate.sh` stages
 /// them for the published crate.
-const SHARED_FILES: [(&str, &str); 4] = [
+const SHARED_FILES: [(&str, &str); 6] = [
     // The store client an app gets, for `handlers/plugin_ui.rs`.
     (
         "../browser/data-browser/src/chunks/AppPage/viewClient.js",
@@ -549,6 +549,16 @@ const SHARED_FILES: [(&str, &str); 4] = [
     (
         "../browser/data-browser/src/chunks/AppPage/checkAnswers.js",
         "check-answers.js",
+    ),
+    // And how it is used: what does a step in its page, and what takes the
+    // steps and reports on them.
+    (
+        "../browser/data-browser/src/chunks/AppPage/checkDriver.js",
+        "check-driver.js",
+    ),
+    (
+        "../browser/data-browser/src/chunks/AppPage/appTrySteps.js",
+        "app-try-steps.js",
     ),
     (
         "../browser/data-browser/src/chunks/AppPage/appGuide.md",

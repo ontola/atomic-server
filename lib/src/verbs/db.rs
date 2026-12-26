@@ -11,7 +11,7 @@
 //!   have; [`LocalStore`] answers "not found" instead, so a subject or a
 //!   property URL in the data cannot make this process call another host.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use serde_json::{Map, Value};
@@ -182,6 +182,15 @@ pub trait CommitGate {
     fn applied(&self, _response: &CommitResponse) {}
 }
 
+/// What a script of the web app's assistant is told when it tries to delete.
+pub const WEB_DESTROY_REFUSED: &str = "A script cannot delete. \
+     Use delete_resource, which asks the person first.";
+
+/// What a script of the web app's assistant is told when it tries to share.
+pub const WEB_SHARING_REFUSED: &str = "A script cannot change the grants of a resource \
+     (read, write, append) or move a drive. \
+     Open the share settings for the person instead (open_share_settings).";
+
 /// Whether a commit changes a grant: `read`, `write` or `append` of any
 /// resource, or where a drive hangs (`parent`, `drive`). A host whose scripts
 /// are written by a model refuses those in its [`CommitGate`], so granting
@@ -315,6 +324,9 @@ pub struct DbBackend<'a> {
     /// is checked as on the hub, except for who owns the subject and for
     /// writes made at the same time, which a copy expects.
     replica: bool,
+    /// The only drives it reads and writes in, see
+    /// [`DbBackend::with_only_drives`].
+    only: Option<HashSet<String>>,
 }
 
 impl<'a> DbBackend<'a> {
@@ -334,6 +346,7 @@ impl<'a> DbBackend<'a> {
             exports: None,
             gate: None,
             replica: false,
+            only: None,
         }
     }
 
@@ -388,6 +401,72 @@ impl<'a> DbBackend<'a> {
     pub fn with_commit_gate(mut self, gate: &'a dyn CommitGate) -> Self {
         self.gate = Some(gate);
         self
+    }
+
+    /// Refuses everything outside these drives, whatever the agent may do
+    /// there. For a store that also holds drives whose current version is on
+    /// another server: its copy of those can be an old one.
+    ///
+    /// Two things without such a drive stay readable: agents, and the
+    /// vocabulary of atomicdata.dev. Naming a class or a property in the
+    /// output is not limited either.
+    pub fn with_only_drives(mut self, drives: &[String]) -> Self {
+        self.only = Some(drives.iter().map(|d| self.drive_key(d)).collect());
+        self
+    }
+
+    fn drive_key(&self, drive: &str) -> String {
+        self.db().normalize_subject(&drive.into()).pure_id()
+    }
+
+    /// Refuses a resource outside [`Self::with_only_drives`]. Both the drive
+    /// its parents lead to and the one it is stamped with count: the app
+    /// routes by the stamp, the store by the parents.
+    async fn within(&self, resource: &Resource, write: bool) -> AtomicResult<()> {
+        let Some(only) = &self.only else {
+            return Ok(());
+        };
+        let drives: Vec<String> = crate::hierarchy::current_drive(&self.store, resource)
+            .await
+            .into_iter()
+            .chain(resource.get_drive())
+            .map(|drive| self.drive_key(drive.as_str()))
+            .collect();
+        let subject = resource.get_subject();
+        let shared = || {
+            let term = subject.as_str().starts_with("https://atomicdata.dev/")
+                && resource
+                    .get(urls::IS_A)
+                    .and_then(|is_a| is_a.to_subjects(None))
+                    .is_ok_and(|classes| {
+                        classes.iter().any(|c| {
+                            [urls::CLASS, urls::PROPERTY, urls::DATATYPE_CLASS]
+                                .contains(&c.as_str())
+                        })
+                    });
+            term || (drives.is_empty() && crate::hierarchy::is_readable_by_id(subject))
+        };
+        if (!drives.is_empty() && drives.iter().all(|drive| only.contains(drive)))
+            || (!write && shared())
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "{subject} is not in a drive that scripts can use here. Its drive is on another server, \
+             or this app could not check where it is, so the copy on this computer may be old. \
+             Nothing of it was read or changed."
+        )
+        .into())
+    }
+
+    /// [`Self::within`] for the drive or folder a command works in.
+    async fn within_scope(&self, scope: &str) -> AtomicResult<()> {
+        match &self.only {
+            Some(only) if !only.contains(&self.drive_key(scope)) => {
+                self.read(scope).await.map(|_| ())
+            }
+            _ => Ok(()),
+        }
     }
 
     fn db(&self) -> &'a Db {
@@ -453,7 +532,11 @@ impl<'a> DbBackend<'a> {
             Ok(ResourceResponse::Redirect(_)) => Err(AtomicError::not_found(format!(
                 "{subject} is a file or a redirect, not a resource to read here."
             ))),
-            Ok(response) => Ok(response.to_single()),
+            Ok(response) => {
+                let resource = response.to_single();
+                self.within(&resource, false).await?;
+                Ok(resource)
+            }
             Err(e) => Err(self.readable(e, subject, "read")),
         }
     }
@@ -535,6 +618,9 @@ impl<'a> Backend for DbBackend<'a> {
         filter: &TaskFilter,
         stop: &dyn Fn() -> AtomicResult<()>,
     ) -> AtomicResult<TaskList> {
+        for drive in drives {
+            self.within_scope(drive).await?;
+        }
         crate::host::tasks::list_tasks(
             self.db(),
             &self.for_agent,
@@ -570,6 +656,7 @@ impl<'a> Backend for DbBackend<'a> {
     }
 
     async fn classes(&self, drive: &str) -> AtomicResult<Vec<Value>> {
+        self.within_scope(drive).await?;
         // A folder that was shared by itself: its rows use the classes of
         // the drive it is in.
         let scope = self
@@ -617,6 +704,10 @@ impl<'a> Backend for DbBackend<'a> {
     }
 
     async fn query(&self, params: &[(&str, String)], what: &str) -> AtomicResult<Value> {
+        // Said here: the caller leaves out the members it cannot read.
+        for (_, drive) in params.iter().filter(|(key, _)| *key == "drive") {
+            self.within_scope(drive).await?;
+        }
         let encoded = url::form_urlencoded::Serializer::new(String::new())
             // The members are read one by one below, as the agent; nesting
             // them here would read every one twice.
@@ -645,6 +736,7 @@ impl<'a> Backend for DbBackend<'a> {
     }
 
     async fn search(&self, text: &str, scope: &str, limit: usize) -> AtomicResult<Vec<Value>> {
+        self.within_scope(scope).await?;
         // More than asked for: some hits may not be readable by this agent.
         let opts = crate::client::search::SearchOpts {
             limit: Some((limit.min(500) * 3) as u32),
@@ -670,6 +762,18 @@ impl<'a> Backend for DbBackend<'a> {
     async fn post_commit(&self, commit: &Commit, what: &str) -> AtomicResult<()> {
         if let Some(gate) = self.gate {
             gate.before(commit).await?;
+        }
+        if self.only.is_some() {
+            // Where it is, and where the commit puts it.
+            let before = match self.store.get_resource(&commit.subject).await {
+                Ok(stored) => {
+                    self.within(&stored, true).await?;
+                    stored
+                }
+                Err(_) => Resource::new(self.db().normalize_subject(&commit.subject).to_string()),
+            };
+            let after = commit.apply_changes(before).await?.resource_new;
+            self.within(&after, true).await?;
         }
         let json = commit
             .clone()
