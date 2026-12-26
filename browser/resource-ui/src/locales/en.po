@@ -18807,3 +18807,7 @@ msgstr "It is not on this device, and its drive has no server to ask. It may hav
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
 msgstr "an item"
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Could not load all tasks"

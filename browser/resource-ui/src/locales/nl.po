@@ -18807,3 +18807,7 @@ msgstr "De pagina staat niet op dit apparaat en de drive is niet verbonden met e
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
 msgstr "een item"
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Niet alle taken konden worden geladen"

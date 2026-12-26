@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known.
+- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known. My tasks in the sidebar no longer shows the large box about drives that could not be loaded; that box is on the My tasks page.
 
 ## [v0.42.5] - 2026-12-26
 

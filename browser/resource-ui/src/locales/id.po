@@ -18787,3 +18787,7 @@ msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
 msgstr "sebuah item"
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Tidak dapat memuat semua tugas"

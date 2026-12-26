@@ -18801,3 +18801,7 @@ msgstr "Elle n’est pas sur cet appareil et son lecteur n’a pas de serveur à
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
 msgstr "un élément"
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Impossible de charger toutes les tâches"

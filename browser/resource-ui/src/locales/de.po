@@ -18804,3 +18804,7 @@ msgstr "Sie ist nicht auf diesem Gerät, und ihr Laufwerk hat keinen Server, der
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
 msgstr "ein Element"
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Nicht alle Aufgaben konnten geladen werden"

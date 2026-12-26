@@ -20,12 +20,10 @@ export function DriveLoadNotice({
   issues,
   retry,
   busy,
-  compact = false,
 }: {
   issues: DriveLoadIssue[];
   retry: () => void;
   busy: boolean;
-  compact?: boolean;
 }) {
   const [removing, setRemoving] = useState<ForgettableDrive[]>();
   if (!issues.length) return null;
@@ -34,7 +32,7 @@ export function DriveLoadNotice({
     <div key={key}>
       <strong>{summary}</strong>
       <div>{reason}</div>
-      {removable && !compact && (
+      {removable && (
         <Remove ghost onClick={() => setRemoving(removable)}>
           <LuX aria-hidden /> Remove from my list
         </Remove>
@@ -43,7 +41,7 @@ export function DriveLoadNotice({
   );
 
   return (
-    <Notice $compact={compact} data-testid='drive-load-notice'>
+    <Notice data-testid='drive-load-notice'>
       <LuTriangleAlert aria-hidden />
       <Messages role='status'>
         {describe(issues[0])}
@@ -67,12 +65,12 @@ export function DriveLoadNotice({
   );
 }
 
-const Notice = styled.div<{ $compact: boolean }>`
+const Notice = styled.div`
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) ${p => (p.$compact ? '' : 'auto')};
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
   gap: 0.5rem 0.65rem;
-  padding: ${p => (p.$compact ? '0.5rem' : '0.85rem 1rem')};
+  padding: 0.85rem 1rem;
   font-size: 0.875rem;
   line-height: 1.45;
   color: ${p => p.theme.colors.textLight};
@@ -98,7 +96,6 @@ const Notice = styled.div<{ $compact: boolean }>`
     align-self: center;
     justify-self: start;
     font-size: inherit;
-    grid-column: ${p => (p.$compact ? '2' : 'auto')};
     @media (max-width: 32rem) {
       grid-column: 2;
     }

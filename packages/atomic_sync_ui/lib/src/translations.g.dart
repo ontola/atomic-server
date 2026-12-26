@@ -382,6 +382,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add subtask': 'Subtaak toevoegen',
     'No open tasks assigned to you':
         'Er zijn geen open taken aan jou toegewezen',
+    'Could not load all tasks': 'Niet alle taken konden worden geladen',
     'No drives yet': 'Nog geen drives',
     'Nothing changed yet': 'Nog niets gewijzigd',
     'No activity from others yet': 'Nog geen activiteit van anderen',
@@ -1476,6 +1477,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add subtask': 'Unteraufgabe hinzufügen',
     'No open tasks assigned to you':
         'Dir sind keine offenen Aufgaben zugewiesen',
+    'Could not load all tasks': 'Nicht alle Aufgaben konnten geladen werden',
     'No drives yet': 'Noch keine Laufwerke',
     'Nothing changed yet': 'Noch nichts geändert',
     'No activity from others yet': 'Noch keine Aktivität von anderen',
@@ -2586,6 +2588,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add subtask': 'Ajouter une sous-tâche',
     'No open tasks assigned to you':
         'Aucune tâche ouverte ne vous est attribuée',
+    'Could not load all tasks': 'Impossible de charger toutes les tâches',
     'No drives yet': 'Aucun lecteur pour le moment',
     'Nothing changed yet': 'Aucune modification pour le moment',
     'No activity from others yet': 'Aucune activité des autres pour le moment',
@@ -3686,6 +3689,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Start task timer': 'Iniciar el temporizador de la tarea',
     'Add subtask': 'Añadir subtarea',
     'No open tasks assigned to you': 'No tienes tareas pendientes asignadas',
+    'Could not load all tasks': 'No se pudieron cargar todas las tareas',
     'No drives yet': 'Aún no hay unidades',
     'Nothing changed yet': 'Aún no ha cambiado nada',
     'No activity from others yet': 'Aún no hay actividad de otras personas',
@@ -4787,6 +4791,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Add subtask': 'Tambah subtugas',
     'No open tasks assigned to you':
         'Tidak ada tugas terbuka yang diberikan kepada Anda',
+    'Could not load all tasks': 'Tidak dapat memuat semua tugas',
     'No drives yet': 'Belum ada drive',
     'Nothing changed yet': 'Belum ada perubahan',
     'No activity from others yet': 'Belum ada aktivitas dari orang lain',

@@ -18801,3 +18801,7 @@ msgstr "No está en este dispositivo y su unidad no tiene un servidor al que pre
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
 msgstr "un elemento"
+
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "No se pudieron cargar todas las tareas"
