@@ -86,10 +86,19 @@ const MOVES = `export async function view({ root }) {
   root.querySelector('canvas').onpointermove = e => { if (e.buttons === 1 && ++strokes === 3) say('getekend'); };
   document.addEventListener('keydown', e => say('toets ' + e.key));
 }`;
-/** A question of chance, against the clock. */
-const QUIZ = `export async function view({ root }) {
-  const ask = () => [1 + Math.floor(Math.random() * 10), 1 + Math.floor(Math.random() * 10)];
-  let [a, b] = ask();
+/** Draws again only when the host says that a row was added. */
+const HEARS = SAVES.replace('field.waarde', 'field.value').replace(
+  '    await draw();\n  };',
+  '  };\n  store.subscribe(games.table, draw);',
+);
+/** A question of chance, against the clock, both from before the app opens. */
+const QUIZ = `const ask = () => [1 + Math.floor(Math.random() * 10), 1 + Math.floor(Math.random() * 10)];
+const first = ask();
+const began = Date.now();
+let tick;
+const timer = setInterval(() => tick?.(), 1000);
+export async function view({ root }) {
+  let [a, b] = first;
   let left = 60;
   let good = 0;
   const line = document.createElement('p');
@@ -98,8 +107,7 @@ const QUIZ = `export async function view({ root }) {
   button.textContent = 'Klaar';
   const draw = () => { line.textContent = left > 0 ? a + ' × ' + b + ' = ? Goed: ' + good : 'Tijd om, goed: ' + good; };
   button.onclick = () => { if (Number(field.value) === a * b) good++; [a, b] = ask(); draw(); };
-  const began = Date.now();
-  const timer = setInterval(() => { left = 60 - Math.round((Date.now() - began) / 1000); if (left <= 0) clearInterval(timer); draw(); }, 1000);
+  tick = () => { left = 60 - Math.round((Date.now() - began) / 1000); if (left <= 0) clearInterval(timer); draw(); };
   draw();
   root.append(line, field, button);
 }`;
@@ -356,7 +364,11 @@ test.describe('an app the assistant builds', () => {
     ];
     const model = await fakeOllama([
       () => ({ calls: CREATE }),
-      updateAndTry(SAVES.replace('field.waarde', 'field.value'), saveAndLook),
+      updateAndTry(HEARS, [
+        saveAndLook[0],
+        { ...saveAndLook[1], see: 'e4, Oma ½-½' },
+        ...saveAndLook.slice(2),
+      ]),
       updateAndTry(FORGETS, saveAndLook),
       updateAndTry(MOVES, [
         { drag: 'e2', to: 'e4', see: 'naar e4' },
@@ -396,8 +408,9 @@ test.describe('an app the assistant builds', () => {
         steps: [
           '1. type "e4": done',
           '2. press "Opslaan": done',
-          '3. reopen: done',
-          '4. see "e4, Oma ½-½": there',
+          '3. see "e4, Oma ½-½": there',
+          '4. reopen: done',
+          '5. see "e4, Oma ½-½": there',
         ],
         shows: 'Opslaan Bewaard: e4, Oma ½-½',
         saved,

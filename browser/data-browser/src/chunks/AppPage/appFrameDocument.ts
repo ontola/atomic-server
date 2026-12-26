@@ -192,8 +192,10 @@ try {
     window.__atomicModules.push([url, name]);
     return import(url);
   };
-  const plugin = await load(sources.source, 'app');
+  // First, as the client of a check sets the clock and chance that also the top
+  // level of an app has to go by.
   const { store } = await load(sources.client, 'store');
+  const plugin = await load(sources.source, 'app');
   if (typeof plugin.view !== 'function') {
     throw new Error('This app exports no view() function.');
   }

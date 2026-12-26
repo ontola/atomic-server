@@ -35,6 +35,50 @@ describe('appFrameDocument', () => {
   });
 });
 
+// The client of a check sets the clock and chance, also for the app's top level.
+it('loads the client before the app', async () => {
+  const html = appFrameDocument({
+    source: 'APP',
+    client: 'CLIENT',
+    nonce: 'N',
+  });
+  const [, script] = html.match(
+    /<script type="module"[^>]*>([\s\S]*?)<\/script>/,
+  )!;
+  const loaded: string[] = [];
+  const run = new Function(
+    'document',
+    'window',
+    'URL',
+    'Blob',
+    'importFrom',
+    `return (async () => {${script.replace('import(url)', 'importFrom(url)')}})()`,
+  );
+
+  await run(
+    {
+      getElementById: (id: string) =>
+        id === 'root'
+          ? { childElementCount: 0 }
+          : {
+              textContent: JSON.stringify({ source: 'APP', client: 'CLIENT' }),
+            },
+    },
+    { __atomicModules: [], __atomicPost: () => undefined },
+    { createObjectURL: ([[text]]: string[][]) => text },
+    Array,
+    async (text: string) => {
+      // A turn later, as a real import: only what is awaited comes first.
+      await undefined;
+      loaded.push(text);
+
+      return { store: {}, view: () => undefined };
+    },
+  );
+
+  expect(loaded).toEqual(['CLIENT', 'APP']);
+});
+
 describe('appFrameFile', () => {
   const sha256 = (text: string) =>
     createHash('sha256').update(text).digest('base64');
