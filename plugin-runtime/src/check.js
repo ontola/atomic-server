@@ -15,6 +15,8 @@ globalThis.__check = (function () {
   const g = globalThis;
   const spec = __atomic.check;
   const ROOT_ID = 'root';
+  /** Who follows a try (`try.js`), when somebody uses the app here. */
+  const desk = g.__desk;
 
   // ---- What this page lacks ----
 
@@ -44,10 +46,28 @@ globalThis.__check = (function () {
   }
   const domError = (message, name) => refuse(new DOMException(message, name));
 
+  /**
+   * Whether the app itself asks how something is laid out. The driver of a try
+   * does so all the time, which says nothing about the app.
+   */
+  function byApp(name) {
+    if (!desk) return true;
+    if (!source.includes(name)) return false;
+    const caller = new Error().stack
+      .split('\n')
+      .find(line => line.trim() && !/\bcheck:\d|\(native\)/.test(line));
+    return !/\bstore:\d/.test(caller ?? '');
+  }
+
   /** `target`, reporting a read of a member it lacks and a browser has. */
   function watched(target, label) {
     return new Proxy(target, {
       get(object, key, receiver) {
+        // A field goes before anything else a form has: `form.name.value`.
+        if (object.localName === 'form' && typeof key === 'string' && key[0] !== '_') {
+          const named = object._field(key);
+          if (named) return named;
+        }
         if (typeof key === 'symbol' || key in object)
           return Reflect.get(object, key, receiver);
         // An event handler nobody set.
@@ -60,30 +80,75 @@ globalThis.__check = (function () {
 
   // ---- Events ----
 
-  class EventTarget {
-    addEventListener(type, listener) {
-      if (!listener) return;
-      this._listeners ??= [];
-      this._listeners.push({ type: String(type), listener });
+  const isCapture = options => (typeof options === 'object' ? !!options?.capture : !!options);
+
+  /** What a listener throws does not stop the others. Who follows a try hears
+   *  of it; a check stops there. */
+  function guarded(run) {
+    if (!desk) return run();
+    try {
+      return run();
+    } catch (error) {
+      uncaught(error);
     }
-    removeEventListener(type, listener) {
-      this._listeners = (this._listeners ?? []).filter(
-        entry => entry.type !== type || entry.listener !== listener,
-      );
+  }
+  const uncaught = error => desk.threw(JSON.stringify(judge(error, 'view')), String(error?.message ?? error));
+
+  class EventTarget {
+    addEventListener(type, listener, options) {
+      if (!listener) return;
+      // What waits for one of these waits forever here.
+      if (desk && (/^(transition|animation|hashchange|popstate)/.test(type) || (this instanceof Element && type === 'load')))
+        miss(`the event ${type}`);
+      this._listeners ??= [];
+      const capture = isCapture(options);
+      const same = entry =>
+        entry.type === String(type) && entry.listener === listener && entry.capture === capture;
+      if (!this._listeners.some(same))
+        this._listeners.push({ type: String(type), listener, capture, once: !!options?.once });
+    }
+    removeEventListener(type, listener, options) {
+      this._listeners = (this._listeners ?? []).filter(entry => {
+        if (entry.type !== type || entry.listener !== listener || entry.capture !== isCapture(options))
+          return true;
+        entry.gone = true;
+        return false;
+      });
     }
     dispatchEvent(event) {
-      event.target ??= this;
-      for (let at = this; at; at = event.bubbles ? at.parentNode : undefined) {
-        event.currentTarget = at;
-        for (const { type, listener } of [...(at._listeners ?? [])])
-          if (type === event.type)
-            typeof listener === 'function'
-              ? listener.call(at, event)
-              : listener.handleEvent(event);
-        const own = at[`on${event.type}`];
-        if (typeof own === 'function') own.call(at, event);
-        if (event._stopped) break;
+      const path = [this];
+      if (this instanceof Node) {
+        for (let at = this.parentNode; at; at = at.parentNode) path.push(at);
+        if (path.at(-1) === document) path.push(windowTarget);
       }
+      const outside = at => (at === windowTarget ? g : at);
+      event.target = outside(this);
+      event._path = path.map(outside);
+      event._stopped = event._halted = false;
+      if (/^(pointer|mouse)move$/.test(event.type)) miss('layout (where the pointer goes)');
+      const click = clickOf(event, path);
+
+      const hear = (at, capture) => {
+        const self = (event.currentTarget = outside(at));
+        for (const entry of [...(at._listeners ?? [])]) {
+          if (entry.type !== event.type || entry.gone || entry.capture !== capture) continue;
+          if (entry.once) at.removeEventListener(entry.type, entry.listener, capture);
+          const { listener } = entry;
+          guarded(() =>
+            typeof listener === 'function' ? listener.call(self, event) : listener.handleEvent(event),
+          );
+          if (event._halted) return;
+        }
+        const own = capture ? undefined : self[`on${event.type}`];
+        if (typeof own === 'function' && guarded(() => own.call(self, event)) === false)
+          event.preventDefault();
+      };
+      for (const at of [...path].reverse()) if (!event._stopped) hear(at, true);
+      for (const at of event.bubbles ? path : [this]) if (!event._stopped) hear(at, false);
+      event.currentTarget = null;
+
+      if (event.defaultPrevented) click?.undo?.();
+      else click?.act?.();
       return !event.defaultPrevented;
     }
   }
@@ -94,9 +159,13 @@ globalThis.__check = (function () {
       this.type = String(type);
       this.bubbles = !!init.bubbles;
       this.cancelable = !!init.cancelable;
+      this.composed = !!init.composed;
       this.defaultPrevented = false;
+      this.target = null;
+      this.currentTarget = null;
       this.timeStamp = 0;
       this.isTrusted = false;
+      return watched(this, () => 'event');
     }
     preventDefault() {
       if (this.cancelable) this.defaultPrevented = true;
@@ -105,7 +174,10 @@ globalThis.__check = (function () {
       this._stopped = true;
     }
     stopImmediatePropagation() {
-      this._stopped = true;
+      this._stopped = this._halted = true;
+    }
+    composedPath() {
+      return this._path ?? [];
     }
   }
   class CustomEvent extends Event {
@@ -115,11 +187,101 @@ globalThis.__check = (function () {
     }
   }
 
+  /** A kind of event, with what it always has. */
+  const kindOf = (Base, always) =>
+    class extends Base {
+      constructor(type, init) {
+        super(type, { ...always, ...init });
+      }
+    };
+  const KEYS_HELD = { ctrlKey: false, shiftKey: false, altKey: false, metaKey: false };
+  const UIEvent = kindOf(Event, { detail: 0, view: null, which: 0 });
+  const MouseEvent = kindOf(UIEvent, { ...KEYS_HELD, button: 0, buttons: 0, relatedTarget: null });
+  // Where the pointer is depends on the layout, whatever the event was made with.
+  for (const key of ['x', 'y'].concat(
+    ...['client', 'page', 'screen', 'offset', 'movement'].map(of => [`${of}X`, `${of}Y`]),
+  ))
+    Object.defineProperty(MouseEvent.prototype, key, {
+      get() {
+        miss(`layout (${key} of an event)`);
+        return this._at?.[key] ?? 0;
+      },
+      set(value) {
+        (this._at ??= {})[key] = value;
+      },
+    });
+  const PointerEvent = kindOf(MouseEvent, { pointerId: 0, pointerType: '', isPrimary: false, pressure: 0 });
+  const WheelEvent = kindOf(MouseEvent, { deltaX: 0, deltaY: 0, deltaZ: 0, deltaMode: 0 });
+  const DragEvent = kindOf(MouseEvent, { dataTransfer: null });
+  const KeyboardEvent = kindOf(UIEvent, {
+    ...KEYS_HELD, key: '', code: '', keyCode: 0, charCode: 0, location: 0, repeat: false, isComposing: false,
+  });
+  const InputEvent = kindOf(UIEvent, { data: null, inputType: '', isComposing: false });
+  const FocusEvent = kindOf(UIEvent, { relatedTarget: null });
+  const SubmitEvent = kindOf(Event, { submitter: null });
+
+  class DataTransfer {
+    constructor() {
+      Object.assign(this, { _data: {}, files: [], effectAllowed: 'all', dropEffect: 'none' });
+      return watched(this, () => 'dataTransfer');
+    }
+    get types() {
+      return Object.keys(this._data);
+    }
+    setData(type, value) {
+      this._data[type] = String(value);
+    }
+    getData(type) {
+      return this._data[type] ?? '';
+    }
+    clearData(type) {
+      if (type === undefined) this._data = {};
+      else delete this._data[type];
+    }
+    setDragImage() {}
+  }
+
+  /** What a click does by itself: `act`, unless a listener prevents it, and
+   *  `undo` when one does. */
+  function clickOf(event, path) {
+    if (event.type !== 'click' || !(event instanceof MouseEvent)) return;
+    const on = path.find(
+      at => at instanceof Element && ['input', 'button', 'label', 'summary', 'a'].includes(at.localName),
+    );
+    if (!on || on.disabled) return;
+
+    if (isToggle(on)) {
+      const group = on.type === 'radio' ? radios(on).filter(each => each.checked) : [];
+      const was = on.checked;
+      if (on.type === 'radio' && was) return;
+      on.checked = !was;
+      return {
+        act() {
+          for (const type of ['input', 'change']) on.dispatchEvent(new Event(type, { bubbles: true }));
+        },
+        undo() {
+          on.checked = was;
+          for (const each of group) each.checked = true;
+        },
+      };
+    }
+    // Submitting is blocked in the frame of an app: the store client does it.
+    if (on.localName === 'label') return { act: () => on.control?.click() };
+    if (on.localName === 'summary')
+      return { act: () => on.parentNode?.localName === 'details' && on.parentNode.toggleAttribute('open') };
+    if (on.localName === 'a')
+      return { act: () => /^(#?|javascript:.*)$/.test(on.href) || miss('following a link') };
+    if (on.type === 'reset') return { act: () => on.form?.reset() };
+    if (on.hasAttribute('popovertarget') || on.hasAttribute('command'))
+      return { act: () => miss('a button that opens a popover') };
+  }
+
   // ---- Nodes ----
 
   const nodeLabel = node => node.localName ?? node.nodeName?.toLowerCase() ?? 'node';
-  /** Whether markup was written as HTML, which a browser repairs further. */
-  let parsedMarkup = false;
+  /** Counts the changes to the page, so that what follows from it is worked out
+   *  once for each. */
+  let version = 0;
   const ids = new Set();
 
   class Node extends EventTarget {
@@ -187,6 +349,7 @@ globalThis.__check = (function () {
         this._insert(new Text(value), null);
     }
     _clear() {
+      version++;
       for (const kid of this._kids) kid.parentNode = null;
       this._kids.length = 0;
     }
@@ -200,6 +363,7 @@ globalThis.__check = (function () {
           'The new child element contains the parent.',
           'HierarchyRequestError',
         );
+      version++;
       if (node.parentNode) node.parentNode.removeChild(node);
       const at = before ? this._kids.indexOf(before) : this._kids.length;
       this._kids.splice(at, 0, node);
@@ -234,6 +398,7 @@ globalThis.__check = (function () {
     removeChild(node) {
       this._need('removeChild', node);
       this._own('removeChild', node);
+      version++;
       this._kids.splice(this._kids.indexOf(node), 1);
       node.parentNode = null;
       return node;
@@ -339,6 +504,7 @@ globalThis.__check = (function () {
       return this._data;
     }
     set data(value) {
+      version++;
       this._data = String(value ?? '');
     }
     get length() {
@@ -405,10 +571,12 @@ globalThis.__check = (function () {
     const values = {};
     const api = {
       setProperty: (name, value) => {
+        version++;
         values[name] = String(value);
       },
       getPropertyValue: name => values[name] ?? '',
       removeProperty: name => {
+        version++;
         const old = values[name] ?? '';
         delete values[name];
         return old;
@@ -426,6 +594,7 @@ globalThis.__check = (function () {
         return values[kebab(key)] ?? '';
       },
       set(_, key, value) {
+        version++;
         if (key === 'cssText') {
           for (const name of Object.keys(values)) delete values[name];
           for (const part of String(value).split(';')) {
@@ -509,6 +678,8 @@ globalThis.__check = (function () {
     }
   }
 
+  const styleElements = new Set();
+
   class Element extends Node {
     constructor(name, namespace = HTML_NS) {
       super();
@@ -517,6 +688,7 @@ globalThis.__check = (function () {
       this._attributes = new Map();
       this._style = styleOf(this);
       this._classes = new ClassList(this);
+      if (name === 'style') styleElements.add(this);
       return this;
     }
     get nodeType() {
@@ -546,6 +718,7 @@ globalThis.__check = (function () {
           `Failed to execute 'setAttribute' on 'Element': '${name}' is not a valid attribute name.`,
           'InvalidCharacterError',
         );
+      version++;
       this._attributes.set(key, String(value));
       if (key === 'id') ids.add(String(value));
       if (key === 'style') this._style.cssText = value;
@@ -563,6 +736,8 @@ globalThis.__check = (function () {
       return this._attributes.size > 0;
     }
     removeAttribute(name) {
+      version++;
+      if (String(name).toLowerCase() === 'style') this._style.cssText = '';
       this._attributes.delete(String(name).toLowerCase());
       this._attributes.delete(name);
     }
@@ -648,6 +823,10 @@ globalThis.__check = (function () {
     get outerHTML() {
       return serialize(this);
     }
+    set outerHTML(markup) {
+      this.insertAdjacentHTML('beforebegin', markup);
+      this.remove();
+    }
     insertAdjacentHTML(where, markup) {
       const parsed = new DocumentFragment();
       parseInto(parsed, String(markup), this.localName);
@@ -680,7 +859,10 @@ globalThis.__check = (function () {
       return (this._content ??= new DocumentFragment());
     }
     get innerText() {
-      return this.textContent;
+      if (!lookOf(this).rendered) return this.textContent;
+      return textOf(this)
+        .replace(/[ \t]*\n\s*/g, '\n')
+        .trim();
     }
     set innerText(value) {
       this.textContent = value;
@@ -714,12 +896,17 @@ globalThis.__check = (function () {
     // ---- Acting ----
 
     click() {
-      this.dispatchEvent(new Event('click', { bubbles: true, cancelable: true }));
+      if (!isDisabled(this))
+        this.dispatchEvent(
+          new PointerEvent('click', { bubbles: true, cancelable: true, composed: true, detail: 0 }),
+        );
     }
     focus() {
+      version++;
       if (this.isConnected) focused = this;
     }
     blur() {
+      version++;
       if (focused === this) focused = undefined;
     }
     scrollIntoView() {}
@@ -730,82 +917,148 @@ globalThis.__check = (function () {
     setSelectionRange() {}
     setPointerCapture() {}
     releasePointerCapture() {}
-    setCustomValidity() {}
+    setCustomValidity(message) {
+      this._custom = String(message);
+    }
+    get validationMessage() {
+      return mistakeIn(this);
+    }
+    get willValidate() {
+      return isValidated(this);
+    }
+    get validity() {
+      return watched({ valid: !mistakeIn(this) }, () => 'validity');
+    }
     checkValidity() {
-      return true;
+      const wrong = (this.localName === 'form' ? this._all() : [this]).filter(mistakeIn);
+      for (const each of wrong) each.dispatchEvent(new Event('invalid', { cancelable: true }));
+      return wrong.length === 0;
     }
     reportValidity() {
-      return true;
+      return this.checkValidity();
     }
+    // The frame of an app may not submit a form, so a browser does nothing.
+    submit() {}
+    requestSubmit() {}
     show() {
       this.open = true;
     }
     showModal() {
       this.open = true;
     }
-    close() {
+    close(value) {
+      if (!this.open) return;
       this.open = false;
+      if (value !== undefined) this.returnValue = String(value);
+      start(() => this.dispatchEvent(new Event('close')), 0, [], false);
     }
-    reset() {}
+    reset() {
+      if (this.localName !== 'form') return;
+      if (!this.dispatchEvent(new Event('reset', { bubbles: true, cancelable: true }))) return;
+      version++;
+      for (const each of this._all()) each._value = each._checked = each._selected = undefined;
+    }
 
     // ---- Layout: there is none ----
 
     getBoundingClientRect() {
-      miss('layout (getBoundingClientRect)');
+      if (byApp('getBoundingClientRect')) miss('layout (getBoundingClientRect)');
       return { x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, toJSON() {} };
     }
     getClientRects() {
-      miss('layout (getClientRects)');
-      return list([]);
+      if (byApp('getClientRects')) {
+        miss('layout (getClientRects)');
+        return list([]);
+      }
+      return list(lookOf(this).rendered ? [{}] : []);
+    }
+    get draggable() {
+      return this.getAttribute('draggable') === 'true';
+    }
+    set draggable(on) {
+      this.setAttribute('draggable', !!on);
+    }
+    /** Of a `<style>`. The rules are for the driver, which looks for classes. */
+    get sheet() {
+      if (this.localName !== 'style') return undefined;
+      return byApp('sheet') ? miss('style.sheet') : { cssRules: [] };
     }
 
     // ---- Form fields ----
 
     get type() {
       const type = this.getAttribute('type');
-      if (type) return type;
+      if (type) return FIELDS.has(this.localName) ? type.toLowerCase() : type;
       return { input: 'text', button: 'submit', select: 'select-one', textarea: 'textarea' }[this.localName] ?? '';
     }
     set type(value) {
       this.setAttribute('type', value);
+    }
+    get text() {
+      return this.localName === 'option' ? this.textContent.replace(/\s+/g, ' ').trim() : undefined;
     }
     get options() {
       if (this.localName !== 'select') return undefined;
       return list(this._all().filter(e => e.localName === 'option'));
     }
     get selectedOptions() {
-      return list((this.options ?? []).filter(option => option.value === this.value));
+      return list((this.options ?? []).filter(option => option.selected));
     }
     get selectedIndex() {
-      return (this.options ?? []).findIndex(option => option.value === this.value);
+      return (this.options ?? []).findIndex(option => option.selected);
     }
     set selectedIndex(index) {
-      this._value = this.options?.[index]?.value ?? '';
+      this.value = this.options?.[index]?.value ?? '';
+    }
+    /** The option a list with one choice is on. */
+    _choice() {
+      const { options } = this;
+      if (this._value !== undefined) return options.find(option => option.value === this._value);
+      return options.findLast(option => option._selected ?? option.hasAttribute('selected')) ?? options[0];
+    }
+    get selected() {
+      const select = this.closest('select');
+      if (select && !select.multiple) return select._choice() === this;
+      return this._selected ?? this.hasAttribute('selected');
+    }
+    set selected(on) {
+      version++;
+      const select = this.closest('select');
+      if (select && !select.multiple && on) select.value = this.value;
+      else this._selected = !!on;
+    }
+    get checked() {
+      return this._checked ?? this.hasAttribute('checked');
+    }
+    set checked(on) {
+      version++;
+      if (on && this.type === 'radio') for (const each of radios(this)) each._checked = false;
+      this._checked = !!on;
+    }
+    get isContentEditable() {
+      const at = this.closest('[contenteditable]');
+      return !!at && at.getAttribute('contenteditable') !== 'false';
     }
     add(option) {
       this.append(option);
     }
     get value() {
-      if (this._value !== undefined) {
-        if (this.localName !== 'select') return this._value;
-        if (this.options.some(option => option.value === this._value)) return this._value;
-        return '';
-      }
+      if (this._value !== undefined && this.localName !== 'select') return this._value;
       switch (this.localName) {
         case 'textarea':
           return this.textContent;
         case 'option':
           return this.getAttribute('value') ?? this.textContent;
-        case 'select': {
-          const options = this.options;
-          return (options.find(option => option.selected) ?? options[0])?.value ?? '';
-        }
+        case 'select':
+          return (this.multiple ? this.selectedOptions[0] : this._choice())?.value ?? '';
         default:
-          return this.getAttribute('value') ?? '';
+          return this.getAttribute('value') ?? (isToggle(this) ? 'on' : '');
       }
     }
     set value(value) {
-      if (this.localName === 'option') this.setAttribute('value', value);
+      version++;
+      if (this.localName === 'option' || isToggle(this)) this.setAttribute('value', value);
+      else if (this.localName === 'input') this._value = asTyped(this.type, String(value ?? ''));
       else this._value = String(value ?? '');
     }
     get valueAsNumber() {
@@ -816,27 +1069,160 @@ globalThis.__check = (function () {
     }
     get elements() {
       if (this.localName !== 'form') return undefined;
-      const fields = list(
-        this._all().filter(e =>
-          ['input', 'select', 'textarea', 'button'].includes(e.localName),
-        ),
-      );
+      const fields = list(this._all().filter(e => FIELDS.has(e.localName)));
       for (const field of fields)
         for (const key of [field.id, field.getAttribute('name')])
-          if (key && !(key in fields)) fields[key] = field;
+          if (key && !(key in fields)) fields[key] = this._field(key);
       return fields;
+    }
+    /** The field of a form with this name; of radio buttons, all of them. */
+    _field(key) {
+      const found = this._all().filter(
+        e => FIELDS.has(e.localName) && (e.id === key || e.getAttribute('name') === key),
+      );
+      if (found.length < 2) return found[0];
+      return Object.defineProperty(list(found), 'value', {
+        get: () => found.find(each => each.checked)?.value ?? '',
+        set: value => found.forEach(each => (each.checked = each.value === String(value))),
+      });
     }
     get form() {
       return this.closest('form');
     }
     get labels() {
-      return list([]);
+      return list(document._all().filter(e => e.localName === 'label' && e.control === this));
+    }
+    /** What a label is for. */
+    get control() {
+      if (this.localName !== 'label') return undefined;
+      if (this.hasAttribute('for')) return document.getElementById(this.getAttribute('for'));
+      return this._all().find(e => FIELDS.has(e.localName) && e.type !== 'hidden') ?? null;
     }
     get tabIndex() {
       return Number(this.getAttribute('tabindex') ?? -1);
     }
     set tabIndex(value) {
       this.setAttribute('tabindex', value);
+    }
+  }
+
+  // ---- What a field takes ----
+
+  const FIELDS = new Set(['input', 'select', 'textarea', 'button']);
+  const isToggle = element => element.localName === 'input' && /^(checkbox|radio)$/.test(element.type);
+  const isDisabled = element =>
+    FIELDS.has(element.localName) && (element.disabled || !!element.closest('fieldset[disabled]'));
+  /** The radio buttons of which one can be on. */
+  const radios = radio =>
+    (radio.form ?? radio.getRootNode())
+      ._all()
+      .filter(each => each.type === 'radio' && each.name === radio.name && each.localName === 'input');
+
+  const NUMBER = /^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i;
+  const TAKES = {
+    number: NUMBER,
+    date: /^\d{4,}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/,
+    month: /^\d{4,}-(0[1-9]|1[0-2])$/,
+    week: /^\d{4,}-W([0-4]\d|5[0-3])$/,
+    time: /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,3})?)?$/,
+    'datetime-local': /^\d{4,}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])[T ]([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d{1,3})?)?$/,
+  };
+  /** As a browser keeps it: a date that is not a date becomes nothing. */
+  function asTyped(type, value) {
+    if (TAKES[type]) return TAKES[type].test(value) ? value : '';
+    return value.replace(/[\r\n]/g, '');
+  }
+
+  const isValidated = element =>
+    FIELDS.has(element.localName) &&
+    !isDisabled(element) &&
+    !element.readOnly &&
+    !/^(hidden|button|reset)$/.test(element.type);
+
+  /** What a browser says is wrong with the value of a field, or ''. */
+  function mistakeIn(element) {
+    if (!isValidated(element)) return '';
+    if (element._custom) return element._custom;
+    const { type, value } = element;
+    const missing =
+      type === 'radio'
+        ? radios(element).some(each => each.required) && !radios(element).some(each => each.checked)
+        : element.required && (isToggle(element) ? !element.checked : value === '');
+    if (missing) return 'Please fill out this field.';
+    if (value === '' || element.localName !== 'input' || isToggle(element)) return '';
+    if (type === 'email' && !/^[^\s@,]+@[^\s@,]+$/.test(value)) return 'Please enter an email address.';
+    if (type === 'url' && !/^[a-z][a-z\d+.-]*:\S+$/i.test(value)) return 'Please enter a URL.';
+    if (element.pattern && !matchesAll(element.pattern, value)) return 'Please match the requested format.';
+    if (!TAKES[type]) return '';
+
+    const { min, max, step } = element;
+    const [low, high, own] = type === 'number' ? [min, max, value].map(Number) : [min, max, value];
+    if (min !== '' && own < low) return `Value must be ${min} or ${type === 'number' ? 'more' : 'later'}.`;
+    if (max !== '' && own > high) return `Value must be ${max} or ${type === 'number' ? 'less' : 'earlier'}.`;
+    if (type === 'number' && step !== 'any') {
+      const by = Number(step) > 0 ? Number(step) : 1;
+      const steps = (own - (Number(min) || 0)) / by;
+      if (Math.abs(steps - Math.round(steps)) > 1e-6) return 'Please enter a valid value.';
+    }
+    return '';
+  }
+
+  function matchesAll(pattern, value) {
+    try {
+      return new RegExp(`^(?:${pattern})$`, 'u').test(value);
+    } catch {
+      return true;
+    }
+  }
+
+  class FormData {
+    constructor(form, submitter) {
+      this._entries = [];
+      for (const field of form?.elements ?? []) {
+        const name = field.getAttribute('name');
+        const pressed = field === submitter;
+        if (!name || isDisabled(field) || (isToggle(field) && !field.checked)) continue;
+        if (!pressed && /^(submit|button|reset|image)$/.test(field.type)) continue;
+        if (field.type === 'file') miss('files in a form');
+        else if (field.multiple && field.options)
+          for (const option of field.selectedOptions) this.append(name, option.value);
+        else this.append(name, field.value);
+      }
+      return watched(this, () => 'FormData');
+    }
+    append(name, value) {
+      this._entries.push([String(name), typeof value === 'object' ? value : String(value)]);
+    }
+    delete(name) {
+      this._entries = this._entries.filter(([each]) => each !== name);
+    }
+    set(name, value) {
+      this.delete(name);
+      this.append(name, value);
+    }
+    getAll(name) {
+      return this._entries.filter(([each]) => each === name).map(([, value]) => value);
+    }
+    get(name) {
+      return this.getAll(name)[0] ?? null;
+    }
+    has(name) {
+      return this.getAll(name).length > 0;
+    }
+    forEach(callback) {
+      for (const [name, value] of this._entries) callback(value, name, this);
+    }
+    *entries() {
+      yield* this._entries;
+    }
+    *keys() {
+      for (const [name] of this._entries) yield name;
+    }
+    *values() {
+      for (const [, value] of this._entries) yield value;
+    }
+    [Symbol.iterator]() {
+      return this.entries();
     }
   }
 
@@ -862,8 +1248,7 @@ globalThis.__check = (function () {
       },
     });
   for (const property of [
-    'hidden', 'disabled', 'checked', 'required', 'readOnly', 'multiple',
-    'selected', 'open', 'autofocus', 'noValidate', 'draggable', 'inert',
+    'hidden', 'disabled', 'required', 'readOnly', 'multiple', 'open', 'formNoValidate', 'autofocus', 'noValidate', 'inert',
     'defaultChecked', 'indeterminate', 'spellcheck', 'loop', 'muted', 'controls',
   ])
     Object.defineProperty(Element.prototype, property, {
@@ -922,7 +1307,6 @@ globalThis.__check = (function () {
   const ATTRIBUTE = /([^\s=/"'>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
 
   function parseInto(root, html, context) {
-    parsedMarkup = true;
     const stack = [{ node: root, name: context }];
     const top = () => stack.at(-1);
     const closeTo = (names, stops) => {
@@ -1013,9 +1397,16 @@ globalThis.__check = (function () {
   const unescape = text => text?.replace(/\\(.)/g, '$1');
 
   const PSEUDO = {
-    checked: element => element.checked || element.selected,
-    disabled: element => element.disabled,
-    enabled: element => !element.disabled,
+    checked: element => (element.localName === 'option' ? element.selected : element.checked),
+    disabled: isDisabled,
+    enabled: element => FIELDS.has(element.localName) && !isDisabled(element),
+    invalid: element =>
+      element.localName === 'form' ? element._all().some(mistakeIn) : !!mistakeIn(element),
+    valid: element => !PSEUDO.invalid(element),
+    required: element => element.required,
+    'placeholder-shown': element => element.placeholder !== '' && element.value === '',
+    'focus-within': element => !!focused && element.contains(focused),
+    'focus-visible': element => element === focused,
     empty: element => element._kids.length === 0,
     'first-child': element => !element.previousElementSibling,
     'last-child': element => !element.nextElementSibling,
@@ -1027,23 +1418,21 @@ globalThis.__check = (function () {
     active: () => false,
   };
 
+  const compiled = new Map();
   /** `selector` as a test on `(element, scope)`. One this cannot read is a miss that matches nothing. */
   function compile(selector) {
     const text = String(selector).trim();
+    if (compiled.has(text)) return compiled.get(text);
     if (text === '' || /^[\d>+~,.#]?$/.test(text) || /^\d/.test(text) || /#\d/.test(text.replace(/\[[^\]]*\]/g, '')))
       throw domError(`'${selector}' is not a valid selector.`, 'SyntaxError');
-    const unread = () => {
+    const tests = split(text).map(compileOne);
+    if (tests.includes(undefined)) {
       miss(`the selector ${text}`);
       return () => false;
-    };
-    const groups = split(text);
-    const tests = [];
-    for (const group of groups) {
-      const test = compileOne(group);
-      if (!test) return unread();
-      tests.push(test);
     }
-    return (element, scope) => tests.some(test => test(element, scope));
+    const test = (element, scope) => tests.some(each => each(element, scope));
+    compiled.set(text, test);
+    return test;
   }
 
   /** At the commas that are not inside brackets. */
@@ -1142,6 +1531,160 @@ globalThis.__check = (function () {
         !!element.parentNode &&
         element.parentNode.children.indexOf(element) === Number(inside) - 1;
     return inside === undefined ? PSEUDO[pseudo] : undefined;
+  }
+
+  // ---- What can be seen ----
+  //
+  // No layout, but whether something is drawn at all: `display` and
+  // `visibility`, from the styles in the page, the element and the browser.
+
+  const HIDES = /(?:^|[;{\s])(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))/i;
+  const NOT_DRAWN = new Set(
+    'head title style script template meta link noscript datalist param'.split(' '),
+  );
+  const BLOCKS = new Set(
+    'address article aside blockquote body caption dd details dialog div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr legend li main menu nav ol option p pre section summary table tbody td tfoot th thead tr ul'.split(' '),
+  );
+  /** A rule that hides something, and that this cannot read. */
+  let unreadStyle;
+  const IMPORTANT = 1e9;
+
+  /** `display` and `visibility` in a stylesheet: `[{ property, value, weight, test }]`. */
+  function readStyles(css, applies = true, found = []) {
+    let rest = css.replace(/\/\*[^]*?\*\//g, '');
+    for (let open; (open = rest.indexOf('{')) >= 0; ) {
+      const head = rest.slice(0, open).split(';').pop().trim();
+      let end = open + 1;
+      for (let depth = 1; depth > 0 && end < rest.length; end++)
+        depth += { '{': 1, '}': -1 }[rest[end]] ?? 0;
+      const body = rest.slice(open + 1, end - 1);
+      rest = rest.slice(end);
+
+      if (/^@(media|supports|layer|container|scope)\b/i.test(head)) {
+        const on = /^@media/i.test(head) ? mediaApplies(head) : /^@layer/i.test(head) || undefined;
+        if (on !== false) readStyles(body, applies && on, found);
+        continue;
+      }
+      if (head[0] === '@' || /::|:(before|after)\b/.test(head)) continue;
+      const tests = split(head).map(one => [one, one && !body.includes('{') ? compileOne(one) : undefined]);
+      if (HIDES.test(body) && (!applies || tests.some(([, test]) => !test))) unreadStyle = head;
+      for (const [, property, value] of body.matchAll(/(?:^|[;\s])(display|visibility)\s*:\s*([^;}]+)/gi))
+        for (const [one, test] of tests)
+          if (test && applies)
+            found.push({
+              property: property.toLowerCase(),
+              value: value.trim(),
+              weight: weightOf(one) + (/!\s*important/i.test(value) ? IMPORTANT : 0),
+              test,
+            });
+    }
+    return found;
+  }
+
+  /** The specificity of a selector, as one number. */
+  function weightOf(selector) {
+    const count = pattern => (selector.match(pattern) ?? []).length;
+    return (
+      count(/#[\w-]/g) * 1e6 +
+      count(/\.[\w-]|\[|:(?!not|is|where)[\w-]/g) * 1e3 +
+      count(/(^|[\s>+~(,])[a-z]/gi)
+    );
+  }
+
+  /** Whether an `@media` counts on this page of 800 by 600, if that can be told. */
+  function mediaApplies(head) {
+    const parts = head.slice(6).trim().toLowerCase().split(/\s+and\s+/);
+    let applies = true;
+    for (const part of parts) {
+      const [, side, what, size, unit] =
+        /^\((min|max)-(width|height)\s*:\s*([\d.]+)(px|r?em)\)$/.exec(part) ?? [];
+      // As `matchMedia` answers about what a person prefers.
+      if (part === 'print' || part.startsWith('(prefers-')) return false;
+      if (part === 'screen' || part === 'all') continue;
+      if (!side) applies = undefined;
+      else {
+        const limit = Number(size) * (unit === 'px' ? 1 : 16);
+        const own = what === 'width' ? g.innerWidth : g.innerHeight;
+        if (side === 'min' ? own < limit : own > limit) return false;
+      }
+    }
+    return applies;
+  }
+
+  let sheets = { css: '', rules: [] };
+  function styles() {
+    const css = [...styleElements]
+      .filter(element => element.isConnected)
+      .map(element => element.textContent)
+      .join('\n');
+    if (css !== sheets.css) sheets = { css, rules: readStyles(css) };
+    return sheets.rules;
+  }
+
+  function valueOf(property, element, rules) {
+    let weight = -1;
+    let value;
+    for (const rule of rules)
+      if (rule.property === property && rule.weight >= weight && rule.test(element, document))
+        ({ weight, value } = rule);
+    const own = element.style.getPropertyValue(property);
+    return own && (weight < IMPORTANT || own.includes('!')) ? own : value;
+  }
+
+  /** What a browser hides by itself. A style can show it again. */
+  const isPutAway = element =>
+    NOT_DRAWN.has(element.localName) ||
+    element.hasAttribute('hidden') ||
+    element.hasAttribute('popover') ||
+    (element.localName === 'dialog' && !element.hasAttribute('open')) ||
+    (element.localName === 'input' && element.type === 'hidden');
+
+  let looks = { version: -1 };
+  /** `{ rendered, visible, display }` of an element. */
+  function lookOf(element) {
+    if (looks.version !== version) looks = { version, of: new Map(), rules: styles() };
+    const known = looks.of.get(element);
+    if (known) return known;
+
+    const { parentNode: parent } = element;
+    const above =
+      parent instanceof Element ? lookOf(parent) : { rendered: parent === document, visible: true };
+    const display =
+      valueOf('display', element, looks.rules) ?? (isPutAway(element) ? 'none' : '');
+    const visibility = valueOf('visibility', element, looks.rules);
+    const folded =
+      parent instanceof Element &&
+      parent.localName === 'details' &&
+      !parent.open &&
+      element.localName !== 'summary';
+    const look = {
+      rendered: above.rendered && !folded && !/^none\b/.test(display),
+      visible: visibility ? /^visible/.test(visibility) : above.visible,
+      display,
+    };
+    looks.of.set(element, look);
+    return look;
+  }
+
+  /** The text of an element as it is drawn, with a line for each block. */
+  function textOf(element) {
+    const look = lookOf(element);
+    return (look.text ??= readText(element, look));
+  }
+  function readText(element, { visible, display }) {
+    const apart = /flex|grid/.test(display);
+    let text = '';
+    for (const kid of element.localName === 'textarea' ? [] : element._kids) {
+      if (kid instanceof Text) text += visible ? kid.data.replace(/\s+/g, ' ') : '';
+      if (!(kid instanceof Element)) continue;
+      if (kid.localName === 'br') text += '\n';
+      const look = lookOf(kid);
+      if (!look.rendered) continue;
+      const block =
+        apart || (look.display ? !/^(inline|contents)/.test(look.display) : BLOCKS.has(kid.localName));
+      text += block ? `\n${textOf(kid)}\n` : textOf(kid);
+    }
+    return text;
   }
 
   // ---- The document and the window ----
@@ -1252,12 +1795,30 @@ globalThis.__check = (function () {
     });
 
   /** A name for `instanceof`: elements with one of these tags. */
-  const tagged = tags =>
-    class {
-      static [Symbol.hasInstance](value) {
-        return value instanceof Element && tags.includes(value.localName);
-      }
+  const tagged = tags => {
+    const kind = function () {
+      throw refuse(new TypeError('Illegal constructor'));
     };
+    // What is put on it, or taken from it, is that of every element.
+    kind.prototype = Element.prototype;
+    return Object.defineProperty(kind, Symbol.hasInstance, {
+      value: value => value instanceof Element && tags.includes(value.localName),
+    });
+  };
+
+  /** Two ends of a line: what goes in at one comes out at the other, later. */
+  class MessageChannel {
+    constructor() {
+      const port = other => ({
+        onmessage: null,
+        start() {},
+        close() {},
+        postMessage: data => void start(() => this[other].onmessage?.({ data }), 0, [], false),
+      });
+      this.port1 = port('port2');
+      this.port2 = port('port1');
+    }
+  }
 
   const windowTarget = new EventTarget();
   const environment = {
@@ -1269,8 +1830,8 @@ globalThis.__check = (function () {
     top: { postMessage() {} },
     document,
     EventTarget, Event, CustomEvent,
-    UIEvent: Event, MouseEvent: Event, PointerEvent: Event, KeyboardEvent: Event,
-    InputEvent: Event, FocusEvent: Event, WheelEvent: Event, SubmitEvent: Event,
+    UIEvent, MouseEvent, PointerEvent, KeyboardEvent, InputEvent, FocusEvent, WheelEvent,
+    DragEvent, SubmitEvent, DataTransfer, FormData, MessageChannel,
     Node, Element, Text, Comment, Document, DocumentFragment, CharacterData,
     HTMLElement: class {
       static [Symbol.hasInstance](value) {
@@ -1340,14 +1901,18 @@ globalThis.__check = (function () {
         removeListener() {},
       });
     },
-    getComputedStyle: () =>
+    getComputedStyle: element =>
       new Proxy(
         {},
         {
           get: (_, key) => {
             if (typeof key !== 'string') return undefined;
             // What the store client asks, to tell the theme.
-            if (key !== 'colorScheme') miss('layout (getComputedStyle)');
+            if (key !== 'colorScheme') {
+              if (!byApp('getComputedStyle'))
+                return key === 'visibility' && !lookOf(element).visible ? 'hidden' : '';
+              miss('layout (getComputedStyle)');
+            }
             return key === 'getPropertyValue' ? () => '' : '';
           },
         },
@@ -1389,7 +1954,8 @@ globalThis.__check = (function () {
 
   if (g.Intl === undefined) {
     const formatter = (kind, api) =>
-      function () {
+      function (_, options) {
+        writesPlainly(options);
         return new Proxy(api, {
           get: (object, key) =>
             typeof key === 'symbol' || key in object
@@ -1434,6 +2000,20 @@ globalThis.__check = (function () {
   const stop = id => {
     timers.delete(id);
   };
+  if (desk) {
+    // Time passes for the app too: a stopwatch reads the clock.
+    const Frozen = Date;
+    const began = Frozen.now();
+    const today = () => began + Math.round(now);
+    put(
+      'Date',
+      new Proxy(Frozen, {
+        construct: (target, args, as) => Reflect.construct(target, args.length ? args : [today()], as),
+        apply: () => new Date(today()).toString(),
+        get: (target, key) => (key === 'now' ? today : Reflect.get(target, key)),
+      }),
+    );
+  }
   put('setTimeout', (callback, delay, ...args) => start(callback, delay, args, false));
   put('setInterval', (callback, delay, ...args) => start(callback, delay, args, true));
   put('clearTimeout', stop);
@@ -1447,6 +2027,7 @@ globalThis.__check = (function () {
   if (typeof g.queueMicrotask !== 'function')
     put('queueMicrotask', callback => void Promise.resolve().then(() => callback()));
   g.__atomicClock.monotonic = () => now;
+  put('performance', watched({ now: () => now, timeOrigin: Date.now() }, () => 'performance'));
 
   /** Fires the next timer that is due before `until`. False when there is none. */
   function fire(until = Infinity) {
@@ -1458,30 +2039,73 @@ globalThis.__check = (function () {
     now = Math.max(now, timer.at);
     if (timer.every === undefined) timers.delete(id);
     else timer.at = now + timer.every;
-    if (typeof timer.callback === 'function') timer.callback(...timer.args);
+    if (typeof timer.callback === 'function') guarded(() => timer.callback(...timer.args));
     return true;
   }
-  put('__atomicNextTimer', () => fire());
+  put('__atomicNextTimer', () => fire(desk ? OPEN_MS : Infinity));
+
+  /** How long an app that somebody uses may take to open, on its own clock. */
+  const OPEN_MS = 8000;
+  /** The most timers in one `wait`, and how long it may really take. */
+  const MOST_CALLS = 20_000;
+  const MOST_REAL_MS = 600;
+  // What the driver of a try lets time pass with, as `checkClock.js`.
+  put('__checkClock', {
+    async skip(ms, rest) {
+      const from = now;
+      const started = __hostNow();
+      for (let calls = 0; ; calls++) {
+        if (calls >= MOST_CALLS || __hostNow() - started > MOST_REAL_MS) return now - from;
+        if (!fire(from + ms)) break;
+        await rest();
+      }
+      now = Math.max(now, from + ms);
+      return now - from;
+    },
+  });
 
   // A check need not repeat, so random values may be random.
   put('__atomicEntropy', () => __hostEntropy());
+
+  // The engine writes numbers and dates plainly, in no language. Not a fault,
+  // but a text with one in it may be there for real.
+  const plainly = { numbers: false, words: false };
+  function writesPlainly(options) {
+    plainly.numbers = true;
+    if (/month|weekday|era|dateStyle|timeZoneName|unit/.test(Object.keys(options ?? {}).join()))
+      plainly.words = true;
+  }
+  if (desk)
+    for (const [proto, name] of [
+      [Number.prototype, 'toLocaleString'],
+      [Date.prototype, 'toLocaleString'],
+      [Date.prototype, 'toLocaleDateString'],
+      [Date.prototype, 'toLocaleTimeString'],
+    ]) {
+      const own = proto[name];
+      proto[name] = function (...args) {
+        writesPlainly(args[1]);
+        return own.apply(this, args);
+      };
+    }
 
   const logged = [];
   g.console = watched(
     {
       ...g.console,
       error: (...args) => {
+        desk?.hears({ type: '__atomic_plugin_console', message: inWords(args).slice(0, 1000) });
         if (logged.length < 5)
-          logged.push(
-            args
-              .map(arg => (arg instanceof Error ? `${arg.name}: ${arg.message}` : typeof arg === 'string' ? arg : JSON.stringify(arg)))
-              .join(' ')
-              .slice(0, 300),
-          );
+          logged.push(inWords(args).slice(0, 300));
       },
     },
     () => 'console',
   );
+  function inWords(args) {
+    return args
+      .map(arg => (arg instanceof Error ? `${arg.name}: ${arg.message}` : typeof arg === 'string' ? arg : JSON.stringify(arg)))
+      .join(' ');
+  }
 
   // ---- Everything else a browser has ----
 
@@ -1519,9 +2143,10 @@ globalThis.__check = (function () {
 
   // Of `spec` it knows the app, its tables and their columns: definitions, not
   // data. What the app writes stays in there. The browser's check uses the same.
+  // In a try it is there before the app and stays after it.
   let host;
   const hosted = () =>
-    (host ??= g.__checkHost(spec, {
+    (host ??= (desk?.host ?? g.__checkHost)(spec, {
       changed: subject => tell({ type: 'atomic.view.change', subject }),
     }));
   const listeners = new Set();
@@ -1533,9 +2158,16 @@ globalThis.__check = (function () {
     addEventListener: (_, listener) => listeners.add(listener),
     start() {},
     postMessage: message => {
+      // The driver waits like this after a step, and between two looks at what
+      // is not there yet: waiting takes no time here, but each look does.
+      if (message?.type === '__atomic_check_wait')
+        return start(() => tell({ type: '__atomic_check_waited' }), 100, [], false);
+      desk?.hears(message);
       if (message?.type !== 'atomic.view.request') return;
       const { id, op, args } = message;
-      tell({ type: 'atomic.view.response', ...hosted().answer({ ...args, id, op }) });
+      const answer = hosted().answer({ ...args, id, op });
+      // A copy: the app gets no hold of what the store keeps.
+      tell({ type: 'atomic.view.response', ...JSON.parse(JSON.stringify(answer)) });
     },
   });
 
@@ -1545,6 +2177,7 @@ globalThis.__check = (function () {
   const NO_DATA =
     'The app loaded, then asked while opening for something the check does not have: data, a file or another service. So it could not tell whether the app works beyond that point. No error was found in the code that ran before it.';
   let noData = NO_DATA;
+  let source = '';
   let sourceLines = [];
 
   /** Unhandled rejections, in order. */
@@ -1619,9 +2252,12 @@ globalThis.__check = (function () {
     root,
     fire,
     /** Before the app's module: forgets what loading the store client touched. */
-    begin(source, noDataMessage) {
-      sourceLines = source.split('\n');
+    begin(text, noDataMessage) {
+      source = text;
+      sourceLines = text.split('\n');
       noData = noDataMessage;
+      // The driver has one that finds nothing without a layout.
+      if (desk) document.elementFromPoint = () => miss('layout (elementFromPoint)') ?? null;
       missed.clear();
       logged.length = 0;
     },
@@ -1631,6 +2267,24 @@ globalThis.__check = (function () {
       else rejections.set(promise, reason);
     },
     judge: (error, phase) => JSON.stringify(judge(error, phase)),
+
+    // ---- For a try ----
+
+    fireNext: () => fire(),
+    /** The rejections that nobody handled by now. False when there are none. */
+    reject() {
+      const reasons = [...rejections.values()];
+      rejections.clear();
+      reasons.forEach(uncaught);
+      return reasons.length > 0;
+    },
+    now: () => now,
+    after: (ms, callback) => start(callback, ms, [], false),
+    tell,
+    missed: () => [...missed],
+    plainly,
+    unreadStyle: () => unreadStyle,
+
     noView: () =>
       JSON.stringify({
         verdict: 'broken',
