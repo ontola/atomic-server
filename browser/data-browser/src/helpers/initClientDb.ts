@@ -335,6 +335,8 @@ async function startForIdentity(
 
   const wasmUrl = wasmJsUrl();
 
+  let reportedInitError: Error | undefined;
+
   const clientDb = new ClientDbWorker(wasmUrl, clientDbWorkerUrl, {
     dbName,
     dbKey,
@@ -351,6 +353,8 @@ async function startForIdentity(
       typeof window !== 'undefined' &&
       window.location.pathname === paths.launcher,
     onLeaderTimeout: e => {
+      // One failed takeover is reported once, not also as its init error.
+      reportedInitError = clientDb.initError;
       if (owner()) reportHeld(e);
     },
     onBlockedChange: blocked => {
@@ -427,6 +431,19 @@ async function startForIdentity(
     return doc.export({ mode: 'snapshot' });
   };
 
+  // Set when a write failed because the database went away (another tab took
+  // it over), not because of its row: the seed has to run again next time.
+  let seedInterrupted = false;
+
+  const noteSeedFailure = (e: unknown) => {
+    if (
+      clientDb.initError ||
+      (e instanceof Error &&
+        e.name === /* @wc-ignore */ 'RequestCancelledError')
+    )
+      seedInterrupted = true;
+  };
+
   /** Write `subjects` in order. Those without a Loro history go in one
    *  batch, those with one are written with their snapshot. Returns how many
    *  were written. */
@@ -454,7 +471,7 @@ async function startForIdentity(
       }
     }
 
-    await clientDb.putResources(plain).catch(() => {});
+    await clientDb.putResources(plain).catch(noteSeedFailure);
 
     // Started together, the worker writes them in batches. One by one, a drive
     // that arrived before the database opened took 12 s.
@@ -465,7 +482,8 @@ async function startForIdentity(
     // One row that cannot be stored fails its whole batch.
     for (const [i, { status }] of written.entries()) {
       if (currentWorker !== clientDb) break;
-      if (status === 'rejected') await put(withHistory[i]).catch(() => {});
+      if (status === 'rejected')
+        await put(withHistory[i]).catch(noteSeedFailure);
     }
 
     return plain.length + withHistory.length;
@@ -486,7 +504,6 @@ async function startForIdentity(
   // After WASM is ready, seed the DB from the Store's in-memory map
   // so tables/queries work even without OPFS persistence.
   const endClientDbInit = perfSpan('clientdb.init');
-  let reportedInitError: Error | undefined;
 
   const reportInitError = () => {
     const active = owner();
@@ -642,7 +659,7 @@ async function startForIdentity(
     // Persist the fingerprint AFTER the seed lands so a crashed seed
     // forces a retry on the next load (the stored value would still
     // be the old/empty fingerprint, mismatching the new bundle).
-    if (typeof localStorage !== 'undefined') {
+    if (!seedInterrupted && typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem(FINGERPRINT_KEY, currentFingerprint);
       } catch {

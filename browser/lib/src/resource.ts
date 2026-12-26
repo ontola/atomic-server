@@ -3367,7 +3367,7 @@ export class Resource<C extends OptionalClass = any> {
     if (entry?.lastAttemptFailure) {
       const cause = entry.lastAttemptFailure.cause;
 
-      if (isNetworkError(cause)) {
+      if (this.isConnectionFailure(cause)) {
         // Transport, not refusal: the delete stays queued for reconnect.
         this.store.setServerConnected(false);
 
@@ -4111,10 +4111,22 @@ export class Resource<C extends OptionalClass = any> {
     }
   }
 
+  /** Whether a commit failed for want of a connection, not by a refusal. */
+  private isConnectionFailure(e: unknown): boolean {
+    return (
+      isNetworkError(e) ||
+      // WebKit's wording, in the Mac and Linux apps.
+      (this.store.requireOnlineWrites &&
+        e instanceof Error &&
+        /Load failed|Could not connect to the server|network connection was lost/.test(
+          e.message,
+        ))
+    );
+  }
+
   /** Whether a local-first save can stop at the local checkpoint: the
    *  outbox lives in the attached, durable client database. */
   private canCheckpointLocally(): boolean {
-    if (this.store.requireOnlineWrites) return false;
     const db = this.store.getClientDb();
 
     return (
@@ -4201,9 +4213,16 @@ export class Resource<C extends OptionalClass = any> {
       this.store.requireOnlineWrites &&
       !this.store.canCommitSubject(this.subject)
     ) {
-      throw new Error(
-        'The local node is not connected; this change was not saved.',
-      );
+      const canQueue = await this.store.canQueueOffline();
+
+      if (agent !== this.store.getAgent())
+        throw new RequestCancelledError('The account changed while saving');
+
+      // It may have connected in the meantime.
+      if (!canQueue && !this.store.canCommitSubject(this.subject))
+        throw new Error(
+          'The server is not connected; this change was not saved.',
+        );
     }
 
     // Class `constraints`, for classes already in the local store. Never
@@ -4391,7 +4410,7 @@ export class Resource<C extends OptionalClass = any> {
 
       return { status: 'persisted', boundary };
     } catch (e) {
-      if (isNetworkError(e)) {
+      if (this.isConnectionFailure(e)) {
         if (
           this.store.serverForSubject(this.subject) ===
           this.store.getServerUrl()
@@ -4399,10 +4418,13 @@ export class Resource<C extends OptionalClass = any> {
           this.store.setServerConnected(false);
         }
 
-        if (this.store.requireOnlineWrites) {
+        if (
+          this.store.requireOnlineWrites &&
+          !(await this.store.canQueueOffline())
+        ) {
           this.commitError = e;
           throw new Error(
-            'The local node disconnected before confirming this save.',
+            'The server disconnected before confirming this save.',
             { cause: e },
           );
         }

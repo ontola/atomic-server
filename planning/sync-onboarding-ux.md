@@ -716,6 +716,28 @@ After account confirmation Flutter recovers the identity and opens its drive.
 An account without assisted recovery still needs its secret. Browser pairing
 remains available as a separate sign-in method.
 
+### The code in the sign-in email (2026-12-26)
+
+The sign-in email has a 6-digit code next to the link: 10 minutes, one use, and
+only usable where the email was asked for. A client asks for it with
+`code: true` in `POST /api/signup`; the answer then has a `code_request`. That
+is a secret: with the code it opens a session, so it stays in memory and is
+never logged or stored. `POST /api/login/code` takes both and answers like
+`POST /api/login`: 401 is a wrong code (try again), 410 a code that is no use
+anymore (ask for a new email). A service that knows no codes sends no
+`code_request`, and the screen shows only the link text.
+
+- **Web** (`AccountSignInPanel`): the field is `EmailCodeForm` from
+  `@tomic/service-ui`, which the portal uses too. The poll for the link keeps
+  running next to it; whichever finds the session first continues, once.
+  `AccountSignInViaBrowser` is unchanged: the portal page it opens has the field.
+- **Flutter login screen** (`EmailCodeField`): the code signs in through
+  `AccountStore.redeemEmailCode` and `finishEmailSignIn`, as an opened link
+  does. Another address drops the request. Asking for a code is opt-in:
+  `requestEmailCode`. `requestEmailSignIn`, for an app without a field, mails
+  only a link.
+- **Flutter AI sign-up** (`signUpWithAgent`) mails only a link.
+
 ### When only the portal may mail the link (2026-12-22)
 
 The account service checks for bots before it mails a sign-in link. Its own

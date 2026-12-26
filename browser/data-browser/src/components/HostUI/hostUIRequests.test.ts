@@ -32,10 +32,20 @@ describe('what an app may ask the host to draw', () => {
       danger: true,
     });
     expect(() => parseConfirm({})).toThrow('title is required');
-    expect(() => parseConfirm({ title: 'x'.repeat(81) })).toThrow(
-      'longer than 80',
-    );
     expect(parseConfirm({ title: 'Go', danger: 'yes' }).danger).toBe(false);
+  });
+
+  it('cuts a text that is too long, so an error is still seen', () => {
+    const text = parseToast({ text: `Not saved: ${'x'.repeat(900)}` }).text;
+    expect(text).toHaveLength(400);
+    expect(text).toMatch(/^Not saved: x+…$/);
+    expect(parseToast({ text: 'x'.repeat(400) }).text).not.toContain('…');
+
+    const long = 'x'.repeat(900);
+    const asked = parseConfirm({ title: long, body: long, confirmLabel: long });
+    expect(asked.title).toHaveLength(80);
+    expect(asked.body).toHaveLength(400);
+    expect(asked.confirmLabel).toHaveLength(80);
   });
 
   it('knows three kinds of toast', () => {

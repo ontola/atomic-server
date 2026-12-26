@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { styled, useTheme } from 'styled-components';
-import { AccountSignIn } from '@tomic/service-ui';
+import { AccountSignIn, EmailCodeForm } from '@tomic/service-ui';
 import '@tomic/service-ui/styles.css';
 import { PasskeyWaiting } from '../../components/PasskeyWaiting';
 import { ServiceTheme } from '../../components/ServiceTheme';
 import {
   BotCheckRequiredError,
+  EmailCodeSpentError,
   emailSignInUrl,
   getAccountProviders,
   providerSignInUrl,
   sendAccountEmailLink,
+  signInWithEmailCode,
   type AccountProviders,
   type SignInProvider,
 } from '../../helpers/managed/accountProviders';
@@ -148,9 +150,19 @@ export function AccountSignInPanel({
   /** The portal page that mails the link after its bot check, when the
    * service wants one: it cannot be shown here. */
   const [botCheckUrl, setBotCheckUrl] = useState<string | null>(null);
+  /** Goes with the code in the email that was sent; null when that has only a
+   * link. In memory only: with the code it opens the account. */
+  const [codeRequest, setCodeRequest] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
+  /** The code cannot be used anymore; the link in the email still may. */
+  const [codeSpent, setCodeSpent] = useState(false);
+  const [redeeming, setRedeeming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const passkeys = usePasskeysOnThisDevice();
   const signedIn = useRef(onSignedIn);
+  /** The code and the poll for the link can both find the new session; only
+   * the first one continues. */
+  const continued = useRef(false);
 
   useEffect(() => {
     signedIn.current = onSignedIn;
@@ -181,11 +193,15 @@ export function AccountSignInPanel({
       void getManagedAccount({ fresh: true })
         .catch(() => null)
         .then(account => {
-          if (hasFreshSignIn(account)) {
-            noteManagedSessionChanged();
-            window.clearInterval(timer);
-            signedIn.current();
-          }
+          if (!hasFreshSignIn(account)) return;
+
+          window.clearInterval(timer);
+
+          if (continued.current) return;
+
+          continued.current = true;
+          noteManagedSessionChanged();
+          signedIn.current();
         });
     }, EMAIL_POLL_MS);
 
@@ -215,8 +231,45 @@ export function AccountSignInPanel({
     else onSignedIn();
   }
 
-  async function handleEmail(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleCode(code: string) {
+    if (!codeRequest) return;
+
+    setRedeeming(true);
+    setCodeError(null);
+
+    const refused = await signInWithEmailCode(codeRequest, code).then(
+      () => null,
+      (err: unknown) => asError(err),
+    );
+    setRedeeming(false);
+
+    // The link was opened in the meantime.
+    if (continued.current) return;
+
+    if (refused) {
+      setCodeError(refused.message);
+
+      if (refused instanceof EmailCodeSpentError) {
+        setCodeRequest(null);
+        setCodeSpent(true);
+      }
+
+      return;
+    }
+
+    continued.current = true;
+    signedIn.current();
+  }
+
+  function forgetSentEmail() {
+    setSentTo(null);
+    setBotCheckUrl(null);
+    setCodeRequest(null);
+    setCodeError(null);
+    setCodeSpent(false);
+  }
+
+  async function sendEmail() {
     setSending(true);
     setError(null);
 
@@ -224,6 +277,8 @@ export function AccountSignInPanel({
       (err: unknown) => asError(err),
     );
     setSending(false);
+    forgetSentEmail();
+    continued.current = false;
 
     // Signing in there gives this browser the same session as the mailed
     // link does, and the identity held here stays: it is linked to the
@@ -245,8 +300,8 @@ export function AccountSignInPanel({
 
     // Local development hands the link out instead of mailing it, built on
     // the requesting origin; the mailed one always opens on the portal.
-    if (outcome) {
-      const link = new URL(outcome);
+    if (outcome.magicLink) {
+      const link = new URL(outcome.magicLink);
       window.open(
         new URL(link.pathname + link.search, portalUrl).toString(),
         '_blank',
@@ -254,6 +309,7 @@ export function AccountSignInPanel({
       );
     }
 
+    setCodeRequest(outcome.codeRequest);
     setSentTo(email.trim());
   }
 
@@ -285,6 +341,36 @@ export function AccountSignInPanel({
                 No new page? Open it here
               </a>
             </>
+          ) : codeRequest ? (
+            <>
+              <Sent role='status'>
+                We sent an email to <strong>{sentTo}</strong>. Open the link in
+                it, or type the code here. The code works for 10 minutes.
+              </Sent>
+              <EmailCodeForm
+                copy={{
+                  label: 'Code from the email',
+                  submit: 'Sign in',
+                  submitting: 'Signing in',
+                }}
+                onSubmit={code => void handleCode(code)}
+                busy={redeeming}
+                error={codeError}
+                autoFocus
+              />
+            </>
+          ) : codeSpent ? (
+            <>
+              <ErrorText role='alert'>{codeError}</ErrorText>
+              <button
+                type='button'
+                className='atomic-signin-submit'
+                disabled={sending}
+                onClick={() => void sendEmail()}
+              >
+                {sending ? 'Sending' : 'Send a new email'}
+              </button>
+            </>
           ) : (
             <Sent role='status'>
               We sent a link to <strong>{sentTo}</strong>. Open it, then come
@@ -294,10 +380,8 @@ export function AccountSignInPanel({
           <button
             type='button'
             className='atomic-signin-link'
-            onClick={() => {
-              setSentTo(null);
-              setBotCheckUrl(null);
-            }}
+            disabled={redeeming}
+            onClick={forgetSentEmail}
           >
             Back
           </button>
@@ -319,7 +403,10 @@ export function AccountSignInPanel({
         passkeySupported={passkeys === true && !hidePasskey}
         email={email}
         onEmailChange={setEmail}
-        onSubmitEmail={e => void handleEmail(e)}
+        onSubmitEmail={e => {
+          e.preventDefault();
+          void sendEmail();
+        }}
         busy={busy || disabled}
         sending={sending}
         theme={theme.darkMode ? 'dark' : 'light'}

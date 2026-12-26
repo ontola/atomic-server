@@ -844,6 +844,7 @@ msgstr "Create account and accept"
 msgid "I already have an account"
 msgstr "I already have an account"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -1778,6 +1779,7 @@ msgstr "Edit value"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
@@ -3009,14 +3011,14 @@ msgstr "Failed to save changes"
 msgid "Review Edits"
 msgstr "Review Edits"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "edit"
 msgstr[1] "edits"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "Review {0} {1}"
 
@@ -9307,6 +9309,7 @@ msgstr "Your account could not unlock this backup."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "That sign-in expired. Pick an option to start again."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "Could not reach your account. Check your connection and try again."
@@ -12702,6 +12705,7 @@ msgid "The model finished without writing an answer."
 msgstr "The model finished without writing an answer."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Details"
@@ -18776,6 +18780,31 @@ msgstr "Create in another drive, now {0}"
 msgid "Create in another drive"
 msgstr "Create in another drive"
 
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "This app was just changed. Reload to open it."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama could not read what the model wrote, or stopped halfway ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Trying out the app"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "It could not open."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "What you just did may not have worked."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "The model was stopped halfway, because its answer got too long."
+
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "You need the secret of that identity, or a device that has it."
@@ -18800,6 +18829,86 @@ msgstr "It is not on this device, and the server does not have it either. It may
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
+msgstr "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
+msgstr "Publishing websites is not turned on for this server. You can still edit and preview this website."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "This app isn't complete on this device yet"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Code from the email"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Signing in"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sending"
+msgstr "Sending"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Send a new email"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "That code is not right. Check the email and try again."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "This code no longer works. Ask for a new email."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "Could not sign in with the code. Try again."
+
+#. 0: accountName
+#. 0: name
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} · Not signed in"
+msgstr "{0} · Not signed in"
+
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Sign in again"
+msgstr "Sign in again"
+
+#. 0: PRODUCT_NAME
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "{0} could not be reached"
+msgstr "{0} could not be reached"
+
 #: ../data-browser/src/components/DatabaseBlockedNotice.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Another tab blocks your data"
@@ -18809,9 +18918,59 @@ msgstr "Another tab blocks your data"
 msgid "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
 msgstr "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
 
-#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
-msgid "Open the sync settings"
-msgstr "Open the sync settings"
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Checking your account…"
+msgstr "Checking your account…"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} could not be reached. Your account is checked again when you are back online."
+msgstr "{0} could not be reached. Your account is checked again when you are back online."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Sign in again →"
+msgstr "Sign in again →"
+
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
+msgid "Sign in with another secret"
+msgstr "Sign in with another secret"
+
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+msgid "Signed in"
+msgstr "Signed in"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
+msgstr "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "Sign in another way"
+msgstr "Sign in another way"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
+msgstr "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
+msgstr "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} could not be reached, so we cannot tell whether this drive is hosted."
+msgstr "{0} could not be reached, so we cannot tell whether this drive is hosted."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to {0} again to check email recovery."
+msgstr "Sign in to {0} again to check email recovery."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "You are not signed in to {0}. Sign in again."
+msgstr "You are not signed in to {0}. Sign in again."
 
 #: ../data-browser/src/components/Settings/SyncActivity.tsx
 msgid "Sync progress"
@@ -18848,6 +19007,10 @@ msgstr "Cloud Vault could not be reached. Check your internet connection, then t
 msgid "Something went wrong while it was being restored. Your backup is still in Cloud Vault."
 msgstr "Something went wrong while it was being restored. Your backup is still in Cloud Vault."
 
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
+msgid "Open the sync settings"
+msgstr "Open the sync settings"
+
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Not all drives could be restored"
 msgstr "Not all drives could be restored"
@@ -18856,75 +19019,6 @@ msgstr "Not all drives could be restored"
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Syncing, {0} of {1} drives done"
 msgstr "Syncing, {0} of {1} drives done"
-
-#. 0: accountName
-#. 0: name
-#: ../data-browser/src/components/AgentProfileHeader.tsx
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-msgid "{0} · Not signed in"
-msgstr "{0} · Not signed in"
-
-#: ../data-browser/src/components/AgentProfileHeader.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Sign in again"
-msgstr "Sign in again"
-
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-msgid "Checking your account…"
-msgstr "Checking your account…"
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-msgid "{0} could not be reached. Your account is checked again when you are back online."
-msgstr "{0} could not be reached. Your account is checked again when you are back online."
-
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-msgid "Sign in again →"
-msgstr "Sign in again →"
-
-#. 0: providerName(portalUrl)
-#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
-msgid "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
-msgstr "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
-
-#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
-msgid "Sign in another way"
-msgstr "Sign in another way"
-
-#. 0: providerName(portalUrl)
-#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
-msgid "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
-msgstr "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
-
-#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
-msgid "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
-msgstr "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
-
-#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
-msgid "Sign in with another secret"
-msgstr "Sign in with another secret"
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} could not be reached, so we cannot tell whether this drive is hosted."
-msgstr "{0} could not be reached, so we cannot tell whether this drive is hosted."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Sign in to {0} again to check email recovery."
-msgstr "Sign in to {0} again to check email recovery."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "You are not signed in to {0}. Sign in again."
-msgstr "You are not signed in to {0}. Sign in again."
-
-#. 0: PRODUCT_NAME
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/AgentProfileHeader.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "{0} could not be reached"
-msgstr "{0} could not be reached"
 
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "That is the secret this app is already open with. Sign in another way."
@@ -18955,10 +19049,6 @@ msgstr "Your Atomic secret"
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "Email me a link"
 msgstr "Email me a link"
-
-#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
-msgid "Sending"
-msgstr "Sending"
 
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
@@ -18994,10 +19084,6 @@ msgid "Email link"
 msgstr "Email link"
 
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
-msgid "We send a link that works once, within 24 hours. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
-msgstr "We send a link that works once, within 24 hours. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
-
-#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "Secret"
 msgstr "Secret"
 
@@ -19017,6 +19103,6 @@ msgstr "Any of these is enough to open your Atomic identity on a new device. Tha
 msgid "Signing in gives you your account: billing, hosted drives and your encrypted backup. Opening your Atomic identity on a new device also needs your passkey or recovery code, which Atomic cannot read."
 msgstr "Signing in gives you your account: billing, hosted drives and your encrypted backup. Opening your Atomic identity on a new device also needs your passkey or recovery code, which Atomic cannot read."
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
-msgid "Signed in"
-msgstr "Signed in"
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
+msgstr "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."

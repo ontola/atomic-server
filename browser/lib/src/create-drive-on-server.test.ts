@@ -4,6 +4,7 @@ import { JSCryptoProvider } from './CryptoProvider.js';
 import { enableLoro } from './loro-loader.js';
 import { server } from './ontologies/server.js';
 import { Store } from './store.js';
+import { ErrorCode } from './ws-v2.js';
 
 const HOME = 'https://home.example';
 const OTHER = 'https://other.example';
@@ -125,5 +126,31 @@ describe('createDrive on a chosen server', () => {
     expect(store.outbox.size).toBe(0);
     expect([...store.resources.keys()].filter(k => !known.has(k))).toEqual([]);
     expect(store.serverConnected).toBe(true);
+  });
+
+  it.each([
+    'This server does not host new Drives.',
+    'Drive atomic:x is not enrolled for sync on this node.',
+  ])('says why the server refused it: %s', async reason => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { store } = await setup(origin =>
+      origin === OTHER
+        ? new Response(
+            JSON.stringify({
+              'https://atomicdata.dev/properties/description': reason,
+              'https://atomicdata.dev/properties/errorCode':
+                ErrorCode.SYNC_REJECTED,
+            }),
+            { status: 500 },
+          )
+        : undefined,
+    );
+    // As the app does: it resolves refused drives itself.
+    store.setRefusedDriveHandler(async () => false);
+
+    await expect(
+      store.createDrive('Elsewhere', { personal: false, server: OTHER }),
+    ).rejects.toThrow(reason);
+    expect(store.outbox.size).toBe(0);
   });
 });

@@ -1,10 +1,11 @@
 // @wc-ignore-file
 /**
  * Uses an app once it is open: says what it shows, then presses its buttons.
+ * Or takes the steps it is given one by one (`try_app`), as a person would.
  *
  * Runs inside the frame of a check and nowhere else, as nothing outside a
  * null-origin frame can reach its buttons. It is added to the store client
- * (`CHECK_CLIENT` in `appCheck.ts`), hears the host as that does, and leaves
+ * (`checkClient` in `appCheck.ts`), hears the host as that does, and leaves
  * reporting errors to the page shell, whose messages take the same way in the
  * same order: an error belongs to the last button that was announced.
  */
@@ -16,13 +17,82 @@ const MAX_PRESSES = 20;
 const MAX_MS = 5000;
 /** How long the work of one press may take. */
 const SETTLE_MS = 1000;
+const FIELDS =
+  'input:not([type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select, [contenteditable=""], [contenteditable="true"]';
+/** Labels named when there is none like the one asked for. */
+const MOST_LABELS = 25;
+/** How long a step waits for what it needs to appear. */
+const APPEAR_MS = 1500;
+/** A step can skip an hour. */
+const MOST_WAIT_S = 3600;
+/** The keys with a name, and the number old code knows them by. */
+const KEYS = {
+  Enter: 13,
+  Escape: 27,
+  Tab: 9,
+  Backspace: 8,
+  Delete: 46,
+  ' ': 32,
+  ArrowLeft: 37,
+  ArrowUp: 38,
+  ArrowRight: 39,
+  ArrowDown: 40,
+};
 
-export function driveCheck({ listen, post, isWaiting }) {
+export function driveCheck({
+  listen,
+  post,
+  isWaiting,
+  clock,
+  onStaged,
+  nameOf = property => property,
+}) {
   // Never shown to the person. The frame of a check may not open them either.
-  window.alert = () => undefined;
+  window.alert = text => post({ type: '__atomic_check_told', text });
   window.confirm = () => true;
-  window.prompt = () => null;
+
+  window.prompt = question => {
+    post({ type: '__atomic_check_dismissed', what: `prompt("${question}")` });
+
+    return null;
+  };
+
   window.open = () => null;
+
+  // The browser shows this next to the field, and puts the focus there, which
+  // belongs to the person.
+  HTMLFormElement.prototype.reportValidity = function () {
+    const wrong = this.querySelector(':invalid:not(fieldset)');
+
+    if (wrong) {
+      const field = fields().find(({ element }) => element === wrong);
+      post({
+        type: '__atomic_check_told',
+        text: `${field?.label ?? 'a field'}: ${wrong.validationMessage}`,
+      });
+    }
+
+    return this.checkValidity();
+  };
+
+  let presses = 0;
+  /** The values that were set on a resource, and at which press. */
+  const staged = new Map();
+
+  onStaged?.((changed, property, title) =>
+    staged.set(`"${nameOf(property)}" of "${clean(title)}"`, {
+      changed,
+      property,
+      at: presses,
+    }),
+  );
+
+  /** Those that were not saved. `past`: something was pressed since, so it is
+   *  no longer the work of the last press. */
+  const unsaved = () =>
+    [...staged].flatMap(([what, { changed, property, at }]) =>
+      changed.has(property) ? [{ what, past: at < presses }] : [],
+    );
 
   let waited = () => undefined;
 
@@ -37,7 +107,73 @@ export function driveCheck({ listen, post, isWaiting }) {
         post({ type: '__atomic_check_wait' });
       });
     while (isWaiting() && performance.now() < until);
+    reportDead();
+    lookAtClasses();
   };
+
+  /** The best each button got, by label: hidden, disabled or usable. */
+  const states = new Map();
+
+  function noteStates() {
+    for (const element of document.querySelectorAll(BUTTONS)) {
+      // What is hidden has no innerText in every case.
+      const label =
+        clean(namesOfButton(element).find(Boolean)) ||
+        clean(element.textContent);
+      const state = isUsable(element) ? 2 : isShown(element) ? 1 : 0;
+      if (label) states.set(label, Math.max(state, states.get(label) ?? 0));
+    }
+  }
+
+  /** What the page shell would never report: the browser refuses such a handler
+   *  without an error. Each is named once. */
+  const dead = new Set();
+
+  function reportDead() {
+    for (const element of document.body.querySelectorAll('*'))
+      for (const { name, value } of element.attributes) {
+        if (name.toLowerCase() === 'classname') misnamed = true;
+        if (!/^on[a-z]+$/.test(name) || dead.has(name + value)) continue;
+        dead.add(name + value);
+        post({
+          type: '__atomic_plugin_error',
+          message: `${name}="${clean(value)}" in HTML never runs: an app has no inline handlers. Use element.${name} = fn or element.addEventListener("${name.slice(2)}", fn), for every on… attribute`,
+        });
+      }
+  }
+
+  /** Whether an element has an attribute `className`, which does nothing. */
+  let misnamed = false;
+  /** The classes in the styles of the app, until an element has one of them. */
+  const unused = new Set();
+  let styled = false;
+
+  function lookAtClasses() {
+    if (styled) return;
+    // The theme is ours: `appFrameDocument.ts`.
+    for (const { sheet } of document.querySelectorAll(
+      'style:not(#__atomic_theme)',
+    ))
+      for (const name of classesIn(sheet)) unused.add(name);
+    styled = [...unused].some(
+      name => document.getElementsByClassName(name).length > 0,
+    );
+  }
+
+  /** Why the app looks bare, if none of its styles for a class did anything. */
+  function styleMistake() {
+    if (misnamed)
+      return 'An element has an attribute "className", which gives it no class, so its styles do nothing. Use element.className = "…" or setAttribute("class", "…"), also in a helper that sets attributes.';
+    if (styled || unused.size === 0) return undefined;
+
+    return `The <style> of the app has ${listed(
+      'the classes',
+      [...unused].map(name => `.${name}`),
+    )}, but no element had any of them, so the app may look bare. Are the classes set, with element.className = "…"?`;
+  }
+
+  const inState = wanted =>
+    [...states].flatMap(([label, state]) => (state === wanted ? [label] : []));
 
   const pressed = new WeakSet();
   const names = new Set();
@@ -67,9 +203,9 @@ export function driveCheck({ listen, post, isWaiting }) {
 
   async function use() {
     await settle();
+    noteStates();
     post({ type: '__atomic_check_shows', text: document.body.innerText });
     const until = performance.now() + MAX_MS;
-    let presses = 0;
     let next;
 
     while (presses < MAX_PRESSES && performance.now() < until) {
@@ -86,32 +222,596 @@ export function driveCheck({ listen, post, isWaiting }) {
       // What a handler throws goes to the window, not to here.
       button.element.click();
       await settle();
+      noteStates();
     }
 
-    post({ type: '__atomic_check_done', left: left().length });
+    post({
+      type: '__atomic_check_done',
+      left: left().length,
+      hidden: inState(0),
+      disabled: inState(1),
+      style: styleMistake(),
+      unsaved: unsaved(),
+    });
   }
+
+  const { port1, port2 } = new MessageChannel();
+
+  /** Lets the app finish what a timer started. */
+  const rest = async () => {
+    await new Promise(resolve => {
+      port1.onmessage = resolve;
+      port2.postMessage(0);
+    });
+    if (isWaiting()) await settle();
+  };
+
+  const wait = async seconds => {
+    const asked = Math.min(seconds, MOST_WAIT_S);
+    const passed = await clock.skip(asked * 1000, rest);
+    if (passed < seconds * 1000)
+      return `only ${Math.round(passed / 1000)} seconds, more is not possible in one step`;
+  };
+
+  const takeStep = stepTaker(settle, wait);
+
+  const step = async given => {
+    if (given.press !== undefined || given.key !== undefined) presses++;
+
+    return { ...(await takeStep(given)), ...look(), unsaved: unsaved() };
+  };
 
   listen(message => {
     if (message?.type === '__atomic_check_use') void use();
+    if (message?.type === '__atomic_check_step')
+      void step(message.step).then(went =>
+        post({ type: '__atomic_check_stepped', ...went }),
+      );
     if (message?.type === '__atomic_check_waited') waited();
   });
 }
 
+/** Also of the rules inside `@media` and the like. */
+function classesIn(rules) {
+  return [...(rules?.cssRules ?? [])].flatMap(rule => [
+    ...[...(rule.selectorText ?? '').matchAll(/\.(-?[a-z_][\w-]*)/gi)].map(
+      ([, name]) => name,
+    ),
+    ...classesIn(rule),
+  ]);
+}
+
 function isUsable(element) {
   return (
-    !element.matches(':disabled, [aria-disabled="true"]') &&
+    !element.matches(':disabled, [aria-disabled="true"]') && isShown(element)
+  );
+}
+
+const LABEL_CHARS = 40;
+const clean = text =>
+  String(text ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, LABEL_CHARS);
+
+function labelOf(element) {
+  return clean(namesOfButton(element).find(Boolean)) || 'without a label';
+}
+
+const namesOfButton = element => [
+  element.getAttribute('aria-label'),
+  element.innerText,
+  element.value,
+  element.title,
+];
+
+/** What the app shows now. What is drawn on a canvas cannot be read. */
+function look() {
+  const all = selector =>
+    [...document.querySelectorAll(selector)].filter(isShown);
+
+  return {
+    text: document.body.innerText,
+    inFields: all(FIELDS)
+      .filter(({ type }) => !/^(password|checkbox|radio)$/.test(type))
+      .map(element => element.value)
+      .filter(Boolean)
+      .join('\n'),
+    inLabels: all('[aria-label], [alt], [title]')
+      .flatMap(element =>
+        ['aria-label', 'alt', 'title'].map(name => element.getAttribute(name)),
+      )
+      .filter(Boolean)
+      .join('\n'),
+    canvas: all('canvas').length > 0,
+  };
+}
+
+/** A step that cannot be done. `unsure`: maybe only not by this check. */
+class Cannot extends Error {
+  constructor(message, unsure = false) {
+    super(message);
+    this.unsure = unsure;
+  }
+}
+
+/** What the step needs is not there, or not yet: nothing was done. */
+class Missing extends Cannot {}
+
+/**
+ * Does one step the way a person would, as far as events made by code go. Says
+ * `problem` when it cannot be done, and `note` when there is something to add.
+ * What the app itself throws goes to the window, not to here.
+ */
+function stepTaker(settle, wait) {
+  /** The field that was typed into last: where a key goes. */
+  let field;
+  /** Who gets the moves of the pointer. A browser refuses to capture one that
+   *  does not exist, which would look like a mistake in the app. */
+  let captured;
+
+  Element.prototype.setPointerCapture = function () {
+    captured = this;
+  };
+
+  Element.prototype.releasePointerCapture = () => {
+    captured = undefined;
+  };
+
+  Element.prototype.hasPointerCapture = function () {
+    return captured === this;
+  };
+
+  // A frame that is kept away from the person has nothing under the pointer.
+  document.elementFromPoint = elementAt;
+
+  function pointer(element, type, { x, y }, over = {}) {
+    const Kind =
+      (/^(pointer|click)/.test(type) && globalThis.PointerEvent) || MouseEvent;
+
+    return element.dispatchEvent(
+      new Kind(type, {
+        bubbles: true,
+        cancelable: true,
+        composed: true,
+        clientX: x,
+        clientY: y,
+        screenX: x,
+        screenY: y,
+        detail: type === 'click' ? 1 : 0,
+        pointerId: 1,
+        isPrimary: true,
+        pointerType: 'mouse',
+        pressure: type === 'pointerup' ? 0 : 0.5,
+        buttons: /up$|click/.test(type) ? 0 : 1,
+        ...over,
+      }),
+    );
+  }
+
+  function leaveField() {
+    if (field?.element.isConnected) focusEvents(field.element, 'blur');
+    field = undefined;
+  }
+
+  function press(label) {
+    const { element, note } = findPressable(label);
+    if (field?.element !== element) leaveField();
+    const at = middleOf(element);
+    pointer(element, 'pointerdown', at);
+    pointer(element, 'mousedown', at);
+    pointer(element, 'pointerup', at);
+    pointer(element, 'mouseup', at);
+    // As in a browser: what went away meanwhile is not clicked.
+    if (element.isConnected) pointer(element, 'click', at);
+    else return 'it went away before the click: redraw on click, not earlier';
+    if (element.hasAttribute('onclick') && !element.onclick)
+      return 'but its onclick="…" in the HTML never runs';
+    if (element.matches(FIELDS)) field = { element, name: clean(label) };
+
+    return note;
+  }
+
+  function typeInto(text, into) {
+    const { element, name, note } = findField(into);
+    if (element.matches(':disabled') || element.readOnly)
+      throw new Missing(`the field "${name}" is there, but it is disabled`);
+    if (field?.element !== element) leaveField();
+    field = { element, name };
+    focusEvents(element, 'focus');
+
+    if (element.type === 'checkbox' || element.type === 'radio') {
+      const on = !/^(false|nee|no|uit|off|0|)$/i.test(text.trim());
+      if (element.checked !== on) element.click();
+
+      return note;
+    }
+
+    if (element.type === 'file')
+      throw new Cannot('this check has no files to choose', true);
+
+    if (element.tagName === 'SELECT') choose(element, text);
+    else if (element.isContentEditable) element.textContent = text;
+    else {
+      element.value =
+        element.maxLength > 0 ? text.slice(0, element.maxLength) : text;
+      if (text && !element.value)
+        throw new Cannot(
+          `the field "${name}" is of type ${element.type} and does not take "${text}"${/date|time|month|week/.test(element.type) ? '. A date is written as 2026-12-31, a time as 18:30' : ''}`,
+        );
+    }
+
+    element.dispatchEvent(
+      new InputEvent('input', {
+        bubbles: true,
+        data: text,
+        inputType: 'insertText',
+      }),
+    );
+    element.dispatchEvent(keyEvent('keyup', text.slice(-1)));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+
+    return note;
+  }
+
+  function pressKey(name) {
+    const key = /^(space|spatie)$/i.test(name)
+      ? ' '
+      : (Object.keys(KEYS).find(k => k.toLowerCase() === name.toLowerCase()) ??
+        name);
+    if (key.length > 1 && !(key in KEYS))
+      throw new Cannot(
+        `this check does not know the key "${name}". It knows single characters, Space and ${Object.keys(
+          KEYS,
+        )
+          .filter(k => k.trim())
+          .join(', ')}`,
+        true,
+      );
+
+    // The app may have drawn the field again since.
+    if (field && !field.element.isConnected)
+      field.element = fields().find(({ names }) =>
+        names.includes(field.name),
+      )?.element;
+    const target = field?.element ?? document.activeElement ?? document.body;
+    const goesOn = target.dispatchEvent(keyEvent('keydown', key));
+
+    if (goesOn && key === 'Enter' && target.tagName === 'INPUT')
+      target.form
+        ?.querySelector('button:not([type="button"]), input[type="submit"]')
+        ?.click();
+    if (target.isConnected) target.dispatchEvent(keyEvent('keyup', key));
+  }
+
+  async function drag(label, to) {
+    const { element, note } = findPressable(label);
+    const canvas = element.tagName === 'CANVAS';
+    if (to === undefined && !canvas)
+      throw new Cannot(`say with \`to\` where "${label}" has to go`);
+    leaveField();
+    const target = to === undefined ? element : findPressable(to).element;
+    // On a canvas: a stroke across it.
+    const from = middleOf(element, canvas && target === element ? 0.25 : 0.5);
+    const end = middleOf(target, canvas && target === element ? 0.75 : 0.5);
+
+    pointer(element, 'pointerdown', from);
+    pointer(element, 'mousedown', from);
+    const carried = element.closest('[draggable="true"]');
+    if (carried) return (await carry(carried, target, from, end)) ?? note;
+    await settle();
+
+    for (let part = 0; part <= 1; part += 0.25) {
+      const at = {
+        x: from.x + (end.x - from.x) * part,
+        y: from.y + (end.y - from.y) * part,
+      };
+      const under = captured ?? elementAt(at.x, at.y) ?? target;
+      pointer(under, 'pointermove', at);
+      pointer(under, 'mousemove', at);
+    }
+
+    const last = target.isConnected
+      ? target
+      : (elementAt(end.x, end.y) ?? document.body);
+    pointer(captured ?? last, 'pointerup', end);
+    pointer(last, 'mouseup', end);
+    captured = undefined;
+    if (target === element) pointer(last, 'click', end);
+
+    return note;
+  }
+
+  /** The drag and drop of the browser, which sends other events. */
+  async function carry(source, target, from, end) {
+    const dataTransfer = new DataTransfer();
+
+    const send = (element, type, at) => {
+      const event = new DragEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: at.x,
+        clientY: at.y,
+        dataTransfer,
+      });
+      element.dispatchEvent(event);
+
+      return event.defaultPrevented;
+    };
+
+    if (send(source, 'dragstart', from)) return 'the app stopped the drag';
+    await settle();
+    send(target, 'dragenter', end);
+    const accepted = send(target, 'dragover', end);
+    if (accepted) send(target, 'drop', end);
+    if (source.isConnected) send(source, 'dragend', end);
+    if (!accepted)
+      throw new Cannot(
+        'it cannot be dropped there: nothing calls preventDefault() on `dragover`',
+      );
+  }
+
+  return async function take(step, until = performance.now() + APPEAR_MS) {
+    let went = {};
+
+    try {
+      const note =
+        step.press !== undefined
+          ? press(step.press)
+          : step.type !== undefined
+            ? typeInto(step.type, step.into)
+            : step.key !== undefined
+              ? pressKey(step.key)
+              : step.drag !== undefined
+                ? await drag(step.drag, step.to)
+                : step.wait !== undefined
+                  ? await wait(step.wait)
+                  : undefined;
+      went = { note };
+    } catch (e) {
+      if (e instanceof Missing && performance.now() < until) {
+        await settle();
+
+        return take(step, until);
+      }
+
+      // Anything else than `Cannot` is a mistake of this check.
+      went = { problem: e.message, unsure: e.unsure ?? true };
+    }
+
+    await settle();
+
+    return went;
+  };
+}
+
+function choose(select, text) {
+  const options = [...select.options];
+  const same = option =>
+    [option.text, option.value].some(
+      each => clean(each).toLowerCase() === clean(text).toLowerCase(),
+    );
+  const option = options.find(same);
+  if (!option)
+    throw new Cannot(
+      `there is no option "${text}" in that list. ${listed(
+        'It has',
+        options.map(each => clean(each.text)),
+      )}`,
+    );
+  select.value = option.value;
+}
+
+/** Only the events: the real focus belongs to the person, who may be typing. */
+function focusEvents(element, type) {
+  element.dispatchEvent(new FocusEvent(type));
+  element.dispatchEvent(
+    new FocusEvent(type === 'focus' ? 'focusin' : 'focusout', {
+      bubbles: true,
+    }),
+  );
+}
+
+function keyEvent(type, key) {
+  const code = /^[a-z]$/i.test(key)
+    ? `Key${key.toUpperCase()}`
+    : /^\d$/.test(key)
+      ? `Digit${key}`
+      : key === ' '
+        ? 'Space'
+        : key;
+
+  return new KeyboardEvent(type, {
+    key,
+    code,
+    keyCode: KEYS[key] ?? key.toUpperCase().charCodeAt(0),
+    bubbles: true,
+    cancelable: true,
+  });
+}
+
+function middleOf(element, part = 0.5) {
+  const { left, top, width, height } = element.getBoundingClientRect();
+
+  return { x: left + width * part, y: top + height * part };
+}
+
+/** The topmost element at a point, near enough: the last one drawn there. */
+function elementAt(x, y) {
+  return (
+    [...document.body.querySelectorAll('*')]
+      .filter(element => {
+        const { left, right, top, bottom } = element.getBoundingClientRect();
+
+        return (
+          x >= left &&
+          x <= right &&
+          y >= top &&
+          y <= bottom &&
+          isShown(element) &&
+          getComputedStyle(element).pointerEvents !== 'none'
+        );
+      })
+      .at(-1) ?? null
+  );
+}
+
+function isShown(element) {
+  return (
     element.getClientRects().length > 0 &&
     getComputedStyle(element).visibility !== 'hidden'
   );
 }
 
-function labelOf(element) {
-  const label =
-    element.getAttribute('aria-label') ||
-    element.innerText ||
-    element.value ||
-    element.title ||
-    '';
+/**
+ * What is meant by a label: the same text, else in other letters, else the only
+ * one that has it in it. "label (2)" is the second one, unless that is a label.
+ */
+function pick(wanted, named) {
+  const whole = clean(wanted);
+  const [, text = whole, nth = '1'] = /^(.+) \((\d+)\)$/.exec(whole) ?? [];
+  const low = each => clean(each).toLowerCase();
+  const having = test => named.filter(({ names }) => names.some(test));
 
-  return label.replace(/\s+/g, ' ').trim().slice(0, 40) || 'without a label';
+  for (const [label, n] of [
+    [whole, 1],
+    [text, Number(nth)],
+  ])
+    for (const found of [
+      having(name => clean(name) === label),
+      having(name => low(name) === low(label)),
+    ])
+      if (found.length >= n)
+        return {
+          ...found[n - 1],
+          note:
+            found.length > 1 && nth === '1'
+              ? `the first of ${found.length} with this label`
+              : undefined,
+        };
+
+  const partly = having(name => low(name).includes(low(whole)));
+  if (whole.length > 2 && partly.length === 1)
+    return { ...partly[0], note: `it is called "${partly[0].label}"` };
+}
+
+/** A button, or else anything that is called or says exactly that. */
+function findPressable(label) {
+  const buttons = [...document.querySelectorAll(BUTTONS)]
+    .filter(isShown)
+    .map(element => ({
+      element,
+      names: namesOfButton(element),
+      label: labelOf(element),
+    }));
+  const usable = buttons.filter(({ element }) => isUsable(element));
+  const button = pick(label, usable);
+  if (button) return button;
+
+  if (pick(label, buttons))
+    throw new Missing(`"${label}" is there, but it is disabled`);
+
+  const others = [...document.body.querySelectorAll('*')]
+    .filter(isShown)
+    .map(element => ({
+      element,
+      names: [
+        element.getAttribute('aria-label'),
+        element.getAttribute('title'),
+        element.getAttribute('alt'),
+        element.placeholder,
+        element.innerText,
+        element.tagName === 'CANVAS' ? 'canvas' : undefined,
+      ].filter(name => clean(name)),
+    }))
+    .filter(({ names }) => names.some(isLike))
+    .filter(
+      ({ element }, _, all) =>
+        !all.some(
+          other => other.element !== element && element.contains(other.element),
+        ),
+    );
+
+  // Exactly that: a text with the word in it is no button.
+  function isLike(name) {
+    const bare = each =>
+      clean(each)
+        .replace(/ \(\d+\)$/, '')
+        .toLowerCase();
+
+    return bare(name) === bare(label);
+  }
+
+  const other = pick(label, others);
+  if (other) return other;
+
+  const drawn = look().canvas;
+  throw new Missing(
+    `there is nothing called "${label}". ${listed(
+      'What can be pressed:',
+      usable.map(each => each.label),
+    )}${drawn ? '. The app also draws on a canvas, where this check finds nothing: `drag: "canvas"` makes a stroke on it' : ''}`,
+    drawn,
+  );
+}
+
+function fields() {
+  return [...document.querySelectorAll(FIELDS)]
+    .filter(isShown)
+    .map(element => {
+      const names = [
+        element.getAttribute('aria-label'),
+        ...[...(element.labels ?? [])].map(textWithoutFields),
+        element.placeholder,
+        element.name,
+        element.id,
+        element.title,
+        // A text in front of it that was meant as a label.
+        element.previousElementSibling?.matches(`${FIELDS}, ${BUTTONS}`)
+          ? undefined
+          : element.previousElementSibling?.textContent,
+      ]
+        .map(name => clean(name))
+        .filter(Boolean);
+
+      return { element, names, label: names[0] ?? 'without a label' };
+    })
+    .map(each =>
+      each.names.length ? each : { ...each, names: ['without a label'] },
+    );
+}
+
+function findField(into) {
+  const all = fields();
+  const [only] = all;
+  if (into === undefined && all.length === 1)
+    return { ...only, name: only.label };
+  const found = into === undefined ? undefined : pick(into, all);
+  if (found) return { ...found, name: found.names[0] };
+
+  throw new Missing(
+    `${into === undefined ? 'say with `into` which field' : `there is no field "${into}"`}. ${listed(
+      'The fields:',
+      all.map(each => each.label),
+    )}`,
+  );
+}
+
+function textWithoutFields(label) {
+  const copy = label.cloneNode(true);
+  copy.querySelectorAll(FIELDS).forEach(each => each.remove());
+
+  return copy.textContent;
+}
+
+function listed(intro, labels) {
+  const counts = new Map();
+  for (const label of labels) counts.set(label, (counts.get(label) ?? 0) + 1);
+  const all = [...counts].map(
+    ([label, count]) => `"${label}"${count > 1 ? ` (${count}x)` : ''}`,
+  );
+  if (all.length === 0) return `${intro} nothing`;
+  const more = all.length - MOST_LABELS;
+
+  return `${intro} ${all.slice(0, MOST_LABELS).join(', ')}${more > 0 ? ` and ${more} more` : ''}`;
 }

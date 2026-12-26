@@ -844,6 +844,7 @@ msgstr "Buat akun dan terima"
 msgid "I already have an account"
 msgstr "Saya sudah memiliki akun"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -1778,6 +1779,7 @@ msgstr "Sunting nilai"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
@@ -3008,13 +3010,13 @@ msgstr "Gagal menyimpan perubahan"
 msgid "Review Edits"
 msgstr "Tinjau suntingan"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "suntingan"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "Tinjau {0} {1}"
 
@@ -9304,6 +9306,7 @@ msgstr "Akun Anda tidak dapat membuka cadangan ini."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "Proses masuk itu kedaluwarsa. Pilih opsi untuk memulai lagi."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "Tidak dapat menghubungi akun Anda. Periksa koneksi Anda dan coba lagi."
@@ -12691,6 +12694,7 @@ msgid "The model finished without writing an answer."
 msgstr "Model selesai tanpa menulis jawaban."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detail"
@@ -18756,6 +18760,31 @@ msgstr "Buat di drive lain, sekarang {0}"
 msgid "Create in another drive"
 msgstr "Buat di drive lain"
 
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "Aplikasi ini baru saja diubah. Muat ulang untuk membukanya."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama tidak bisa membaca apa yang ditulis model, atau berhenti di tengah jalan ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Mencoba aplikasi"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "Aplikasi tidak dapat dibuka."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "Yang baru saja Anda lakukan mungkin tidak berhasil."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Model dihentikan di tengah jalan karena jawabannya terlalu panjang."
+
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "Anda memerlukan secret identitas itu, atau perangkat yang memilikinya."
@@ -18780,6 +18809,86 @@ msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah d
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
 
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
+msgstr "Tidak ada server yang menampung drive ini, jadi situs web ini tidak dapat diterbitkan. Anda tetap dapat mengedit dan melihat pratinjaunya."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
+msgstr "Penerbitan situs web tidak diaktifkan di server ini. Anda tetap dapat mengedit situs web ini dan melihat pratinjaunya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan servernya tidak dapat dijangkau. Coba lagi setelah Anda terhubung."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan akun ini tidak dapat membacanya. Minta pemiliknya membagikannya kepada Anda."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan tidak dapat ditemukan. Mungkin sudah dihapus."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Aplikasi ini belum lengkap di perangkat ini"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Kode dari email"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Sedang masuk"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "Kami telah mengirim email ke <0/>. Buka tautan di dalamnya, atau ketik kodenya di sini. Kode berlaku selama 10 menit."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sending"
+msgstr "Mengirim"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Kirim email baru"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Kode itu salah. Periksa emailnya dan coba lagi."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Kode ini tidak berlaku lagi. Minta email baru."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "Tidak dapat masuk dengan kode. Coba lagi."
+
+#. 0: accountName
+#. 0: name
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} · Not signed in"
+msgstr "{0} · Belum masuk"
+
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "Sign in again"
+msgstr "Masuk lagi"
+
+#. 0: PRODUCT_NAME
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AgentProfileHeader.tsx
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "{0} could not be reached"
+msgstr "{0} tidak dapat dijangkau"
+
 #: ../data-browser/src/components/DatabaseBlockedNotice.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Another tab blocks your data"
@@ -18789,9 +18898,59 @@ msgstr "Tab lain memblokir data Anda"
 msgid "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
 msgstr "Aplikasi ini juga terbuka di tab atau jendela lain di browser ini. Tab itu tidak merespons, sehingga drive Anda tidak dapat ditampilkan atau disinkronkan di sini. Tutup tab lain dari aplikasi ini, lalu muat ulang halaman ini."
 
-#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
-msgid "Open the sync settings"
-msgstr "Buka pengaturan sinkronisasi"
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Checking your account…"
+msgstr "Memeriksa akun Anda…"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "{0} could not be reached. Your account is checked again when you are back online."
+msgstr "{0} tidak dapat dijangkau. Akun Anda diperiksa lagi setelah Anda kembali online."
+
+#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
+msgid "Sign in again →"
+msgstr "Masuk lagi →"
+
+#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
+msgid "Sign in with another secret"
+msgstr "Masuk dengan kunci rahasia lain"
+
+#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
+msgid "Signed in"
+msgstr "Sudah masuk"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
+msgstr "{0} tidak dapat memeriksa akun Anda, jadi Anda belum masuk. Periksa koneksi Anda dan coba lagi."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "Sign in another way"
+msgstr "Masuk dengan cara lain"
+
+#. 0: providerName(portalUrl)
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
+msgstr "Aplikasi ini dibuka dengan kunci rahasia Anda, tetapi belum ada akun {0} yang mengenalinya. Masuk dengan kunci sandi, email Anda, atau Google."
+
+#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+msgid "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
+msgstr "Jika akun Anda menyimpan cadangan kunci rahasia yang sama ini, atau belum punya kunci rahasia, keduanya ditautkan segera setelah Anda masuk. Jika akun Anda memakai kunci rahasia lain, itu tetap seperti semula."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "{0} could not be reached, so we cannot tell whether this drive is hosted."
+msgstr "{0} tidak dapat dijangkau, jadi kami tidak tahu apakah drive ini dihosting."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Sign in to {0} again to check email recovery."
+msgstr "Masuk lagi ke {0} untuk memeriksa pemulihan lewat email."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/SideBar/AccountMenu.tsx
+msgid "You are not signed in to {0}. Sign in again."
+msgstr "Anda belum masuk ke {0}. Masuk lagi."
 
 #: ../data-browser/src/components/Settings/SyncActivity.tsx
 msgid "Sync progress"
@@ -18828,6 +18987,10 @@ msgstr "Cloud Vault tidak dapat dijangkau. Periksa koneksi internet Anda, lalu c
 msgid "Something went wrong while it was being restored. Your backup is still in Cloud Vault."
 msgstr "Terjadi kesalahan saat pemulihan. Cadangan Anda masih ada di Cloud Vault."
 
+#: ../data-browser/src/components/SideBar/SyncStatusLink.tsx
+msgid "Open the sync settings"
+msgstr "Buka pengaturan sinkronisasi"
+
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Not all drives could be restored"
 msgstr "Tidak semua drive dapat dipulihkan"
@@ -18836,75 +18999,6 @@ msgstr "Tidak semua drive dapat dipulihkan"
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Syncing, {0} of {1} drives done"
 msgstr "Menyinkronkan, {0} dari {1} drive selesai"
-
-#. 0: accountName
-#. 0: name
-#: ../data-browser/src/components/AgentProfileHeader.tsx
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-msgid "{0} · Not signed in"
-msgstr "{0} · Belum masuk"
-
-#: ../data-browser/src/components/AgentProfileHeader.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "Sign in again"
-msgstr "Masuk lagi"
-
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-msgid "Checking your account…"
-msgstr "Memeriksa akun Anda…"
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-msgid "{0} could not be reached. Your account is checked again when you are back online."
-msgstr "{0} tidak dapat dijangkau. Akun Anda diperiksa lagi setelah Anda kembali online."
-
-#: ../data-browser/src/components/Cloud/SyncProviderAccount.tsx
-msgid "Sign in again →"
-msgstr "Masuk lagi →"
-
-#. 0: providerName(portalUrl)
-#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
-msgid "{0} could not check your account, so you are not signed in yet. Check your connection and try again."
-msgstr "{0} tidak dapat memeriksa akun Anda, jadi Anda belum masuk. Periksa koneksi Anda dan coba lagi."
-
-#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
-msgid "Sign in another way"
-msgstr "Masuk dengan cara lain"
-
-#. 0: providerName(portalUrl)
-#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
-msgid "This app is open with your secret, but no {0} account recognises it yet. Sign in with a passkey, your email or Google."
-msgstr "Aplikasi ini dibuka dengan kunci rahasia Anda, tetapi belum ada akun {0} yang mengenalinya. Masuk dengan kunci sandi, email Anda, atau Google."
-
-#: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
-msgid "If your account keeps a backup of this same secret, or has no secret yet, the two are linked right after you sign in. If your account uses another secret, that stays as it is."
-msgstr "Jika akun Anda menyimpan cadangan kunci rahasia yang sama ini, atau belum punya kunci rahasia, keduanya ditautkan segera setelah Anda masuk. Jika akun Anda memakai kunci rahasia lain, itu tetap seperti semula."
-
-#: ../data-browser/src/components/SaveWork/AnotherSecretForm.tsx
-msgid "Sign in with another secret"
-msgstr "Masuk dengan kunci rahasia lain"
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "{0} could not be reached, so we cannot tell whether this drive is hosted."
-msgstr "{0} tidak dapat dijangkau, jadi kami tidak tahu apakah drive ini dihosting."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Sign in to {0} again to check email recovery."
-msgstr "Masuk lagi ke {0} untuk memeriksa pemulihan lewat email."
-
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "You are not signed in to {0}. Sign in again."
-msgstr "Anda belum masuk ke {0}. Masuk lagi."
-
-#. 0: PRODUCT_NAME
-#. 0: PRODUCT_NAME
-#: ../data-browser/src/components/AgentProfileHeader.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
-msgid "{0} could not be reached"
-msgstr "{0} tidak dapat dijangkau"
 
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "That is the secret this app is already open with. Sign in another way."
@@ -18935,10 +19029,6 @@ msgstr "Kunci rahasia Atomic Anda"
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "Email me a link"
 msgstr "Kirimi saya tautan lewat email"
-
-#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
-msgid "Sending"
-msgstr "Mengirim"
 
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
@@ -18974,10 +19064,6 @@ msgid "Email link"
 msgstr "Tautan email"
 
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
-msgid "We send a link that works once, within 24 hours. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
-msgstr "Kami mengirim tautan yang berfungsi satu kali, dalam 24 jam. Siapa pun yang dapat membaca kotak masuk Anda dapat masuk. Email dikirim lewat penyedia email kami, Postmark."
-
-#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "Secret"
 msgstr "Kunci rahasia"
 
@@ -18997,6 +19083,6 @@ msgstr "Salah satu dari pilihan ini cukup untuk membuka identitas Atomic Anda di
 msgid "Signing in gives you your account: billing, hosted drives and your encrypted backup. Opening your Atomic identity on a new device also needs your passkey or recovery code, which Atomic cannot read."
 msgstr "Dengan masuk, Anda mendapat akses ke akun Anda: tagihan, drive yang dihosting, dan cadangan terenkripsi. Untuk membuka identitas Atomic di perangkat baru, Anda juga memerlukan kunci sandi atau kode pemulihan, yang tidak dapat dibaca Atomic."
 
-#: ../data-browser/src/components/SaveWork/SaveWorkDialog.tsx
-msgid "Signed in"
-msgstr "Sudah masuk"
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
+msgstr "Kami mengirim tautan yang berfungsi satu kali, dalam 24 jam, dan kode untuk diketik di tempat Anda meminta email. Kode berfungsi satu kali, selama 10 menit, dan tidak di tempat lain. Siapa pun yang dapat membaca kotak masuk Anda dapat masuk. Email dikirim lewat penyedia email kami, Postmark."
