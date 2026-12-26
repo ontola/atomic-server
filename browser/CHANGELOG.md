@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known.
+
 ## [v0.42.5] - 2026-12-26
 
 - Searching on the "Create something new" page works again in an app built on macOS or Windows. The page broke with "Element type is invalid" there.
