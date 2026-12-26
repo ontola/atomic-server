@@ -581,6 +581,14 @@ Save acknowledgement: `browser/lib/src/save-acknowledgement.test.ts` reproduces
 an online genesis POST failure reported as persisted. It verifies pending/backoff
 saves return offline and a later acknowledged retry preserves the subject.
 
+Offline edits in the desktop app on another server than its own node
+(2026-12-26): `browser/lib/src/outbox-client-db.test.ts` ("a native shell with a
+client database") covers queueing, delivery on reconnect and after a restart,
+never sending to the embedded node, a commit without an answer (Chromium and
+WebKit wording), a database that is still opening, and a refused edit that is not
+stored. `native-offline-writes.test.ts` keeps the refusal without a database.
+The database is a fake: the packaged app with a stopped server is a manual check.
+
 Installation prerequisites: `browser/lib/src/plugin-installation.test.ts` checks
 unhosted rejection without a server call, missing server resources, network
 failure and successful server visibility. The provider setup browser flows
@@ -2176,6 +2184,17 @@ whose schema is unavailable.
   saves against browser OPFS and checks acceptance after reconnecting.
   `client-db.test.ts` covers online saves when Web Locks are unavailable.
   The interrupted-save scenarios do not exercise leader handoff.
+- Back/forward cache (2026-12-26): `client-db-handoff.test.ts` sends a page into
+  the cache (`pagehide` with `persisted`) and back, as leader, as follower and
+  while still opening: queued writes go out first, the next page leads, calls in
+  flight settle, and a destroyed database stays closed. Together with a takeover:
+  a returning page announces that it opens the database, a lock stolen while it
+  is away or just back leaves one worker, and a lock granted as it leaves is
+  given back.
+  `client-db.worker.test.ts` checks the order of flush, close and end.
+  `wasm/tests/panic.rs` checks which `InvalidStateError` counts as a file in use.
+  Not covered: WebKit itself, where the bug was; a one-off Chromium script went
+  through a real cache restore with a plain and an encrypted file.
 - Slow database startup: `client-db.test.ts`, `outbox-client-db.test.ts`, and
   `local-outbox-database.test.ts` distinguish the short read fallback from write
   readiness. Parked-worker regressions cover 20/40-second opening, no send or
@@ -2311,6 +2330,13 @@ whose schema is unavailable.
   follower calls and unacknowledged writes during lock handoff, plus a failed
   replacement worker. `client-db-locks.spec.ts` exercises the pending-call
   handoff with real tabs in Chromium and Firefox.
+- `client-db-handoff.test.ts` runs several tabs on a Web Locks mock that follows
+  the spec (queue, steal, AbortError for the holder) and a file only one worker
+  can open. It covers reads that time out together (one steal), a lock stolen
+  while a tab still opens the database or restarts a crashed worker, which calls
+  go to the new leader and which are rejected, when the person is told, and that
+  no tab holds the lock without a worker. Not covered with real tabs: a leader
+  whose worker hangs.
 - `store.private-drive.test.ts` verifies that linking a private drive on a
   nodeless origin preserves the local profile without fetching it from the SPA.
 

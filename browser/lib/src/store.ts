@@ -379,7 +379,13 @@ export interface StoreOpts {
    * attempted. A later `setServerUrl` to a real node connects as usual.
    */
   connect?: boolean;
-  /** Native shells have no ClientDb, so a disconnected node cannot save edits. */
+  /**
+   * For native shells: drives and reads come from a native node, so no drive
+   * counts as unhosted here. Without a client database an edit cannot wait on
+   * this device either, so a save is refused while its server is not
+   * connected. With one (the shell uses another server than its own node) the
+   * edit is queued like in a browser, see {@link Store.canQueueOffline}.
+   */
   requireOnlineWrites?: boolean;
   /** Where commits go instead of a server, see {@link Store.setCommitTransport}. */
   commitTransport?: CommitTransport;
@@ -4930,6 +4936,10 @@ export class Store {
       !this.clientDb ||
       this.clientDb.initError ||
       !isPersistableState(resource) ||
+      // Not sent and not queued: in a native shell that is an edit whose save
+      // was refused. Stored, it would show after a page load as if it was
+      // saved, while nothing sends it.
+      (this.requireOnlineWrites && resource.hasUnsavedChanges()) ||
       // Rebuilt from the local database's own JSON-AD: writing it back would
       // replace the history stored there with ops that have none (#1905).
       // An edit on it is still written, by the save.
@@ -8119,13 +8129,12 @@ export class Store {
       if (alreadyAnnounced || known) return true;
 
       if (!driveMissing) {
-        const name = this.quotedTitle(item) ?? `${subject.slice(0, 40)}…`;
-
+        // Said once per drive, so worded for every item in it.
         this.notifyError(
           new Error(
-            `Changes to ${name} could not be sent: the server does not have ` +
-              `this item. They are kept on this device. You can discard them ` +
-              `on the Sync page.`,
+            `Some items in this drive could not be sent: the server does ` +
+              `not have them. The changes are kept on this device. You can ` +
+              `discard them on the Sync page.`,
           ),
         );
 
@@ -8247,6 +8256,27 @@ export class Store {
       (this.canCommit ||
         ((this.requireOnlineWrites || this.creatingOn.size > 0) &&
           this.serverForSubject(subject) !== this.serverUrl))
+    );
+  }
+
+  /**
+   * Whether an edit that a native shell cannot send now can wait on this
+   * device ({@link StoreOpts.requireOnlineWrites}): it needs a client database.
+   * That may still be opening: the write waits for it, and rejects when it
+   * fails. False as well when the account changed while waiting.
+   *
+   * @internal
+   */
+  public async canQueueOffline(): Promise<boolean> {
+    const agent = this.agent;
+    await this.waitForClientDb(10_000);
+    const db = this.clientDb;
+
+    return (
+      agent === this.agent &&
+      db?.supportsDurablePersistence === true &&
+      db.openState !== 'unavailable' &&
+      isOutboxDatabase(db)
     );
   }
 
