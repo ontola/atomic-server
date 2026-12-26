@@ -93,7 +93,7 @@ pub async fn replicate_drive_to_remote(
     export_as: &ForAgent,
     auth: ReplicateAuth,
 ) -> AtomicResult<ReplicateOutcome> {
-    exchange_drive(store, drive, target_ws_url, export_as, auth, false).await
+    exchange_drive(store, drive, target_ws_url, export_as, auth, Way::Push).await
 }
 
 /// Merge our copy of `drive` with the one on the server that hosts it: push
@@ -112,7 +112,40 @@ pub async fn merge_drive_with_host(
     let rights = ForAgent::AgentSubject(agent.subject.clone());
     let auth = ReplicateAuth::Agent(Box::new(agent));
 
-    exchange_drive(store, drive, host_ws_url, &rights, auth, true).await
+    exchange_drive(store, drive, host_ws_url, &rights, auth, Way::Merge).await
+}
+
+/// Import what the server that hosts `drive` has and we lack, like
+/// [`merge_drive_with_host`], and send it nothing of ours. For a copy that is
+/// kept as a backup: making one must not change the drive.
+pub async fn take_drive_from_host(
+    store: &Db,
+    drive: &str,
+    host_ws_url: &str,
+    agent: Agent,
+) -> AtomicResult<ReplicateOutcome> {
+    let rights = ForAgent::AgentSubject(agent.subject.clone());
+    let auth = ReplicateAuth::Agent(Box::new(agent));
+
+    exchange_drive(store, drive, host_ws_url, &rights, auth, Way::Take).await
+}
+
+/// Which way the resources of a drive go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    Push,
+    Take,
+    Merge,
+}
+
+impl Way {
+    fn takes(self) -> bool {
+        self != Self::Push
+    }
+
+    fn sends(self) -> bool {
+        self != Self::Take
+    }
 }
 
 /// Whether the drive itself lets `agent` edit it. A node's own agent may do
@@ -142,7 +175,7 @@ async fn exchange_drive(
     target_ws_url: &str,
     export_as: &ForAgent,
     auth: ReplicateAuth,
-    take: bool,
+    way: Way,
 ) -> AtomicResult<ReplicateOutcome> {
     let started = std::time::Instant::now();
     let client = WsClient::connect(target_ws_url).await?;
@@ -171,7 +204,7 @@ async fn exchange_drive(
         store,
         drive,
         export_as,
-        take,
+        way,
         &mut outcome,
         started,
     )
@@ -179,7 +212,7 @@ async fn exchange_drive(
 
     // Only after round 1 do we know which Trash the drive points at. Round 2
     // sends the move to the host, which only takes it from someone who may edit.
-    let folded = if take && may_write(store, drive, export_as).await {
+    let folded = if way == Way::Merge && may_write(store, drive, export_as).await {
         crate::trash::fold_duplicate_trash_folders(store, drive)
             .await
             .unwrap_or_else(|e| {
@@ -190,7 +223,7 @@ async fn exchange_drive(
         0
     };
 
-    if sent == 0 && folded == 0 && (outcome.in_sync || take) {
+    if sent == 0 && folded == 0 && (outcome.in_sync || way.takes()) {
         // We sent nothing that a second probe could verify.
         return Ok(outcome);
     }
@@ -209,7 +242,7 @@ async fn exchange_drive(
         store,
         drive,
         export_as,
-        take,
+        way,
         &mut outcome,
         started,
     )
@@ -227,7 +260,7 @@ async fn drive_exchange(
     store: &Db,
     drive: &str,
     export_as: &ForAgent,
-    take: bool,
+    way: Way,
     outcome: &mut ReplicateOutcome,
     started: std::time::Instant,
 ) -> AtomicResult<usize> {
@@ -237,6 +270,7 @@ async fn drive_exchange(
     let mut requested_blob = false;
     // The remote announced state that has not all arrived. Only when we take it.
     let mut incoming = false;
+    let mut answered = false;
     let same_drive = |other: &str| {
         crate::identifiers::canonicalize_scheme(other)
             == crate::identifiers::canonicalize_scheme(drive)
@@ -261,6 +295,7 @@ async fn drive_exchange(
 
         match msg {
             WsMessage::SyncOk { drive: d } if same_drive(&d) => {
+                answered = true;
                 if sent_this_round == 0 {
                     outcome.in_sync = true;
                     break;
@@ -293,8 +328,9 @@ async fn drive_exchange(
                 push,
                 ..
             } if same_drive(&d) => {
-                incoming = take && !push.is_empty();
-                if pull.is_empty() {
+                answered = true;
+                incoming = way.takes() && !push.is_empty();
+                if pull.is_empty() || !way.sends() {
                     if incoming {
                         continue;
                     }
@@ -385,7 +421,7 @@ async fn drive_exchange(
                     }
                 }
             }
-            WsMessage::DriveSchema { schema } if take => {
+            WsMessage::DriveSchema { schema } if way.takes() => {
                 store.cache_property_schema(&schema.properties)?;
             }
             // We are a pusher: whatever the remote offers us, we don't import.
@@ -402,6 +438,9 @@ async fn drive_exchange(
 
     if incoming {
         return Err(format!("{drive}: the server stopped before it sent everything").into());
+    }
+    if way == Way::Take && !answered {
+        return Err(format!("{drive}: the server did not answer").into());
     }
 
     Ok(sent_this_round)

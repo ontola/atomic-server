@@ -791,6 +791,53 @@ pub async fn fetch_bytes(
 /// must not be able to make the server buffer an arbitrarily large response.
 pub const UNTRUSTED_BODY_MAX_BYTES: usize = 10 * 1024 * 1024;
 
+/// The bytes of a file on the server at `origin`, by their BLAKE3 hash. An
+/// error when they do not hash to it. Through the address guard: which server
+/// hosts a drive is what others say about it.
+#[cfg(feature = "ws")]
+pub async fn fetch_file(origin: &str, hash: &blake3::Hash) -> AtomicResult<Vec<u8>> {
+    /// Silence, not duration: a large file on a slow line takes long.
+    const SILENCE: std::time::Duration = std::time::Duration::from_secs(30);
+    const MAX_BYTES: u64 = 4 * 1024 * 1024 * 1024;
+
+    let url = format!(
+        "{}/download/files/{}",
+        origin.trim_end_matches('/'),
+        hash.to_hex()
+    );
+    let parsed = url::Url::parse(&url).map_err(|e| format!("Not a server ({origin}): {e}"))?;
+    ssrf_guard::check_url(&parsed)?;
+    let client = untrusted_http_client_builder(Redirects::SameHost)
+        .timeout(std::time::Duration::from_secs(60 * 60))
+        .connect_timeout(SILENCE)
+        .read_timeout(SILENCE)
+        .build()
+        .map_err(|e| format!("Could not build HTTP client: {e}"))?;
+    let mut response = client
+        .get(parsed)
+        .send()
+        .await
+        .map_err(|e| format!("Error when fetching {url}: {e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("Could not fetch {url}: status {}", response.status()).into());
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| format!("Error when fetching {url}: {e}"))?
+    {
+        if bytes.len() as u64 + chunk.len() as u64 > MAX_BYTES {
+            return Err(format!("{url} is larger than a file can be").into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if blake3::hash(&bytes) != *hash {
+        return Err(format!("{url} answered with other bytes").into());
+    }
+    Ok(bytes)
+}
+
 /// Fetches a URL that was supplied by an unauthenticated, external caller
 /// (currently: the `/import` endpoint's `url` parameter).
 /// Guards against SSRF — see the `ssrf_guard` module docs above — and refuses
