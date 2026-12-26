@@ -7,6 +7,17 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../../flutter/lib/assistant/photo_picker.dart
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Photo library"
+msgstr "Fotomediathek"
+
+#: ../../../flutter/lib/assistant/photo_picker.dart
+#: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "File"
+msgstr "Datei"
+
 #: ../../../flutter/lib/atomic/atomic_client.dart
 msgid "Received {received}, sent {sent}"
 msgstr "{received} empfangen, {sent} gesendet"
@@ -1097,17 +1108,8 @@ msgid "The included AI reads text only"
 msgstr "Die enthaltene KI liest nur Text"
 
 #: ../../atomic_chat/lib/src/attachments.dart
-msgid "Photo library"
-msgstr "Fotomediathek"
-
-#: ../../atomic_chat/lib/src/attachments.dart
 msgid "Camera"
 msgstr "Kamera"
-
-#: ../../atomic_chat/lib/src/attachments.dart
-#: ../../atomic_chat/lib/src/resource_row.dart
-msgid "File"
-msgstr "Datei"
 
 #: ../../atomic_chat/lib/src/attachments.dart
 msgid "From my drive"

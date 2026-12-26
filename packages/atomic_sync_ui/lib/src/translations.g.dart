@@ -5,6 +5,8 @@
 /// without an entry stays English.
 const Map<String, Map<String, String>> kTranslations = {
   'nl': {
+    'Photo library': 'Fotobibliotheek',
+    'File': 'Bestand',
     'Received {received}, sent {sent}':
         '{received} ontvangen, {sent} verstuurd',
     '1 resource received': '1 item ontvangen',
@@ -309,9 +311,7 @@ const Map<String, Map<String, String>> kTranslations = {
         '{name} is te groot (hooguit 200 KB tekst).',
     'Not available in this app yet': 'Nog niet beschikbaar in deze app',
     'The included AI reads text only': 'De inbegrepen AI leest alleen tekst',
-    'Photo library': 'Fotobibliotheek',
     'Camera': 'Camera',
-    'File': 'Bestand',
     'From my drive': 'Uit mijn drive',
     'Untitled': 'Naamloos',
     'Recent': 'Recent',
@@ -1097,6 +1097,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invite someone': 'Iemand uitnodigen',
   },
   'de': {
+    'Photo library': 'Fotomediathek',
+    'File': 'Datei',
     'Received {received}, sent {sent}': '{received} empfangen, {sent} gesendet',
     '1 resource received': '1 Element empfangen',
     '{n} resources received': '{n} Elemente empfangen',
@@ -1402,9 +1404,7 @@ const Map<String, Map<String, String>> kTranslations = {
         '{name} ist zu groß (höchstens 200 KB Text).',
     'Not available in this app yet': 'In dieser App noch nicht verfügbar',
     'The included AI reads text only': 'Die enthaltene KI liest nur Text',
-    'Photo library': 'Fotomediathek',
     'Camera': 'Kamera',
-    'File': 'Datei',
     'From my drive': 'Aus meinem Laufwerk',
     'Untitled': 'Unbenannt',
     'Recent': 'Zuletzt verwendet',
@@ -2207,6 +2207,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invite someone': 'Jemanden einladen',
   },
   'fr': {
+    'Photo library': 'Photothèque',
+    'File': 'Fichier',
     'Received {received}, sent {sent}': '{received} reçus, {sent} envoyés',
     '1 resource received': '1 élément reçu',
     '{n} resources received': '{n} éléments reçus',
@@ -2512,9 +2514,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Not available in this app yet':
         'Pas encore disponible dans cette application',
     'The included AI reads text only': 'L’IA incluse ne lit que du texte',
-    'Photo library': 'Photothèque',
     'Camera': 'Appareil photo',
-    'File': 'Fichier',
     'From my drive': 'Depuis mon lecteur',
     'Untitled': 'Sans titre',
     'Recent': 'Récents',
@@ -3311,6 +3311,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invite someone': 'Inviter quelqu’un',
   },
   'es': {
+    'Photo library': 'Fototeca',
+    'File': 'Archivo',
     'Received {received}, sent {sent}': '{received} recibidos, {sent} enviados',
     '1 resource received': '1 elemento recibido',
     '{n} resources received': '{n} elementos recibidos',
@@ -3614,9 +3616,7 @@ const Map<String, Map<String, String>> kTranslations = {
         '{name} es demasiado grande (200 KB de texto como máximo).',
     'Not available in this app yet': 'Aún no disponible en esta aplicación',
     'The included AI reads text only': 'La IA incluida solo lee texto',
-    'Photo library': 'Fototeca',
     'Camera': 'Cámara',
-    'File': 'Archivo',
     'From my drive': 'Desde mi unidad',
     'Untitled': 'Sin título',
     'Recent': 'Recientes',
@@ -4413,6 +4413,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Invite someone': 'Invitar a alguien',
   },
   'id': {
+    'Photo library': 'Galeri foto',
+    'File': 'File',
     'Received {received}, sent {sent}': '{received} diterima, {sent} dikirim',
     '1 resource received': '1 item diterima',
     '{n} resources received': '{n} item diterima',
@@ -4715,9 +4717,7 @@ const Map<String, Map<String, String>> kTranslations = {
         '{name} terlalu besar (teks maksimal 200 KB).',
     'Not available in this app yet': 'Belum tersedia di aplikasi ini',
     'The included AI reads text only': 'AI bawaan hanya membaca teks',
-    'Photo library': 'Galeri foto',
     'Camera': 'Kamera',
-    'File': 'File',
     'From my drive': 'Dari drive saya',
     'Untitled': 'Tanpa judul',
     'Recent': 'Terbaru',

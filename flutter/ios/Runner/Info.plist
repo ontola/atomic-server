@@ -65,6 +65,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>Camera is used to scan QR codes for device pairing and for video calls in meetings</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Photos you choose are used as your profile picture or attached to a chat</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Speech recognition turns what you say into a chat message</string>
 	<key>NSMicrophoneUsageDescription</key>

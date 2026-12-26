@@ -125,9 +125,9 @@ class _Backend extends shared.AtomicSettingsBackend {
             }
           : null;
   @override
-  Future<shared.ProfilePicture?> Function()? get pickProfilePicture =>
-      editable && toPick != null
-          ? () async {
+  Future<shared.ProfilePicture?> Function(BuildContext context)?
+      get pickProfilePicture => editable && toPick != null
+          ? (_) async {
               picks++;
               return toPick;
             }

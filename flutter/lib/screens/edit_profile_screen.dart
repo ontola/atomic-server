@@ -20,7 +20,8 @@ class EditProfileScreen extends StatefulWidget {
 
   /// Lets the person pick a picture; null when they cancel. Null here: the
   /// picture cannot be changed.
-  final Future<shared.ProfilePicture?> Function()? pickPicture;
+  final Future<shared.ProfilePicture?> Function(BuildContext context)?
+      pickPicture;
 
   /// Starts typing in the name field, with the present name selected.
   final bool editName;
@@ -58,7 +59,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
     final pick = widget.pickPicture;
     if (pick == null || _saving) return;
     try {
-      final picture = await pick();
+      final picture = await pick(context);
       if (picture == null || !mounted) return;
       setState(() {
         _picked = picture;
