@@ -4,6 +4,7 @@ import React from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeProvider } from 'styled-components';
+import { Store, StoreContext } from '@tomic/react';
 import { buildTheme } from '../styling';
 import {
   embedAppearanceOptions,
@@ -117,7 +118,9 @@ const renderPage = () => {
 
   return render(
     <ThemeProvider theme={buildTheme(false, '#4C6FA5')}>
-      <Page />
+      <StoreContext value={new Store({ inMemory: true })}>
+        <Page />
+      </StoreContext>
     </ThemeProvider>,
   );
 };

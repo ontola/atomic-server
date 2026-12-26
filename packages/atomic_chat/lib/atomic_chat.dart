@@ -46,6 +46,7 @@ export 'src/live_meeting_banner.dart';
 
 // Screens.
 export 'src/chats_screen.dart';
+export 'src/home_panels.dart';
 export 'src/home_sections.dart';
 export 'src/chat_room_screen.dart';
 export 'src/chat_screen.dart';

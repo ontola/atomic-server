@@ -10,7 +10,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Plugins: a schedule or trigger runs the code you approved when you turned it on. When the code or schemas change, it waits until you approve them on the plugin page. Another interval or other settings do not approve new code. Existing schedules and triggers keep working: the code of their first run after this update counts as approved.
 - Plugins: a draft reads only its own drive and what is public. An installed app runs only the version that is installed, and requests to outside services need a release that the plugin uses.
 - The website preview shows tables without search. Search works on the published site. See the [browser changelog](browser/CHANGELOG.md).
-
+- **Sync & devices** has much less text, and offers Cloud Server once, with what it adds and the price. See the [browser changelog](browser/CHANGELOG.md).
+- My tasks: the "This week" tab is now **Time spent**. It lists every interval you timed per day, for any week, and you can make them shorter or longer, or delete them. See the [browser changelog](browser/CHANGELOG.md).
+- Flutter app: which sections you show on the home is now saved with your account instead of on the phone, so your other devices and the sidebar in the browser show the same ones. The order, and which ones are folded, stay as they are on each device.
 - Search in the web and desktop app puts matching drives near the top, and choosing one switches to it. See the [browser changelog](browser/CHANGELOG.md).
 - My tasks names the drive before the project, also in the search of the Flutter app: "Work · Project tasks · 1/2 · Today". A long drive name is cut off, so the project stays in view.
 - Long task lists open faster, in My tasks and in the task list of a table: the first 50 tasks show at once and the rest follow as you scroll.

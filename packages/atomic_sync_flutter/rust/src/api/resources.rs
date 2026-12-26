@@ -1423,6 +1423,43 @@ mod tests {
         assert_eq!(is_a.items, vec![scalar(Datatype::Link, class)]);
     }
 
+    /// What the app does with the panels the person turned on or off: the page
+    /// and the web read an object, not its text.
+    #[tokio::test]
+    async fn a_json_setting_on_the_private_drive_stays_json() {
+        let home = shared_drive().await.to_string();
+        let _guard = crate::api::simple::tests::PRIVATE_DRIVE.lock().await;
+        let panels = "https://atomicdata.dev/preferences/v1/sidebar-panels";
+        let before = get_resource_data(home.clone()).await.unwrap();
+        for json in [r#"{"messages":false}"#, r#"{"later":true,"messages":true}"#] {
+            save_resource_changes(
+                home.clone(),
+                vec![PropValue {
+                    property: panels.into(),
+                    value: scalar(Datatype::Json, json),
+                }],
+                vec![],
+            )
+            .await
+            .unwrap();
+            let args = serde_json::json!([home]).to_string();
+            let answer = crate::api::embed::embed_call("getResource".into(), args).await.unwrap();
+            let json_ad: String = serde_json::from_str(&answer).unwrap();
+            let read: serde_json::Value = serde_json::from_str(&json_ad).unwrap();
+            assert_eq!(read[panels], serde_json::from_str::<serde_json::Value>(json).unwrap());
+        }
+
+        let store = AtomicStore::global().unwrap();
+        let snapshot = store.db.get_loro_snapshot(&home.as_str().into()).unwrap();
+        let doc = atomic_lib::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+        let tags = doc.get_all_datatypes();
+        assert_eq!(tags.get(panels).map(|t| t.to_string()).as_deref(), Some("json"));
+        // Built on the drive as it was, and waiting for a server to send it to.
+        let after = get_resource_data(home.clone()).await.unwrap();
+        assert_eq!(prop(&after, urls::NAME), prop(&before, urls::NAME));
+        assert!(store.node().outbox().has_pending(&home));
+    }
+
     #[tokio::test]
     async fn a_missing_resource_is_not_found_and_a_bad_value_is_invalid() {
         let drive = shared_drive().await.to_string();

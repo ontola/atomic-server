@@ -17,7 +17,10 @@ import '../atomic/own_ai.dart';
 import '../atomic/own_profile.dart';
 import '../atomic/session.dart';
 import '../screens/ai_settings_screen.dart';
+import 'package:atomic_sync/atomic_sync.dart' show JsonValue;
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart' show propsToBridge;
 import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as ffi_assistant;
+import 'package:atomic_sync_flutter/bridge/api/resources.dart' as bridge;
 import 'package:atomic_sync_flutter/bridge/api/simple/drive.dart' as ffi_simple;
 import 'fake_ai.dart';
 import 'sentry_feedback.dart';
@@ -424,6 +427,13 @@ class AtomicAssistantApi extends AssistantApi {
             return AtomicClient.embedCall(method, argsJson);
         }
       });
+
+  @override
+  Future<void> setJson(String subject, String property, Object json) =>
+      _mine(() => bridge.saveResourceChanges(
+          subject: subject,
+          changes: propsToBridge({property: JsonValue.encode(json)}),
+          remove: const []));
 
   @override
   Future<void> renameResource(String subject, String name) =>
