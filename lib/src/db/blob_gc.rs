@@ -15,7 +15,8 @@
 //! * the `Tree::PluginMeta` records that own blobs, keys and values (website image assets
 //!   `website/v1/<id>/assets/<hash>`, website deployments, plugin releases'
 //!   `package`), plus the files and assets listed in each website deployment
-//!   manifest, which is itself a blob.
+//!   manifest, which is itself a blob. A website's `state` record is skipped: its
+//!   activation history also names deployments that were dropped since.
 //!
 //! The rule is "when unsure, referenced": a token that merely looks like a hash
 //! keeps a blob, never the opposite. Anything that fails to read or decode
@@ -175,7 +176,7 @@ fn after<'a>(haystack: &'a [u8], needle: &[u8]) -> Option<&'a [u8]> {
 }
 
 /// `Tree::PluginMeta` records that name blobs: website image assets, deployment
-/// manifests and state (`website.rs`), and plugin releases' `package`
+/// manifests (`website.rs`), and plugin releases' `package`
 /// (`plugin_release.rs`).
 const REFERENCING_PREFIXES: [&str; 2] = ["website/v1/", "plugin-release/v1/"];
 
@@ -257,7 +258,11 @@ impl Db {
                 return Ok(());
             }
             scan_hashes(key, &mut out);
-            scan_hashes(value, &mut out);
+            // Every deployment a website still has owns a `manifests/` key; its
+            // state only repeats those, next to a history of dropped ones.
+            if !(key.starts_with(b"website/v1/") && key.ends_with(b"/state")) {
+                scan_hashes(value, &mut out);
+            }
             // `website/v1/<project>/manifests/<deployment>`: the deployment id
             // is the hash of the manifest blob, which lists the page files and
             // image assets of that deployment.
@@ -817,6 +822,70 @@ mod tests {
         assert_eq!((report.deleted, report.referenced), (1, 3));
         assert_eq!(db.kv.len(Tree::Blobs).unwrap(), 3);
         assert!(!stored(&db, orphan).await);
+    }
+
+    #[tokio::test]
+    async fn blobs_of_a_dropped_website_deployment_are_collected() {
+        use crate::{db::website::MAX_DEPLOYMENTS, website::project_id};
+        let (db, _) = db_with_drive().await;
+        let old_image = b"only in the first deployment".as_slice();
+        let shared_image = b"in every deployment".as_slice();
+        let asset = |bytes: &[u8]| {
+            let hash = hex::encode(hash_of(bytes));
+            (format!("assets/{hash}.webp"), hash)
+        };
+        let mut first = Vec::new();
+        for n in 0..=MAX_DEPLOYMENTS {
+            let images = if n == 0 {
+                vec![old_image, shared_image]
+            } else {
+                vec![shared_image]
+            };
+            for image in &images {
+                db.website_put_asset("site", &asset(image).1, image)
+                    .await
+                    .unwrap();
+            }
+            let package = WebsitePackage {
+                version: 1,
+                files: [
+                    ("index.html".into(), format!("Page {n}")),
+                    ("style.css".into(), "shared".into()),
+                ]
+                .into(),
+                assets: images.into_iter().map(asset).collect(),
+                metadata: None,
+            };
+            let state = db.website_upload("site", "drive", &package).await.unwrap();
+            // Activated, so the history names the first deployment too.
+            db.website_activate(
+                &project_id("site"),
+                state.revision,
+                Some(package.id().unwrap()),
+                "owner",
+                "Site",
+            )
+            .unwrap()
+            .unwrap();
+            if n == 0 {
+                first = serde_json::to_vec(&package.manifest()).unwrap();
+            }
+        }
+
+        let report = db
+            .gc_blobs(&BlobGcOptions::new(Duration::ZERO))
+            .await
+            .unwrap();
+        // The first deployment's manifest, page and own image.
+        assert_eq!(report.deleted, 3);
+        for bytes in [first.as_slice(), b"Page 0", old_image] {
+            assert!(!stored(&db, bytes).await);
+        }
+        for bytes in [b"Page 1".as_slice(), b"shared", shared_image] {
+            assert!(stored(&db, bytes).await);
+        }
+        // A manifest and a page per kept deployment, the stylesheet and the image.
+        assert_eq!(db.kv.len(Tree::Blobs).unwrap(), 2 * MAX_DEPLOYMENTS + 2);
     }
 
     #[tokio::test]

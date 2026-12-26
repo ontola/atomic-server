@@ -5,6 +5,8 @@ import {
   BotCheckRequiredError,
   EmailCodeSpentError,
   emailSignInUrl,
+  getCloudServerOffer,
+  getCloudServerPrice,
   sendAccountEmailLink,
   signInWithEmailCode,
 } from './accountProviders';
@@ -162,4 +164,36 @@ it('opens the portal page that mails the address by itself', () => {
   expect(emailSignInUrl('https://portal.example/', ' a+b@example.com ')).toBe(
     'https://portal.example/link?via=email&email=a%2Bb%40example.com',
   );
+});
+
+it('reads the Cloud Server price and website hosting from one request', async () => {
+  const fetch = vi.fn(async () =>
+    Response.json({
+      cloud_server_price_from: '€12/month',
+      website_hosting: true,
+    }),
+  );
+  vi.stubGlobal('fetch', fetch);
+
+  expect(await getCloudServerPrice('https://both.example')).toBe('€12/month');
+  expect(await getCloudServerOffer('https://both.example')).toEqual({
+    price: '€12/month',
+    websiteHosting: true,
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  vi.unstubAllGlobals();
+});
+
+it.each([
+  [Response.json({ website_hosting: 'true' })],
+  [Response.json({})],
+  [new Response('down', { status: 503 })],
+])('offers no website hosting unless the service says true (%#)', async res => {
+  vi.stubGlobal('fetch', async () => res);
+
+  expect(
+    (await getCloudServerOffer(`https://${crypto.randomUUID()}.example`))
+      .websiteHosting,
+  ).toBe(false);
+  vi.unstubAllGlobals();
 });

@@ -26,7 +26,7 @@ use atomic_lib::{
         ensure_ontology_with, ontology_from_json_schema_str, CommitSink, EnsureTarget,
         ImportOptions, OntologyPlan,
     },
-    shell::{Clock, Host, Output, Stdin},
+    shell::{Clock, Files, Host, Output, Stdin},
     urls,
     verbs::{iso_time, Backend, DbBackend, ShellHost},
     Resource, Storelike, Subject, Value,
@@ -142,7 +142,7 @@ pub struct AppHost<'a> {
 #[async_trait::async_trait(?Send)]
 impl Host for AppHost<'_> {
     fn has(&self, name: &str) -> bool {
-        name == "app" || self.verbs.has(name)
+        name == "app" || name == "website" || self.verbs.has(name)
     }
 
     async fn run(
@@ -180,19 +180,45 @@ impl Host for AppHost<'_> {
         }
     }
 
+    async fn run_with_files(
+        &self,
+        name: &str,
+        args: &[String],
+        stdin: &mut Stdin,
+        files: &Files,
+        out: &mut Output,
+        clock: &Clock,
+    ) -> i32 {
+        match name {
+            "website" => self.run_website(args, stdin, files, out, clock).await,
+            _ => self.run(name, args, stdin, out, clock).await,
+        }
+    }
+
     fn overview(&self) -> String {
-        format!("{}\n{OVERVIEW}", self.verbs.overview())
+        let website = super::website::OVERVIEW;
+        format!("{}\n{OVERVIEW}\n{website}", self.verbs.overview())
     }
 }
 
 /// `--name value` and `--name=value`, and what is left.
-struct Args {
+pub(super) struct Args {
     options: BTreeMap<String, String>,
-    rest: Vec<String>,
+    pub(super) rest: Vec<String>,
 }
 
 impl Args {
     fn new(verb: &str, args: &[String], known: &[&str]) -> Result<Self, String> {
+        Self::of("app", verb, args, known)
+    }
+
+    /// The arguments of `command verb`.
+    pub(super) fn of(
+        command: &str,
+        verb: &str,
+        args: &[String],
+        known: &[&str],
+    ) -> Result<Self, String> {
         let mut options = BTreeMap::new();
         let mut rest = Vec::new();
         let mut args = args.iter();
@@ -207,7 +233,7 @@ impl Args {
             };
             if !known.contains(&name) {
                 return Err(format!(
-                    "app {verb} has no option --{name}. See: app --help"
+                    "{command} {verb} has no option --{name}. See: {command} --help"
                 ));
             }
             let value = match value {
@@ -227,7 +253,7 @@ impl Args {
             .ok_or_else(|| format!("app create needs --{name}: {why}"))
     }
 
-    fn option(&self, name: &str) -> Option<String> {
+    pub(super) fn option(&self, name: &str) -> Option<String> {
         self.options
             .get(name)
             .map(|value| value.trim().to_string())
@@ -422,7 +448,7 @@ impl AppHost<'_> {
 
     /// Only what this server holds: the store would fetch any other subject
     /// from its host, and a script chooses the subject.
-    async fn read(&self, subject: &str) -> Result<Resource, String> {
+    pub(super) async fn read(&self, subject: &str) -> Result<Resource, String> {
         let subject = Subject::from(subject);
         if !self.appstate.store.has_stored_resource(&subject) {
             return Err(format!("{subject} was not found on this server."));
@@ -486,7 +512,7 @@ impl AppHost<'_> {
             .to_string())
     }
 
-    fn address(&self, app: &str) -> String {
+    pub(super) fn address(&self, app: &str) -> String {
         let query = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("subject", app)
             .finish();
@@ -934,7 +960,7 @@ impl AppHost<'_> {
         }))
     }
 
-    fn edits(&self) -> Result<Edits<'_>, String> {
+    pub(super) fn edits(&self) -> Result<Edits<'_>, String> {
         Ok(Edits {
             writer: self.writer()?,
         })
@@ -942,7 +968,7 @@ impl AppHost<'_> {
 }
 
 /// Commits of the connection.
-struct Edits<'a> {
+pub(super) struct Edits<'a> {
     writer: Writer<'a>,
 }
 
@@ -980,7 +1006,7 @@ impl Edits<'_> {
         .map_err(|e| e.to_string())
     }
 
-    async fn create(
+    pub(super) async fn create(
         &self,
         class: &str,
         parent: &str,
@@ -993,7 +1019,7 @@ impl Edits<'_> {
     }
 
     /// Sets properties. `false` when they had these values.
-    async fn set(
+    pub(super) async fn set(
         &self,
         resource: &mut Resource,
         values: Vec<(&str, Json)>,

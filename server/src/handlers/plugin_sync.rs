@@ -9,6 +9,7 @@ use crate::{
     },
 };
 use actix_web::{web, HttpRequest, HttpResponse};
+use atomic_lib::db::plugin_release::PluginRelease;
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Preview {
@@ -35,13 +36,15 @@ async fn host(
 ) -> AtomicServerResult<StoreHost> {
     let account = crate::helpers::authorize_plugin_write(app, req, context, raw, plugin).await?;
     let manifest = match release {
-        Some(id) => Manifest::parse(app.store.get_plugin_release(id)?.manifest)?,
+        Some(id) => Some(versioned(
+            super::plugin_external::release_of(&app.store, drive, plugin, id).await?,
+        )?),
         None => None,
     };
-    if release.is_some() && manifest.is_none() {
-        return Err("sync requires a versioned release".into());
-    }
     Ok(StoreHost::bound(&app.store, drive, plugin, account, manifest).await?)
+}
+fn versioned(release: PluginRelease) -> AtomicServerResult<Manifest> {
+    Ok(Manifest::parse(release.manifest)?.ok_or("sync requires a versioned release")?)
 }
 pub async fn preview(
     app: web::Data<AppState>,
@@ -89,23 +92,22 @@ pub async fn apply(
     context: RequestContext,
 ) -> AtomicServerResult<HttpResponse> {
     let body: Target = crate::helpers::parse_json(&raw)?;
-    host(&app, &req, &context, &raw, &body.drive, &body.plugin, None).await?;
+    let mut host = host(&app, &req, &context, &raw, &body.drive, &body.plugin, None).await?;
     let session =
         sync_session::read(&app.store, &body.drive, &body.plugin)?.ok_or("no preview exists")?;
     let run = body
         .run
         .as_deref()
         .ok_or("approval requires a reviewed run identity")?;
-    let host = host(
-        &app,
-        &req,
-        &context,
-        &raw,
-        &body.drive,
-        &body.plugin,
-        Some(&session.release),
-    )
-    .await?;
+    // An approved sync finishes with the release it was approved with, also when
+    // the plugin uses a newer one by now. Until then it needs the current one.
+    let release = if session.approved_by.is_some() {
+        app.store.get_plugin_release(&session.release)?
+    } else {
+        super::plugin_external::release_of(&app.store, &body.drive, &body.plugin, &session.release)
+            .await?
+    };
+    host.manifest = Some(versioned(release)?);
     let actor = host.for_agent.to_string();
     let mut atomic = StoreApplyHost::for_installation(
         &app.store,
