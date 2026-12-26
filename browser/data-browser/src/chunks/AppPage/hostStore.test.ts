@@ -63,6 +63,9 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
     getAgent: () => ({ subject: 'did:ad:agent:me' }),
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
+    getProperty: async () => {
+      throw new Error('This store has no properties');
+    },
     isUnhostedSubject: () => false,
     resources: new Map(),
     normalizeSubject: (subject: string) => subject,

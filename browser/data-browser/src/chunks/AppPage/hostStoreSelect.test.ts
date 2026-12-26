@@ -68,6 +68,8 @@ function games() {
 
   return {
     row,
+    rows: () =>
+      [...store.resources.keys()].filter(key => key.startsWith(`${APP}/`)),
     ask,
     save: (propVals: object) => ask('save', { subject: ROW, propVals }),
   };
@@ -91,6 +93,27 @@ it('says it for a write that is part of a change', async () => {
       intents: [{ op: 'set', subject: ROW, set: { [RESULT]: '1-0' } }],
     }),
   ).rejects.toThrow(MESSAGE);
+});
+
+it('makes no row, not even half of one, when a value is refused', async () => {
+  const { ask, rows } = games();
+  await expect(
+    ask('create', {
+      isA: [GAME],
+      propVals: { [name]: 'Oma', [RESULT]: '1-0' },
+    }),
+  ).rejects.toThrow(MESSAGE);
+
+  expect(rows()).toEqual([]);
+});
+
+it('changes nothing of a row when one of the values is refused', async () => {
+  const { row, save } = games();
+  await expect(save({ [name]: 'Oma', [RESULT]: '1-0' })).rejects.toThrow(
+    MESSAGE,
+  );
+
+  expect(row.get(name)).toBeUndefined();
 });
 
 it('leaves the reason of any other refusal alone', async () => {

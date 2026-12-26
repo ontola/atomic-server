@@ -22,6 +22,8 @@ import {
   getEffectiveConstraint,
   signRequest,
   StoreEvents,
+  validateDatatype,
+  type AtomicValue,
 } from '@tomic/react';
 import { readSchema, schemaValue } from '@tomic/lib';
 import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
@@ -970,11 +972,38 @@ async function refuseRightsOnDevice(
   }
 }
 
+/**
+ * Refuses values of another type than their property has, all of them before
+ * anything is written, as a server does. `Resource.set` checks one at a time,
+ * which left the ones before the wrong one behind: a row with only half of it.
+ */
+async function refuseInvalid(
+  store: Store,
+  propVals: NativeAppWrite['propVals'] = {},
+): Promise<void> {
+  for (const [property, value] of Object.entries(propVals)) {
+    if (value === undefined) continue;
+    // One that cannot be loaded is not checked by `set` either.
+    const found = await store.getProperty(property).catch(() => undefined);
+    if (!found) continue;
+
+    try {
+      validateDatatype(value as AtomicValue, found.datatype);
+    } catch (e) {
+      throw new Error(
+        `Error validating ${found.shortname} with value ${JSON.stringify(value)}: ${(e as Error).message}`,
+      );
+    }
+  }
+}
+
 /** `writeAsApp` for an unhosted drive: the store saves it into the device's database. */
 async function writeOnDevice(
   store: Store,
   request: NativeAppWrite,
 ): Promise<{ subject: string }> {
+  await refuseInvalid(store, request.propVals);
+
   if (request.op === 'create') {
     const resource = await store.newResource({
       parent: request.parent,

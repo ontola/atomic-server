@@ -120,7 +120,7 @@ describe('the store an app has while it is checked', () => {
       store.newResource({
         parent: MOVES.table,
         isA: [MOVES.rowClass],
-        propVals: { 'atomic:result': value },
+        propVals: { 'atomic:notation': 'e4', 'atomic:result': value },
       });
     const message =
       '"Resultaat" is a select column: write an array with the subject of one option, ["<subject>"], not "1-0". Its options: "1-0" = atomic:white, "½-½" = atomic:draw';
@@ -138,6 +138,8 @@ describe('the store an app has while it is checked', () => {
         },
       ]),
     ).rejects.toThrow(message);
+    // Refused is refused: no row with only the notation.
+    expect(await store.getRows(MOVES)).toEqual([]);
 
     // As the instructions say.
     const columns = await store.getColumns(MOVES.rowClass);
