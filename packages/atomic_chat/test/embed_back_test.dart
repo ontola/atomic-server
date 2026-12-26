@@ -30,6 +30,14 @@ class _Page extends FakeWarmPage {
   void post(Map<String, Object?> message) => send(jsonEncode(message));
 }
 
+/// A page whose keyboard comes up at the third time of asking.
+class _TypingPage extends _Page implements TypingPage {
+  _TypingPage(super.send);
+  int asked = 0;
+  @override
+  Future<bool> showKeyboard() async => ++asked == 3;
+}
+
 /// A server that only notes the query the page is loaded with.
 class _Server implements EmbedServer {
   final asked = <Map<String, dynamic>?>[];
@@ -89,6 +97,27 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
   }
+
+  testWidgets('a page to type in asks for the keyboard until it is up',
+      (tester) async {
+    late _TypingPage typing;
+    ResourceView.pageFactory = (send) => typing = _TypingPage(send);
+    await open(
+        tester,
+        const ResourceView(
+            api: UnimplementedApi(),
+            drive: 'd',
+            path: '/app/my-tasks',
+            typing: true));
+    expect(typing.asked, 0);
+    typing.post({'method': 'revealed', 'ms': 1});
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(typing.asked, 3);
+    await tester.pump(const Duration(seconds: 2));
+    expect(typing.asked, 3);
+    await close(tester);
+  });
 
   for (final (name, view) in [('a resource', resource), ('My tasks', myTasks)]) {
     for (final size in const [Size(390, 844), Size(1200, 900)]) {

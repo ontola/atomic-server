@@ -28,6 +28,14 @@ abstract interface class ReleasablePage {
   void release();
 }
 
+/// A page that can bring up the keyboard for the field that has the focus in
+/// it.
+abstract interface class TypingPage {
+  /// Asks once. False when the keyboard is not up yet: the page may still be
+  /// about to say that it has a text field, so ask again a little later.
+  Future<bool> showKeyboard();
+}
+
 /// An embedded page that is loaded without a screen: whoever takes it
 /// becomes the one the page's messages go to.
 ///
@@ -119,7 +127,7 @@ typedef WarmPageBuilder = Future<WarmPage> Function(
 
 /// The embedded renderer in a real web view. [create] starts the load; the
 /// cold path of a [ResourceView] and the [WarmResourceWebView] both use it.
-class WebViewEmbedPage implements WarmPage {
+class WebViewEmbedPage implements WarmPage, TypingPage {
   WebViewEmbedPage._(this.controller, this.channelToken);
 
   final WebViewController controller;
@@ -302,6 +310,26 @@ class WebViewEmbedPage implements WarmPage {
   @override
   Future<Object> runJavaScriptReturningResult(String script) =>
       controller.runJavaScriptReturningResult(script);
+
+  /// The app's `MainActivity` answers this one.
+  static const _keyboard = MethodChannel('atomic_embed/keyboard');
+
+  /// A page that focuses a field by itself has no keyboard on Android: the
+  /// web view does not have the focus until it is touched. Elsewhere, and in
+  /// an app that does not answer, this does nothing.
+  @override
+  Future<bool> showKeyboard() async {
+    final platform = controller.platform;
+    if (_released || platform is! AndroidWebViewController) return true;
+    try {
+      final state = await _keyboard.invokeMethod<String>(
+          'show', platform.webViewIdentifier);
+      return state == 'up';
+    } on MissingPluginException {
+      // A tap in the field still opens it.
+      return true;
+    }
+  }
 
   // The page owns every touch on it (scrolling a long menu or document must
   // not be taken over by the swipe back when a finger drifts sideways).

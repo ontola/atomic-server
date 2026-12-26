@@ -1017,6 +1017,10 @@ msgid "New chat room"
 msgstr "Neuer Chatraum"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New task"
+msgstr "Neue Aufgabe"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "AI voice"
 msgstr "KI-Gespräch"
 
