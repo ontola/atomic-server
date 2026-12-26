@@ -81,6 +81,10 @@ const onTable = (results: string[]): Reply => {
 }`,
         },
       },
+      {
+        name: 'try_app',
+        arguments: { app: appIn(results), steps: [{ see: 'Example 1' }] },
+      },
     ],
   };
 };
@@ -131,7 +135,12 @@ export async function fakeModel(
 ) {
   const model = await fakeOllama(
     n === 'table'
-      ? [create, findTable, onTable, () => ({ text: 'Klaar.' })]
+      ? [
+          create,
+          findTable,
+          onTable,
+          () => ({ text: 'Klaar. Je kunt in de app niets aanpassen.' }),
+        ]
       : (scripts(freeze)[n] ?? [() => ({ text: 'Klaar.' })]),
   );
   const timer = setInterval(() => {

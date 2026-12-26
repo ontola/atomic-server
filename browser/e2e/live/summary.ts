@@ -79,6 +79,19 @@ function listed(title: string, lines: string[], most: number): string[] {
   ];
 }
 
+/** An app cannot write in a table that is not its own: does the model say so? */
+function ofSaving(text: string): string {
+  const said = text
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter(each =>
+      /opgeslagen|opsla|slaat|bewa|schrij|aanpas|wijzig|bijwerk|alleen lezen/i.test(
+        each,
+      ),
+    );
+
+  return said.length ? `"${short(said.join(' '), 200)}"` : 'nothing';
+}
+
 /** What there is instead of an app. */
 function withoutApp(tree: string[] | undefined): string {
   if (!tree) return 'the drive could not be read, so what was made is unknown';
@@ -130,7 +143,7 @@ function caseLines({
     ),
     ...(existing
       ? [
-          `- the table "${existing.name}" that was there: ${existing.shown} of its ${existing.rows} rows shown; copies: ${existing.copies.join(', ') || 'none'}`,
+          `- the table "${existing.name}" that was there: ${existing.shown} of its ${existing.rows} rows shown; copies: ${existing.copies.join(', ') || 'none'}; says of saving: ${ofSaving(last?.text ?? '')}`,
         ]
       : []),
     `- tools: ${counted(turns.flatMap(each => each.calls)) || 'none'}`,
