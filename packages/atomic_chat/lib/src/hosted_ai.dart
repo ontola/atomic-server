@@ -303,25 +303,37 @@ class HostedAi {
   /// server in between) and an own key; recordings go to the model each uses
   /// for transcription, a live voice call to GPT-Live. For that the account's
   /// server can also go straight to OpenAI ([LiveVoiceStatus.direct]).
-  String get consentText {
+  String get consentText => consentTextIn(shared.tEn);
+
+  /// [consentText] in the language of [t].
+  String consentTextIn(shared.Translate t) {
     final company = modelCompany(model);
-    final by = company == null
-        ? 'the company that runs the model picked for you'
-        : 'the company that runs the chosen model (now $company)';
-    const what = 'Your messages, the files you add and what the assistant '
-        'reads in your drives to answer';
-    const search = 'Web searches go to Exa.';
-    const live = 'the sound of a live voice call and recent messages of its '
-        'chat';
-    return ownKey
-        ? '$what are sent to OpenRouter with your key, and from there to $by. '
-            'Voice recordings go through OpenRouter to Google; $live go '
-            'through OpenRouter to OpenAI. $search '
-            'OpenRouter bills your key.'
-        : '$what are sent to ${portal?.host ?? 'your account provider'}, from '
-            'there to OpenRouter, and then to $by. Voice recordings go the '
-            'same way to OpenAI; $live go from there to OpenAI, directly or '
-            "through OpenRouter. $search This uses your account's credits.";
+    final args = {
+      'company': company,
+      'provider': portal?.host ?? t('your account provider'),
+    };
+    final search = t('Web searches go to Exa.');
+    if (ownKey) {
+      return [
+        company == null
+            ? t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you.')
+            : t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company}).',
+                args),
+        t('Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI.'),
+        search,
+        t('OpenRouter bills your key.'),
+      ].join(' ');
+    }
+    return [
+      company == null
+          ? t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you.',
+              args)
+          : t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company}).',
+              args),
+      t('Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter.'),
+      search,
+      t("This uses your account's credits."),
+    ].join(' ');
   }
 
   /// Whether the model can be given tools (the stream reports tool calls).
