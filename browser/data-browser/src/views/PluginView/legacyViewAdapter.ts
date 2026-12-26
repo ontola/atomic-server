@@ -8,6 +8,7 @@ import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import { viewSession } from '@helpers/extensions/viewSession';
+import { storedValues } from '@helpers/extensions/computedValues';
 import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
 // @wc-ignore-file
 import {
@@ -702,7 +703,7 @@ export function resourceToUIPluginResource(
     subject: resource.subject,
     title: resource.title,
     loading: false,
-    props: entriesToJSONRecord(resource.getEntries()),
+    props: entriesToJSONRecord(storedValues(resource.getEntries())),
   };
 }
 

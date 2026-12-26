@@ -1,6 +1,15 @@
 // @wc-ignore-file
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, dataBrowser, Resource, server, Store, urls } from '@tomic/react';
+import {
+  collections,
+  core,
+  dataBrowser,
+  forms,
+  Resource,
+  server,
+  Store,
+  urls,
+} from '@tomic/react';
 import { runViewQuery } from '@helpers/extensions/viewQuery';
 import { runViewSearch } from '@helpers/extensions/viewSearch';
 import { readConsent, type ReadConsent } from './appReads';
@@ -296,6 +305,47 @@ describe.each([false, true])('in a drive, unhosted: %s', without => {
     add(NOTE, { [parent]: OTHER_DRIVE, [read]: [urls.instances.publicAgent] });
 
     await expect(run('get', { subject: NOTE })).resolves.toBeDefined();
+  });
+
+  it('gives what a resource of the app stores, not what a server counts over others', async () => {
+    const { consent, asked } = person();
+    const { properties: c, classes } = collections;
+    const summary = forms.properties.formSubmissionSummary;
+    add('atomic:list', {
+      [parent]: APP,
+      [name]: 'List',
+      [isA]: [classes.collection],
+      [c.property]: parent,
+      [c.value]: TABLE,
+      [c.members]: [ROW],
+      [c.totalMembers]: 1,
+      [c.totalMembersIsLowerBound]: false,
+      [c.totalPages]: 1,
+      [c.aggregates]: [{ function: 'max', value: 7 }],
+    });
+    add('atomic:form', { [parent]: APP, [summary]: { sample: 'secret' } });
+    const stored = {
+      [parent]: APP,
+      [name]: 'List',
+      [isA]: [classes.collection],
+      [c.property]: parent,
+      [c.value]: TABLE,
+    };
+
+    await expect(
+      run('get', { subject: 'atomic:list' }, consent),
+    ).resolves.toEqual({
+      subject: 'atomic:list',
+      title: 'List',
+      propVals: stored,
+    });
+    const answers = (await run(
+      'getMany',
+      { subjects: ['atomic:list', 'atomic:form'] },
+      consent,
+    )) as { props: object }[];
+    expect(answers.map(a => a.props)).toEqual([stored, { [parent]: APP }]);
+    expect(asked).toEqual([]);
   });
 
   it('refuses without anyone to ask', async () => {

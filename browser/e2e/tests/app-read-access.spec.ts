@@ -1,9 +1,10 @@
 import type { Page } from '@playwright/test';
-import { core, dataBrowser } from '@tomic/lib';
+import { collections, core, dataBrowser } from '@tomic/lib';
 import { test, expect } from './fixtures';
 import {
   before,
   contextMenuClick,
+  getCurrentSubject,
   newApp,
   openSubject,
   setAppSource,
@@ -248,5 +249,79 @@ test.describe('what an app can read', () => {
       .filter({ hasText: 'wants to read the whole drive' });
     await question.getByRole('button', { name: 'Deny' }).click();
     await expect(app.getByRole('listitem')).toHaveText('call forbidden');
+  });
+
+  test('a list gives an app no members, and the picker says what it shares', async ({
+    page,
+  }) => {
+    const secret = await makePrivate(page, false);
+    await newApp(page);
+    const list = await page.evaluate(
+      async ({ parent, isA, propVals }) => {
+        const made = await window.store.newResource({ parent, isA, propVals });
+        await made.save();
+
+        return made.subject;
+      },
+      {
+        parent: await getCurrentSubject(page),
+        isA: collections.classes.collection,
+        propVals: {
+          [collections.properties.property]: core.properties.parent,
+          [collections.properties.value]: secret.table,
+        },
+      },
+    );
+    await setAppSource(
+      page,
+      `export async function view({ root, store }) {
+        const out = document.createElement('p');
+        out.setAttribute('role', 'status');
+        const button = (label, onClick) => {
+          const b = document.createElement('button');
+          b.textContent = label;
+          b.onclick = async () => {
+            out.textContent = await onClick().catch(e => e.code ?? String(e));
+          };
+          root.append(b);
+        };
+        button('Read list', async () => {
+          const read = await store.getResource('${list}');
+          return 'members ' + JSON.stringify(
+            read.get('${collections.properties.members}') ?? null);
+        });
+        button('Choose', async () => {
+          const picked = await store.ui.pickResource();
+          return (await store.getResource(picked)).title;
+        });
+        root.append(out);
+      }`,
+    );
+    await page.reload();
+
+    const app = page.frameLocator('iframe[title="App"]');
+    const out = app.getByRole('status');
+    await expect(app.getByRole('button', { name: 'Read list' })).toBeVisible();
+
+    // Over HTTP the server puts the members in, for the person who asks.
+    const members = await page.evaluate(
+      async ({ subject, property }) =>
+        (
+          await window.store.fetchResourceFromServer(subject, {
+            forceOverride: true,
+            noWebSocket: true,
+          })
+        ).get(property),
+      { subject: list, property: collections.properties.members },
+    );
+    expect(members).toContain(secret.row);
+    await app.getByRole('button', { name: 'Read list' }).click();
+    await expect(out).toHaveText('members null');
+
+    await app.getByRole('button', { name: 'Choose' }).click();
+    const picker = page.getByRole('dialog');
+    await expect(picker).toContainText(
+      'The app can then read what you choose, and everything in it.',
+    );
   });
 });

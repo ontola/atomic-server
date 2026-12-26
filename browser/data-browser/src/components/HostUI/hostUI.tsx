@@ -536,6 +536,7 @@ export function useHostUI({
             key={String(ask.id)}
             appTitle={appTitle}
             ask={ask.pick}
+            allowsReading={onPicked !== undefined}
             onPicked={subject => {
               onPicked?.(subject);
               finish(ask, subject);

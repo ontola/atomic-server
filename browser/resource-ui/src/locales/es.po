@@ -18873,3 +18873,7 @@ msgstr "«{0}» quiere leer «{1}» y todo su contenido."
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read” in the menu of the app."
 msgstr "Puedes retirar este permiso más tarde: elige «Qué puede leer la aplicación» en el menú de la aplicación."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Después, la app podrá leer lo que elijas y todo lo que contiene."

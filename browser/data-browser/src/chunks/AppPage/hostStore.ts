@@ -29,6 +29,7 @@ import {
   propertyMistake,
   selectMistake,
 } from './checkAnswers.js';
+import { storedValues } from '@helpers/extensions/computedValues';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { appDelivered, giveMissingAppKey } from './missingAppKey';
@@ -525,9 +526,8 @@ export async function handleRequest(
       );
 
       if (!store.noServer) await refresh(store, subject, {});
-      const created = await store.getResource(subject);
 
-      return { subject, title: created.title, propVals: created.getPropVals() };
+      return { ...answerOf(await store.getResource(subject)), subject };
     }
 
     case 'save': {
@@ -767,14 +767,16 @@ async function isInside(
 
 /** One resource, as this person's store has it. What `get` answers. */
 async function readForApp(reads: AppReads, subject: string) {
-  const resource = await reads.read(subject);
-
-  return {
-    subject: resource.subject,
-    title: resource.title,
-    propVals: resource.getPropVals(),
-  };
+  return answerOf(await reads.read(subject));
 }
+
+const answerOf = (resource: Resource) => ({
+  subject: resource.subject,
+  title: resource.title,
+  propVals: Object.fromEntries(
+    storedValues(Object.entries(resource.getPropVals())),
+  ),
+});
 
 /**
  * `store.apply` and `store.undo` for one app frame: written as the app, and

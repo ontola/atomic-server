@@ -140,6 +140,8 @@ A drive app (see [App frames](#app-frames)) writes only under its own app resour
 
 For anything else the person gets the **Read Request** dialog. It asks about a whole place: the table the resource is in, or the resource itself when it is in no table. Once allowed, the app can read that place and everything in it, on this device. What the person picks with `store.ui.pickResource()` or `store.ui.pickFile()` is allowed at once. There is no "allow all" for a drive app.
 
+A view gets what a resource stores, not what the server computes when it answers: the members and totals of a Collection, and the submission summary of a Form, are left out. Use `store.query` to list resources.
+
 - A refused read rejects with the code `forbidden`. The person is not asked about the same place again until the app is opened again, and after three refusals not about any other place either.
 - `store.query` with a `parent` asks about that parent. Any other query, and `store.search`, leave out what the app may not read, without a question. The console then says so once. Pages are counted before that, so a page can hold fewer results than you asked for.
 - `store.callExport` needs the whole drive, as an export can answer with anything in it.

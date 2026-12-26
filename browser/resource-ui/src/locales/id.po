@@ -18859,3 +18859,7 @@ msgstr "“{0}” ingin membaca “{1}” beserta semua isinya."
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read” in the menu of the app."
 msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca aplikasi” di menu aplikasi."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Setelah itu, aplikasi dapat membaca yang Anda pilih beserta semua isinya."
