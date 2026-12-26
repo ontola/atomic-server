@@ -444,6 +444,74 @@ describe('desktop drive routing', () => {
     ).toEqual([]);
   });
 
+  it('prefers the copy on this device over a server that only the public record names', async () => {
+    const drive = await signedDrive();
+    let localAnswer: 'down' | 'missing' | 'found' = 'missing';
+    const app = () =>
+      store.injectFetch(async input => {
+        const url = new URL(String(input));
+        const subject = url.searchParams.get('subject');
+
+        if (url.origin === LOCAL) {
+          if (localAnswer === 'down') throw new TypeError('Failed to fetch');
+          if (localAnswer === 'missing')
+            return new Response('DID Resource not found locally', {
+              status: 404,
+            });
+          // Slower than the account, as while the app starts.
+          await new Promise(resolve => setTimeout(resolve, 600));
+        }
+
+        return Response.json(root(subject!));
+      });
+    vi.mocked(resolveDriveOrigins).mockResolvedValue([HOST]);
+    requests.mockImplementation(async input => {
+      const url = new URL(String(input));
+      if (url.pathname === '/api/me')
+        return Response.json({ email: 'test@example.com' });
+      if (url.pathname === '/api/sync-enrollments') return Response.json([]);
+      if (url.pathname === '/genesis')
+        return Response.json({ [GENESIS]: drive.genesis });
+
+      return new Response(null, { status: 204 });
+    });
+    const settled = () =>
+      vi.waitFor(
+        () => {
+          const route = desktopDriveRoute(store, drive.subject);
+          expect(route?.pending || route?.looking).toBeFalsy();
+        },
+        { timeout: 5000 },
+      );
+
+    // Found with a slow answer here: the old copy elsewhere is not opened.
+    localAnswer = 'found';
+    app();
+    store.setDrive(drive.subject);
+    await settled();
+    expect(origins).toEqual([]);
+
+    // Not on this device: that server is all there is, also after a reload.
+    for (let start = 1; start <= 2; start++) {
+      localAnswer = 'missing';
+      reload();
+      app();
+      store.setDrive(drive.subject);
+      await settled();
+      expect(store.getServerUrl()).toBe(HOST);
+    }
+
+    // The drive came to this device since, from a phone for example.
+    localAnswer = 'found';
+    reload();
+    app();
+    store.setDrive(drive.subject);
+    await settled();
+    expect(origins).toEqual([]);
+    expect(store.getServerUrl(drive.subject)).toBe(LOCAL);
+    expect(localStorage.getItem('desktopDriveHosts')).not.toContain(HOST);
+  });
+
   it('resolves a classless placeholder and stays local if no node can prove the drive', async () => {
     const drive = await signedDrive();
     const other = await signedDrive();

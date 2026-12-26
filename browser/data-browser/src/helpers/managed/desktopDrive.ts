@@ -826,9 +826,31 @@ function desktopRouter(store: Store) {
           .catch(() => undefined);
     };
 
+    /** Whether this device's own node has the drive. Undefined when the node
+     * gives no answer, such as while it is still starting. */
+    async function copyHere(): Promise<boolean | undefined> {
+      const error = await rootError(home());
+
+      return isSilence(error) ? undefined : !error;
+    }
+
     /** Back to the host of last time, without waiting for the account. The
      * edits of the drive only go there once it answers. */
     async function resume(saved: DriveHost) {
+      // Nobody but the drive's public record named this one. A server stays in
+      // there after it stopped hosting the drive, with a copy that gets old.
+      if (saved.by === 'genesis') {
+        const here = await copyHere();
+        if (!current()) return;
+
+        if (here) {
+          saveHost(key);
+          goHome();
+
+          return;
+        }
+      }
+
       route.origin = saved.origin;
       if (store.getServerUrl() !== saved.origin)
         store.setServerUrl(saved.origin);
@@ -968,7 +990,14 @@ function desktopRouter(store: Store) {
       }
 
       if (last) {
-        if (!account || unread || last.by === 'genesis') return last;
+        if (last.by === 'genesis') {
+          const here = await copyHere();
+          if (here === undefined) unread = true;
+
+          return here ? null : last;
+        }
+
+        if (!account || unread) return last;
         // The account hosted it and no longer lists it. Another member may.
         if (isPrivate(key)) return null;
 
@@ -1001,11 +1030,11 @@ function desktopRouter(store: Store) {
       // should take priority. A public replica may be older than the backup.
       if (signingIn) return;
 
-      // A standalone session without account metadata can reach here in
-      // the same tick as setDrive. Give the embedded read the first chance.
-      if (!account && !remembered && !missingHome)
-        await withDeadline(store.getResource(drive), 500, undefined);
-      if (!current() || availableLocally()) return;
+      // The copy on this device goes before that of a server which only the
+      // drive's public record names. The page may not have read it yet.
+      const here = await copyHere();
+      if (here === undefined) unread = true;
+      if (here !== false || !current() || availableLocally()) return;
 
       const verified = await verifiedDriveOrigin(drive, home());
 
