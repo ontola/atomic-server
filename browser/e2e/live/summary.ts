@@ -37,6 +37,8 @@ export interface CaseResult {
 
 /** A person has to be able to paste the whole of it. */
 const MOST_CHARS = 6000;
+/** Less than this per case leaves out what matters. */
+const LEAST_PER_CASE = 850;
 
 const short = (text: string, chars: number) => {
   const line = text.replace(/\s+/g, ' ').trim();
@@ -205,8 +207,9 @@ export function summaryOf(title: string, cases: CaseResult[]): string {
     `# ${title}`,
     ...skipped.map(each => `Skipped ${each.id}: ${each.skipped}.`),
   ].join('\n\n');
-  const room = Math.floor(
-    (MOST_CHARS - head.length) / Math.max(1, ran.length) - 2,
+  const room = Math.max(
+    LEAST_PER_CASE,
+    Math.floor((MOST_CHARS - head.length) / Math.max(1, ran.length) - 2),
   );
 
   return `${[
