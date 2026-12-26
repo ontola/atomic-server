@@ -125,8 +125,8 @@ it('asks about another drive, and about what may be in one', async () => {
 it.each<[string, () => void]>([
   ['someone else made it', () => (maker = AGENT)],
   ['nobody knows who made it', () => (maker = undefined)],
-  ['someone else changed it last', () => (signer = AGENT)],
-  ['nobody knows who changed it last', () => (signer = undefined)],
+  ['someone else changed it', () => (signer = AGENT)],
+  ['nobody knows who changed it', () => (signer = undefined)],
   ['the signature does not hold', () => (verified = false)],
 ])('asks about everything new when %s', async (_, change) => {
   change();
