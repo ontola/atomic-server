@@ -4,6 +4,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Ask the assistant for an app, or for a tool to do something with, and you get an app. Before, "make a seating plan" could end with two tables and an empty dashboard. The assistant no longer makes dashboards with blocks that have nothing to show.
+- When the assistant changes an app you have open and the new version works, the app shows it by itself. If there is still text you typed in a field of the app, it asks you to refresh first, as before.
+- Apps the assistant makes save their values in the right columns. `store.getColumns` knows a column by the name it shows (`columns['Paid by']`) as well as by its shortname. Before, all values of a row could end up under one name that is no column, and only the last one was kept. An app that saves a value under such a name now gets an error that lists the columns.
+- The assistant can make a relation column that links to several rows, such as the people an expense is for. Before, it silently made one that holds a single link.
+- After trying out an app, the assistant is reminded to fix or tell you what failed, and that what it saved while trying is not in your tables. Typing and pressing Enter counts as one step of a try.
+
 - Desktop app: the assistant can now read and change single resources, and read back the code of an app it is making, in drives that are on your computer. Before, it said that scripts need the local database, which is off there. You see each edit and can undo it, as in the browser. In a drive on another server it says why it can't: the copy on your computer may be old.
 - `@tomic/lib`: `setShellRunner` lets an app without a local database run `runShell` scripts on its server.
 
