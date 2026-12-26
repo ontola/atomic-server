@@ -283,7 +283,11 @@ describe('the files of a website', () => {
     websiteConfigSchema.safeParse({ ...config, files }).success;
 
   it('takes only pages and styles with plain addresses', () => {
-    for (const path of ['index.html', 'our-team/anna/index.html', 'css/a_b.css'])
+    for (const path of [
+      'index.html',
+      'our-team/anna/index.html',
+      'css/a_b.css',
+    ])
       expect(withFiles({ [path]: '' }), path).toBe(true);
     for (const path of [
       'about.html',

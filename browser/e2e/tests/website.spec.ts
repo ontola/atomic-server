@@ -1,116 +1,11 @@
 import { test, expect } from '@playwright/test';
-import {
-  createFromCatalog,
-  before,
-  expandAdvancedMenu,
-  waitForSynced,
-} from './test-utils';
+import { before, expandAdvancedMenu } from './test-utils';
 import {
   enableAIForTesting,
   sendChatMessage,
   setupScriptedToolCallMocks,
 } from './ai-mock';
 import { publishWebsite } from './website-publish';
-
-/** A private document stays editable; the published version keeps its old text. */
-test('website document preview, published version and reload', async ({
-  page,
-}) => {
-  // Measured over sixteen four-worker rounds, this test runs 43797 to 57261 ms,
-  // and the second of those is 95% of the 60s default. It creates a document and
-  // a website, publishes it, downloads the zip, edits the document again and
-  // reloads, and the wait added below is part of that cost. A wall failure names
-  // the wall rather than the step that was late, so the test would start blaming
-  // whichever preview assertion happened to be in flight. `test.slow()` is what
-  // the other test in this file already carries for the same reason.
-  test.slow();
-  await before({ page });
-  await page
-    .getByRole('button', { name: 'New Document', exact: true })
-    .first()
-    .click();
-  await page.locator('#document-editor').waitFor();
-  await page
-    .locator('#document-editor')
-    .fill('This is the first published garden note.');
-  await createFromCatalog(page, 'Website');
-  const update = page.getByRole('button', { name: 'Update', exact: true });
-  await expect(
-    page.getByRole('button', { name: 'Publish', exact: true }),
-  ).toBeEnabled({ timeout: 30000 });
-  const websiteURL = page.url();
-  const preview = page.frameLocator('iframe[title="Website preview"]');
-  await expect(
-    preview.getByText('This is the first published garden note.'),
-  ).toBeVisible();
-  await publishWebsite(page);
-  await expect(update).toHaveCount(0);
-  const [download] = await Promise.all([
-    page.waitForEvent('download'),
-    websiteAction(page, 'website-download'),
-  ]);
-  expect(download.suggestedFilename()).toBe('website.zip');
-  await download.saveAs(test.info().outputPath('website.zip'));
-  await page
-    .getByRole('region', { name: 'Website content' })
-    .getByRole('link', { name: 'Document', exact: true })
-    .click();
-  await page
-    .locator('#document-editor')
-    .fill('A private change after publishing.');
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await page.keyboard.press('Escape');
-  // The edit has to reach the server before we navigate away from it. A goto
-  // cancels whatever the page still had in flight, so an unflushed commit dies
-  // with it, the website page then builds its draft from the document as it was,
-  // and the preview shows the pre-edit text with nothing left to trigger a
-  // rebuild. That is what the failing screenshot showed: a healthy page, the
-  // preview rendering "This is the first published garden note.", and no
-  // "Updating preview…" toolbar. The sibling spec does the same fill, More and
-  // Escape and then waits here too.
-  await waitForSynced(page);
-  await page.goto(websiteURL);
-  // The edit is a draft: offered as an update, not published by itself.
-  await expect(update).toBeEnabled({ timeout: 30000 });
-  await expect(
-    preview.getByText('A private change after publishing.'),
-  ).toBeVisible();
-  await page.reload();
-  // The edit is a draft: offered as an update, not published by itself.
-  await expect(update).toBeEnabled({ timeout: 30000 });
-  await expect(
-    preview.getByText('A private change after publishing.'),
-  ).toBeVisible();
-  await page.screenshot({
-    path: test.info().outputPath('website-workspace.png'),
-    fullPage: true,
-  });
-  await page.goto(await publishedVersionURL(page));
-  await expect(
-    page.getByRole('link', { name: 'Back to website', exact: true }),
-  ).toBeVisible();
-  await expect(
-    preview.getByText('This is the first published garden note.'),
-  ).toBeVisible();
-  await expect(
-    preview.getByText('A private change after publishing.'),
-  ).toHaveCount(0);
-  await expect(page.locator('iframe[title="Website preview"]')).toHaveAttribute(
-    'sandbox',
-    'allow-same-origin',
-  );
-  await expect(
-    page.getByRole('button', { name: /^(Publish|Update|Online)$/ }),
-  ).toHaveCount(0);
-  await page.screenshot({
-    path: test.info().outputPath('website-export-preview.png'),
-    fullPage: true,
-  });
-  await page.reload();
-  await expect(
-    preview.getByText('This is the first published garden note.'),
-  ).toBeVisible();
-});
 
 // The model is scripted, but these are the real Assistant tools and Atomic writes.
 test('Assistant creates and redesigns a website using existing table content', async ({
@@ -303,98 +198,17 @@ test('Assistant creates and redesigns a website using existing table content', a
     websiteAction(page, 'website-download'),
   ]);
   await siteDownload.saveAs(test.info().outputPath('garden-site.zip'));
-  await page.getByRole('button', { name: 'Page edit', exact: true }).click();
-  await expect(preview.locator('[contenteditable="true"]')).toHaveCount(2);
-  const field = preview.locator('[contenteditable="true"]').first();
-  // The three waits below guard the SAME thing: one inline-edit save, which is
-  // `commitWebsiteField` re-reading the site config, checking the row still
-  // belongs to the selected table, then `resource.save()`. Until it settles the
-  // status line reads "Saving content…", so each of these was guarding a commit
-  // round-trip with the 10 s `expect.timeout` default. `test.slow()` raises the
-  // WALL, never the per-assertion budget, so it never covered them.
-  //
-  // Measured on this spec, store wiped, five rounds (three alone and two with
-  // the other three website specs at four workers): the first of these saves
-  // costs 1433, 1925, 3981, 4069 and 4150 ms, so 42% of the default at worst on
-  // a quiet box. A CI shard runs ~71 tests against one server, and store growth
-  // alone has been measured to more than double a step of this shape
-  // (4533 ms to 10814 ms on `installation-recovery:96`), on top of three other
-  // shards, clippy and the vitest suites. That is how develop run 4665 failed
-  // all three attempts here with the page still reading "Saving content…".
-  //
-  // 30 s is ~7x the worst local sample and 3x the budget CI overran. The
-  // neighbouring assistant wait at the top of this test already carries 60 s.
-  // If this ever fails ON 30 s, that is not a budget any more: it means the
-  // save really does not settle, and the place to look is the save counters
-  // `waitForSynced` reads, not this number.
-  const SAVE_TIMEOUT = 30_000;
 
-  await field.fill('Plant winter lettuce in October');
-  await page.getByText('Click an outlined field', { exact: false }).click();
-  await expect(
-    page.getByText('Content saved. The existing release is unchanged.'),
-  ).toBeVisible({ timeout: SAVE_TIMEOUT });
-  // Clearing a text field is an explicit write, not a silently ignored blur.
-  await field.fill('');
-  await page.getByText('Click an outlined field', { exact: false }).click();
-  await expect
-    .poll(
-      async () =>
-        page.evaluate(
-          async row =>
-            (await window.store.getResource(row)).get(
-              'https://atomicdata.dev/properties/name',
-            ),
-          rowSubject,
-        ),
-      { timeout: SAVE_TIMEOUT },
-    )
-    .toBe('');
-  await field.fill('Plant winter lettuce in October');
-  await page.getByText('Click an outlined field', { exact: false }).click();
-  await expect(
-    page.getByText('Content saved. The existing release is unchanged.'),
-  ).toBeVisible({ timeout: SAVE_TIMEOUT });
-  const stored = await page.evaluate(
-    async row =>
-      (await window.store.getResource(row)).get(
-        'https://atomicdata.dev/properties/name',
-      ),
-    rowSubject,
-  );
-  expect(stored).toBe('Plant winter lettuce in October');
-  await page.getByRole('button', { name: 'Done editing', exact: true }).click();
-  await expect(
-    preview.getByText('Plant winter lettuce in October'),
-  ).toBeVisible();
-  const websiteURL = page.url();
-  // The inline edit is a draft; the published version still has the old text.
-  await expect(
-    page.getByRole('button', { name: 'Update', exact: true }),
-  ).toBeEnabled({ timeout: 30000 });
-  await page.goto(await publishedVersionURL(page));
-  await expect(preview.getByText('Sow spinach in September')).toBeVisible();
-  await expect(preview.locator('[contenteditable]')).toHaveCount(0);
-  await page.goto(websiteURL);
-  await expect(
-    preview.getByText('Plant winter lettuce in October'),
-  ).toBeVisible({ timeout: 30000 });
-  await page.screenshot({
-    path: test.info().outputPath('assistant-website.png'),
-    fullPage: true,
-  });
+  // Asking for a change next to the website leaves the page as it is.
+  await page
+    .locator('iframe[title="Website preview"]')
+    .evaluate((frame: HTMLIFrameElement) => {
+      frame.contentDocument!.body.setAttribute('data-same-page', '');
+    });
+  await websiteAction(page, 'website-design');
+  await expect(panel).toHaveAttribute('data-open');
+  await expect(preview.locator('body[data-same-page]')).toHaveCount(1);
 });
-
-/** The page that shows the live version of the open website. */
-async function publishedVersionURL(page: import('@playwright/test').Page) {
-  return page.evaluate(async () => {
-    const { hostingRequest } = window.atomicE2E.hostingClient;
-    const subject = new URL(location.href).searchParams.get('subject')!;
-    const status = await hostingRequest(window.store, subject);
-
-    return `${location.origin}/app/show?subject=${encodeURIComponent(subject)}&view=website-version:${status.state!.active}`;
-  });
-}
 
 async function websiteAction(
   page: import('@playwright/test').Page,

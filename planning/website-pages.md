@@ -32,6 +32,23 @@ That way the page in the app, where the person edits, is exactly what gets publi
 Errors (the website is broken): no `index.html`, a link to a page that does not exist, a reference to something that cannot be read or that is no table, an unknown column, a missing file.
 Warnings: something that was removed, a picture without `alt`, a page without a title. In the app also: a page wider than a 390 pixel screen.
 
+## The page in the app
+
+One bar (name, Edit, Publish / Online / Update, More) above the website, which fills the rest. A link in the site opens that page. While an agent works on it the bar says "Being built"; without anything written yet, or after 10 minutes without a change, the same screen as for apps (`AppPage/BuildingScreen.tsx`). Errors are one line with **Fix with AI**, details folded away; warnings only go to the agent that builds.
+
+**Editing** does not depend on events inside the frame: WebKit runs no event handler in a frame without `allow-scripts`, not even one the app attached from outside.
+
+- The page stays in its own `sandbox="allow-same-origin"` frame, so it looks exactly like the published one. Never together with `allow-scripts`.
+- The app scrolls, not the frame, and has a transparent layer over it. A click is matched to an element by reading the frame's DOM.
+- Typing happens in a field of the app, placed exactly over the text with invisible letters (`textTwin.ts`), and is copied to the text in the frame. A document gets the usual editor over the article, with the styles read from it (`documentStyles.ts`).
+- A text is stored by `replaceSourceText`, a field by `commitWebsiteField`. Both refuse when the source no longer holds what was shown.
+
+Rejected: the page in a shadow root (`html`, `body` and `:root` rules, viewport units, media queries, `rem` and `@font-face` work differently there, and it puts HTML of an agent in the app's own document, with only the cleaning in between), and `contenteditable` inside the frame (no key or blur events in WebKit).
+
+## Shared cases
+
+`websiteCases.json`, next to the guide, has small websites with the problems they should give. The vitest of `buildWebsite` and `server/src/mcp/website_tests.rs` both read it. Add a case there when a rule changes. Only rules that need no live data.
+
 ## Commands
 
 The assistant (`create_website`, `update_website`, `describe_website`) and connected agents (`website create|update|source|check|open` in the MCP shell) do the same things and share `websiteGuide.md`.
@@ -40,6 +57,6 @@ The assistant (`create_website`, `update_website`, `describe_website`) and conne
 
 - [x] One Publish button, link in view, readable address
 - [x] Pages: model, build, conversion of version 1, assistant tools
-- [ ] Pages: page view and editing (`buildWebsite` has an edit mode, `replaceSourceText` changes one text)
+- [x] Pages: page view and editing
 - [x] Commands for connected agents (`server/src/mcp/website.rs`, see `mcp-endpoint.md`)
 - [ ] atomic.place: domain, certificate, settings (atomic-saas)

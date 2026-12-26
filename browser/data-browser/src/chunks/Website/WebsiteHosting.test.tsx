@@ -122,6 +122,9 @@ const fetch = vi.fn(async (input: URL | string, init?: RequestInit) => {
 const draftOf = (text: string) =>
   ({ files: { 'index.html': text } }) as unknown as WebsiteArtifact;
 
+/** What the page is told when the status cannot be read. */
+const onProblem = vi.fn();
+
 const Page = (props: Partial<Parameters<typeof WebsiteHosting>[0]>) => (
   <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
     <StoreContext.Provider value={store}>
@@ -131,6 +134,7 @@ const Page = (props: Partial<Parameters<typeof WebsiteHosting>[0]>) => (
           draft={draftOf('Bread')}
           refreshing={false}
           canWrite
+          onProblem={onProblem}
           {...props}
         />
       </DialogGlobalContextProvider>
@@ -244,8 +248,8 @@ describe('a server that publishes websites', () => {
     expect(button('Update')!.disabled).toBe(false);
   });
 
-  it('cannot publish while the draft fails to build', async () => {
-    await open({ draftError: 'Website preview failed: gone' });
+  it('cannot publish while something on the website is broken', async () => {
+    await open({ isBroken: true });
 
     expect(button('Publish')!.disabled).toBe(true);
   });
@@ -274,11 +278,11 @@ describe('a server that publishes websites', () => {
     expect(app.success).not.toHaveBeenCalled();
   });
 
-  it('names a version the server has dropped', async () => {
+  it('knows a version by its date, also one the server has dropped', async () => {
     live('Bread', 'Cake');
     state.history = [
       { deployment: 'v-long-gone', actor: 'owner', at: 1 },
-      { deployment: 'v-Cake', actor: 'owner', at: 2 },
+      { deployment: 'v-Cake', actor: 'owner', at: Date.UTC(2026, 4, 3, 12) },
     ];
     await open({ draft: draftOf('Cake') });
     await chooseMenuItem('website-versions');
@@ -286,7 +290,7 @@ describe('a server that publishes websites', () => {
     const history = screen
       .getAllByRole('listitem')
       .map(item => item.textContent);
-    expect(history[0]).toContain('Version 2');
+    expect(history[0]).toContain('The version of May 3, 2026');
     expect(history[1]).toContain('An older version');
   });
 
@@ -387,7 +391,7 @@ it('still reports a server that fails', async () => {
   refusal = { status: 503, body: 'Hosting temporarily unavailable' };
   await open();
 
-  expect(screen.getByRole('alert').textContent).toBe(
+  expect(onProblem).toHaveBeenLastCalledWith(
     'Could not load website hosting status: Hosting temporarily unavailable',
   );
   expect(button('Publish')!.disabled).toBe(true);

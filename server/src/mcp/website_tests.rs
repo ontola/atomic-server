@@ -664,3 +664,46 @@ async fn a_mistake_says_what_to_do() {
     let sites = ok(&appstate, &grant, "query --class website-project").await;
     assert_eq!(sites.lines().count(), 1, "{sites}");
 }
+
+/// The app builds these websites in `buildWebsite.test.ts` and has to find the
+/// same: a rule of one that is not a rule of the other fails there or here.
+#[test]
+fn the_app_and_the_server_find_the_same() {
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        files: website_check::Files,
+        problems: Vec<Problem>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Problem {
+        level: String,
+        file: String,
+        says: String,
+    }
+    let cases: Vec<Case> = serde_json::from_str(include_str!(
+        "../../../browser/data-browser/src/chunks/Website/websiteCases.json"
+    ))
+    .unwrap();
+
+    for Case {
+        name,
+        files,
+        problems,
+    } in cases
+    {
+        let mut left = website_check::problems(&files);
+        for Problem { level, file, says } in problems {
+            let start = format!("{file}: ");
+            let at = left.iter().position(|(found, message)| {
+                *found == level && message.starts_with(&start) && message.contains(&says)
+            });
+            assert!(
+                at.is_some(),
+                "{name}: no {level} in {file} about {says}, in {left:?}"
+            );
+            left.remove(at.unwrap());
+        }
+        assert!(left.is_empty(), "{name}: {left:?}");
+    }
+}

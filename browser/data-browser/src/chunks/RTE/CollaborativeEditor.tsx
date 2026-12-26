@@ -99,8 +99,7 @@ import { openAssignDialog } from '../../components/Assign/assignDialogState';
 
 export type CollaborativeEditorProps = {
   placeholder?: string;
-  /** Host document for menus when editing inside a preview iframe. */
-  menuContainer?: HTMLElement;
+  /** Part of another page: as tall as its text, without a background. */
   embedded?: boolean;
   doc: LoroDoc;
   resource: Resource;
@@ -142,7 +141,6 @@ function editorAccess(
 
 export default function CollaborativeEditor({
   placeholder,
-  menuContainer = document.body,
   embedded = false,
   doc,
   id,
@@ -278,7 +276,7 @@ export default function CollaborativeEditor({
           classRemovedNode: 'diff-removed-node',
         }),
         SlashCommands.configure({
-          suggestion: buildSuggestion(menuContainer, [
+          suggestion: buildSuggestion(document.body, [
             {
               title: 'Note',
               id: 'note',
@@ -347,7 +345,7 @@ export default function CollaborativeEditor({
         }),
         ResourceCommands.configure({
           suggestion: buildResourceSuggestion(
-            menuContainer,
+            document.body,
             store,
             drive,
             resource.subject,
@@ -465,7 +463,7 @@ export default function CollaborativeEditor({
     // passed at editor construction time. If the Resource hydrates a newer doc
     // instance after mount, keeping the editor alive would make remote sync
     // import into one doc while ProseMirror renders another.
-    [store, drive, doc, undoSessionGeneration, menuContainer],
+    [store, drive, doc, undoSessionGeneration],
   );
 
   // Tiptap fires `create` from inside a `window.setTimeout(0)` in
@@ -581,7 +579,9 @@ export default function CollaborativeEditor({
             <FullBubbleMenu />
             <EditorEvents onChange={save} />
           </EditorContent>
-          <ClickUnderHandler onClick={() => editor?.commands.focus('end')} />
+          {!embedded && (
+            <ClickUnderHandler onClick={() => editor?.commands.focus('end')} />
+          )}
         </StyledEditorWrapper>
       </TiptapContextProvider>
     </IsInRTEContex>
@@ -599,9 +599,8 @@ export const StyledEditorWrapper = styled(EditorWrapperBase)<{
 }>`
   background-color: ${p => (p.$embedded ? 'transparent' : p.theme.colors.bg)};
   box-shadow: none;
-  min-height: 100%;
   border-radius: ${p => p.theme.radius};
-  min-height: 10rem;
+  min-height: ${p => (p.$embedded ? 0 : '10rem')};
   width: 100%;
   flex: 1;
   display: flex;

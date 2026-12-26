@@ -1209,3 +1209,13 @@ mod tests {
         }
     }
 }
+
+/// What is wrong with files that show nothing of a drive, by level.
+#[cfg(test)]
+pub(super) fn problems(files: &Files) -> Vec<(&'static str, String)> {
+    let (found, _) = read(files, &Clock::unlimited()).unwrap();
+    let of = |level, messages: Messages| messages.list().into_iter().map(move |m| (level, m));
+    of("error", found.errors)
+        .chain(of("warning", found.warnings))
+        .collect()
+}

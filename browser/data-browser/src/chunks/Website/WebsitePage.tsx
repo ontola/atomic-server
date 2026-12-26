@@ -1,250 +1,51 @@
-import { useCustomContextItems } from '@components/ResourceContextMenu';
-import { useCallback, useMemo, useEffect, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import styled from 'styled-components';
 import { useCanWrite, useStore, type Resource } from '@tomic/react';
+import { FaCheck, FaPencil } from 'react-icons/fa6';
 import { Button } from '@tomic/ui/components/Button';
-import { Row, Column } from '@tomic/ui/components/Row';
-import { ResourceRow } from '@tomic/resource-ui/views/ResourceRow';
-import Field from '@tomic/resource-ui/components/forms/Field';
-import { FaPencil } from 'react-icons/fa6';
-import { AIIcon } from '@tomic/resource-ui/components/AI/AIIcon';
-import { CalculatedPageHeight } from '@tomic/ui/globalCssVars';
+import { useCustomContextItems } from '@components/ResourceContextMenu';
+import { PageActionButton, PageActions } from '@components/PageActions';
+import { Spinner } from '@components/Spinner';
 import { useAISidebar, newContextItem } from '@components/AI/AISidebarContext';
 import type { AIAtomicResourceMessageContext } from '@chunks/AI/types';
-import type { WebsiteProblem } from './cleanWebsite';
-import {
-  readWebsite,
-  websiteTermValue,
-  type WebsiteConfig,
-} from './websiteModel';
-import {
-  buildWebsiteArtifact,
-  downloadWebsite,
-  type WebsiteArtifact,
-  type WebsiteDraft,
-} from './websiteExport';
-import { watchSources } from './websiteContent';
-import { pageFile, referencedSubjects } from './websiteSource';
+import { AskToFinish, BuildingScreen } from '../AppPage/BuildingScreen';
+import { useBuildState } from '../AppPage/useAppBuilding';
+import { downloadWebsite } from './websiteExport';
+import { setWebsiteBuilding } from './websiteModel';
+import { useWebsiteDraft } from './useWebsiteDraft';
+import { WebsiteEditor } from './WebsiteEditor';
+import { WebsiteFrame } from './WebsiteFrame';
 import { WebsiteHosting } from './WebsiteHosting';
-import { retryDelayMs } from '@helpers/retryBackoff';
-import { WebsitePreview } from './WebsitePreview';
-import { WebsiteInlinePreview } from './WebsiteInlinePreview';
+import { WebsiteNotice } from './WebsiteNotice';
 
-function assertNoErrors(problems: WebsiteProblem[]) {
-  const errors = problems.filter(({ level }) => level === 'error');
-  if (errors.length > 0)
-    throw new Error(
-      errors
-        .map(({ file, message }) => (file ? `${file}: ${message}` : message))
-        .join('\n'),
-    );
-}
+const FINISH =
+  /* @wc-ignore */ 'This website is not finished. Read what is there with describe_website, then finish it with update_website.';
 
 export function WebsitePage({ resource }: { resource: Resource }) {
   const store = useStore();
-  const drive = store.getDrive()!;
   const canWrite = useCanWrite(resource);
   const { askAI } = useAISidebar();
-  const [config, setConfig] = useState<WebsiteConfig>();
-  const [draft, setDraft] = useState<WebsiteDraft>();
-  const [sources, setSources] = useState<WebsiteDraft['sources']>();
-  const [inlineArtifact, setInlineArtifact] = useState<WebsiteArtifact>();
   const [pagePath, setPagePath] = useState('/');
-  const [problem, setProblem] = useState('');
-  const reportedProblem = useRef('');
-  const [busy, setBusy] = useState(false);
-  const [refresh, setRefresh] = useState(0);
-  /**
-   * True while the draft is being rebuilt, which every remote edit starts and
-   * which takes a second or two on a loaded machine. It shows the "Updating
-   * preview…" toolbar, and it withholds the draft from publishing, which is
-   * the one thing that must not go out a version behind.
-   *
-   * It deliberately does not disable the buttons that open the draft, because
-   * a control that goes disabled and back under the pointer loses the click
-   * that was already on its way: the browser drops a click whose target turned
-   * disabled in between, silently. Opening a draft one rebuild old costs
-   * nothing, since inline editing freezes a snapshot anyway and refreshes when
-   * it ends.
-   */
-  const [refreshing, setRefreshing] = useState(true);
-
-  useEffect(() => {
-    let previous: string | undefined;
-    let active = true;
-    let attempts = 0;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    let unsubscribe = () => {};
-
-    const watch = async () => {
-      try {
-        const { terms } = await readWebsite(store, drive, resource);
-
-        if (!active) return;
-
-        attempts = 0;
-        // Through the term helper, so a legacy website that migrates on its
-        // next save keeps being watched under its new property.
-        previous = String(websiteTermValue(resource, terms, 'design'));
-        unsubscribe = store.subscribe(resource.subject, () => {
-          const next = String(websiteTermValue(resource, terms, 'design'));
-
-          if (next !== previous) {
-            previous = next;
-            setRefresh(n => n + 1);
-          }
-        });
-      } catch {
-        if (!active) return;
-
-        // The preview effect reports schema errors, so this one stays quiet.
-        // It does have to ask again though: without this subscription an edit
-        // to the website never rebuilds the preview, and one failed read used
-        // to cost it for as long as the page stayed open.
-        attempts += 1;
-        retry = setTimeout(() => void watch(), retryDelayMs(attempts));
-      }
-    };
-
-    void watch();
-
-    return () => {
-      active = false;
-      clearTimeout(retry);
-      unsubscribe();
-    };
-  }, [store, drive, resource]);
-
-  useEffect(() => {
-    let active = true;
-    let attempts = 0;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-
-    const build = async () => {
-      // While the assistant is still writing it, errors are to be expected.
-      let unfinished = false;
-
-      try {
-        const result = await readWebsite(store, drive, resource);
-
-        if (!active) return;
-
-        setConfig(result.config);
-        unfinished = result.config.buildingSince !== undefined;
-        const next = await buildWebsiteArtifact(
-          store,
-          resource.subject,
-          result.config,
-        );
-
-        if (!active) return;
-
-        setDraft(previous =>
-          previous?.digest === next.digest &&
-          JSON.stringify([previous.config, previous.problems]) ===
-            JSON.stringify([next.config, next.problems])
-            ? previous
-            : next,
-        );
-        setSources(next.sources);
-
-        assertNoErrors(next.problems);
-
-        attempts = 0;
-        reportedProblem.current = '';
-        setProblem('');
-        setRefreshing(false);
-      } catch (error) {
-        if (!active) return;
-
-        setRefreshing(false);
-        const failure = new Error(
-          `Website preview failed: ${error instanceof Error ? error.message : String(error)}`,
-          { cause: error },
-        );
-        setProblem(failure.message);
-
-        if (!unfinished && reportedProblem.current !== failure.message) {
-          reportedProblem.current = failure.message;
-          store.notifyError(failure);
-        }
-
-        // And ask again. A read that failed is not the same answer as a
-        // website that cannot be built: `store.getResource` gives up after its
-        // own 10s settle timeout, which a loaded machine reaches, and the page
-        // then sat on "Publishing is unavailable" until someone noticed the
-        // button. Nothing else was going to ask, either: the subscription that
-        // bumps `refresh` is registered by the effect above, which needs the
-        // same read to succeed. The ceiling keeps a genuinely unbuildable site
-        // from polling the server for as long as its page is open, and the
-        // manual Retry stays for the impatient.
-        attempts += 1;
-        retry = setTimeout(() => void build(), retryDelayMs(attempts));
-      }
-    };
-
-    setRefreshing(true);
-    setProblem('');
-    void build();
-
-    return () => {
-      active = false;
-      clearTimeout(retry);
-    };
-  }, [store, drive, resource, refresh]);
-  // Inline editing shows a frozen snapshot, and every keystroke commits. Rebuilding
-  // the whole draft on each one starves the editor, so defer until editing ends.
-  const inlineEditing = !!inlineArtifact;
-  const inlineEditingRef = useRef(inlineEditing);
-  const pendingRefresh = useRef(false);
-  useEffect(() => {
-    inlineEditingRef.current = inlineEditing;
-
-    if (!inlineEditing && pendingRefresh.current) {
-      pendingRefresh.current = false;
-      setRefresh(n => n + 1);
-    }
-  }, [inlineEditing]);
-  useEffect(() => {
-    if (!sources) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const stop = watchSources(store, sources, () => {
-      if (inlineEditingRef.current) {
-        pendingRefresh.current = true;
-
-        return;
-      }
-
-      clearTimeout(timer);
-      timer = setTimeout(() => setRefresh(n => n + 1), 150);
-    });
-
-    return () => {
-      clearTimeout(timer);
-      stop();
-    };
-  }, [store, sources]);
-
-  const perform = useCallback(
-    async (action: () => Promise<unknown>) => {
-      setBusy(true);
-
-      try {
-        await action();
-      } catch (error) {
-        store.notifyError(error);
-      }
-
-      setBusy(false);
-    },
-    [store],
+  const [edit, setEdit] = useState(false);
+  const [typing, setTyping] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [hostingProblem, setHostingProblem] = useState('');
+  const { config, draft, editable, failure, stale, retry } = useWebsiteDraft(
+    resource,
+    { paused: typing, edit },
   );
+  const building = useBuildState(config?.buildingSince);
+  const isWritten = !!config && Object.keys(config.files).length > 0;
+  const errors = (draft?.problems ?? [])
+    .filter(({ level }) => level === 'error')
+    .map(({ file, message }) => (file ? `${file}: ${message}` : message));
+  const isBroken = !!failure || errors.length > 0;
 
-  const designWithAI = useCallback(
-    () =>
+  const ask = useCallback(
+    (prompt: string) =>
       askAI({
-        prompt:
-          /* @wc-ignore */ 'Help me design this website. Read it with describe_website, ask what I want to change, then use update_website.',
+        prompt,
         context: [
           newContextItem<AIAtomicResourceMessageContext>({
             type: 'atomic-resource',
@@ -255,250 +56,184 @@ export function WebsitePage({ resource }: { resource: Resource }) {
     [askAI, resource.subject],
   );
 
-  const exportActions = useMemo(
+  const menuItems = useMemo(
     () => [
       {
         id: 'website-design',
         label: 'Design with AI',
         disabled: !canWrite,
-        onClick: designWithAI,
+        onClick: () =>
+          ask(
+            /* @wc-ignore */ 'Help me design this website. Read it with describe_website, ask what I want to change, then use update_website.',
+          ),
       },
       {
         id: 'website-download',
         label: 'Download website',
-        disabled: !draft || refreshing || busy || !!problem,
+        disabled: !draft || stale || downloading || isBroken,
         onClick: () => {
-          if (draft) void perform(() => downloadWebsite(draft, store));
+          if (!draft) return;
+          setDownloading(true);
+          downloadWebsite(draft, store)
+            .catch(error => store.notifyError(error))
+            .finally(() => setDownloading(false));
         },
       },
     ],
-    [designWithAI, draft, canWrite, refreshing, busy, problem, perform, store],
+    [ask, draft, canWrite, stale, downloading, isBroken, store],
   );
-  useCustomContextItems(exportActions);
+  useCustomContextItems(menuItems);
 
-  const file = pageFile(pagePath);
-  const content = config?.files[file]
-    ? referencedSubjects({ [file]: config.files[file] })
-    : [];
+  if (config && !isWritten)
+    return (
+      <BuildingScreen
+        resource={resource}
+        stopped={building !== 'building'}
+        finishPrompt={FINISH}
+      >
+        {building === 'building'
+          ? 'This website is being built. It appears here as soon as there is something to see.'
+          : 'Building this website seems to have stopped before it was done.'}
+      </BuildingScreen>
+    );
 
   return (
-    <Workspace>
-      <Header>
-        <Title>
-          <h1>{config?.title ?? resource.title}</h1>
-        </Title>
-        <Row>
-          <Button subtle disabled={!canWrite} onClick={designWithAI}>
-            <AIIcon aria-hidden /> <span>AI edit</span>
-          </Button>
-          <Button
+    <Page>
+      <PageActions>
+        {building === 'building' && (
+          <Building role='status'>
+            <Spinner size='1em' /> <span>Being built</span>
+          </Building>
+        )}
+        {canWrite && (
+          <PageActionButton
             subtle
-            disabled={!draft || busy || !!problem}
-            onClick={() => {
-              if (inlineArtifact) setInlineArtifact(undefined);
-              else if (config)
-                void perform(async () =>
-                  setInlineArtifact(
-                    await buildWebsiteArtifact(
+            title={edit ? undefined : 'Change the text on the page'}
+            aria-pressed={edit}
+            disabled={!draft}
+            onClick={() => setEdit(!edit)}
+          >
+            {edit ? <FaCheck aria-hidden /> : <FaPencil aria-hidden />}
+            <span>{edit ? 'Done' : 'Edit'}</span>
+          </PageActionButton>
+        )}
+        <WebsiteHosting
+          key={resource.subject}
+          resource={resource}
+          draft={draft}
+          refreshing={stale || typing || saving}
+          isBroken={isBroken}
+          canWrite={canWrite}
+          onProblem={setHostingProblem}
+        />
+      </PageActions>
+      {failure ? (
+        <WebsiteNotice
+          alert
+          details={[failure]}
+          actions={
+            <Button subtle onClick={retry}>
+              Try again
+            </Button>
+          }
+        >
+          This website cannot be shown now.
+        </WebsiteNotice>
+      ) : building === 'stopped' ? (
+        <WebsiteNotice
+          details={errors}
+          actions={
+            canWrite && (
+              <>
+                <AskToFinish subject={resource.subject} prompt={FINISH} />
+                <Button
+                  subtle
+                  onClick={() =>
+                    void setWebsiteBuilding(
                       store,
+                      store.getDrive()!,
                       resource.subject,
-                      config,
-                      { edit: true },
-                    ),
-                  ),
-                );
-            }}
+                      undefined,
+                    ).catch(error => store.notifyError(error))
+                  }
+                >
+                  Dismiss
+                </Button>
+              </>
+            )
+          }
+        >
+          Building this website seems to have stopped before it was done.
+        </WebsiteNotice>
+      ) : (
+        building === 'ready' &&
+        errors.length > 0 && (
+          <WebsiteNotice
+            alert
+            details={errors}
+            actions={
+              canWrite && (
+                <Button
+                  onClick={() =>
+                    ask(
+                      /* @wc-ignore */ [
+                        'Something is wrong with this website. Read it with describe_website, work out what went wrong, and fix it with update_website.',
+                        '',
+                        ...errors,
+                      ].join('\n'),
+                    )
+                  }
+                >
+                  Fix with AI
+                </Button>
+              )
+            }
           >
-            <FaPencil aria-hidden />{' '}
-            <span>{inlineArtifact ? 'Done editing' : 'Page edit'}</span>
-          </Button>
-          <WebsiteHosting
-            key={resource.subject}
-            resource={resource}
-            draft={draft}
-            // Page edit works on a snapshot, so the draft lags behind until it ends.
-            refreshing={refreshing || inlineEditing}
-            draftError={problem}
-            canWrite={!!canWrite}
-          />
-        </Row>
-      </Header>
-      {problem && (
-        <div role='alert'>
-          <p>{problem}</p>
-          <p>
-            Publishing is unavailable until the draft preview can be built.
-            Check access to the selected content, then retry.
-          </p>
-          <Button
-            subtle
-            onClick={() => {
-              reportedProblem.current = '';
-              setRefresh(n => n + 1);
-            }}
-          >
-            Retry preview
-          </Button>
-        </div>
+            Something on this website does not work yet, so it cannot go online.
+          </WebsiteNotice>
+        )
       )}
-      <Layout>
-        <Controls role='region' aria-label='Website content'>
-          {draft && (
-            <Field label='Page' fieldId='website-page'>
-              <select
-                id='website-page'
-                value={pagePath}
-                onChange={event => setPagePath(event.target.value)}
-              >
-                {draft.pages.map(page => (
-                  <option key={page.path} value={page.path}>
-                    {page.title}
-                  </option>
-                ))}
-              </select>
-            </Field>
-          )}
-          {content.map(subject => (
-            <ResourceRow key={subject} subject={subject} clickable />
-          ))}
-        </Controls>
-        <Preview>
-          {refreshing && draft && (
-            <PreviewToolbar>
-              <p>Updating preview…</p>
-            </PreviewToolbar>
-          )}
-          {inlineArtifact?.project === resource.subject ? (
-            <WebsiteInlinePreview
-              key={`${inlineArtifact.digest}:${pagePath}`}
-              artifact={inlineArtifact}
-              pagePath={pagePath}
+      {hostingProblem && (
+        <WebsiteNotice alert details={[hostingProblem]}>
+          Whether this website is online could not be checked.
+        </WebsiteNotice>
+      )}
+      {draft ? (
+        <WebsiteFrame
+          artifact={(edit && editable) || draft}
+          edit={edit && !!editable}
+          hold={typing || saving}
+          stale={stale}
+          pagePath={pagePath}
+          onNavigate={setPagePath}
+        >
+          {view => (
+            <WebsiteEditor
+              view={view}
+              website={resource}
+              active={edit}
+              onEditing={setTyping}
+              onSaving={setSaving}
             />
-          ) : draft ? (
-            <WebsitePreview
-              key={`${draft.digest}:${pagePath}`}
-              artifact={draft}
-              pagePath={pagePath}
-              onNavigate={setPagePath}
-            />
-          ) : (
-            <p>
-              {problem
-                ? 'Preview unavailable. Resolve the error above and retry.'
-                : 'Preparing preview…'}
-            </p>
           )}
-        </Preview>
-      </Layout>
-    </Workspace>
+        </WebsiteFrame>
+      ) : (
+        !failure && <Spinner centered />
+      )}
+    </Page>
   );
 }
 
-const Workspace = styled.div`
-  /* Fill the page so the preview can take every spare pixel. */
-  min-height: ${CalculatedPageHeight.var()};
+const Page = styled.div`
   display: flex;
   flex-direction: column;
-  padding: ${p => p.theme.size(3)} ${p => p.theme.size(3)}
-    ${p => p.theme.size(2)};
-  width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-  h1 {
-    margin: 0;
-  }
-  p {
-    line-height: 1.5;
-  }
-`;
-const Layout = styled.div`
-  display: grid;
-  grid-template-columns: 220px minmax(0, 1fr);
-  gap: 1.5rem;
-  flex: 1;
+  height: 100%;
   min-height: 0;
-  @media (max-width: 800px) {
-    grid-template-columns: 1fr;
-  }
 `;
-const Controls = styled(Column)`
-  @media (max-width: 800px) {
-    order: 2;
-  }
-  gap: 1rem;
-  min-width: 0;
-  font-size: 0.9rem;
-  details {
-    border-top: 1px solid ${p => p.theme.colors.bg2};
-    padding-top: 1rem;
-  }
-  summary {
-    cursor: pointer;
-    font-weight: 600;
-    margin-bottom: 1rem;
-  }
-  details > button {
-    margin-top: 0.75rem;
-  }
-  h2 {
-    font-size: 1rem;
-    margin: 1rem 0 0;
-  }
-  select {
-    width: 100%;
-    padding: 0.6rem;
-  }
-`;
-const Preview = styled.div`
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  iframe {
-    width: 100%;
-    flex: 1;
-    min-height: 60vh;
-    display: block;
-    border: 1px solid ${p => p.theme.colors.bg2};
-    border-radius: 12px;
-    background: white;
-  }
-`;
-const Header = styled.header`
-  button,
-  a {
-    font: inherit;
-    line-height: 1.25;
-  }
-  display: flex;
+const Building = styled.span`
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  flex-wrap: wrap;
-  margin-bottom: 1.5rem;
-  > div:last-child {
-    flex-wrap: wrap;
-  }
-`;
-const Title = styled.div`
-  min-width: 0;
-  flex: 1 1 260px;
-  h1 {
-    font-size: clamp(1.25rem, 2.3vw, 1.8rem);
-    overflow-wrap: anywhere;
-    line-height: 1.2;
-  }
-`;
-const PreviewToolbar = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  min-height: 2.5rem;
-  margin-bottom: 0.75rem;
-  p {
-    margin: 0;
-    font-size: 0.85rem;
-    opacity: 0.7;
-  }
+  gap: 0.5rem;
+  font-size: 0.875rem;
+  white-space: nowrap;
 `;

@@ -25,12 +25,12 @@ drive root, whereas source editing can be delegated more narrowly.
 - [x] Local persistent storage adapter, private uploads and atomic active pointer.
 - [x] Authenticated status/upload/preview/activate API.
 - [x] Separate customer-host routing, public files only, no fallback to Atomic APIs.
-- [x] Website UI: one-click Publish site / Update site; saving, uploading and
-  activation happen inside that action. Secondary actions register with the standard
-  resource More menu through useCustomContextItems. Versions open a shared dialog
-  for preview, rollback and publication history; export and unpublish are menu
-  actions, alongside Design with AI and View site. Publish / Update site is the
-  only persistent main action. Hosting status refreshes automatically.
+- [x] Website UI: one-click Publish / Update; saving, uploading and
+  activation happen inside that action. The bar above the website shows its name,
+  Edit, one of Publish / Online / Update, and the standard resource More menu, which
+  gets its entries through useCustomContextItems: Design with AI, Versions,
+  Download website and Unpublish. Versions open a shared dialog, by date, for
+  preview and rollback. Online shows the link again. Hosting status refreshes automatically.
 - [ ] Managed SaaS adapter, account/drive ownership proof, object storage and serving.
 - [x] Readable public address (`<name>-<start of project id>`), fixed at the first
   activation; the old project-id address keeps working.
@@ -84,17 +84,18 @@ proxying to Atomic Server. The website domain must not overlap API or drive
 routing domains and must also be separate from any externally hosted editor.
 This does not implement domain acquisition, DNS provisioning or ACME wildcard
 certificate management. With the setting absent, publishing is disabled:
-the website page says so next to **Publish site**, without an error, and does the
+the website page says so when someone clicks **Publish**, without an error, and does the
 same for a drive that no server hosts (no request is made there). Editing and
-preview keep working. The hosting hint is left out on purpose: managed Cloud
-Servers do not publish websites yet.
+preview keep working. A Cloud Server is offered there only when the account
+service says it publishes websites (`website_hosting`), with a price only when it
+returns one.
 
-Create a website and click **Publish site**. Later edits go live with **Update
-site**. That single explicit action saves the draft snapshot, uploads it and
+Create a website and click **Publish**. Later edits go live with **Update**.
+That single explicit action saves the draft snapshot, uploads it and
 conditionally activates it. Conflicting publication changes are refused; the
 current site stays available if saving/uploading fails. One blue primary button
-is visible at a time. Version restore, unpublish, export, Design with AI and
-View site are entries in the standard resource More menu (registered through
+is visible at a time. Versions, unpublish, download and Design with AI are
+entries in the standard resource More menu (registered through
 `useCustomContextItems` in `WebsitePage.tsx` / `WebsiteHosting.tsx`); versions
 open a shared dialog and there is no separate "Publishing options" menu or
 versions panel. Status loads on mount, after actions and when the browser
@@ -156,13 +157,10 @@ cause for every reported same-turn reference failure.
 
 ### Inline source editing
 
-Edit on page supports selected string, integer and float table fields, with
-typed numeric validation and concurrent-edit checks. Document sections mount
-the existing collaborative document editor in the authorized preview, preserving
-structured rich text and its normal autosave path. Source permissions and private
-authoring checks apply before enabling either editor. The iframe has no scripts
-or credentials; React and writes are owned by the Atomic host. Changes update
-the draft; publication still requires Update site.
+**Edit** changes texts of the page, text and number fields of table rows, and
+documents, in place. See `website-pages.md` for how. Each write checks that the
+source still holds what was shown. Changes update the draft; publication still
+requires **Update**.
 
 ## Remaining work
 

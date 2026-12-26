@@ -54,7 +54,10 @@ export interface WebsiteArtifact {
 
 /** A website that was just built: what the page shows and publishes. */
 export type WebsiteDraft = WebsiteArtifact &
-  Pick<WebsiteBuild, 'problems' | 'sources'>;
+  Pick<WebsiteBuild, 'problems' | 'sources'> & {
+    /** The files it was built from. */
+    source: WebsiteFiles;
+  };
 
 /** Builds the draft. With `edit`, for editing in place and not to publish. */
 export async function buildWebsiteArtifact(
@@ -68,6 +71,7 @@ export async function buildWebsiteArtifact(
     renderer: RENDERERS.pages,
     project,
     title,
+    source: files,
     pages: websitePages(files),
     config: { version, title, files },
     createdAt: new Date().toISOString(),

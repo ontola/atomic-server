@@ -4,7 +4,6 @@ import { z } from 'zod';
 import { expandSubject, shortenSubject, type Store } from '@tomic/react';
 import type { ChatWork } from '../AI/chatWork';
 import { applySourceEdits, writeOutRefs } from '../AppPage/sourceEdits';
-import { starterWebsite } from './starterWebsite';
 import { buildWebsiteArtifact } from './websiteExport';
 import guide from './websiteGuide.md?raw';
 import {
@@ -154,8 +153,10 @@ export function websiteTools(store: Store, drive: string, work?: ChatWork) {
             );
 
           const config: WebsiteConfig = {
-            ...starterWebsite(name),
-            ...(files ? { files: writeOutFiles(files) } : {}),
+            version: 2,
+            title: name,
+            // Without a page yet, the person sees that it is being made.
+            files: files ? writeOutFiles(files) : {},
             buildingSince: Date.now(),
           };
           const { subject } = await createWebsite(store, drive, config);
@@ -166,7 +167,7 @@ export function websiteTools(store: Store, drive: string, work?: ChatWork) {
             ...(files
               ? await finish(subject, config)
               : {
-                  next: 'The person sees that the website is being made; it has a placeholder page. Write its files with update_website: index.html and style.css, and the other pages.',
+                  next: 'The person sees that the website is being made; it has no pages yet. Write its files with update_website: index.html and style.css, and the other pages.',
                 }),
           };
         } catch (error) {

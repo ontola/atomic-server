@@ -557,15 +557,14 @@ action and no manual status refresh control, and verifies a failed hosting reque
 standard Store error pipeline (visible toast plus console error). Desktop/mobile
 screenshots exercise the preview-first layout. The document and
 Assistant design scenarios publish the same way; the Assistant one reads the published
-files back and checks that private rows and fields are not in them.
+files back and checks that private rows and fields are not in them. Versions are listed by date.
 
 Self-hosted website publication (2026-09-15): `atomic_lib` website tests cover
 bounded packages, unsafe paths, content identity, private upload, activation,
 stale revisions, rollback and unpublish. The Actix website HTTP test uses a real
 DB and signed requests to check private preview, anonymous refusal, customer
-hosts excluding API routes, and drive-root publication authority. The opt-in
-`website-publishing.spec.ts` ran on an isolated node with WEBSITE_HOSTING_E2E=1:
-Chromium completed private document -> publish,
+hosts excluding API routes, and drive-root publication authority. `website-publishing.spec.ts`
+needs a server with `ATOMIC_WEBSITE_ORIGIN`: Chromium completed private document -> publish,
 an independent signed-out browser read, draft isolation, republish, rollback
 and unpublish (1 passed, 7.7s). No model API or cloud service is mocked into this
 publication path. `hostingClient.test.ts` checks trusted-origin signing, no key
@@ -581,17 +580,22 @@ the source, `convertWebsite.test.ts` and `websiteModel.test.ts` the conversion o
 version 1, limits and the building mark, `websiteTools.test.ts` the Assistant's
 tools, `previewHtml.test.ts` and `websiteExport.test.ts` both renderers.
 `websiteWidth.test.ts` has made-up sizes: the check at 390 pixels has not run in a
-browser. The website E2E specs were moved to the new files but not run since.
-Not covered: a drive without a server, end to end.
+browser.
+`websiteCases.json` has small websites with their expected problems. `buildWebsite.test.ts`
+and `server/src/mcp/website_tests.rs` both read it, so the two checkers cannot drift apart
+on rules that need no live data. `website-errors.spec.ts`: a broken link as one line with
+Fix with AI and Publish off, and the building and stopped screens.
 `website-export.spec.ts` takes WEBSITE_EXPORT_URL pointing at the extracted
 archive of `website.spec.ts`, and skips without it.
 
-Inline website editing (2026-09-13): `websiteInlineEditing.test.ts` covers source
-rights/private ancestry, text type, changed source value and pending-save failure.
-The website Assistant E2E now uses the real shared `@tomic/edit-mode` controls,
-checks original-record writes, field clearing, reload and the published version.
-The model is scripted; rich-text inline editing and arbitrary plugin HTML are
-outside this coverage. Source stale-value detection is optimistic client-side.
+Editing a website on its page (2026-12-26): `websiteInlineEditing.test.ts` covers source
+rights/private ancestry, text type, changed source value and pending-save failure,
+`WebsiteFrame.test.tsx` the frame's sandbox. `website-editing.spec.ts` edits a text, a price
+and a document in Chromium and checks the row, a refused change after somebody else's edit,
+Escape, and that links do not navigate. `website-unhosted.spec.ts` edits at 390 pixels in a
+drive without a server, and what Publish says there. WebKit was walked through by hand
+(Playwright's Linux build), not in CI. Not covered: the Mac and iOS apps, a real screen
+reader, and writing with an input method (Chinese, Japanese).
 
 `renderWebsite.test.ts` covers rich-text escaping, rejected media and links,
 deterministic hashes, inherited private permissions and pending-save refusal.
@@ -3819,7 +3823,7 @@ Not covered in CI: the whole way in a browser (connect, create, open in the fram
 
 `server/src/mcp/website_tests.rs` runs the commands as scripts of a connection: made empty, updated from scratch files with a broken page and then a good one, a file by stdin, renamed, removed and read back; tables, columns, options, documents, pictures and somebody else's resource in a page; short refs written out; refused for a stranger, a reader, a read-only connection, a drive that is not hosted here and a public place; no way to publish; version 1 and a drive's own old terms. `server/src/mcp/website_check.rs` has the check itself, and that deeply nested HTML does not outlast the script's time.
 
-Not covered: that the check and the app's build (`buildWebsite.ts`, `cleanWebsite.ts`) agree. They are two implementations of the same rules without a shared fixture.
+The check and the app's build (`buildWebsite.ts`, `cleanWebsite.ts`) are two implementations of the same rules. Both run the cases in `browser/data-browser/src/chunks/Website/websiteCases.json`. Not covered: that they agree on rules that need live data.
 
 ## Agent shell and the `sh` MCP tool (Rust)
 

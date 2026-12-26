@@ -28,8 +28,7 @@ vi.mock('./websiteModel', async importOriginal => {
       _d: string,
       _r: unknown,
       change: (current: WebsiteConfig) => WebsiteConfig,
-    ) =>
-      (state.config = original.websiteConfigSchema.parse(change(config()))),
+    ) => (state.config = original.websiteConfigSchema.parse(change(config()))),
     setWebsiteBuilding: async (
       _s: unknown,
       _d: string,
@@ -76,7 +75,7 @@ beforeEach(async () => {
 
 it('makes a website at once, that says it is being made', async () => {
   expect(config().title).toBe('Bakery');
-  expect(config().files['index.html']).toContain('Bakery');
+  expect(config().files).toEqual({});
   expect(config().buildingSince).toBeGreaterThan(0);
   expect(work.worksOn).toHaveBeenCalledWith(SITE, 'did:ad:drive', 'website');
 });
@@ -138,6 +137,10 @@ it('saves a broken website, says so, and leaves it unfinished', async () => {
 });
 
 it('writes nothing when an edit does not fit or a file is not allowed', async () => {
+  await run('update_website', {
+    website: SITE,
+    files: { 'index.html': '<p>One</p>' },
+  });
   const before = config();
 
   for (const [update, message] of [
@@ -156,13 +159,20 @@ it('writes nothing when an edit does not fit or a file is not allowed', async ()
 });
 
 it('describes the files, or gives one', async () => {
+  await run('update_website', {
+    website: SITE,
+    files: { 'index.html': '<p>One</p>', 'style.css': 'p { color: red }' },
+  });
   state.problems = [broken];
   expect(await run('describe_website', { website: SITE })).toMatchObject({
     name: 'Bakery',
-    files: { 'index.html': expect.any(Number) },
+    files: {
+      'index.html': expect.any(Number),
+      'style.css': expect.any(Number),
+    },
     status: 'broken',
   });
   expect(
     await run('describe_website', { website: SITE, file: 'style.css' }),
-  ).toMatchObject({ content: config().files['style.css'] });
+  ).toMatchObject({ content: 'p { color: red }' });
 });

@@ -57,3 +57,17 @@ it('shows a version of the first renderer, with a note instead of its search', (
   expect(doc.querySelector('img')?.getAttribute('src')).toBe('blob:picture');
   expect(doc.querySelector('a')?.getAttribute('href')).toBe('about:blank#/');
 });
+
+it('opens what is folded away, and hides the scrollbar, while editing', () => {
+  const files = {
+    'index.html': '<details name="a"><summary>More</summary>Text</details>',
+  };
+  const details = (edit: boolean) =>
+    parseHtml(previewHtml({ files }, 'index.html', {}, edit)).querySelector(
+      'details',
+    )!;
+
+  expect(details(false).open).toBe(false);
+  expect(details(true).open).toBe(true);
+  expect(details(true).ownerDocument.head.innerHTML).toContain('scrollbar');
+});

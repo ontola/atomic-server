@@ -1,5 +1,10 @@
 // @wc-ignore-file
-import type { JSONValue, Resource, Store } from '@tomic/react';
+import {
+  Datatype,
+  type JSONValue,
+  type Resource,
+  type Store,
+} from '@tomic/react';
 import {
   cleanCss,
   cleanPage,
@@ -40,15 +45,26 @@ export const MAX_ROWS = 500;
  * what is published.
  */
 export const EDIT = {
-  /** `FILE:N`, for `replaceSourceText`. */
+  /**
+   * The texts directly in this element, as `CHILD:N` with a space between:
+   * which of its child nodes, and its position in `editableTexts`. On the
+   * element around it, because one more element would change what the styles of
+   * the page apply to.
+   */
   text: 'data-edit-text',
-  /** The subject of the row or resource a field is from. */
+  /** The subject of the row a field is from, or of a picture. */
   resource: 'data-edit-resource',
-  /** The subject of the property of that field. */
+  /** The property of that field, when it can be changed as text. */
   property: 'data-edit-property',
   /** The subject of a document. */
   document: 'data-edit-document',
 } as const;
+
+const AS_TEXT: ReadonlySet<Datatype> = new Set([
+  Datatype.STRING,
+  Datatype.INTEGER,
+  Datatype.FLOAT,
+]);
 
 export interface WebsiteBuild {
   files: WebsiteFiles;
@@ -170,14 +186,7 @@ export async function buildWebsite(
       report: problem,
     };
 
-    if (edit) {
-      editableTexts(doc).forEach((text, index) => {
-        const span = doc.createElement('span');
-        text.replaceWith(span);
-        span.append(text);
-        span.setAttribute(EDIT.text, `${file}:${index}`);
-      });
-    }
+    const ownTexts = edit ? editableTexts(doc) : [];
 
     cleanPage(doc, context);
 
@@ -239,7 +248,12 @@ export async function buildWebsite(
 
       if (edit) {
         element.setAttribute(EDIT.resource, resource.subject);
-        element.setAttribute(EDIT.property, column.subject);
+        if (
+          AS_TEXT.has(column.datatype) &&
+          !column.isFile &&
+          !['img', 'a'].includes(element.localName)
+        )
+          element.setAttribute(EDIT.property, column.subject);
       }
 
       if (element.localName === 'img') {
@@ -455,9 +469,10 @@ export async function buildWebsite(
         const picture = element.getAttribute('data-file');
 
         if (picture !== null) {
-          if (element.localName === 'img')
+          if (element.localName === 'img') {
             await showImage(element, picture, `data-file="${picture}"`);
-          else
+            if (edit) element.setAttribute(EDIT.resource, picture);
+          } else
             problem(
               'error',
               `data-file="${picture}" is on a <${element.localName}>, and works on an <img> only.`,
@@ -483,6 +498,7 @@ export async function buildWebsite(
     }
 
     completeHead(doc);
+    markTexts(ownTexts);
 
     // What a browser makes of the result has to be clean as well.
     let html = serializeHtml(doc);
@@ -522,7 +538,7 @@ export async function buildWebsite(
   if (!Object.hasOwn(source, 'index.html'))
     report(
       'error',
-      '',
+      'index.html',
       'There is no index.html, which is the home page of the website.',
     );
 
@@ -553,6 +569,31 @@ function pageLanguage(doc: Document): string {
   } catch {
     return 'en';
   }
+}
+
+/** Says on the element around each text which text it is. */
+function markTexts(texts: Text[]) {
+  texts.forEach((text, number) => {
+    const parent = text.parentElement;
+    if (!parent) return;
+    // What stands next to each other is one text once it is read again.
+    const runs: ChildNode[][] = [];
+
+    for (const child of parent.childNodes) {
+      const last = runs.at(-1);
+      if (child instanceof Text && last?.[0] instanceof Text) last.push(child);
+      else runs.push([child]);
+    }
+
+    const index = runs.findIndex(run => run.includes(text));
+    if (runs[index].filter(({ textContent }) => textContent?.trim()).length > 1)
+      return;
+    const known = parent.getAttribute(EDIT.text);
+    parent.setAttribute(
+      EDIT.text,
+      `${known ? `${known} ` : ''}${index}:${number}`,
+    );
+  });
 }
 
 function completeHead(doc: Document) {

@@ -7,7 +7,7 @@ export function starterWebsite(
   title = 'My website',
   document?: string,
 ): WebsiteConfig {
-  const intro = 'Click on a text to change it.';
+  const intro = 'Click Edit to change this text.';
   const name = escapeHtml(title);
   const content = document
     ? `<article data-document="${escapeHtml(document)}"></article>`

@@ -5,19 +5,31 @@ import { websiteAssetUrls } from './websiteAssetUrls';
 import type { WebsiteArtifact } from './websiteExport';
 import { pageFile } from './websiteSource';
 
-/** A page of a built website, ready for the `srcDoc` of a preview frame. */
-export function useWebsitePreviewHtml(
-  artifact: WebsiteArtifact,
+/** A page of a built website, ready for the `srcDoc` of a frame. */
+export interface PreviewPage<T extends WebsiteArtifact = WebsiteArtifact> {
+  id: number;
+  html: string;
+  file: string;
+  artifact: T;
+  /** It can be edited in place. */
+  edit: boolean;
+}
+
+let made = 0;
+
+/** The last page that is ready, which may be of an earlier `artifact`. */
+export function useWebsitePreviewHtml<T extends WebsiteArtifact>(
+  artifact: T,
   pagePath: string,
+  edit: boolean,
 ) {
   const store = useStore();
-  const [resolved, setResolved] = useState<{ key: string; html: string }>();
-  const [failure, setFailure] = useState<{ key: string; message: string }>();
+  const [page, setPage] = useState<PreviewPage<T>>();
+  const [error, setError] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const file = Object.hasOwn(artifact.files, pageFile(pagePath))
     ? pageFile(pagePath)
     : 'index.html';
-  const key = `${artifact.project} ${artifact.digest} ${file}`;
   useEffect(() => {
     let cancelled = false;
     let revoke = () => {};
@@ -25,28 +37,30 @@ export function useWebsitePreviewHtml(
       .then(assets => {
         if (cancelled) return assets.revoke();
         revoke = assets.revoke;
-        setResolved({ key, html: previewHtml(artifact, file, assets.urls) });
-        setFailure(undefined);
+        setPage({
+          id: ++made,
+          html: previewHtml(artifact, file, assets.urls, edit),
+          file,
+          artifact,
+          edit,
+        });
+        setError(undefined);
       })
-      .catch(error => {
+      .catch(cause => {
         if (cancelled) return;
-        const cause = new Error(
-          `Website preview assets failed: ${String(error)}`,
-          { cause: error },
+        const failure = new Error(
+          `Website preview assets failed: ${String(cause)}`,
+          { cause },
         );
-        setFailure({ key, message: cause.message });
-        store.notifyError(cause);
+        setError(failure.message);
+        store.notifyError(failure);
       });
 
     return () => {
       cancelled = true;
       revoke();
     };
-  }, [store, artifact, file, key, attempt]);
+  }, [store, artifact, file, edit, attempt]);
 
-  return {
-    html: resolved?.key === key ? resolved.html : '',
-    error: failure?.key === key ? failure.message : undefined,
-    retry: () => setAttempt(n => n + 1),
-  };
+  return { page, error, retry: () => setAttempt(n => n + 1) };
 }

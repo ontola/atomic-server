@@ -149,24 +149,70 @@ const escapeText = (text: string): string =>
 const TOKENS =
   /<!--[\s\S]*?(?:-->|$)|<(script|style|textarea|title)\b[\s\S]*?(?:<\/\1\s*>|$)|<[a-z/!?](?:"[^"]*"|'[^']*'|[^'">])*>|(?:[^<]+|<(?![a-z/!?]))+/gi;
 
+/** What was shown of a text or a field is not what is stored now. */
+export class WebsiteChangedError extends Error {
+  constructor() {
+    super('This was changed by someone else in the meantime.');
+  }
+}
+
+/** A text of a page as a person saw it. */
+export interface WebsiteTextPlace {
+  file: string;
+  /** Its position in `editableTexts`. */
+  number: number;
+  /** What was in the file then. */
+  source: string;
+}
+
 /**
- * The source files with one text changed, named by the `FILE:N` that the
- * build's edit mode puts in `data-edit-text`. The rest of the source stays as
- * it was written. An empty text leaves the list, so later numbers shift: build
- * again before the next change.
+ * Where a text is now, when others were added, removed or changed around it.
+ * Undefined when it was changed itself.
+ */
+function textNow(
+  before: string[],
+  now: string[],
+  number: number,
+): number | undefined {
+  const words = (text: string) => text.replace(/[\t\n\f\r ]+/g, ' ').trim();
+  const same = (a: string | undefined, b: string | undefined) =>
+    a !== undefined && b !== undefined && words(a) === words(b);
+  let start = 0;
+  while (same(before[start], now[start])) start++;
+  if (number < start) return number;
+
+  let end = 0;
+  while (same(before.at(-1 - end), now.at(-1 - end))) end++;
+
+  return before.length - number <= end
+    ? number + now.length - before.length
+    : undefined;
+}
+
+/**
+ * The source files with one text changed. The rest of the source stays as it
+ * was written. Throws a `WebsiteChangedError` when the text is not what the
+ * person saw anymore.
  */
 export function replaceSourceText(
   files: WebsiteFiles,
-  id: string,
+  place: WebsiteTextPlace,
   newText: string,
 ): WebsiteFiles {
-  const [, file, number] = /^(.+):(\d+)$/.exec(id) ?? [];
+  const { file } = place;
   const source = files[file];
-  const index = Number(number);
   const doc = source === undefined ? undefined : parseHtml(source);
   const nodes = doc && editableTexts(doc);
-  if (!doc || !nodes?.[index])
-    throw new Error('This text is no longer on the website.');
+  const index =
+    source === place.source
+      ? place.number
+      : textNow(
+          editableTexts(parseHtml(place.source)).map(node => node.data),
+          (nodes ?? []).map(node => node.data),
+          place.number,
+        );
+  if (!doc || index === undefined || !nodes?.[index])
+    throw new WebsiteChangedError();
 
   const texts = nodes.map(node => node.data);
   const text = newText.trim();

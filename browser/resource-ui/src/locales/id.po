@@ -97,7 +97,6 @@ msgstr "Agen AI"
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
@@ -451,6 +450,7 @@ msgstr "Header HTTP opsional yang dikirim saat menghubungkan ke server MCP ini"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/AI/AgentConfigItem.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/TablePage/ColumnSpecHeading.tsx
@@ -3774,6 +3774,7 @@ msgstr "Memasangkan perangkat"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
@@ -6184,6 +6185,7 @@ msgid "Fix it"
 msgstr "Perbaiki"
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Dismiss"
 msgstr "Tutup"
 
@@ -6643,7 +6645,6 @@ msgstr "Tinjau tindakan eksternal ini sebelum menyetujuinya."
 
 #: ../data-browser/src/chunks/PluginRuns/FileImport.tsx
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Preparing preview…"
 msgstr "Menyiapkan pratinjau…"
 
@@ -6972,34 +6973,16 @@ msgid "Preparing invite…"
 msgstr "Menyiapkan undangan…"
 
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Page"
 msgstr "Halaman"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add a document"
-msgstr "Tambahkan dokumen"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
 msgid "Website preview"
 msgstr "Pratinjau situs web"
 
 #: ../data-browser/src/routes/NewResource/createDriveResource.ts
 msgid "My website"
 msgstr "Situs web saya"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Done editing"
-msgstr "Selesai menyunting"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Saving content…"
-msgstr "Menyimpan konten…"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Content saved. The existing release is unchanged."
-msgstr "Konten disimpan. Rilis yang ada tidak berubah."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "The response was interrupted."
@@ -7072,15 +7055,9 @@ msgid "Previous version"
 msgstr "Versi sebelumnya"
 
 #. 0: app.version
-#. 0: deployments.indexOf(entry.deployment) + 1
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Version {0}"
 msgstr "Versi {0}"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Hosted on your Atomic Server. Updates publish the current draft."
-msgstr "Dihosting di Atomic Server Anda. Pembaruan menerbitkan draf saat ini."
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Choose a version"
@@ -7090,56 +7067,34 @@ msgstr "Pilih versi"
 msgid "Design with AI"
 msgstr "Desain dengan AI"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add content"
-msgstr "Tambahkan konten"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add to page"
-msgstr "Tambahkan ke halaman"
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Drop files to attach"
 msgstr "Letakkan file untuk melampirkan"
 
 #. 0: error instanceof Error ? error.message \\: String(error)
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/chunks/Website/useWebsiteDraft.ts
 msgid "Website preview failed: {0}"
 msgstr "Pratinjau situs web gagal: {0}"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Publishing is unavailable until the draft preview can be built. Check access to the selected content, then retry."
-msgstr "Penerbitan tidak tersedia sampai pratinjau draf dapat dibangun. Periksa akses ke konten yang dipilih, lalu coba lagi."
-
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
 msgid "Retry preview"
 msgstr "Coba pratinjau lagi"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Preview unavailable. Resolve the error above and retry."
-msgstr "Pratinjau tidak tersedia. Selesaikan kesalahan di atas dan coba lagi."
 
 #. 0: error instanceof Error ? error.message \\: String(error)
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Could not load website hosting status: {0}"
 msgstr "Tidak dapat memuat status hosting situs web: {0}"
 
-#. 0: String(error)
+#. 0: String(cause)
 #: ../data-browser/src/chunks/Website/useWebsitePreviewHtml.ts
 msgid "Website preview assets failed: {0}"
 msgstr "Aset pratinjau situs web gagal: {0}"
 
-#. 0: new Date(artifact.createdAt).toLocaleString()
+#. 0: new Date(artifact.createdAt).toLocaleString(getAppLocale())
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
 msgid "Saved version · {0}"
 msgstr "Versi tersimpan · {0}"
-
-#: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
-msgid "Preview page"
-msgstr "Pratinjau halaman"
 
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
 msgid "Back to website"
@@ -7153,14 +7108,6 @@ msgstr "Tindakan ekspor"
 msgid "Loading saved preview…"
 msgstr "Memuat pratinjau tersimpan…"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Website content"
-msgstr "Konten situs web"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Updating preview…"
-msgstr "Memperbarui pratinjau…"
-
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Website versions"
@@ -7170,26 +7117,9 @@ msgstr "Versi situs web"
 msgid "Preview, restore and inspect publication history"
 msgstr "Pratinjau, pulihkan, dan periksa riwayat penerbitan"
 
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Click an outlined field to edit its Atomic record. Leave the field to save. Documents save automatically as you type."
-msgstr "Klik kolom berbingkai untuk menyunting catatan Atomic-nya. Tinggalkan kolom untuk menyimpan. Dokumen disimpan otomatis saat Anda mengetik."
-
-#. 0: targets.length; 1: documents.length
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "{0} editable fields and {1} documents"
-msgstr "{0} kolom yang dapat disunting dan {1} dokumen"
-
 #: src/chunks/RTE/LinkPopoverButton.tsx
 msgid "Set link"
 msgstr "Atur tautan"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Page edit"
-msgstr "Sunting halaman"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "AI edit"
-msgstr "Sunting AI"
 
 #: ../data-browser/src/components/ForkBar.tsx
 msgid "Hide changes"
@@ -7521,6 +7451,7 @@ msgstr "<0/> Salin tautan"
 
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
@@ -7721,7 +7652,7 @@ msgid "Pinned to <0/>"
 msgstr "Disematkan ke <0/>"
 
 #. 0: pending.release.url
-#. 0: amount
+#. 0: offer.price
 #. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
@@ -10325,11 +10256,6 @@ msgstr "Digunakan sebagai <0/>. URL-nya disusun saat dijalankan, jadi tentukan o
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} peristiwa dalam antrean. Peristiwa tetap tersimpan sambil menunggu peninjauan."
 
-#. 0: index + 1; 1: id === live ? ' (live)' \\: ''
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Version {0} {1}"
-msgstr "Versi {0} {1}"
-
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Preview version"
 msgstr "Pratinjau versi"
@@ -10341,10 +10267,6 @@ msgstr "Riwayat penerbitan"
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Restore version"
 msgstr "Pulihkan versi"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Loading document editor…"
-msgstr "Memuat editor dokumen…"
 
 #: ../table-page/src/TablePage/QuickAddFields.tsx
 #: ../table/src/QuickAddFields.tsx
@@ -12623,6 +12545,7 @@ msgstr "Model selesai tanpa menulis jawaban."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNotice.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detail"
@@ -18627,7 +18550,7 @@ msgstr "Membuka apa yang dibuat atau diubah asisten, agar Anda bisa melihatnya. 
 msgid "Still being built"
 msgstr "Masih dibuat"
 
-#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+#: ../data-browser/src/chunks/AppPage/BuildingScreen.tsx
 msgid "Ask the assistant to finish it"
 msgstr "Minta asisten menyelesaikannya"
 
@@ -18788,10 +18711,6 @@ msgid "Website updated"
 msgstr "Situs web diperbarui"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Online"
-msgstr "Online"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Your website is online"
 msgstr "Situs web Anda sudah online"
 
@@ -18822,6 +18741,7 @@ msgstr "Situs web membutuhkan server yang selalu menyala. Drive ini belum memili
 #: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Connect or self-host a server in Sync settings to publish it."
 msgstr "Hubungkan atau jalankan server sendiri di pengaturan Sinkronisasi untuk menerbitkannya."
+
 #: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
 msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
 msgstr "Kode berubah setelah ini diaktifkan, jadi tidak lagi berjalan sendiri. Periksa kodenya dulu, lalu setujui."
@@ -18830,9 +18750,6 @@ msgstr "Kode berubah setelah ini diaktifkan, jadi tidak lagi berjalan sendiri. P
 msgid "Approve current code"
 msgstr "Setujui kode saat ini"
 
-#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
-msgid "Search works on the published site."
-msgstr "Pencarian berfungsi di situs yang sudah diterbitkan."
 #. 0: title
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 msgid "What “{0}” can read"
@@ -19135,3 +19052,85 @@ msgstr "<0/> Tugaskan ke saya"
 #: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
 msgid "This assignment was deleted for good. Assign the item again."
 msgstr "Penugasan ini telah dihapus permanen. Tugaskan item ini lagi."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "This website is being built. It appears here as soon as there is something to see."
+msgstr "Situs web ini sedang dibuat. Situs akan muncul di sini begitu ada yang bisa dilihat."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Building this website seems to have stopped before it was done."
+msgstr "Pembuatan situs web ini tampaknya berhenti sebelum selesai."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Being built"
+msgstr "Sedang dibuat"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Change the text on the page"
+msgstr "Ubah teks di halaman"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "This website cannot be shown now."
+msgstr "Situs web ini tidak dapat ditampilkan sekarang."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Something on this website does not work yet, so it cannot go online."
+msgstr "Ada bagian situs web ini yang belum berfungsi, jadi belum bisa online."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Fix with AI"
+msgstr "Perbaiki dengan AI"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Whether this website is online could not be checked."
+msgstr "Tidak dapat memeriksa apakah situs web ini online."
+
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
+msgid "Website is loading"
+msgstr "Situs web sedang dimuat"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "<0/> Online"
+msgstr "<0/> Online"
+
+#. 0: madeAt(entry.deployment)
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "The version of {0}"
+msgstr "Versi {0}"
+
+#. 0: text
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "“{0}” is not saved: someone else changed this in the meantime. Look at what it says now and try again."
+msgstr "“{0}” tidak disimpan: orang lain telah mengubahnya sementara itu. Lihat isinya sekarang dan coba lagi."
+
+#. 0: text
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "“{0}” is not saved: a number goes here."
+msgstr "“{0}” tidak disimpan: di sini harus berupa angka."
+
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Change this document"
+msgstr "Ubah dokumen ini"
+
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Open this in Atomic to change it"
+msgstr "Buka di Atomic untuk mengubahnya"
+
+#. 0: shown
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Change “{0}”"
+msgstr "Ubah “{0}”"
+
+#. 0: monthly
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "from {0} per month"
+msgstr "mulai {0} per bulan"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "With a Cloud Server your website stays online, also when your laptop is closed."
+msgstr "Dengan Cloud Server, situs web Anda tetap online, juga saat laptop Anda ditutup."
+
+#: ../data-browser/src/chunks/Website/starterWebsite.ts
+msgid "Click Edit to change this text."
+msgstr "Klik Sunting untuk mengubah teks ini."

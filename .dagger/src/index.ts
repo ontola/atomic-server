@@ -51,7 +51,7 @@ const TOUCH_WORKSPACE_SOURCES = [
     '-type f -exec touch {} +',
 ];
 
-/** The browser files server/build.rs embeds (`SHARED_FILES` there). */
+/** The browser files the server embeds (`SHARED_FILES` in server/build.rs). */
 const SERVER_SHARED_FILES = [
   'browser/data-browser/src/chunks/AppPage/viewClient.js',
   'browser/data-browser/src/chunks/AppPage/checkAnswers.js',
@@ -59,6 +59,8 @@ const SERVER_SHARED_FILES = [
   'browser/data-browser/src/chunks/AppPage/appTrySteps.js',
   'browser/data-browser/src/chunks/AppPage/appGuide.md',
   'browser/data-browser/src/chunks/Website/websiteGuide.md',
+  // Only its tests read this one.
+  'browser/data-browser/src/chunks/Website/websiteCases.json',
   'browser/lib/src/plugin-schema-terms.json',
 ];
 
@@ -970,8 +972,8 @@ export class AtomicServer {
       depsContainer
         .withWorkdir('/app')
         // 2. Packages reached through node_modules need a `dist`. Building
-        //    only lib and react left `@tomic/plugin`, `@tomic/service-ui` and
-        //    `@tomic/edit-mode/react` unresolvable, and `@tomic/form-app`
+        //    only lib and react left `@tomic/plugin` and `@tomic/service-ui`
+        //    unresolvable, and `@tomic/form-app`
         //    needs `@tomic/form-renderer`. Build the complete dependency graph,
         //    including the shared UI/table/pure-helper packages, from TypeScript
         //    alone, so this stays in the cheap static tier beside lint and

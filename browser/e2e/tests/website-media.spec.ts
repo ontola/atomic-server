@@ -48,7 +48,7 @@ test('selected private image renders in a published gallery', async ({
   expect(response.ok()).toBeTruthy();
   const html = await response.text();
   expect(html).not.toContain('data:image');
-  expect(html).toContain('/assets/');
+  expect(html).toMatch(/src="[^"]*\bassets\/[a-f0-9]{64}\.png"/);
   const visitor = await page.context().browser()!.newContext();
   const site = await visitor.newPage();
   await site.goto(target.href);
@@ -59,10 +59,10 @@ test('selected private image renders in a published gallery', async ({
         .evaluate((img: HTMLImageElement) => img.naturalWidth),
     )
     .toBe(1);
-  const imageURL = await site.getByAltText('Fresh bread').getAttribute('src');
-  expect(imageURL).toMatch(
-    /^\/_releases\/[a-f0-9]{64}\/assets\/[a-f0-9]{64}\.png$/,
-  );
+  const imageURL = await site
+    .getByAltText('Fresh bread')
+    .evaluate((img: HTMLImageElement) => new URL(img.src).pathname);
+  expect(imageURL).toMatch(/\/assets\/[a-f0-9]{64}\.png$/);
   const asset = await request.get(
     `http://127.0.0.1:${target.port}${imageURL}`,
     { headers: { Host: target.host } },

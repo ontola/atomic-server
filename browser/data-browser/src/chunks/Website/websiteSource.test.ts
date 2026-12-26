@@ -6,15 +6,26 @@ import {
   relativePath,
   replaceSourceText,
   resolveFile,
+  WebsiteChangedError,
 } from './websiteSource';
 
 describe('replaceSourceText', () => {
   const texts = (source: string) =>
     editableTexts(parseHtml(source)).map(text => text.data.trim());
   const change = (source: string, index: number, text: string) =>
-    replaceSourceText({ 'index.html': source }, `index.html:${index}`, text)[
-      'index.html'
-    ];
+    changeIn(source, source, index, text);
+  /** `seen` is what the person looked at, `source` what is stored now. */
+  const changeIn = (
+    source: string,
+    seen: string,
+    number: number,
+    text: string,
+  ) =>
+    replaceSourceText(
+      { 'index.html': source },
+      { file: 'index.html', number, source: seen },
+      text,
+    )['index.html'];
 
   it('changes one text and leaves the rest as it was written', () => {
     const source = `<!DOCTYPE html>
@@ -28,9 +39,7 @@ describe('replaceSourceText', () => {
     expect(change(source, 0, 'Hey')).toBe(
       source.replace('Hi">Hi</h1>', 'Hi">Hey</h1>'),
     );
-    expect(change(source, 1, ' Hey ')).toBe(
-      source.replace('<p>Hi', '<p>Hey'),
-    );
+    expect(change(source, 1, ' Hey ')).toBe(source.replace('<p>Hi', '<p>Hey'));
     expect(change(source, 2, '&amp; <b>')).toBe(
       source.replace('&eacute;&nbsp;&lt;3 &amp;amp;', '&amp;amp; &lt;b&gt;'),
     );
@@ -44,8 +53,7 @@ describe('replaceSourceText', () => {
   });
 
   it('passes over what a template repeats', () => {
-    const source =
-      '<template data-each="t"><p>Same</p></template><p>Same</p>';
+    const source = '<template data-each="t"><p>Same</p></template><p>Same</p>';
     expect(texts(source)).toEqual(['Same']);
     expect(change(source, 0, 'Other')).toBe(
       '<template data-each="t"><p>Same</p></template><p>Other</p>',
@@ -57,11 +65,33 @@ describe('replaceSourceText', () => {
     expect(texts(changed)).toEqual(['Found', 'In']);
   });
 
-  it('says when the text is gone', () => {
-    expect(() => change('<p>One</p>', 1, 'x')).toThrow('no longer');
-    expect(() => replaceSourceText({}, 'index.html:0', 'x')).toThrow(
-      'no longer',
+  it('finds the text again when others changed around it', () => {
+    const seen = '<h1>Bread</h1><p>Open</p><p>Bread</p>';
+
+    // One was added before it, one was removed, another was written anew.
+    expect(changeIn(`<p>New</p>${seen}`, seen, 1, 'Closed')).toBe(
+      '<p>New</p><h1>Bread</h1><p>Closed</p><p>Bread</p>',
     );
+    expect(changeIn('<p>Open</p><p>Bread</p>', seen, 2, 'Cake')).toBe(
+      '<p>Open</p><p>Cake</p>',
+    );
+    expect(changeIn(seen.replace('Open', 'Shut'), seen, 2, 'Cake')).toBe(
+      '<h1>Bread</h1><p>Shut</p><p>Cake</p>',
+    );
+  });
+
+  it('never writes over what someone else wrote', () => {
+    const seen = '<h1>Bread</h1><p>Open</p>';
+
+    for (const now of ['<h1>Cake</h1><p>Open</p>', '<p>Open</p>'])
+      expect(() => changeIn(now, seen, 0, 'Mine')).toThrow(WebsiteChangedError);
+    expect(() =>
+      replaceSourceText(
+        {},
+        { file: 'index.html', number: 0, source: seen },
+        'x',
+      ),
+    ).toThrow(WebsiteChangedError);
   });
 });
 

@@ -12,6 +12,9 @@ import {
   type JSONValue,
 } from '@tomic/react';
 import { buildWebsite, EDIT, MAX_ROWS } from './buildWebsite';
+import { editTargets } from './editTargets';
+import type { WebsiteProblem } from './cleanWebsite';
+import websiteCases from './websiteCases.json';
 import { watchSources } from './websiteContent';
 import { parseHtml, replaceSourceText } from './websiteSource';
 
@@ -106,10 +109,20 @@ const row = (name: string, values: Record<string, JSONValue> = {}) =>
     ...values,
   });
 
+const cases: {
+  name: string;
+  files: Record<string, string>;
+  problems: { level: string; file: string; says: string }[];
+}[] = websiteCases as never;
+
 const page = (body: string, head = '<title>Shop</title>', lang = 'en') =>
   `<!doctype html><html lang="${lang}"><head>${head}</head><body>${body}</body></html>`;
 
-const build = async (body: string, options?: { edit: boolean }, lang = 'en') => {
+const build = async (
+  body: string,
+  options?: { edit: boolean },
+  lang = 'en',
+) => {
   const built = await buildWebsite(
     store,
     { 'index.html': page(body, undefined, lang) },
@@ -272,8 +285,15 @@ it('shows a document with its pictures', async () => {
   documentJson.value = {
     type: 'doc',
     content: [
-      { type: 'heading', attrs: { level: 2 }, content: [{ type: 'text', text: 'Since <1950>' }] },
-      { type: 'image', attrs: { src: `https://x.example/download/files/${HASH}`, alt: 'Oven' } },
+      {
+        type: 'heading',
+        attrs: { level: 2 },
+        content: [{ type: 'text', text: 'Since <1950>' }],
+      },
+      {
+        type: 'image',
+        attrs: { src: `https://x.example/download/files/${HASH}`, alt: 'Oven' },
+      },
     ],
   };
   const built = await buildWebsite(store, {
@@ -386,6 +406,38 @@ it('leaves what cannot be loaded out of style files', async () => {
   ]);
 });
 
+// The check on the server finds the same in the same websites: see
+// `the_app_and_the_server_find_the_same` in `server/src/mcp/website_tests.rs`.
+it.each(cases)('finds what the server finds: $name', async website => {
+  const { problems } = await buildWebsite(store, website.files);
+
+  expectProblems(problems, website.problems);
+});
+
+/** Each of `expected` is there once, and nothing else is. */
+function expectProblems(
+  found: WebsiteProblem[],
+  expected: (typeof cases)[number]['problems'],
+) {
+  const left = [...found];
+
+  for (const { level, file, says } of expected) {
+    const at = left.findIndex(
+      problem =>
+        problem.level === level &&
+        problem.file === file &&
+        problem.message.includes(says),
+    );
+    expect(
+      at,
+      `${level} in ${file} about ${says}, in ${JSON.stringify(left)}`,
+    ).toBeGreaterThan(-1);
+    left.splice(at, 1);
+  }
+
+  expect(left).toEqual([]);
+}
+
 it('warns about a page without a title and a picture without alt', async () => {
   const { problems } = await buildWebsite(store, {
     'about/index.html': page(`<img data-file="${PICTURE}">`, ''),
@@ -407,13 +459,17 @@ it('says in edit mode where everything came from, and changes just that text', a
 </p><article data-document="${DOCUMENT}"></article>`;
   documentJson.value = { type: 'doc', content: [] };
   const { body } = await build(source, { edit: true });
-  const texts = [...body.querySelectorAll(`[${EDIT.text}]`)];
+  const targets = editTargets(body.ownerDocument);
+  const texts = targets.flatMap(target =>
+    target.kind === 'text' ? [target] : [],
+  );
 
-  expect(texts.map(span => span.textContent?.trim())).toEqual([
+  expect(texts.map(({ node }) => node.data.trim())).toEqual([
     'Bread &',
     'more',
     'Bread &',
   ]);
+  expect(texts.map(({ number }) => number)).toEqual([0, 1, 2]);
   const field = body.querySelector(`[${EDIT.property}]`)!;
   expect(field.getAttribute(EDIT.resource)).toBe(
     store.normalizeSubject(id('Rye')),
@@ -424,7 +480,11 @@ it('says in edit mode where everything came from, and changes just that text', a
   const change = (index: number, text: string) =>
     replaceSourceText(
       { 'index.html': page(source) },
-      texts[index].getAttribute(EDIT.text)!,
+      {
+        file: 'index.html',
+        number: texts[index].number,
+        source: page(source),
+      },
       text,
     )['index.html'];
 

@@ -6,7 +6,6 @@ import {
 } from '@tomic/resource-ui/components/Dialog/index';
 import { Button } from '@tomic/ui/components/Button';
 import { Row } from '@tomic/ui/components/Row';
-import { Price } from '@helpers/cloudServerPrice';
 import { cloudServerSalesUrl } from '@helpers/driveBillingUrl';
 import {
   getCloudServerOffer,
@@ -89,18 +88,29 @@ function GetServer() {
       </>
     );
 
-  const amount = offer.price ? <Price value={offer.price} /> : null;
+  // "€30/month": the amount as it is served.
+  const monthly = /^(.+)\/month$/.exec(offer.price ?? '')?.[1];
 
   return (
-    <Row gap='0.75rem' center wrapItems>
-      <Button
-        onClick={() =>
-          openExternal(cloudServerSalesUrl(service, drive, driveName))
-        }
-      >
-        Get a Cloud Server
-      </Button>
-      {amount && <span>from {amount}</span>}
-    </Row>
+    <>
+      <p>
+        With a Cloud Server your website stays online, also when your laptop is
+        closed.
+      </p>
+      <Row gap='0.75rem' center wrapItems>
+        <Button
+          onClick={() =>
+            openExternal(cloudServerSalesUrl(service, drive, driveName))
+          }
+        >
+          Get a Cloud Server
+        </Button>
+        {monthly ? (
+          <span>from {monthly} per month</span>
+        ) : (
+          offer.price && <span>from {offer.price}</span>
+        )}
+      </Row>
+    </>
   );
 }

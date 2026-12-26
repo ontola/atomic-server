@@ -11,6 +11,9 @@ import toast from 'react-hot-toast';
 import { useStore, type Resource } from '@tomic/react';
 import { Button, ButtonSubtle } from '@tomic/ui/components/Button';
 import Field from '@tomic/resource-ui/components/forms/Field';
+import { getAppLocale } from '@tomic/resource-ui/helpers/appLocale';
+import { Column, Row } from '@tomic/ui/components/Row';
+import { PageActionButton } from '@components/PageActions';
 import { ShareLink } from '@components/ShareLink';
 import type { WebsiteArtifact } from './websiteExport';
 import { saveWebsiteRelease } from './websiteExport';
@@ -28,14 +31,18 @@ export function WebsiteHosting({
   draft,
   refreshing,
   canWrite,
-  draftError,
+  isBroken = false,
+  onProblem,
 }: {
   resource: Resource;
   draft?: WebsiteArtifact;
   /** The draft is being rebuilt, so it may be a version behind. */
   refreshing: boolean;
   canWrite: boolean;
-  draftError?: string;
+  /** The website has errors, so it cannot go online. */
+  isBroken?: boolean;
+  /** Whether it is online could not be found out (empty: it could). */
+  onProblem(message: string): void;
 }) {
   const store = useStore();
   const project = resource.subject;
@@ -63,6 +70,7 @@ export function WebsiteHosting({
   const [previous, setPrevious] = useState('');
   const [statusError, setStatusError] = useState('');
   const reportedStatusError = useRef('');
+  useEffect(() => onProblem(statusError), [onProblem, statusError]);
   useEffect(() => {
     if (busy) return;
     let active = true;
@@ -243,61 +251,67 @@ export function WebsiteHosting({
     !status ||
     !draft ||
     refreshing ||
-    !!draftError ||
+    isBroken ||
     !!statusError;
-  const deployments = status?.state?.deployments ?? [];
+  const state = status?.state;
+  const deployments = state?.deployments ?? [];
+  /** A version is known by when it was made. */
+  const madeAt = (deployment: string) =>
+    showTime(
+      state?.versions?.[deployment] ??
+        state?.history.find(entry => entry.deployment === deployment)?.at,
+    );
 
   return (
-    <Actions>
-      <ActionRow>
-        {live && !changed ? null : (
-          <Button
-            subtle={!status && !hostingOff}
-            data-website-primary={status || hostingOff ? true : undefined}
-            disabled={hostingOff ? !canWrite : blocked}
-            loading={publishing ? 'Publishing…' : undefined}
-            onClick={hostingOff ? showNeedsHosting : publish}
-          >
-            {live ? 'Update' : 'Publish'}
-          </Button>
+    <>
+      {live && !changed ? null : (
+        <PageActionButton
+          subtle={!status && !hostingOff}
+          disabled={hostingOff ? !canWrite : blocked}
+          loading={publishing ? 'Publishing…' : undefined}
+          onClick={hostingOff ? showNeedsHosting : publish}
+        >
+          {live ? 'Update' : 'Publish'}
+        </PageActionButton>
+      )}
+      {live && (
+        <PageActionButton subtle onClick={showOnline}>
+          <Dot aria-hidden />
+          Online
+        </PageActionButton>
+      )}
+      <Dialog {...onlineDialog} width='30rem'>
+        {onlineOpen && status && (
+          <>
+            <DialogTitle>
+              <h1>Your website is online</h1>
+            </DialogTitle>
+            <DialogContent>
+              <p>Anyone with this link can open it.</p>
+              <ShareLink
+                url={status.url}
+                qrAlt='QR code for the website link'
+              />
+              {canWrite && (
+                <Muted>
+                  Changes you make stay private until you click Update.
+                </Muted>
+              )}
+            </DialogContent>
+          </>
         )}
-        {live && (
-          <Button subtle onClick={showOnline}>
-            Online
-          </Button>
+      </Dialog>
+      <Dialog {...needsHostingDialog} width='30rem'>
+        {needsHostingOpen && hostingOff && (
+          <WebsiteNeedsHosting reason={hostingOff} />
         )}
-        <Dialog {...onlineDialog} width='30rem'>
-          {onlineOpen && status && (
-            <>
-              <DialogTitle>
-                <h1>Your website is online</h1>
-              </DialogTitle>
-              <DialogContent>
-                <p>Anyone with this link can open it.</p>
-                <ShareLink
-                  url={status.url}
-                  qrAlt='QR code for the website link'
-                />
-                {canWrite && (
-                  <Muted>
-                    Changes you make stay private until you click Update.
-                  </Muted>
-                )}
-              </DialogContent>
-            </>
-          )}
-        </Dialog>
-        <Dialog {...needsHostingDialog} width='30rem'>
-          {needsHostingOpen && hostingOff && (
-            <WebsiteNeedsHosting reason={hostingOff} />
-          )}
-        </Dialog>
-        <Dialog {...versionsDialog}>
-          <DialogTitle>Website versions</DialogTitle>
-          <DialogContent>
-            <p>
-              Hosted on your Atomic Server. Updates publish the current draft.
-            </p>
+      </Dialog>
+      <Dialog {...versionsDialog}>
+        <DialogTitle>
+          <h1>Website versions</h1>
+        </DialogTitle>
+        <DialogContent>
+          <Column gap='1rem'>
             {!!deployments.length && (
               <Field label='Previous version' fieldId='hosting-release'>
                 <select
@@ -306,77 +320,70 @@ export function WebsiteHosting({
                   onChange={event => setPrevious(event.target.value)}
                 >
                   <option value=''>Choose a version</option>
-                  {deployments.map((id, index) => (
+                  {deployments.toReversed().map(id => (
                     <option key={id} value={id}>
-                      Version {index + 1}
-                      {id === live ? ' (live)' : ''}
+                      {id === live ? `${madeAt(id)} (online)` : madeAt(id)}
                     </option>
                   ))}
                 </select>
               </Field>
             )}
-            {previous && status?.state?.versions?.[previous] && (
-              <ButtonSubtle
-                as='a'
-                href={`/app/show?subject=${encodeURIComponent(project)}&view=website-version:${previous}`}
+            <Row gap='0.5rem' wrapItems>
+              {previous && state?.versions?.[previous] && (
+                <ButtonSubtle
+                  as='a'
+                  href={`/app/show?subject=${encodeURIComponent(project)}&view=website-version:${previous}`}
+                >
+                  Preview version
+                </ButtonSubtle>
+              )}
+              <Button
+                subtle
+                disabled={busy || !previous || !canWrite}
+                onClick={() =>
+                  run(async () => {
+                    if (status) await activate(previous, status);
+                  })
+                }
               >
-                Preview version
-              </ButtonSubtle>
-            )}
-            <Button
-              subtle
-              disabled={busy || !previous || !canWrite}
-              onClick={() =>
-                run(async () => {
-                  if (status) await activate(previous, status);
-                })
-              }
-            >
-              Restore version
-            </Button>
-            {!!status?.state?.history.length && (
+                Restore version
+              </Button>
+            </Row>
+            {!!state?.history.length && (
               <details>
                 <summary>Publication history</summary>
                 <ol>
-                  {status.state.history
-                    .slice()
-                    .reverse()
-                    .map((entry, index) => (
-                      <li key={index}>
-                        {new Date(entry.at).toLocaleString()}:{' '}
-                        {!entry.deployment
-                          ? 'Unpublished'
-                          : deployments.includes(entry.deployment)
-                            ? `Version ${deployments.indexOf(entry.deployment) + 1}`
-                            : 'An older version'}
-                      </li>
-                    ))}
+                  {state.history.toReversed().map((entry, index) => (
+                    <li key={index}>
+                      {showTime(entry.at)}:{' '}
+                      {!entry.deployment
+                        ? 'Unpublished'
+                        : deployments.includes(entry.deployment)
+                          ? `The version of ${madeAt(entry.deployment)}`
+                          : 'An older version'}
+                    </li>
+                  ))}
                 </ol>
               </details>
             )}
-          </DialogContent>
-        </Dialog>
-      </ActionRow>
-      {statusError ? <p role='alert'>{statusError}</p> : null}
-    </Actions>
+          </Column>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
-const Actions = styled.div`
-  position: relative;
-  > p {
-    font-size: 0.85rem;
-    max-width: 360px;
-    margin: 0.5rem 0 0;
-  }
-`;
-const ActionRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  > a {
-    white-space: nowrap;
-  }
+const showTime = (time: number | undefined): string =>
+  new Date(time ?? 0).toLocaleString(getAppLocale(), {
+    dateStyle: 'medium',
+    timeStyle: 'medium',
+  });
+
+const Dot = styled.span`
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: currentColor;
 `;
 const Muted = styled.p`
   margin: 0;

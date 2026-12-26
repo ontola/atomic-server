@@ -88,10 +88,12 @@ it('keeps what was chosen and nothing more', () => {
   expect(home.querySelector('figcaption')?.textContent).toBe('Rye');
 
   // A page with a layout showed only what was in it, in that order.
-  expect(referencedSubjects({ 'about/index.html': files['about/index.html'] }))
-    .toEqual(['did:ad:anna', 'did:ad:second']);
-  expect(page('about/index.html').querySelector('.span-half.special table'))
-    .not.toBeNull();
+  expect(
+    referencedSubjects({ 'about/index.html': files['about/index.html'] }),
+  ).toEqual(['did:ad:anna', 'did:ad:second']);
+  expect(
+    page('about/index.html').querySelector('.span-half.special table'),
+  ).not.toBeNull();
 });
 
 it('puts the header, the menu and the footer in every page', () => {
