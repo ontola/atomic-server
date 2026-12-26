@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicAiUsageTotal;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AtomicAiUsageTotal, AtomicCallGrant;
 import 'package:flutter/foundation.dart' show Listenable, VoidCallback;
 import 'package:flutter/widgets.dart' show BuildContext;
 import 'chat_parts.dart';
@@ -363,6 +364,12 @@ abstract class AssistantApi {
   /// One call from the embedded renderer's page to the store: a method and
   /// its arguments as JSON, answered as JSON (see `ResourceView`).
   Future<String> embedCall(String method, String argsJson);
+
+  /// What the call of [meeting] needs to go through a LiveKit server, with
+  /// [name] as what the others see; null: it goes peer-to-peer. Throws
+  /// `AtomicCallRefused` when there must be no call. A host passes
+  /// `AtomicMeetingAccess.join` on.
+  Future<AtomicCallGrant?> joinCall(String meeting, String name);
 
   /// The children of a drive or folder [parent] as the web sidebar lists them
   /// (its order, without the folders it hides). Empty by default.

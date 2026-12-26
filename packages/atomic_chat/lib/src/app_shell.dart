@@ -857,7 +857,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       switchAccount: widget.switchAccount);
   late final _TopObserver _observer = _TopObserver(_shell);
   late final MeetingCall _call = MeetingCall(
-      call: widget.api.embedCall, server: () => ResourceView.serverFactory());
+      call: widget.api.embedCall,
+      livekitToken: widget.api.joinCall,
+      server: () => ResourceView.serverFactory());
 
   /// The home keeps its state wherever it is shown: as the first page, or in
   /// the list pane next to the pages.
@@ -1100,8 +1102,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             listenable: _call,
             builder: (context, child) => ExcludeFocus(
               excluding: _call.expanded,
-              child:
-                  ExcludeSemantics(excluding: _call.expanded, child: child!),
+              child: ExcludeSemantics(excluding: _call.expanded, child: child!),
             ),
             child: NavigatorPopHandler(
               onPopWithResult: (_) {
@@ -1117,8 +1118,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                       // covers it and the pages get the keyboard minus the
                       // bar's height.
                       Expanded(
-                          child: _PagesInset(
-                              barHeight: _barHeight, child: pages)),
+                          child:
+                              _PagesInset(barHeight: _barHeight, child: pages)),
                       _bar,
                     ]),
             ),

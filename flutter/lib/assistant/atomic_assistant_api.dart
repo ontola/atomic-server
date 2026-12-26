@@ -3,7 +3,7 @@ import 'dart:typed_data';
 
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AtomicAiUsageTotal, chosenAgentName;
+    show AtomicAiUsageTotal, AtomicCallGrant, chosenAgentName;
 import 'package:flutter/foundation.dart' show Listenable, debugPrint;
 import 'package:flutter/material.dart'
     show BuildContext, MaterialPageRoute, Navigator;
@@ -424,6 +424,10 @@ class AtomicAssistantApi extends AssistantApi {
             return AtomicClient.embedCall(method, argsJson);
         }
       });
+
+  @override
+  Future<AtomicCallGrant?> joinCall(String meeting, String name) => _mine(
+      () async => (await AccountStore.meetingAccess()).join(meeting, name));
 
   @override
   Future<void> renameResource(String subject, String name) =>

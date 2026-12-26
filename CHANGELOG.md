@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter apps join, record and broadcast a meeting on a Cloud Server with an access statement, as the web app does (`atomic_sync_ui`: `AtomicMeetingAccess`). `atomic_embed`: the `livekitToken` of a `MeetingCall` is now required, gets the meeting instead of the room, returns whether a Cloud Server hosts it, and throws `AtomicCallRefused` when there is no call. `answerEmbedPage` answers a page's store calls and refuses those that are only for the app. `atomic_chat`: a host implements `AssistantApi.joinCall`. The atomic.place app's calls go through the account's LiveKit server, like those of the web app. `atomic_lib`: the embed host answers `driveOf` and `accessStatementRequest`.
+- Flutter apps can broadcast a meeting through the account service (`atomic_sync_ui`): `meetingIngress` gives the RTMP address and key for a hall's encoder, and `startMeetingRecording(live: true)` returns an HLS `liveUrl` that viewers can watch and rewind while the broadcast runs. `stopMeetingRecording` ends it. (#3174)
 - Flutter app: signing in with your email also works with the 6-digit code in the email. Type or paste it on the sign-in screen, for example when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app on a Mac: the local database keeps working after the app loads another page. It stayed off until you restarted the app. See the [browser changelog](browser/CHANGELOG.md).

@@ -10,7 +10,10 @@
 //! back (`applyCommit`, the page's commit transport), which is applied like any
 //! local edit, queued in the outbox and handed to the host's
 //! [`LocalWritePusher`]. There is no raw signing, so a script inside the page
-//! cannot get a signature over anything else.
+//! cannot get a signature over anything else. The other things this agent
+//! signs are made here from their parts: an invite (`createInviteToken`) and a
+//! request for an access statement (`accessStatementRequest`, which the apps
+//! refuse to a page).
 //!
 //! Apps: an app's own writes are signed by the app's agent, whose key the page
 //! hands over once (`setAppAgent`) and never gets back. The page asks for the
@@ -505,6 +508,46 @@ async fn create_invite_token(store: &Db, args: &[Json]) -> Result<String, String
     .map_err(err)
 }
 
+/// The drive `raw` is in now, or null when this device cannot tell: it has no
+/// copy, or does not know all its parents.
+async fn drive_of(store: &Db, raw: &str) -> Json {
+    match store.get_resource(&subject_of(store, raw)).await {
+        Ok(resource) => json!(crate::hierarchy::current_drive(store, &resource)
+            .await
+            .map(|drive| drive.pure_id())),
+        Err(_) => Json::Null,
+    }
+}
+
+/// `GET /access-statement` on the server at `args[0]`, about the right
+/// `args[2]` on `args[1]`, with the nonce `args[3]`: its `url` and the
+/// `headers` this agent signed for it.
+fn access_statement_request(store: &Db, args: &[Json]) -> Result<Json, String> {
+    let right = str_arg(args, 2)?;
+    if !matches!(right, "read" | "write") {
+        return Err("the right must be read or write".into());
+    }
+    let mut url = url::Url::parse(str_arg(args, 0)?).map_err(|e| e.to_string())?;
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1"));
+    if url.scheme() != "https" && !(local && url.scheme() == "http") {
+        return Err("a server needs an https address".into());
+    }
+    url.set_path("/access-statement");
+    url.set_fragment(None);
+    url.query_pairs_mut()
+        .clear()
+        .append_pair("subject", str_arg(args, 1)?)
+        .append_pair("right", right)
+        .append_pair("nonce", str_arg(args, 3)?);
+    let agent = store.get_default_agent().map_err(err)?;
+    let headers: HashMap<String, String> =
+        crate::client::helpers::get_authentication_headers(url.as_str(), &agent)
+            .map_err(err)?
+            .into_iter()
+            .collect();
+    Ok(json!({ "url": url, "headers": headers }))
+}
+
 /// The page hands over a commit as its `Client.postCommit` body: signed, but
 /// without an `@id` (a commit's id is derived from its signature, and the
 /// signed bytes never carry it). The local store reads a commit as a resource,
@@ -712,6 +755,11 @@ impl EmbedHost {
             // agent signs for a server that hosts the target. That server
             // checks that the agent may share it.
             "createInviteToken" => json!(create_invite_token(store, &args).await?),
+            // `driveOf(subject)`: the drive it is in, null when not known.
+            "driveOf" => drive_of(store, str_arg(&args, 0)?).await,
+            // `accessStatementRequest(server origin, subject, right, nonce)`:
+            // `{ url, headers }`, for the app to send.
+            "accessStatementRequest" => access_statement_request(store, &args)?,
             "applyCommit" => {
                 let commit = with_commit_id(str_arg(&args, 0)?)?;
                 let response = self.node.apply_local_json(&commit).await.map_err(err)?;
@@ -1044,6 +1092,51 @@ mod tests {
             .call("createInviteToken", &args.to_string())
             .await
             .is_err());
+    }
+
+    #[tokio::test]
+    async fn a_request_for_an_access_statement_is_signed_for_that_request_only() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let folder = d
+            .store
+            .create_resource(crate::urls::FOLDER, &d.drive, "Hall", None)
+            .await
+            .unwrap();
+        let drive = ask(&h, "driveOf", json!([folder])).await;
+        assert_eq!(drive, json!(Subject::from(d.drive.as_str()).pure_id()));
+        let unknown = ask(&h, "driveOf", json!(["did:ad:unknown"])).await;
+        assert!(unknown.is_null(), "{unknown}");
+
+        let args = json!(["https://team.example/x?y=1", folder, "read", "n-1"]);
+        let signed = ask(&h, "accessStatementRequest", args).await;
+        let url = url::Url::parse(signed["url"].as_str().unwrap()).unwrap();
+        assert_eq!(url.origin().ascii_serialization(), "https://team.example");
+        assert_eq!(url.path(), "/access-statement");
+        let query: HashMap<_, _> = url.query_pairs().into_owned().collect();
+        assert_eq!(query["subject"], folder.to_string());
+        assert_eq!((&*query["right"], &*query["nonce"]), ("read", "n-1"));
+        assert_eq!(query.len(), 3);
+
+        let header = |name: &str| signed["headers"][name].as_str().unwrap().to_string();
+        let auth = crate::authentication::AuthValues {
+            public_key: header("x-atomic-public-key"),
+            timestamp: header("x-atomic-timestamp").parse().unwrap(),
+            signature: header("x-atomic-signature"),
+            agent_subject: header("x-atomic-agent"),
+            requested_subject: url.to_string(),
+            request: None,
+        };
+        crate::authentication::check_auth_signature(url.as_str(), &auth).unwrap();
+
+        for bad in [
+            json!(["http://team.example", folder, "read", "n-1"]),
+            json!(["https://team.example", folder, "append", "n-1"]),
+            json!(["https://team.example", folder, "read"]),
+        ] {
+            let asked = h.call("accessStatementRequest", &bad.to_string()).await;
+            assert!(asked.is_err(), "{bad}");
+        }
     }
 
     #[tokio::test]

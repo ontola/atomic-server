@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show AtomicCallRefusal, AtomicCallRefused;
 import 'package:atomic_embed/atomic_embed.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -52,30 +54,38 @@ void main() {
     final asked = <List<String>>[];
     final call = MeetingCall(
       call: (m, a) async => 'null',
-      livekitToken: (room, name) async {
-        asked.add([room, name]);
-        return (url: 'wss://lk', token: 'jwt');
+      livekitToken: (meeting, name) async {
+        asked.add([meeting, name]);
+        return (url: 'wss://lk', token: 'jwt', hosted: true);
       },
     );
     await call.start('did:ad:meeting');
     final reply = await ask('livekitToken', [room, 'did:ad:agent:x']);
     expect(asked, [
-      [room, 'did:ad:agent:x'],
+      ['did:ad:meeting', 'did:ad:agent:x'],
     ]);
     expect(
       reply,
-      'window.__atomicReply(7,true,${jsonEncode(jsonEncode({'url': 'wss://lk', 'token': 'jwt'}))})',
+      'window.__atomicReply(7,true,${jsonEncode(jsonEncode({
+            'url': 'wss://lk',
+            'token': 'jwt',
+            'hosted': true
+          }))})',
     );
     call.dispose();
   });
 
-  test('no source, no grant or a failing source: null, peer-to-peer', () async {
-    final sources = <LivekitTokenSource?>[
-      null,
-      (room, name) async => null,
-      (room, name) async => throw StateError('offline'),
+  test('no grant is peer-to-peer, a refusal or a failure is no call', () async {
+    final sources = <(LivekitTokenSource, Object?)>[
+      ((m, n) async => null, null),
+      (
+        (m, n) async =>
+            throw const AtomicCallRefused(AtomicCallRefusal.account),
+        {'refused': 'account'},
+      ),
+      ((m, n) async => throw StateError('offline'), {'refused': 'later'}),
     ];
-    for (final source in sources) {
+    for (final (source, answer) in sources) {
       final call = MeetingCall(
         call: (m, a) async => 'null',
         livekitToken: source,
@@ -83,14 +93,36 @@ void main() {
       await call.start('did:ad:meeting');
       expect(
         await ask('livekitToken', [room, '']),
-        'window.__atomicReply(7,true,${jsonEncode('null')})',
+        'window.__atomicReply(7,true,${jsonEncode(jsonEncode(answer))})',
       );
       call.dispose();
     }
   });
 
+  test('a page cannot make a call that is only for the app', () async {
+    final asked = <String>[];
+    final call = MeetingCall(
+      call: (m, a) async {
+        asked.add(m);
+        return '1';
+      },
+      livekitToken: (m, n) async => null,
+    );
+    await call.start('did:ad:meeting');
+    expect(
+      await ask('accessStatementRequest', ['https://x', 'm', 'read', 'n']),
+      startsWith('window.__atomicReply(7,false,'),
+    );
+    expect(await ask('getAgent', []), 'window.__atomicReply(7,true,"1")');
+    expect(asked, ['getAgent']);
+    call.dispose();
+  });
+
   test('the page tells how the call is carried', () async {
-    final call = MeetingCall(call: (m, a) async => 'null');
+    final call = MeetingCall(
+      call: (m, a) async => 'null',
+      livekitToken: (m, n) async => null,
+    );
     await call.start('did:ad:meeting');
     expect(call.transport, isNull);
     await ask('callTransport', ['livekit']);
@@ -106,7 +138,10 @@ void main() {
     late MeetingCall call;
 
     Future<void> show(WidgetTester tester, {required bool expanded}) async {
-      call = MeetingCall(call: (m, a) async => 'null');
+      call = MeetingCall(
+        call: (m, a) async => 'null',
+        livekitToken: (m, n) async => null,
+      );
       addTearDown(call.dispose);
       await call.start('did:ad:meeting', expanded: expanded);
       await tester.pumpWidget(
@@ -118,7 +153,8 @@ void main() {
     }
 
     for (final expanded in [true, false]) {
-      testWidgets('its buttons have a name and room to touch, '
+      testWidgets(
+          'its buttons have a name and room to touch, '
           '${expanded ? 'full screen' : 'as a tile'}', (tester) async {
         final handle = tester.ensureSemantics();
         await show(tester, expanded: expanded);

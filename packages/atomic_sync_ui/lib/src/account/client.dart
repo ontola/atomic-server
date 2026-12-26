@@ -15,6 +15,14 @@ class AtomicBotCheckRequired extends StateError {
   AtomicBotCheckRequired(super.message);
 }
 
+/// The portal refused a request about a meeting: its HTTP [status], and the
+/// `error_code` it gave, if any. A [StateError] with the portal's own words.
+class AtomicPortalError extends StateError {
+  AtomicPortalError(super.message, this.status, [this.code]);
+  final int status;
+  final String? code;
+}
+
 /// The code in the sign-in email expired, was used or was guessed wrong too
 /// often: only a new email helps. The link in the old one may still work. A
 /// [StateError] with a sentence fit to show.
@@ -548,11 +556,16 @@ class AtomicAccountClient {
   /// account. Null when this portal runs no LiveKit (404, 503) or the session
   /// is not valid (401): the call then goes peer-to-peer. Throws on other
   /// errors and when the portal cannot be reached.
+  ///
+  /// With [access], the signed statement of the server that hosts the meeting,
+  /// the request names the meeting by that instead of [room], and every refusal
+  /// throws an [AtomicPortalError]. [AtomicMeetingAccess] does all of this.
   Future<({String url, String token})?> livekitToken(String room,
-      {String name = ''}) async {
+      {String name = '', Map<String, String>? access}) async {
     final response = await _request('POST', 'meetings/livekit-token',
-        body: {'room': room, 'name': name},
+        body: {..._meeting(room, access), 'name': name},
         timeout: const Duration(seconds: 8));
+    if (access != null) _checkMeeting(response, 'Could not join the call');
     if (const {401, 404, 503}.contains(response.statusCode)) return null;
     final data = _object(response);
     final url = data['url'];
@@ -561,6 +574,91 @@ class AtomicAccountClient {
       throw const FormatException('Invalid account response');
     }
     return (url: url, token: token);
+  }
+
+  static Map<String, dynamic> _meeting(
+          String room, Map<String, String>? access) =>
+      access == null ? {'room': room} : {'access': access};
+
+  void _checkMeeting(http.Response response, String otherwise) {
+    if (response.statusCode < 400) return;
+    Object? code;
+    try {
+      code = (jsonDecode(response.body) as Map)['error_code'];
+    } catch (_) {
+      // Not from the portal itself.
+    }
+    throw AtomicPortalError(_errorOf(response) ?? otherwise,
+        response.statusCode, code is String ? code : null);
+  }
+
+  /// A single-use code for the statement of [livekitToken]'s `access`.
+  Future<String> meetingNonce() async {
+    final response = await _request('POST', 'meetings/nonce',
+        timeout: const Duration(seconds: 8));
+    _checkMeeting(response, 'Could not ask for access');
+    final nonce = _object(response)['nonce'];
+    if (nonce is! String || nonce.isEmpty) {
+      throw const FormatException('Invalid account response');
+    }
+    return nonce;
+  }
+
+  /// Where an encoder (the AV system of a meeting hall) pushes RTMP into the
+  /// call of [room] (see [livekitToken] for the room). A room keeps one
+  /// ingress, so asking again gives the same key; [reset] replaces it with a
+  /// new one. [name] is how the stream shows in the call. Null when this
+  /// portal runs no ingress (404, 503) or the session is not valid (401).
+  /// Throws on other errors, with the portal's own words when it gives them.
+  Future<AtomicMeetingIngress?> meetingIngress(String room,
+      {String name = '',
+      bool reset = false,
+      Map<String, String>? access}) async {
+    final response = await _request('POST', 'meetings/ingress',
+        body: {
+          ..._meeting(room, access),
+          if (name.isNotEmpty) 'name': name,
+          'reset': reset
+        },
+        timeout: const Duration(seconds: 15));
+    if (access == null && const {401, 404, 503}.contains(response.statusCode)) {
+      return null;
+    }
+    _checkMeeting(response, 'Could not set up the stream');
+    return AtomicMeetingIngress.fromJson(_object(response));
+  }
+
+  /// Starts recording the call of [room]: one MP4, and with [live] also a
+  /// broadcast that anyone with [AtomicMeetingRecording.liveUrl] watches,
+  /// and rewinds, while it runs. A recording needs this account in the call;
+  /// a broadcast may also start with only a hall's stream in it (see
+  /// [meetingIngress]). Null when this portal records nothing (404, 503) or
+  /// the session is not valid (401). Throws with the portal's own words when
+  /// it refuses, such as when the meeting is already being recorded.
+  Future<AtomicMeetingRecording?> startMeetingRecording(String room,
+      {bool live = false, Map<String, String>? access}) async {
+    final response = await _request('POST', 'meetings/recording/start',
+        body: {..._meeting(room, access), if (live) 'live': true},
+        timeout: const Duration(seconds: 25));
+    if (access == null && const {401, 404, 503}.contains(response.statusCode)) {
+      return null;
+    }
+    _checkMeeting(response, 'Could not start the recording');
+    return AtomicMeetingRecording.fromJson(_object(response));
+  }
+
+  /// Ends the recording [egressId] that this account started, or with [access]
+  /// (see [livekitToken]) one of that meeting. The MP4 is complete a few
+  /// seconds later; its subtitles follow after a while.
+  Future<void> stopMeetingRecording(String egressId,
+      {Map<String, String>? access}) async {
+    final response = await _request('POST', 'meetings/recording/stop',
+        body: {'egressId': egressId, if (access != null) 'access': access},
+        timeout: const Duration(seconds: 25));
+    if (response.statusCode != 401 || access != null) {
+      _checkMeeting(response, 'Could not stop the recording');
+    }
+    _object(response);
   }
 
   /// The account's AI credits, from the same `ai/status` the web Sync page
@@ -774,14 +872,16 @@ class AtomicAccountClient {
   /// token of a linked device (403).
   Future<void> requestAccountDeletion(String address) async {
     if (!linked) {
-      throw const AtomicAccountDeletionError(AtomicAccountDeletionFailure.signedOut);
+      throw const AtomicAccountDeletionError(
+          AtomicAccountDeletionFailure.signedOut);
     }
     final http.Response response;
     try {
       response = await _request('DELETE', 'account',
           body: {'confirm_email': address.trim()});
     } catch (_) {
-      throw const AtomicAccountDeletionError(AtomicAccountDeletionFailure.offline);
+      throw const AtomicAccountDeletionError(
+          AtomicAccountDeletionFailure.offline);
     }
     final status = response.statusCode;
     if (status >= 200 && status < 300) return;
@@ -1086,4 +1186,64 @@ class AtomicAiUsage {
   }
 
   final List<AtomicAiUsageTotal> models, chats;
+}
+
+/// Where an encoder pushes into a meeting's call: [url] with [streamKey], or
+/// both in one [streamUrl] for encoders that take a single address.
+class AtomicMeetingIngress {
+  const AtomicMeetingIngress(
+      {required this.url, required this.streamKey, required this.streamUrl});
+  final String url;
+  final String streamKey;
+  final String streamUrl;
+
+  factory AtomicMeetingIngress.fromJson(Map<String, dynamic> json) {
+    final url = json['url'], key = json['streamKey'];
+    if (url is! String || key is! String || url.isEmpty || key.isEmpty) {
+      throw const FormatException('Invalid account response');
+    }
+    final whole = json['streamUrl'];
+    return AtomicMeetingIngress(
+        url: url,
+        streamKey: key,
+        streamUrl: whole is String && whole.isNotEmpty
+            ? whole
+            : '${url.replaceFirst(RegExp(r'/+$'), '')}/$key');
+  }
+}
+
+/// A recording that runs: stop it with [egressId]. [mediaUrl] is the MP4
+/// once it ends, [transcriptUrl] its subtitles some time after; a broadcast
+/// also has [liveUrl] (HLS), watchable while it runs and the whole recording
+/// afterwards. [startedAt] is about where the recording's time 0 is.
+class AtomicMeetingRecording {
+  const AtomicMeetingRecording(
+      {required this.egressId,
+      required this.mediaUrl,
+      required this.transcriptUrl,
+      this.liveUrl,
+      this.startedAt});
+  final String egressId;
+  final String mediaUrl;
+  final String transcriptUrl;
+  final String? liveUrl;
+  final DateTime? startedAt;
+
+  factory AtomicMeetingRecording.fromJson(Map<String, dynamic> json) {
+    final id = json['egressId'], media = json['mediaUrl'];
+    if (id is! String || media is! String || id.isEmpty || media.isEmpty) {
+      throw const FormatException('Invalid account response');
+    }
+    final live = json['liveUrl'], at = json['startedAt'];
+    return AtomicMeetingRecording(
+        egressId: id,
+        mediaUrl: media,
+        transcriptUrl: json['transcriptUrl'] is String
+            ? json['transcriptUrl'] as String
+            : '',
+        liveUrl: live is String && live.isNotEmpty ? live : null,
+        startedAt: at is int
+            ? DateTime.fromMillisecondsSinceEpoch(at, isUtc: true)
+            : null);
+  }
 }

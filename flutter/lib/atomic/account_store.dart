@@ -293,6 +293,29 @@ class AccountStore {
     return signInWithAgent(portal: origin.toString(), httpClient: httpClient);
   }
 
+  /// Joins calls as the linked account. With no session saved, or one the
+  /// portal no longer takes, the active agent signs in first.
+  static Future<shared.AtomicMeetingAccess> meetingAccess() async {
+    var provider = defaultPortal;
+    try {
+      provider = '${await portal() ?? defaultPortal}';
+    } catch (_) {}
+    return shared.AtomicMeetingAccess(
+      provider: provider,
+      store: AtomicClient.embedCall,
+      account: () async {
+        await renewExpired();
+        await signInWithAgent();
+        final saved = await read();
+        return saved == null
+            ? null
+            : (shared.AtomicAccountClient(
+                shared.AtomicAccountClient.sessionOrigin(saved).toString())
+              ..restoreSession(saved));
+      },
+    );
+  }
+
   /// What the account client says for a 401.
   @visibleForTesting
   static const expiredMessage = shared.AtomicAccountClient.sessionExpired;

@@ -308,8 +308,8 @@ class WebViewToolBridge implements WebToolBridge, ReviewableBridge {
         'askAssistant',
       }.contains(method)
           ? 'false'
-          : await api.embedCall(
-              method, jsonEncode(request['args'] ?? const []));
+          : await answerEmbedPage(
+              api.embedCall, method, jsonEncode(request['args'] ?? const []));
       reply = 'true,${jsonEncode(answer)}';
     } catch (e) {
       reply = 'false,${jsonEncode('$e')}';
