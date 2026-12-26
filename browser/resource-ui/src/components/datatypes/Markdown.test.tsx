@@ -67,4 +67,18 @@ describe('Markdown links', () => {
     fireEvent.click(link!);
     expect(navigate).not.toHaveBeenCalled();
   });
+
+  // A mention in a Markdown value is a badge that opens what it names, also
+  // for the `atomic:` subjects agents and new resources get (#3276).
+  it.each(['atomic:agent:polle', 'did:ad:agent:polle'])(
+    'opens a mentioned %s from a Markdown value',
+    subject => {
+      renderMarkdown(`Ask [@id="${subject}" label="Polle"] about it.`);
+      clickLink('Polle');
+
+      expect(navigate).toHaveBeenCalledWith(
+        `/show?subject=${encodeURIComponent(subject)}`,
+      );
+    },
+  );
 });
