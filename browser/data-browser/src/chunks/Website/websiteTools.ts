@@ -48,7 +48,7 @@ export function websiteTools(store: Store, drive: string) {
             website: resource.subject,
             checkedPages: Object.keys(check.files),
             status: 'private draft',
-            next: 'Open the website for its preview. Use describe_website and update_website to iterate. Release/export controls are on that page; Publish site / Update site explicitly publishes through configured hosting.',
+            next: 'Open the website for its preview. Use describe_website and update_website to iterate. Only the person can put it online, with the Publish button on that page (Update for later changes); that needs a server that hosts websites.',
           });
         } catch (error) {
           return { error: String(error) };
@@ -72,7 +72,7 @@ export function websiteTools(store: Store, drive: string) {
     }),
     update_website: tool({
       description:
-        'Replace an existing website draft configuration after describe_website. Keep existing page/content references unless the user requested changes. Edit document text and table fields at their sources. Can change colors, typography, CSS layout, routes, selected content, page.sections ordering/column spans/custom classes, page.media gallery images and table.search. Build distinctive compositions with page-layout, span-full, span-half, span-third and section className selectors. Checks the full static export before saving. Does not replace any frozen release or publish publicly. CSS classes: brand, intro, eyebrow, cards, card; semantic header/nav/main/article/section/footer elements. Do not claim browser/visual verification from this tool: it checks export validity only.',
+        'Replace an existing website draft configuration after describe_website. Keep existing page/content references unless the user requested changes. Edit document text and table fields at their sources. Can change colors, typography, CSS layout, routes, selected content, page.sections ordering/column spans/custom classes, page.media gallery images and table.search. Build distinctive compositions with page-layout, span-full, span-half, span-third and section className selectors. Checks the full static export before saving. Does not change the published version or publish publicly. CSS classes: brand, intro, eyebrow, cards, card; semantic header/nav/main/article/section/footer elements. Do not claim browser/visual verification from this tool: it checks export validity only.',
       inputSchema: z.object({
         website: z.string(),
         config: websiteConfigSchema,
@@ -91,7 +91,7 @@ export function websiteTools(store: Store, drive: string) {
           return {
             updated: true,
             checkedPages: Object.keys(check.files),
-            status: 'private draft; existing release unchanged',
+            status: 'private draft; published version unchanged',
           };
         } catch (error) {
           return { error: String(error) };

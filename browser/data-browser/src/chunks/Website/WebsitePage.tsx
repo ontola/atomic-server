@@ -26,12 +26,9 @@ import {
 import {
   buildWebsiteArtifact,
   downloadWebsite,
-  readWebsiteRelease,
-  saveWebsiteRelease,
   selectedSubjects,
 } from './websiteExport';
 import type { WebsiteArtifact } from './renderWebsite';
-import type { HostingUnavailableError } from './hostingClient';
 import { WebsiteHosting } from './WebsiteHosting';
 import { retryDelayMs } from '@helpers/retryBackoff';
 import { WebsitePreview } from './WebsitePreview';
@@ -44,14 +41,8 @@ export function WebsitePage({ resource }: { resource: Resource }) {
   const { askAI } = useAISidebar();
   const [config, setConfig] = useState<WebsiteConfig>();
   const [draft, setDraft] = useState<WebsiteArtifact>();
-  const [release, setRelease] = useState<WebsiteArtifact>();
-  const [hostingOff, setHostingOff] =
-    useState<HostingUnavailableError['reason']>();
-  const reportedReleaseError = useRef('');
   const [inlineArtifact, setInlineArtifact] = useState<WebsiteArtifact>();
-  const [review, setReview] = useState<WebsiteArtifact>();
   const [pagePath, setPagePath] = useState('/');
-  const [showRelease, setShowRelease] = useState(false);
   const [problem, setProblem] = useState('');
   const reportedProblem = useRef('');
   const [busy, setBusy] = useState(false);
@@ -72,29 +63,6 @@ export function WebsitePage({ resource }: { resource: Resource }) {
   const [refreshing, setRefreshing] = useState(true);
   const [document, setDocument] = useState<string>();
   const [addingContent, setAddingContent] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void readWebsiteRelease(store, drive, resource)
-      .then(saved => {
-        if (active) setRelease(saved);
-      })
-      .catch(cause => {
-        if (active && reportedReleaseError.current !== String(cause)) {
-          reportedReleaseError.current = String(cause);
-          store.notifyError(
-            new Error(
-              'Could not load saved website version: ' + String(cause),
-              { cause },
-            ),
-          );
-        }
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [store, drive, resource]);
 
   useEffect(() => {
     let previous: string | undefined;
@@ -284,38 +252,15 @@ export function WebsitePage({ resource }: { resource: Resource }) {
         onClick: designWithAI,
       },
       {
-        id: 'website-prepare',
-        label: 'Prepare release',
-        disabled: !draft || !canWrite || busy || !!problem || !!hostingOff,
-        onClick: () => setReview(draft),
-      },
-      {
-        id: 'website-show-release',
-        label: showRelease ? 'Show draft' : 'Show release',
-        disabled: !release,
-        onClick: () => setShowRelease(value => !value),
-      },
-      {
         id: 'website-download',
         label: 'Download website',
-        disabled: !release || busy,
+        disabled: !draft || refreshing || busy || !!problem,
         onClick: () => {
-          if (release) void perform(() => downloadWebsite(release, store));
+          if (draft) void perform(() => downloadWebsite(draft, store));
         },
       },
     ],
-    [
-      designWithAI,
-      draft,
-      canWrite,
-      busy,
-      problem,
-      hostingOff,
-      release,
-      showRelease,
-      perform,
-      store,
-    ],
+    [designWithAI, draft, canWrite, refreshing, busy, problem, perform, store],
   );
   useCustomContextItems(exportActions);
 
@@ -324,11 +269,10 @@ export function WebsitePage({ resource }: { resource: Resource }) {
       await updateWebsite(store, drive, resource, next);
       setRefresh(n => n + 1);
     });
-  const shown = review ?? (showRelease ? release : draft);
   const currentPage =
     config?.pages.find(page => page.path === pagePath) ?? config?.pages[0];
   const file = `${pagePath.slice(1)}index.html`;
-  const html = shown?.files[file] ?? shown?.files['index.html'];
+  const html = draft?.files[file] ?? draft?.files['index.html'];
 
   return (
     <Workspace>
@@ -337,44 +281,27 @@ export function WebsitePage({ resource }: { resource: Resource }) {
           <h1>{config?.title ?? resource.title}</h1>
         </Title>
         <Row>
-          {!review && !showRelease && (
-            <>
-              <Button subtle disabled={!canWrite} onClick={designWithAI}>
-                <AIIcon aria-hidden /> <span>AI edit</span>
-              </Button>
-              <Button
-                subtle
-                disabled={!draft || busy || !!problem}
-                onClick={() =>
-                  setInlineArtifact(inlineArtifact ? undefined : draft)
-                }
-              >
-                <FaPencil aria-hidden />{' '}
-                <span>{inlineArtifact ? 'Done editing' : 'Page edit'}</span>
-              </Button>
-            </>
-          )}
+          <Button subtle disabled={!canWrite} onClick={designWithAI}>
+            <AIIcon aria-hidden /> <span>AI edit</span>
+          </Button>
+          <Button
+            subtle
+            disabled={!draft || busy || !!problem}
+            onClick={() =>
+              setInlineArtifact(inlineArtifact ? undefined : draft)
+            }
+          >
+            <FaPencil aria-hidden />{' '}
+            <span>{inlineArtifact ? 'Done editing' : 'Page edit'}</span>
+          </Button>
           <WebsiteHosting
             key={resource.subject}
-            project={resource.subject}
-            draft={refreshing ? undefined : draft}
+            resource={resource}
+            draft={draft}
+            // Page edit works on a snapshot, so the draft lags behind until it ends.
+            refreshing={refreshing || inlineEditing}
             draftError={problem}
-            savedDigest={release?.digest}
             canWrite={!!canWrite}
-            secondary={!!review}
-            hostingOff={hostingOff}
-            setHostingOff={setHostingOff}
-            saveRelease={async artifact => {
-              const saved = await saveWebsiteRelease(
-                store,
-                drive,
-                resource,
-                artifact,
-              );
-              setRelease(artifact);
-
-              return saved;
-            }}
           />
         </Row>
       </Header>
@@ -395,43 +322,6 @@ export function WebsitePage({ resource }: { resource: Resource }) {
             Retry preview
           </Button>
         </div>
-      )}
-      {review && (
-        <Review aria-label='Review website release'>
-          <h2>Review release</h2>
-          <p>
-            This freezes the pages shown below. It does not make your website
-            public.
-          </p>
-          <ul>
-            {review.config.pages.map(page => (
-              <li key={page.path}>
-                {page.title}: {page.documents.length} documents,{' '}
-                {page.tables.reduce((n, table) => n + table.rows.length, 0)}{' '}
-                selected rows
-              </li>
-            ))}
-          </ul>
-          <Row>
-            <Button
-              data-website-primary
-              disabled={busy}
-              onClick={() =>
-                perform(async () => {
-                  await saveWebsiteRelease(store, drive, resource, review);
-                  setRelease(review);
-                  setReview(undefined);
-                  setShowRelease(true);
-                })
-              }
-            >
-              Create release
-            </Button>
-            <Button subtle onClick={() => setReview(undefined)}>
-              Cancel
-            </Button>
-          </Row>
-        </Review>
       )}
       <Layout>
         <Controls role='region' aria-label='Website content'>
@@ -516,31 +406,21 @@ export function WebsitePage({ resource }: { resource: Resource }) {
           )}
         </Controls>
         <Preview>
-          {(review || showRelease || (refreshing && draft)) && (
+          {refreshing && draft && (
             <PreviewToolbar>
-              <p>
-                {review
-                  ? 'Release review'
-                  : showRelease
-                    ? 'Frozen release'
-                    : 'Updating preview…'}
-              </p>
+              <p>Updating preview…</p>
             </PreviewToolbar>
           )}
-          {!review &&
-          !showRelease &&
-          inlineArtifact?.project === resource.subject ? (
+          {inlineArtifact?.project === resource.subject ? (
             <WebsiteInlinePreview
               key={`${inlineArtifact.digest}:${pagePath}`}
               artifact={inlineArtifact}
               pagePath={pagePath}
             />
-          ) : html && (showRelease || review) ? (
-            <iframe title='Website preview' sandbox='' srcDoc={html} />
-          ) : html ? (
+          ) : draft && html ? (
             <WebsitePreview
-              key={`${shown!.digest}:${pagePath}`}
-              artifact={shown!}
+              key={`${draft.digest}:${pagePath}`}
+              artifact={draft}
               pagePath={pagePath}
               onNavigate={setPagePath}
             />
@@ -626,13 +506,6 @@ const Preview = styled.div`
     background: white;
   }
 `;
-const Review = styled.section`
-  padding: 1.5rem;
-  margin: 1rem 0;
-  border: 1px solid ${p => p.theme.colors.main};
-  border-radius: 12px;
-`;
-
 const Header = styled.header`
   button,
   a {

@@ -1,6 +1,5 @@
 import {
   hostingRequest,
-  HostingUnavailableError,
   type HostingStatus,
   type WebsitePackage,
 } from './hostingClient';
@@ -307,7 +306,7 @@ export async function buildWebsiteArtifact(
   };
 }
 
-/** Stores a PRIVATE export. Public activation belongs to the hosting API. */
+/** Uploads a PRIVATE version. Public activation belongs to the hosting API. */
 export async function saveWebsiteRelease(
   store: Store,
   drive: string,
@@ -317,12 +316,12 @@ export async function saveWebsiteRelease(
   await assertPrivateWebsiteParent(store, resource.subject);
   const agent = store.getAgent();
   if (!agent || !(await resource.canWrite(agent.subject)))
-    throw new Error('You cannot create a release for this website.');
+    throw new Error('You do not have the rights to publish this website.');
   if (
     artifact.project !== resource.subject ||
     (await artifactDigest(artifact.files, artifact.assets)) !== artifact.digest
   )
-    throw new Error('Release does not match the reviewed website artifact.');
+    throw new Error('The website to publish does not match its draft.');
   await readWebsite(store, drive, resource);
   await uploadWebsiteAssets(store, resource.subject, artifact.assets);
 
@@ -347,39 +346,6 @@ export async function saveWebsiteRelease(
     },
   );
 }
-export async function readWebsiteRelease(
-  store: Store,
-  drive: string,
-  resource: Resource,
-): Promise<WebsiteArtifact | undefined> {
-  const status = await hostingRequest<HostingStatus>(
-    store,
-    resource.subject,
-  ).catch(error => {
-    // An older release can still be stored in the drive itself.
-    if (error instanceof HostingUnavailableError) return undefined;
-    throw error;
-  });
-  const latest = status?.state?.deployments.at(-1);
-
-  if (latest) {
-    const pkg = await hostingRequest<WebsitePackage>(
-      store,
-      resource.subject,
-      `/preview/${latest}`,
-    );
-    if (pkg.metadata)
-      return readWebsiteVersion(store, resource.subject, latest);
-  }
-
-  const { terms } = await readWebsite(store, drive, resource);
-  const subject = websiteTermValue(resource, terms, 'release');
-  if (typeof subject !== 'string') return undefined;
-  const release = await store.getResource(subject);
-
-  return readWebsiteExport(store, drive, release, resource.subject);
-}
-
 export async function readWebsiteVersion(
   store: Store,
   project: string,

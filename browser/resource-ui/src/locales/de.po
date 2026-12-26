@@ -98,7 +98,6 @@ msgstr "KI-Agenten"
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
@@ -5695,6 +5694,7 @@ msgstr "Wird gelesen"
 msgid "Config"
 msgstr "Konfiguration"
 
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Update"
 msgstr "Aktualisieren"
@@ -6966,26 +6966,6 @@ msgstr "Die Verfügbarkeit von Bearbeitungsplätzen für dieses Laufwerk ist unb
 msgid "Preparing invite…"
 msgstr "Einladung wird vorbereitet …"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Prepare release"
-msgstr "Veröffentlichung vorbereiten"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Create release"
-msgstr "Veröffentlichung erstellen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Review release"
-msgstr "Veröffentlichung prüfen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "This freezes the pages shown below. It does not make your website public."
-msgstr "Dies friert die unten angezeigten Seiten ein. Deine Website wird dadurch nicht öffentlich."
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Review website release"
-msgstr "Website-Veröffentlichung prüfen"
-
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Page"
@@ -6995,24 +6975,7 @@ msgstr "Seite"
 msgid "Add a document"
 msgstr "Dokument hinzufügen"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Show draft"
-msgstr "Entwurf anzeigen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Show release"
-msgstr "Veröffentlichung anzeigen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Release review"
-msgstr "Veröffentlichungsprüfung"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Frozen release"
-msgstr "Eingefrorene Veröffentlichung"
-
 #: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/chunks/Website/WebsitePreview.tsx
 msgid "Website preview"
 msgstr "Website-Vorschau"
@@ -7095,33 +7058,20 @@ msgstr "Website herunterladen"
 
 #: ../data-browser/src/chunks/Plugins/NewPluginButton.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Publishing…"
 msgstr "Wird veröffentlicht …"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Update site"
-msgstr "Website aktualisieren"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Publish site"
-msgstr "Website veröffentlichen"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Previous version"
 msgstr "Vorherige Version"
 
 #. 0: app.version
-#. 0: status.state!.deployments.indexOf(entry.deployment) + 1
+#. 0: deployments.indexOf(entry.deployment) + 1
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Version {0}"
 msgstr "Version {0}"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "View site"
-msgstr "Website ansehen"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Hosted on your Atomic Server. Updates publish the current draft."
@@ -7177,30 +7127,6 @@ msgstr "Website-Hostingstatus konnte nicht geladen werden: {0}"
 msgid "Website preview assets failed: {0}"
 msgstr "Dateien der Website-Vorschau konnten nicht geladen werden: {0}"
 
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Up to date"
-msgstr "Aktuell"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Cannot check changes"
-msgstr "Änderungen können nicht geprüft werden"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Checking changes…"
-msgstr "Änderungen werden geprüft …"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "All changes are published"
-msgstr "Alle Änderungen sind veröffentlicht"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Unpublished changes"
-msgstr "Unveröffentlichte Änderungen"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Not published yet"
-msgstr "Noch nicht veröffentlicht"
-
 #. 0: new Date(artifact.createdAt).toLocaleString()
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
 msgid "Saved version · {0}"
@@ -7225,10 +7151,6 @@ msgstr "Gespeicherte Vorschau wird geladen …"
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Website content"
 msgstr "Website-Inhalt"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Could not load saved website version: "
-msgstr "Gespeicherte Website-Version konnte nicht geladen werden: "
 
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Updating preview…"
@@ -7794,7 +7716,9 @@ msgstr "An <0/> angeheftet"
 
 #. 0: pending.release.url
 #. 0: amount
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
 msgstr "von {0}"
@@ -8669,6 +8593,7 @@ msgid "Unpublish"
 msgstr "Veröffentlichung aufheben"
 
 #: ../data-browser/src/chunks/FormBuilder/PublishToggle.tsx
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Publish"
 msgstr "Veröffentlichen"
 
@@ -9381,11 +9306,13 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Verbinde in den Synchronisierungseinstellungen einen Server oder betreibe selbst einen, um es zu teilen."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Cloud Server erhalten"
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Open Sync settings"
 msgstr "Synchronisierungseinstellungen öffnen"
 
@@ -10388,7 +10315,7 @@ msgstr "Als <0/> verwendet. Die URLs werden zur Laufzeit erstellt. Gib daher an,
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} Ereignisse in der Warteschlange. Sie bleiben während der Prüfung gespeichert."
 
-#. 0: index + 1; 1: id === status.state?.active ? ' (live)' \\: ''
+#. 0: index + 1; 1: id === live ? ' (live)' \\: ''
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Version {0} {1}"
 msgstr "Version {0} {1}"
@@ -10404,11 +10331,6 @@ msgstr "Veröffentlichungsverlauf"
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Restore version"
 msgstr "Version wiederherstellen"
-
-#. 0: page.title; 1: page.documents.length; 2: ' '; 3: page.tables.reduce((n, table) => n + table.rows.length, 0); 4: ' '
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "{0}: {1} documents,{2} {3}{4} selected rows"
-msgstr "{0}: {1} Dokumente,{2} {3}{4} ausgewählte Zeilen"
 
 #: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
 msgid "Loading document editor…"
@@ -18825,11 +18747,7 @@ msgstr "Sie ist weder auf diesem Gerät noch auf dem Server. Möglicherweise wur
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Sie ist nicht auf diesem Gerät, und ihr Laufwerk hat keinen Server, der gefragt werden kann. Möglicherweise wurde sie gelöscht, oder ein anderes Gerät muss sie noch synchronisieren."
 
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
-msgstr "Kein Server hostet dieses Laufwerk, daher kann diese Website nicht veröffentlicht werden. Du kannst sie weiterhin bearbeiten und in der Vorschau ansehen."
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
 msgstr "Das Veröffentlichen von Websites ist auf diesem Server nicht eingeschaltet. Du kannst diese Website weiterhin bearbeiten und in der Vorschau ansehen."
 
@@ -18884,3 +18802,43 @@ msgstr "Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an."
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not sign in with the code. Try again."
 msgstr "Die Anmeldung mit dem Code ist fehlgeschlagen. Versuche es erneut."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Website updated"
+msgstr "Website aktualisiert"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Online"
+msgstr "Online"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Your website is online"
+msgstr "Deine Website ist online"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "QR code for the website link"
+msgstr "QR-Code für den Link zur Website"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Changes you make stay private until you click Update."
+msgstr "Deine Änderungen bleiben privat, bis du auf „Aktualisieren“ klickst."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Anyone with this link can open it."
+msgstr "Jeder mit diesem Link kann sie öffnen."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "An older version"
+msgstr "Eine ältere Version"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Put your website online"
+msgstr "Bring deine Website online"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "A website needs a server that is always on. This drive has no server yet, so nobody else can open your website."
+msgstr "Eine Website braucht einen Server, der immer läuft. Dieses Laufwerk hat noch keinen Server, daher kann niemand sonst deine Website öffnen."
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Connect or self-host a server in Sync settings to publish it."
+msgstr "Verbinde in den Synchronisierungseinstellungen einen Server oder betreibe selbst einen, um sie zu veröffentlichen."

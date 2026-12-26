@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { before, expandAdvancedMenu } from './test-utils';
+import { before } from './test-utils';
+import { publishWebsite } from './website-publish';
 
 test('selected private image renders in a published gallery', async ({
   page,
@@ -37,18 +38,7 @@ test('selected private image renders in a published gallery', async ({
   await expect
     .poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBe(1);
-  await page.getByRole('button', { name: 'Publish site', exact: true }).click();
-  await expect(
-    page.getByRole('button', { name: 'Up to date', exact: true }),
-  ).toBeDisabled();
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expandAdvancedMenu(page);
-  const popupPromise = page.waitForEvent('popup');
-  await page.getByTestId('menu-item-website-view').click();
-  const popup = await popupPromise;
-  await popup.waitForLoadState();
-  const target = new URL(popup.url());
-  await popup.close();
+  const target = await publishWebsite(page);
   const response = await request.get(`http://127.0.0.1:${target.port}/`, {
     headers: { Host: target.host },
   });

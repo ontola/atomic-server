@@ -506,9 +506,14 @@ Website publication state: browser coverage verifies unchanged output after publ
 and reload, pending document edits, and pending changes after rollback. Unit tests
 compare page bytes and image hashes, including removed files and entry ordering.
 
-Website hosting not available: `WebsiteHosting.test.tsx` covers a drive without a
-server (no request at all) and a server without `ATOMIC_WEBSITE_ORIGIN`: no toast,
-and a plain line in place. A 503 still reports an error.
+Website publishing button: `WebsiteHosting.test.tsx` covers Publish (one click, then
+a dialog with the link), Online, Update, a draft that is still being rebuilt, a
+reader without write rights, the conflict refusal, unpublish and a history entry
+for a version the server dropped. For a drive without a server (no request until
+Publish is clicked) and a server without `ATOMIC_WEBSITE_ORIGIN` it checks the
+explanation, and that Cloud Server is offered only when the account service says
+`website_hosting: true`, with a price only when it names one. A 503 still reports
+an error. `accountProviders.test.ts` checks that both come from one request.
 
 Website error recovery: Chromium verifies an unreadable selected image emits the
 Store toast and console error, replaces the loading placeholder, disables publication,
@@ -532,11 +537,12 @@ Unit tests cover gallery/File-cell image packaging, unselected relationship
 exclusion, media limits, reference reload persistence and batch row save failures.
 
 Website publishing UX follow-up (2026-09-15): the Chromium publishing E2E now
-uses one-click Publish site / Update site, checks a single primary action and no
-manual status refresh control, and verifies a failed hosting request reaches the
+uses one-click Publish / Update and the link in the dialog, checks a single primary
+action and no manual status refresh control, and verifies a failed hosting request reaches the
 standard Store error pipeline (visible toast plus console error). Desktop/mobile
-screenshots exercise the preview-first layout. Existing document/export and
-Assistant design scenarios retain coverage behind the collapsed export controls.
+screenshots exercise the preview-first layout. The document and
+Assistant design scenarios publish the same way; the Assistant one reads the published
+files back and checks that private rows and fields are not in them.
 
 Self-hosted website publication (2026-09-15): `atomic_lib` website tests cover
 bounded packages, unsafe paths, content identity, private upload, activation,
@@ -544,7 +550,7 @@ stale revisions, rollback and unpublish. The Actix website HTTP test uses a real
 DB and signed requests to check private preview, anonymous refusal, customer
 hosts excluding API routes, and drive-root publication authority. The opt-in
 `website-publishing.spec.ts` ran on an isolated node with WEBSITE_HOSTING_E2E=1:
-Chromium completed private document -> release -> upload/review -> publish,
+Chromium completed private document -> publish,
 an independent signed-out browser read, draft isolation, republish, rollback
 and unpublish (1 passed, 7.7s). No model API or cloud service is mocked into this
 publication path. `hostingClient.test.ts` checks trusted-origin signing, no key
@@ -555,7 +561,7 @@ Website composition and snapshot views: the focused website/FrameBridge set has
 16 passing tests, including invalid layout references and a host that refuses
 non-snapshot operations and foreign frames. `website.spec.ts` exercises a two-page
 Assistant-authored document/table site, real FrameBridge search, no-results state,
-navigation, source inline edits and frozen release persistence (2 passed, 19.2s).
+navigation, source inline edits and an unchanged published version (2 passed, 19.2s).
 `website-export.spec.ts` takes WEBSITE_EXPORT_URL pointing at the actual extracted
 archive; navigation, search and mobile width pass with non-site requests blocked
 and Atomic stopped (1 passed, 807ms). It skips without that explicit fixture.
@@ -566,7 +572,7 @@ Inline website editing (2026-09-13): `websiteInlineEditing.test.ts` adds four
 passing boundary tests (12 website unit tests total): current selection, source
 rights/private ancestry, text type, changed source value and pending-save failure.
 The website Assistant E2E now uses the real shared `@tomic/edit-mode` controls,
-checks original-record writes, field clearing, reload and frozen release output.
+checks original-record writes, field clearing, reload and the published version.
 The model is scripted; rich-text inline editing and arbitrary plugin HTML are
 outside this coverage. Source stale-value detection is optimistic client-side.
 
@@ -574,8 +580,8 @@ Website prototype (2026-09-12): `chunks/Website/renderWebsite.test.ts` has eight
 focused passing tests for rich-text escaping, rejected media/active links,
 path/CSS validation, portable HTML, grid output, deterministic hashes, inherited
 private permissions and pending-save refusal. `e2e/tests/website.spec.ts` has two
-passing Chromium cases (1 worker, 16.6s): document-to-website preview, release
-review/download, independent drafts and reload; actual Assistant tools with a
+passing Chromium cases (1 worker, 16.6s): document-to-website preview, publish
+and download, independent drafts and reload; actual Assistant tools with a
 scripted model, existing table binding, design updates and omitted private data.
 This is private authoring/static export coverage, not public SaaS publication or
 live-model quality. See `planning/assistant-websites.md` for limits.

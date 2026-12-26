@@ -59,9 +59,9 @@ test('opening Edit with AI preserves the preview document', async ({
   const actionIds = allIds.filter(id => !alwaysShown.includes(id ?? ''));
 
   expect(
-    actionIds.slice(0, 7).every(id => id?.startsWith('menu-item-website-')),
+    actionIds.slice(0, 4).every(id => id?.startsWith('menu-item-website-')),
   ).toBe(true);
-  expect(actionIds.slice(7).some(id => id === 'menu-item-trash')).toBe(true);
+  expect(actionIds.slice(4).some(id => id === 'menu-item-trash')).toBe(true);
   await expect(page.getByTestId('menu-item-view')).toHaveCount(0);
   await expect(page.getByTestId('menu-item-data').locator('svg')).toHaveCount(
     1,

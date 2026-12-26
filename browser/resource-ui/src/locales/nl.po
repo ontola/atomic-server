@@ -98,7 +98,6 @@ msgstr "AI-agenten"
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
@@ -5698,6 +5697,7 @@ msgstr "Lezen"
 msgid "Config"
 msgstr "Configuratie"
 
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Update"
 msgstr "Bijwerken"
@@ -6969,26 +6969,6 @@ msgstr "Beschikbaarheid van bewerkersplaatsen voor deze drive is niet beschikbaa
 msgid "Preparing invite…"
 msgstr "Uitnodiging voorbereiden…"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Prepare release"
-msgstr "Release voorbereiden"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Create release"
-msgstr "Release maken"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Review release"
-msgstr "Release beoordelen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "This freezes the pages shown below. It does not make your website public."
-msgstr "Hiermee leg je de onderstaande pagina's vast. Je website wordt hierdoor niet openbaar."
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Review website release"
-msgstr "Websiterelease beoordelen"
-
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Page"
@@ -6998,24 +6978,7 @@ msgstr "Pagina"
 msgid "Add a document"
 msgstr "Een document toevoegen"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Show draft"
-msgstr "Concept tonen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Show release"
-msgstr "Release tonen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Release review"
-msgstr "Releasebeoordeling"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Frozen release"
-msgstr "Vastgelegde release"
-
 #: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/chunks/Website/WebsitePreview.tsx
 msgid "Website preview"
 msgstr "Websitevoorbeeld"
@@ -7098,33 +7061,20 @@ msgstr "Website downloaden"
 
 #: ../data-browser/src/chunks/Plugins/NewPluginButton.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Publishing…"
 msgstr "Publiceren…"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Update site"
-msgstr "Site bijwerken"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Publish site"
-msgstr "Site publiceren"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Previous version"
 msgstr "Vorige versie"
 
 #. 0: app.version
-#. 0: status.state!.deployments.indexOf(entry.deployment) + 1
+#. 0: deployments.indexOf(entry.deployment) + 1
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Version {0}"
 msgstr "Versie {0}"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "View site"
-msgstr "Site bekijken"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Hosted on your Atomic Server. Updates publish the current draft."
@@ -7180,30 +7130,6 @@ msgstr "Kan hostingstatus van website niet laden: {0}"
 msgid "Website preview assets failed: {0}"
 msgstr "Bestanden voor websitevoorbeeld mislukt: {0}"
 
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Up to date"
-msgstr "Bijgewerkt"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Cannot check changes"
-msgstr "Kan wijzigingen niet controleren"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Checking changes…"
-msgstr "Wijzigingen controleren…"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "All changes are published"
-msgstr "Alle wijzigingen zijn gepubliceerd"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Unpublished changes"
-msgstr "Niet-gepubliceerde wijzigingen"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Not published yet"
-msgstr "Nog niet gepubliceerd"
-
 #. 0: new Date(artifact.createdAt).toLocaleString()
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
 msgid "Saved version · {0}"
@@ -7228,10 +7154,6 @@ msgstr "Opgeslagen voorbeeld laden…"
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Website content"
 msgstr "Website-inhoud"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Could not load saved website version: "
-msgstr "Kan opgeslagen websiteversie niet laden: "
 
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Updating preview…"
@@ -7797,7 +7719,9 @@ msgstr "Vastgemaakt aan <0/>"
 
 #. 0: pending.release.url
 #. 0: amount
+#. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
 msgstr "van {0}"
@@ -8672,6 +8596,7 @@ msgid "Unpublish"
 msgstr "Publicatie intrekken"
 
 #: ../data-browser/src/chunks/FormBuilder/PublishToggle.tsx
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Publish"
 msgstr "Publiceren"
 
@@ -9384,11 +9309,13 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Verbind of host zelf een server via Synchronisatie-instellingen om dit te delen."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Een Cloud Server nemen"
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Open Sync settings"
 msgstr "Synchronisatie-instellingen openen"
 
@@ -10391,7 +10318,7 @@ msgstr "Gebruikt als <0/>. De URL's worden tijdens uitvoering opgebouwd, dus gee
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} gebeurtenissen in wachtrij. Ze blijven opgeslagen terwijl ze op beoordeling wachten."
 
-#. 0: index + 1; 1: id === status.state?.active ? ' (live)' \\: ''
+#. 0: index + 1; 1: id === live ? ' (live)' \\: ''
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Version {0} {1}"
 msgstr "Versie {0} {1}"
@@ -10407,11 +10334,6 @@ msgstr "Publicatiegeschiedenis"
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Restore version"
 msgstr "Versie herstellen"
-
-#. 0: page.title; 1: page.documents.length; 2: ' '; 3: page.tables.reduce((n, table) => n + table.rows.length, 0); 4: ' '
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "{0}: {1} documents,{2} {3}{4} selected rows"
-msgstr "{0}: {1} documenten,{2} {3}{4} geselecteerde rijen"
 
 #: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
 msgid "Loading document editor…"
@@ -18828,11 +18750,7 @@ msgstr "De pagina staat niet op dit apparaat en ook niet op de server. Misschien
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "De pagina staat niet op dit apparaat en de drive is niet verbonden met een server. Misschien is de pagina verwijderd, of moet een ander apparaat die nog synchroniseren."
 
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
-msgstr "Deze drive staat niet op een server, dus deze website kan niet gepubliceerd worden. Je kunt hem wel bewerken en bekijken."
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
 msgstr "Websites publiceren staat niet aan op deze server. Je kunt deze website wel bewerken en bekijken."
 
@@ -18887,3 +18805,43 @@ msgstr "Deze code werkt niet meer. Vraag een nieuwe e-mail aan."
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not sign in with the code. Try again."
 msgstr "Inloggen met de code is niet gelukt. Probeer het opnieuw."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Website updated"
+msgstr "Website bijgewerkt"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Online"
+msgstr "Online"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Your website is online"
+msgstr "Je website staat online"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "QR code for the website link"
+msgstr "QR-code voor de link naar de website"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Changes you make stay private until you click Update."
+msgstr "Wijzigingen blijven privé tot je op Bijwerken klikt."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Anyone with this link can open it."
+msgstr "Iedereen met deze link kan de website openen."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "An older version"
+msgstr "Een oudere versie"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Put your website online"
+msgstr "Zet je website online"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "A website needs a server that is always on. This drive has no server yet, so nobody else can open your website."
+msgstr "Een website heeft een server nodig die altijd aanstaat. Deze drive heeft nog geen server, dus niemand anders kan je website openen."
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Connect or self-host a server in Sync settings to publish it."
+msgstr "Verbind een server of host er zelf een via Synchronisatie-instellingen om de website te publiceren."

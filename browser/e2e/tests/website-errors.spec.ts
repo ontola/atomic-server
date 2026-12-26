@@ -36,7 +36,7 @@ test('unreadable website content reports an error, stops loading and recovers', 
   ).toBeVisible();
   await expect(page.getByText('Preparing preview…')).toHaveCount(0);
   await expect(
-    page.getByRole('button', { name: 'Publish site', exact: true }),
+    page.getByRole('button', { name: 'Publish', exact: true }),
   ).toBeDisabled();
   await expect
     .poll(() => errors.some(error => error.includes('Website preview failed:')))
@@ -62,7 +62,7 @@ test('unreadable website content reports an error, stops loading and recovers', 
     await updateWebsite(store, store.getDrive()!, resource, config);
   }, subject);
   await expect(
-    page.getByRole('button', { name: 'Publish site', exact: true }),
+    page.getByRole('button', { name: 'Publish', exact: true }),
   ).toBeEnabled();
   await expect(
     page.getByRole('button', { name: 'Retry preview', exact: true }),
@@ -128,7 +128,7 @@ test('hosting status failures are logged and clear after reconnecting', async ({
  * and the page used to treat the two the same. `store.getResource` gives up
  * after its own 10s settle timeout, which a loaded machine reaches, and one
  * such read left the website unpublishable for as long as the tab stayed open:
- * `problem` disables Prepare release, Page edit and Publish site, and nothing
+ * `problem` disables Page edit and Publish, and nothing
  * asked again, because the subscription that would has to make the same read to
  * register itself.
  */
@@ -181,7 +181,7 @@ test('a preview that failed on a slow read comes back without being asked', asyn
   expect(failures).toBeGreaterThan(0);
   // Nobody clicks Retry preview: the product must ask again by itself.
   await expect(
-    page.getByRole('button', { name: 'Publish site', exact: true }),
+    page.getByRole('button', { name: 'Publish', exact: true }),
   ).toBeEnabled({ timeout: 45_000 });
   await expect(
     page.getByRole('button', { name: 'Retry preview', exact: true }),

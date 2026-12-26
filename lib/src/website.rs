@@ -102,10 +102,65 @@ pub fn project_id(subject: &str) -> String {
     // 160 bits fits in a DNS label. The bound full subject is checked on writes.
     blake3::hash(subject.as_bytes()).to_hex()[..40].to_string()
 }
+/// Readable part of a website's public host name: lowercase ASCII letters, digits and
+/// single hyphens, at most 40 characters.
+pub fn address_slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.chars().flat_map(char::to_lowercase) {
+        // A combining accent belongs to the letter before it.
+        if ('\u{300}'..='\u{36f}').contains(&c) {
+            continue;
+        }
+        let part = match c {
+            'a'..='z' | '0'..='9' => {
+                out.push(c);
+                continue;
+            }
+            'à'..='å' => "a",
+            'ç' => "c",
+            'è'..='ë' => "e",
+            'ì'..='ï' => "i",
+            'ñ' => "n",
+            'ò'..='ö' | 'ø' => "o",
+            'ù'..='ü' => "u",
+            'ý' | 'ÿ' => "y",
+            'æ' => "ae",
+            'œ' => "oe",
+            'ß' => "ss",
+            _ if out.is_empty() || out.ends_with('-') => "",
+            _ => "-",
+        };
+        out.push_str(part);
+    }
+    out.truncate(40);
+    match out.trim_end_matches('-') {
+        "" => "site".into(),
+        slug => slug.into(),
+    }
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn address_slugs_are_dns_safe() {
+        for (name, slug) in [
+            ("Bakery", "bakery"),
+            ("  Café -- Zoë & Co. ", "cafe-zoe-co"),
+            ("Cafe\u{301}", "cafe"),
+            ("Straße 12", "strasse-12"),
+            ("", "site"),
+            ("日本語", "site"),
+        ] {
+            assert_eq!(address_slug(name), slug, "{name}");
+        }
+        assert_eq!(address_slug(&"a".repeat(90)).len(), 40);
+        // Cutting at 40 characters does not leave a hyphen at the end.
+        assert_eq!(
+            address_slug(&format!("{} b", "a".repeat(39))),
+            "a".repeat(39)
+        );
+    }
     #[test]
     fn packages_are_bounded_and_content_addressed() {
         let mut p = WebsitePackage {

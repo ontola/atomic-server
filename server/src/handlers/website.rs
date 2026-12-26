@@ -11,6 +11,7 @@ use actix_web::{
 };
 use atomic_lib::{
     agents::ForAgent,
+    db::website::WebsiteState,
     hierarchy::check_write,
     website::{project_id, WebsitePackage, MAX_BYTES},
     Storelike,
@@ -68,23 +69,28 @@ fn base_origin(state: &AppState) -> AtomicServerResult<url::Url> {
     }
     Ok(url)
 }
-fn public_url(state: &AppState, project: &str) -> AtomicServerResult<String> {
+/// The readable address once the website has one, otherwise the one derived from its subject.
+fn public_url(
+    state: &AppState,
+    project: &str,
+    website: Option<&WebsiteState>,
+) -> AtomicServerResult<String> {
     let mut url = base_origin(state)?;
-    url.set_host(Some(&format!(
-        "{}.{}",
-        project_id(project),
-        url.host_str().unwrap()
-    )))
-    .map_err(|e| AtomicServerError::bad_request(e.to_string()))?;
+    let label = website
+        .and_then(|w| w.label.clone())
+        .unwrap_or_else(|| project_id(project));
+    url.set_host(Some(&format!("{label}.{}", url.host_str().unwrap())))
+        .map_err(|e| AtomicServerError::bad_request(e.to_string()))?;
     Ok(url.to_string())
 }
+/// Returns who asks and the website's current name.
 async fn authorize(
     state: &AppState,
     req: &HttpRequest,
     ctx: &RequestContext,
     body: &[u8],
     query: &ProjectQuery,
-) -> AtomicServerResult<ForAgent> {
+) -> AtomicServerResult<(ForAgent, String)> {
     base_origin(state)?;
     if query.project.is_empty()
         || query.drive.is_empty()
@@ -120,6 +126,10 @@ async fn authorize(
         .get_resource(&query.project.as_str().into())
         .await?;
     check_write(&state.store, &resource, &agent).await?;
+    let name = resource
+        .get(atomic_lib::urls::NAME)
+        .map(|name| name.to_string())
+        .unwrap_or_default();
     if let Some(binding) = state.store.website_state(&project_id(&query.project))? {
         if binding.project != query.project || binding.drive != query.drive {
             return Err(AtomicServerError::bad_request("Website hosting belongs to a different drive. Transfer hosting explicitly before changing this binding."));
@@ -128,7 +138,7 @@ async fn authorize(
     let mut seen = std::collections::HashSet::new();
     for _ in 0..64 {
         if resource.get_subject() == drive.get_subject() {
-            return Ok(agent);
+            return Ok((agent, name));
         }
         if !seen.insert(resource.get_subject().to_string()) {
             break;
@@ -142,11 +152,13 @@ async fn authorize(
 fn response(
     state: &AppState,
     project: &str,
-    value: Option<atomic_lib::db::website::WebsiteState>,
+    value: Option<WebsiteState>,
 ) -> AtomicServerResult<HttpResponse> {
     Ok(HttpResponse::Ok()
         .insert_header((header::CACHE_CONTROL, "no-store"))
-        .json(serde_json::json!({"url":public_url(state, project)?, "state":value})))
+        .json(
+            serde_json::json!({"url":public_url(state, project, value.as_ref())?, "state":value}),
+        ))
 }
 pub async fn status(
     state: web::Data<AppState>,
@@ -176,7 +188,7 @@ pub async fn upload(
         .store
         .website_upload(&query.project, &query.drive, &body)
         .await?;
-    Ok(HttpResponse::Ok().insert_header((header::CACHE_CONTROL, "no-store")).json(serde_json::json!({"url":public_url(&state, &query.project)?, "state":value, "deployment":body.id()?})))
+    Ok(HttpResponse::Ok().insert_header((header::CACHE_CONTROL, "no-store")).json(serde_json::json!({"url":public_url(&state, &query.project, Some(&value))?, "state":value, "deployment":body.id()?})))
 }
 pub async fn asset_upload(
     state: web::Data<AppState>,
@@ -222,12 +234,13 @@ pub async fn activate(
     raw: web::Bytes,
 ) -> AtomicServerResult<HttpResponse> {
     let body: Activate = crate::helpers::parse_json(&raw)?;
-    let agent = authorize(&state, &req, &ctx, &raw, &query).await?;
+    let (agent, name) = authorize(&state, &req, &ctx, &raw, &query).await?;
     let value = state.store.website_activate(
         &project_id(&query.project),
         body.expected_revision,
         body.deployment.clone(),
         &agent.to_string(),
+        &name,
     )?;
     match value {
         Some(value) => response(&state, &query.project, Some(value)),
@@ -318,11 +331,18 @@ async fn serve(state: web::Data<AppState>, req: HttpRequest) -> AtomicServerResu
         .get(header::HOST)
         .and_then(|h| h.to_str().ok())
         .unwrap_or("");
-    let id = website_host(host, state.config.opts.website_origin.as_deref().unwrap())
+    let label = website_host(host, state.config.opts.website_origin.as_deref().unwrap())
         .unwrap_or_default();
-    if id.len() != 40 || !id.bytes().all(|b| b.is_ascii_hexdigit()) {
+    // A readable label always has a hyphen, so it never looks like a project id.
+    // Project id addresses keep working: they were shared before labels existed.
+    let id = if label.len() == 40 && label.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(label)
+    } else {
+        state.store.website_id_for_label(&label)?
+    };
+    let Some(id) = id else {
         return Ok(HttpResponse::NotFound().finish());
-    }
+    };
     let path = req.path().trim_start_matches('/');
     let path = if path.is_empty() || path.ends_with('/') {
         format!("{path}index.html")
@@ -502,7 +522,11 @@ mod tests {
         }
         let uploaded: serde_json::Value = test::read_body_json(result).await;
         let id = uploaded["deployment"].as_str().unwrap();
-        let host = format!("{}.sites.localhost:9883", project_id(&f.plugin));
+        let project = project_id(&f.plugin);
+        let host = format!("{project}.sites.localhost:9883");
+        let label = format!("website-{}", &project[..6]);
+        let readable = format!("{label}.sites.localhost:9883");
+        assert_eq!(uploaded["url"], format!("http://{host}/"));
         let before = test::call_service(
             &app,
             test::TestRequest::get()
@@ -540,6 +564,39 @@ mod tests {
         .await;
         assert!(live.status().is_success());
         let live: serde_json::Value = test::read_body_json(live).await;
+        assert_eq!(live["url"], format!("http://{readable}/"));
+        assert_eq!(live["state"]["label"], label);
+        let current = test::call_service(&app, signed(&state, &status).to_request()).await;
+        let current: serde_json::Value = test::read_body_json(current).await;
+        assert_eq!(current["url"], live["url"]);
+        let again = test::call_service(
+            &app,
+            signed(&state, &upload)
+                .method(Method::POST)
+                .set_json(&package)
+                .to_request(),
+        )
+        .await;
+        let again: serde_json::Value = test::read_body_json(again).await;
+        assert_eq!(again["url"], live["url"]);
+        for (other, status) in [
+            (&readable, 200),
+            (&"website-000000.sites.localhost:9883".to_string(), 404),
+            (&"sites.localhost:9883".to_string(), 404),
+        ] {
+            let page = test::call_service(
+                &app,
+                test::TestRequest::get()
+                    .uri("/")
+                    .insert_header(("Host", other.clone()))
+                    .to_request(),
+            )
+            .await;
+            assert_eq!(page.status(), status, "{other}");
+            if status == 200 {
+                assert_eq!(test::read_body(page).await, "<h1>Bakery</h1>");
+            }
+        }
         let stale = test::call_service(
             &app,
             signed(&state, &activate)

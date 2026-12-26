@@ -32,7 +32,10 @@ drive root, whereas source editing can be delegated more narrowly.
   actions, alongside Design with AI and View site. Publish / Update site is the
   only persistent main action. Hosting status refreshes automatically.
 - [ ] Managed SaaS adapter, account/drive ownership proof, object storage and serving.
-- [ ] Production capacity measurements, garbage collection and richer assets.
+- [x] Readable public address (`<name>-<start of project id>`), fixed at the first
+  activation; the old project-id address keeps working.
+- [x] Retention: the newest 20 deployments and always the active one.
+- [ ] Production capacity measurements and richer assets.
 
 The adapter stores code files and a version-2 manifest as immutable BLAKE3 blobs
 through the configured blob backend (local storage or internal S3). The manifest
@@ -47,9 +50,12 @@ Identical exports reuse a manifest hash, regardless of when the editor saved the
 Website versions are accessed through publishing history and a frozen preview;
 the sidebar has no version children or version-specific expand/collapse controls.
 Legacy export resources and KV packages remain readable and are not deleted.
-This is a capped pilot: 20 distinct deployments, 100 activation-history entries,
-no garbage collection or automatic paid overages. Failed uploads can leave
-unreferenced blobs. Back up both the metadata database and the blob backend.
+Limits: a website keeps its newest 20 distinct deployments and 100
+activation-history entries. An upload past 20 drops the oldest deployment that is
+not active, in the same batch: it can no longer be previewed, restored or served by
+its version URL, though the history may still name it. Blob GC (`blob_gc.rs`)
+collects the blobs that no kept deployment uses, and those of failed uploads.
+Images uploaded for a deployment that never came stay. Back up both the metadata database and the blob backend.
 
 Serving reads the active deployment, returns the file with revalidation headers,
 and never reads the source drive. Generated search/runtime URLs are pinned to
@@ -64,8 +70,12 @@ static-v1 serving policy: network connections, workers and form actions are bloc
 Start a dedicated Atomic Server with `ATOMIC_WEBSITE_ORIGIN=http://sites.localhost:9897`
 and `--port 9897 --ip 127.0.0.1`, plus isolated data/config/cache directories.
 Point the data-browser at `http://localhost:9897` with `VITE_ATOMIC_SERVER_URL`.
-Each website gets `http://<project-id>.sites.localhost:9897/`; browsers resolve
-`.localhost` locally. For command-line clients without wildcard localhost
+Each website gets `http://<label>.sites.localhost:9897/`; browsers resolve
+`.localhost` locally. The label is a slug of the website's name plus the first 6
+characters of its project id (more when that label is taken), such as
+`my-bakery-3fa91c`. The server sets it at the first activation and never changes it,
+so renaming the website keeps shared links working. The full 40-character project
+id also works as a label, and is the `url` until the first activation. For command-line clients without wildcard localhost
 resolution, connect to 127.0.0.1 and preserve the URL's Host header.
 
 For remote self-hosting, set an HTTPS base origin on a separate customer-content
@@ -196,8 +206,7 @@ suggested order; none of these is a regression against `develop`.
    private preview, unauthorised denial, activation conflict, failed-build
    preservation, rollback, unpublish, source drive offline and image delivery.
    Live S3/managed delivery has not been demonstrated.
-4. **Storage and delivery production work**: retention and reference-aware
-   GC (failed uploads, concurrent publication), quota enforcement and
+4. **Storage and delivery production work**: quota enforcement and
    cap-reached UX, backup and restore covering metadata and blobs, cache and
    serving cost measurements, portable unpublished exports across devices,
    documented manifest compatibility and limits.

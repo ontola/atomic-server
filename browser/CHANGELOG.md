@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Websites: **Publish** puts your website online in one click and then shows its link, to copy, open or scan. **Online** shows that link again, and **Update** appears when you changed something. In a drive without a server, or on a server that cannot publish websites, **Publish** explains what is needed. **Prepare release**, **Show release** and **View site** are gone; **Download website** downloads what you see now.
+
 - Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
 
 - The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.
@@ -18,7 +20,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Plugin views and drive apps can tell who created a resource: the resources they read (`getResource`, `getMany`) now have `createdBy`, taken from the genesis signature, also when the resource has no such property. (#3273)
 - A link in a Markdown text to another resource, such as `[Plan](atomic:…)` or `[Plan](did:ad:…)`, opens that resource in the app. The editor now lets you make such a link and keeps it when you edit the text; before, it refused those schemes, and a shown link led nowhere. (#3275)
 
-- Opening a website on a server that cannot publish websites, such as the desktop app's own, or in a drive that no server hosts, no longer shows two red errors. The page says next to **Publish site** that publishing is not possible there. Editing and previewing keep working.
+- Opening a website on a server that cannot publish websites, such as the desktop app's own, or in a drive that no server hosts, no longer shows two red errors. The page says why publishing is not possible there. Editing and previewing keep working.
 
 - When the assistant tries an app about a table you already have, that table has a few made-up rows ("Example 1"), so the assistant finds a button that does not work before you do. It never sees your own rows that way. It is also told of values the app changed but did not save, and to remove test rows it put in your tables.
 - In an app, a `<form>` now works: its `submit` handler runs when you press the button or Enter. `store.search` takes a list of classes as `isA`, as well as one.

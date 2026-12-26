@@ -5,6 +5,7 @@ import {
   expandAdvancedMenu,
   waitForSynced,
 } from './test-utils';
+import { publishWebsite } from './website-publish';
 
 test('one-click website publishing, draft isolation and version recovery', async ({
   page,
@@ -23,7 +24,7 @@ test('one-click website publishing, draft isolation and version recovery', async
   await page.locator('#document-editor').fill('Bakery bread costs five euros.');
   await createFromCatalog(page, 'Website');
   const publish = page.getByRole('button', {
-    name: 'Publish site',
+    name: 'Publish',
     exact: true,
   });
   await expect(publish).toBeEnabled({ timeout: 30000 });
@@ -36,21 +37,14 @@ test('one-click website publishing, draft isolation and version recovery', async
     path: '/private/tmp/website-redesign-desktop.png',
     fullPage: true,
   });
-  await publish.click();
-  await expect(
-    page.getByRole('button', { name: 'Up to date', exact: true }),
-  ).toBeDisabled();
+  const target = await publishWebsite(page);
+  const update = page.getByRole('button', { name: 'Update', exact: true });
+  const online = page.getByRole('button', { name: 'Online', exact: true });
+  await expect(update).toHaveCount(0);
+  await expect(publish).toHaveCount(0);
   await expect(
     page.getByRole('button', { name: 'Design with AI', exact: true }),
   ).toHaveCount(0);
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expandAdvancedMenu(page);
-  const popupPromise = page.waitForEvent('popup');
-  await page.getByTestId('menu-item-website-view').click();
-  const popup = await popupPromise;
-  await popup.waitForLoadState();
-  const target = new URL(popup.url());
-  await popup.close();
   const getPublic = () =>
     request.get(`http://127.0.0.1:${target.port}/`, {
       headers: { Host: target.host },
@@ -79,21 +73,34 @@ test('one-click website publishing, draft isolation and version recovery', async
   expect(await (await getPublic()).text()).toContain(
     'Bakery bread costs five euros.',
   );
-  await expect(
-    page.getByText('Unpublished changes', { exact: true }),
-  ).toBeVisible();
-  await page.getByRole('button', { name: 'Update site', exact: true }).click();
+  await expect(online).toBeEnabled();
+  await update.click();
   await expect
     .poll(async () => (await getPublic()).text())
     .toContain('Bakery bread costs six euros.');
+  // An update says so in passing; only the first publication opens the dialog.
   await expect(
-    page.getByRole('button', { name: 'Up to date', exact: true }),
-  ).toBeDisabled();
+    page.getByText('Website updated', { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(update).toHaveCount(0);
   await expect(page.locator('[data-website-primary]')).toHaveCount(0);
   await page.reload();
+  // Both sides of the comparison are in: Online needs the published version,
+  // the preview needs the draft. Only then does a missing Update mean equal.
+  await expect(online).toBeEnabled();
   await expect(
-    page.getByRole('button', { name: 'Up to date', exact: true }),
-  ).toBeDisabled();
+    page
+      .frameLocator('iframe[title="Website preview"]')
+      .getByText('Bakery bread costs six euros.'),
+  ).toBeVisible();
+  await expect(update).toHaveCount(0);
+  await online.click();
+  await expect(
+    page.getByRole('dialog').getByText(target.href, { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await expandAdvancedMenu(page);
   await page.getByTestId('menu-item-website-versions').click();
@@ -106,11 +113,9 @@ test('one-click website publishing, draft isolation and version recovery', async
   await expect
     .poll(async () => (await getPublic()).text())
     .toContain('Bakery bread costs five euros.');
-  await expect(
-    page.getByText('Unpublished changes', { exact: true }),
-  ).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(update).toBeEnabled();
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await expandAdvancedMenu(page);
   await page.getByTestId('menu-item-website-unpublish').click();

@@ -10,14 +10,15 @@ import {
   sendChatMessage,
   setupScriptedToolCallMocks,
 } from './ai-mock';
+import { publishWebsite } from './website-publish';
 
-/** A private document stays editable; an exported release keeps its old text. */
-test('website document preview, frozen release and reload', async ({
+/** A private document stays editable; the published version keeps its old text. */
+test('website document preview, published version and reload', async ({
   page,
 }) => {
   // Measured over sixteen four-worker rounds, this test runs 43797 to 57261 ms,
   // and the second of those is 95% of the 60s default. It creates a document and
-  // a website, freezes a release, downloads the zip, edits the document again and
+  // a website, publishes it, downloads the zip, edits the document again and
   // reloads, and the wait added below is part of that cost. A wall failure names
   // the wall rather than the step that was late, so the test would start blaming
   // whichever preview assertion happened to be in flight. `test.slow()` is what
@@ -33,20 +34,17 @@ test('website document preview, frozen release and reload', async ({
     .locator('#document-editor')
     .fill('This is the first published garden note.');
   await createFromCatalog(page, 'Website');
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expandAdvancedMenu(page);
-  const prepare = page.getByTestId('menu-item-website-prepare');
-  await expect(prepare).toBeEnabled({ timeout: 30000 });
+  const update = page.getByRole('button', { name: 'Update', exact: true });
+  await expect(
+    page.getByRole('button', { name: 'Publish', exact: true }),
+  ).toBeEnabled({ timeout: 30000 });
   const websiteURL = page.url();
   const preview = page.frameLocator('iframe[title="Website preview"]');
   await expect(
     preview.getByText('This is the first published garden note.'),
   ).toBeVisible();
-  await prepare.click();
-  await page
-    .getByRole('button', { name: 'Create release', exact: true })
-    .click();
-  await expect(page.getByText('Frozen release', { exact: true })).toBeVisible();
+  await publishWebsite(page);
+  await expect(update).toHaveCount(0);
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     websiteAction(page, 'website-download'),
@@ -59,7 +57,7 @@ test('website document preview, frozen release and reload', async ({
     .click();
   await page
     .locator('#document-editor')
-    .fill('A private change after the release.');
+    .fill('A private change after publishing.');
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await page.keyboard.press('Escape');
   // The edit has to reach the server before we navigate away from it. A goto
@@ -72,38 +70,22 @@ test('website document preview, frozen release and reload', async ({
   // Escape and then waits here too.
   await waitForSynced(page);
   await page.goto(websiteURL);
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expandAdvancedMenu(page);
-  await expect(prepare).toBeEnabled({ timeout: 30000 });
+  // The edit is a draft: offered as an update, not published by itself.
+  await expect(update).toBeEnabled({ timeout: 30000 });
   await expect(
-    preview.getByText('A private change after the release.'),
+    preview.getByText('A private change after publishing.'),
   ).toBeVisible();
-  await websiteAction(page, 'website-show-release');
-  await expect(
-    preview.getByText('This is the first published garden note.'),
-  ).toBeVisible();
-  await expect(
-    preview.getByText('A private change after the release.'),
-  ).toHaveCount(0);
   await page.reload();
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expandAdvancedMenu(page);
-  await expect(prepare).toBeEnabled({ timeout: 30000 });
+  // The edit is a draft: offered as an update, not published by itself.
+  await expect(update).toBeEnabled({ timeout: 30000 });
   await expect(
-    preview.getByText('A private change after the release.'),
+    preview.getByText('A private change after publishing.'),
   ).toBeVisible();
   await page.screenshot({
     path: test.info().outputPath('website-workspace.png'),
     fullPage: true,
   });
-  const versionURL = await page.evaluate(async () => {
-    const { hostingRequest } = window.atomicE2E.hostingClient;
-    const subject = new URL(location.href).searchParams.get('subject')!;
-    const status = await hostingRequest(window.store, subject);
-
-    return `/app/show?subject=${encodeURIComponent(subject)}&view=website-version:${status.state!.deployments.at(-1)}`;
-  });
-  await page.goto(`${new URL(websiteURL).origin}${versionURL}`);
+  await page.goto(await publishedVersionURL(page));
   await expect(
     page.getByRole('link', { name: 'Back to website', exact: true }),
   ).toBeVisible();
@@ -111,14 +93,14 @@ test('website document preview, frozen release and reload', async ({
     preview.getByText('This is the first published garden note.'),
   ).toBeVisible();
   await expect(
-    preview.getByText('A private change after the release.'),
+    preview.getByText('A private change after publishing.'),
   ).toHaveCount(0);
   await expect(page.locator('iframe[title="Website preview"]')).toHaveAttribute(
     'sandbox',
     'allow-same-origin',
   );
   await expect(
-    page.getByRole('button', { name: 'Update site', exact: true }),
+    page.getByRole('button', { name: /^(Publish|Update|Online)$/ }),
   ).toHaveCount(0);
   await page.screenshot({
     path: test.info().outputPath('website-export-preview.png'),
@@ -303,7 +285,7 @@ test('Assistant creates and redesigns a website using existing table content', a
     `${new URL(page.url()).origin}/app/show?subject=${encodeURIComponent(subject)}`,
   );
   await expect(
-    page.getByRole('button', { name: 'Publish site', exact: true }),
+    page.getByRole('button', { name: 'Publish', exact: true }),
   ).toBeEnabled({ timeout: 30000 });
   // The page load brought the open chat back. Close it to work on the site.
   const panel = page.getByTestId('ai-sidebar');
@@ -313,7 +295,7 @@ test('Assistant creates and redesigns a website using existing table content', a
   await expect(panel).toHaveCSS('width', '0px');
   await page.getByRole('button', { name: 'More', exact: true }).click();
   await expandAdvancedMenu(page);
-  await expect(page.getByTestId('menu-item-website-prepare')).toBeEnabled({
+  await expect(page.getByTestId('menu-item-website-download')).toBeEnabled({
     timeout: 30000,
   });
   await page.getByRole('button', { name: 'More', exact: true }).click();
@@ -350,18 +332,27 @@ test('Assistant creates and redesigns a website using existing table content', a
   ).toBeVisible();
   await preview.getByRole('link', { name: 'Home', exact: true }).click();
   await expect(search.getByRole('searchbox')).toBeVisible();
-  await page.getByRole('button', { name: 'More', exact: true }).click();
-  await expandAdvancedMenu(page);
-  await page.getByTestId('menu-item-website-prepare').click();
-  await page
-    .getByRole('button', { name: 'Create release', exact: true })
-    .click();
+  await publishWebsite(page);
+  // What the public gets, read from the server: the chosen rows and fields only.
+  const publicFiles = await page.evaluate(async () => {
+    const { hostingRequest } = window.atomicE2E.hostingClient;
+    const project = new URL(location.href).searchParams.get('subject')!;
+    const status = await hostingRequest(window.store, project);
+    const { files } = await hostingRequest<{ files: Record<string, string> }>(
+      window.store,
+      project,
+      `/preview/${status.state!.active}`,
+    );
+
+    return JSON.stringify(files);
+  });
+  expect(publicFiles).toContain('Sow spinach in September');
+  expect(publicFiles).not.toMatch(/PRIVATE (FIELD|ROW)/);
   const [siteDownload] = await Promise.all([
     page.waitForEvent('download'),
     websiteAction(page, 'website-download'),
   ]);
   await siteDownload.saveAs(test.info().outputPath('garden-site.zip'));
-  await websiteAction(page, 'website-show-release');
   await page.getByRole('button', { name: 'Page edit', exact: true }).click();
   await expect(preview.locator('[contenteditable="true"]')).toHaveCount(2);
   const field = preview.locator('[contenteditable="true"]').first();
@@ -426,11 +417,15 @@ test('Assistant creates and redesigns a website using existing table content', a
   await expect(
     search.getByText('Plant winter lettuce in October'),
   ).toBeVisible();
-  await websiteAction(page, 'website-show-release');
+  const websiteURL = page.url();
+  // The inline edit is a draft; the published version still has the old text.
+  await expect(
+    page.getByRole('button', { name: 'Update', exact: true }),
+  ).toBeEnabled({ timeout: 30000 });
+  await page.goto(await publishedVersionURL(page));
   await expect(preview.getByText('Sow spinach in September')).toBeVisible();
   await expect(preview.locator('[contenteditable]')).toHaveCount(0);
-  await page.reload();
-  await page.getByRole('button', { name: 'More', exact: true }).click();
+  await page.goto(websiteURL);
   await expect(search.getByText('Plant winter lettuce in October')).toBeVisible(
     { timeout: 30000 },
   );
@@ -439,6 +434,17 @@ test('Assistant creates and redesigns a website using existing table content', a
     fullPage: true,
   });
 });
+
+/** The page that shows the live version of the open website. */
+async function publishedVersionURL(page: import('@playwright/test').Page) {
+  return page.evaluate(async () => {
+    const { hostingRequest } = window.atomicE2E.hostingClient;
+    const subject = new URL(location.href).searchParams.get('subject')!;
+    const status = await hostingRequest(window.store, subject);
+
+    return `${location.origin}/app/show?subject=${encodeURIComponent(subject)}&view=website-version:${status.state!.active}`;
+  });
+}
 
 async function websiteAction(
   page: import('@playwright/test').Page,
