@@ -11,19 +11,26 @@ const hosted = vi.hoisted(() => ({
   status: undefined as HostedAIStatus | undefined,
   enable: vi.fn(),
   managed: false,
+  configured: [] as string[],
+  provider: 'openrouter',
 }));
 
 beforeEach(() => {
   hosted.status = undefined;
   hosted.managed = false;
+  hosted.configured = [];
+  hosted.provider = 'openrouter';
   hosted.enable.mockReset();
 });
 
-vi.mock('@tomic/ui/components/Row', () => ({ Column: 'div', Row: 'div' }));
 vi.mock('@helpers/managed/api', () => ({
   hasManagedApi: () => hosted.managed,
 }));
-vi.mock('@chunks/AI/ModelSelect/ModelSelect', () => ({ default: () => null }));
+vi.mock('./ProviderPicker', () => ({
+  ProviderPicker: ({ onPick }: { onPick: (provider: string) => void }) => (
+    <button onClick={() => onPick('openrouter')}>Pick OpenRouter</button>
+  ),
+}));
 
 vi.mock('@tomic/resource-ui/components/Dialog/index', () => ({
   useDialog: ({ onCancel }: { onCancel: () => void }) => [
@@ -48,45 +55,20 @@ vi.mock('@tomic/resource-ui/components/Dialog/index', () => ({
   ),
 }));
 vi.mock('@components/AI/AISettingsContext', () => ({
-  DEFAULT_CHAT_MODEL: { id: 'test', provider: 'openrouter' },
   useAISettings: () => ({
     hostedAI: hosted.status,
     enableIncludedAI: hosted.enable,
-    availableProviders: [],
-    isProviderAvailable: () => false,
-    defaultChatModel: { id: 'test', provider: 'openrouter' },
+    configuredProviders: hosted.configured,
+    isProviderAvailable: (provider: string) =>
+      hosted.configured.includes(provider),
+    defaultChatModel: { id: 'test', provider: hosted.provider },
   }),
-}));
-vi.mock('./AgentConfig', () => ({
-  useAIAgentConfig: () => ({ agents: [], saveAgents: vi.fn() }),
-}));
-vi.mock('@components/AI/useIsOllamaUrlValid', () => ({
-  useIsOllamaUrlValid: () => ({ checking: false }),
-}));
-vi.mock('@components/AI/LocalOllamaDiscovery', () => ({
-  LocalOllamaDiscovery: () => null,
-}));
-vi.mock('@components/AI/ProviderStatus', () => ({
-  ProviderStatus: () => null,
-}));
-vi.mock('@components/AI/OpenRouterLoginButton', () => ({
-  OpenRouterLoginButton: () => null,
 }));
 vi.mock('@tomic/ui/components/Button', () => ({
   Button: (props: React.ButtonHTMLAttributes<HTMLButtonElement>) => (
     <button {...props} />
   ),
 }));
-vi.mock('@tomic/ui/components/OutlinedSection', () => ({
-  OutlinedSection: ({ children }: React.PropsWithChildren) => (
-    <div>{children}</div>
-  ),
-}));
-vi.mock('@tomic/ui/components/forms/InputStyles', () => ({
-  InputStyled: 'input',
-  InputWrapper: 'div',
-}));
-
 afterEach(() => {
   cleanup();
   localStorage.clear();
@@ -109,7 +91,7 @@ it('reopens a dismissed setup when chat requests it again', () => {
   expect(view.queryByRole('dialog')).not.toBeNull();
 });
 
-it('requires an explicit included-AI choice and keeps failed setup retryable', async () => {
+it('asks for consent on the first use of atomic.place and keeps a failed start retryable', async () => {
   hosted.status = {
     enabled: true,
     consent: false,
@@ -120,24 +102,56 @@ it('requires an explicit included-AI choice and keeps failed setup retryable', a
     remaining_micros: 100000,
     resets_at: 1790812800,
   };
-  hosted.enable.mockRejectedValueOnce(
-    new Error('Could not enable included AI.'),
-  );
+  hosted.configured = ['hosted'];
+  hosted.provider = 'hosted';
+  hosted.enable.mockRejectedValueOnce(new Error('Could not turn on AI.'));
   const view = render(
     <ThemeProvider theme={{ colors: {} } as DefaultTheme}>
-      <AISetupPanel />
+      <AISetupPanel requestId={1} />
     </ThemeProvider>,
   );
+  const start = view.getByRole('button', {
+    name: 'Start chatting',
+  }) as HTMLButtonElement;
   expect(hosted.enable).not.toHaveBeenCalled();
-  fireEvent.click(view.getByRole('button', { name: 'Use included AI' }));
+  fireEvent.click(start);
   await waitFor(() =>
-    expect(view.getByRole('alert').textContent).toContain('Could not enable'),
+    expect(view.getByRole('alert').textContent).toContain('Could not turn on'),
   );
   expect(view.getByRole('dialog')).not.toBeNull();
-  hosted.enable.mockResolvedValueOnce(undefined);
-  fireEvent.click(view.getByRole('button', { name: 'Use included AI' }));
+
+  // Not while the shown choice has no key: that would start another provider.
+  fireEvent.click(view.getByText('Pick OpenRouter'));
+  expect(start.disabled).toBe(true);
+  hosted.provider = 'openrouter';
+  hosted.configured = ['hosted', 'openrouter'];
+  view.rerender(
+    <ThemeProvider theme={{ colors: {} } as DefaultTheme}>
+      <AISetupPanel requestId={1} />
+    </ThemeProvider>,
+  );
+  expect(start.disabled).toBe(false);
+  fireEvent.click(start);
   await waitFor(() => expect(view.queryByRole('dialog')).toBeNull());
-  expect(hosted.enable).toHaveBeenCalledTimes(2);
+  expect(hosted.enable).toHaveBeenCalledTimes(1);
+});
+
+it('opens for a configured provider only when OpenRouter sent someone back', () => {
+  hosted.configured = ['openrouter'];
+  const panel = (
+    <ThemeProvider theme={{ colors: {} } as DefaultTheme}>
+      <AISetupPanel />
+    </ThemeProvider>
+  );
+  const view = render(panel);
+  expect(view.queryByRole('dialog')).toBeNull();
+  view.unmount();
+
+  sessionStorage.setItem('atomic.ai.openSetup', 'true');
+  const returned = render(panel);
+  fireEvent.click(returned.getByRole('button', { name: 'Start chatting' }));
+  expect(returned.queryByRole('dialog')).toBeNull();
+  expect(sessionStorage.getItem('atomic.ai.openSetup')).toBeNull();
 });
 
 it('never opens onboarding for a SaaS instance, even before status has loaded', () => {

@@ -1,4 +1,5 @@
 import 'dart:io' show Platform;
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
@@ -6,7 +7,7 @@ import 'account_store.dart';
 import 'atomic_client.dart';
 import 'drive_server.dart';
 import 'own_profile.dart';
-import 'provider_switch.dart' as provider;
+import 'move_drive.dart' as move;
 import 'profile_picture_picker.dart';
 import 'atomic_auth.dart';
 import 'server_info.dart';
@@ -124,7 +125,10 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
         }
         final result = await AtomicClient.peerSync(nodeId)
             .timeout(const Duration(seconds: 30));
-        return result.describe();
+        return result.describe(
+            null,
+            shared.tFor(shared.AtomicLocale.override ??
+                PlatformDispatcher.instance.locale.languageCode));
       };
 
   @override
@@ -260,7 +264,7 @@ class AppServerBackend extends shared.AtomicServerBackend {
       Listenable.merge([AccountStore.sessionChanges, driveServerChanges]);
 
   @override
-  Future<void> switchToProvider(String url) => provider.switchToProvider(url);
+  Future<void> moveDriveTo(String url) => move.moveDriveTo(url);
 
   @override
   Future<void> add(String url) => AtomicSession.addKnownServer(url);

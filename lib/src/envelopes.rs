@@ -663,7 +663,9 @@ fn expand_reference(mut fields: Fields, doc: &crate::loro::AtomicLoroDoc) -> Opt
 }
 
 /// The reference for an envelope, when expanding it from `doc` gives back
-/// `json` byte for byte. Anything else is `None` and travels whole.
+/// `json` byte for byte, and does so from any doc with the same history (see
+/// [`crate::loro::AtomicLoroDoc::span_has_merge`]). Anything else is `None`
+/// and travels whole.
 fn reference_for(json: &str, doc: &crate::loro::AtomicLoroDoc, snapshots: bool) -> Option<String> {
     use base64::Engine;
     let mut fields: Fields = serde_json::from_str(json).ok()?;
@@ -671,7 +673,7 @@ fn reference_for(json: &str, doc: &crate::loro::AtomicLoroDoc, snapshots: bool) 
         .decode(fields.remove(crate::urls::LORO_UPDATE)?.as_str()?)
         .ok()?;
     let span = crate::loro::AtomicLoroDoc::update_span(&update)?;
-    if span.snapshot && !snapshots {
+    if (span.snapshot && !snapshots) || doc.span_has_merge(&span) {
         return None;
     }
     fields.insert(UPDATE_SPAN.into(), serde_json::to_value(span).ok()?);
@@ -981,6 +983,84 @@ mod tests {
     use crate::agents::ForAgent;
     use crate::sync::engine::{ingest_commit_json, CommitIngestOpts};
     use crate::{urls, Storelike, Value};
+
+    /// Devices that edit one resource at the same time make changes that build
+    /// on several others. A peer that got those changes one by one encodes them
+    /// in another order than the signer did, so a reference to them would give
+    /// it other bytes than were signed.
+    #[test]
+    fn a_commit_on_concurrent_edits_travels_whole() {
+        use crate::loro::AtomicLoroDoc;
+        use base64::Engine;
+        const WRITERS: u64 = 4;
+        let edit = |doc: &AtomicLoroDoc, property: &str| {
+            doc.set_property(property, &Value::String(property.into()))
+                .unwrap();
+            doc.commit();
+        };
+        let json_of = |update: &[u8]| {
+            let update = base64::engine::general_purpose::STANDARD.encode(update);
+            serde_json::to_string(&serde_json::json!({ crate::urls::LORO_UPDATE: update })).unwrap()
+        };
+
+        let mut other_bytes = 0;
+        for round in 0..50 {
+            let first = AtomicLoroDoc::new();
+            edit(&first, "start");
+            let start = first.export_all_updates();
+            let edits: Vec<Vec<u8>> = (0..WRITERS)
+                .map(|i| {
+                    let writer = AtomicLoroDoc::new();
+                    writer.doc().set_peer_id(round * WRITERS + i + 1).unwrap();
+                    writer.import_update(&start).unwrap();
+                    let before = writer.oplog_vv();
+                    edit(&writer, &format!("writer-{i}"));
+                    writer.export_updates_since(&before)
+                })
+                .collect();
+
+            let signer = first;
+            for update in &edits {
+                signer.import_update(update).unwrap();
+            }
+            let before = signer.oplog_vv();
+            edit(&signer, "merged");
+            let merged = signer.export_updates_since(&before);
+            let before = signer.oplog_vv();
+            // A message of its own, so Loro does not join it to the last one.
+            signer
+                .set_property("later", &Value::String("later".into()))
+                .unwrap();
+            signer.commit_with_message("later");
+            let later = signer.export_updates_since(&before);
+
+            let sender = AtomicLoroDoc::from_snapshot(&signer.export_snapshot()).unwrap();
+            let receiver = AtomicLoroDoc::new();
+            receiver.import_update(&start).unwrap();
+            for update in edits.iter().rev().chain([&merged, &later]) {
+                receiver.import_update(update).unwrap();
+            }
+
+            let span = AtomicLoroDoc::update_span(&merged).unwrap();
+            other_bytes += usize::from(receiver.export_span(&span).as_ref() != Some(&merged));
+
+            for (update, whole) in [(&merged, true), (&later, false)] {
+                let json = json_of(update);
+                let reference = reference_for(&json, &sender, false);
+                if let Some(reference) = &reference {
+                    let fields = reference_fields(reference).unwrap();
+                    let expanded = expand_reference(fields, &receiver);
+                    assert!(
+                        expanded.as_ref() == Some(&json),
+                        "round {round}: other bytes"
+                    );
+                }
+                assert_eq!(reference.is_none(), whole, "round {round}");
+            }
+        }
+        // Once this is 0, Loro has a fixed order and a reference is enough.
+        assert!(other_bytes > 0);
+    }
 
     /// A signed content edit by the store's default agent, applied through
     /// `Db::apply_commit` like every other write.

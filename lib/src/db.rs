@@ -19,7 +19,9 @@ mod compressed_kv;
 pub mod drive_events;
 pub(crate) mod encoding;
 pub mod encrypted_backend;
+pub mod feed_log;
 mod index_keys;
+pub mod kept_drives;
 pub mod kv_store;
 #[cfg(feature = "db-sled")]
 mod migrations;
@@ -546,6 +548,9 @@ pub struct Db {
     drive_event_seq: Arc<std::sync::Mutex<HashMap<String, u64>>>,
     /// Drives that log events (they have an app). See [`drive_events`].
     drive_events_on: Arc<RwLock<std::collections::HashSet<String>>>,
+    /// Whether this node keeps publication feed logs. Off by default: only a
+    /// server that serves `/sync-feed` needs them. See [`feed_log`].
+    serves_feeds: Arc<std::sync::atomic::AtomicBool>,
     /// Where the DB is stored on disk.
     #[allow(dead_code)]
     path: std::path::PathBuf,
@@ -733,6 +738,7 @@ impl Db {
             query_build_locks: Default::default(),
             drive_event_seq: Default::default(),
             drive_events_on: Default::default(),
+            serves_feeds: Default::default(),
             base_domain,
             sync_policy: default_sync_policy(),
             envelope_retention: Arc::new(RwLock::new(Default::default())),
@@ -4601,8 +4607,13 @@ impl Db {
             .drive_event_seq
             .lock()
             .map_err(|_| "drive event lock poisoned")?;
-        for event in events {
-            self.queue_drive_event(event, &mut sequence, transaction)?;
+        for mut event in events {
+            for change in std::mem::take(&mut event.feed) {
+                self.queue_feed_change(change, &mut sequence, transaction)?;
+            }
+            if event.logs_drive_event() {
+                self.queue_drive_event(event, &mut sequence, transaction)?;
+            }
         }
         if durable {
             self.kv.apply_durable_batch(transaction)?;

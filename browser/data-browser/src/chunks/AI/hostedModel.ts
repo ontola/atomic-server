@@ -29,12 +29,12 @@ export function createHostedModel(
         throw new Error(
           typeof body.error === 'string'
             ? body.error
-            : 'Included AI is unavailable. Please try again.',
+            : 'atomic.place AI is unavailable. Please try again.',
         );
       }
 
       if (!response.body)
-        throw new Error('Included AI returned an empty response.');
+        throw new Error('atomic.place AI returned an empty response.');
       const reader = response.body.getReader();
       let notified = false;
 

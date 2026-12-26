@@ -8,6 +8,7 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import '../click_cursor.dart';
 import '../copyable_error.dart';
+import '../error_texts.dart';
 import '../strings.dart';
 import 'client.dart';
 import 'pasted_secret.dart';
@@ -194,7 +195,7 @@ class _LinkState extends State<AtomicAccountLinkDialog> {
 
   String _friendly(Object e) => _isRateLimit(e)
       ? t('Too many attempts. Wait a minute, then try again.')
-      : '$e'.replaceFirst('Bad state: ', '');
+      : shownError(t, e);
 
   @override
   Widget build(BuildContext context) {
