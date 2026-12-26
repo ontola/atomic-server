@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known.
+
 - Whether you are signed in to your account now reads the same everywhere: in the sidebar, your profile, the settings and Sync & devices. An account this device knows but is not signed in to says **Sign in again**. When the account service cannot be reached, the app says that instead of "Not signed in".
 - **Sign in** first tries the secret this app is already open with, so there is often nothing to fill in. When no account recognises that secret, the app says so and offers the other ways to sign in, without asking for the same secret again. A secret that could not be checked no longer gets the message that it belongs to no account.
 - The sign-in dialog is shorter: the QR code, adding a server and signing in with another secret are under **Advanced**. The explanation of each way to sign in is translated.

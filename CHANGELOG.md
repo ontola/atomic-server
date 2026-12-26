@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Notifications no longer show a long id such as `atomic:agent:...`, also the ones you already have. Someone without a name is now "Someone" and a page without a name "an item". In the Flutter app, the line above Notifications on the Home is easier to see.
+
 - The sidebar and the Sync settings always agree on whether you are signed in to your account, and signing in no longer asks for the secret this app is already open with. See the [browser changelog](browser/CHANGELOG.md).
 - After you sign in, the sync button and the Sync settings show how many drives are still being fetched, and which ones failed. See the [browser changelog](browser/CHANGELOG.md).
 

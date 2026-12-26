@@ -308,9 +308,9 @@ extension SectionHeaderStyle on AppColors {
       fontWeight: FontWeight.w700,
       letterSpacing: 0.2);
 
-  /// The line between the documents and Home's sections, in the border
-  /// colour.
-  Color get sectionDivider => border;
+  /// The line between the documents and Home's sections: `bg2`, as in the web
+  /// sidebar. `border` is too faint to see there.
+  Color get sectionDivider => bg2;
 
   /// The fill of the selected / highlighted row: the main colour at 10%
   /// (light) / 16% (dark) over the page, like the search's top hit.

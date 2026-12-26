@@ -8250,11 +8250,14 @@ msgstr "{0} dans {1}"
 #: ../data-browser/src/components/Notifications/MessageNotifier.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/views/Meeting/meetingTranscript.ts
 #: ../table-page/src/TablePage/TaskAssignees.tsx
 msgid "Someone"
 msgstr "Quelqu’un"
 
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "Unread"
 msgstr "Non lu"
@@ -19159,3 +19162,9 @@ msgstr "La connexion vous donne accès à votre compte : facturation, drives hé
 #: ../data-browser/src/views/getting-started/accountSignInCopy.ts
 msgid "We send a link that works once, within 24 hours, and a code to type where you asked for the email. The code works once, for 10 minutes, and nowhere else. Whoever can read your inbox can sign in. The email goes out through our mail provider, Postmark."
 msgstr "Nous envoyons un lien qui fonctionne une seule fois, dans les 24 heures, et un code à saisir là où vous avez demandé l’e-mail. Le code fonctionne une seule fois, pendant 10 minutes, et nulle part ailleurs. Toute personne qui peut lire votre boîte de réception peut se connecter. L’e-mail passe par notre prestataire Postmark."
+
+#: ../data-browser/src/components/Notifications/MessageNotifier.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+#: ../data-browser/src/components/Notifications/NotificationList.tsx
+msgid "an item"
+msgstr "un élément"
