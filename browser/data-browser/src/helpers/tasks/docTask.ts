@@ -7,6 +7,7 @@ import {
   taskSchema,
   type JSONValue,
   type Resource,
+  type SaveOptions,
   type Store,
 } from '@tomic/react';
 import {
@@ -194,6 +195,14 @@ export async function newDocTask(
 /** The task of an undone removal no longer exists; whoever shows it words it. */
 export class DocTaskGoneError extends Error {}
 
+/**
+ * How an item's task is saved: on this device first, delivered after. The item
+ * changes at once, and its task takes several saves (create, Trash, back).
+ * Waiting for the server each time left seconds in which leaving the page lost
+ * the new task, or left it in the Trash after undo.
+ */
+export const DOC_TASK_SAVE: SaveOptions = { localFirst: true };
+
 const following = new Map<string, Promise<void>>();
 
 /**
@@ -209,14 +218,35 @@ export function followDocItem(
   text?: string,
 ): Promise<void> {
   // One after the other: undo can come while the task is still being moved.
-  const next = (following.get(task) ?? Promise.resolve())
+  const replaced = () => following.get(task) !== next;
+  const next: Promise<void> = (following.get(task) ?? Promise.resolve())
     .catch(() => undefined)
-    .then(() =>
-      present ? restoreDocTask(store, task) : trashDocTask(store, task, text),
-    );
+    .then(async () => {
+      // A later undo or redo is waiting already; only the last one counts.
+      if (replaced()) return;
+
+      await Promise.all([
+        saveDocumentOf(store, task),
+        present
+          ? restoreDocTask(store, task)
+          : trashDocTask(store, task, replaced, text),
+      ]);
+    });
   following.set(task, next);
 
   return next;
+}
+
+/** The document of `task`, now and not when typing pauses: it and the task must
+ * agree on the assignment when the page is left. */
+async function saveDocumentOf(store: Store, task: string): Promise<void> {
+  const document = (await store.getResource(task)).get(
+    dataBrowser.properties.about,
+  );
+
+  if (typeof document === 'string') {
+    await (await store.getResource(document)).save(DOC_TASK_SAVE);
+  }
 }
 
 async function restoreDocTask(store: Store, task: string): Promise<void> {
@@ -227,13 +257,14 @@ async function restoreDocTask(store: Store, task: string): Promise<void> {
   const resource = await store.getResource(task);
 
   if (resource.get(dataBrowser.properties.trashedFrom)) {
-    await store.restore(task, store.driveOfSubject(task));
+    await store.restore(task, store.driveOfSubject(task), DOC_TASK_SAVE);
   }
 }
 
 async function trashDocTask(
   store: Store,
   task: string,
+  replaced: () => boolean,
   text?: string,
 ): Promise<void> {
   if (store.isDestroyed(task)) return;
@@ -260,7 +291,12 @@ async function trashDocTask(
     return;
   }
 
+  // The first use makes the folder, which takes long enough to undo in. Then
+  // the task has not moved, and leaving the page cannot lose it.
+  await store.getOrCreateTrashFolder(drive, DOC_TASK_SAVE);
+  if (replaced()) return;
+
   const name = text?.trim();
   if (name) await resource.set(core.properties.name, name);
-  await store.trash(task, drive);
+  await store.trash(task, drive, DOC_TASK_SAVE);
 }

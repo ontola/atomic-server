@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
   core,
+  dataBrowser,
   taskSchema,
   unknownSubject,
   useArray,
@@ -17,6 +18,7 @@ import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { Chip, DueDateChip, Remove } from '../../../components/DueDateChip';
 import { openAssignDialog } from '../../../components/Assign/assignDialogState';
 import { dueDateKey } from '../../../helpers/tasks/myTasks';
+import { followDocItem } from '../../../helpers/tasks/docTask';
 import { setDueDate } from '../../../helpers/tasks/commentTask';
 import { onboardingTaskId } from '../../../helpers/tasks/onboardingBoard';
 import { useTaskLink } from '../../../components/MyTasks/useTaskLink';
@@ -67,6 +69,22 @@ export function DocTaskChip({
     seen.current = checked;
     setDocTaskChecked(editor, task, checked);
   }, [ready, checked, editor, task]);
+
+  const inTrash = !!resource.get(dataBrowser.properties.trashedFrom);
+  const compared = useRef(false);
+
+  useEffect(() => {
+    // Only as the item appears: later on, someone else can be removing the
+    // assignment, and their task may arrive before their document.
+    if (!ready || !canWrite || compared.current) return;
+
+    compared.current = true;
+    // The page was left between undo and the task's way back.
+    if (inTrash)
+      followDocItem(store, task, true).catch(error =>
+        store.notifyError(error as Error),
+      );
+  }, [ready, canWrite, inTrash, store, task]);
 
   // Not "Nobody" while the task is still being read.
   if (!ready) return null;

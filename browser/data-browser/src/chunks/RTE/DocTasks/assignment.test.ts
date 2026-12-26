@@ -30,6 +30,7 @@ Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
 Range.prototype.getBoundingClientRect = () => new DOMRect();
 
 const TASK = 'did:ad:t1';
+const DOC = 'did:ad:doc';
 const { trashedFrom } = dataBrowser.properties;
 let editor: Editor | undefined;
 
@@ -46,7 +47,10 @@ function fakeStore({
   mayTrash = true,
   driveError = undefined as Error | undefined,
 } = {}) {
-  const values = new Map<string, unknown>();
+  const values = new Map<string, unknown>([
+    [dataBrowser.properties.about, DOC],
+  ]);
+  const document = { save: vi.fn(async () => 'persisted') };
   const task = {
     get: (prop: string) => values.get(prop),
     set: async (prop: string, value: unknown) => void values.set(prop, value),
@@ -59,15 +63,18 @@ function fakeStore({
     getResource: async (subject: string) =>
       subject === TASK
         ? task
-        : {
-            error: driveError,
-            canWrite: async () => [mayTrash && !driveError],
-          },
+        : subject === DOC
+          ? document
+          : {
+              error: driveError,
+              canWrite: async () => [mayTrash && !driveError],
+            },
+    getOrCreateTrashFolder: vi.fn(async () => 'did:ad:trash'),
     trash: vi.fn(async () => void values.set(trashedFrom, 'did:ad:doc')),
     restore: vi.fn(async () => void values.delete(trashedFrom)),
   };
 
-  return { store: store as never, spies: store, task, values };
+  return { store: store as never, spies: store, task, document, values };
 }
 
 describe('undo of a removed assignment', () => {
@@ -200,16 +207,60 @@ describe('undo of a removed assignment', () => {
 
 describe('the task of a removed assignment', () => {
   it('goes to the Trash under the words of its item, and comes back', async () => {
-    const { store, spies, values } = fakeStore();
-    // Undo before the first move is done.
-    await Promise.all([
-      followDocItem(store, TASK, false, 'Call the plumber'),
-      followDocItem(store, TASK, true),
-    ]);
+    const { store, spies, document, values } = fakeStore();
+    await followDocItem(store, TASK, false, 'Call the plumber');
+    await followDocItem(store, TASK, true);
 
     expect(values.get(core.properties.name)).toBe('Call the plumber');
+    // Stored on this device each time, not after a round trip to the server:
+    // the page can be left in between, which kept the task in the Trash.
+    const move = [TASK, 'did:ad:drive', { localFirst: true }];
+    expect(spies.trash.mock.calls).toEqual([move]);
+    expect(spies.restore.mock.calls).toEqual([move]);
+    // The document says the same, without waiting for a pause in typing.
+    expect(document.save.mock.calls).toEqual([
+      [{ localFirst: true }],
+      [{ localFirst: true }],
+    ]);
+    expect(values.has(trashedFrom)).toBe(false);
+  });
+
+  it('ends where the last undo or redo left it, without the steps between', async () => {
+    const { store, spies, values } = fakeStore();
+    let finish = () => {};
+    spies.trash.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => (finish = resolve));
+      values.set(trashedFrom, 'did:ad:doc');
+    });
+    const first = followDocItem(store, TASK, false);
+    await tick();
+    // Undo, redo and undo while the first move still runs.
+    const rest = [true, false, true].map(present =>
+      followDocItem(store, TASK, present),
+    );
+    finish();
+    await Promise.all([first, ...rest]);
+
     expect(spies.trash).toHaveBeenCalledOnce();
     expect(spies.restore).toHaveBeenCalledOnce();
+    expect(values.has(trashedFrom)).toBe(false);
+  });
+
+  it('stays put when undo comes while the Trash is still being made', async () => {
+    const { store, spies, values } = fakeStore();
+    let made = () => {};
+    spies.getOrCreateTrashFolder.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => (made = resolve));
+
+      return 'did:ad:trash';
+    });
+    const removed = followDocItem(store, TASK, false);
+    await tick();
+    const undone = followDocItem(store, TASK, true);
+    made();
+    await Promise.all([removed, undone]);
+
+    expect(spies.trash).not.toHaveBeenCalled();
     expect(values.has(trashedFrom)).toBe(false);
   });
 

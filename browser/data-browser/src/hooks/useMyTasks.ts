@@ -225,6 +225,26 @@ async function readAssignments(
   return subjects;
 }
 
+/** What this device holds of the drive, such as a task that waits to be sent:
+ * the server does not know it yet, which is no reason to leave it out. */
+async function localAssignments(
+  store: Store,
+  drive: string,
+  value: string,
+  deadline: number,
+) {
+  const property = taskSchema.properties.assignees;
+  const result = await withDeadline(
+    store
+      .waitForClientDb()
+      .then(() => store.queryLocalDb({ drive, property, value })),
+    deadline,
+    null,
+  );
+
+  return result?.subjects ?? [];
+}
+
 function assignmentQuery(
   store: Store,
   drive: string,
@@ -249,13 +269,7 @@ async function readFromServer(
   value: string,
   confirmEmpty?: () => Promise<void>,
 ) {
-  const property = taskSchema.properties.assignees;
-  // What this device holds of the drive, such as a task that waits to be sent.
-  const local = withDeadline(
-    store.queryLocalDb({ drive, property, value }),
-    LOCAL_DEADLINE_MS,
-    null,
-  ).then(result => result?.subjects ?? []);
+  const local = localAssignments(store, drive, value, LOCAL_DEADLINE_MS);
 
   try {
     const remote = await withinTime(
@@ -293,6 +307,7 @@ function watchTasks(
   const rejected = new Map<AssignmentRead, Rejection>();
   const queue: { job: AssignmentRead; once: Once }[] = [];
   const active = new Set<AssignmentRead>();
+  let localReads = 0;
   const values = agentSpellings(me);
   let workers = 0;
   let done: ReturnType<typeof perfSpan> | undefined;
@@ -339,7 +354,8 @@ function watchTasks(
       publish({
         subjects: [...driveBySubject.keys()],
         driveBySubject: new Map(driveBySubject),
-        loading: active.size > 0,
+        // Nothing found is only an answer once this device was asked too.
+        loading: active.size > 0 || (localReads > 0 && !driveBySubject.size),
         // In the order of the list, not of which server answered first.
         failures: drives.flatMap(drive => failures.get(drive) ?? []),
         retry,
@@ -392,6 +408,27 @@ function watchTasks(
     for (let i = 0; i < free; i++) void work();
   }
 
+  /** Right after a page load the server can lack what this device still has to
+   * send, and the local database takes seconds to answer. So its rows are added
+   * when they come, and do not hold up those of the server. */
+  async function addLocal({ drive, value }: AssignmentRead) {
+    localReads++;
+    const rows = await localAssignments(
+      store,
+      drive,
+      value,
+      OWN_SERVER_DEADLINE_MS,
+    ).catch(() => []);
+    localReads--;
+    if (cancelled) return;
+
+    for (const subject of rows) {
+      driveBySubject.set(canonicalizeScheme(subject), drive);
+    }
+
+    report();
+  }
+
   async function work() {
     workers++;
 
@@ -425,7 +462,20 @@ function watchTasks(
     workers--;
   }
 
-  run(drives.flatMap(drive => values.map(value => ({ drive, value }))));
+  const reads = drives.flatMap(drive =>
+    values.map(value => ({ drive, value })),
+  );
+  run(reads);
+
+  for (const read of reads) {
+    const { drive } = read;
+    // These are read from this device already.
+    const isLocal =
+      store.noServer ||
+      store.isUnhostedDrive(drive) ||
+      store.hasCompletedDriveSyncFor(drive);
+    if (!isLocal) void addLocal(read);
+  }
 
   return () => {
     cancelled = true;

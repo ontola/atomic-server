@@ -199,6 +199,10 @@ project-management module.
   (`followUndo` in the plugin, `followDocItem`). This also holds for undo of
   the assignment itself. Someone who may write the document but not the
   drive has no Trash: the task is deleted, and undo says it is gone.
+  Each step is saved on this device first (`DOC_TASK_SAVE`), document and
+  task together, and a step that a later undo or redo replaced is skipped.
+  An item that appears while its task is in the Trash takes it out again
+  (`DocTaskChip`), for a page left halfway.
   **Done both ways**: the task's done state is the truth. A local checkbox
   change of an assigned item (`docTasks` plugin, `appendTransaction`,
   skipping remote Loro imports) calls `setDone`; the chip, in every open

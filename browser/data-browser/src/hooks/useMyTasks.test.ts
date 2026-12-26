@@ -112,6 +112,67 @@ it('scopes the desktop query and live changes, then asks each known drive once p
   expect(result.current.subjects).not.toContain('atomic:foreign');
 });
 
+it('shows a task this device still has to send, before the first sync', async () => {
+  store.injectFetch(
+    async input =>
+      new Response(
+        JSON.stringify({
+          '@id': String(input),
+          [collections.properties.members]: ['atomic:sent'],
+          [collections.properties.totalMembers]: 1,
+        }),
+      ),
+  );
+  // The local database is slow right after a page load.
+  const opened = Promise.withResolvers<void>();
+  vi.spyOn(store, 'queryLocalDb').mockImplementation(async () => {
+    await opened.promise;
+
+    return {
+      subjects: ['atomic:sent', 'atomic:waiting'],
+      count: 2,
+      resources: [],
+    };
+  });
+  const { result } = renderHook(() => useMyTasks('drive'));
+
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.subjects).toEqual(['atomic:sent']);
+  await act(async () => opened.resolve());
+  await waitFor(() =>
+    expect(result.current.subjects).toEqual(['atomic:sent', 'atomic:waiting']),
+  );
+});
+
+it('does not say there are no tasks before this device has answered', async () => {
+  store.injectFetch(
+    async input =>
+      new Response(
+        JSON.stringify({
+          '@id': String(input),
+          [collections.properties.members]: [],
+          [collections.properties.totalMembers]: 0,
+        }),
+      ),
+  );
+  vi.spyOn(store, 'fetchResourceFromServer').mockImplementation(
+    async subject => new Resource(subject),
+  );
+  const opened = Promise.withResolvers<void>();
+  vi.spyOn(store, 'queryLocalDb').mockImplementation(async () => {
+    await opened.promise;
+
+    return { subjects: ['atomic:waiting'], count: 1, resources: [] };
+  });
+  const { result } = renderHook(() => useMyTasks('drive'));
+
+  await act(async () => new Promise(resolve => setTimeout(resolve, 100)));
+  expect(result.current.loading).toBe(true);
+  await act(async () => opened.resolve());
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.subjects).toEqual(['atomic:waiting']);
+});
+
 it('reads the full synced index for this drive, including tasks past 1,000', async () => {
   store.finishDriveSync(home, 1, Date.now());
   const rows = Array.from({ length: 1001 }, (_, i) => `atomic:row${i}`);
