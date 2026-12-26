@@ -900,6 +900,23 @@ it('gives the lock up cleanly when it is stolen while a crashed worker restarts'
   expect(read).toEqual({ done: true });
 });
 
+it('keeps the lock when the worker that replaces a crashed one crashes too', async () => {
+  const leader = await openTab();
+  heldNewWorkers = 'init';
+  workers[0].onerror?.({ message: 'RuntimeError: unreachable executed' });
+  const read = watch(leader.getResource('a'));
+  await vi.advanceTimersByTimeAsync(5);
+  heldNewWorkers = undefined;
+  workers[1].onerror?.({ message: 'RuntimeError: unreachable executed' });
+  await vi.advanceTimersByTimeAsync(100);
+
+  expect(workers).toHaveLength(3);
+  expect(workers[2].terminated).toBe(false);
+  expect(lockHolders).toBe(1);
+  expect(leader.initError).toBeUndefined();
+  expect(read).toEqual({ done: true });
+});
+
 it('reports a timed-out call once when the takeover fails, and frees the lock', async () => {
   await openTab();
   const onLeaderTimeout = vi.fn();
