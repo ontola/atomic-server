@@ -467,10 +467,12 @@ fn superseded<'a>(
     arrived: Option<&'a [u8]>,
     destroy: bool,
 ) -> impl Iterator<Item = &'a StoredEnvelope> {
-    let newest = rows.len().saturating_sub(1);
+    let is_arrival = move |row: &StoredEnvelope| arrived == Some(row.signature.as_bytes());
+    // By clock an edit can be older than the arrival, so this looks past it.
+    let newest = rows.iter().rposition(|row| !is_arrival(row));
     rows.iter().enumerate().filter_map(move |(i, row)| {
-        let kept = arrived == Some(row.signature.as_bytes());
-        (if kept { destroy } else { i == newest }).then_some(row)
+        let dropped = Some(i) == newest || (destroy && is_arrival(row));
+        dropped.then_some(row)
     })
 }
 
@@ -627,31 +629,43 @@ pub fn latest_envelope(store: &Db, subject: &str) -> Option<StoredEnvelope> {
         tracing::warn!("{subject}: the newest kept commit row could not be read");
         return None;
     }
-    found.rows.into_iter().last()
+    match newest_key(store, subject) {
+        Some((_, newest)) => found.rows.into_iter().rfind(|row| row.signature == newest),
+        // A genesis that is read from the commit row.
+        None => found.rows.into_iter().last(),
+    }
+}
+
+/// The `createdAt` and signature of the newest retained envelope, from the row
+/// keys alone. The commit a resource arrived with counts only when it is the
+/// only one, also when its author's clock was ahead.
+fn newest_key(store: &Db, subject: &str) -> Option<(i64, String)> {
+    let mut keys: Vec<_> = store
+        .kv
+        .scan_prefix(Tree::Envelopes, &prefix(subject))
+        .filter_map(|entry| parse_key(&entry.ok()?.0))
+        .map(|(_, created_at, signature)| (created_at, signature))
+        .collect();
+    if keys.len() > 1 {
+        if let Ok(Some(arrived)) = arrived_with(store, subject) {
+            keys.retain(|(_, signature)| signature.as_bytes() != arrived);
+        }
+    }
+    keys.pop()
 }
 
 /// The commit id of the newest retained envelope, read from the row key
 /// alone (no row is decoded). The id `lastCommit` is served as when the
 /// stored row does not carry it.
 pub fn latest_commit_id(store: &Db, subject: &str) -> Option<String> {
-    let (key, _) = store
-        .kv
-        .scan_prefix(Tree::Envelopes, &prefix(subject))
-        .filter_map(|entry| entry.ok())
-        .last()?;
-    let (_, _, signature) = parse_key(&key)?;
+    let (_, signature) = newest_key(store, subject)?;
     Some(crate::identifiers::commit_subject(&signature))
 }
 
 /// When the newest retained envelope of a resource was made (ms), from the
 /// row key alone.
 pub fn latest_change_ms(store: &Db, subject: &str) -> Option<i64> {
-    let (key, _) = store
-        .kv
-        .scan_prefix(Tree::Envelopes, &prefix(subject))
-        .filter_map(|entry| entry.ok())
-        .last()?;
-    parse_key(&key).map(|(_, created_at, _)| created_at)
+    newest_key(store, subject).map(|(created_at, _)| created_at)
 }
 
 /// The id of the genesis commit of a resource whose id was derived from it
@@ -1428,6 +1442,40 @@ mod tests {
             .unwrap()
             .to_string();
         assert_eq!(latest.commit_id(), stamp, "the kept envelope is lastCommit");
+    }
+
+    /// The author of the arrival had a clock that was ahead of the editors'.
+    #[tokio::test]
+    async fn an_edit_with_an_older_time_than_the_arrival_is_the_newest() {
+        let db = Db::init_temp("envelopes_arrival").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let subject = "atomic:page";
+        let row = |created_at: i64, signature: &str| StoredEnvelope {
+            subject: subject.into(),
+            created_at,
+            signature: signature.into(),
+            json: "{}".into(),
+        };
+        let (arrival, edit) = (row(9, "arrival"), row(5, "edit"));
+        for row in [&arrival, &edit] {
+            db.kv
+                .insert(Tree::Envelopes, &row_key(row), row.json.as_bytes())
+                .unwrap();
+        }
+        db.kv
+            .insert(Tree::PluginMeta, &arrival_key(subject), b"arrival")
+            .unwrap();
+
+        assert_eq!(latest_envelope(&db, subject), Some(edit.clone()));
+        assert_eq!(latest_change_ms(&db, subject), Some(5));
+        let rows = envelopes(&db, subject);
+        let dropped = |destroy| -> Vec<_> {
+            superseded(&rows, Some(b"arrival"), destroy)
+                .cloned()
+                .collect()
+        };
+        assert_eq!(dropped(false), std::slice::from_ref(&edit));
+        assert_eq!(dropped(true), [edit, arrival]);
     }
 
     #[tokio::test]
