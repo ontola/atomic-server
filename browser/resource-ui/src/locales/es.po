@@ -28,10 +28,8 @@ msgstr "Nuevo Chat"
 msgid "Close AI Sidebar"
 msgstr "Cerrar la barra lateral de IA"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/components/AI/providerLabel.ts
 msgid "OpenRouter"
 msgstr "OpenRouter"
 
@@ -49,15 +47,6 @@ msgstr "Tamaño: {0}"
 msgid "Format: {0}"
 msgstr "Formato: {0}"
 
-#. 0: ollamaUrl ? ` at ${ollamaUrl}` \\: ''
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Can't reach Ollama{0}. Make sure it's running, or switch to a cloud model — you can keep typing in the meantime."
-msgstr "No se puede contactar a Ollama{0}. Asegúrate de que esté funcionando, o cambia a un modelo en la nube — puedes seguir escribiendo mientras tanto."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "No AI model provider is available. Set one up to send — you can keep typing in the meantime."
-msgstr "No hay ningún proveedor de modelo de IA disponible. Configura uno para enviar — puedes seguir escribiendo mientras tanto."
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Generating"
 msgstr "Generando"
@@ -73,10 +62,6 @@ msgstr "Recopilando contexto"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Compacting context"
 msgstr "Compactando contexto"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Set up a model"
-msgstr "Configurar un modelo"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Remove file"
@@ -234,6 +219,7 @@ msgid "Give the agent access to skills that provide domain-specific knowledge an
 msgstr "Otorga al agente acceso a habilidades que proporcionan conocimiento y orientación específicos del dominio. Se añadirá una lista de habilidades al final del mensaje del sistema."
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Model"
@@ -288,13 +274,10 @@ msgstr "Compacta automáticamente la conversación cuando los tokens de entrada 
 msgid "Remove"
 msgstr "Eliminar"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Choose a default model"
-msgstr "Elige un modelo predeterminado"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/embed/EmbedBack.tsx
+#: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Back"
 msgstr "Atrás"
@@ -303,28 +286,23 @@ msgstr "Atrás"
 msgid "Start chatting"
 msgstr "Empezar a chatear"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "or"
 msgstr "o"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Paste API key"
-msgstr "Pegar clave API"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "OpenRouter API key"
 msgstr "Clave API de OpenRouter"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "Ollama URL"
 msgstr "URL de Ollama"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/components/AI/providerLabel.ts
 msgid "Ollama"
 msgstr "Ollama"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 #: ../data-browser/src/components/LocalNetworkNotice.tsx
 #: ../data-browser/src/components/UnlockBackupForm.tsx
 msgid "Continue"
@@ -344,18 +322,7 @@ msgstr "Tú"
 msgid "Show summary"
 msgstr "Mostrar resumen"
 
-#. 0: ' '
 #: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "OpenRouter API key is not configured. Go to{0} <0>Settings</0>."
-msgstr "La clave API de OpenRouter no está configurada. Ir a{0} <0>Configuración</0>."
-
-#. 0: ' '
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Ollama URL is not configured. Go to{0} <0>Settings</0>."
-msgstr "La URL de Ollama no está configurada. Ir a{0} <0>Configuración</0>."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Provider"
 msgstr "Proveedor"
 
@@ -636,41 +603,14 @@ msgstr "Pensando"
 msgid "Loading..."
 msgstr "Cargando..."
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Check your Ollama URL and that the server is running"
-msgstr "Comprueba tu URL de Ollama y que el servidor esté en funcionamiento"
-
-#. 0: models.length
 #. 0: modelList.length
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "{0} Models"
 msgstr "{0} Modelos"
 
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Format:"
-msgstr "Formato:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parent Model:"
-msgstr "Modelo Padre:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Family:"
-msgstr "Familia:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
-msgid "Parameter Size:"
-msgstr "Tamaño del Parámetro:"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
 msgid "Select a model"
 msgstr "Selecciona un modelo"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
-msgid "Add an OpenRouter API key in settings"
-msgstr "Añade una clave API de OpenRouter en la configuración"
 
 #. 0: formatter.format(selectedModel?.pricing.completion * 1000000)
 #: ../data-browser/src/chunks/AI/ModelSelect/OpenRouterModelSelector.tsx
@@ -1811,7 +1751,9 @@ msgstr "Importar Datos Atómicos a este recurso"
 msgid "Confirm Delete"
 msgstr "Confirmar eliminación"
 
+#. 0: title
 #. 0: ctx.resource.title
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/index.tsx
 msgid "Open {0} menu"
 msgstr "Abrir el menú de {0}"
@@ -2336,30 +2278,9 @@ msgstr "JSON no válido"
 msgid "Editing LoroDoc directly is not supported"
 msgstr "La edición directa de LoroDoc no es compatible"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "OpenRouter API Key"
-msgstr "Clave de API de OpenRouter"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "Enter your OpenRouter API key"
 msgstr "Introduce tu clave de API de OpenRouter"
-
-#. 0: ' '
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Host your own AI models locally using{0} <0>Ollama</0>"
-msgstr "Aloja tus propios modelos de IA localmente usando{0} <0>Ollama</0>"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Server found"
-msgstr "Servidor encontrado"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Server not responding"
-msgstr "El servidor no responde"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Ollama API Url"
-msgstr "URL de la API de Ollama"
 
 #: ../data-browser/src/components/AI/AISettings.tsx
 msgid "Generative features"
@@ -2503,6 +2424,7 @@ msgid "Link copied to clipboard"
 msgstr "Enlace copiado al portapapeles"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/ResourceContextMenu/ParentContextMenuTrigger.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../table-page/src/TablePage/ExpandedRowDialog.tsx
@@ -3493,10 +3415,6 @@ msgstr "Navegador de datos atómicos"
 msgid "This removes drives created for automated tests or local dev: names containing <0/> (E2E), or descriptions containing{0} <1/> (from{1} <2/>)."
 msgstr "Esto elimina las unidades creadas para pruebas automatizadas o desarrollo local: nombres que contienen <0/> (E2E), o descripciones que contienen{0} <1/> (de{1} <2/>)."
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "This pre-selects a model for built-in agents and new custom agents. You can change each agent's model individually later."
-msgstr "Esto preselecciona un modelo para agentes integrados y nuevos agentes personalizados. Podrás cambiar el modelo de cada agente individualmente más tarde."
-
 #. 0: agentToDuplicate.name
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "{0} - Copy"
@@ -3554,14 +3472,6 @@ msgstr "{0} copia"
 #: ../ui/src/helpers/transition.ts
 msgid "{0} {1} ease-in-out"
 msgstr "{0} {1} ease-in-out"
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "OpenRouter provides a unified API that gives you access to hundreds of AI models from all major vendors, while automatically handling fallbacks and selecting the most cost-effective options."
-msgstr "OpenRouter proporciona una API unificada que te da acceso a cientos de modelos de IA de todos los principales proveedores, gestionando automáticamente las alternativas y seleccionando las opciones más rentables."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "The generative features model uses a provider that is not available."
-msgstr "El modelo de funciones generativas utiliza un proveedor que no está disponible."
 
 #. 0: status.blockedCount
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
@@ -4752,15 +4662,10 @@ msgstr "Calcular el total de esta columna"
 msgid "Unknown error"
 msgstr "Error desconocido"
 
-#. 0: providerLabel; 1: requestError
+#. 0: activeProviderName; 1: requestError
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "No answer from {0}: {1}"
 msgstr "Sin respuesta de {0}: {1}"
-
-#. 0: ollamaUrl ? ` at ${ollamaUrl}` \\: ''
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Ollama{0}"
-msgstr "Ollama{0}"
 
 #: ../table-page/src/TablePage/TableTotalsFooter.tsx
 msgid "This column holds an action, not a value, so there is nothing to total."
@@ -5822,26 +5727,6 @@ msgstr "Foto de perfil (opcional)"
 msgid "Your selected avatar"
 msgstr "Tu avatar seleccionado"
 
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Local Ollama detected"
-msgstr "Ollama local detectado"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Looking for local Ollama…"
-msgstr "Buscando Ollama local…"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Local Ollama could not be reached. Start Ollama and connect."
-msgstr "No se ha podido acceder a Ollama local. Inicia Ollama y conecta."
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Use local Ollama"
-msgstr "Usar Ollama local"
-
-#: ../data-browser/src/components/AI/LocalOllamaDiscovery.tsx
-msgid "Connect local Ollama"
-msgstr "Conectar Ollama local"
-
 #: ../data-browser/src/views/getting-started/DiscoverWorkspace.tsx
 msgid "Connection details"
 msgstr "Detalles de conexión"
@@ -6032,7 +5917,7 @@ msgstr "Introduce tu código de recuperación para desbloquear tu copia de segur
 msgid "Checking local copy…"
 msgstr "Comprobando copia local…"
 
-#: ../data-browser/src/routes/NewResource/NewRoute.tsx
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "In"
 msgstr "En"
 
@@ -6406,26 +6291,12 @@ msgstr "Cómo has verificado el resultado"
 msgid "Record verified result and resume"
 msgstr "Registrar el resultado verificado y reanudar"
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Creating automation…"
-msgstr "Creando automatización…"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Create automation"
-msgstr "Crear automatización"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../table-page/src/TablePage/TablePage.tsx
 msgid "Automations"
 msgstr "Automatizaciones"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Event"
-msgstr "Evento"
 
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "Enable automatic execution"
@@ -6469,14 +6340,6 @@ msgstr "Guarda tu código y ejecútalo sobre un registro coincidente. Revisa los
 msgid "Test a sample and review its changes, then enable automatic execution. Until then, the next event waits for review."
 msgstr "Prueba una muestra y revisa sus cambios; después, activa la ejecución automática. Hasta entonces, el siguiente evento esperará revisión."
 
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Automation name"
-msgstr "Nombre de la automatización"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "The next screen opens an editable JavaScript starter. Automatic execution stays off until you enable it."
-msgstr "La siguiente pantalla abre una base de JavaScript editable. La ejecución automática seguirá desactivada hasta que la actives."
-
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "View or edit JavaScript"
 msgstr "Ver o editar JavaScript"
@@ -6500,26 +6363,6 @@ msgstr "Preguntar al asistente de Atomic"
 #: ../data-browser/src/chunks/PluginRuns/AutomationWorkspace.tsx
 msgid "Test before enabling"
 msgstr "Probar antes de activar"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Describe what should happen and when."
-msgstr "Describe qué debe ocurrir y cuándo."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Build with Atomic assistant"
-msgstr "Crear con el asistente de Atomic"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Let the Atomic assistant help build and test an automation. Your integration can keep syncing without one."
-msgstr "Deja que el asistente de Atomic te ayude a crear y probar una automatización. Tu integración puede seguir sincronizándose sin ella."
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "What would you like to automate?"
-msgstr "¿Qué te gustaría automatizar?"
-
-#: ../data-browser/src/chunks/PluginRuns/CreateEventAutomation.tsx
-msgid "Advanced: write JavaScript yourself"
-msgstr "Avanzado: escribe el JavaScript tú mismo"
 
 #: ../data-browser/src/chunks/PluginRuns/ActionActivity.tsx
 #: ../data-browser/src/chunks/PluginRuns/IntegrationActions.tsx
@@ -7500,10 +7343,6 @@ msgid "AI chat"
 msgstr "Chat de IA"
 
 #: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Also use for chat titles"
-msgstr "Usar también para los títulos de los chats"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
 msgid "Connect a model to use AI chat"
 msgstr "Conecta un modelo para usar el chat de IA"
 
@@ -7524,71 +7363,21 @@ msgstr "OpenRouter no ha devuelto ningún código de autorización. Intenta cone
 msgid "Your OpenRouter login session is missing. Try connecting again in this browser."
 msgstr "Falta tu sesión de inicio de OpenRouter. Intenta conectar de nuevo en este navegador."
 
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI"
-msgstr "IA incluida"
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Uses your account credits"
 msgstr "Usa los créditos de tu cuenta"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI is unavailable or your credits have run out. Check your account allowance or use your own provider. There are no automatic extra charges."
-msgstr "La IA incluida no está disponible o se han agotado tus créditos. Comprueba la asignación de tu cuenta o usa tu propio proveedor. No hay cargos adicionales automáticos."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Could not start included AI. Please try again."
-msgstr "No se ha podido iniciar la IA incluida. Vuelve a intentarlo."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Advanced AI settings"
-msgstr "Ajustes avanzados de IA"
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "By sending, you enable included AI. Your messages and selected document context are sent through Atomic to its AI providers."
-msgstr "Al enviar, activas la IA incluida. Tus mensajes y el contexto de los documentos seleccionados se envían a través de Atomic a sus proveedores de IA."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI · model managed by Atomic"
-msgstr "IA incluida · modelo gestionado por Atomic"
-
-#. 0: Math.floor(hostedAI.remaining_micros / 1000); 1: Math.floor(hostedAI.allowance_micros / 1000)
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "{0} of {1} credits remaining this month, shared across your drives."
-msgstr "Quedan {0} de {1} créditos este mes, compartidos entre tus unidades."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Could not enable included AI."
-msgstr "No se ha podido activar la IA incluida."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "AI included with your account"
-msgstr "IA incluida con tu cuenta"
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Prompts and selected document content pass through Atomic and our AI provider. Atomic does not save prompt or response content in the AI service. Your own provider and local models remain available below."
-msgstr "Las instrucciones y el contenido de los documentos seleccionados pasan por Atomic y nuestro proveedor de IA. Atomic no guarda el contenido de las instrucciones ni de las respuestas en el servicio de IA. Tu propio proveedor y los modelos locales siguen disponibles a continuación."
-
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Use included AI"
-msgstr "Usar IA incluida"
-
 #. 0: Math.floor(hostedAI.remaining_micros / 1000)
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
 msgid "{0} credits remaining across your drives."
 msgstr "Quedan {0} créditos entre todas tus unidades."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Use included model"
-msgstr "Usar modelo incluido"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Agent"
 msgstr "Agente"
 
 #: ../data-browser/src/actions/appActions.ts
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/views/Meeting/MeetingAudio.tsx
 msgid "AI settings"
@@ -7686,20 +7475,12 @@ msgid "Processing · click to cancel"
 msgstr "Procesando · haz clic para cancelar"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
-msgid "Wait for the current reply to finish."
-msgstr "Espera a que termine la respuesta actual."
-
-#: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Start voice message · uses your OpenRouter key"
 msgstr "Iniciar mensaje de voz · usa tu clave de OpenRouter"
 
 #: ../data-browser/src/chunks/AI/LiveConversation.tsx
 msgid "Speech preview"
 msgstr "Vista previa de voz"
-
-#: ../data-browser/src/chunks/AI/ProviderModelSettings.tsx
-msgid "Default chat model"
-msgstr "Modelo de chat predeterminado"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Chat agent"
@@ -7744,10 +7525,6 @@ msgstr "Activar habilidades"
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "Use Default Model"
 msgstr "Usar modelo predeterminado"
-
-#: ../data-browser/src/chunks/AI/ProviderModelSettings.tsx
-msgid "Choose a model to use this provider for new chats"
-msgstr "Elige un modelo para usar este proveedor en los chats nuevos"
 
 #: ../data-browser/src/chunks/AI/SkillsConfigTab.tsx
 msgid "Add Reference"
@@ -10118,10 +9895,6 @@ msgstr "¿Dejar de subir este cambio? Se conservará en este dispositivo, pero n
 msgid "Discard upload"
 msgstr "Descartar subida"
 
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Included AI isn't reachable right now. Check your connection and sign-in, then reload to try again."
-msgstr "No se puede acceder a la IA incluida ahora mismo. Comprueba tu conexión y tu sesión y, después, recarga para volver a intentarlo."
-
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/SideBar/usePanelList.ts
 #: ../data-browser/src/views/AgentPage.tsx
@@ -10542,10 +10315,6 @@ msgstr "<0/> Editar"
 msgid "Waiting for others to join…"
 msgstr "Esperando a que se unan los demás…"
 
-#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
-msgid "Use OpenRouter (cloud models) or Ollama (local models). At least one provider must be connected before you can continue."
-msgstr "Usa OpenRouter (modelos en la nube) u Ollama (modelos locales). Al menos un proveedor debe estar conectado antes de poder continuar."
-
 #. 0: omittedMessages
 #: ../data-browser/src/chunks/AI/ReportAIChatDialog.tsx
 msgid "{0} earlier messages were omitted to fit the report. The most recent messages are included."
@@ -10601,10 +10370,6 @@ msgstr "Se usa como <0/>. Sus URL se construyen durante la ejecución, así que 
 #: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} eventos en cola. Permanecen guardados mientras esperan revisión."
-
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "<0/> or"
-msgstr "<0/> o"
 
 #. 0: index + 1; 1: id === status.state?.active ? ' (live)' \\: ''
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
@@ -12602,11 +12367,6 @@ msgstr "Mostrar iconos en la barra lateral"
 msgid "Show icons and pictures next to items in the sidebar"
 msgstr "Mostrar iconos e imágenes junto a los elementos de la barra lateral"
 
-#. 0: intl.format(creditUsage.used); 1: ' '; 2: intl.format(creditUsage.total)
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Credits used: {0} /{1} {2}"
-msgstr "Créditos usados: {0} /{1} {2}"
-
 #: ../data-browser/src/components/Presence/PresenceAvatarMenu.tsx
 msgid "Edit profile"
 msgstr "Editar perfil"
@@ -13160,10 +12920,6 @@ msgid "Back to the plain link"
 msgstr "Volver al enlace simple"
 
 #: ../data-browser/src/views/Importer/WebImport.tsx
-msgid "AI can read this page and file it under a better kind of item. Set up a model first."
-msgstr "La IA puede leer esta página y guardarla en un tipo de elemento más adecuado. Configura primero un modelo."
-
-#: ../data-browser/src/views/Importer/WebImport.tsx
 msgid "AI is turned off. Turn it on in the settings to let it read this page and file it under a better kind of item."
 msgstr "La IA está desactivada. Actívala en los ajustes para que lea esta página y la guarde en un tipo de elemento más adecuado."
 
@@ -13257,10 +13013,6 @@ msgstr "Exportar a PDF"
 msgid "Print this document to a PDF file"
 msgstr "Imprimir este documento en un archivo PDF"
 
-#: ../data-browser/src/components/AI/AISettings.tsx
-msgid "Sign in to use Included AI, or add your own OpenRouter key or Ollama server below."
-msgstr "Inicia sesión para usar la IA incluida, o añade abajo tu propia clave de OpenRouter o servidor Ollama."
-
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show Ontologies panel"
 msgstr "Mostrar panel «Ontologías»"
@@ -13269,14 +13021,6 @@ msgstr "Mostrar panel «Ontologías»"
 #: ../data-browser/src/routes/AppSettings.tsx
 msgid "Show AI Chats panel"
 msgstr "Mostrar panel «Chats de IA»"
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "OpenRouter API key is not configured. Add it in the OpenRouter section below."
-msgstr "La clave de OpenRouter no está configurada. Añádela abajo en la sección OpenRouter."
-
-#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
-msgid "Ollama URL is not configured. Add it in the Ollama section below."
-msgstr "La URL de Ollama no está configurada. Añádela abajo en la sección Ollama."
 
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "This server doesn’t host this drive, so it refuses its changes. Set up Cloud Server to sync it here, or turn off sync to keep it on this device only."
@@ -13676,6 +13420,7 @@ msgid "Could not add the task"
 msgstr "No se pudo añadir la tarea"
 
 #: ../data-browser/src/actions/appMenuItems.tsx
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Add a task assigned to you in this drive."
 msgstr "Añade una tarea asignada a ti en esta unidad."
 
@@ -14516,6 +14261,7 @@ msgstr "No hay ontologías en esta unidad."
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
+#: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
 msgid "Task"
 msgstr "Tarea"
@@ -14546,6 +14292,7 @@ msgstr "Reasignada"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/MyTasks/TaskActions.tsx
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 msgid "Reassign"
 msgstr "Reasignar"
 
@@ -14918,6 +14665,7 @@ msgstr "Pausar temporizador · Solo tiempo"
 msgid "Track time and link edits in this drive to this task"
 msgstr "Registrar el tiempo y vincular los cambios de esta unidad a esta tarea"
 
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 msgid "View linked edits"
 msgstr "Ver los cambios vinculados"
@@ -17609,15 +17357,6 @@ msgstr "Pon nombre a tu unidad aquí"
 msgid "Name or Atomic ID"
 msgstr "Nombre o Atomic ID"
 
-#. 0: accountServiceHost
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "Sign in to {0} to use the included AI, or set up a model of your own. You can keep typing in the meantime."
-msgstr "Inicia sesión en {0} para usar la IA incluida, o configura tu propio modelo. Mientras tanto puedes seguir escribiendo."
-
-#: ../data-browser/src/chunks/AI/RealAIChat.tsx
-msgid "The AI needs a model before it can answer. Set one up first; you can keep typing in the meantime."
-msgstr "La IA necesita un modelo para poder responder. Configura uno primero; mientras tanto puedes seguir escribiendo."
-
 #: ../data-browser/src/helpers/managed/driveHostingState.ts
 msgid "On this device"
 msgstr "En este dispositivo"
@@ -18812,6 +18551,7 @@ msgstr "No tienes acceso a esta llamada. Pide a alguien que pueda editar esta re
 msgid "The call could not be joined. Try again later."
 msgstr "No se pudo entrar en la llamada. Inténtalo de nuevo más tarde."
 
+
 #: src/views/ResourceRow.tsx
 msgid "You don’t have access to this item"
 msgstr "No tienes acceso a este elemento"
@@ -18825,3 +18565,118 @@ msgid "# item could not be loaded"
 msgid_plural "# items could not be loaded"
 msgstr[0] "No se pudo cargar # elemento"
 msgstr[1] "No se pudieron cargar # elementos"
+
+
+#: ../data-browser/src/components/MyTasks/TaskMenu.tsx
+msgid "Due date…"
+msgstr "Fecha de vencimiento…"
+
+#. 0: label
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive, now {0}"
+msgstr "Crear en otra unidad, ahora {0}"
+
+#: ../data-browser/src/routes/NewResource/CreationDestination.tsx
+msgid "Create in another drive"
+msgstr "Crear en otra unidad"
+
+#: ../data-browser/src/chunks/AI/AISetupPanel.tsx
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Could not start. Please try again."
+msgstr "No se pudo iniciar. Inténtalo de nuevo."
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Models on your own computer"
+msgstr "Modelos en tu propio ordenador"
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Cloud models with your own key"
+msgstr "Modelos en la nube con tu propia clave"
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Prompts and selected document content pass through Atomic and our AI provider. Atomic does not save prompt or response content in the AI service."
+msgstr "Los prompts y el contenido de documentos seleccionado pasan por Atomic y nuestro proveedor de IA. Atomic no guarda el contenido de prompts ni respuestas en el servicio de IA."
+
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "AI provider"
+msgstr "Proveedor de IA"
+
+#. 0: usd.format(usage.used); 1: usd.format(usage.total)
+#: ../data-browser/src/chunks/AI/ProviderPicker.tsx
+msgid "Credits used: {0} / {1}"
+msgstr "Créditos usados: {0} / {1}"
+
+#. 0: ollamaUrl
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Ollama at {0}"
+msgstr "Ollama en {0}"
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Ollama has no models installed yet."
+msgstr "Ollama aún no tiene modelos instalados."
+
+#. 0: ollamaName
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Can't reach {0}. Make sure it is running."
+msgstr "No se puede conectar con {0}. Asegúrate de que esté en marcha."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Your {0} credits have run out. There are no automatic extra charges."
+msgstr "Tus créditos de {0} se han agotado. No hay cargos adicionales automáticos."
+
+#. 0: accountServiceHost
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Sign in to {0} to use its AI, or choose another provider."
+msgstr "Inicia sesión en {0} para usar su IA o elige otro proveedor."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Can't reach {0} right now. Check your connection and sign-in, then reload."
+msgstr "No se puede conectar con {0} ahora mismo. Comprueba tu conexión y tu sesión y vuelve a cargar."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Choose an AI provider to get an answer."
+msgstr "Elige un proveedor de IA para obtener una respuesta."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "By sending, you turn on {0} AI. Your messages and selected document context go through Atomic to its AI providers."
+msgstr "Al enviar, activas la IA de {0}. Tus mensajes y el contexto de documentos seleccionado pasan por Atomic a sus proveedores de IA."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "Use {0}"
+msgstr "Usar {0}"
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AI/AISettings.tsx
+msgid "Sign in to use {0} AI, or choose another provider below."
+msgstr "Inicia sesión para usar la IA de {0} o elige otro proveedor abajo."
+
+#: ../data-browser/src/views/Importer/WebImport.tsx
+msgid "AI can read this page and file it under a better kind of item. Choose an AI provider first."
+msgstr "La IA puede leer esta página y guardarla en un tipo de elemento más adecuado. Elige primero un proveedor de IA."
+
+#: ../data-browser/src/chunks/AI/ModelSelect/ModelSelect.tsx
+msgid "Choose an AI provider in the AI settings first."
+msgstr "Elige primero un proveedor de IA en los ajustes de IA."
+
+#. 0: ' '
+#: ../data-browser/src/chunks/AI/ModelSelect/OllamaModelSelector.tsx
+msgid "Ollama has no models installed yet. Install one, for example with{0} <0/>, and come back here."
+msgstr "Ollama aún no tiene modelos instalados. Instala uno, por ejemplo con{0} <0/>, y vuelve aquí."
+
+#. 0: PRODUCT_NAME
+#: ../data-browser/src/components/AI/providerLabel.ts
+msgid "{0} (included)"
+msgstr "{0} (incluido)"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Click to cancel this message"
+msgstr "Haz clic para cancelar este mensaje"
+
+#: ../data-browser/src/chunks/AI/LiveConversation.tsx
+msgid "Sends after the current reply"
+msgstr "Se envía después de la respuesta actual"

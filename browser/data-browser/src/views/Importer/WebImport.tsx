@@ -376,21 +376,17 @@ function AIExtract({
     enableAI,
     hostedAI,
     enableIncludedAI,
-    defaultChatModel,
-    genFeaturesModel,
+    defaultChatModel: model,
     isProviderAvailable,
   } = settings;
-  const model = [defaultChatModel, genFeaturesModel].find(m =>
-    isProviderAvailable(m.provider),
-  );
   const openSettings = () => navigate('/app/settings?q=ai');
 
-  if (!enableAI || !model) {
+  if (!enableAI || !isProviderAvailable(model.provider)) {
     return (
       <Column gap='0.5rem' data-test='import-ai-setup'>
         <p>
           {enableAI
-            ? 'AI can read this page and file it under a better kind of item. Set up a model first.'
+            ? 'AI can read this page and file it under a better kind of item. Choose an AI provider first.'
             : 'AI is turned off. Turn it on in the settings to let it read this page and file it under a better kind of item.'}
         </p>
         <div>

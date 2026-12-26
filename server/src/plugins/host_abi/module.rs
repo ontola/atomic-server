@@ -44,6 +44,7 @@ use super::{
 };
 use crate::plugins::{
     host_core::{self, HostCore, ResourceGrants, Runtime},
+    js_runtime,
     manifest::{CapabilityName, Manifest},
 };
 
@@ -278,7 +279,8 @@ impl ServerModule {
             }
             _ => ResourceGrants::from_v2(manifest),
         };
-        let limits = host_core::limits(Runtime::ClassExtender, grants);
+        let limits = host_core::limits(Runtime::ClassExtender, grants)
+            .with_memory_ceiling(Runtime::ClassExtender, js_runtime::settings().memory_mib);
 
         let mut state = AbiState::new(host, limits.store_limits());
         if let Some(dir) = &inner.parts.data_dir {

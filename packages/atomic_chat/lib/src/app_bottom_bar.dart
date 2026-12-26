@@ -209,6 +209,7 @@ class AppBottomBar extends StatelessWidget {
                             // Next to the pages every slot is the same.
                             wide: roomy && !split,
                             onPressed: onUser,
+                            onSettings: _actions.settings,
                             onViewProfile: _actions.viewProfile,
                             onFeedback: () => showFeedbackDialog(context,
                                 api: api, source: 'profile-menu'),
@@ -335,6 +336,16 @@ class ShellActions {
             settings: settings));
   }
 
+  /// The web app's settings page (the profile menu's "Settings").
+  Future<void> settings() {
+    final drive = shell.drive.value;
+    return shell.openDetail<void>(
+      (_) => ResourceView(
+          api: api, drive: drive, title: 'Settings', path: '/app/settings'),
+      subject: '$drive#settings',
+    );
+  }
+
   /// Opens the person's own agent as a resource page (the profile menu's
   /// "View profile").
   Future<void> viewProfile(ProfileIdentity who) {
@@ -434,6 +445,9 @@ class _ProfileButton extends StatelessWidget {
   final bool current;
   final bool wide;
   final VoidCallback? onPressed;
+
+  /// "Settings" in the menu.
+  final VoidCallback onSettings;
   final void Function(ProfileIdentity who)? onViewProfile;
 
   /// "Send feedback" in the menu.
@@ -445,6 +459,7 @@ class _ProfileButton extends StatelessWidget {
     required this.current,
     required this.wide,
     required this.onPressed,
+    required this.onSettings,
     this.onViewProfile,
     required this.onFeedback,
   });
@@ -580,7 +595,7 @@ class _ProfileButton extends StatelessWidget {
                     icon: Icons.feedback_outlined),
               ],
               onSelected: (choice) => switch (choice) {
-                _ProfileChoice.settings => onPressed?.call(),
+                _ProfileChoice.settings => onSettings(),
                 _ProfileChoice.profile => view?.call(who),
                 _ProfileChoice.feedback => onFeedback(),
               },

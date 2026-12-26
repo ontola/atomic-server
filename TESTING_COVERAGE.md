@@ -218,6 +218,9 @@ the route change, missing targets and read receipts. The enrolled desktop
 test opens a private inbox notification before and after the chat is available.
 `useAtomicTools.hosts.test.tsx` captures the first Build Drive app request
 with a simulated provider and checks the tool schemas on the wire.
+
+A hosted drive whose copy is merged with its host: `server/tests/it/replicate.rs` (two servers, wrong and signed deletion marks on each side) and `lib/src/sync/replicate.rs` (only items of the drive are sent). Tried by hand in the Linux desktop app with a stub account service (25 Dec 2026); there is no automated test in the Tauri app.
+
 `desktopDrive.test.ts` verifies signed genesis certificates for pkarr
 candidates, ignores stale answers and respects explicitly selected servers.
 The startup case holds a real private home read open until the enrollment
@@ -382,6 +385,11 @@ its context menu. The tablet composer check simulates a
 shorter visual viewport with zero keyboard inset; physical Firefox Android
 keyboard behavior still needs device verification.
 
+The back arrow of the app's web pages: `embed/EmbedBack.test.tsx` (what the page
+posts) and `packages/atomic_chat/test/embed_back_test.dart` (the app's own arrow
+until then, one arrow under a title bar, back in the page first). Not covered:
+the two together in a real web view.
+
 The panel preferences in `embed/settings.test.tsx` exercise both hiding a
 default panel and enabling an optional one. For the shared creation dialog,
 `dashboard.spec.ts` checks that Enter leaves a blank name in the form and that
@@ -455,8 +463,8 @@ The streaming request test inspects the SDK's outgoing messages after a partial
 reply and checks that tool calls, signatures and results stay together.
 Assistant rendering tests retain historical errors and partial replies while
 suppressing the duplicate current error when the composer displays it.
-Setup component tests cover consent failure/retry and
-successful dismissal. atomic-saas owns account isolation, budget concurrency,
+Setup component tests cover consent failure/retry,
+successful dismissal, and staying closed when a provider is already set up. atomic-saas owns account isolation, budget concurrency,
 month rollover, paid-drive aggregation, origin/auth checks and disconnected-client
 accounting tests. These tests do not call the live funded OpenRouter service.
 
@@ -682,6 +690,13 @@ left when a part or the app's key cannot be saved. `catalog-app.test.ts` checks 
 download overlaps the vocabulary, that a refused module leaves no app, and that an
 install that failed never says it is creating one. Not covered:
 the time an install takes against a real server.
+
+Columns an app declares (`app-schema`): `app-columns.test.ts` (lib) covers which schemas
+are refused, that installing looks nothing up and delivers the properties, and that an
+update adds columns before the code, requires none, keeps a person's own and completes
+after being cut off at any save. `catalog-app-columns.spec.ts` installs such an app in a
+drive with and one without a server and reads its columns in the table, and checks that
+the server still takes a row from before an update.
 
 Drive apps call the integration proxy through the host. `proxyConnections.test.ts`
 covers PKCE, signed redemption and delegation, one-time handoff consumption,
@@ -990,6 +1005,20 @@ unless `include_trashed` or the query lists the Trash itself.
 the `include_trashed` HTTP query param on `/search` and collections (no server
 integration test), the Flutter `delete_canvas` move-to-trash (the bridge crate
 has no trash test), and concurrent first-use creating two Trash folders.
+
+## Publication feeds
+
+`lib/src/db/feed_log.rs` (`cargo test -p atomic_lib --features db-redb --lib -- feed_log`)
+covers numbering, skipping an unchanged record, delete and destroy taking an
+item back, redact removing the earlier rows, that storing a `FeedEntry`
+appends to its feed in the same batch, that a node that does not serve feeds
+logs nothing, and an entry moved to the Trash with `trash()` leaving its feed
+and coming back with `restore()`. `server/src/handlers/sync_feed.rs`
+(`cargo test -p atomic-server --lib sync_feed`) reads a public feed over HTTP by
+cursor, the snapshot, the 400 for a cursor past the head and the 404 for a feed
+the public may not read. Not covered: a feed in the Trash over HTTP, a read
+error answering 500, a feed written by a client commit over the network, and a
+consumer reading across a server restart.
 
 ## Collection page cost
 
@@ -1435,13 +1464,14 @@ Two things worth knowing about the runners:
 | Signed `SYNC_DIFF.removeCommits`: envelope applies regardless of connection agent, tampered envelope does not delete, envelope only handed to drive readers, replay after re-creation refused | `lib/src/sync/peer.rs` (`initiator_trust_tests`), `engine.rs` (`bootstrap_and_sub_tests`), `tombstones.rs`, `protocol.rs` |
 | A WebSocket catch-up with only a signed removal applies it once. Unrequested, malformed or out-of-drive deletions and cascades with a queued edit are skipped. | `lib/src/client/ws/replica.rs` |
 | `SyncSession` over an in-process `AtomicTransport` holds `AUTH` across frames | `lib/src/sync/session.rs` |
-| Envelope references in `SYNC_PUSH` (`envelope-refs`, `envelope-refs-snapshot64`): a cold pull rebuilds and verifies every envelope from the pushed Loro history, a tampered reference is dropped, frames are unchanged without the capability, an envelope the sender cannot rebuild travels whole, a commit that signed a snapshot (creations before 2026-12) is a reference only for a 64-bit peer; pull size with and without | `lib/src/sync/engine.rs` (`bootstrap_and_sub_tests`), `lib/src/sync/tests.rs` (`a_cold_pull_sends_each_value_once`). `browser/lib/tests/envelope-refs.integration.test.ts` (real server, WASM database: a creation and an edit signed in a browser both arrive as references and are kept as the full signed commits). Not covered: Iroh peers of different CPU architectures |
+| Envelope references in `SYNC_PUSH` (`envelope-refs`, `envelope-refs-snapshot64`): a commit on top of concurrent edits travels whole (`envelopes.rs`), a cold pull rebuilds and verifies every envelope from the pushed Loro history, a tampered reference is dropped, frames are unchanged without the capability, an envelope the sender cannot rebuild travels whole, a commit that signed a snapshot (creations before 2026-12) is a reference only for a 64-bit peer; pull size with and without | `lib/src/sync/engine.rs` (`bootstrap_and_sub_tests`), `lib/src/sync/tests.rs` (`a_cold_pull_sends_each_value_once`). `browser/lib/tests/envelope-refs.integration.test.ts` (real server, WASM database: a creation and an edit signed in a browser both arrive as references and are kept as the full signed commits). Not covered: Iroh peers of different CPU architectures |
 | A creation signs a Loro update, not a snapshot: the update holds every container, the datatypes map and the change messages, and a doc that imported it exports the same bytes again; a creation that signed a snapshot still verifies and applies to the same resource; a shallow doc still signs its snapshot | `lib/src/loro.rs` (`all_updates_hold_what_a_snapshot_holds_and_export_again`), `lib/src/commit.rs` (`a_creation_signs_an_update_and_a_signed_snapshot_still_applies`), `browser/lib/src/creation-signs-update.test.ts` |
 | Signed envelopes per resource: `latest`/`all` retention, time order, not indexed, verified attribution per Loro token, tampered envelope unverified, two writers, destroy fold | `lib/src/envelopes.rs` |
 | `GET /history-attribution` names the verified signer and is read-gated | `server/tests/it/history_attribution.rs` |
 | Attribution parse / version lookup / server+local merge | `browser/lib/src/history-attribution.test.ts` |
 | Engine-level two-store sync, private drives, blobs, live push | `lib/src/sync/tests.rs` |
 | Drive hashing; a filtered `SYNC` (`subjects`) diffs like the full one | `lib/src/sync/tests.rs` |
+| Deletions between devices over Iroh: an unsigned removal deletes nothing, a signed one takes what was under it, a dialer passes on its own, a held resource is not called deleted nor its old deletion passed on, an AI chat packed into log pages stays readable on both | `lib/src/sync/iroh_e2e.rs`, `peer.rs` (`initiator_trust_tests`); between browsers `browser_peer.rs` |
 | Remote update merge, drive-spoof rejection, tombstones | `lib/src/sync/ws_apply.rs`, `tombstones.rs` |
 | An `UPDATE` that arrives before its base is parked and lands once the base arrives; on Iroh's live link an all-pending one is parked only after `admitted_for_drive` on the stored resource's drive, and dropped with no stored resource | `lib/src/sync/ws_apply.rs` (`pending_deps_tests`), `peer.rs` (`parked_live_update_is_admitted_before_it_is_kept`). Not covered: the same over two real Iroh nodes |
 | `DbEvent::Destroyed` for a removed resource and its cascade-deleted children arrives only after the removal is applied (the store no longer holds them when a listener hears), each subject announced exactly once | `lib/src/db/test.rs` (`destroyed_events_follow_the_applied_removal`) |
@@ -2704,7 +2734,13 @@ selection now includes the sandbox; the updated container gate has not been run.
 
 - `plugins/triggers.rs`: transactional event backlog while no listener runs or a
   review is pending, preserving a waiting event when auto-execution is enabled,
-  and subprocess termination/reopen before notification delivery.
+  and subprocess termination/reopen before notification delivery. A run cut off
+  midway is not repeated until the trigger is reactivated.
+- `plugins/run_places.rs`: how many plugin runs work at once, one drive's share,
+  the place requests leave free, waking who waits, and a plugin that starts
+  JavaScript itself; `plugins/triggers.rs`: a drive that has its share does not
+  hold up another drive's trigger, and its own runs later. Not covered: the `429`
+  through HTTP.
 - `plugins/sync_worker.rs`: completed-review grant requirement, pinned background
   execution, no repeat on a quiet tick, and hard restart midway through a saved
   session without a browser or duplicate Atomic create.
@@ -2994,11 +3030,14 @@ and verifies that signup controls stay hidden while recovery advice and Feedback
 remain available. `onboardingStorage.test.ts` covers initialization readiness,
 failure, missing attachment, and timeout. Actual private-window storage policies
 across browsers remain outside the injected-failure test.
-`ollama-feedback.spec.ts` checks sidebar feedback hover, local Ollama discovery
-only after expanding AI settings, one-click URL acceptance and persistence after
-reload. Its default run stubs the model-list endpoint; `TEST_REAL_OLLAMA=1` ran
-successfully against local Ollama on 2026-09-08. The shared setup-panel component
-is not separately covered by this probe. The existing Vite-only Wuchale/React
+`ollama-feedback.spec.ts` checks sidebar feedback hover, and that one click on
+Ollama in the AI settings is enough to chat with it, with an included atomic.place
+AI present: no localhost request before the click, an installed chat model picked,
+no notice in the chat, the choice kept after a reload, and the offer to switch to
+atomic.place when Ollama does not answer. Ollama itself is mocked.
+`resolveChatModel.test.ts` covers which model is used for every combination of
+stored choice and configured providers; `ProviderPicker.test.tsx` runs the picker
+on the real settings context. The existing Vite-only Wuchale/React
 key warning when expanding AI settings is explicitly expected; other console
 errors remain failures.
 
@@ -4453,6 +4492,10 @@ the editor through a locator would give it focus and mask a regression.
 The checkbox tests verify hover feedback, a checked state during the exit
 animation and the reduced motion path. `IssueRow.test.tsx` covers repeated
 clicks during completion, read-only rows and ordinary issues.
+`TaskMenu.test.tsx` covers the entries of a row's menu, `useActionContext.test.tsx`
+trashing and restoring in the task's own drive, and `my-tasks.spec.ts` opening
+it by keyboard and right-click, the Trash of another unhosted drive, marking
+done and the single line on a phone. Not covered: a touch long press.
 `useTaskSearch.test.ts` covers assigned messages and checklist lines, project
 names and skipping source reads for empty queries. `TaskSchedule.test.tsx`
 covers future and overdue dates, calendar boundaries and daylight saving.

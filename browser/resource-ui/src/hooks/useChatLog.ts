@@ -188,8 +188,3 @@ export function useChatLogKeys(pages: string[]): ReadonlySet<string> {
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
-
-/** How many messages the pages hold in all. */
-export function useChatLogCount(pages: string[]): number {
-  return useChatLogKeys(pages).size;
-}

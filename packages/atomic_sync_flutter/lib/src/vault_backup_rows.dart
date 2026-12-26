@@ -130,7 +130,8 @@ List<String> vaultBackupLines(VaultBackupStatus status, Translate t) {
   final last = [
     if (ago != null) t('Last backup: {ago}', {'ago': ago}),
   ];
-  final why = status.message;
+  final said = status.message;
+  final why = said == null ? null : shownError(t, said);
   return switch (status.state) {
     VaultBackupState.off => [
         why != null

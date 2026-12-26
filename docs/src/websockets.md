@@ -252,7 +252,8 @@ browser builds the byte-identical string and hashes it with
   that follow immediately in the same response batch.
 - `remove`: subjects the receiver should delete locally. The sender holds a
   tombstone for them and they are absent from its version vectors. Without
-  this, a bulk reconcile resurrects deleted resources.
+  this, a bulk reconcile resurrects deleted resources. Between peers only an
+  entry with a signed destroy in `removeCommits` is applied.
 - `pullFrom`: for each `pull` subject, the sender's own version vector, so
   the receiver exports updates *since* that vector rather than a full
   snapshot. A subject absent from `pullFrom`, or mapped to `{}`, means "send
@@ -325,16 +326,19 @@ reference whose spans the document does not hold, or whose expansion does not
 verify against the commit's signature, is dropped.
 
 A sender uses a reference only where expanding it from its own stored document
-gives back the stored envelope byte for byte. Any other envelope travels whole
-in the same section (a resource cut to a shallow snapshot, an update a
+gives back the stored envelope byte for byte, and only for changes that each
+build on at most one other change. A change made on top of concurrent edits
+names several, and Loro writes those in an order that differs between
+documents with the same history. Any other envelope travels whole in the same
+section (such a change, a resource cut to a shallow snapshot, an update a
 different Loro version encoded differently), so one frame may mix both forms.
 A peer that did not list the capability gets every envelope whole.
 
-**Updates and snapshots.** A Loro update is a list of change blocks and
-exports to the same bytes on every platform. Every commit signs one, the
+**Updates and snapshots.** Apart from changes on top of concurrent edits, a
+Loro update exports to the same bytes on every platform. Every commit signs one, the
 commit that creates a resource included (see
 [Commits](commits/concepts.md#loro-crdt-updates)), so every peer can rebuild
-it and it travels as a reference to everyone who listed `envelope-refs/loro-1.18`, the
+it and it normally travels as a reference to everyone who listed `envelope-refs/loro-1.18`, the
 browser too.
 
 Commits that created a resource before December 2026 signed a Loro snapshot
@@ -1090,13 +1094,12 @@ map of those envelopes; the receiver applies each as a peer `COMMIT`
 (signature + the signer's rights). The sender attaches envelopes only
 when the session may read the drive, and a receiver refuses a destroy
 it already holds, or one older than the resource's genesis, as a
-replay. Entries without an envelope stay on
-the unsigned path: the receiver applies them only if the sending identity
-is admitted for that subject's drive, the same drive-level write verdict,
-with the dial-side "trust owned" relaxation. A subject whose drive cannot
-be resolved locally is destroyed without that check. Full envelope-on-resource
-storage (`Tree::Envelopes`) is still the commit-retention floor; this is
-destroy-only evidence on the existing tombstone key.
+replay. An entry without an envelope deletes nothing between peers: a child of
+a destroyed resource goes when the receiver applies the parent's envelope, and
+any other entry only says that the sender no longer keeps the subject. A sender
+leaves out a subject it still stores. Full envelope-on-resource storage
+(`Tree::Envelopes`) is still the commit-retention floor; this is destroy-only
+evidence on the existing tombstone key.
 
 ## Blobs
 

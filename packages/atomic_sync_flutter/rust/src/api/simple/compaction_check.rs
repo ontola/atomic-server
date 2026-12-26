@@ -60,6 +60,12 @@ pub(crate) fn record_check(base_path: &Path, now_ms: i64) {
     let _ = std::fs::write(record_path(base_path), format!("{now_ms} {disk_bytes}\n"));
 }
 
+/// Check at the next allowed start, whenever the last one was: much was just
+/// removed.
+pub(crate) fn forget_check(base_path: &Path) {
+    let _ = std::fs::remove_file(record_path(base_path));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

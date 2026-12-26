@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `describe_file`, `drive_sync_statuses`, `index_pending_search`, `open_native_store`, `open_shared`, `open_store_catching`, `start_search_catch_up`
+// These functions are ignored because they are not marked as `pub`: `compaction_due`, `describe_file`, `drive_sync_statuses`, `index_pending_search`, `open_native_store`, `open_shared`, `open_store_catching`, `start_search_catch_up`
 
 /// Local-first Atomic Data SDK for Flutter.
 ///
