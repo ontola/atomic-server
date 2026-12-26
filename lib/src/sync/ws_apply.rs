@@ -271,8 +271,8 @@ pub async fn apply_server_updates(
 /// author's rights in both drives as they are known here. After that the
 /// resource is in a drive of this server, which can then update it.
 ///
-/// A server keeps the newest commit of a resource by default. Once it was
-/// edited after the move, only a server that keeps them all can still show it.
+/// A server keeps the commit that a resource arrived with, also after later
+/// edits. An older server does not; then the resource stays where it is.
 #[cfg(feature = "ws")]
 pub(crate) async fn apply_server_push(
     store: &Db,
@@ -280,24 +280,35 @@ pub(crate) async fn apply_server_push(
     envelopes: &[(String, String)],
     origin: &str,
 ) -> AtomicResult<Vec<usize>> {
-    let skipped = apply_server_updates(store, items, origin).await?;
+    let mut skipped = apply_server_updates(store, items, origin).await?;
     let server = HostedBy::new(store, origin);
-    let mut moved = false;
-    for &i in &skipped {
-        let (subject, state) = &items[i];
-        for (_, json) in envelopes.iter().filter(|(about, _)| about == subject) {
-            match server.apply_signed_move(subject, state, json).await {
-                Ok(applied) => moved |= applied,
-                Err(e) => tracing::warn!(%subject, "Skipping a signed move: {e}"),
+    // Again after each move: what sits in a moved folder can follow it.
+    loop {
+        let mut moved = false;
+        for &i in &skipped {
+            let (subject, state) = &items[i];
+            for (_, json) in envelopes.iter().filter(|(about, _)| about == subject) {
+                match server.apply_signed_move(subject, state, json).await {
+                    Ok(true) => {
+                        moved = true;
+                        break;
+                    }
+                    Ok(false) => {}
+                    Err(e) => tracing::warn!(%subject, "Skipping a signed move: {e}"),
+                }
             }
         }
+        if !moved {
+            return Ok(skipped);
+        }
+        let again: Vec<_> = skipped.iter().map(|&i| items[i].clone()).collect();
+        let left = apply_server_updates(store, &again, origin).await?;
+        // Nothing was let in by it, so another round would not help either.
+        if left.len() == skipped.len() {
+            return Ok(skipped);
+        }
+        skipped = left.into_iter().map(|i| skipped[i]).collect();
     }
-    if !moved {
-        return Ok(skipped);
-    }
-    let again: Vec<_> = skipped.iter().map(|&i| items[i].clone()).collect();
-    let left = apply_server_updates(store, &again, origin).await?;
-    Ok(left.into_iter().map(|i| skipped[i]).collect())
 }
 
 /// The drive on this server that an update it sent moves `subject` to, for a

@@ -717,34 +717,58 @@ mod tests {
         assert_eq!(parent_of(reader, page).await, *to);
     }
 
-    /// By default a server keeps the newest commit of a page only.
+    /// Beside the newest commit of a page, a server keeps the one that it
+    /// arrived with. One that has only the newest cannot show the move.
     #[tokio::test]
-    async fn an_edit_after_the_move_needs_a_server_that_keeps_both_commits() {
-        use crate::envelopes::EnvelopeRetention;
-
-        for retention in [EnvelopeRetention::Latest, EnvelopeRetention::All] {
-            let moved = moved_page(&format!("ws_edited_{}", retention.as_str())).await;
+    async fn a_page_edited_after_its_move_arrives() {
+        for newest_only in [false, true] {
+            let moved = moved_page(&format!("ws_edited_{newest_only}")).await;
             let MovedPage {
                 y, reader, page, ..
             } = &moved;
-            y.set_envelope_retention(retention);
-            let state = y.get_loro_snapshot_bytes(page).unwrap();
-            let doc = crate::loro::AtomicLoroDoc::from_snapshot(&state).unwrap();
-            let before = doc.oplog_vv();
-            doc.set_property(urls::NAME, &named("Edited").1).unwrap();
-            doc.commit();
-            let edit = signed(&moved, &moved.author, doc.export_updates_since(&before)).await;
-            let opts = engine::CommitIngestOpts::hub(None, None);
-            engine::ingest_commit(y, &edit, &opts).await.unwrap();
+            for name in ["Again", "Edited"] {
+                let state = y.get_loro_snapshot_bytes(page).unwrap();
+                let doc = crate::loro::AtomicLoroDoc::from_snapshot(&state).unwrap();
+                let before = doc.oplog_vv();
+                doc.set_property(urls::NAME, &named(name).1).unwrap();
+                doc.commit();
+                let edit = signed(&moved, &moved.author, doc.export_updates_since(&before)).await;
+                let opts = engine::CommitIngestOpts::hub(None, None);
+                engine::ingest_commit(y, &edit, &opts).await.unwrap();
+            }
+            let kept = crate::envelopes::envelopes(y, page);
+            assert_eq!(kept.len(), 2);
+            if newest_only {
+                // As an older server has it.
+                crate::envelopes::clear_envelopes(y, page);
+                let newest = &kept[1].json;
+                crate::envelopes::import_envelope(y, page, newest)
+                    .await
+                    .unwrap();
+            }
 
             let answer = catch_up(y, reader, &moved.to, protocol::CLIENT_CAPABILITIES).await;
             apply_all(&ServerReplica::default(), reader, ELSEWHERE, answer).await;
-            let (parent, name) = match retention {
-                EnvelopeRetention::Latest => (&moved.from, "Page"),
-                EnvelopeRetention::All => (&moved.to, "Edited"),
+            let (parent, name) = if newest_only {
+                (&moved.from, "Page")
+            } else {
+                (&moved.to, "Edited")
             };
             assert_eq!(parent_of(reader, page).await, *parent);
             assert_eq!(name_of(reader, page).await, name);
+
+            // Both rows go with the page; what is left is its deletion.
+            let gone = y.get_resource(&page.as_str().into()).await.unwrap();
+            let mut builder = crate::commit::CommitBuilder::new(page.as_str().into());
+            builder.destroy(true);
+            let commit = builder.sign(&moved.author, y, &gone).await.unwrap();
+            let json = commit.into_resource(y).await.unwrap();
+            let json = json.to_json_ad(None).unwrap();
+            let opts = engine::CommitIngestOpts::hub(None, None);
+            engine::ingest_commit(y, &json, &opts).await.unwrap();
+            let kept = crate::envelopes::envelopes(y, page);
+            assert_eq!(kept.len(), 1);
+            assert!(kept[0].is_destroy());
         }
     }
 

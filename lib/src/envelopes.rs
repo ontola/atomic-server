@@ -33,7 +33,8 @@ use crate::{commit::CommitResponse, Db};
 /// Which envelopes a node keeps per resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum EnvelopeRetention {
-    /// One row per resource: the envelope that produced the current state.
+    /// One row per resource: the envelope that produced the current state. One
+    /// that came from another server also keeps the commit it arrived with.
     /// Attribution of the current state stays verifiable; older edits are
     /// visible in the Loro oplog but unattributed.
     #[default]
@@ -405,26 +406,34 @@ pub fn record_ops(
     }
 
     if !audited {
-        // The one envelope this one supersedes. Rows written under audit,
-        // before a lowering, stay.
-        let superseded = store
-            .kv
-            .scan_prefix(Tree::Envelopes, &prefix(subject))
-            .last();
-        if let Some(existing) = superseded {
-            let (old_key, old_val) = existing?;
-            // A newest row that cannot be read is not the one to supersede:
-            // it stays until someone can say what it was.
-            if old_key != new_key
-                && matches!(decode(store, &old_key, old_val), Some(Decoded::Row(_)))
-            {
+        let found = envelopes_checked(store, subject);
+        // A newest row that cannot be read is not the one to supersede:
+        // it stays until someone can say what it was.
+        if !found.newest_unreadable {
+            let destroy = response.commit.destroy == Some(true);
+            let arrived = arrived_with(store, subject)?;
+            let dropped = superseded(&found.rows, arrived.as_deref(), destroy).map(row_key);
+            transaction.extend(dropped.filter(|key| *key != new_key).map(delete_row));
+            if destroy && arrived.is_some() {
                 transaction.push(Operation {
-                    tree: Tree::Envelopes,
+                    tree: Tree::PluginMeta,
                     method: Method::Delete,
-                    key: old_key,
+                    key: arrival_key(subject),
                     val: None,
                 });
             }
+        }
+        let arrives = response.resource_old.is_none()
+            && response.resource_new.is_some()
+            && response.commit.is_genesis != Some(true)
+            && genesis_signature(subject).is_some_and(|genesis| genesis != signature);
+        if arrives {
+            transaction.push(Operation {
+                tree: Tree::PluginMeta,
+                method: Method::Insert,
+                key: arrival_key(subject),
+                val: Some(signature.as_bytes().to_vec()),
+            });
         }
     }
 
@@ -447,6 +456,48 @@ pub fn record_ops(
         val: Some(val),
     });
     Ok(())
+}
+
+/// The rows, oldest first, that a newer commit replaces under
+/// [`EnvelopeRetention::Latest`]: the newest one. Rows written under audit,
+/// before a lowering, stay. So does the commit a resource `arrived` with, for
+/// as long as the resource exists.
+fn superseded<'a>(
+    rows: &'a [StoredEnvelope],
+    arrived: Option<&'a [u8]>,
+    destroy: bool,
+) -> impl Iterator<Item = &'a StoredEnvelope> {
+    let newest = rows.len().saturating_sub(1);
+    rows.iter().enumerate().filter_map(move |(i, row)| {
+        let kept = arrived == Some(row.signature.as_bytes());
+        (if kept { destroy } else { i == newest }).then_some(row)
+    })
+}
+
+/// Where the signature is noted of the commit that brought a resource which
+/// was made elsewhere. A device that has the resource in the drive it came
+/// from needs that commit to follow the move, also after later edits
+/// (`ws_apply::apply_server_push`).
+fn arrival_key(subject: &str) -> Vec<u8> {
+    let subject = crate::Subject::from_raw(subject, None).pure_id();
+    format!("arrived-with:{subject}").into_bytes()
+}
+
+fn arrived_with(store: &Db, subject: &str) -> AtomicResult<Option<Vec<u8>>> {
+    store.kv.get(Tree::PluginMeta, &arrival_key(subject))
+}
+
+fn row_key(row: &StoredEnvelope) -> Vec<u8> {
+    key(&row.subject, row.created_at, &row.signature)
+}
+
+fn delete_row(key: Vec<u8>) -> Operation {
+    Operation {
+        tree: Tree::Envelopes,
+        method: Method::Delete,
+        key,
+        val: None,
+    }
 }
 
 /// What a scan of a resource's envelope rows found.
@@ -801,13 +852,11 @@ pub async fn import_envelope_with(
             // history this node chose not to keep.
             return Ok(());
         }
-        if let Some(old) = existing.last().filter(|_| !found.newest_unreadable) {
-            ops.push(Operation {
-                tree: Tree::Envelopes,
-                method: Method::Delete,
-                key: key(&old.subject, old.created_at, &old.signature),
-                val: None,
-            });
+        if !found.newest_unreadable {
+            let arrived = arrived_with(store, commit.subject.as_str())?;
+            let destroy = commit.destroy == Some(true);
+            let dropped = superseded(&existing, arrived.as_deref(), destroy);
+            ops.extend(dropped.map(row_key).map(delete_row));
         }
     }
     commit.validate_signature(store).await?;
@@ -835,6 +884,7 @@ pub fn clear_envelopes(store: &Db, subject: &str) {
     {
         let _ = store.kv.remove(Tree::Envelopes, &k);
     }
+    let _ = store.kv.remove(Tree::PluginMeta, &arrival_key(subject));
 }
 
 /// The genesis change's message is the creator's agent subject (written by
