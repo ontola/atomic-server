@@ -38,8 +38,9 @@ async function createInPage(
 /**
  * In the native app the device saves the task itself, in one step. The page
  * takes many seconds there to make a first task table, and a task that is not
- * saved yet is gone when the app closes. Undefined in a browser, and for a
- * repeat that counts from the last time, which only the page writes.
+ * saved yet is gone when the app closes. Undefined when the page has to add it:
+ * in a browser, for a repeat that counts from the last time, and when the
+ * device does not hold the class of every table.
  */
 export async function addTaskOnDevice(
   store: Store,
@@ -59,15 +60,20 @@ export async function addTaskOnDevice(
   );
   if (!row) return;
 
-  // The lists on this page hear about a new row through the store.
-  const loroBytes = await device.getLoroSnapshot(row);
-  if (loroBytes)
-    store.applyIncoming({
-      subject: row,
-      loroBytes,
-      source: 'peer-sync',
-      forceNotify: true,
-    });
+  // The lists on this page hear about a new row through the store. The task is
+  // saved by now: an error here would have the person add it again.
+  try {
+    const loroBytes = await device.getLoroSnapshot(row);
+    if (loroBytes)
+      store.applyIncoming({
+        subject: row,
+        loroBytes,
+        source: 'peer-sync',
+        forceNotify: true,
+      });
+  } catch (e) {
+    console.error('Could not show the new task yet', e);
+  }
 
   return row;
 }

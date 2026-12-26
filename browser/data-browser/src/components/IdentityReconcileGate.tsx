@@ -224,7 +224,11 @@ export function IdentityReconcileGate({
   const [bringing, setBringing] = useState(false);
   const [bringFailed, setBringFailed] = useState(false);
   const [linkFailed, setLinkFailed] = useState(false);
-  const { accounts: keptAccounts, switchTo } = useKeptAccounts();
+  const {
+    accounts: keptAccounts,
+    busy: switching,
+    switchTo,
+  } = useKeptAccounts();
   const isKept = (subject: string) =>
     keptAccounts.some(kept => sameAgent(kept.subject, subject));
   const [reconcileAttempt, setReconcileAttempt] = useState(0);
@@ -458,9 +462,7 @@ export function IdentityReconcileGate({
    * the one here is kept in its place; otherwise signing in brings it. */
   async function openAccountIdentity(current: Conflict) {
     if (isKept(current.to)) {
-      setResolving(true);
       if (await switchTo(current.to)) return;
-      setResolving(false);
     }
 
     switchToAccount();
@@ -568,7 +570,7 @@ export function IdentityReconcileGate({
               <Button
                 type='button'
                 onClick={() => void bringAlong(conflict)}
-                disabled={resolving || bringing}
+                disabled={resolving || bringing || switching}
                 data-testid='identity-conflict-bring'
               >
                 {bringing
@@ -592,7 +594,7 @@ export function IdentityReconcileGate({
             type='button'
             subtle={conflict.canBringAlong}
             onClick={() => void openAccountIdentity(conflict)}
-            disabled={resolving || bringing}
+            disabled={resolving || bringing || switching}
             data-testid='identity-conflict-switch'
           >
             Use the account identity
@@ -612,7 +614,7 @@ export function IdentityReconcileGate({
             type='button'
             subtle
             onClick={() => void keepLocal()}
-            disabled={resolving || bringing}
+            disabled={resolving || bringing || switching}
             data-testid='identity-conflict-keep'
           >
             {resolving ? 'Signing out…' : 'Keep this browser identity'}
@@ -629,7 +631,7 @@ export function IdentityReconcileGate({
                 type='button'
                 subtle
                 onClick={() => void makeAccountIdentity(conflict)}
-                disabled={resolving || bringing}
+                disabled={resolving || bringing || switching}
                 data-testid='identity-conflict-replace'
               >
                 Use this browser identity for my account

@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{
     agents::{Agent, ForAgent},
+    hierarchy::check_write,
     host::{onboarding::BOARD_ID, save_and_push},
     urls,
     verbs::{row_defaults, typed_values, LocalStore, ROW_DEFAULTS},
@@ -55,7 +56,13 @@ pub async fn add_task(
         schedule: Vec::new(),
         new_table: NewTable::default(),
     };
-    Ok(add_to_drive(node, pusher, new, clock.now).await?.is_some())
+    match add_to_drive(node, pusher, new, clock.now).await? {
+        Added::Row(_) => Ok(true),
+        Added::Before => Ok(false),
+        Added::TablesArriving => {
+            Err("The tables of the drive are not all on this device yet.".into())
+        }
+    }
 }
 
 /// A task for [`add_to_drive`]. A `None` in `schedule` leaves out what the
@@ -110,14 +117,27 @@ pub fn schedule_values(schedule: &serde_json::Value) -> AtomicResult<Vec<(String
     Ok(out)
 }
 
+/// What [`add_to_drive`] did.
+#[derive(Debug, PartialEq)]
+pub enum Added {
+    /// The new row.
+    Row(String),
+    /// Nothing: `id` was added before.
+    Before,
+    /// Nothing: the drive has no task table here, but it has a table whose
+    /// class is not on this device, which may be the one. Only for a day after
+    /// the task was said: the class may never come.
+    TablesArriving,
+}
+
 /// Adds `task` to the task table of its drive, which is made when there is
-/// none. Returns the new row, or `None` when `id` was added before.
+/// none.
 pub async fn add_to_drive(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
     task: NewTask<'_>,
     now: i64,
-) -> AtomicResult<Option<String>> {
+) -> AtomicResult<Added> {
     let NewTask {
         said,
         id,
@@ -132,7 +152,7 @@ pub async fn add_to_drive(
     let mut known = Query::new_prop_val(urls::LOCAL_ID, id);
     known.include_nested = false;
     if !store.query(&known).await?.subjects.is_empty() {
-        return Ok(None);
+        return Ok(Added::Before);
     }
 
     let at = at.clamp(1, now);
@@ -140,9 +160,16 @@ pub async fn add_to_drive(
     if held(store, drive).await?.is_none() {
         return Err("The drive for new tasks is not on this device yet.".into());
     }
-    let table = match task_table(store, drive, now - at < DAY_MS).await? {
-        Some(table) => table,
-        None => create_task_table(node, pusher, &agent, drive, new_table).await?,
+    let table = match task_table(store, drive).await? {
+        Found::Table(table) => {
+            // Never a reason not to add the task.
+            if let Err(e) = show_assignees(node, pusher, &agent, &table).await {
+                tracing::warn!("The task table got no Assignees column: {e}");
+            }
+            *table
+        }
+        Found::Arriving if now - at < DAY_MS => return Ok(Added::TablesArriving),
+        _ => create_task_table(node, pusher, &agent, drive, new_table).await?,
     };
 
     // Never fetched: what is not on this device is left out.
@@ -172,7 +199,9 @@ pub async fn add_to_drive(
         Value::ResourceArray(vec![agent.subject.to_string().into()]),
     );
     row.set(urls::CREATED_AT.into(), Value::Timestamp(at));
-    Ok(Some(create_and_push(node, pusher, &agent, row).await?))
+    Ok(Added::Row(
+        create_and_push(node, pusher, &agent, row).await?,
+    ))
 }
 
 /// What an AI made of the words of a new task. An empty field says nothing.
@@ -262,11 +291,19 @@ fn title_of(said: &str) -> String {
     format!("{}…", cut.trim_end())
 }
 
+/// What [`task_table`] found in a drive.
+enum Found {
+    Table(Box<Resource>),
+    /// No task table, but a table whose class is not on this device.
+    Arriving,
+    Nothing,
+}
+
 /// The table of `drive` whose rows have the shared task status, preferably one
-/// that also has Assignees; never the practice board (`pickTaskTable`). With
-/// `wait`, an error when there is none but a table is still arriving: a second
-/// task table would be worse than a later task.
-async fn task_table(store: &Db, drive: &str, wait: bool) -> AtomicResult<Option<Resource>> {
+/// that also has Assignees; never the practice board (`pickTaskTable`).
+/// Tells apart a drive where a table is still arriving: a second task table
+/// would be worse than a later task.
+async fn task_table(store: &Db, drive: &str) -> AtomicResult<Found> {
     let mut query = Query::new_prop_val(urls::IS_A, urls::TABLE);
     query.drive = Some(Subject::from(drive));
     query.include_nested = false;
@@ -292,16 +329,41 @@ async fn task_table(store: &Db, drive: &str, wait: bool) -> AtomicResult<Option<
                 .any(|list| class.get_subjects(list).iter().any(|p| p == property))
         };
         if has(STATUS) && has(ASSIGNEES) {
-            return Ok(Some(table));
+            return Ok(Found::Table(Box::new(table)));
         }
         if has(STATUS) && without_assignees.is_none() {
             without_assignees = Some(table);
         }
     }
-    if without_assignees.is_none() && arriving && wait {
-        return Err("The tables of the drive are not all on this device yet.".into());
+    Ok(match without_assignees {
+        Some(table) => Found::Table(Box::new(table)),
+        None if arriving => Found::Arriving,
+        None => Found::Nothing,
+    })
+}
+
+/// Gives a task table without an Assignees column one, so that the assignment
+/// shows, when `agent` may change its class. Otherwise only the row has it.
+async fn show_assignees(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    agent: &Agent,
+    table: &Resource,
+) -> AtomicResult<()> {
+    let store = node.db();
+    let Some(mut class) = held(store, &text(table, urls::CLASSTYPE_PROP)).await? else {
+        return Ok(());
+    };
+    let shown = [urls::RECOMMENDS, urls::REQUIRES]
+        .iter()
+        .any(|list| class.get_subjects(list).iter().any(|p| p == ASSIGNEES));
+    // Without this node's own agent, who may edit anything on its device.
+    let rights = store.with_own_agent(None);
+    if shown || check_write(&rights, &class, &agent.into()).await.is_err() {
+        return Ok(());
     }
-    Ok(without_assignees)
+    class.push(urls::RECOMMENDS, ASSIGNEES.into(), true)?;
+    save_and_push(node, pusher, &mut class).await
 }
 
 /// A plain table with the shared task columns of the web's "Project tasks"
@@ -384,6 +446,13 @@ mod tests {
         d.store.get_resource(&subject.into()).await.unwrap()
     }
 
+    async fn found(d: &Device) -> Option<Resource> {
+        match task_table(&d.store, &d.drive).await.unwrap() {
+            Found::Table(table) => Some(*table),
+            _ => None,
+        }
+    }
+
     async fn tables(d: &Device) -> usize {
         let query = Query::new_prop_val(urls::IS_A, urls::TABLE);
         d.store.query(&query).await.unwrap().subjects.len()
@@ -392,7 +461,11 @@ mod tests {
     /// A table in `drive` whose rows have `columns`.
     async fn table(d: &Device, drive: &str, name: &str, columns: &[&str]) -> String {
         let columns = Value::ResourceArray(columns.iter().map(|c| (*c).into()).collect());
-        let class = vec![(urls::RECOMMENDS, columns)];
+        let class = vec![
+            (urls::SHORTNAME, Value::Slug("row".into())),
+            (urls::DESCRIPTION, Value::Markdown("A row".into())),
+            (urls::RECOMMENDS, columns),
+        ];
         let class = d
             .store
             .create_resource(urls::CLASS, drive, "Row", Some(class))
@@ -426,7 +499,7 @@ mod tests {
         assert!(say(&d, "Buy milk", "two").await.unwrap());
         assert_eq!(listed(&d).await.len(), 2);
         assert_eq!(tables(&d).await, 1);
-        let table = task_table(&d.store, &d.drive, true).await.unwrap().unwrap();
+        let table = found(&d).await.unwrap();
         assert_eq!(text(&table, urls::PARENT), d.drive);
         assert_eq!(text(&row, urls::PARENT), table.get_subject().to_string());
         // Every column is a shared property.
@@ -492,10 +565,7 @@ mod tests {
             .set_unsafe(urls::LOCAL_ID.into(), Value::String(BOARD_ID.into()))
             .unwrap();
         d.node.save_locally(&mut board).await.unwrap();
-        let picked = || async {
-            let table = task_table(&d.store, &d.drive, true).await.unwrap();
-            table.map(|t| t.get_subject().to_string())
-        };
+        let picked = || async { found(&d).await.map(|t| t.get_subject().to_string()) };
         assert_eq!(picked().await, None);
         let plain = table(&d, &d.drive, "Status only", &[STATUS]).await;
         assert_eq!(picked().await, Some(plain));
@@ -510,6 +580,32 @@ mod tests {
         assert!(say(&d, "Call", "one").await.unwrap());
         assert_eq!(listed(&d).await[0]["parent_name"], "Mine");
         assert_eq!(listed(&d).await[0]["status"], DOING);
+    }
+
+    #[tokio::test]
+    async fn a_task_table_without_assignees_gets_the_column() {
+        let d = Device::new().await;
+        let plain = table(&d, &d.drive, "Status only", &[STATUS]).await;
+        assert!(say(&d, "Call", "one").await.unwrap());
+        assert!(say(&d, "Write", "two").await.unwrap());
+        assert_eq!(tables(&d).await, 1);
+        let class = text(&read(&d, &plain).await, urls::CLASSTYPE_PROP);
+        let class = read(&d, &class).await;
+        assert_eq!(class.get_subjects(urls::RECOMMENDS), [STATUS, ASSIGNEES]);
+    }
+
+    /// Someone who may not change the columns still gets the task.
+    #[tokio::test]
+    async fn a_class_of_someone_else_stays_as_it_is() {
+        let d = Device::new().await;
+        let plain = table(&d, &d.drive, "Status only", &[STATUS]).await;
+        let table = read(&d, &plain).await;
+        let stranger = Agent::new(Some("Stranger")).unwrap();
+        show_assignees(&d.node, &NoPush, &stranger, &table)
+            .await
+            .unwrap();
+        let class = read(&d, &text(&table, urls::CLASSTYPE_PROP)).await;
+        assert_eq!(class.get_subjects(urls::RECOMMENDS), [STATUS]);
     }
 
     #[tokio::test]
@@ -600,8 +696,11 @@ mod tests {
                 schedule: schedule_values(&schedule).unwrap(),
                 new_table: NewTable::default(),
             };
-            let row = add_to_drive(&d.node, &NoPush, task(), NOW).await.unwrap();
-            let row = read(&d, &row.unwrap()).await;
+            let added = add_to_drive(&d.node, &NoPush, task(), NOW).await.unwrap();
+            let Added::Row(row) = added else {
+                panic!("{added:?}");
+            };
+            let row = read(&d, &row).await;
             assert_eq!(text(&row, urls::PARENT), table);
             assert_eq!(row.get_subjects(STATUS), [DOING]);
             for property in [DUE_DATE, REPEAT_ON] {
@@ -613,7 +712,7 @@ mod tests {
                 schedule[REPEAT].is_array() as usize
             );
             let again = add_to_drive(&d.node, &NoPush, task(), NOW).await.unwrap();
-            assert_eq!(again, None);
+            assert_eq!(again, Added::Before);
         }
         assert!(schedule_values(&json!({ urls::NAME: "x" })).is_err());
     }

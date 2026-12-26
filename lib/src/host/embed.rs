@@ -726,7 +726,9 @@ impl EmbedHost {
             // this agent, with a task table when the drive has none. One call, because the
             // page needs many seconds on a phone to make a table step by step,
             // and what is not saved is lost when the app closes. Answers the
-            // new row, or null when `id` was added before.
+            // new row, or null when the page has to add it: a table of the
+            // drive has a class that this device does not hold, and the page
+            // can ask the server for it.
             "addTask" => {
                 let now = crate::utils::now();
                 let task = super::tasks::NewTask {
@@ -744,9 +746,13 @@ impl EmbedHost {
                     },
                 };
                 let pusher = InBackground(self.pusher.clone());
-                json!(super::tasks::add_to_drive(&self.node, &pusher, task, now)
+                match super::tasks::add_to_drive(&self.node, &pusher, task, now)
                     .await
-                    .map_err(err)?)
+                    .map_err(err)?
+                {
+                    super::tasks::Added::Row(row) => json!(row),
+                    _ => Json::Null,
+                }
             }
             // `setAppAgent(drive, app, secret)`: hands the app's key to this
             // node. Answers `{ agent, createdAt }`, never the secret.
@@ -1602,6 +1608,21 @@ mod tests {
         assert_eq!(text(&board, kind), "kanban");
         assert_eq!(text(&board, group_by), due);
         assert!(read(views[1].clone()).await.get(filters).is_ok());
+    }
+
+    /// A class that never comes must not keep the person from adding tasks.
+    #[tokio::test]
+    async fn a_task_is_left_to_the_page_while_a_tables_class_is_missing() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let class = crate::Value::AtomicUrl("did:ad:notherenotherenothere".into());
+        let props = vec![(urls::CLASSTYPE_PROP, class)];
+        d.store
+            .create_resource(urls::TABLE, &d.drive, "Tasks", Some(props))
+            .await
+            .unwrap();
+        let args = json!([d.drive, "Call Jan", "one", {}]);
+        assert_eq!(ask(&h, "addTask", args).await, Json::Null);
     }
 
     /// A table's rows, listed the way the page's `useTableData` does: children
