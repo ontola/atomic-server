@@ -51,7 +51,7 @@ void main() {
     expect(events.whereType<AiTextDelta>().map((e) => e.text).join(), 'Hi');
     expect(asked, hasLength(2));
     expect([for (final a in asked) (a['messages'] as List).last['content']],
-        ['extra', 'Hello']);
+        ['extra', startsWith('Hello\n\n[Added by the app: it is now ')]);
   });
 }
 

@@ -14,6 +14,7 @@ msgstr "Photothèque"
 
 #: ../../../flutter/lib/assistant/photo_picker.dart
 #: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/resource_row.dart
 msgid "File"
 msgstr "Fichier"
@@ -95,6 +96,18 @@ msgstr "Déjà synchronisé avec {name}"
 msgid "Nothing to sync with {name}"
 msgstr "Rien à synchroniser avec {name}"
 
+#: ../../../flutter/lib/atomic/own_ai.dart
+msgid "{amount} this month"
+msgstr "{amount} ce mois-ci"
+
+#: ../../../flutter/lib/atomic/own_ai.dart
+msgid "{amount} used"
+msgstr "{amount} utilisés"
+
+#: ../../../flutter/lib/atomic/own_ai.dart
+msgid "{amount} left"
+msgstr "{amount} restants"
+
 #: ../../../flutter/lib/atomic/secret_input.dart
 msgid "On a device or browser that is signed in, open Settings and copy your secret, then paste it here."
 msgstr "Sur un appareil ou dans un navigateur où vous êtes connecté, ouvrez les Paramètres, copiez votre secret et collez-le ici."
@@ -158,6 +171,7 @@ msgstr "Utiliser {address} comme compte lié sur cet appareil ?"
 #: ../../../flutter/lib/screens/pair_screen.dart
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
@@ -186,6 +200,10 @@ msgstr "Impossible de se connecter avec le lien"
 msgid "Couldn't sync right now. We'll keep trying."
 msgstr "Synchronisation impossible pour l’instant. Nous continuons d’essayer."
 
+#: ../../../flutter/lib/main.dart
+msgid "Welcome to Atomic"
+msgstr "Bienvenue dans Atomic"
+
 #: ../../../flutter/lib/screens/account_list.dart
 #: ../lib/src/user_panel.dart
 msgid "Could not switch account"
@@ -202,6 +220,7 @@ msgstr "Supprimer la clé"
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../lib/src/user_panel.dart
 msgid "Save"
 msgstr "Enregistrer"
@@ -556,6 +575,7 @@ msgid "That is not a secret. A secret is the long code you saved when you made y
 msgstr "Ce n’est pas un secret. Un secret est le long code que vous avez enregistré en créant votre identité. Sur un appareil connecté, vous le trouverez sous Synchronisation → Copier le secret."
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Back"
 msgstr "Retour"
 
@@ -620,6 +640,8 @@ msgstr "Terminé"
 
 #: ../../../flutter/lib/screens/pair_screen.dart
 #: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Retry"
 msgstr "Réessayer"
@@ -706,6 +728,7 @@ msgid "Try again, or restart the app. If this keeps happening, copy the details 
 msgstr "Réessayez ou redémarrez l’application. Si cela persiste, copiez les détails et envoyez-les-nous."
 
 #: ../../../flutter/lib/screens/startup_failed_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/markdown_view.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../lib/src/copyable_error.dart
@@ -998,10 +1021,12 @@ msgid "hidden"
 msgstr "masqué"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Search"
 msgstr "Rechercher"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "New"
 msgstr "Nouveau"
@@ -1046,6 +1071,7 @@ msgid "Switch account"
 msgstr "Changer de compte"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "All drives"
 msgstr "Tous les lecteurs"
 
@@ -1054,6 +1080,7 @@ msgstr "Tous les lecteurs"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/new_document_sheet.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 #: ../lib/src/strings.dart
 msgid "Untitled drive"
@@ -1061,11 +1088,13 @@ msgstr "Lecteur sans titre"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 #: ../../atomic_chat/lib/src/home_sections.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "AI chats"
 msgstr "Chats IA"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 #: ../../atomic_chat/lib/src/home_sections.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Messages"
 msgstr "Messages"
 
@@ -1156,6 +1185,7 @@ msgid "Search your drives"
 msgstr "Rechercher dans vos lecteurs"
 
 #: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Remove {name}"
 msgstr "Retirer {name}"
 
@@ -1194,6 +1224,7 @@ msgstr "Ce qu'elles écrivent est masqué et vous ne recevez pas de notification
 
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Unknown member"
@@ -1217,6 +1248,7 @@ msgid "Message"
 msgstr "Message"
 
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Rename chat"
 msgstr "Renommer le chat"
 
@@ -1269,8 +1301,89 @@ msgid "Could not load the usage: {why}"
 msgstr "L’utilisation n’a pas pu être chargée : {why}"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Changed since, so not undone: {names}"
+msgstr "Modifié depuis, donc non annulé : {names}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not keep the changes. Try again."
+msgstr "Impossible de conserver les modifications. Réessayez."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not undo the changes. Try again."
+msgstr "Impossible d’annuler les modifications. Réessayez."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "They are saved. Undo them now if you do not want them: that is no longer offered when you come back."
+msgstr "Elles sont enregistrées. Annulez-les maintenant si vous n’en voulez pas : ce ne sera plus proposé à votre retour."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Stay"
+msgstr "Rester"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Undo all"
+msgstr "Tout annuler"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Keep all"
+msgstr "Tout conserver"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "1 change by AI"
+msgstr "1 modification par l’IA"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "{n} changes by AI"
+msgstr "{n} modifications par l’IA"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Using this device instead."
+msgstr "Cet appareil est utilisé à la place."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Leave the meeting call first, then start a voice call."
 msgstr "Quittez d’abord la réunion, puis lancez un appel vocal."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't save the answer, retrying"
+msgstr "Impossible d’enregistrer la réponse, nouvelle tentative"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't save the user message"
+msgstr "Impossible d’enregistrer votre message"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't save the assistant message"
+msgstr "Impossible d’enregistrer la réponse"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't save the message"
+msgstr "Impossible d’enregistrer le message"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't rename the chat"
+msgstr "Impossible de renommer le chat"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Copy message"
+msgstr "Copier le message"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Regenerate response"
+msgstr "Régénérer la réponse"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Hide message"
+msgstr "Masquer le message"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Only on this screen; the chat keeps it"
+msgstr "Uniquement sur cet écran ; il reste dans le chat"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not open {url}"
+msgstr "Impossible d’ouvrir {url}"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Voice chat"
@@ -1282,12 +1395,34 @@ msgstr "Nouvelle discussion"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Untitled chat"
 msgstr "Chat sans titre"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "AI"
+msgstr "IA"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "AI assistant"
 msgstr "Assistant IA"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Annuler"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Review"
+msgstr "Examiner"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Attached file"
+msgstr "Fichier joint"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Resource"
+msgstr "Ressource"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Add context?"
@@ -1306,12 +1441,36 @@ msgid "Edit before it is sent"
 msgstr "Modifier avant l’envoi"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "image"
+msgstr "image"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't attach"
+msgstr "Impossible de joindre"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "AI chat needs an atomic.place account"
+msgstr "Le chat IA nécessite un compte atomic.place"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Sign in or create an account"
+msgstr "Se connecter ou créer un compte"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "The AI runs on the account, and this device has none linked. Your drives, documents and chat rooms work without one."
+msgstr "L’IA fonctionne avec le compte, et aucun n’est lié à cet appareil. Vos lecteurs, documents et salons de discussion fonctionnent sans compte."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges."
 msgstr "L’IA incluse n’est pas disponible ou vos crédits sont épuisés. Vérifiez le solde de votre compte. Aucun supplément n’est facturé automatiquement."
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "No answer from Included AI: {error}"
 msgstr "Pas de réponse de l’IA incluse : {error}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Included AI is not available."
+msgstr "L’IA incluse n’est pas disponible."
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Turn on AI"
@@ -1328,6 +1487,26 @@ msgstr "Arrêter"
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Stop and send"
 msgstr "Arrêter et envoyer"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Didn't hear anything. Check the language (long-press the mic) and try again."
+msgstr "Rien entendu. Vérifiez la langue (appui long sur le micro) et réessayez."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Stop voice input"
+msgstr "Arrêter la saisie vocale"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Start voice input"
+msgstr "Démarrer la saisie vocale"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "transcribing…"
+msgstr "transcription…"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Keep"
+msgstr "Conserver"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
 msgid "Jan"
@@ -1378,11 +1557,13 @@ msgid "Dec"
 msgstr "déc."
 
 #: ../../atomic_chat/lib/src/chat_window.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Today"
 msgstr "Aujourd’hui"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Yesterday"
 msgstr "Hier"
 
@@ -1413,6 +1594,18 @@ msgstr "Synchronisation des lecteurs…"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Loading drives…"
 msgstr "Chargement des lecteurs…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Couldn’t load drives"
+msgstr "Impossible de charger les lecteurs"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "New AI chat"
+msgstr "Nouvelle discussion avec l’IA"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Notification"
+msgstr "Notification"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
@@ -1452,10 +1645,6 @@ msgid "Moved to {date}"
 msgstr "Déplacé au {date}"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Undo"
-msgstr "Annuler"
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Pause task timer"
 msgstr "Mettre en pause le minuteur de la tâche"
@@ -1469,6 +1658,14 @@ msgstr "Démarrer le minuteur de la tâche"
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Add subtask"
 msgstr "Ajouter une sous-tâche"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{name} created"
+msgstr "{name} l’a créé"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{name} deleted"
+msgstr "{name} l’a supprimé"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No open tasks assigned to you"
@@ -1508,12 +1705,88 @@ msgid "Discover apps"
 msgstr "Découvrir des applications"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n} unread"
+msgstr "non lus : {n}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Expand {section}"
 msgstr "Développer {section}"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Collapse {section}"
 msgstr "Réduire {section}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Show all ({n})"
+msgstr "Tout afficher ({n})"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Nothing here yet"
+msgstr "Rien ici pour l’instant"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not read the activity"
+msgstr "Impossible de lire l’activité"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Nothing in this drive yet"
+msgstr "Rien dans ce lecteur pour l’instant"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "You're all caught up"
+msgstr "Vous êtes à jour"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "This week"
+msgstr "Cette semaine"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "This month"
+msgstr "Ce mois-ci"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Earlier"
+msgstr "Plus tôt"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/device_stats.dart
+msgid "just now"
+msgstr "à l’instant"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/device_stats.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "{n}m ago"
+msgstr "il y a {n} min"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/device_stats.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "{n}h ago"
+msgstr "il y a {n} h"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/device_stats.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "{n}d ago"
+msgstr "il y a {n} j"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n}w ago"
+msgstr "il y a {n} sem."
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n} min ago"
+msgstr "il y a {n} min"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n} h ago"
+msgstr "il y a {n} h"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n} d ago"
+msgstr "il y a {n} j"
 
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 msgid "Conversation"
@@ -1536,11 +1809,13 @@ msgid "List all drives"
 msgstr "Afficher tous les lecteurs"
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Search drives"
 msgstr "Rechercher des lecteurs"
 
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/home_sections.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 #: ../lib/src/peer_details_sheet.dart
 msgid "Drives"
 msgstr "Lecteurs"
@@ -1603,6 +1878,7 @@ msgid "Remove from list…"
 msgstr "Retirer de la liste…"
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Clear search"
 msgstr "Effacer la recherche"
 
@@ -1631,10 +1907,6 @@ msgstr "Synchronisation…"
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Loading…"
 msgstr "Chargement…"
-
-#: ../../atomic_chat/lib/src/drive_home.dart
-msgid "Nothing here yet"
-msgstr "Rien ici pour l’instant"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
@@ -1688,6 +1960,46 @@ msgstr "Applications"
 #: ../../atomic_chat/lib/src/home_sections_dialog.dart
 msgid "Reset to default"
 msgstr "Rétablir les valeurs par défaut"
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "your account provider"
+msgstr "votre fournisseur de compte"
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Web searches go to Exa."
+msgstr "Les recherches sur le web vont à Exa."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you."
+msgstr "Vos messages, les fichiers que vous ajoutez et ce que l’assistant lit dans vos lecteurs pour répondre sont envoyés à OpenRouter avec votre clé, puis de là à l’entreprise qui exploite le modèle choisi pour vous."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company})."
+msgstr "Vos messages, les fichiers que vous ajoutez et ce que l’assistant lit dans vos lecteurs pour répondre sont envoyés à OpenRouter avec votre clé, puis de là à l’entreprise qui exploite le modèle sélectionné (actuellement {company})."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI."
+msgstr "Les enregistrements vocaux passent par OpenRouter vers Google ; le son d’un appel vocal en direct et les messages récents de son chat passent par OpenRouter vers OpenAI."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "OpenRouter bills your key."
+msgstr "OpenRouter facture votre clé."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you."
+msgstr "Vos messages, les fichiers que vous ajoutez et ce que l’assistant lit dans vos lecteurs pour répondre sont envoyés à {provider}, de là à OpenRouter, puis à l’entreprise qui exploite le modèle choisi pour vous."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company})."
+msgstr "Vos messages, les fichiers que vous ajoutez et ce que l’assistant lit dans vos lecteurs pour répondre sont envoyés à {provider}, de là à OpenRouter, puis à l’entreprise qui exploite le modèle sélectionné (actuellement {company})."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter."
+msgstr "Les enregistrements vocaux suivent le même chemin vers OpenAI ; le son d’un appel vocal en direct et les messages récents de son chat vont de là à OpenAI, directement ou par OpenRouter."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "This uses your account's credits."
+msgstr "Cela utilise les crédits de votre compte."
 
 #: ../../atomic_chat/lib/src/hosted_voice.dart
 msgid "Dutch"
@@ -1933,10 +2245,6 @@ msgid "Create"
 msgstr "Créer"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
-msgid "Copy message"
-msgstr "Copier le message"
-
-#: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Report {name}"
 msgstr "Signaler {name}"
 
@@ -2149,6 +2457,59 @@ msgstr "{n} nouveaux messages"
 #: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
 msgid "{n} new"
 msgstr "{n} nouveaux"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search AI chats"
+msgstr "Rechercher des discussions IA"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search messages"
+msgstr "Rechercher des messages"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Recently opened"
+msgstr "Ouverts récemment"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Close search"
+msgstr "Fermer la recherche"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search everything"
+msgstr "Rechercher partout"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+#: ../lib/src/server_settings_section.dart
+msgid "this drive"
+msgstr "ce lecteur"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "In: {name}"
+msgstr "Dans : {name}"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search all drives"
+msgstr "Rechercher dans tous les lecteurs"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Nothing found for “{query}” in {kind}"
+msgstr "Rien trouvé pour « {query} » dans {kind}"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Nothing found for “{query}”"
+msgstr "Rien trouvé pour « {query} »"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Nothing found for “{query}” in this drive"
+msgstr "Rien trouvé pour « {query} » dans ce lecteur"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search in this drive"
+msgstr "Rechercher dans ce lecteur"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search in {name}"
+msgstr "Rechercher dans {name}"
 
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Email for a reply (optional)"
@@ -2451,6 +2812,18 @@ msgstr "Rechercher une langue"
 msgid "No languages available."
 msgstr "Aucune langue disponible."
 
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Added"
+msgstr "Ajouté"
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Removed"
+msgstr "Supprimé"
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Changed {names}"
+msgstr "Modifié : {names}"
+
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
 msgstr "Agrandir l’appel"
@@ -2629,6 +3002,10 @@ msgstr "La sauvegarde a échoué"
 msgid "Not backed up: {reason}"
 msgstr "Non sauvegardé : {reason}"
 
+#: ../lib/src/account/client.dart
+msgid "{input} in, {output} out per 1M tokens"
+msgstr "{input} en entrée, {output} en sortie par million de tokens"
+
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This account is already being deleted. You do not have to do anything."
 msgstr "Ce compte est déjà en cours de suppression. Vous n’avez rien à faire."
@@ -2801,25 +3178,6 @@ msgstr "{count} élément"
 msgid "{count} resources"
 msgstr "{count} éléments"
 
-#: ../lib/src/device_stats.dart
-msgid "just now"
-msgstr "à l’instant"
-
-#: ../lib/src/device_stats.dart
-#: ../lib/src/peer_details_sheet.dart
-msgid "{n}m ago"
-msgstr "il y a {n} min"
-
-#: ../lib/src/device_stats.dart
-#: ../lib/src/peer_details_sheet.dart
-msgid "{n}h ago"
-msgstr "il y a {n} h"
-
-#: ../lib/src/device_stats.dart
-#: ../lib/src/peer_details_sheet.dart
-msgid "{n}d ago"
-msgstr "il y a {n} j"
-
 #: ../lib/src/drive_sync_status.dart
 msgid "another device"
 msgstr "un autre appareil"
@@ -2961,6 +3319,18 @@ msgstr "Ce compte n’a pas encore de sauvegarde."
 #: ../lib/src/error_texts.dart
 msgid "This account has an older backup the app cannot open."
 msgstr "Ce compte a une ancienne sauvegarde que l’application ne peut pas ouvrir."
+
+#: ../lib/src/error_texts.dart
+msgid "This account's backup was made with a key that is no longer in use."
+msgstr "La sauvegarde de ce compte a été faite avec une clé qui n’est plus utilisée."
+
+#: ../lib/src/error_texts.dart
+msgid "This account's backup can't be opened in the app yet."
+msgstr "La sauvegarde de ce compte ne peut pas encore être ouverte dans l’app."
+
+#: ../lib/src/error_texts.dart
+msgid "Paste your Atomic secret, or open your identity once in the web app of your account and try again."
+msgstr "Collez votre secret Atomic, ou ouvrez une fois votre identité dans l’application web de votre compte et réessayez."
 
 #: ../lib/src/error_texts.dart
 msgid "Account backup belongs to another account"
@@ -3283,6 +3653,54 @@ msgid "Voice input failed."
 msgstr "La saisie vocale a échoué."
 
 #: ../lib/src/error_texts.dart
+msgid "The account is not available."
+msgstr "Le compte n’est pas disponible."
+
+#: ../lib/src/error_texts.dart
+msgid "Voice input is not available. Allow the microphone in system settings."
+msgstr "La saisie vocale n’est pas disponible. Autorisez le micro dans les réglages du système."
+
+#: ../lib/src/error_texts.dart
+msgid "No internet connection for speech recognition."
+msgstr "Pas de connexion Internet pour la reconnaissance vocale."
+
+#: ../lib/src/error_texts.dart
+msgid "Microphone permission is needed."
+msgstr "L’autorisation d’utiliser le micro est nécessaire."
+
+#: ../lib/src/error_texts.dart
+msgid "Voice input is busy, try again."
+msgstr "La saisie vocale est occupée, réessayez."
+
+#: ../lib/src/error_texts.dart
+msgid "OpenRouter failed"
+msgstr "OpenRouter a renvoyé une erreur"
+
+#: ../lib/src/error_texts.dart
+msgid "OpenRouter rejected the key"
+msgstr "OpenRouter a refusé la clé"
+
+#: ../lib/src/error_texts.dart
+msgid "OpenRouter returned no transcript."
+msgstr "OpenRouter n’a renvoyé aucune transcription."
+
+#: ../lib/src/error_texts.dart
+msgid "Web tools and search are unavailable for this answer."
+msgstr "Les outils web et la recherche ne sont pas disponibles pour cette réponse."
+
+#: ../lib/src/error_texts.dart
+msgid "Some tools are unavailable for this answer."
+msgstr "Certains outils ne sont pas disponibles pour cette réponse."
+
+#: ../lib/src/error_texts.dart
+msgid "Something went wrong."
+msgstr "Une erreur s’est produite."
+
+#: ../lib/src/error_texts.dart
+msgid "Stopped"
+msgstr "Arrêté"
+
+#: ../lib/src/error_texts.dart
 msgid "The welcome drive came back without a document to open"
 msgstr "Le lecteur de bienvenue est revenu sans document à ouvrir"
 
@@ -3460,10 +3878,6 @@ msgstr "Copier l’ID"
 #: ../lib/src/server_settings_section.dart
 msgid "Server for {drive}"
 msgstr "Serveur de {drive}"
-
-#: ../lib/src/server_settings_section.dart
-msgid "this drive"
-msgstr "ce lecteur"
 
 #: ../lib/src/server_settings_section.dart
 msgid "This drive has no server yet. Every drive has its own."

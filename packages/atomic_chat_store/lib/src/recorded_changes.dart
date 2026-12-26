@@ -1,6 +1,7 @@
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:atomic_sync/atomic_sync.dart'
     show ChangeKind, ChangeRecorder, RecordedChange;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Translate, tEn;
 
 /// The edits of a host's own tools, for `ChatScreen.changes`: [recorder]
 /// remembers what [tools] write through its `Store`, and undoes it.
@@ -49,14 +50,26 @@ class RecordedChanges implements PartialUndo {
     return pendingChanges();
   }
 
-  static PendingChange _pending(RecordedChange c) => PendingChange(
-        subject: c.subject,
-        title: c.title,
-        summary: switch (c.kind) {
-          ChangeKind.added => 'Added',
-          ChangeKind.removed => 'Removed',
-          ChangeKind.changed =>
-            'Changed ${c.properties.map((p) => p.split('/').last).join(', ')}',
-        },
-      );
+  static PendingChange _pending(RecordedChange c) => _Recorded(c);
+}
+
+class _Recorded extends PendingChange {
+  _Recorded(this.change)
+      : super(
+            subject: change.subject,
+            title: change.title,
+            summary: _summary(change, tEn));
+
+  final RecordedChange change;
+
+  @override
+  String summaryIn(Translate t) => _summary(change, t);
+
+  static String _summary(RecordedChange c, Translate t) => switch (c.kind) {
+        ChangeKind.added => t('Added'),
+        ChangeKind.removed => t('Removed'),
+        ChangeKind.changed => t('Changed {names}', {
+            'names': c.properties.map((p) => p.split('/').last).join(', '),
+          }),
+      };
 }

@@ -1,4 +1,5 @@
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AtomicLocale, tFor;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -91,7 +92,7 @@ const _two = [
 Future<void> _send(WidgetTester tester, String text) async {
   await tester.enterText(find.byType(TextField), text);
   await tester.pump();
-  await tester.tap(find.byTooltip('Send'));
+  await tester.tap(find.byTooltip(tFor(AtomicLocale.override ?? 'en')('Send')));
   await tester.pumpAndSettle();
 }
 
@@ -224,6 +225,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Changed since, so not undone: Lamp'), findsOneWidget);
     expect(find.textContaining('by AI'), findsNothing);
+  });
+
+  testWidgets('the bar and what an undo left alone are in Dutch',
+      (tester) async {
+    AtomicLocale.override = 'nl';
+    addTearDown(() => AtomicLocale.override = null);
+    await _open(tester,
+        changes: _HostChanges(const [_lamp], stays: const [_lamp]),
+        undoOnly: true);
+    await tester.tap(find.text('Ongedaan maken'));
+    await tester.pumpAndSettle();
+    expect(find.text('Sindsdien gewijzigd, dus niet ongedaan gemaakt: Lamp'),
+        findsOneWidget);
   });
 
   testWidgets('undo only: no choice, and leaving asks nothing', (tester) async {

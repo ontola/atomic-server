@@ -175,9 +175,10 @@ export class NativeClientDb {
   /**
    * Asks the host to look for a page that is not on this device: on the server
    * of `drive` (the drive it is in, as far as known), or on the one the app is
-   * connected to. After `found` it can be read. Slow: only for a page someone
-   * opened, never for a read that missed. Undefined when the host has nothing
-   * to say about it, or is too old to know this call.
+   * connected to. A web address is asked of its own server. After `found` it
+   * can be read. Slow: for a page someone opened or a web address, never for
+   * another read that missed. Undefined when the host has nothing to say about
+   * it, or is too old to know this call.
    */
   fetchMissing(
     subject: string,

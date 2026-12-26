@@ -309,25 +309,37 @@ class HostedAi {
   /// server in between) and an own key; recordings go to the model each uses
   /// for transcription, a live voice call to GPT-Live. For that the account's
   /// server can also go straight to OpenAI ([LiveVoiceStatus.direct]).
-  String get consentText {
+  String get consentText => consentTextIn(shared.tEn);
+
+  /// [consentText] in the language of [t].
+  String consentTextIn(shared.Translate t) {
     final company = modelCompany(model);
-    final by = company == null
-        ? 'the company that runs the model picked for you'
-        : 'the company that runs the chosen model (now $company)';
-    const what = 'Your messages, the files you add and what the assistant '
-        'reads in your drives to answer';
-    const search = 'Web searches go to Exa.';
-    const live = 'the sound of a live voice call and recent messages of its '
-        'chat';
-    return ownKey
-        ? '$what are sent to OpenRouter with your key, and from there to $by. '
-            'Voice recordings go through OpenRouter to Google; $live go '
-            'through OpenRouter to OpenAI. $search '
-            'OpenRouter bills your key.'
-        : '$what are sent to ${portal?.host ?? 'your account provider'}, from '
-            'there to OpenRouter, and then to $by. Voice recordings go the '
-            'same way to OpenAI; $live go from there to OpenAI, directly or '
-            "through OpenRouter. $search This uses your account's credits.";
+    final args = {
+      'company': company,
+      'provider': portal?.host ?? t('your account provider'),
+    };
+    final search = t('Web searches go to Exa.');
+    if (ownKey) {
+      return [
+        company == null
+            ? t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you.')
+            : t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company}).',
+                args),
+        t('Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI.'),
+        search,
+        t('OpenRouter bills your key.'),
+      ].join(' ');
+    }
+    return [
+      company == null
+          ? t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you.',
+              args)
+          : t('Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company}).',
+              args),
+      t('Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter.'),
+      search,
+      t("This uses your account's credits."),
+    ].join(' ');
   }
 
   /// Whether the model can be given tools (the stream reports tool calls).
@@ -612,6 +624,7 @@ class HostedAi {
       ...system,
       for (final e in recent) ..._wire(e),
     ];
+    _tellTime(messages, DateTime.now());
     var defs = tools.isEmpty ? null : [for (final t in tools) t.definition];
     debugPrint('[ai] sending ${messages.length} messages '
         '(${recent.length} of ${history.length} of the chat, '
@@ -967,6 +980,41 @@ class HostedAi {
       out.add({'role': 'assistant', 'content': text.toString()});
     }
     return out;
+  }
+
+  /// Tells the model [now], in the person's own time zone, at the end of the
+  /// latest user message. Not in the system prompt: providers cache a request
+  /// from its start up to the first difference, and the web app's prompt is
+  /// kept between answers. The web chat does the same (`currentTime.ts`).
+  static void _tellTime(List<Map<String, dynamic>> messages, DateTime now) {
+    final at = messages.lastIndexWhere((m) => m['role'] == 'user');
+    if (at < 0) return;
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    String two(int n) => '$n'.padLeft(2, '0');
+    final offset = now.timeZoneOffset;
+    final minutes = offset.inMinutes.abs();
+    final note = '[Added by the app: it is now ${days[now.weekday - 1]} '
+        '${now.year}-${two(now.month)}-${two(now.day)} '
+        '${two(now.hour)}:${two(now.minute)}, UTC${offset.isNegative ? '-' : '+'}'
+        '${two(minutes ~/ 60)}:${two(minutes % 60)}.]';
+    final content = messages[at]['content'];
+    messages[at] = {
+      'role': 'user',
+      'content': content is List
+          ? [
+              ...content,
+              {'type': 'text', 'text': note},
+            ]
+          : '$content\n\n$note',
+    };
   }
 
   /// The AI of the account whose saved session is [session] (as

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:atomic_app/atomic/own_ai.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show tEn;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -30,7 +31,7 @@ void main() {
     expect(usage!.used, 4.5);
     expect(usage.thisMonth, 1.2);
     expect(usage.left, 5.5);
-    expect(usage.line, '\$1.20 this month · \$5.50 left');
+    expect(usage.line(tEn), '\$1.20 this month · \$5.50 left');
   });
 
   test('a key with its own limit says what that limit leaves', () async {
@@ -41,7 +42,7 @@ void main() {
           _ => json({}, 403),
         });
     final usage = await OwnAi.keyUsage(key: 'sk-key', client: client);
-    expect(usage!.line, '\$2.00 used · \$3.00 left');
+    expect(usage!.line(tEn), '\$2.00 used · \$3.00 left');
   });
 
   test('nothing when OpenRouter answers neither', () async {

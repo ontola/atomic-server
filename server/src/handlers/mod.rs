@@ -40,6 +40,8 @@ pub mod host_call;
 mod host_call_test;
 #[cfg(feature = "image")]
 pub mod image;
+#[cfg(all(test, feature = "wasm-plugins"))]
+mod plugin_approval_test;
 #[cfg(feature = "wasm-plugins")]
 pub mod plugin_connection;
 #[cfg(feature = "wasm-plugins")]

@@ -66,7 +66,9 @@ class LiveCall extends ChangeNotifier {
     required this.notice,
     required this.language,
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now;
+  }) : _now = now ?? DateTime.now {
+    _fresh = Timer(tapGuard, () {});
+  }
 
   final LiveVoice voice;
   final LiveAudio audio;
@@ -90,6 +92,10 @@ class LiveCall extends ChangeNotifier {
 
   final DateTime Function() _now;
 
+  /// How long a tap on the hang-up button does nothing: a call starts by
+  /// itself, and a second tap meant for what was there before ended it.
+  static const tapGuard = Duration(seconds: 1);
+
   /// How long connecting may take.
   static const startTimeout = Duration(seconds: 20);
 
@@ -112,6 +118,7 @@ class LiveCall extends ChangeNotifier {
   LiveSocket? _socket;
   StreamSubscription<LiveAudioEvent>? _audioEvents;
   StreamSubscription<dynamic>? _messages;
+  late final Timer _fresh;
   Timer? _tick, _startLimit, _drain, _bargeIn;
   Completer<void>? _finalized;
 
@@ -693,6 +700,11 @@ class LiveCall extends ChangeNotifier {
   /// server confirmed.
   void hangUp() => _finish(LiveEnd.done);
 
+  /// The hang-up button on the screen was tapped (see [tapGuard]).
+  void tapHangUp() {
+    if (!_fresh.isActive) hangUp();
+  }
+
   /// The screen is going away: the call ends, what was said is saved, work
   /// under way finishes, and nothing new begins.
   void leave() {
@@ -706,7 +718,7 @@ class LiveCall extends ChangeNotifier {
     if (_end != null) return;
     _end = why;
     _endedAt = _now();
-    for (final t in [_tick, _startLimit, _drain, _bargeIn]) {
+    for (final t in [_fresh, _tick, _startLimit, _drain, _bargeIn]) {
       t?.cancel();
     }
     level.value = 0;

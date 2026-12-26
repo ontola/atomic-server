@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Translate;
 import 'package:flutter/foundation.dart';
 
 import 'assistant_api.dart';
@@ -66,6 +67,9 @@ class PendingChange {
 
   const PendingChange(
       {required this.subject, required this.title, this.summary = ''});
+
+  /// [summary] in the language of [t]. The web app's page gives its own as it is.
+  String summaryIn(Translate t) => summary;
 
   /// `{subject, title, summary}`; null when [json] is no change.
   static PendingChange? fromJson(Object? json) {

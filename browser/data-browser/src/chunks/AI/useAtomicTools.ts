@@ -670,7 +670,11 @@ export function useAtomicMCPTools({
       : '';
   };
 
-  const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
+  const { describe_website, ...websiteWriteTools } = websiteTools(
+    store,
+    drive,
+    work,
+  );
 
   // The agent shell of `atomic_lib`: the one tool that reads and changes
   // data. It runs in the local database as the signed-in agent, so it needs
@@ -1216,7 +1220,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
         }) => {
           try {
             const make = async () => {
-              const unfinished = await work?.unfinishedApp();
+              const unfinished = await work?.unfinished('app');
 
               // Asked again, a model tends to start over: two apps, one of
               // them left half done.
@@ -1591,7 +1595,11 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               await setPluginSource(store, subject, drive, source, association);
 
             if (plugin)
-              return { plugin: shortenSubject(subject), updated: true };
+              return {
+                plugin: shortenSubject(subject),
+                updated: true,
+                next: 'If it runs on a schedule or trigger, those runs wait until the user approves the new code on the plugin page.',
+              };
 
             return {
               plugin: shortenSubject(subject),
@@ -1605,7 +1613,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.RUN_PLUGIN]: tool({
         description:
-          'Run a plugin and see what it proposes, WITHOUT writing anything. Use this after create_plugin to check your work, and again after each fix — the problems it returns are how you correct the plugin. Nothing is written: the user reviews and approves the changes themselves.',
+          'Run a plugin and see what it proposes, WITHOUT writing anything. Use this after create_plugin to check your work, and again after each fix — the problems it returns are how you correct the plugin. Nothing is written: the user reviews and approves the changes themselves. Before the plugin contacts a server for the first time, the user is asked to allow that.',
         inputSchema: z.object({
           plugin: z.string().describe('Subject of the plugin to run.'),
           sampleEvent: previewEventSchema
@@ -1643,6 +1651,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                 startedAt(),
               ),
               { plugin: subject, drive },
+              'assistant',
             );
 
             const { plan } = prepared;
@@ -1695,6 +1704,8 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               store,
               { plugin: subject, drive },
               intervalSeconds,
+              undefined,
+              'assistant',
             );
 
             return {

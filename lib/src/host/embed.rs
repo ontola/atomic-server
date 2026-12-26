@@ -84,13 +84,13 @@ fn subject_of(store: &Db, raw: &str) -> Subject {
 /// A resource from the local store as JSON-AD under the subject it was asked
 /// by, plus its Loro snapshot. Reads the stored row first, like the browser's
 /// database does: decoding the whole CRDT history only to serialise it again
-/// is the slow way.
+/// is the slow way. A miss never contacts another server.
 async fn read_local(store: &Db, raw: &str) -> Json {
     let subject = subject_of(store, raw);
     let origin = origin(store);
     let resource: Option<Resource> = match store.get_resource_shallow(&subject) {
         Ok(r) => Some(r),
-        Err(_) => store.get_resource(&subject).await.ok(),
+        Err(_) => store.get_held_resource(&subject).await.ok(),
     };
     let json_ad = resource.and_then(|r| r.to_json_ad(Some(&origin)).ok());
     let snapshot = json_ad
@@ -134,9 +134,10 @@ async fn read_many(store: &Db, profiles: &AgentProfiles, raws: &[String]) -> Vec
 
 /// Looks for `raw` on the server of `drive`, the drive it is in as far as the
 /// page knows. Without a drive, or for one whose server this device does not
-/// know, on the server it is connected to. `None` for what is not looked up
-/// this way: a web address, an agent (see [`read_many`]), and a drive the
-/// page knows to be one, which comes with its content through sync.
+/// know, on the server it is connected to. A web address is asked of its own
+/// server, through the address guard. `None` for what is not looked up this
+/// way: an agent (see [`read_many`]), and a drive the page knows to be one,
+/// which comes with its content through sync.
 async fn fetch_missing(
     store: &Db,
     profiles: &AgentProfiles,
@@ -148,11 +149,21 @@ async fn fetch_missing(
     let is_drive = drive
         .as_ref()
         .is_some_and(|d| d.pure_id() == subject.pure_id());
-    if !subject.is_did() || subject.is_agent_did() || is_drive {
+    if is_drive || subject.is_agent_did() || matches!(subject, Subject::Internal { .. }) {
         return Ok(None);
     }
     if store.has_stored_resource(&subject) {
         return Ok(Some(Lookup::Found));
+    }
+    if !subject.is_did() {
+        return Ok(Some(match store.get_resource(&subject).await {
+            Ok(_) => Lookup::Found,
+            Err(e) => match e.error_type {
+                crate::errors::AtomicErrorType::UpstreamUnreachable => Lookup::Unreachable,
+                crate::errors::AtomicErrorType::UnauthorizedError => Lookup::Refused,
+                _ => Lookup::NotFound,
+            },
+        }));
     }
     // Deleted here: it must not come back by itself.
     if crate::sync::tombstones::is_tombstoned(store, raw) {
@@ -994,7 +1005,6 @@ mod tests {
 
         let agent = crate::agents::Agent::new(None).unwrap().subject.to_string();
         for (other, drive) in [
-            ("https://elsewhere.example/page", None),
             (agent.as_str(), None),
             ("atomic:a-drive", Some("atomic:a-drive")),
         ] {
@@ -1002,6 +1012,56 @@ mod tests {
             assert_eq!(answer, Json::Null, "{other}");
         }
         assert!(server.asked.lock().unwrap().is_empty());
+    }
+
+    /// Like a class of an ontology that is not in this build.
+    #[tokio::test]
+    async fn a_web_address_is_asked_of_its_server_only_when_the_page_says_so() {
+        use std::io::{Read, Write};
+        crate::client::helpers::allow_private_fetch_on_this_thread();
+        let d = Device::new().await;
+        let (other, h) = with_server(&d, Lookup::NotFound);
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let class = format!("http://{}/class/skill", listener.local_addr().unwrap());
+        let body = json!({
+            "@id": class,
+            urls::IS_A: [urls::CLASS],
+            urls::SHORTNAME: "skill",
+            urls::DESCRIPTION: "Something to learn",
+        })
+        .to_string();
+        let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = requests.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let _ = stream.read(&mut [0u8; 4096]);
+                let _ = stream.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/ad+json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            }
+        });
+        let count = || requests.load(std::sync::atomic::Ordering::SeqCst);
+
+        let read = json!([[class]]);
+        let rows = ask(&h, "getResourcesWithSnapshots", read.clone()).await;
+        assert!(rows[0]["jsonAd"].is_null());
+        assert!(ask(&h, "getResource", json!([class])).await.is_null());
+        assert_eq!(count(), 0, "a read stays on the device");
+
+        assert_eq!(ask(&h, "fetchMissing", json!([class])).await, "found");
+        assert_eq!(count(), 1);
+        let rows = ask(&h, "getResourcesWithSnapshots", read).await;
+        assert!(rows[0]["jsonAd"].as_str().unwrap().contains("skill"));
+        // Kept, so not asked again.
+        assert_eq!(ask(&h, "fetchMissing", json!([class])).await, "found");
+        assert_eq!(count(), 1);
+        assert!(other.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

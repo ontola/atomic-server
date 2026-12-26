@@ -2,6 +2,7 @@ import 'package:atomic_chat/atomic_chat.dart';
 import 'package:atomic_chat_store/atomic_chat_store.dart';
 import 'package:atomic_sync/atomic_sync.dart';
 import 'package:atomic_sync/testing.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show tFor;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -32,6 +33,12 @@ void main() {
     expect(
         [for (final c in await changes.pendingChanges()) (c.title, c.summary)],
         [('Room', 'Added'), ('Wall', 'Changed name, description')]);
+    expect([
+      for (final c in await changes.pendingChanges()) c.summaryIn(tFor('nl'))
+    ], [
+      'Toegevoegd',
+      'Gewijzigd: name, description'
+    ]);
 
     backend.resources['wall']![Props.name] = const StringValue('Mine');
     expect(await changes.revertChanges(), isEmpty);
