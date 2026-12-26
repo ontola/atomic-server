@@ -1200,9 +1200,16 @@ export class ClientDbWorker {
     }
 
     console.warn('[ClientDb] the local database worker crashed; restarting it');
-    this.respawning = this.becomeLeader(baseUrl).then(() => {
-      this.respawning = null;
-    }, giveUp);
+    const respawning = this.becomeLeader(baseUrl).then(
+      () => {
+        this.respawning = null;
+      },
+      e => {
+        // This one crashed as well and is being replaced: the lock is needed.
+        if (this.respawning === respawning) giveUp(e);
+      },
+    );
+    this.respawning = respawning;
   }
 
   /**
