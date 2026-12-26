@@ -19185,3 +19185,11 @@ msgstr "Esta asignación se eliminó definitivamente. Vuelve a asignar el elemen
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Could not load all tasks"
 msgstr "No se pudieron cargar todas las tareas"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "No se pudieron cargar tus mensajes"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "No se pudieron leer del servidor. Comprueba tu conexión e inténtalo de nuevo."

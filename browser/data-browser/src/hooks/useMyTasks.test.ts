@@ -6,6 +6,7 @@ import {
   Agent,
   collections,
   core,
+  dataBrowser,
   ErrorType,
   JSCryptoProvider,
   Resource,
@@ -442,6 +443,79 @@ it('drops a task that goes to the Trash and takes it back when restored', async 
   trashed.mockReturnValue(false);
   await act(async () => update('atomic:kept', home));
   expect(result.current.subjects).toEqual(['atomic:kept']);
+});
+
+it('keeps a task out that sits deeper in the Trash, also while a parent is loading', async () => {
+  const drive = new Resource(home);
+  drive.applyHydratedValues([
+    [dataBrowser.properties.trashFolder, 'atomic:trash'],
+  ]);
+  drive.loading = false;
+  store.addResource(drive);
+  // Folders by subject, with what is above them.
+  const above: Record<string, string> = {
+    'atomic:binned': 'atomic:trash',
+    'atomic:deep': 'atomic:binned',
+    'atomic:trash': home,
+    'atomic:fine': home,
+  };
+  const reads: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  store.injectFetch(async input => {
+    const url = new URL(String(input));
+    const subject = url.searchParams.get('subject');
+
+    if (!subject)
+      return Response.json({
+        '@id': url.href,
+        [collections.properties.members]: [],
+        [collections.properties.totalMembers]: 0,
+      });
+    if (subject === home) return Response.json({ '@id': home });
+    reads.push(subject);
+    await gate.promise;
+
+    return above[subject]
+      ? Response.json({
+          '@id': subject,
+          [core.properties.parent]: above[subject],
+        })
+      : new Response('not found', { status: 404 });
+  });
+  const { result } = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+
+  const touch = (subject: string, parent: string) => {
+    const task = new Resource(subject);
+    task.applyHydratedValues([
+      ['https://atomicdata.dev/properties/drive', home],
+      [core.properties.parent, parent],
+      [taskSchema.properties.assignees, [me]],
+    ]);
+    task.loading = false;
+    store.addResource(task, { skipCommitCompare: true });
+  };
+
+  await act(async () => {
+    for (let i = 0; i < 20; i++) touch(`atomic:row${i}`, 'atomic:deep');
+    touch('atomic:ok', 'atomic:fine');
+    touch('atomic:orphan', 'atomic:unreadable');
+  });
+  // Nothing says yet whether they are in the Trash.
+  expect(result.current.subjects).toEqual([]);
+
+  await act(async () => gate.resolve());
+  await waitFor(() =>
+    expect([...result.current.subjects].sort()).toEqual([
+      'atomic:ok',
+      'atomic:orphan',
+    ]),
+  );
+  // Again, now that every parent is here.
+  await act(async () => touch('atomic:row0', 'atomic:deep'));
+  expect(result.current.subjects).not.toContain('atomic:row0');
+  // One read for each parent, however many tasks are in it.
+  expect(reads.toSorted()).toEqual([...new Set(reads)].toSorted());
 });
 
 it('does not reuse tasks across scopes, or tasks the store no longer holds', async () => {

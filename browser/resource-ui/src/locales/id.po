@@ -19171,3 +19171,11 @@ msgstr "Penugasan ini telah dihapus permanen. Tugaskan item ini lagi."
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Could not load all tasks"
 msgstr "Tidak dapat memuat semua tugas"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "Tidak dapat memuat pesan Anda"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "Tidak dapat membacanya dari server. Periksa koneksi Anda dan coba lagi."

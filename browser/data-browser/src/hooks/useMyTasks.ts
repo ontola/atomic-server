@@ -11,6 +11,7 @@ import {
   useStore,
   withDeadline,
   withinTime,
+  type Resource,
   type Store,
 } from '@tomic/react';
 import { useContext, useEffect, useMemo, useState } from 'react';
@@ -19,6 +20,7 @@ import { useSettings } from '../helpers/AppSettings';
 import { distinctDrives, sameDrive } from '../helpers/driveSubjects';
 import { locateDesktopDrive } from '../helpers/managed/desktopDrive';
 import { getHomeDrive } from '../helpers/homeDrive';
+import { loadedAncestors } from '../helpers/tasks/loadedAncestors';
 import { agentSpellings, isAssignedTo } from '../helpers/tasks/myTasks';
 import { useAllDrives } from './useAllDrives';
 
@@ -351,26 +353,58 @@ function watchTasks(
     if (driveBySubject.delete(canonicalizeScheme(subject))) report();
   };
 
-  const offUpdate = store.on(StoreEvents.ResourceUpdated, resource => {
-    if (resource.loading || resource.error || resource.new) return;
-    recover();
+  // Tasks to look at again once this parent is loaded.
+  const waiting = new Map<string, Set<string>>();
+
+  const check = (resource: Resource) => {
     const subject = canonicalizeScheme(resource.subject);
     const stamp = resource.get(DRIVE);
     const drive =
       typeof stamp === 'string' ? stamp : store.driveOfSubject(subject);
-    // A new query leaves out what is in the Trash.
-    const assigned =
-      isAssignedTo(resource.get(taskSchema.properties.assignees), me) &&
-      !store.isTrashed(resource, drive);
+    const assigned = isAssignedTo(
+      resource.get(taskSchema.properties.assignees),
+      me,
+    );
 
     if (!assigned && !driveBySubject.has(subject)) return;
     const source = selected.get(canonicalizeScheme(drive));
+    if (!assigned || !source) return remove(subject);
+    // Read first, so that the Trash is looked for on the right server.
+    const last = loadedAncestors(store, resource, source).at(-1);
+    // A new query leaves out what is in the Trash, also deeper inside it.
+    if (store.isTrashed(resource, source, { deep: true }))
+      return remove(subject);
 
-    if (!assigned || !source) {
-      remove(subject);
-    } else if (driveBySubject.get(subject) !== source) {
+    if (last?.loading) {
+      const parent = canonicalizeScheme(last.subject);
+      waiting.set(parent, (waiting.get(parent) ?? new Set()).add(subject));
+      // The query may have left it out for being in the Trash.
+      if (!driveBySubject.has(subject)) return;
+    }
+
+    if (driveBySubject.get(subject) !== source) {
       driveBySubject.set(subject, source);
       report();
+    }
+  };
+
+  const offUpdate = store.on(StoreEvents.ResourceUpdated, resource => {
+    if (resource.loading || resource.new) return;
+
+    if (!resource.error) {
+      recover();
+      check(resource);
+    }
+
+    // A parent that can't be read says nothing about the Trash.
+    if (!waiting.size) return;
+    const subject = canonicalizeScheme(resource.subject);
+    const tasks = waiting.get(subject);
+    waiting.delete(subject);
+
+    for (const task of tasks ?? []) {
+      const row = store.resources.get(store.normalizeSubject(task));
+      if (row && !row.loading && !row.error) check(row);
     }
   });
   const offRemove = store.on(StoreEvents.ResourceRemoved, remove);

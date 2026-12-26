@@ -19191,3 +19191,11 @@ msgstr "This assignment was deleted for good. Assign the item again."
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Could not load all tasks"
 msgstr "Could not load all tasks"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "Couldn’t load your messages"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "Couldn’t read them from the server. Check your connection and try again."

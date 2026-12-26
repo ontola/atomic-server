@@ -4,6 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop app: a drive that is on this computer opens from this computer, unless your account or the list of shared drives says that a server hosts it. The app could open an old copy instead, on a server that once had the drive, and go back to that copy after every restart. What you made since was then missing.
+- Desktop app: Messages shows your conversations from every server that keeps your drives, whatever drive is open. It only asked the server of the open drive, so with a drive on your own computer open the list could be empty. You can also read and answer those conversations without opening another drive first. A server that is down does not hide what the others have.
+- Desktop app: a notification about something in another drive than the open one opens it, also when that drive is on another server. It said that the page could not be found. Chats and comments there show their messages.
+- Messages keeps the conversations of a server that cannot be reached for a moment. When none could be loaded, it says so and offers a retry, instead of "No messages yet.".
+- My tasks no longer brings back a task that is deeper inside the Trash, such as in a deleted folder, when that task changes.
 - A profile picture that somebody chose in the native app no longer shows up in the sidebar, on the drive page and between the files you can pick. When you upload an image for a document, cover, form or canvas, your device now only offers images.
 - Uploading an image or file works again in the pages of the native app.
 - A dialog stays open when you close the file chooser of your device without picking a file. The whole dialog used to close.

@@ -165,7 +165,20 @@ async fn exchange_drive(
     )
     .await?;
 
-    if sent == 0 && (outcome.in_sync || take) {
+    // Only after round 1 do we know which Trash the drive points at. Round 2
+    // sends the move to the host.
+    let folded = if take {
+        crate::trash::fold_duplicate_trash_folders(store, drive)
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!("Could not join the Trash folders of {drive}: {e}");
+                0
+            })
+    } else {
+        0
+    };
+
+    if sent == 0 && folded == 0 && (outcome.in_sync || take) {
         // We sent nothing that a second probe could verify.
         return Ok(outcome);
     }

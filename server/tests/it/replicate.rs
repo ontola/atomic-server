@@ -501,3 +501,58 @@ async fn merging_as_someone_without_rights_on_the_host_changes_nothing() {
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(name(&host, &extra).await, None);
 }
+
+/// The desktop app was on its own copy for a while, and things went to the
+/// Trash on one side or on both. A thing in the Trash stays there on both sides
+/// after the merge, whichever side put it there, also when both sides made a
+/// Trash folder of their own.
+#[tokio::test]
+async fn merging_keeps_what_is_in_the_trash_there() {
+    use atomic_lib::trash;
+
+    for both_made_a_trash in [false, true] {
+        let name = format!("replicate_merge_trash_{both_made_a_trash}");
+        let (port, host) = start_server_with_store(&name, &[]);
+        wait_for_server(port).await;
+        let ws_url = format!("ws://localhost:{port}/ws");
+        let (copy_port, copy) = start_server_with_store(&format!("{name}_copy"), &[]);
+        wait_for_server(copy_port).await;
+        let (alice, drive) = copy.setup("Alice").await.unwrap();
+
+        let mut items = Vec::new();
+        for label in ["Trashed on the host", "Trashed in the copy", "Kept"] {
+            items.push(
+                copy.create_resource(urls::FOLDER, &drive, label, None)
+                    .await
+                    .unwrap(),
+            );
+        }
+        merge_drive_with_host(&copy, &drive, &ws_url, alice.clone())
+            .await
+            .expect("the first upload");
+
+        let node = host.get_default_agent().unwrap();
+        host.set_default_agent(alice.clone());
+        assert!(trash::trash(&host, &items[0], &drive).await.unwrap());
+        host.set_default_agent(node);
+        if both_made_a_trash {
+            assert!(trash::trash(&copy, &items[1], &drive).await.unwrap());
+        }
+
+        ask_to_merge(copy_port, port, &drive, &alice).await;
+
+        for (db, side) in [(&host, "the host"), (&copy, "the copy")] {
+            for (item, trashed) in [
+                (&items[0], true),
+                (&items[1], both_made_a_trash),
+                (&items[2], false),
+            ] {
+                assert_eq!(
+                    trash::is_subject_trashed(db, item, &drive, true),
+                    trashed,
+                    "item {item} on {side}, two folders: {both_made_a_trash}"
+                );
+            }
+        }
+    }
+}

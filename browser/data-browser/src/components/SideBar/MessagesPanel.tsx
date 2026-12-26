@@ -1,8 +1,12 @@
 import { useResource } from '@tomic/react';
 import type { JSX } from 'react';
-import { useConversations } from '../../helpers/conversations/useConversations';
+import {
+  useConversations,
+  useConversationsNotice,
+} from '../../helpers/conversations/useConversations';
 import { ConversationIcon } from '../../views/Conversation/ConversationIcon';
 import { ConversationTitle } from '../../views/Conversation/ConversationTitle';
+import { DriveLoadNotice } from '../Drives/DriveLoadNotice';
 import {
   SideBarMenuItemLink,
   SideBarMenuRow,
@@ -21,6 +25,7 @@ export function MessagesPanel({
   onItemClick,
 }: MessagesPanelProps): JSX.Element {
   const conversations = useConversations();
+  const notice = useConversationsNotice();
 
   return (
     <SideBarPanel
@@ -29,9 +34,12 @@ export function MessagesPanel({
       initialHeight={200}
       data-testid='messages-panel'
     >
-      {conversations.length === 0 && (
-        <PanelNotice>No messages yet.</PanelNotice>
-      )}
+      {conversations.length === 0 &&
+        (notice ? (
+          <DriveLoadNotice {...notice} compact />
+        ) : (
+          <PanelNotice>No messages yet.</PanelNotice>
+        ))}
       {conversations.map(subject => (
         <ConversationLink
           key={subject}

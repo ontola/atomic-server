@@ -173,6 +173,16 @@ type Route = {
   missingPage?: { subject: string; error: Error };
 };
 
+export interface DesktopServers {
+  /** This app's own node, and the hosts it already knows. */
+  known: string[];
+  /** The hosts of the drives in the account. Empty when it can't be read. */
+  account: Promise<string[]>;
+  /** Where `drive` was made, or last found to be hosted. Undefined when
+   * nothing says so. */
+  hostOf(drive: string): string | undefined;
+}
+
 function desktopRouter(store: Store) {
   let placements:
     | {
@@ -329,20 +339,15 @@ function desktopRouter(store: Store) {
     return servers;
   }
 
-  /** Where the account keeps `key`, if it does. One read answers a whole list
-   * of drives. Rejects when the account could not be read. */
-  async function enrolledHost(key: string) {
+  /** The drives the account hosts, and the API that says so. One read answers
+   * a whole list of drives. Rejects when the account could not be read. */
+  async function accountPlacements() {
     const agent = store.getAgent()?.subject;
     const api = currentApi();
-    if (!agent || !api) return;
+    if (!agent || !api) return { api, servers: [] };
 
     const fresh = freshPlacements(agent, api);
-
-    if (fresh) {
-      const known = placement(fresh, key);
-
-      return known && host(known, api);
-    }
+    if (fresh) return { api, servers: fresh };
 
     const scope = JSON.stringify([agent, api]);
 
@@ -364,9 +369,51 @@ function desktopRouter(store: Store) {
       servers.then(settled, settled);
     }
 
-    const owned = placement(await accountRead.servers, key);
+    return { api, servers: await accountRead.servers };
+  }
+
+  /** Where the account keeps `key`, if it does. */
+  async function enrolledHost(key: string) {
+    const { api, servers } = await accountPlacements();
+    const owned = placement(servers, key);
 
     return owned && host(owned, api);
+  }
+
+  /** The servers `locate` can end up at, for what is in no list of drives. */
+  function trustedServers(): DesktopServers {
+    const chosen = serverURLStorage.chosenOverEmbeddedNode();
+    // Nothing else is asked then, not even the account.
+    if (chosen)
+      return {
+        known: [chosen],
+        account: Promise.resolve([]),
+        hostOf: drive => savedDriveServers()[canonicalizeScheme(drive)],
+      };
+
+    const api = currentApi();
+    const saved = Object.values(savedHosts(hostScope())).flatMap(
+      // Any host can name itself in the genesis of a drive.
+      ({ origin, by }) =>
+        by !== 'genesis' && nodeOrigin(origin, api) === origin ? [origin] : [],
+    );
+
+    return {
+      known: [
+        ...new Set([home(), ...Object.values(savedDriveServers()), ...saved]),
+      ],
+      account: accountPlacements().then(
+        read => [
+          ...new Set(read.servers.flatMap(e => host(e, read.api) ?? [])),
+        ],
+        () => [],
+      ),
+      hostOf: drive => {
+        const key = canonicalizeScheme(drive);
+
+        return savedDriveServers()[key] ?? savedHost(key)?.origin;
+      },
+    };
   }
 
   /** Whether `origin` itself has the drive: what it answers now, never a copy
@@ -804,9 +851,31 @@ function desktopRouter(store: Store) {
           .catch(() => undefined);
     };
 
+    /** Whether this device's own node has the drive. Undefined when the node
+     * gives no answer, such as while it is still starting. */
+    async function copyHere(): Promise<boolean | undefined> {
+      const error = await rootError(home());
+
+      return isSilence(error) ? undefined : !error;
+    }
+
     /** Back to the host of last time, without waiting for the account. The
      * edits of the drive only go there once it answers. */
     async function resume(saved: DriveHost) {
+      // Nobody but the drive's public record named this one. A server stays in
+      // there after it stopped hosting the drive, with a copy that gets old.
+      if (saved.by === 'genesis') {
+        const here = await copyHere();
+        if (!current()) return;
+
+        if (here) {
+          saveHost(key);
+          goHome();
+
+          return;
+        }
+      }
+
       route.origin = saved.origin;
       if (store.getServerUrl() !== saved.origin)
         store.setServerUrl(saved.origin);
@@ -946,7 +1015,14 @@ function desktopRouter(store: Store) {
       }
 
       if (last) {
-        if (!account || unread || last.by === 'genesis') return last;
+        if (last.by === 'genesis') {
+          const here = await copyHere();
+          if (here === undefined) unread = true;
+
+          return here ? null : last;
+        }
+
+        if (!account || unread) return last;
         // The account hosted it and no longer lists it. Another member may.
         if (isPrivate(key)) return null;
 
@@ -979,11 +1055,11 @@ function desktopRouter(store: Store) {
       // should take priority. A public replica may be older than the backup.
       if (signingIn) return;
 
-      // A standalone session without account metadata can reach here in
-      // the same tick as setDrive. Give the embedded read the first chance.
-      if (!account && !remembered && !missingHome)
-        await withDeadline(store.getResource(drive), 500, undefined);
-      if (!current() || availableLocally()) return;
+      // The copy on this device goes before that of a server which only the
+      // drive's public record names. The page may not have read it yet.
+      const here = await copyHere();
+      if (here === undefined) unread = true;
+      if (here !== false || !current() || availableLocally()) return;
 
       const verified = await verifiedDriveOrigin(drive, home());
 
@@ -1007,6 +1083,7 @@ function desktopRouter(store: Store) {
     select,
     locate,
     isOnThisComputer,
+    trustedServers,
     serverForDrive,
     /** Only a drive away from this app's usual server needs remembering. */
     rememberServer(drive: string, origin: string) {
@@ -1136,6 +1213,25 @@ export async function isDriveOnThisComputer(
   drive: string,
 ): Promise<boolean> {
   return (await routers.get(store)?.isOnThisComputer(drive)) ?? false;
+}
+
+/** Every server this app trusts with the person's drives. For what no list of
+ * drives names, such as the conversations someone else started. Undefined
+ * outside the desktop app. */
+export function desktopServers(store: Store): DesktopServers | undefined {
+  return routers.get(store)?.trustedServers();
+}
+
+/** The server of `drive` when that is not the one the desktop app is connected
+ * to. Its lists have to be asked there. */
+export function otherDesktopServer(
+  store: Store,
+  drive: string,
+): string | undefined {
+  if (!routers.has(store) || store.isUnhostedDrive(drive)) return;
+  const origin = store.getServerUrl(drive);
+
+  return origin === store.getServerUrl() ? undefined : origin;
 }
 
 export function subscribeDesktopDrives(store: Store, listener: () => void) {
