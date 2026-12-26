@@ -6,6 +6,7 @@ import { expect, it, vi } from 'vitest';
 import { Store, StoreContext } from '@tomic/react';
 
 const report = vi.hoisted(() => ({ tried: 'failed', next: 'Fix it.' }));
+const order = vi.hoisted(() => [] as string[]);
 
 vi.mock('@tomic/lib', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/lib')>()),
@@ -31,8 +32,17 @@ vi.mock('../../helpers/useCurrentSubject', () => ({
 vi.mock('../../hooks/useSavedDrives', () => ({ useSavedDrives: () => [[]] }));
 vi.mock('@chunks/AppPage/AppVerifierContext', () => ({
   useAppVerifier: () => ({
-    verifyApp: async () => ({ verdict: 'broken', message: 'oeps' }),
-    tryApp: async () => report,
+    verifyApp: async () => {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      order.push('checked');
+
+      return { verdict: 'broken', message: 'oeps' };
+    },
+    tryApp: async () => {
+      order.push('tried');
+
+      return report;
+    },
   }),
 }));
 
@@ -61,6 +71,12 @@ it('says that trying the same code again does not help, until it changes', async
   expect(await attempt()).toMatch(/^This is failed try 5 of the same code/);
   expect(await attempt()).toMatch(/try 6/);
 
-  await call(TOOL_NAMES.UPDATE_APP, { source: 'new' });
-  expect(await attempt()).toBe('Fix it.');
+  // In one turn: first the check of the new code, then the try.
+  order.length = 0;
+  const [, again] = await Promise.all([
+    call(TOOL_NAMES.UPDATE_APP, { source: 'new' }),
+    attempt(),
+  ]);
+  expect(order).toEqual(['checked', 'tried']);
+  expect(again).toBe('Fix it.');
 });

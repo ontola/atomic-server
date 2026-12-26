@@ -1315,9 +1315,12 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                 name,
                 emoji,
               });
-            const update = write();
+            const update = write().then(async updated => ({
+              updated,
+              report: await checkApp(updated.app),
+            }));
             writing.current = update.catch(() => undefined);
-            const updated = await update;
+            const { updated, report } = await update;
             failedTries.current.delete(app);
 
             return {
@@ -1325,7 +1328,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               updated: true,
               data: shortenSubject(updated.data ?? ''),
               rowClass: shortenSubject(updated.rowClass ?? ''),
-              ...(await checkApp(updated.app)),
+              ...report,
               next: 'Once it runs, the user sees this version by itself.',
             };
           } catch (e) {
