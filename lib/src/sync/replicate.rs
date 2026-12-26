@@ -115,9 +115,12 @@ pub async fn merge_drive_with_host(
     exchange_drive(store, drive, host_ws_url, &rights, auth, true).await
 }
 
+/// Whether the drive itself lets `agent` edit it. A node's own agent may do
+/// everything on that node, which says nothing about the host.
 async fn may_write(store: &Db, drive: &str, agent: &ForAgent) -> bool {
+    let store = store.with_own_agent(None);
     match store.get_resource(&drive.into()).await {
-        Ok(root) => crate::hierarchy::check_write(store, &root, agent)
+        Ok(root) => crate::hierarchy::check_write(&store, &root, agent)
             .await
             .is_ok(),
         Err(_) => false,

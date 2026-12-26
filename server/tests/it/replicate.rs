@@ -580,6 +580,8 @@ async fn merging_as_a_reader_leaves_the_trash_alone() {
 
     let copy = Db::init_temp("replicate_merge_reader_copy").await.unwrap();
     let reader = copy.create_agent(Some("Reader")).await.unwrap();
+    // The app's node runs as the person who uses it.
+    copy.set_default_agent(reader.clone());
     let mut root = host.get_resource(&drive.as_str().into()).await.unwrap();
     root.push(urls::READ, reader.subject.to_string().into(), true)
         .unwrap();
