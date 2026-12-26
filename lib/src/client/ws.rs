@@ -101,6 +101,8 @@ pub enum WsMessage {
     SyncPush {
         drive: String,
         entries: Vec<(String, Vec<u8>)>,
+        /// Signed commits of those resources, as `(subject, JSON-AD)`.
+        envelopes: Vec<(String, String)>,
         last: bool,
     },
     /// A `BLOB_REQUEST` (0x34) frame: the server imported a resource that
@@ -772,6 +774,11 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
                     .entries
                     .into_iter()
                     .map(|e| (e.subject, e.loro_bytes))
+                    .collect(),
+                envelopes: push
+                    .envelopes
+                    .into_iter()
+                    .map(|e| (e.subject, e.json))
                     .collect(),
                 last: push.last,
             })

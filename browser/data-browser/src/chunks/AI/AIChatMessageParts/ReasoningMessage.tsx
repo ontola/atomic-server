@@ -1,9 +1,9 @@
-import Markdown from '@tomic/resource-ui/components/datatypes/Markdown';
 import styled from 'styled-components';
 import { FaBrain } from 'react-icons/fa6';
 import { Details } from '@tomic/ui/components/Details';
 import { Shimmer } from '@components/Shimmer';
 import { PartSummary } from './PartSummary';
+import { StreamedMarkdown } from './StreamedMarkdown';
 
 const ReasoningMessageWrapper = styled.div`
   padding: ${p => p.theme.size()};
@@ -36,7 +36,7 @@ export const ReasoningMessage = ({
           <ReasoningSummary streaming />
         </Shimmer>
         <ReasoningMessageWrapper>
-          <Markdown remoteImages='link' text={text} maxLength={Infinity} />
+          <StreamedMarkdown streaming remoteImages='link' text={text} />
         </ReasoningMessageWrapper>
       </>
     );
@@ -63,7 +63,7 @@ export const ReasoningMessage = ({
       titleButton={<ReasoningSummary />}
     >
       <ReasoningMessageWrapper>
-        <Markdown remoteImages='link' text={text} maxLength={Infinity} />
+        <StreamedMarkdown remoteImages='link' text={text} />
       </ReasoningMessageWrapper>
     </Details>
   );

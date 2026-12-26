@@ -176,18 +176,40 @@ class AccountStore {
           revision != _sessionRevision) {
         return false;
       }
-      if (store != null) {
-        await store.save(account.exportSession());
-        return true;
-      }
-      await save(account.exportSession());
-      // Whoever was refused before the account existed may sign in now.
-      _attemptedAgent = null;
-      _attemptedAt = null;
+      await _keepSession(account, store);
       return true;
     } finally {
       account.close();
     }
+  }
+
+  /// Signs in with the [code] of the sign-in email that [request] asked for
+  /// and keeps the session as [redeemSignInLink] does. Without a question
+  /// first: the code only works for the address that was typed in this app.
+  /// False when another account came in meanwhile; throws a [StateError] with
+  /// a sentence fit to show when the portal refuses.
+  static Future<bool> redeemEmailCode(
+      shared.AtomicEmailCodeRequest request, String code,
+      {required shared.AtomicAccountClient client,
+      shared.AtomicAccountSessionStore? store}) async {
+    final revision = _sessionRevision;
+    final previous = await (store ?? _store).read();
+    await client.loginWithEmailCode(request, code);
+    if (await (store ?? _store).read() != previous ||
+        revision != _sessionRevision) {
+      return false;
+    }
+    await _keepSession(client, store);
+    return true;
+  }
+
+  static Future<void> _keepSession(shared.AtomicAccountClient account,
+      shared.AtomicAccountSessionStore? store) async {
+    if (store != null) return store.save(account.exportSession());
+    await save(account.exportSession());
+    // Whoever was refused before the account existed may sign in now.
+    _attemptedAgent = null;
+    _attemptedAt = null;
   }
 
   /// Signs the account in with the active agent when nothing is saved, the way

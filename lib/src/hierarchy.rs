@@ -508,13 +508,22 @@ pub(crate) async fn drive_of_parent(
 /// its own `drive`. That stamp can be behind: moving a folder leaves the
 /// stamps of its contents as they were until their next commit.
 pub async fn current_drive(store: &impl Storelike, resource: &Resource) -> Option<crate::Subject> {
+    current_drive_with(store, resource, None).await
+}
+
+/// [`current_drive`] when some of the parents are about to be written.
+pub(crate) async fn current_drive_with(
+    store: &impl Storelike,
+    resource: &Resource,
+    staged: Option<&StagedDrives<'_>>,
+) -> Option<crate::Subject> {
     let own = resource.get_drive();
     if own.as_ref() == Some(resource.get_subject()) {
         return own;
     }
     if let Ok(parent) = resource.get(urls::PARENT) {
         let parent = crate::Subject::from(parent.to_string());
-        if let ParentDrive::Found(drive) = drive_of_parent(store, &parent, None).await {
+        if let ParentDrive::Found(drive) = drive_of_parent(store, &parent, staged).await {
             return Some(drive.into());
         }
     }

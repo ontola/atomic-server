@@ -13,6 +13,7 @@ import Field from '@tomic/resource-ui/components/forms/Field';
 import type { WebsiteArtifact } from './renderWebsite';
 import {
   hostingRequest,
+  HostingUnavailableError,
   sameWebsiteOutput,
   type WebsitePackage,
   type HostingStatus,
@@ -25,6 +26,8 @@ export function WebsiteHosting({
   draftError,
   savedDigest,
   saveRelease,
+  hostingOff,
+  setHostingOff,
   secondary = false,
 }: {
   project: string;
@@ -33,6 +36,9 @@ export function WebsiteHosting({
   draftError?: string;
   savedDigest?: string;
   saveRelease: (artifact: WebsiteArtifact) => Promise<HostingStatus>;
+  /** Why this website cannot be published here, if it cannot. */
+  hostingOff?: HostingUnavailableError['reason'];
+  setHostingOff: (reason?: HostingUnavailableError['reason']) => void;
   secondary?: boolean;
 }) {
   const store = useStore();
@@ -76,12 +82,25 @@ export function WebsiteHosting({
             publishedCache.current = snapshot;
             setPublished(snapshot);
             setStatus(value);
+            setHostingOff(undefined);
             setStatusError('');
             reportedStatusError.current = '';
           }
         })
         .catch(error => {
           if (!active || request !== sequence) return;
+          const off =
+            error instanceof HostingUnavailableError ? error.reason : undefined;
+          setHostingOff(off);
+
+          if (off) {
+            setStatus(undefined);
+            setStatusError('');
+            reportedStatusError.current = '';
+
+            return;
+          }
+
           const failure = new Error(
             `Could not load website hosting status: ${error instanceof Error ? error.message : String(error)}`,
             { cause: error },
@@ -102,7 +121,7 @@ export function WebsiteHosting({
       active = false;
       window.removeEventListener('focus', refresh);
     };
-  }, [store, project, busy, savedDigest]);
+  }, [store, project, busy, savedDigest, setHostingOff]);
 
   const run = useCallback(
     async (action: () => Promise<void>) => {
@@ -297,15 +316,19 @@ export function WebsiteHosting({
       <p role='status'>
         {busy
           ? 'Publishing…'
-          : unavailable
-            ? 'Cannot check changes'
-            : checking
-              ? 'Checking changes…'
-              : upToDate
-                ? 'All changes are published'
-                : live
-                  ? 'Unpublished changes'
-                  : 'Not published yet'}
+          : hostingOff === 'no-server'
+            ? 'No server hosts this drive, so this website cannot be published. You can still edit and preview it.'
+            : hostingOff
+              ? 'Publishing websites is not turned on for this server. You can still edit and preview this website.'
+              : unavailable
+                ? 'Cannot check changes'
+                : checking
+                  ? 'Checking changes…'
+                  : upToDate
+                    ? 'All changes are published'
+                    : live
+                      ? 'Unpublished changes'
+                      : 'Not published yet'}
       </p>
       {statusError ? <p role='alert'>{statusError}</p> : null}
     </Actions>

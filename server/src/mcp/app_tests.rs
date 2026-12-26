@@ -1019,7 +1019,7 @@ async fn the_help_is_a_guide_without_tools_that_are_not_here() {
         "store.getData()",
         "store.ui.confirm",
         "store.getColumns",
-        "ONE RESOURCE PER ROW",
+        "STORE EACH THING AS ITS OWN RESOURCE",
         "app check",
         "Do not invent demo data",
         "--fields",
