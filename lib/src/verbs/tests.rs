@@ -1312,7 +1312,7 @@ create --parent {table} name=Sweep >/dev/null; create --parent {table} name=Wash
 /// subject does: unquoted, from a file, through a pipe and in a value.
 #[tokio::test]
 async fn a_printed_ref_works_everywhere_and_is_never_stored() {
-    let w = world("verbs_refs").await;
+    let w = world("verbs_script_refs").await;
     let drives = [w.drive.as_str()];
     let me = |script: &'static str| connected(&w, &w.owner, &w.owner, &drives, script);
 
