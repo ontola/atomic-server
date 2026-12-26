@@ -678,6 +678,36 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('a long drive and project are both cut off, the rest is not',
+        (tester) async {
+      const drive = 'Household of the whole family';
+      const project = 'Renovation of the old office building';
+      const rest = ' · 1/2 · Today';
+      Future<void> show(String drive) => tester.pumpWidget(app(Material(
+            child: Center(
+              child: SizedBox(
+                width: 320,
+                child: taskDetailLine([drive, project, '1/2', 'Today'],
+                    drive: drive, project: project, restShare: 0.75),
+              ),
+            ),
+          )));
+      RenderParagraph line(String text) =>
+          tester.renderObject<RenderParagraph>(find.text(text));
+      await show(drive);
+      for (final name in [drive, ' · $project']) {
+        expect(line(name).didExceedMaxLines, isTrue);
+        expect(line(name).size.width, greaterThan(40));
+      }
+      expect(line(rest).didExceedMaxLines, isFalse);
+      // A short drive leaves the room it does not need to the project.
+      final before = line(' · $project').size.width;
+      await show('Us');
+      expect(line('Us').didExceedMaxLines, isFalse);
+      expect(line(' · $project').size.width, greaterThan(before));
+      expect(tester.takeException(), isNull);
+    });
+
     group('reassign', () {
       late _FakePage page;
       setUp(() =>
@@ -796,7 +826,10 @@ void main() {
           _TwoDrives([task('here'), task('there', drive: 'did:ad:other')]);
       await tester.pumpWidget(_shell(api));
       await tester.pumpAndSettle();
-      expect(find.text(' · Team'), findsOneWidget);
+      // The drive, then the project.
+      expect(find.text('Team'), findsOneWidget);
+      expect(find.text(' · Sprint'), findsOneWidget);
+      expect(find.text('Sprint'), findsOneWidget);
       expect(
           _controller(tester)
               .homeSections
