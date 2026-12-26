@@ -84,6 +84,7 @@ import { useRAG } from './useRAG';
 import { useOnValueChange } from '@tomic/ui/helpers/useOnValueChange';
 import { transition } from '@tomic/ui/helpers/transition';
 import { useAIChanges } from '@tomic/resource-ui/components/AIChangesContext';
+import { ReviewEditsButton } from '@components/AI/AIChanges/ReviewEditsButton';
 import { useVectorIndexStatus } from '@hooks/useVectorIndexStatus';
 import { useLocalStorage } from '@tomic/resource-ui/hooks/useLocalStorage';
 import { Spinner } from '@components/Spinner';
@@ -1208,6 +1209,7 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
                 </Button>
               </ProviderNotice>
             )}
+            <ReviewEditsButton />
             <ChatInputWrapper
               data-testid='assistant-file-dropzone'
               onDragEnterCapture={event => {

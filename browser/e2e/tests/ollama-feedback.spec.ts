@@ -279,6 +279,7 @@ test('an answer that gets too long is cut off, says so, and can go on', async ({
     await expect(alert).not.toContainText('No answer from');
     expect(model.requests).toHaveLength(1);
     expect(model.requests[0].options).toMatchObject({ num_predict: 24_576 });
+    expect(model.requests[0].think).toBe(true);
 
     await alert.getByRole('button', { name: 'Try again' }).click();
     await model.next();
@@ -287,6 +288,67 @@ test('an answer that gets too long is cut off, says so, and can go on', async ({
     const sent = JSON.stringify(model.requests[1].messages);
     expect(sent).toContain('Your last answer was cut off');
     expect(sent).not.toContain('that is 22 steps');
+  } finally {
+    model.close();
+  }
+});
+
+test('an edit that waits for a review leaves the chat input free', async ({
+  page,
+}) => {
+  const drive = await page.evaluate(() => window.store.getDrive()!);
+  const model = await fakeOllama([
+    () => ({
+      calls: [
+        {
+          name: 'sh',
+          arguments: {
+            script: `set ${drive} description="For the weekend"`,
+            description: 'Describing the drive',
+          },
+        },
+      ],
+    }),
+    () => ({ text: 'It has a description.' }),
+    () => ({ text: 'You are welcome.' }),
+  ]);
+
+  try {
+    await useModel(page, model.url);
+    await page.reload();
+    await sendChatMessage(page, 'Describe this drive');
+    await model.next();
+    await model.next();
+    await expect(page.getByText('It has a description.')).toBeVisible();
+
+    const sidebar = page.getByTestId('ai-sidebar');
+    const review = page.getByRole('button', { name: 'Review 1 edit' });
+    const send = sidebar.getByTitle('Send');
+    await sidebar.locator('[contenteditable="true"]').click();
+    await page.keyboard.type('Thanks');
+
+    for (const [width, height] of [
+      [1280, 720],
+      [390, 844],
+    ]) {
+      await page.setViewportSize({ width, height });
+      // Each of them can be clicked: nothing is on top of it.
+      for (const button of [
+        review,
+        send,
+        sidebar.getByTitle('Attach file'),
+        sidebar.locator('[contenteditable="true"]'),
+      ])
+        await button.click({ trial: true, timeout: 5000 });
+    }
+
+    await send.click();
+    await model.next();
+    await expect(page.getByText('You are welcome.')).toBeVisible();
+
+    // It belongs to the chat, and is not on top of the page without it.
+    await sidebar.getByTitle('Close AI Sidebar').click();
+    await expect(review).not.toBeInViewport();
   } finally {
     model.close();
   }

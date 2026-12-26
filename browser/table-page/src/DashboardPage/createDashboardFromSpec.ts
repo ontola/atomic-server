@@ -312,7 +312,9 @@ function resolveMeasure(
 ): Record<string, string> | string {
   if (!measure) return 'needs `measure`, like {"function":"count"}.';
   if (measure.function === 'count') return { function: 'count' };
-  if (!measure.column) return `${measure.function} needs a column to measure.`;
+  if (!measure.column)
+    // @wc-ignore
+    return `${measure.function} needs a column to measure.`;
 
   const property = columnSubject(map, measure.column);
   if (property) return { function: measure.function, property };
