@@ -18824,6 +18824,16 @@ msgstr "It is not on this device, and the server does not have it either. It may
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 
+
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> Assign to me"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "This assignment was deleted for good. Assign the item again."
+
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
 msgstr "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
@@ -19204,3 +19214,4 @@ msgstr "Couldn’t read them from the server. Check your connection and try agai
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Switch to this drive"
+

@@ -18824,6 +18824,16 @@ msgstr "De pagina staat niet op dit apparaat en ook niet op de server. Misschien
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "De pagina staat niet op dit apparaat en de drive is niet verbonden met een server. Misschien is de pagina verwijderd, of moet een ander apparaat die nog synchroniseren."
 
+
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> Aan mij toewijzen"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "Deze toewijzing is definitief verwijderd. Wijs het item opnieuw toe."
+
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
 msgstr "Deze drive staat niet op een server, dus deze website kan niet gepubliceerd worden. Je kunt hem wel bewerken en bekijken."
@@ -19204,3 +19214,4 @@ msgstr "Ze konden niet van de server worden gelezen. Controleer je verbinding en
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Wisselen naar deze drive"
+

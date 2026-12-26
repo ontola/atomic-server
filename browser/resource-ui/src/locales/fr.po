@@ -18818,6 +18818,16 @@ msgstr "Elle n’est ni sur cet appareil ni sur le serveur. Elle a peut-être é
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Elle n’est pas sur cet appareil et son lecteur n’a pas de serveur à interroger. Elle a peut-être été supprimée, ou un autre appareil doit encore la synchroniser."
 
+
+
+#: src/components/forms/ValueForm/AssignMeButton.tsx
+msgid "<0/> Assign to me"
+msgstr "<0/> M'assigner"
+
+#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
+msgid "This assignment was deleted for good. Assign the item again."
+msgstr "Cette attribution a été supprimée définitivement. Attribuez à nouveau l'élément."
+
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
 msgstr "Aucun serveur n'héberge ce drive, ce site web ne peut donc pas être publié. Vous pouvez toujours le modifier et en voir l’aperçu."
@@ -19198,3 +19208,4 @@ msgstr "Impossible de les lire depuis le serveur. Vérifiez votre connexion et r
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Basculer vers ce lecteur"
+

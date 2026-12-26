@@ -13,6 +13,7 @@ const openTask = vi.hoisted(() => vi.fn());
 let canWrite = true;
 const testStore = {};
 const followDocItem = vi.hoisted(() => vi.fn(async () => undefined));
+const isRestoringDocTask = vi.hoisted(() => vi.fn(() => false));
 const values = new Map<string, unknown>();
 const resource = {
   loading: true,
@@ -43,13 +44,19 @@ vi.mock('../../../components/DueDateChip', () => ({
 vi.mock('../../../helpers/tasks/docTask', async original => ({
   ...(await original<object>()),
   followDocItem,
+  isRestoringDocTask,
 }));
 vi.mock('./handlers', () => ({
   docTaskHandlers: () => ({ openTask }),
   setDocTaskChecked: () => undefined,
 }));
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  values.clear();
+  followDocItem.mockClear();
+  isRestoringDocTask.mockReturnValue(false);
+});
 
 const chip = (
   <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
@@ -71,33 +78,22 @@ it('says that nobody has a task once it is read', () => {
   expect(screen.getByTestId('doc-task-chip').textContent).toContain('Nobody');
 });
 
-it('takes a task out of the Trash that its item still points at, once', () => {
+it('finishes an undo that was cut off by leaving the page', () => {
   resource.loading = false;
-  render(chip).unmount();
-  expect(followDocItem).not.toHaveBeenCalled();
-
-  // The page was left between undo and the way back.
   values.set(dataBrowser.properties.trashedFrom, 'atomic:document');
-  const { rerender } = render(chip);
-  rerender(chip);
+  isRestoringDocTask.mockReturnValue(true);
+  render(chip);
+
   expect(followDocItem).toHaveBeenCalledOnce();
-  expect(followDocItem).toHaveBeenCalledWith({}, 'atomic:task', true);
-  values.clear();
+  expect(followDocItem).toHaveBeenCalledWith(testStore, 'atomic:task', true);
 });
 
-it('leaves a task that goes to the Trash while its item is shown', () => {
-  followDocItem.mockClear();
-  const { rerender } = render(chip);
-  // Someone else removes the assignment: their document comes next.
+it('leaves a task in the Trash that was put there another way', () => {
+  resource.loading = false;
   values.set(dataBrowser.properties.trashedFrom, 'atomic:document');
-  rerender(
-    <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <DocTaskChip editor={{} as Editor} task='atomic:task' />
-    </ThemeProvider>,
-  );
+  render(chip);
 
   expect(followDocItem).not.toHaveBeenCalled();
-  values.clear();
 });
 
 it('opens the task, also for someone who may only read', () => {

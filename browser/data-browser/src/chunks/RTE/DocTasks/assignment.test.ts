@@ -16,6 +16,7 @@ import {
   findDocTaskItem,
   DocTaskGoneError,
   followDocItem,
+  isRestoringDocTask,
 } from '../../../helpers/tasks/docTask';
 import { UNDO_MERGE_MS } from '../documentUndoSession';
 import { unassignDocItem } from './assignment';
@@ -262,6 +263,36 @@ describe('the task of a removed assignment', () => {
 
     expect(spies.trash).not.toHaveBeenCalled();
     expect(values.has(trashedFrom)).toBe(false);
+  });
+
+  it('is remembered as on its way back until that is stored', async () => {
+    const { store, spies, values } = fakeStore();
+    await followDocItem(store, TASK, false);
+    expect(isRestoringDocTask(TASK)).toBe(false);
+
+    let stored = () => {};
+    spies.restore.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => (stored = resolve));
+      values.delete(trashedFrom);
+    });
+    const undone = followDocItem(store, TASK, true);
+    await tick();
+    expect(isRestoringDocTask(TASK)).toBe(true);
+    stored();
+    await undone;
+    expect(isRestoringDocTask(TASK)).toBe(false);
+  });
+
+  it('is not deleted when undo comes while the rights are checked', async () => {
+    const { store, task } = fakeStore({ mayTrash: false });
+    await Promise.all([
+      followDocItem(store, TASK, false),
+      Promise.resolve()
+        .then(() => undefined)
+        .then(() => followDocItem(store, TASK, true)),
+    ]);
+
+    expect(task.destroy).not.toHaveBeenCalled();
   });
 
   it('is deleted for someone who has no Trash to put it in', async () => {
