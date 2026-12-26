@@ -5,6 +5,7 @@ import {
   expandAdvancedMenu,
   waitForSynced,
 } from './test-utils';
+import { openWebsite } from './website-fixture';
 import { publishWebsite } from './website-publish';
 
 test('one-click website publishing, draft isolation and version recovery', async ({
@@ -135,4 +136,67 @@ test('one-click website publishing, draft isolation and version recovery', async
     )
     .toBe(true);
   expect(await (await getPublic()).status()).toBe(404);
+});
+
+test('asks before something from another drive goes online, and goes offline in the Trash', async ({
+  page,
+  request,
+}) => {
+  test.slow();
+  await before({ page });
+  const site = await page.evaluate(async () => {
+    const store = window.store;
+    const { core } = window.atomicE2E.tomicLib;
+    const { createWebsite } = window.atomicE2E.websiteModel;
+    const home = store.getDrive()!;
+    const other = await store.createDrive('Suppliers', { personal: false });
+    const supplier = await store.newResource({
+      parent: other.subject,
+      isA: [],
+      propVals: { [core.properties.name]: 'The mill' },
+    });
+    await supplier.save();
+    store.setDrive(home);
+    const website = await createWebsite(store, home, {
+      version: 2,
+      title: 'The bakery',
+      files: {
+        'index.html': `<!doctype html><html lang="en"><head><title>The bakery</title></head><body><h1>Flour from</h1><p data-resource="${supplier.subject}"><b data-field="Name"></b></p></body></html>`,
+      },
+    });
+
+    return website.subject;
+  });
+  await openWebsite(page, site);
+  const publish = page.getByRole('button', { name: 'Publish', exact: true });
+  await expect(publish).toBeEnabled({ timeout: 30_000 });
+  await publish.click();
+  const question = page.getByRole('dialog');
+  await expect(
+    question.getByRole('heading', { name: 'This becomes public' }),
+  ).toBeVisible();
+  await expect(question.getByText('The mill')).toBeVisible();
+  await question.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(
+    page.getByRole('heading', { name: 'Your website is online' }),
+  ).toBeVisible({ timeout: 30_000 });
+  const address = new URL(
+    (await page
+      .getByRole('dialog')
+      .getByRole('link', { name: 'Open', exact: true })
+      .getAttribute('href'))!,
+  );
+  const status = async () =>
+    (
+      await request.get(`http://127.0.0.1:${address.port}/`, {
+        headers: { Host: address.host },
+      })
+    ).status();
+  expect(await status()).toBe(200);
+
+  await page.evaluate(async subject => {
+    const store = window.store;
+    await store.trash(subject, store.getDrive()!);
+  }, site);
+  await expect.poll(status, { timeout: 15_000 }).toBe(404);
 });

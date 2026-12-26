@@ -359,8 +359,8 @@ export function WebsiteHosting({
             return (
               items.length > 0 && (
                 <section key={String(elsewhere)}>
-                  {elsewhere && <h2>From another or an unknown drive</h2>}
-                  {!elsewhere && <h2>From this drive</h2>}
+                  {elsewhere && <Group>From another or an unknown drive</Group>}
+                  {!elsewhere && <Group>From this drive</Group>}
                   <WebsiteShownList items={items} />
                 </section>
               )
@@ -451,6 +451,10 @@ const Dot = styled.span`
   height: 0.5rem;
   border-radius: 50%;
   background: currentColor;
+`;
+const Group = styled.h2`
+  margin: 1rem 0 0.25rem;
+  font-size: 1rem;
 `;
 const Muted = styled.p`
   margin: 0;
