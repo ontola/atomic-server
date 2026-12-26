@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter apps can broadcast a meeting through the account service (`atomic_sync_ui`): `meetingIngress` gives the RTMP address and key for a hall's encoder, and `startMeetingRecording(live: true)` returns an HLS `liveUrl` that viewers can watch and rewind while the broadcast runs. `stopMeetingRecording` ends it. (#3174)
 - Search in the web and desktop app puts matching drives near the top, and choosing one switches to it. See the [browser changelog](browser/CHANGELOG.md).
 - My tasks names the drive before the project, also in the search of the Flutter app: "Work · Project tasks · 1/2 · Today". A long drive name is cut off, so the project stays in view.
 - Long task lists open faster, in My tasks and in the task list of a table: the first 50 tasks show at once and the rest follow as you scroll.
