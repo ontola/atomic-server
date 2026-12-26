@@ -5,6 +5,7 @@ import {
   Subtitle,
   Title,
 } from '../../views/getting-started/chrome';
+import { DatabaseBlockedNotice } from '../DatabaseBlockedNotice';
 import { ProgressBar } from '../ProgressBar';
 
 /** How far a restore from Cloud Vault is, on every screen that shows one. */
@@ -43,6 +44,7 @@ export function RestoringWorkspace({
       <Mark size='5rem' />
       <Title>Bringing your workspace to this device</Title>
       <RestoreProgress fraction={fraction} />
+      <DatabaseBlockedNotice />
       {children}
     </Landing>
   );

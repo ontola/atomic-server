@@ -47,7 +47,7 @@ const EmptyDriveStart = lazy(() => import('./EmptyDriveStart'));
 
 /** A View for Drives, which function similar to a homepage or dashboard. */
 function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
-  const { drive, setDrive } = useSettings();
+  const { drive, setDrive, sideBarLocked } = useSettings();
   const { subjects: subResources, loading } = useVisibleDriveChildren(
     resource.subject,
   );
@@ -57,7 +57,8 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
   const vectorIndexing = useVectorIndexStatus();
 
   const canEdit = useCanWrite(resource);
-  const { syncing, unreachable, fetching } = useDriveActivity(resource.subject);
+  const { syncing, unreachable, fetching, arriving, blocked, failed } =
+    useDriveActivity(resource.subject);
   const waiting = (loading || fetching) && subResources.length === 0;
   // The child list is built in steps, so it reads empty for a beat while a full
   // drive is still loading; the empty-drive start must not flash up then.
@@ -141,9 +142,13 @@ function DrivePage({ resource }: ResourcePageProps<Server.Drive>): JSX.Element {
               </Actions>
             </Header>
 
-            {waiting && !filling && (
+            {/* With the sidebar closed, as on a phone, this is the only place
+                that shows other drives coming in, or not coming in. */}
+            {((waiting && !filling) ||
+              (!sideBarLocked && (arriving || blocked || failed))) && (
               <DriveLoading
-                syncing={syncing}
+                place='page'
+                syncing={syncing || arriving || failed}
                 unreachable={unreachable && !loading}
               />
             )}

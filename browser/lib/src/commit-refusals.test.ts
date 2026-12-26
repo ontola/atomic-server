@@ -83,6 +83,19 @@ describe('servers that predate the codes', () => {
     expect(isUnrecoverableCommitError(message)).toBe(disposition === 'park');
   });
 
+  // A server in owner mode refuses a drive it does not host in its own words,
+  // without naming the drive (#3162).
+  it.each([
+    'This server does not host new Drives. Its owner runs it for their own data, so you cannot create a workspace here.',
+    'This server only hosts new Drives for its members, and you are not one of them.',
+  ])('a server in owner mode answers not-enrolled: %s', message => {
+    expect(isNotEnrolledRefusal(message, ErrorCode.SYNC_REJECTED)).toBe(true);
+    // The same words with another code are something else.
+    expect(isNotEnrolledRefusal(message, ErrorCode.UNAUTHORIZED_WRITE)).toBe(
+      false,
+    );
+  });
+
   it('an old server answers not-enrolled with SYNC_REJECTED', () => {
     expect(
       isNotEnrolledRefusal(

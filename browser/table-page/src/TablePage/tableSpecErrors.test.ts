@@ -8,7 +8,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { buildTableFromSpec, type TableSpec } from './createTableFromSpec.js';
-import { defaultViewName, resolveView } from './tableOps.js';
+import { addTableColumns, defaultViewName, resolveView } from './tableOps.js';
 
 const { tableViews, tableDefaultView, viewKind } = dataBrowser.properties;
 
@@ -66,6 +66,56 @@ describe('a table spec with a mistake in it', () => {
     expect(await failure({ rows: [{ Zetten: 'veel' }] })).toContain(
       'Column "Zetten" (number) can\'t hold "veel"',
     );
+  });
+
+  it.each([
+    ['takes the table away when a view fails', undefined, true],
+    ['keeps a table that was handed over', vi.fn(async () => {}), false],
+  ])('%s', async (_, onTable, gone) => {
+    const destroyed: string[] = [];
+    const store = {
+      getResource: async () => ({ props: {}, get: () => undefined }),
+      newResource: async ({ isA }: { isA: string }) => {
+        if (isA === dataBrowser.classes.view) throw new Error('offline');
+
+        return {
+          subject: isA,
+          get: () => undefined,
+          save: async () => {},
+          destroy: async () => void destroyed.push(isA),
+        };
+      },
+    } as unknown as Store;
+
+    await expect(
+      buildTableFromSpec(
+        store,
+        {
+          name: 'Taken',
+          columns: [],
+          views: [{ name: 'Alles', kind: 'table' }],
+        },
+        { parent: 'app', driveSubject: 'd', addToOntology: vi.fn(), onTable },
+      ),
+    ).rejects.toThrow('offline');
+    expect(destroyed.includes(dataBrowser.classes.table)).toBe(gone);
+    if (onTable) expect(onTable).toHaveBeenCalledOnce();
+    if (onTable) expect(destroyed).toEqual([]);
+  });
+
+  it('says which columns can hold several values', async () => {
+    const columns = [{ name: 'Gasten', type: 'text', multiple: true }] as const;
+    const message =
+      'Column "Gasten" (text) can\'t hold several values. Only a select or a relation column can: use one of those, or a table of its own';
+
+    expect(await failure({ columns: [...columns] })).toContain(message);
+    await expect(
+      addTableColumns({} as Store, {
+        table: {} as Resource,
+        tableClass: {} as Resource,
+        columns: [...columns],
+      }),
+    ).rejects.toThrow(message);
   });
 
   it('finds no mistake in one without', async () => {

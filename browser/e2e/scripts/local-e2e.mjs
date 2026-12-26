@@ -21,9 +21,13 @@ const root = resolvePath(dirname(fileURLToPath(import.meta.url)), '../../..');
 const browser = join(root, 'browser');
 const cliArgs = process.argv.slice(2).filter(arg => arg !== '--');
 const sameOrigin = !cliArgs.includes('--preview');
+const skipBrowser = cliArgs.includes('--skip-browser');
 const skipBuild = cliArgs.includes('--skip-build');
 const playwrightArgs = cliArgs.filter(
-  arg => !['--preview', '--same-origin', '--skip-build'].includes(arg),
+  arg =>
+    !['--preview', '--same-origin', '--skip-build', '--skip-browser'].includes(
+      arg,
+    ),
 );
 
 if (cliArgs.some(arg => /^--(?:matrix|repeat)(?:=|$)/.test(arg))) {
@@ -33,10 +37,11 @@ if (cliArgs.some(arg => /^--(?:matrix|repeat)(?:=|$)/.test(arg))) {
 }
 
 if (cliArgs.includes('--help')) {
-  console.info(`Usage: pnpm test-e2e:local [--preview] [--skip-build] [Playwright arguments]
+  console.info(`Usage: pnpm test-e2e:local [--preview] [--skip-build] [--skip-browser] [Playwright arguments]
 Builds and starts a fresh isolated server, runs Chromium, then stops owned processes.
 --preview serves the app through Vite instead of the embedded server.
 --skip-build explicitly reuses existing artifacts; rebuild after product changes.
+--skip-browser does not download Chromium, for a config that names a browser itself.
 Playwright owns --workers, --repeat-each, --shard, filters and reporting.
 Reports and phase timings are retained under .e2e-runs/.`);
   process.exit(0);
@@ -211,13 +216,14 @@ try {
     binary,
     constants.COPYFILE_FICLONE,
   );
-  await run(
-    'pnpm',
-    ['exec', 'playwright', 'install', 'chromium', '--no-remove'],
-    'install-chromium',
-    join(browser, 'e2e'),
-    env,
-  );
+  if (!skipBrowser)
+    await run(
+      'pnpm',
+      ['exec', 'playwright', 'install', 'chromium', '--no-remove'],
+      'install-chromium',
+      join(browser, 'e2e'),
+      env,
+    );
   const startup = Date.now();
   const server = start(binary, [], 'server', root, env);
   await healthy(env.ATOMIC_SERVICE_URL, server);

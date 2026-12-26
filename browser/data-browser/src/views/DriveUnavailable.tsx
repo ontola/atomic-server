@@ -9,6 +9,10 @@ import {
 } from '@tomic/react';
 import { hintedDrive } from '../components/BreadCrumbs';
 import { useTaskTimer } from '../components/MyTasks/TaskTimerControl';
+import {
+  DatabaseBlockedNotice,
+  useDatabaseBlocked,
+} from '../components/DatabaseBlockedNotice';
 import { Spinner } from '../components/Spinner';
 import {
   VaultRestoreAction,
@@ -18,7 +22,7 @@ import { useSettings } from '../helpers/AppSettings';
 import { useDriveVault } from '../helpers/managed/useDriveVault';
 import { useDesktopDriveRoute } from '../hooks/useDesktopDriveRoute';
 import { useKeepRetrying } from '../hooks/useKeepRetrying';
-import { PillButton, Subtitle } from './getting-started/chrome';
+import { Landing, PillButton, Subtitle } from './getting-started/chrome';
 import { ResourceNotice } from './ResourceNotice';
 
 /**
@@ -50,6 +54,7 @@ export function DriveUnavailable({
 }): JSX.Element {
   const store = useStore();
   const { agent } = useSettings();
+  const blocked = useDatabaseBlocked();
   const route = useDesktopDriveRoute(subject);
   // A slow placeholder isn't evidence of a missing copy. Keep retrying the
   // read, but don't start a restore unless the read actually failed.
@@ -75,6 +80,15 @@ export function DriveUnavailable({
     quick: !!error,
     hold: canRecover && driveVault.status.state === 'loading',
   });
+
+  // Nothing on this device can be read, which says nothing about this page.
+  if (blocked) {
+    return (
+      <Landing>
+        <DatabaseBlockedNotice />
+      </Landing>
+    );
+  }
 
   if (hasBackup) {
     return (

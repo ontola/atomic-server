@@ -3,23 +3,33 @@ import type { Store } from '@tomic/lib';
 
 const state = vi.hoisted(() => ({
   batches: [] as string[][],
+  putError: undefined as Error | undefined,
   withSnapshot: [] as { subject: string; jsonAd: string; snapshot: unknown }[],
   workers: [] as {
     ready: PromiseWithResolvers<void>;
     open?: PromiseWithResolvers<boolean>;
     initError: Error | undefined;
     isOpeningInBackground: boolean;
+    opts: {
+      onLeaderTimeout: (error: Error) => void;
+      onBlockedChange: (blocked: boolean) => void;
+    };
   }[],
 }));
 vi.mock('@tomic/lib', () => ({
   StoreEvents: { AgentChanged: 'agent' },
+  DATABASE_HELD_ERROR_NAME: 'DatabaseHeldError',
   perfSpan: () => () => {},
   ClientDbWorker: class {
     ready = Promise.withResolvers<void>();
     initError: Error | undefined;
     isOpeningInBackground = false;
     open?: PromiseWithResolvers<boolean>;
-    constructor() {
+    constructor(
+      _wasm: string,
+      _worker: string,
+      readonly opts: (typeof state.workers)[number]['opts'],
+    ) {
       state.workers.push(this);
     }
     init() {
@@ -41,7 +51,9 @@ vi.mock('@tomic/lib', () => ({
     putResources(resources: string[]) {
       state.batches.push(resources);
 
-      return Promise.resolve();
+      return state.putError
+        ? Promise.reject(state.putError)
+        : Promise.resolve();
     }
     putResourceWithSnapshot(
       subject: string,
@@ -70,6 +82,7 @@ vi.mock('./localDbKey', () => ({
 beforeEach(() => {
   vi.resetModules();
   state.batches.splice(0);
+  state.putError = undefined;
   state.withSnapshot.splice(0);
   state.workers.splice(0);
 });
@@ -231,6 +244,79 @@ it.each(['open', 'failure', 'late-failure'] as const)(
   },
 );
 
+it('keeps a database held by another tab as a state, not a toast', async () => {
+  vi.stubGlobal('Worker', class {});
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  let agent: { subject: string } | undefined;
+  let changed: (next?: { subject: string }) => void = () => {};
+  const store = {
+    expectClientDb() {},
+    getAgent: () => agent,
+    on: (_event: string, listener: typeof changed) => {
+      changed = listener;
+
+      return () => {};
+    },
+    getServerUrl: () => 'http://localhost',
+    resources: new Map(),
+    setClientDb: vi.fn(),
+    notifyError: vi.fn(),
+  };
+  const { initClientDb } = await import('./initClientDb');
+  const { isDatabaseBlocked } = await import('./databaseBlocked');
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
+  await vi.waitFor(() => expect(state.workers).toHaveLength(1));
+  const [first] = state.workers;
+  first.initError = Object.assign(new Error('held'), {
+    name: 'DatabaseHeldError',
+  });
+  first.opts.onBlockedChange(true);
+  first.opts.onLeaderTimeout(first.initError);
+  first.ready.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(isDatabaseBlocked()).toBe(true);
+  expect(store.notifyError).not.toHaveBeenCalled();
+
+  // Another identity has another database, and the old one is no longer heard.
+  agent = { subject: 'atomic:agent:b' };
+  changed(agent);
+  await vi.waitFor(() => expect(state.workers).toHaveLength(2));
+  expect(isDatabaseBlocked()).toBe(false);
+  first.opts.onBlockedChange(true);
+  expect(isDatabaseBlocked()).toBe(false);
+});
+
+it('says once that taking the database over failed during the seed', async () => {
+  vi.stubGlobal('Worker', class {});
+  const store = {
+    expectClientDb() {},
+    getAgent: () => undefined,
+    on: () => () => {},
+    getServerUrl: () => 'http://localhost',
+    resources: new Map(),
+    setClientDb: vi.fn(),
+    notifyError: vi.fn(),
+  };
+  const { initClientDb } = await import('./initClientDb');
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
+  await vi.waitFor(() => expect(state.workers).toHaveLength(1));
+  const worker = state.workers[0];
+  worker.open = Promise.withResolvers<boolean>();
+  worker.ready.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+
+  // The leader tab hung, and this tab could not open the file either.
+  worker.initError = new Error('OPFS failed');
+  worker.opts.onLeaderTimeout(new Error('timed out'));
+  const attached = store.setClientDb.mock.calls.length;
+  worker.open.resolve(true);
+  await vi.waitFor(() =>
+    expect(store.setClientDb.mock.calls.length).toBeGreaterThan(attached),
+  );
+  // The sync status says it, and it is not said again as an init error.
+  expect(store.notifyError).not.toHaveBeenCalled();
+});
+
 it('does not seed again because the page brought another resource along', async () => {
   vi.stubGlobal('Worker', class {});
   const stored = new Map<string, string>();
@@ -272,6 +358,16 @@ it('does not seed again because the page brought another resource along', async 
 
   expect(await visit('atomic:one')).toBe(2);
   expect(await visit('atomic:two')).toBe(0);
-  // A bundle that did change is written again.
+  // A bundle that did change is written again, and once more when another tab
+  // took the database over during that write.
+  state.putError = Object.assign(new Error('leader changed'), {
+    name: 'RequestCancelledError',
+  });
   expect(await visit('atomic:two', ['https://example.com/new'])).toBe(2);
+  state.putError = undefined;
+  expect(await visit('atomic:two', ['https://example.com/new'])).toBe(2);
+  // A row the database refuses is not a reason to seed on every start.
+  state.putError = new Error('bad row');
+  expect(await visit('atomic:two', ['https://example.com/newer'])).toBe(2);
+  expect(await visit('atomic:two', ['https://example.com/newer'])).toBe(0);
 });

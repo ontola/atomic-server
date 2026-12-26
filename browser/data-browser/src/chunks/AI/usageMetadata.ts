@@ -20,6 +20,9 @@ export type UsagePart =
 export function usageMetadata(
   part: UsagePart,
 ): Partial<MessageMetadata> | undefined {
+  // A reply that goes on still says why it ended before.
+  if (part.type === 'start') return { finishReason: 'unknown' };
+
   if (part.type === 'finish-step' && 'usage' in part) {
     return {
       contextTokens: part.usage.inputTokens,

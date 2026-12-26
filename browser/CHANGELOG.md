@@ -4,6 +4,75 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Whether you are signed in to your account now reads the same everywhere: in the sidebar, your profile, the settings and Sync & devices. An account this device knows but is not signed in to says **Sign in again**. When the account service cannot be reached, the app says that instead of "Not signed in".
+- **Sign in** first tries the secret this app is already open with, so there is often nothing to fill in. When no account recognises that secret, the app says so and offers the other ways to sign in, without asking for the same secret again. A secret that could not be checked no longer gets the message that it belongs to no account.
+- Signing out first looks for a backup of your secret in your account. When there is none, the app asks before it removes the key from this device, and helps you make a backup. **Saved as** is only shown once your account has this identity.
+- The sign-in dialog is shorter: the QR code, adding a server and signing in with another secret are under **Advanced**. The explanation of each way to sign in is translated.
+- The sync status looks the same everywhere: the same arrows, words and colours in the sidebar, the drive menu, on the drive page and in the settings, and a click opens the Sync settings. The arrows stand still when your system asks for less motion.
+- You can see that your drives are still being fetched after you sign in. The sync button at the bottom of the sidebar spins as long as anything syncs, also for drives that come from Cloud Vault, and it opens the Sync settings. There you see how many drives are done, which one is under way, and which ones failed and why, with **Try again**.
+- When another tab of the app keeps your data from being read, the app says so and what to do about it. The sidebar used to say "404 Not found.". Your data comes back by itself once that tab is closed.
+- A drive that is being restored from Cloud Vault in one tab is no longer cut off after ten seconds by another open tab of the app. `@tomic/lib`: `ClientDbWorker` has `isBlocked` and the option `onBlockedChange`, and `DATABASE_HELD_ERROR_NAME` names the error.
+
+- Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
+
+- The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.
+- Desktop app, when you chose another server than the one in the app: you can keep editing while that server cannot be reached. Changes wait on your device, also after a restart, and are sent once the server is back. They used to be refused, but were still shown after a restart, so the app and the server stayed different. When a change really cannot be kept, you get a message and it is no longer shown as saved.
+- `@tomic/lib`: with `requireOnlineWrites`, a save is only refused when the Store has no usable client database. The message now says "The server is not connected".
+- With the app open in several tabs, a tab that stops answering no longer causes "ClientDb leader changed; please retry the operation" in the others. A tab that takes over the local database could take it from itself, and then failed everything that was waiting for it. Now it takes over once, and reads that were waiting are answered by the tab that has the database. You only get a message when no tab can open it.
+- When another tab takes the local database over while the built-in definitions are being stored, they are stored again on the next start. They used to count as stored.
+- When the local database crashes again while it restarts, the tab keeps its hold on it, so no other tab opens the same database at the same time.
+- When a server does not have some items of a drive, the message now speaks of all of them. It named one item, and was not shown for the next.
+
+- Accepting an invite on a server in owner mode keeps the invited drive selected and saved in your drives, also for a folder invite. Your private drive, which such a server refuses to host, is kept in this browser instead (Cloud Vault and paired devices still sync it). `@tomic/lib`: `createDrive` keeps a private drive the server refuses as a drive no server hosts, and the owner-mode refusals count as "not enrolled" (`isNotEnrolledRefusal`), so the app can move other refused drives to this browser too. (#3162)
+- Plugin views and drive apps can tell who created a resource: the resources they read (`getResource`, `getMany`) now have `createdBy`, taken from the genesis signature, also when the resource has no such property. (#3273)
+- A link in a Markdown text to another resource, such as `[Plan](atomic:…)` or `[Plan](did:ad:…)`, opens that resource in the app. The editor now lets you make such a link and keeps it when you edit the text; before, it refused those schemes, and a shown link led nowhere. (#3275)
+
+- Opening a website on a server that cannot publish websites, such as the desktop app's own, or in a drive that no server hosts, no longer shows two red errors. The page says next to **Publish site** that publishing is not possible there. Editing and previewing keep working.
+
+- When the assistant tries an app about a table you already have, that table has a few made-up rows ("Example 1"), so the assistant finds a button that does not work before you do. It never sees your own rows that way. It is also told of values the app changed but did not save, and to remove test rows it put in your tables.
+- In an app, a `<form>` now works: its `submit` handler runs when you press the button or Enter. `store.search` takes a list of classes as `isA`, as well as one.
+- When an app saves a value that a column does not take, such as a number in a date column, the error says what the column takes and what it was given.
+
+- When the assistant tries an app, an app that shows new rows as soon as they are saved no longer counts as broken, and a message such as "Oma saved" no longer counts as proof that Oma is still there after opening the app again. A button that appears a moment later is found. A try takes two minutes at most, and **Stop** in the chat stops it.
+- A model in Ollama keeps enough room for its answer in a long chat. When a model cannot even read the assistant's instructions, such as one with a context of 8k or 16k, the chat says so. Before, it answered without having seen them.
+- In a long reply, the assistant still knows which scripts it ran, so it does not add the same rows twice.
+- When an app the assistant makes looks bare because its styles reach nothing, the assistant hears that, with the likely cause. The same goes for code that uses `eval`: it now hears that this does not work and what to do instead, not a message about a security policy.
+- An app can keep a number, yes or no, or a list as a personal setting (`store.ui.setPreference`), not just text. If a setting cannot be kept, the error says why.
+- A new app that you make yourself with **New app** no longer lists the saved views of its table as if they were rows. Apps the assistant makes do not either.
+- Ask the assistant for an app about a table you already have, and it is told to use the rows of that table, not to copy them. It also lets you change and delete what you can add.
+
+- A model in Ollama that can think now does so when it answers in the assistant chat. Apps it builds work more often that way. Chat titles, summaries and other small jobs stay without thinking, so those are as quick as before.
+- "Review edits" is now part of the assistant chat, above the input. It used to lie on top of the Send button, and on top of other pages.
+- When an app in a drive without a server tries to save something its table does not allow, nothing is kept. Before, you saw an error but the row was there after a reload.
+- When the assistant tries an app, it now hears about buttons with their action in the HTML (`onclick="…"`), which never work in an app, and what to write instead. It also hears that `store.query` gives subjects and which call gives the rows, and after five failed tries of the same code that trying again does not help.
+- Ask the assistant for an app, or for a tool to do something with, and you get an app. Before, "make a seating plan" could end with two tables and an empty dashboard. The assistant no longer makes dashboards with blocks that have nothing to show.
+- When the assistant changes an app you have open and the new version works, the app shows it by itself. If there is still text you typed in a field of the app, it asks you to refresh first, as before.
+- Apps the assistant makes save their values in the right columns. `store.getColumns` knows a column by the name it shows (`columns['Paid by']`) as well as by its shortname. Before, all values of a row could end up under one name that is no column, and only the last one was kept. An app that saves a value under such a name now gets an error that lists the columns.
+- The assistant can make a relation column that links to several rows, such as the people an expense is for. Before, it silently made one that holds a single link.
+- After trying out an app, the assistant is reminded to fix or tell you what failed, and that what it saved while trying is not in your tables. Typing and pressing Enter counts as one step of a try.
+
+- Desktop app: the assistant can now read and change single resources, and read back the code of an app it is making, in drives that are on your computer. Before, it said that scripts need the local database, which is off there. You see each edit and can undo it, as in the browser. In a drive on another server it says why it can't: the copy on your computer may be old.
+- `@tomic/lib`: `setShellRunner` lets an app without a local database run `runShell` scripts on its server.
+
+- Desktop: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. The same goes for a web app that is connected to a server on another address. In such a frame a view shows images and fonts it has in its code or gets from the app, not ones it links to on the server.
+- The assistant tries out an app it made the way you would use it: it presses buttons, fills in fields, types keys, drags, looks for a text and opens the app again to see whether what it saved is still there. It also sees which rows were saved. It can let time pass at once, for an app with a timer, and an app that asks random questions asks the same ones in every try, so it can answer them. Before, it only knew that no button gave an error. As with the check, nothing of this touches your data.
+- An app the assistant made can save a choice from a fixed list again when the assistant wrote that choice in short form (`#…`) in the code. Before, every save gave an error. Such an app is repaired the next time the assistant changes it.
+- When an app saves something and one of the values is refused, nothing is saved. Before, in a drive without a server, half a row could stay behind.
+- When something goes wrong in an app, the bar above it says so in plain words. The technical text is under **Details**, and **Fix it** still sends all of it to the assistant.
+- A message or question from an app that is too long is cut off with "…". Before, it was not shown at all, which could hide what went wrong.
+- When the assistant tries an app, it also hears which buttons never appeared or were always disabled, such as a save button that nothing shows.
+- Columns, options and tags can have a name without letters or numbers, such as "½-½", "👍" or "状态". Before, making one failed with "Not a valid slug".
+- An app that writes the name of an option in a select column is told what to write instead, with the options to choose from. The assistant uses that to fix its app; before, the error only said "Not an array". It also sees more of what an app shows when it tries it, and when that text was cut off.
+- When Ollama breaks off a reply because it can't read what the model wrote, that step is tried once more by itself. If it fails again, the chat says why and **Try again** goes on from there. Before, the reply just stopped, as if it was finished.
+- The page stays quick while the assistant writes or thinks for long. Before, it got slower with every word, until it froze.
+- An answer of a local model stops when it gets very long (24,576 tokens, thinking included, or the `num_predict` of the model), as a model can keep thinking in circles. The chat says so, and **Try again** goes on from there.
+- A long reply of the assistant, such as one that builds an app in many steps, stays within what the model can remember. Old steps are sent in short form once it fills up. Before, a local model could forget the start of the conversation, or use more and more memory. What you see in the chat stays complete.
+- Desktop: scripts the assistant writes to use several tools in one step (`run_code`) should now run in the app too: its security policy refused the way they were started.
+- When such a script calls a tool the wrong way, the assistant is told which tool and how to call it.
+- When this browser and your account have a different identity, **Use the account identity** opens it at once if this browser keeps that account, instead of asking you to sign in.
+- My tasks: the first task in a drive is saved before the rest of its new table is made, so closing the app right after typing no longer loses it.
+- In the native app, an app that is not complete on the device opens again: its missing parts are asked of the drive's server. When they can't be found, the page says why instead of "This app has no entry point", and has a **Retry** button.
+
 ## [v0.42.5] - 2026-12-26
 
 - Searching on the "Create something new" page works again in an app built on macOS or Windows. The page broke with "Element type is invalid" there.

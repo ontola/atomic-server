@@ -20,6 +20,7 @@ import {
   JSCryptoProvider,
   type KeyPair,
   Resource,
+  SaveQueuedError,
   agentSubject as mintAgentSubject,
 } from '@tomic/react';
 
@@ -213,7 +214,13 @@ function InvitePage({ resource }: ResourcePageProps): JSX.Element {
         }
       }
 
-      await driveResource.save();
+      try {
+        await driveResource.save();
+      } catch (e) {
+        // A private drive this server does not host waits for the app to
+        // keep it on this device; the lists are written and come along.
+        if (!(e instanceof SaveQueuedError)) throw e;
+      }
     } catch (e) {
       store.notifyError(
         e instanceof Error

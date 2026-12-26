@@ -12,6 +12,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
 import { buildTheme } from '../../styling';
 
+const LINK_ONLY = vi.hoisted(() => ({ magicLink: null, codeRequest: null }));
 const state = vi.hoisted(() => ({
   providers: {
     google: true,
@@ -24,10 +25,15 @@ const state = vi.hoisted(() => ({
   inTauri: false,
   requested: [] as (string | undefined)[],
   awaitLink: vi.fn((): Promise<string> => new Promise(() => undefined)),
-  signInWithAgent: vi.fn(async () => true),
+  signInWithIdentity: vi.fn(
+    async (_agent?: unknown): Promise<string> => 'signed-in',
+  ),
   redeem: vi.fn(async (..._args: unknown[]) => true),
   account: null as null | { email: string; fresh_sign_in?: boolean },
-  sendLink: vi.fn(async (..._args: unknown[]): Promise<string | null> => null),
+  sendLink: vi.fn(
+    async (..._args: unknown[]): Promise<SentAccountEmail> => LINK_ONLY,
+  ),
+  redeemCode: vi.fn(async (_request: string, _code: string) => undefined),
 }));
 
 vi.mock('../../helpers/managed/session', async original => ({
@@ -41,10 +47,11 @@ vi.mock('../../helpers/managed/accountProviders', async original => ({
     typeof import('../../helpers/managed/accountProviders')
   >()),
   sendAccountEmailLink: state.sendLink,
+  signInWithEmailCode: state.redeemCode,
   getAccountProviders: async () => state.providers,
 }));
 vi.mock('../../helpers/managed/agentSession', () => ({
-  signInAccountWithAgent: state.signInWithAgent,
+  signInWithIdentity: state.signInWithIdentity,
 }));
 vi.mock('../../helpers/managed/deviceLink', async original => ({
   parseAccountReturn: (
@@ -68,7 +75,11 @@ vi.mock('../../helpers/openExternal', () => ({
 }));
 
 import { Agent } from '@tomic/lib';
-import { BotCheckRequiredError } from '../../helpers/managed/accountProviders';
+import {
+  BotCheckRequiredError,
+  EmailCodeSpentError,
+  type SentAccountEmail,
+} from '../../helpers/managed/accountProviders';
 import {
   AccountSignInPanel,
   AccountSignInViaBrowser,
@@ -82,8 +93,9 @@ afterEach(() => {
   state.inTauri = false;
   state.requested = [];
   state.awaitLink.mockClear();
-  state.signInWithAgent.mockClear();
-  state.sendLink.mockReset().mockResolvedValue(null);
+  state.signInWithIdentity.mockReset().mockResolvedValue('signed-in');
+  state.sendLink.mockReset().mockResolvedValue(LINK_ONLY);
+  state.redeemCode.mockReset().mockResolvedValue(undefined);
   state.openExternal.mockClear();
 });
 
@@ -262,8 +274,21 @@ it('signs in with a secret without opening the browser', async () => {
   );
   expect(onSignedIn).not.toHaveBeenCalled();
 
+  // Two different things: the service knows no such account, or did not say.
+  state.signInWithIdentity.mockResolvedValueOnce('unlinked');
   await submit(secret);
-  expect(state.signInWithAgent).toHaveBeenCalledOnce();
+  expect(screen.getByRole('alert').textContent).toContain(
+    'No atomic.place account uses this secret yet',
+  );
+  state.signInWithIdentity.mockResolvedValueOnce('unavailable');
+  await submit(secret);
+  expect(screen.getByRole('alert').textContent).toContain(
+    'could not check this secret',
+  );
+  expect(onSignedIn).not.toHaveBeenCalled();
+
+  await submit(secret);
+  expect(state.signInWithIdentity).toHaveBeenCalledTimes(3);
   expect(onSignedIn).toHaveBeenCalledOnce();
   expect(state.requested).toEqual([]);
   expect(state.openExternal).not.toHaveBeenCalled();
@@ -476,4 +501,141 @@ it('keeps the guest identity here while the portal does the bot check', async ()
   await nextPoll();
   // Only the session is reported: no identity comes back to replace it with.
   expect(onSignedIn).toHaveBeenCalledExactlyOnceWith();
+});
+
+const WITH_CODE = { magicLink: null, codeRequest: 'CR' };
+const codeField = () =>
+  screen.getByLabelText<HTMLInputElement>('Code from the email');
+
+const type = (value: string) =>
+  act(async () => {
+    fireEvent.change(codeField(), { target: { value } });
+  });
+
+const pressEnter = () =>
+  act(async () => {
+    fireEvent.submit(codeField().closest('form')!);
+  });
+
+it('signs in with the code by itself at the sixth digit, only once', async () => {
+  const onSignedIn = vi.fn();
+  state.sendLink.mockResolvedValue(WITH_CODE);
+  await sendMailLink(onSignedIn);
+
+  expect(screen.getByRole('status').textContent).toContain('me@example.com');
+  expect(codeField().getAttribute('autocomplete')).toBe('one-time-code');
+  expect(codeField().getAttribute('inputmode')).toBe('numeric');
+
+  await type('123 45');
+  expect(codeField().value).toBe('12345');
+  expect(state.redeemCode).not.toHaveBeenCalled();
+
+  await type('123 456');
+  await pressEnter();
+  expect(state.redeemCode).toHaveBeenCalledExactlyOnceWith('CR', '123456');
+  expect(onSignedIn).toHaveBeenCalledOnce();
+
+  // The poll for the link finds the same session.
+  state.account = { email: 'me@example.com', fresh_sign_in: true };
+  await nextPoll();
+  await nextPoll();
+  expect(onSignedIn).toHaveBeenCalledOnce();
+});
+
+it('continues once when the link is opened while the code is checked', async () => {
+  const onSignedIn = vi.fn();
+  let refuse!: (error: Error) => void;
+  state.sendLink.mockResolvedValue(WITH_CODE);
+  state.redeemCode.mockReturnValue(
+    new Promise((_, reject) => {
+      refuse = reject;
+    }),
+  );
+  await sendMailLink(onSignedIn);
+  await type('123456');
+  expect(codeField().readOnly).toBe(true);
+
+  state.account = { email: 'me@example.com', fresh_sign_in: true };
+  await nextPoll();
+  await act(async () => refuse(new Error('Already used.')));
+
+  expect(onSignedIn).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('takes a pasted code whole, whatever was typed before', async () => {
+  state.sendLink.mockResolvedValue(WITH_CODE);
+  await sendMailLink(vi.fn());
+  await type('98');
+
+  await act(async () => {
+    fireEvent.paste(codeField(), {
+      clipboardData: { getData: () => ' 123-456 ' },
+    });
+  });
+
+  expect(codeField().value).toBe('123456');
+  expect(state.redeemCode).toHaveBeenCalledExactlyOnceWith('CR', '123456');
+});
+
+it('shows a wrong code at the field and takes another', async () => {
+  const onSignedIn = vi.fn();
+  state.sendLink.mockResolvedValue(WITH_CODE);
+  state.redeemCode.mockRejectedValueOnce(new Error('Wrong code.'));
+  await sendMailLink(onSignedIn);
+  await type('111111');
+
+  const alert = screen.getByRole('alert');
+  expect(alert.textContent).toBe('Wrong code.');
+  expect(codeField().getAttribute('aria-describedby')).toBe(alert.id);
+  expect(onSignedIn).not.toHaveBeenCalled();
+  // Not sent again by itself.
+  expect(state.redeemCode).toHaveBeenCalledOnce();
+
+  await type('222222');
+  expect(state.redeemCode).toHaveBeenLastCalledWith('CR', '222222');
+  expect(onSignedIn).toHaveBeenCalledOnce();
+});
+
+it('sends the same code again after an error when asked to', async () => {
+  const onSignedIn = vi.fn();
+  state.sendLink.mockResolvedValue(WITH_CODE);
+  state.redeemCode.mockRejectedValueOnce(new Error('No connection.'));
+  await sendMailLink(onSignedIn);
+  await type('123456');
+  await press('Sign in');
+
+  expect(state.redeemCode).toHaveBeenCalledTimes(2);
+  expect(onSignedIn).toHaveBeenCalledOnce();
+});
+
+it('offers a new email once the code is no use', async () => {
+  const onSignedIn = vi.fn();
+  state.sendLink.mockResolvedValueOnce(WITH_CODE);
+  state.redeemCode.mockRejectedValueOnce(new EmailCodeSpentError('Expired.'));
+  await sendMailLink(onSignedIn);
+  await type('123456');
+
+  expect(screen.getByRole('alert').textContent).toBe('Expired.');
+  expect(screen.queryByRole('textbox')).toBeNull();
+
+  state.sendLink.mockResolvedValueOnce({ magicLink: null, codeRequest: 'C2' });
+  await press('Send a new email');
+  expect(codeField().value).toBe('');
+  await type('654321');
+  expect(state.redeemCode).toHaveBeenLastCalledWith('C2', '654321');
+  expect(onSignedIn).toHaveBeenCalledOnce();
+});
+
+it('drops the request when the person goes back to the address', async () => {
+  state.sendLink.mockResolvedValueOnce(WITH_CODE);
+  await sendMailLink(vi.fn());
+  await press('Back');
+  await act(async () => {
+    fireEvent.submit(screen.getByRole('textbox').closest('form')!);
+  });
+
+  // The second email came from a service without codes.
+  expect(screen.getByRole('status').textContent).toContain('We sent a link to');
+  expect(screen.queryByRole('textbox')).toBeNull();
 });
