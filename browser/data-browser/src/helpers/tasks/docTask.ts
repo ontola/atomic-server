@@ -1,6 +1,6 @@
 // @wc-ignore-file: node and attribute names, no UI text.
 import type { Node as PMNode } from '@tiptap/pm/model';
-import { canonicalizeScheme } from '@tomic/lib';
+import { canonicalizeScheme, isUnauthorized } from '@tomic/lib';
 import {
   core,
   dataBrowser,
@@ -245,9 +245,13 @@ async function trashDocTask(
   }
 
   const drive = store.driveOfSubject(task);
-  const [mayTrash] = await (
-    await store.getResource(drive)
-  ).canWrite(store.getAgent()?.subject);
+  const driveResource = await store.getResource(drive);
+  const { error } = driveResource;
+
+  // Unknown is not a no: the task would be deleted for good.
+  if (error && !isUnauthorized(error)) throw error;
+
+  const [mayTrash] = await driveResource.canWrite(store.getAgent()?.subject);
 
   // Someone who may only write this document has no Trash to put it in.
   if (!mayTrash) {

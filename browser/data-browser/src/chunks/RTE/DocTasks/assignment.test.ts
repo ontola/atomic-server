@@ -9,7 +9,7 @@ import {
   undo,
   type LoroDocType,
 } from 'loro-prosemirror';
-import { core, dataBrowser } from '@tomic/react';
+import { AtomicError, core, dataBrowser, ErrorType } from '@tomic/react';
 import { getDocumentCollaborationExtensions } from '@tomic/resource-ui/chunks/RTE/documentCollaborationExtensions';
 import {
   assignedItems,
@@ -41,7 +41,11 @@ afterEach(() => {
 const tick = () => new Promise(resolve => setTimeout(resolve, 20));
 
 /** One task, moved by a store that only knows the Trash. */
-function fakeStore({ destroyed = false, mayTrash = true } = {}) {
+function fakeStore({
+  destroyed = false,
+  mayTrash = true,
+  driveError = undefined as Error | undefined,
+} = {}) {
   const values = new Map<string, unknown>();
   const task = {
     get: (prop: string) => values.get(prop),
@@ -53,7 +57,12 @@ function fakeStore({ destroyed = false, mayTrash = true } = {}) {
     driveOfSubject: () => 'did:ad:drive',
     isDestroyed: () => destroyed,
     getResource: async (subject: string) =>
-      subject === TASK ? task : { canWrite: async () => [mayTrash] },
+      subject === TASK
+        ? task
+        : {
+            error: driveError,
+            canWrite: async () => [mayTrash && !driveError],
+          },
     trash: vi.fn(async () => void values.set(trashedFrom, 'did:ad:doc')),
     restore: vi.fn(async () => void values.delete(trashedFrom)),
   };
@@ -142,6 +151,51 @@ describe('undo of a removed assignment', () => {
       'XCall the plumber',
     );
   });
+
+  it('keeps the task when the whole line leaves, and follows it once moved', async () => {
+    const { editor: e, assignmentMoved, run } = await open();
+    const { store } = fakeStore();
+    e.commands.insertContentAt(e.state.doc.content.size, {
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'Below' }],
+    });
+    const pause = () => new Promise(r => setTimeout(r, UNDO_MERGE_MS + 100));
+
+    await pause();
+    const { pos, node } = findDocTaskItem(e.state.doc, TASK)!;
+    e.commands.setTextSelection({ from: pos + 1, to: pos + node.nodeSize - 1 });
+    // Cut, then pasted on the empty line.
+    const html = `<ul data-type="taskList"><li data-type="taskItem" data-task="${TASK}"><p>Call the plumber</p></li></ul>`;
+    e.view.someProp('handleDOMEvents', handlers =>
+      handlers.cut?.(e.view, new Event('cut') as ClipboardEvent),
+    );
+    // Its whole list: the item was the only one.
+    e.commands.deleteRange({ from: pos - 1, to: pos + node.nodeSize + 1 });
+    expect(assignedItems(e.state.doc).size).toBe(0);
+    await pause();
+    e.commands.setTextSelection(1);
+    e.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    expect([...assignedItems(e.state.doc).keys()]).toEqual([TASK]);
+    expect(findDocTaskItem(e.state.doc, TASK)!.node.attrs.itemId).toBeTruthy();
+    await tick();
+
+    // Undo the paste, undo the cut, redo the cut, redo the paste.
+    for (const command of [undo, undo, redo, redo]) await run(command);
+    expect([...assignedItems(e.state.doc).keys()]).toEqual([TASK]);
+    expect(
+      assignmentMoved.mock.calls.filter(([, present]) => !present),
+    ).toEqual([]);
+
+    // The moved item still follows undo and redo of its assignment.
+    await unassignDocItem(e, store, TASK);
+    await run(undo);
+    await run(redo);
+    expect(assignmentMoved).toHaveBeenLastCalledWith(
+      TASK,
+      false,
+      'Call the plumber',
+    );
+  });
 });
 
 describe('the task of a removed assignment', () => {
@@ -164,6 +218,23 @@ describe('the task of a removed assignment', () => {
     await followDocItem(store, TASK, false);
 
     expect(spies.trash).not.toHaveBeenCalled();
+    expect(task.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('is kept when the drive could not be read', async () => {
+    const driveError = new Error('offline');
+    const { store, spies, task } = fakeStore({ driveError });
+    await expect(followDocItem(store, TASK, false)).rejects.toThrow('offline');
+
+    expect(spies.trash).not.toHaveBeenCalled();
+    expect(task.destroy).not.toHaveBeenCalled();
+  });
+
+  it('is deleted for someone who may not even read the drive', async () => {
+    const driveError = new AtomicError('no', ErrorType.Unauthorized);
+    const { store, task } = fakeStore({ driveError });
+    await followDocItem(store, TASK, false);
+
     expect(task.destroy).toHaveBeenCalledOnce();
   });
 
