@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.
+
 - Tables made in a shared drive keep their columns and options on other people's devices. Tables that were made without them get them at the next sync, once both devices have this version. Restoring a drive from Cloud Vault brings them back too.
 - Keep several accounts on one device and switch between them with one tap.
   - Flutter app: the other accounts are on the User screen and behind "Switch account" when you hold the Profile button. "Add account" replaces "Sign in to another account", which gave the new account access to the drives of the old one. Accounts now stay apart; only the work of a guest without an account still comes along.

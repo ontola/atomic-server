@@ -41,7 +41,7 @@ use crate::errors::AtomicResult;
 use crate::loro::AtomicLoroDoc;
 use crate::resources::Resource;
 use crate::storelike::Storelike;
-use crate::sync::engine::{chain_to_drive, pure_value, stamped_in_drive, Chain};
+use crate::sync::engine::{parents_in_drive, Chain};
 use crate::Subject;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
@@ -758,9 +758,9 @@ impl RestoreScope {
 
     /// Whether `resource` belongs to the drive by what it says itself: its
     /// subject, its `drive` stamp, or being a drive itself. A stamp that names
-    /// something else may still name an item in the drive (see
-    /// [`Self::place_stamped`]). `None` for a DID resource with none of these,
-    /// whose drive only its `parent` chain can tell (see [`Self::place`]).
+    /// something else can be behind (see [`Self::place_stamped`]). `None` for a
+    /// DID resource with none of these, whose drive only its `parent` chain can
+    /// tell (see [`Self::place`]).
     fn by_stamp(&self, resource: &Resource) -> Option<bool> {
         let subject = resource.get_subject();
         if self.is_drive(subject) {
@@ -824,8 +824,8 @@ impl RestoreScope {
         Ok(Placement::Unknown)
     }
 
-    /// By the stamp: it names the drive, or an item in it as older clients
-    /// wrote (see [`crate::sync::engine::stamped_in_drive`]).
+    /// By the stamp when it names the drive, else by the parents, which can be
+    /// in the drive all the same (see [`parents_in_drive`]).
     fn place_stamped(
         &self,
         store: &Db,
@@ -837,32 +837,11 @@ impl RestoreScope {
             return Placement::Inside;
         }
         let known = |key: &str| known(key, pending, staged);
-        match stamped_in_drive(store, resource, &self.drive_id, known) {
+        match parents_in_drive(store, resource, &self.drive_id, known) {
             Chain::InDrive => Placement::Inside,
             Chain::Elsewhere => Placement::Outside,
             Chain::Missing(_) => Placement::Unknown,
         }
-    }
-
-    /// Whether `resource` has its parents in the drive and a stamp that names
-    /// something else, which this restore did not bring. Once everything was
-    /// read, that is another drive: the stamp stays behind when a folder above
-    /// the resource moves to this one.
-    fn only_stamp_unknown(
-        &self,
-        store: &Db,
-        resource: &Resource,
-        pending: &BTreeMap<String, PendingEntry>,
-        staged: &Staged,
-    ) -> bool {
-        let known = |key: &str| known(key, pending, staged);
-        self.by_stamp(resource) == Some(false)
-            && pure_value(store, resource, crate::urls::PARENT).is_some_and(|parent| {
-                matches!(
-                    chain_to_drive(store, parent, &self.drive_id, &known),
-                    Chain::InDrive
-                )
-            })
     }
 
     /// A URL subject without a stamp is in the drive through the `parent`
@@ -886,7 +865,8 @@ impl RestoreScope {
     }
 
     /// Whether a resource this store already has belongs to the drive. Its
-    /// stored `parent` decides, not what the restore would make of it.
+    /// stored `parent` decides, not what the restore would make of it, nor a
+    /// stamp from before a folder above it moved to another drive.
     async fn holds_stored(
         &self,
         store: &Db,
@@ -900,9 +880,14 @@ impl RestoreScope {
                     .await?
                     == Placement::Inside
             }
+            Some(true) if resource.get(crate::urls::DRIVE_PROP).is_ok() => {
+                self.is_drive(subject)
+                    || crate::hierarchy::current_drive(store, resource)
+                        .await
+                        .is_some_and(|drive| self.is_drive(&drive))
+            }
             Some(true) => {
                 subject.is_did()
-                    || resource.get(crate::urls::DRIVE_PROP).is_ok()
                     || self.place_url(store, subject, staged).await? == Placement::Inside
             }
         })
@@ -1906,11 +1891,14 @@ pub async fn import_vault_batch_into(
 ///
 /// `guard` is the subject's write lock ([`lock_subject`]). The write replaces
 /// the stored document, so a commit landing after the read would be lost.
+///
+/// `drive` is the drive the entry was admitted to, if the import is held to one.
 async fn apply_entry(
     store: &Db,
     entry: &PackEntry,
     fresh: bool,
     guard: OwnedMutexGuard<()>,
+    drive: Option<&str>,
 ) -> AtomicResult<Merged> {
     let subject = Subject::from_raw(&entry.subject, None);
 
@@ -1939,7 +1927,7 @@ async fn apply_entry(
     // the resource is stored either way, and a tombstone left on a stored
     // resource would ride along in the next checkpoint's deletions, so
     // a restore from that checkpoint would delete it again.
-    write_rows(store, rows, vec![guard], None, Some(&entry.subject)).await?;
+    write_rows(store, rows, vec![guard], drive, Some(&entry.subject)).await?;
     keep_envelopes(store, std::iter::once(entry)).await;
     Ok(merged)
 }
@@ -1990,6 +1978,7 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
         },
         false,
         guard,
+        None,
     )
     .await?;
     match merged {
@@ -2297,7 +2286,8 @@ async fn write_admitted(
     let at_once = guard.is_some();
     let (merged, waiting) = match guard {
         Some(guard) => {
-            let merged = apply_entry(store, &entry, admitted == Admit::Fresh, guard).await?;
+            let fresh = admitted == Admit::Fresh;
+            let merged = apply_entry(store, &entry, fresh, guard, staged.drive.as_deref()).await?;
             (merged, (merged != Merged::All).then_some(entry))
         }
         None => staged.merge(store, origin.object, entry).await?,
@@ -2819,12 +2809,6 @@ pub(crate) async fn import_scoped(
             pending.subject
         );
         summary.out_of_scope += 1;
-        let of_another_drive = scope.as_ref().is_some_and(|scope| {
-            scope.only_stamp_unknown(store, &pending.resource, &held, &staged)
-        });
-        if of_another_drive && summary.objects_unreadable == 0 {
-            continue;
-        }
         summary.drive_unknown += 1;
         undecided.extend(pending.entries.iter().map(|(from, _)| *from));
     }
@@ -5102,7 +5086,7 @@ mod tests {
 
     /// Older clients stamped the classes and tags of a table with the ontology
     /// they were made in instead of the drive (see
-    /// `sync::engine::stamped_in_drive`). They come back, whichever pack is
+    /// `sync::engine::parents_in_drive`). They come back, whichever pack is
     /// read first, and are kept up to date and deleted like anything else.
     #[tokio::test]
     async fn items_stamped_with_an_item_in_the_drive_are_restored() {
@@ -5148,11 +5132,12 @@ mod tests {
         }
     }
 
-    /// A stamp that names another drive, or an item in one, keeps a resource
-    /// out, also when its parents are here. When that drive is not here either,
-    /// it does not hold the lane back.
+    /// A stamp that names another drive, or an item in one, does not keep a
+    /// resource out when its parents are in the drive: a folder above it moved
+    /// there. When its parents lead elsewhere, or it is stamped as a drive of
+    /// its own, it stays out.
     #[tokio::test]
-    async fn items_stamped_with_another_drive_are_not_restored() {
+    async fn items_stamped_with_another_drive_go_by_their_parents() {
         let source = Db::init_temp("vault_other_stamp_source").await.unwrap();
         let (_agent, drive) = source.setup("bob").await.unwrap();
         let [_, _, _, moved, moved_tag] =
@@ -5162,13 +5147,28 @@ mod tests {
             .create_resource(FOLDER, &other, "Elsewhere", None)
             .await
             .unwrap();
-        for stamp in [&other, &foreign] {
-            for subject in [&moved, &moved_tag] {
-                crate::sync::engine::restamp(&source, subject, stamp).await;
-            }
-            let vault = packs_of(&source, &[&[&moved_tag], &[&moved], &[&drive]]);
-            for with_other in [false, true] {
-                let target = Db::init_temp(&format!("vault_other_stamp_{with_other}"))
+        let mut round = 0;
+        for parent in [&drive, &foreign] {
+            let mut class = source.get_resource(&moved.as_str().into()).await.unwrap();
+            let value = crate::Value::AtomicUrl(parent.as_str().into());
+            class.set_unsafe(crate::urls::PARENT.into(), value).unwrap();
+            source
+                .add_resource_opts(&class, false, true, true)
+                .await
+                .unwrap();
+            for (stamp, with_other) in [
+                (&other, false),
+                (&other, true),
+                (&foreign, false),
+                (&foreign, true),
+                (&moved, false),
+            ] {
+                for subject in [&moved, &moved_tag] {
+                    crate::sync::engine::restamp(&source, subject, stamp).await;
+                }
+                let vault = packs_of(&source, &[&[&moved_tag], &[&moved], &[&drive]]);
+                round += 1;
+                let target = Db::init_temp(&format!("vault_other_stamp_{round}"))
                     .await
                     .unwrap();
                 if with_other {
@@ -5176,10 +5176,22 @@ mod tests {
                     assert!(target.get_resource(&foreign.as_str().into()).await.is_ok());
                 }
                 let summary = restore_drive(&target, &vault, &drive).await;
-                assert_eq!(summary.out_of_scope, 2, "{summary:?}");
-                assert_eq!(summary.drive_unknown, 0, "{summary:?}");
+                // Below one that is left out, nothing says where it is.
+                let (out, unknown) = if stamp == &moved {
+                    (2, 1)
+                } else if parent == &drive {
+                    (0, 0)
+                } else {
+                    (2, 2 - usize::from(with_other))
+                };
+                assert_eq!(summary.out_of_scope, out, "{summary:?}");
+                assert_eq!(summary.drive_unknown, unknown, "{summary:?}");
                 for subject in [&moved, &moved_tag] {
-                    assert!(target.get_resource(&subject.as_str().into()).await.is_err());
+                    let row = target.get_resource_shallow(&subject.as_str().into());
+                    assert_eq!(row.is_ok(), out == 0);
+                    if let Ok(row) = row {
+                        assert_eq!(row.get_drive().unwrap().to_string(), drive);
+                    }
                 }
             }
         }
