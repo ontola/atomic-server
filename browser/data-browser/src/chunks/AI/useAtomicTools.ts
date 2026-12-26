@@ -29,7 +29,7 @@ import { createApp, describeApp, setAppBuilding, updateApp } from '@tomic/lib';
 import { listIntegrationActions, callIntegrationAction } from '@tomic/lib';
 import { useAppVerifier } from '@chunks/AppPage/AppVerifierContext';
 import { appCheckReport } from '@chunks/AppPage/appCheckReport';
-import { applySourceEdits } from '@chunks/AppPage/sourceEdits';
+import { applySourceEdits, writeOutRefs } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
 import { tool } from 'ai';
@@ -1194,7 +1194,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               return createApp(store, {
                 drive,
                 name,
-                source,
+                source: source && writeOutRefs(source),
                 building: true,
                 description,
                 emoji,
@@ -1303,7 +1303,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                       (await describeApp(store, drive, app)).source ?? '',
                       edits,
                     )
-                  : source,
+                  : source && writeOutRefs(source),
                 name,
                 emoji,
               });

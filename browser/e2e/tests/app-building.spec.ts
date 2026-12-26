@@ -241,7 +241,17 @@ test.describe('an app the assistant builds', () => {
       });
     const model = await fakeOllama([
       () => ({ calls: CREATE }),
-      update(SAVES),
+      // The option as the assistant was given it: a short ref.
+      results => {
+        const option = /"½-½":\s*"(#[^"]+)"/.exec(results.join())![1];
+
+        return update(
+          SAVES.replace(
+            "options.find(option => option.title === '½-½').subject",
+            `'${option}'`,
+          ),
+        )(results);
+      },
       edit('field.nergens'),
       edit('field.waarde'),
       () => ({ text: 'Klaar.' }),

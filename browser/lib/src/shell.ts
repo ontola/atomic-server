@@ -68,7 +68,7 @@ export const SHELL_COMMANDS = `  ls [-l] [SUBJECT]  what is in the drive, a fold
 /** What a model is told about the shell tool. `write`: whether scripts may change data. */
 export function shellToolDescription(write: boolean): string {
   const rights = write
-    ? 'Changes are made as the person and saved at once. The person is shown each edit to an existing resource and can undo it. A script cannot delete, change the read, write or append grants of a resource, or move a drive: use the tools for that. It can move a resource to another folder, which then decides who can read it. A select column takes a tag by its name (status=Lead). A short ref like #QyJIHE1k works wherever a subject does.'
+    ? 'Changes are made as the person and saved at once. The person is shown each edit to an existing resource and can undo it. A script cannot delete, change the read, write or append grants of a resource, or move a drive: use the tools for that. It can move a resource to another folder, which then decides who can read it. A select column takes a tag by its name (status=Lead). A script takes a short ref like #QyJIHE1k for a subject.'
     : 'Scripts here only read: the commands that change data are refused.';
 
   return `Runs a bash script against the person's data and returns what it printed, with the exit code when it is not 0. ${rights}

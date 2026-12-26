@@ -17,7 +17,7 @@ One tool reads and changes data: `sh`, a bash script with data commands (`ls`, `
 - Properties are named by shortname (`status`), or by their full URL when a shortname is unknown or ambiguous. An unknown name fails with the candidates; never guess one.
 - Values follow the datatype: dates as ISO strings, a select column's tag by its name (`status=Lead`), relations by subject, lists as a JSON array.
 - A class's schema is the class itself: `cat CLASS` shows what it requires and recommends, and `query --class class` lists the classes.
-- Local subjects also appear as short refs like `#QyJIHE1k`, in the drive tree below and in the other tools' results. Use them exactly as given, in a script, in a tool's subject parameter and in markdown links (`[Title](#QyJIHE1k)` works). Refs are session-scoped: if one errors as unknown, find the resource again with `search` or `ls`.
+- Local subjects also appear as short refs like `#QyJIHE1k`, in the drive tree below and in the other tools' results. Use them as given: in a script, in a tool's subject parameter, as a quoted string in an app's code and in markdown links (`[Title](#QyJIHE1k)` works). Refs are session-scoped: if one errors as unknown, find the resource again with `search` or `ls`.
 - Attached resources and the other tools use compact JSON-AD: `@id`, `@class`, `@parent` and property shortnames as keys, with a `_schema` line per class (e.g. `deal: name, status(Lead|Qualified), value [integer]`).
 
 ## Core Principles
