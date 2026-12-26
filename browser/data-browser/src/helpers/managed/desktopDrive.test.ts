@@ -182,6 +182,39 @@ describe('desktop drive routing', () => {
     expect(store.getServerUrl()).toBe(HOST);
   });
 
+  it.each(['https://b.example.com', LOCAL])(
+    'keeps an edit for the server it waits for when %s is chosen after it',
+    next => {
+      serverURLStorage.set(HOST, true);
+      store.setServerUrl(HOST);
+      store.outbox.markDirty(HOME);
+      expect(store.outbox.getEntry(HOME)?.queuedFor).toBe(HOST);
+
+      serverURLStorage.set(next, true);
+      store.setServerUrl(next);
+      expect(store.canCommitSubject(HOME)).toBe(false);
+
+      // The window goes to a third server, where this drive was made.
+      rememberDesktopDriveServer(store, DRIVE, OTHER);
+      store.setDrive(DRIVE);
+      expect(store.getServerUrl()).toBe(OTHER);
+      expect(store.serverForSubject(HOME)).toBe(HOST);
+    },
+  );
+
+  it('keeps an edit of the personal drive for the server it waits for', async () => {
+    const home = await store.privateDriveSubject();
+    store.setDrive(home);
+    store.setServerUrl(HOST);
+    store.outbox.markDirty(home);
+    expect(store.outbox.getEntry(home)?.queuedFor).toBe(HOST);
+
+    rememberDesktopDriveServer(store, DRIVE, OTHER);
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(OTHER);
+    expect(store.serverForSubject(home)).toBe(HOST);
+  });
+
   it('needs no record for a drive on its own node', () => {
     rememberDesktopDriveServer(store, DRIVE, OTHER);
     rememberDesktopDriveServer(store, DRIVE, LOCAL);

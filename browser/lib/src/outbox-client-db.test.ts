@@ -1234,6 +1234,31 @@ describe('a native shell with a client database', () => {
     expect(db.queued(agent.subject!)).toHaveLength(1);
   });
 
+  it('does not save for an account that signed in while it waited', async () => {
+    const { store, posted } = await testShellWithoutDatabase(await newAgent());
+    const drive = await store.newResource({
+      isA: server.classes.drive,
+      noParent: true,
+    });
+    await drive.save();
+    posted.length = 0;
+
+    store.expectClientDb();
+    store.setServerConnected(false);
+    await drive.set(core.properties.name, 'Of the first account', false);
+    const cancelled = expect(drive.save()).rejects.toMatchObject({
+      name: 'RequestCancelledError',
+    });
+    await new Promise(resolve => setTimeout(resolve, 0));
+
+    store.setAgent(await newAgent());
+    store.setServerConnected(true);
+    store.setClientDb(new DurableClientDb() as unknown as ClientDbWorker);
+
+    await cancelled;
+    expect(posted).toHaveLength(0);
+  });
+
   it('refuses without storing the edit when the database is unavailable', async () => {
     const agent = await newAgent();
     const db = new DurableClientDb();

@@ -4211,14 +4211,18 @@ export class Resource<C extends OptionalClass = any> {
 
     if (
       this.store.requireOnlineWrites &&
-      !this.store.canCommitSubject(this.subject) &&
-      !(await this.store.canQueueOffline()) &&
-      // It may have connected in the meantime.
       !this.store.canCommitSubject(this.subject)
     ) {
-      throw new Error(
-        'The server is not connected; this change was not saved.',
-      );
+      const canQueue = await this.store.canQueueOffline();
+
+      if (agent !== this.store.getAgent())
+        throw new RequestCancelledError('The account changed while saving');
+
+      // It may have connected in the meantime.
+      if (!canQueue && !this.store.canCommitSubject(this.subject))
+        throw new Error(
+          'The server is not connected; this change was not saved.',
+        );
     }
 
     // Class `constraints`, for classes already in the local store. Never
