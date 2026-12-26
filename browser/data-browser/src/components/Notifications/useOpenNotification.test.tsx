@@ -18,6 +18,7 @@ const location = { href: '/app/notifications', search: { subject: target } };
 
 vi.mock('../../helpers/managed/desktopDrive', () => ({
   desktopDriveRoute: vi.fn(),
+  desktopServers: () => undefined,
 }));
 vi.mock('../../hooks/useNavigateWithTransition', () => ({
   useNavigateWithTransition: () => navigate,

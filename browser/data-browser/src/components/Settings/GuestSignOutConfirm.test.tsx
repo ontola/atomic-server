@@ -9,7 +9,7 @@ import { GuestSignOutConfirm } from './GuestSignOutConfirm';
 
 afterEach(cleanup);
 
-function setup() {
+function setup(hasAccount = false) {
   const handlers = {
     onSaveFirst: vi.fn(),
     onConfirm: vi.fn(),
@@ -17,7 +17,7 @@ function setup() {
   };
   render(
     <ThemeProvider theme={buildTheme(false, '#1b50d8')}>
-      <GuestSignOutConfirm {...handlers} />
+      <GuestSignOutConfirm hasAccount={hasAccount} {...handlers} />
     </ThemeProvider>,
   );
 
@@ -38,4 +38,14 @@ it('warns that the key exists only on this device and signs out only on explicit
 
   fireEvent.click(screen.getByText('Sign out anyway'));
   expect(h.onConfirm).toHaveBeenCalledOnce();
+});
+
+it('does not tell someone with an account that the key is only here', () => {
+  const h = setup(true);
+  const warning = screen.getByTestId('guest-sign-out-warning').textContent;
+  expect(warning).toContain('cannot find a backup of your secret');
+  expect(warning).not.toContain('only on this device');
+
+  fireEvent.click(screen.getByText('Back up my secret first'));
+  expect(h.onSaveFirst).toHaveBeenCalledOnce();
 });

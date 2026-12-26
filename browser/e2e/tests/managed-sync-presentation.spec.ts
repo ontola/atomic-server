@@ -109,7 +109,7 @@ for (const unhosted of [true, false]) {
 
     if (unhosted) {
       await expect(
-        page.getByText('Cloud Vault is on.', { exact: false }),
+        page.locator('[data-testid="vault-panel"][data-vault-state="on"]'),
       ).toBeVisible();
       await expect(
         page.getByRole('button', { name: 'Switch', exact: true }),
@@ -128,13 +128,6 @@ for (const unhosted of [true, false]) {
         page.getByText('Invalid hook call.', { exact: false }),
       ).toHaveCount(0);
 
-      // The sync summary and the per-drive toggle stay under Sync & devices.
-      await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
-      await expect(
-        page.getByText('Server sync is configured for this drive.', {
-          exact: false,
-        }),
-      ).toBeVisible();
       await page.waitForFunction(() => {
         const status = window.store.getSyncStatus();
 
@@ -198,9 +191,7 @@ for (const unhosted of [true, false]) {
       });
       await page.reload();
       await expect(
-        page.getByText('You can sync this drive with another browser.', {
-          exact: false,
-        }),
+        page.getByText('Drive sync off', { exact: true }),
       ).toBeVisible();
       const persisted = await page.evaluate(async subject => {
         const store = window.store;
@@ -266,12 +257,13 @@ test('a drive the managed node does not host is shown as device-only, not as a s
   await mockManagedNode(page);
 
   await page.goto(`${FRONTEND_URL}/app/settings?section=sync`);
+  // The page offers Cloud Server once, on the card of the provider's node.
+  const upgrade = page.getByTestId('cloud-server-upgrade');
+  await expect(page.locator('#sync-devices').locator(upgrade)).toBeVisible();
+  await expect(upgrade).toHaveCount(1);
   await expect(
-    page.getByText(
-      'This server does not report active hosting for this drive.',
-      { exact: false },
-    ),
-  ).toBeVisible();
+    page.getByRole('button', { name: 'Disconnect', exact: true }),
+  ).toHaveCount(0);
   await expect(
     page.getByRole('checkbox', { name: 'Sync this drive with this server' }),
   ).toHaveCount(0);

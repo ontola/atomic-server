@@ -34,6 +34,14 @@ enum HomeSection {
         apps => t('Apps'),
       };
 
+  /// Its name in the web's list (`Panel` in `usePanelList.ts`), under which
+  /// the private drive keeps whether it shows.
+  String get panel => switch (this) {
+        sharedWithMe => 'sharedwithme',
+        chats => 'aichats',
+        _ => name,
+      };
+
   static HomeSection? byName(String name) {
     for (final s in values) {
       if (s.name == name) return s;
@@ -46,7 +54,9 @@ enum HomeSection {
 /// from the home, and how many rows it has (null until known).
 typedef HomeSectionEntry = ({HomeSection section, bool hidden, int? count});
 
-/// SharedPreferences keys of the Home layout (per device).
+/// SharedPreferences keys of the Home layout. The order and the folds are per
+/// device; which sections show is on the private drive (`home_panels.dart`),
+/// and here only for a host without one.
 const homeOrderKey = 'home_sections_order';
 const homeHiddenKey = 'home_sections_hidden_v3';
 
@@ -162,6 +172,20 @@ class HomeLayout {
         hidden: hide ? (Set.of(hidden)..add(s)) : (Set.of(hidden)..remove(s)),
       );
 
+  /// The sections that do not follow the default, by [HomeSection.panel]:
+  /// true shows.
+  Map<String, bool> get panels => {
+        for (final s in HomeSection.values)
+          if (hidden.contains(s) != fresh.hidden.contains(s))
+            s.panel: !hidden.contains(s),
+      };
+
+  /// Shows what [panels] says, and by default what it does not name.
+  HomeLayout withPanels(Map<String, bool> panels) => _with(hidden: {
+        for (final s in HomeSection.values)
+          if (!(panels[s.panel] ?? !fresh.hidden.contains(s))) s,
+      });
+
   /// The full order with the row at `from` moved to index `to`
   /// ([ReorderableListView.onReorderItem] indices).
   HomeLayout reorder(int from, int to) {
@@ -227,11 +251,15 @@ class HomeLayout {
     }
   }
 
-  Future<void> save() async {
+  /// [hidden]: also which sections are hidden.
+  Future<void> save({bool hidden = true}) async {
     try {
       final p = await SharedPreferences.getInstance();
       await p.setStringList(homeOrderKey, [for (final s in order) s.name]);
-      await p.setStringList(homeHiddenKey, [for (final s in hidden) s.name]);
+      if (hidden) {
+        await p.setStringList(
+            homeHiddenKey, [for (final s in this.hidden) s.name]);
+      }
       await p
           .setStringList(homeCollapsedKey, [for (final s in collapsed) s.name]);
     } catch (_) {}

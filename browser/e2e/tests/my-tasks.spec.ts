@@ -1061,22 +1061,19 @@ test.describe('My tasks', () => {
     );
   });
 
-  test('shows failed task reads in the compact panel', async ({ page }) => {
+  test('keeps failed task reads to one quiet line in the panel', async ({
+    page,
+  }) => {
     const drive = await getCurrentSubject(page);
     await failTaskReads(page, drive);
     const panel = page.getByTestId('tasks-panel');
     await panel.getByRole('button', { name: 'Expand My tasks' }).click();
-    const notice = panel.getByTestId('drive-load-notice');
-    await expect(notice).toContainText('Couldn’t load tasks from Dev drive');
-    const retry = notice.getByRole('button', { name: 'Retry' });
-    await expect(retry).toBeEnabled();
-    await expect(retry).toBeInViewport();
-    await page.evaluate(() => window.dispatchEvent(new Event('recover-drive')));
-    await retry.click();
-    await expect(notice).toBeHidden();
-    await expect(
-      panel.getByText('No open tasks assigned to you'),
-    ).toBeVisible();
+    await expect(panel.getByText('Could not load all tasks')).toBeVisible();
+    await expect(panel.getByTestId('drive-load-notice')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Retry' })).toHaveCount(0);
+    await expect(panel.getByText('No open tasks assigned to you')).toHaveCount(
+      0,
+    );
   });
 
   test('identifies a failed drive and retries without losing other tasks', async ({

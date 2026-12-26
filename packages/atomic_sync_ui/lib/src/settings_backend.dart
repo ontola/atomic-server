@@ -141,8 +141,9 @@ abstract class AtomicSettingsBackend {
       bool? removePicture})? get saveProfile => null;
 
   /// Lets the person pick a picture (null when they cancel). Without it the
-  /// profile editor does not offer to change the picture.
-  Future<ProfilePicture?> Function()? get pickProfilePicture => null;
+  /// profile editor does not offer to change the picture. The context is where
+  /// the host may first ask where to pick it from.
+  Future<ProfilePicture?> Function(BuildContext context)? get pickProfilePicture => null;
 
   /// What the search for this account's other devices is doing, or null when
   /// the host does not search (then nothing is shown).

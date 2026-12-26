@@ -31,8 +31,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock('react-hot-toast', () => ({
   default: { success: vi.fn(), error: vi.fn() },
 }));
-vi.mock('../../hooks/useHasManagedAccount', () => ({
-  useHasManagedAccount: () => mocks.account,
+vi.mock('../../hooks/useAccountState', () => ({
+  useAccountState: () => ({
+    status: mocks.account ? 'signed-in' : 'none',
+    linked: !!mocks.account,
+  }),
 }));
 vi.mock('../../hooks/usePrivateDrive', () => ({
   usePrivateDrive: () => ({ privateDrive: 'did:ad:home', loading: false }),

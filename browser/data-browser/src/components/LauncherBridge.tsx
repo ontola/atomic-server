@@ -162,7 +162,7 @@ export function useLauncherSync(): void {
         return;
       }
 
-      store.getClientDb()?.reconnectLeader();
+      store.getClientDb()?.reconnectLeader?.();
     };
 
     const onShow = () => void sync();

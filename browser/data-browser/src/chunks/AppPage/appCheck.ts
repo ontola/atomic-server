@@ -3,6 +3,7 @@ import type { FrameSession } from '@helpers/extensions/FrameBridge';
 import { isEvalRefusal, NO_EVAL } from '@helpers/evalRefusal';
 import { CHECK_NO_DATA_MESSAGE, newCheckHost } from './checkBridge';
 import type { CheckedApp } from './checkBridge';
+import { brief } from './appTrySteps.js';
 import type { CheckHost } from './checkAnswers.js';
 import type { HostRequest } from './hostStore';
 import CHECK_CLOCK_SOURCE from './checkClock.js?raw';
@@ -334,14 +335,4 @@ function labels(value: unknown): string[] {
 
 function keep(list: string[], text: string): void {
   if (list.length < MOST && !list.includes(text)) list.push(text);
-}
-
-export function brief(value: unknown, chars: number): string {
-  const text = String(value ?? '')
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  return text.length > chars
-    ? `${text.slice(0, chars)}… (cut off here, ${text.length - chars} more characters)`
-    : text;
 }

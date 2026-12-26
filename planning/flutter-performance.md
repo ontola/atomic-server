@@ -113,8 +113,7 @@ flings give 1.2 % janky frames, PSS ~250 MB.
 - Process start → Dart `main` ~1150 ms, ~600 ms of it interpreted dex in a
   sideloaded profile build. A baseline profile for the Java side would help.
 - `main` → store open ~1100 ms on the Android main thread: surface creation on
-  emulated GL. `flutter_tts` no longer enumerates voices at start (unmeasured
-  on a phone).
+  emulated GL.
 - Web view frames block the Android main thread on the emulator, so replies to
   the page wait 300-1500 ms there. Check the gap between `resource painted`
   and `resource painted in page` on a phone.

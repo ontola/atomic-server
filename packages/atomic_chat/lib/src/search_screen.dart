@@ -17,6 +17,7 @@ import 'app_shell.dart';
 import 'assistant_api.dart';
 import 'resource_row.dart';
 import 'row_leading.dart';
+import 'search_keyboard.dart';
 import 'native_views.dart';
 import 'list_and_field.dart';
 import 'new_document_sheet.dart';
@@ -346,11 +347,14 @@ class _KeyboardAheadState extends State<_KeyboardAhead> {
       _opening = false;
       _timer?.cancel();
     }
-    if (!_opening) return widget.child;
+    // The same widgets in both cases: with another one around it the page is
+    // built anew when the keyboard has come, and its new field closes it.
     return MediaQuery(
-      data: media.copyWith(
-          viewInsets: media.viewInsets.copyWith(
-              bottom: math.max(live, SearchScreen.keyboardHeight))),
+      data: _opening
+          ? media.copyWith(
+              viewInsets: media.viewInsets.copyWith(
+                  bottom: math.max(live, SearchScreen.keyboardHeight)))
+          : media,
       child: widget.child,
     );
   }
@@ -468,7 +472,18 @@ class _SearchScreenState extends State<SearchScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_focus.hasFocus) _focus.requestFocus();
     });
+    FocusManager.instance.addListener(_keepKeyboard);
+    _keyboardCheck = Timer(const Duration(milliseconds: 400), () {
+      if (_wasCurrent) SearchKeyboard.ensureShown(_focus);
+    });
     if (widget.initialQuery.trim().isNotEmpty) _changed(widget.initialQuery);
+  }
+
+  /// Runs once the page has come in.
+  Timer? _keyboardCheck;
+
+  void _keepKeyboard() {
+    if (mounted && _wasCurrent) SearchKeyboard.keep(_focus);
   }
 
   /// The Search button while this search is the one shown: an empty field
@@ -484,20 +499,7 @@ class _SearchScreenState extends State<SearchScreen> {
     } else if (wasEmpty && _model.scope != null) {
       _clearScope();
     }
-    _showKeyboard();
-  }
-
-  /// Focus on the field and the keyboard up, also when the field kept the
-  /// focus but the keyboard was put away (Android's back).
-  void _showKeyboard() {
-    _focus.requestFocus();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _focus.hasFocus) {
-        unawaited(SystemChannels.textInput
-            .invokeMethod<void>('TextInput.show')
-            .catchError((_) {}));
-      }
-    });
+    SearchKeyboard.show(_focus);
   }
 
   /// Whether this search's page was on top when last looked at.
@@ -506,10 +508,30 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Back to the search (a page opened from it was closed): ready to type.
-    final current = ModalRoute.of(context)?.isCurrent ?? true;
-    if (current && !_wasCurrent) _showKeyboard();
-    _wasCurrent = current;
+    // Left (closed, or a page opened from it): the keyboard goes too. Back to
+    // it (that page was closed): ready to type.
+    final route = ModalRoute.of(context);
+    final current = route?.isCurrent ?? true;
+    if (current && !_wasCurrent) SearchKeyboard.show(_focus, again: true);
+    if (current) {
+      _wasCurrent = true;
+    } else {
+      _left();
+    }
+    // A page that is popped is not told that it is no longer on top.
+    if (_route != route) {
+      _route = route;
+      route?.popped.whenComplete(_left);
+    }
+  }
+
+  ModalRoute<Object?>? _route;
+
+  /// Hides the keyboard, once: a moment later the page under the search may
+  /// have it.
+  void _left() {
+    if (_wasCurrent) SearchKeyboard.hide();
+    _wasCurrent = false;
   }
 
   /// The shell keeps the text and drive, for a search that moves between a
@@ -752,6 +774,9 @@ class _SearchScreenState extends State<SearchScreen> {
   @override
   void dispose() {
     _shell?.searchReset.removeListener(_startOver);
+    FocusManager.instance.removeListener(_keepKeyboard);
+    _keyboardCheck?.cancel();
+    _left();
     _model.dispose();
     _hintKind.dispose();
     _text.dispose();
@@ -1213,8 +1238,9 @@ class _SearchScreenState extends State<SearchScreen> {
     _Item i, {
     required bool top,
   }) {
-    final details = resourceDetails(context, i.className, i.picture,
-        drive: _driveName(i.shown));
+    final drive = _driveName(i.shown);
+    final details =
+        resourceDetails(context, i.className, i.picture, drive: drive);
     final row = ResourceRow(
       subject: i.subject,
       icon: iconForClass(i.className),
@@ -1227,7 +1253,7 @@ class _SearchScreenState extends State<SearchScreen> {
       taskDone: i.picture?.task?.done,
       title: i.title.isEmpty ? tOf(context)('Untitled') : i.title,
       detail: details.join(' · '),
-      detailWidget: resourceDetailLine(details, i.picture),
+      detailWidget: resourceDetailLine(details, i.picture, drive: drive),
       onTap: () => _open(i.drive, i.subject, i.title, i.classUrl),
       trailing: _isDrive(i.subject, i.className)
           ? IconButton(

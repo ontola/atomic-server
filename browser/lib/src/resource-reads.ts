@@ -1,4 +1,4 @@
-import type { ClientDbWorker } from './client-db.js';
+import type { StoreDatabase } from './client-db.native.js';
 import { isNotFound, isUnauthorized, RequestCancelledError } from './error.js';
 import type { Resource } from './resource.js';
 import type { WSClient } from './websockets.js';
@@ -78,7 +78,7 @@ export class ResourceReads {
 
   constructor(private readonly target: ReadTarget) {}
 
-  attach(db?: ClientDbWorker): void {
+  attach(db?: StoreDatabase): void {
     this.local = this.newReader(db);
   }
 
@@ -97,7 +97,7 @@ export class ResourceReads {
     }
   }
 
-  private newReader(db?: ClientDbWorker): ReadLocal {
+  private newReader(db?: StoreDatabase): ReadLocal {
     const pending = new Map<string, Promise<LocalResult>>();
 
     const check = () => {
@@ -119,7 +119,7 @@ export class ResourceReads {
 
   private async readRows(
     subjects: string[],
-    db: ClientDbWorker | undefined,
+    db: StoreDatabase | undefined,
     check: () => void,
   ): Promise<LocalResult[]> {
     check();

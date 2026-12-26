@@ -1,5 +1,6 @@
 import { frequencyLabel } from '../../helpers/tasks/routines';
 import { useRef, useState } from 'react';
+import { useInView } from 'react-intersection-observer';
 import {
   PanelPage,
   PanelLoading,
@@ -56,7 +57,7 @@ import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
 import { TaskDue } from './TaskActions';
 import { useTaskMenu } from './TaskMenu';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
-import { TaskTimeWeek } from './TaskTimeWeek';
+import { TimeSpent } from './TimeSpent';
 import { TaskTimerButton, useTaskTimer } from './TaskTimerControl';
 import { useToday } from '@tomic/ui/hooks/useToday';
 import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
@@ -93,6 +94,8 @@ const model = selectStatusModel(taskSchema.properties.status, [
 export interface TaskFilters {
   scope: TaskScope;
   status?: 'done' | 'all';
+  /** Opens with the form for a new task. */
+  new?: true;
 }
 
 interface MyTasksListProps {
@@ -109,8 +112,8 @@ export function MyTasksList({
 }: MyTasksListProps): React.JSX.Element {
   const { drive } = useSettings();
   const all = filters.scope === 'all';
-  const [week, setWeek] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [timeSpent, setTimeSpent] = useState(false);
+  const [creating, setCreating] = useState(!!filters.new);
   const [adding, setAdding] = useState(false);
   const { defaultDue } = useQuickTaskSchedule(me);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -125,7 +128,7 @@ export function MyTasksList({
   const assigned = useAssignedTasks(me, filters.scope, search.term);
 
   const changeStatus = (next: TaskFilters['status']) => {
-    setWeek(false);
+    setTimeSpent(false);
     if (search.term) setSearchStatus(next);
     else onChange({ ...filters, status: next });
   };
@@ -164,7 +167,7 @@ export function MyTasksList({
   return (
     <PanelPage
       panel={Panel.Tasks}
-      search={week ? undefined : search}
+      search={timeSpent ? undefined : search}
       onSearchSubmit={create ? addFromSearch : undefined}
       create={
         create && (
@@ -180,7 +183,7 @@ export function MyTasksList({
         )
       }
       action={
-        !week && (
+        !timeSpent && (
           <Scope role='group' aria-label='Drives'>
             <ScopeButton
               aria-pressed={!all}
@@ -199,7 +202,7 @@ export function MyTasksList({
       }
     >
       {create && creating && (
-        <div hidden={week}>
+        <div hidden={timeSpent}>
           <QuickTask
             me={me}
             key={drive}
@@ -217,8 +220,8 @@ export function MyTasksList({
         me={me}
         status={status}
         changeStatus={changeStatus}
-        week={week}
-        onShowWeek={() => setWeek(true)}
+        timeSpent={timeSpent}
+        onShowTimeSpent={() => setTimeSpent(true)}
         onShowAllDrives={
           all ? undefined : () => onChange({ ...filters, scope: 'all' })
         }
@@ -239,8 +242,8 @@ interface TaskListProps {
   failed?: boolean;
   status: TaskFilters['status'];
   changeStatus: (status: TaskFilters['status']) => void;
-  week?: boolean;
-  onShowWeek?: () => void;
+  timeSpent?: boolean;
+  onShowTimeSpent?: () => void;
   onShowAllDrives?: () => void;
   all?: boolean;
   search?: Pick<PanelSearch, 'term' | 'clear'>;
@@ -254,6 +257,15 @@ interface TaskListProps {
   };
 }
 
+/** Mounting hundreds of rows at once blocks the page for seconds. */
+const BATCH = 50;
+
+function MoreRows({ onShow }: { onShow: () => void }) {
+  const { ref } = useInView({ onChange: inView => inView && onShow() });
+
+  return <div ref={ref} aria-hidden data-testid='more-tasks' />;
+}
+
 /** One checklist for assigned resources and for the rows of a saved table view.
  * The caller owns membership, search, and the destination for new tasks. */
 export function TaskList({
@@ -264,8 +276,8 @@ export function TaskList({
   failed = !!loadNotice,
   status,
   changeStatus,
-  week,
-  onShowWeek,
+  timeSpent,
+  onShowTimeSpent,
   onShowAllDrives,
   all = false,
   search,
@@ -294,7 +306,7 @@ export function TaskList({
     !table &&
     timer &&
     (!timer.done || completing.has(timer.task)) &&
-    (week || (!searching && !showDone))
+    (timeSpent || (!searching && !showDone))
       ? timer.task
       : undefined;
   const pinnedTask = tasks.find(task => task.subject === pinned);
@@ -309,6 +321,23 @@ export function TaskList({
     }))
     .filter(group => group.tasks.length);
   const empty = !pinned && groups.length === 0;
+  const view = `${status} ${search?.term}`;
+  const [shown, setShown] = useState({ view, count: BATCH });
+  const count = shown.view === view ? shown.count : BATCH;
+  const shownGroups: ((typeof groups)[number] & { total: number })[] = [];
+  let room = count;
+
+  for (const group of groups) {
+    if (room <= 0) break;
+    shownGroups.push({
+      ...group,
+      tasks: group.tasks.slice(0, room),
+      total: group.tasks.length,
+    });
+    room -= group.tasks.length;
+  }
+
+  const hasMore = room < 0 || shownGroups.length < groups.length;
 
   const animate = (subject: string, toClosed: boolean) => {
     const task = toClosed
@@ -341,29 +370,29 @@ export function TaskList({
     <>
       <Status role='group' aria-label='Task status'>
         <StatusButton
-          aria-pressed={!week && !status}
+          aria-pressed={!timeSpent && !status}
           onClick={() => changeStatus(undefined)}
         >
           <FaRegCircle aria-hidden /> Open{' '}
           <Badge>{counting ? '…' : openCount}</Badge>
         </StatusButton>
         <StatusButton
-          aria-pressed={!week && showDone}
+          aria-pressed={!timeSpent && showDone}
           onClick={() => changeStatus('done')}
         >
           <FaRegCircleCheck aria-hidden /> Done{' '}
           <Badge>{counting ? '…' : done.length}</Badge>
         </StatusButton>
         <StatusButton
-          aria-pressed={!week && showAll}
+          aria-pressed={!timeSpent && showAll}
           onClick={() => changeStatus('all')}
         >
           <FaListCheck aria-hidden /> All{' '}
           <Badge>{counting ? '…' : tasks.length}</Badge>
         </StatusButton>
-        {onShowWeek && (
-          <StatusButton aria-pressed={week} onClick={onShowWeek}>
-            <LuClock3 aria-hidden /> This week
+        {onShowTimeSpent && (
+          <StatusButton aria-pressed={timeSpent} onClick={onShowTimeSpent}>
+            <LuClock3 aria-hidden /> Time spent
           </StatusButton>
         )}
         {table?.createButton}
@@ -391,14 +420,8 @@ export function TaskList({
           )}
         </PanelList>
       )}
-      {week && me ? (
-        <TaskTimeWeek
-          key={me}
-          me={me}
-          today={today}
-          latest={timer?.endedAt}
-          table={timer?.table}
-        />
+      {timeSpent && me ? (
+        <TimeSpent key={me} me={me} today={today} />
       ) : (
         <>
           {pending && empty && <PanelLoading />}
@@ -450,12 +473,12 @@ export function TaskList({
             </PanelEmpty>
           )}
           {!empty &&
-            groups.map(({ group, tasks: inGroup }) => (
+            shownGroups.map(({ group, tasks: inGroup, total }) => (
               <section key={group} aria-label={groupTitle(group)}>
                 {!showDone && (
                   <GroupHeader>
                     <GroupTitle>
-                      {groupTitle(group)} <Badge>{inGroup.length}</Badge>
+                      {groupTitle(group)} <Badge>{total}</Badge>
                     </GroupTitle>
                     {group !== 'done' && group !== 'skipped' && onCreate && (
                       <TaskGroupCreate
@@ -487,6 +510,13 @@ export function TaskList({
                 </PanelList>
               </section>
             ))}
+          {hasMore && (
+            <MoreRows
+              // Remounted, it fires again while it is still in view.
+              key={count}
+              onShow={() => setShown({ view, count: count + BATCH })}
+            />
+          )}
           {loadNotice && <DriveLoadNotice {...loadNotice} />}
           {failed && table && (
             <Notice role='status'>Couldn’t load some rows.</Notice>
@@ -634,18 +664,20 @@ function MyTaskRow({
           {table && <TaskAssignees resource={resource} label='Assignees' />}
           {hasSource && (
             <Source>
+              {driveName && driveSubject && (
+                <DriveLink subject={driveSubject} clean>
+                  {driveName}
+                </DriveLink>
+              )}
+              {driveName && (comment || docItem || showSource) && (
+                <span aria-hidden> · </span>
+              )}
               {comment && <Kind>Comment</Kind>}
               {docItem && <Kind>Document</Kind>}
               {(comment || docItem) && showSource && ' '}
               {showSource && (
                 <SourceLink subject={source} clean>
                   {sourceTitle}
-                </SourceLink>
-              )}
-              {showSource && driveName && <span aria-hidden> · </span>}
-              {driveName && driveSubject && (
-                <SourceLink subject={driveSubject} clean>
-                  {driveName}
                 </SourceLink>
               )}
               {frequencyText && <span> {frequencyText}</span>}
@@ -782,6 +814,19 @@ const SourceLink = styled(AtomicLink)`
   &:focus-visible {
     color: ${p => p.theme.colors.main};
     text-decoration: underline;
+  }
+`;
+
+/** On a phone a long name leaves room for what follows it. */
+const DriveLink = styled(SourceLink)`
+  ${NARROW_TASK_ROW} {
+    &:not(:last-child) {
+      display: inline-block;
+      max-width: 30cqi;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      vertical-align: bottom;
+    }
   }
 `;
 

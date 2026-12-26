@@ -79,12 +79,16 @@ import {
   FaComments,
   FaListCheck,
   FaClockRotateLeft,
+  FaHardDrive,
 } from 'react-icons/fa6';
 import { focusItem } from '../helpers/focusedItem';
 import type { ChatMatch } from '../routes/Search/chatMatches';
 import ResourceCard from '../views/Card/ResourceCard';
 import ResourceRow from '@tomic/resource-ui/views/ResourceRow';
 import { useSearchHits } from '../routes/Search/useSearchHits';
+import { searchableTitle, searchTerms } from '../routes/Search/rankSearchHits';
+import { distinctDrives } from '../helpers/driveSubjects';
+import { lazyDriveSubjects } from '../helpers/lazyDriveSubjects';
 import { ConversationIcon } from '../views/Conversation/ConversationIcon';
 import { DEFAULT_AICHAT_NAME } from './AI/aiContstants';
 import { setPendingFirstMessage } from '@chunks/AI/pendingFirstMessage';
@@ -448,7 +452,7 @@ function usePaletteResults(
   scope: string | undefined,
   launcher: boolean,
 ) {
-  const { drive } = useSettings();
+  const { drive, setDrive } = useSettings();
   const { privateDrive } = usePrivateDrive();
   const store = useStore();
   const [pageSubject] = useCurrentSubject();
@@ -475,7 +479,7 @@ function usePaletteResults(
   // database also covers local-only drives, so keep its broader local scope.
   const acrossDrives = !scope && filterIsEmpty;
   const allDrivesEqual = !!launcher && acrossDrives;
-  const { drives: allDrives } = useAllDrives();
+  const { drives: allDrives, catalogName } = useAllDrives();
   const otherDriveList = otherDrives(
     drive,
     allDrives,
@@ -531,9 +535,40 @@ function usePaletteResults(
     }
   }
 
-  const results = driveOf.size
+  const indexed = driveOf.size
     ? [...hits].sort((a, b) => Number(driveOf.has(a)) - Number(driveOf.has(b)))
     : hits;
+
+  // The index of a drive does not always return the drive itself, so also
+  // look through the names already known here. Drives are never fetched for it.
+  const searchesDrives = acrossDrives && !!searchQuery;
+  const knownDrives = useResources(
+    useStableSubjects(
+      searchesDrives
+        ? lazyDriveSubjects(allDrives, {
+            opened: false,
+            isLocal: subject => store.isUnhostedDrive(subject),
+            isLoaded: subject =>
+              store.resources.has(store.normalizeSubject(subject)),
+          })
+        : [],
+    ),
+  );
+  const driveNames = new Map<string, string>();
+
+  if (searchesDrives) {
+    const { matchesTitle } = searchTerms(searchQuery);
+
+    for (const subject of allDrives) {
+      const name =
+        searchableTitle(knownDrives.get(subject)) ?? catalogName(subject);
+      if (name && matchesTitle(name)) driveNames.set(subject, name);
+    }
+  }
+
+  const results = driveNames.size
+    ? distinctDrives([...indexed, ...driveNames.keys()])
+    : indexed;
 
   // Nothing typed yet: offer what was opened recently, most recent first,
   // minus the page already open.
@@ -565,8 +600,12 @@ function usePaletteResults(
     chatBySubject,
     gone,
     history,
+    isDrive,
+    isOtherDrive,
   } = useSearchHits(searchQuery, candidates, {
     drive,
+    drives: allDrives,
+    driveNames,
     includeChats: acrossDrives && !showRecent,
     limit: showRecent ? 8 : MAX_HITS_TOTAL,
   });
@@ -647,6 +686,20 @@ function usePaletteResults(
       icon: '⟲',
     });
 
+  /** What picking a result does besides opening its page. */
+  function pickResult(subject: string) {
+    openChatHit(chatBySubject.get(subject));
+    // A drive becomes the current one, like in the drive switcher.
+    if (isOtherDrive(subject)) setDrive(subject);
+  }
+
+  /** The name to show for a drive that is not loaded on this device. */
+  function unloadedDriveName(subject: string) {
+    return resources.get(subject)?.isReady()
+      ? undefined
+      : driveNames.get(subject);
+  }
+
   async function openNamedTask(open: (path: string) => void) {
     if (!canWrite || !newTask || !title) return false;
     const subject = await newTask(title);
@@ -681,6 +734,10 @@ function usePaletteResults(
     showRecent,
     fallbacks,
     openNamedTask,
+    pickResult,
+    isDrive,
+    isOtherDrive,
+    unloadedDriveName,
     searchOlderChats: history.searchOlder,
     rows,
     waiting: waiting && !error,
@@ -707,6 +764,10 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     showRecent,
     fallbacks,
     openNamedTask,
+    pickResult,
+    isDrive,
+    isOtherDrive,
+    unloadedDriveName,
     waiting,
     resources,
     tasks,
@@ -730,9 +791,15 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
     const resource = resources.get(subject);
     const chat = chatBySubject.get(subject);
     const matchedTitle = matchedTitles.get(subject);
-    const title = matchedTitle || chat?.title || resource?.title || subject;
+    const title =
+      matchedTitle ||
+      chat?.title ||
+      unloadedDriveName(subject) ||
+      resource?.title ||
+      subject;
     const emoji = resource?.get(dataBrowser.properties.emoji);
-    const host = driveOf.get(subject);
+    // A drive would name itself here.
+    const host = isDrive(subject) ? undefined : driveOf.get(subject);
     const task = tasks.get(subject);
     const description =
       !matchedTitle &&
@@ -761,7 +828,11 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
                 : '↗',
       heading: !showRecent && !index && rows.length ? 'Resources' : undefined,
       detail: hint ? hint.before + hint.match + hint.after : task?.text,
-      drive: host ? driveDisplayName(drives.get(host)?.title, host) : undefined,
+      drive: isOtherDrive(subject)
+        ? 'Switch to this drive'
+        : host
+          ? driveDisplayName(drives.get(host)?.title, host)
+          : undefined,
     });
   }
 
@@ -798,7 +869,7 @@ function DesktopSearch({ request }: { request: LauncherRequest }) {
       } else if (row?.kind === 'place') launcherHandlers.run(row.id.slice(6));
       else if (row?.kind === 'result') {
         // This runs in the main window, which opens the chat at the hit.
-        openChatHit(chatBySubject.get(row.id));
+        pickResult(row.id);
         launcherHandlers.open(constructOpenURL(row.id));
       } else throw new Error('This result is no longer available.');
     },
@@ -877,6 +948,10 @@ function SearchOverlay({
     showRecent,
     fallbacks,
     openNamedTask,
+    pickResult,
+    isDrive,
+    isOtherDrive,
+    unloadedDriveName,
     searchOlderChats,
     rows,
     waiting,
@@ -943,7 +1018,7 @@ function SearchOverlay({
     }
 
     if (row.kind === 'result') {
-      openChatHit(chatBySubject.get(row.subject));
+      pickResult(row.subject);
       navigate(constructOpenURL(row.subject));
       close();
 
@@ -1151,8 +1226,11 @@ function SearchOverlay({
                               chatBySubject.get(subject)?.title
                             }
                             message={chatBySubject.get(subject)?.hit?.text}
+                            unloadedDrive={unloadedDriveName(subject)}
+                            switchesDrive={isOtherDrive(subject)}
                             otherDrive={
-                              allDrivesEqual || driveOf.get(subject) !== drive
+                              !isDrive(subject) &&
+                              (allDrivesEqual || driveOf.get(subject) !== drive)
                                 ? driveOf.get(subject)
                                 : undefined
                             }
@@ -1213,14 +1291,16 @@ function SearchOverlay({
                   </span>
                 )}
               </FooterRow>
-              {!launcher && selectedRow?.kind === 'result' && (
-                <PreviewFloat>
-                  <CardPreview
-                    subject={selectedRow.subject}
-                    query={searchQuery}
-                  />
-                </PreviewFloat>
-              )}
+              {!launcher &&
+                selectedRow?.kind === 'result' &&
+                !unloadedDriveName(selectedRow.subject) && (
+                  <PreviewFloat>
+                    <CardPreview
+                      subject={selectedRow.subject}
+                      query={searchQuery}
+                    />
+                  </PreviewFloat>
+                )}
             </>
           )}
         </SearchFrame>
@@ -1275,6 +1355,10 @@ interface ResultCardProps {
   conversationTitle?: string;
   /** Set when the result lives in another drive than the current one. */
   otherDrive?: string;
+  /** The name of a drive that is not loaded on this device. */
+  unloadedDrive?: string;
+  /** Set on a drive other than the current one: picking it switches to it. */
+  switchesDrive: boolean;
   query: string;
   index: number;
   selected: boolean;
@@ -1425,18 +1509,27 @@ const ResultCard: React.FC<ResultCardProps> = ({
   message,
   conversationTitle,
   otherDrive,
+  unloadedDrive,
+  switchesDrive,
   query,
   index,
   selected,
   onSelect,
 }) => (
   <ResultRowWrapper data-index={index} onClick={onSelect} $selected={selected}>
-    <ResourceRow
-      subject={subject}
-      clickable
-      label={conversationTitle}
-      glyph={conversationTitle && <MemberIcon subject={subject} />}
-    />
+    {unloadedDrive ? (
+      <Row center gap='0.5rem'>
+        <FaHardDrive size='0.875em' />
+        <b>{unloadedDrive}</b>
+      </Row>
+    ) : (
+      <ResourceRow
+        subject={subject}
+        clickable
+        label={conversationTitle}
+        glyph={conversationTitle && <MemberIcon subject={subject} />}
+      />
+    )}
     {task && (
       <ResultHintLine data-testid='search-result-task'>{task}</ResultHintLine>
     )}
@@ -1449,6 +1542,11 @@ const ResultCard: React.FC<ResultCardProps> = ({
       />
     )}
     {otherDrive && <DriveName drive={otherDrive} />}
+    {switchesDrive && (
+      <ResultHintLine data-testid='search-result-switch-drive'>
+        Switch to this drive
+      </ResultHintLine>
+    )}
   </ResultRowWrapper>
 );
 

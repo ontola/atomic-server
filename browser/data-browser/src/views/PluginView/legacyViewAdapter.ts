@@ -9,6 +9,7 @@ import { ViewChanges } from '@helpers/extensions/viewApply';
 import { withCreatedBy } from '@helpers/extensions/createdBy';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import { viewSession } from '@helpers/extensions/viewSession';
+import { storedValues } from '@helpers/extensions/computedValues';
 import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
 // @wc-ignore-file
 import {
@@ -647,7 +648,7 @@ export class LegacyViewAdapter {
     return {
       kind: 'packaged',
       root: this.context.resource.subject,
-      classes:
+      readRoots:
         (this.context.resource.props[core.properties.isA] as string[]) ?? [],
       agent: this.pluginResource.get(server.properties.pluginAgent),
     };
@@ -703,7 +704,10 @@ export function resourceToUIPluginResource(
     subject: resource.subject,
     title: resource.title,
     loading: false,
-    props: withCreatedBy(resource, entriesToJSONRecord(resource.getEntries())),
+    props: withCreatedBy(
+      resource,
+      entriesToJSONRecord(storedValues(resource.getEntries())),
+    ),
   };
 }
 

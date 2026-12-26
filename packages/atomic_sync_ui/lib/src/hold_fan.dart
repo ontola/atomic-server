@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
@@ -148,12 +149,18 @@ class HoldFan<T> extends StatefulWidget {
 
   /// Back: closes the list that is open, if any, and says whether there was
   /// one. The shell asks before it pops a page.
+  /// Not on its own: Android asks the app only while something says it takes
+  /// Back ([menuOpen]).
   static bool dismissOpenMenu() {
     final open = _openList;
     if (open == null || !open._open) return false;
     open._close();
     return true;
   }
+
+  /// Whether a list is on screen.
+  static ValueListenable<bool> get menuOpen => _menuOpen;
+  static final _menuOpen = ValueNotifier(false);
 
   @override
   State<HoldFan<T>> createState() => _HoldFanState<T>();
@@ -315,8 +322,13 @@ class _HoldFanState<T> extends State<HoldFan<T>>
     super.dispose();
   }
 
+  /// A little later: a button can go away while the tree is being built.
+  void _tellOpen() => scheduleMicrotask(
+      () => HoldFan._menuOpen.value = _openList != null);
+
   void _removeEntry() {
     if (identical(_openList, this)) _openList = null;
+    _tellOpen();
     _entry?.remove();
     _entry?.dispose();
     _entry = null;
@@ -452,6 +464,7 @@ class _HoldFanState<T> extends State<HoldFan<T>>
     _entry = OverlayEntry(builder: _buildFan);
     overlay.insert(_entry!);
     _openList = this;
+    _tellOpen();
     _anim.forward(from: 0);
     HoldMenuStyle.haptic();
   }
@@ -509,6 +522,9 @@ class _HoldFanState<T> extends State<HoldFan<T>>
     if (!_open || box == null) return;
     final slop = _onDown ? HoldMenuStyle.dragSlop : kTouchSlop;
     if ((event.position - _downAt).distance > slop) _wandered = true;
+    // With little room (a phone sideways) the list lies over the button: a
+    // finger that did not move has not chosen the row under it.
+    if (!_wandered) return;
     final local = box.globalToLocal(event.position);
     final hit = holdFanHit(_rects, local, slop: _slop);
     if (hit != _hover.value) {
@@ -520,17 +536,16 @@ class _HoldFanState<T> extends State<HoldFan<T>>
   void _up(PointerUpEvent event) {
     if (_pending) return _pendingUp();
     if (!_open || _sticky) return;
-    final box = _overlayBox;
-    final hit = box == null
-        ? _hover.value
-        : holdFanHit(_rects, box.globalToLocal(event.position), slop: _slop);
-    if (hit == null && !_wandered) {
+    if (!_wandered) {
       // A plain long press: keep the menu up for a tap.
       _sticky = true;
       _entry?.markNeedsBuild();
       return;
     }
-    _pick(hit);
+    final box = _overlayBox;
+    _pick(box == null
+        ? _hover.value
+        : holdFanHit(_rects, box.globalToLocal(event.position), slop: _slop));
   }
 
   void _pick(int? hit) {

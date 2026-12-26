@@ -43,9 +43,8 @@ const LANE = 'handover';
 const KEY_EPOCH = 1;
 const BLOB_PROPERTY = 'https://atomicdata.dev/properties/blob';
 
-export type CarryOverDb = Pick<
-  VaultCapableDb,
-  'vaultExport' | 'vaultImport'
+export type CarryOverDb = Partial<
+  Pick<VaultCapableDb, 'vaultExport' | 'vaultImport'>
 > & {
   waitForReady(): Promise<boolean>;
   getVersionVectorsForDrive(
@@ -148,7 +147,7 @@ export async function stageDriveCarryOver(
 
   // An attached database while `from` is active is `from`'s: the store
   // detaches it synchronously on every identity change.
-  if (!db || !isActive(store, from) || !(await db.waitForReady()))
+  if (!db?.vaultExport || !isActive(store, from) || !(await db.waitForReady()))
     throw new Error(`the local database of ${from} is not open`);
 
   const staged: StagedDrive[] = [];
@@ -266,7 +265,8 @@ async function runImport(
   await store.waitForClientDb();
   const db = store.getClientDb();
 
-  if (!db || !isActive(store, agent) || !(await db.waitForReady())) return [];
+  if (!db?.vaultImport || !isActive(store, agent) || !(await db.waitForReady()))
+    return [];
 
   // Same test as staging: attached while `agent` is active means `agent`'s.
   if (!isActive(store, agent) || store.getClientDb() !== db) return [];

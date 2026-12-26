@@ -1,3 +1,4 @@
+import 'package:atomic_embed/atomic_embed.dart' show answerFileInputs;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText, AtomicSpinner;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt;
 import 'package:flutter/material.dart';
@@ -98,6 +99,7 @@ class _ResourceWebViewState extends State<ResourceWebView> {
           },
         ));
       }
+      answerFileInputs(controller, () => mounted ? context : null);
       // Cookies first, so the very first request is already signed in.
       final set = widget.setCookie ?? WebViewCookieManager().setCookie;
       for (final cookie in widget.cookies) {

@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import {
   Agent,
   AtomicError,
+  DATABASE_HELD_ERROR_NAME,
   ErrorType,
   JSCryptoProvider,
   Store,
@@ -26,6 +27,8 @@ import {
   watchForVaultBackups,
   type VaultAutoBackupDeps,
 } from './vaultAutoBackup';
+import { setDatabaseBlocked } from '../databaseBlocked';
+import { getDriveTransfers, type DriveTransfers } from '../driveTransfers';
 import { getManagedEnrollments } from './enrollmentApi';
 import { noteManagedSessionChanged } from './session';
 import { EMPTY_NODE_INFO, fetchManagedInfo } from '../managedServer';
@@ -1875,6 +1878,148 @@ describe('restoreListedDrives', () => {
     const outcomes = await restoreListedDrives(store, 'did:ad:home', deps);
 
     expect(outcomes.map(outcome => outcome.status)).toEqual(['restored']);
+    expect(deps.restoreDrive).toHaveBeenCalledOnce();
+  });
+
+  it('counts the drives it is going to fetch, and offers a failed one again', async () => {
+    const [one, two] = ['atomic:one', 'atomic:two'];
+    const store = await homeListing([
+      'did:ad:home',
+      one,
+      'atomic:elsewhere',
+      two,
+    ]);
+    vi.spyOn(store, 'getLocalResource').mockRejectedValue(new Error('Missing'));
+    vi.spyOn(store, 'privateDriveSubject').mockResolvedValue('did:ad:home');
+    const agent = store.getAgent()!.subject!;
+    const seen: Partial<DriveTransfers>[] = [];
+
+    const look = () => {
+      const { total, done, fraction, current } = getDriveTransfers(agent);
+      seen.push({ total, done, fraction, current });
+    };
+
+    let fail = true;
+    const deps = fakeDeps({
+      listVaultDrives: vi.fn(async () => [
+        { ...enrollment, drive_subject: one, drive_name: 'First' },
+        { ...enrollment, drive_subject: two, drive_name: 'Second' },
+      ]),
+      restoreDrive: vi.fn(async args => {
+        look();
+        args.onProgress?.(1, 2);
+        look();
+        if (args.driveSubject === two && fail)
+          throw new TypeError('Failed to fetch');
+
+        return {
+          packsRead: 1,
+          objectsSkipped: 0,
+          objectsUnreadable: 0,
+          resourcesRestored: 3,
+          tombstonesApplied: 0,
+        };
+      }),
+    });
+
+    await restoreListedDrives(store, 'did:ad:home', deps);
+
+    const first = { drive: one, name: 'First' };
+    const second = { drive: two, name: 'Second' };
+    expect(seen).toEqual([
+      { total: 2, done: 0, fraction: undefined, current: first },
+      { total: 2, done: 0, fraction: 0.25, current: first },
+      { total: 2, done: 1, fraction: undefined, current: second },
+      { total: 2, done: 1, fraction: 0.75, current: second },
+    ]);
+    const { total, failed } = getDriveTransfers(agent);
+    expect(total).toBe(0);
+    expect(failed).toMatchObject([{ ...second, error: expect.any(TypeError) }]);
+    expect(getDriveTransfers('atomic:agent:someone-else').failed).toEqual([]);
+
+    fail = false;
+    await failed[0].retry();
+    expect(getDriveTransfers(agent).failed).toEqual([]);
+    expect(isBackedUpInVault(two)).toBe(true);
+  });
+
+  it.each([
+    ['still missing', false, 2],
+    ['here all along', true, 1],
+  ])(
+    'settles a restore another tab blocked once the database is free: %s',
+    async (_, here, restores) => {
+      const store = await homeListing(['did:ad:home', DRIVE]);
+      const read = vi
+        .spyOn(store, 'getLocalResource')
+        .mockRejectedValue(new Error('Blocked'));
+      const agent = store.getAgent()!.subject!;
+      const deps = fakeDeps();
+      vi.mocked(deps.restoreDrive).mockRejectedValueOnce(new Error('Blocked'));
+
+      setDatabaseBlocked(true);
+      await restoreListedDrives(store, 'did:ad:home', deps);
+      expect(getDriveTransfers(agent).failed).toHaveLength(1);
+
+      if (here) read.mockResolvedValue(await store.getResource('did:ad:home'));
+      setDatabaseBlocked(false);
+      await vi.waitFor(() =>
+        expect(getDriveTransfers(agent).failed).toEqual([]),
+      );
+      expect(deps.restoreDrive).toHaveBeenCalledTimes(restores);
+    },
+  );
+
+  it.each([
+    ['taking it over works at once', false],
+    ['it is only reported blocked later', true],
+  ])(
+    'tries again by itself when the database call failed and %s',
+    async (_, reported) => {
+      const store = await homeListing(['did:ad:home', DRIVE]);
+      const held = Object.assign(new Error('timed out'), {
+        name: DATABASE_HELD_ERROR_NAME,
+      });
+      const read = vi.spyOn(store, 'getLocalResource').mockRejectedValue(held);
+      const agent = store.getAgent()!.subject!;
+      const deps = fakeDeps();
+      vi.mocked(deps.restoreDrive).mockImplementationOnce(async () => {
+        if (!reported) read.mockRejectedValue(new Error('Missing'));
+        throw held;
+      });
+
+      await restoreListedDrives(store, 'did:ad:home', deps);
+
+      if (reported) {
+        await Promise.resolve();
+        expect(getDriveTransfers(agent).failed).toHaveLength(1);
+        setDatabaseBlocked(true);
+        read.mockRejectedValue(new Error('Missing'));
+        setDatabaseBlocked(false);
+      }
+
+      await vi.waitFor(() =>
+        expect(getDriveTransfers(agent).failed).toEqual([]),
+      );
+      expect(deps.restoreDrive).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('says so when it could not look up which drives there are', async () => {
+    const store = await homeListing(['did:ad:home', DRIVE]);
+    vi.spyOn(store, 'getLocalResource').mockRejectedValue(new Error('Missing'));
+    const agent = store.getAgent()!.subject!;
+    const list = vi.fn(async () => [enrollment]);
+    list.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const deps = fakeDeps({ listVaultDrives: list });
+
+    await restoreListedDrives(store, 'did:ad:home', deps);
+    const { failed } = getDriveTransfers(agent);
+    expect(failed).toHaveLength(1);
+    expect(failed[0].drive).toBeUndefined();
+
+    await failed[0].retry();
+    expect(getDriveTransfers(agent).failed).toEqual([]);
     expect(deps.restoreDrive).toHaveBeenCalledOnce();
   });
 

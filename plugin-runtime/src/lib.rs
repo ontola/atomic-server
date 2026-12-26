@@ -30,6 +30,8 @@ const WEB: &str = include_str!("web.js");
 /// The page of a check (`input.check`), and the names a browser has that it
 /// lacks (written by `tools/browser-names.mjs`).
 const CHECK: &str = include_str!("check.js");
+/// Follows a try (`input.check.steps`): somebody uses the app in that page.
+const TRY: &str = include_str!("try.js");
 const BROWSER_NAMES: &str = include_str!("browser-names.txt");
 
 /// 32 bits from the system's generator, for `crypto.getRandomValues` in a run
@@ -149,6 +151,72 @@ fn native<'js>(ctx: &rquickjs::Ctx<'js>) -> rquickjs::Result<rquickjs::Object<'j
     Ok(object)
 }
 
+/// Gives a new context what every run has: its input, the host functions, the
+/// clock and the web platform.
+fn prepare(ctx: &rquickjs::Ctx<'_>, input: &str) -> Result<(), String> {
+    let globals = ctx.globals();
+    globals
+        .set("__inputJson", input)
+        .map_err(|e| e.to_string())?;
+
+    // Host imports are handed to JS as ordinary functions. Each returns
+    // `{ok}` or `{error}` as JSON: a WIT `result` has no JS equivalent,
+    // and a thrown string loses which call failed.
+    globals
+        .set(
+            "__hostAction",
+            Function::new(ctx.clone(), |request: String| {
+                encode(host::invoke_action(&request))
+            })
+            .map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+
+    globals
+        .set(
+            "__hostAbi",
+            Function::new(
+                ctx.clone(),
+                |function: String, args: String| match host::abi(&function, &args) {
+                    Ok(value) => encode(Ok(value)),
+                    Err(e) => format!(
+                        "{{\"error\":{{\"code\":{},\"message\":{}}}}}",
+                        serde_json_string(&e.code),
+                        serde_json_string(&e.message)
+                    ),
+                },
+            )
+            .map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+
+    let started = std::time::Instant::now();
+    globals
+        .set(
+            "__hostNow",
+            Function::new(ctx.clone(), move || started.elapsed().as_millis() as f64)
+                .map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+
+    globals
+        .set(
+            "__hostEntropy",
+            Function::new(ctx.clone(), entropy).map_err(|e| e.to_string())?,
+        )
+        .map_err(|e| e.to_string())?;
+
+    globals
+        .set("__atomicNative", native(ctx).map_err(|e| e.to_string())?)
+        .map_err(|e| e.to_string())?;
+
+    ctx.eval::<(), _>(PRELUDE)
+        .map_err(|e| describe(ctx, e, "runtime prelude"))?;
+    ctx.eval::<(), _>(WEB)
+        .map_err(|e| describe(ctx, e, "runtime web APIs"))?;
+    Ok(())
+}
+
 impl Guest for Component {
     fn run(source: String, input: String) -> Result<String, String> {
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
@@ -163,60 +231,17 @@ impl Guest for Component {
             },
         )));
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
+        let tries = context.with(|ctx| {
+            prepare(&ctx, &input)?;
+            ctx.eval::<bool, _>("__atomic.check?.steps !== undefined")
+                .map_err(|e| e.to_string())
+        })?;
+        if tries {
+            return try_app(&runtime, &context, &source, &input);
+        }
 
         context.with(|ctx| {
             let globals = ctx.globals();
-
-            globals
-                .set("__inputJson", input)
-                .map_err(|e| e.to_string())?;
-
-            // Host imports are handed to JS as ordinary functions. Each returns
-            // `{ok}` or `{error}` as JSON: a WIT `result` has no JS equivalent,
-            // and a thrown string loses which call failed.
-            globals
-                .set(
-                    "__hostAction",
-                    Function::new(ctx.clone(), |request: String| {
-                        encode(host::invoke_action(&request))
-                    })
-                    .map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?;
-
-            globals
-                .set(
-                    "__hostAbi",
-                    Function::new(
-                        ctx.clone(),
-                        |function: String, args: String| match host::abi(&function, &args) {
-                            Ok(value) => encode(Ok(value)),
-                            Err(e) => format!(
-                                "{{\"error\":{{\"code\":{},\"message\":{}}}}}",
-                                serde_json_string(&e.code),
-                                serde_json_string(&e.message)
-                            ),
-                        },
-                    )
-                    .map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?;
-
-            globals
-                .set(
-                    "__hostEntropy",
-                    Function::new(ctx.clone(), entropy).map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?;
-
-            globals
-                .set("__atomicNative", native(&ctx).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?;
-
-            ctx.eval::<(), _>(PRELUDE)
-                .map_err(|e| describe(&ctx, e, "runtime prelude"))?;
-            ctx.eval::<(), _>(WEB)
-                .map_err(|e| describe(&ctx, e, "runtime web APIs"))?;
 
             if ctx
                 .eval::<bool, _>("__atomic.check !== undefined")
@@ -271,13 +296,80 @@ impl Guest for Component {
     }
 }
 
-/// Opens an app's `view` in the stand-in page of `check.js` and returns the
-/// verdict as JSON. `Err` is a fault of the check itself, never of the app.
+/// A module by its name, evaluated to the end.
+fn module<'js>(
+    ctx: &rquickjs::Ctx<'js>,
+    name: &str,
+    code: String,
+) -> Result<Module<'js, rquickjs::module::Evaluated>, String> {
+    let (module, promise) = Module::declare(ctx.clone(), name, code)
+        .and_then(|m| m.eval())
+        .map_err(|e| describe(ctx, e, "the check"))?;
+    settle::<()>(ctx, &promise, name)?;
+    Ok(module)
+}
+
+/// Code that came with `input.check`.
+fn of_input(ctx: &rquickjs::Ctx<'_>, name: &str) -> Result<String, String> {
+    ctx.eval::<String, _>(format!("__atomic.check.{name}"))
+        .map_err(|e| describe(ctx, e, "the check"))
+}
+
+/// Opens an app and returns the verdict as JSON.
+fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
+    if let Some(verdict) = open(ctx, source)? {
+        return Ok(verdict);
+    }
+    let page: rquickjs::Object = ctx.globals().get("__check").map_err(|e| e.to_string())?;
+
+    // What the view started without waiting for it: its pending jobs, and the
+    // timers of its first moments (a first drawing in an animation frame).
+    for _ in 0..100 {
+        while ctx.execute_pending_job() {}
+        match ctx.eval::<bool, _>("__check.fire(200)") {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(e) => return judged(ctx, &page, e, "view"),
+        }
+    }
+
+    said(ctx, &page, "finished")
+}
+
+/// What the app threw, judged. `phase` as `judge` in `check.js` takes it.
+fn judged<'js>(
+    ctx: &rquickjs::Ctx<'js>,
+    page: &rquickjs::Object<'js>,
+    error: rquickjs::Error,
+    phase: &str,
+) -> Result<String, String> {
+    if !matches!(error, rquickjs::Error::Exception) {
+        return Err(format!("the check: {error}"));
+    }
+    let thrown = ctx.catch();
+    page.get::<_, Function>("judge")
+        .and_then(|judge| judge.call((thrown, phase)))
+        .map_err(|e| describe(ctx, e, "the check"))
+}
+
+fn said<'js>(
+    ctx: &rquickjs::Ctx<'js>,
+    page: &rquickjs::Object<'js>,
+    verdict: &str,
+) -> Result<String, String> {
+    page.get::<_, Function>(verdict)
+        .and_then(|say| say.call(()))
+        .map_err(|e| describe(ctx, e, "the check"))
+}
+
+/// Opens an app's `view` in the stand-in page of `check.js`. Returns the
+/// verdict as JSON when it does not get to the end of it. `Err` is a fault of
+/// the check itself, never of the app.
 ///
 /// `input.check` brings the two modules the browser owns: the store client an
 /// app gets (`client`) and the answers it gets while it is checked
 /// (`answers`), so neither exists twice.
-fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
+fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, String> {
     let ours = |e: rquickjs::Error| describe(ctx, e, "the check");
     let globals = ctx.globals();
     globals
@@ -288,22 +380,11 @@ fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
     ctx.eval_with_options::<(), _>(CHECK, options)
         .map_err(ours)?;
 
-    let of_input = |name: &str| {
-        ctx.eval::<String, _>(format!("__atomic.check.{name}"))
-            .map_err(ours)
-    };
-    let module = |name: &str, code: String| -> Result<Module<'_, _>, String> {
-        let (module, promise) = Module::declare(ctx.clone(), name, code)
-            .and_then(|m| m.eval())
-            .map_err(ours)?;
-        settle::<()>(ctx, &promise, name)?;
-        Ok(module)
-    };
-    let answers = module("answers", of_input("answers")?)?;
+    let answers = module(ctx, "answers", of_input(ctx, "answers")?)?;
     let host: Function = answers.get("checkHost").map_err(ours)?;
     let no_data: String = answers.get("CHECK_NO_DATA_MESSAGE").map_err(ours)?;
     globals.set("__checkHost", host).map_err(ours)?;
-    let store: rquickjs::Value = module("store", of_input("client")?)?
+    let store: rquickjs::Value = module(ctx, "store", of_input(ctx, "client")?)?
         .get("store")
         .map_err(ours)?;
 
@@ -313,21 +394,8 @@ fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
         .call::<_, ()>((source.as_str(), no_data))
         .map_err(ours)?;
 
-    // What the app threw, judged. `phase` as `judge` in `check.js` takes it.
-    let judged = |error: rquickjs::Error, phase: &str| -> Result<String, String> {
-        if !matches!(error, rquickjs::Error::Exception) {
-            return Err(format!("the check: {error}"));
-        }
-        let thrown = ctx.catch();
-        page.get::<_, Function>("judge")
-            .and_then(|judge| judge.call((thrown, phase)))
-            .map_err(ours)
-    };
-    let said = |verdict: &str| -> Result<String, String> {
-        page.get::<_, Function>(verdict)
-            .and_then(|say| say.call(()))
-            .map_err(ours)
-    };
+    let judged = |error, phase: &str| judged(ctx, &page, error, phase);
+    let said = |verdict: &str| said(ctx, &page, verdict);
     // To the end of a promise of the app's; `Some` when that is the verdict.
     let finish = |promise: &rquickjs::Promise<'_>, phase: &str| -> Result<Option<String>, String> {
         loop {
@@ -347,17 +415,17 @@ fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
 
     let declared = match Module::declare(ctx.clone(), "plugin", source) {
         Ok(declared) => declared,
-        Err(e) => return judged(e, "parse"),
+        Err(e) => return judged(e, "parse").map(Some),
     };
     let (app, promise) = match declared.eval() {
         Ok(evaluated) => evaluated,
-        Err(e) => return judged(e, "load"),
+        Err(e) => return judged(e, "load").map(Some),
     };
     if let Some(verdict) = finish(&promise, "load")? {
-        return Ok(verdict);
+        return Ok(Some(verdict));
     }
     let Ok(view) = app.get::<_, Function>("view") else {
-        return said("noView");
+        return said("noView").map(Some);
     };
 
     globals.set("__checkView", view).map_err(ours)?;
@@ -366,24 +434,168 @@ fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
         "(async () => { await __checkView({ root: __check.root, store: __checkStore }) })()",
     ) {
         Ok(promise) => promise,
-        Err(e) => return judged(e, "view"),
+        Err(e) => return judged(e, "view").map(Some),
     };
-    if let Some(verdict) = finish(&promise, "view")? {
-        return Ok(verdict);
-    }
+    finish(&promise, "view")
+}
 
-    // What the view started without waiting for it: its pending jobs, and the
-    // timers of its first moments (a first drawing in an animation frame).
-    for _ in 0..100 {
-        while ctx.execute_pending_job() {}
-        match ctx.eval::<bool, _>("__check.fire(200)") {
-            Ok(true) => {}
-            Ok(false) => break,
-            Err(e) => return judged(e, "view"),
+/// How long the app may work at one thing, and all of a try together when the
+/// caller does not say (`input.check.most`), in milliseconds. An endless loop
+/// burns the fuel of a run in little over a second, and the report with it.
+const BUSY: u128 = 700;
+const MOST: u128 = 6000;
+const STILL_BUSY: &str = "the app did not stop working on this, as with an endless loop";
+
+/// Ends work of the app that does not end by itself.
+#[derive(Clone)]
+struct Watch {
+    started: std::time::Instant,
+    most: std::rc::Rc<std::cell::Cell<u128>>,
+    /// When the work that is going on began.
+    since: std::rc::Rc<std::cell::Cell<std::time::Instant>>,
+    stopped: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl Watch {
+    fn over(&self) -> bool {
+        self.started.elapsed().as_millis() > self.most.get()
+    }
+    fn over_since(&self, most: u128) -> bool {
+        self.since.get().elapsed().as_millis() > most || self.over()
+    }
+    fn busy(&self) -> bool {
+        self.over_since(BUSY)
+    }
+}
+
+/// Takes the steps of `input.check.steps` in an app, and returns the report of
+/// `appTrySteps.js` as JSON. `try.js` says what is to be done next, in `desk`;
+/// each time the app is opened it gets a context of its own.
+fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Result<String, String> {
+    let ours = |ctx: &rquickjs::Ctx<'_>, e| describe(ctx, e, "the try");
+    let most = desk.with(|ctx| -> Result<_, String> {
+        let globals = ctx.globals();
+        let answers = module(&ctx, "answers", of_input(&ctx, "answers")?)?;
+        let taker = module(&ctx, "steps", of_input(&ctx, "taker")?)?;
+        for (from, name, global) in [
+            (&answers, "checkHost", "__checkHost"),
+            (&answers, "CHECK_NO_DATA_MESSAGE", "__checkNoData"),
+            (&taker, "TrySteps", "TrySteps"),
+        ] {
+            from.get::<_, rquickjs::Value>(name)
+                .and_then(|value| globals.set(global, value))
+                .map_err(|e| ours(&ctx, e))?;
+        }
+        ctx.eval::<(), _>(TRY).map_err(|e| ours(&ctx, e))?;
+        ctx.eval::<Option<f64>, _>("__atomic.check.most")
+            .map_err(|e| ours(&ctx, e))
+    })?;
+
+    let now = std::time::Instant::now();
+    let watch = Watch {
+        started: now,
+        most: std::rc::Rc::new(std::cell::Cell::new(most.map_or(MOST, |most| most as u128))),
+        since: std::rc::Rc::new(std::cell::Cell::new(now)),
+        stopped: Default::default(),
+    };
+    let watching = watch.clone();
+    runtime.set_interrupt_handler(Some(Box::new(move || {
+        let busy = watching.busy();
+        if busy {
+            watching.stopped.set(true);
+        }
+        busy
+    })));
+    // Tells the desk that the app goes no further.
+    let tell = |what: &str| {
+        watch.stopped.set(false);
+        watch.since.set(std::time::Instant::now());
+        desk.with(|ctx| ctx.eval::<(), _>(what).map_err(|e| ours(&ctx, e)))
+    };
+
+    let mut page = None;
+    let mut opened = 0;
+    let mut late = false;
+    let mut silent = false;
+    loop {
+        watch.since.set(std::time::Instant::now());
+        let turn = desk.with(|ctx| {
+            // Only the report is left after a silence, and an app that never
+            // ends would keep it waiting.
+            let most = if silent { 20 } else { BUSY };
+            while !watch.over_since(most) && ctx.execute_pending_job() {}
+            match ctx.eval::<String, _>("__try.turn()") {
+                // The app was stopped in the middle of a timer.
+                Err(_) if watch.stopped.get() => {
+                    ctx.catch();
+                    Ok("on".to_string())
+                }
+                turn => turn.map_err(|e| ours(&ctx, e)),
+            }
+        })?;
+        match turn.as_str() {
+            "open" => {
+                opened += 1;
+                page = Some(open_page(runtime, desk, source, input, opened, &watch)?);
+            }
+            "on" => {}
+            report => {
+                drop(page);
+                return Ok(report.to_string());
+            }
+        }
+        if watch.over() {
+            if late {
+                return Err("the try did not end".into());
+            }
+            // A moment more, for the report.
+            late = true;
+            watch.most.set(watch.most.get() + 1000);
+            tell("__try.stop()")?;
+        } else if watch.busy() || watch.stopped.get() {
+            silent = true;
+            tell(&format!("__try.silent('{STILL_BUSY}')"))?;
         }
     }
+}
 
-    said("finished")
+/// Opens the app in a page of its own, for the `nth` time in a try.
+fn open_page(
+    runtime: &Runtime,
+    desk: &Context,
+    source: &str,
+    input: &str,
+    nth: usize,
+    watch: &Watch,
+) -> Result<Context, String> {
+    let hears = desk.with(|ctx| {
+        ctx.eval::<rquickjs::Object, _>("__try.newPage()")
+            .map(|page| rquickjs::Persistent::save(&ctx, page))
+            .map_err(|e| describe(&ctx, e, "the try"))
+    })?;
+    let context = Context::full(runtime).map_err(|e| e.to_string())?;
+    context.with(|ctx| {
+        let ours = |e| describe(&ctx, e, "the try");
+        // Chance is the same in every try, and other in each opening: apps
+        // make ids of it.
+        prepare(&ctx, &input.replacen('{', &format!("{{\"seed\":{nth},"), 1))?;
+        let hears = hears.restore(&ctx).map_err(ours)?;
+        ctx.globals().set("__desk", hears.clone()).map_err(ours)?;
+        let verdict = match open(&ctx, source.to_string()) {
+            _ if watch.stopped.get() => Some(format!(
+                "{{\"verdict\":\"could not tell\",\"message\":\"{STILL_BUSY}\"}}"
+            )),
+            verdict => verdict?,
+        };
+        let page: rquickjs::Object = ctx.globals().get("__check").map_err(ours)?;
+        watch.stopped.set(false);
+        watch.since.set(std::time::Instant::now());
+        hears
+            .get::<_, Function>("opened")
+            .and_then(|opened| opened.call::<_, ()>((page, verdict)))
+            .map_err(ours)
+    })?;
+    Ok(context)
 }
 
 /// Drives a promise to its end: `run` may be async.

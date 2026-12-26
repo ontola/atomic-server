@@ -1,5 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { readKnownPeers, upsertKnownPeer, writeKnownPeers } from './knownPeers';
+import {
+  connectedUnpaired,
+  readKnownPeers,
+  upsertKnownPeer,
+  writeKnownPeers,
+} from './knownPeers';
 
 // The default vitest environment here is `node`, so there is no localStorage.
 // A tiny in-memory stand-in keeps this dependency-free and lets a test drive
@@ -122,5 +127,30 @@ describe('knownPeers', () => {
     });
 
     expect(() => upsertKnownPeer(NODE_A)).not.toThrow();
+  });
+});
+
+describe('connectedUnpaired', () => {
+  const hex = (digit: string) => digit.repeat(64);
+  const peer = (digit: string, live = true) => ({
+    nodeId: `atomic:node:${hex(digit)}`,
+    live,
+  });
+
+  it('gives connected devices that were not paired here', () => {
+    const phone = peer('a');
+    const paired = [{ nodeId: `did:ad:node:${hex('B')}`, label: 'Tablet' }];
+
+    expect(
+      connectedUnpaired(
+        [phone, peer('b'), peer('c', false), peer('d')],
+        paired,
+        hex('d'),
+      ),
+    ).toEqual([phone]);
+  });
+
+  it('gives nothing without a report', () => {
+    expect(connectedUnpaired(undefined, [], null)).toEqual([]);
   });
 });

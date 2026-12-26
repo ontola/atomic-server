@@ -12,6 +12,7 @@ import {
   openSubject,
   SERVER_URL,
   timestamp,
+  typeInSearch,
 } from './test-utils';
 
 const chatInput = (page: Page) => page.getByLabel('Chat input');
@@ -125,6 +126,24 @@ test.describe('conversations', () => {
     const reply = `Hi Alice ${timestamp()}`;
     await send(bob, reply);
     await expect(page.getByText(reply)).toBeVisible({ timeout: 30_000 });
+
+    // A conversation is stored as a drive, but picking it in ⌘K only opens it.
+    const conversationUrl = page.url();
+    const drive = await page.evaluate(() => window.store.getDrive());
+    const bobName = await page.evaluate(
+      async subject => (await window.store.getResource(subject)).title,
+      bobSubject,
+    );
+    await openSubject(page, drive!);
+    await typeInSearch(page, bobName);
+    const palette = page.getByTestId('overlay-panel');
+    const hit = palette.locator('[data-index]').filter({ hasText: bobName });
+    await expect(hit).toHaveCount(1);
+    await expect(palette.getByText('Switch to this drive')).toHaveCount(0);
+    await hit.click();
+    await expect(page).toHaveURL(conversationUrl);
+    await expect(page.getByText(reply)).toBeVisible({ timeout: 30_000 });
+    expect(await page.evaluate(() => window.store.getDrive())).toBe(drive);
 
     await bobContext.close();
   });
