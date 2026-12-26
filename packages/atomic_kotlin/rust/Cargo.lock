@@ -282,7 +282,7 @@ dependencies = [
 
 [[package]]
 name = "atomic_lib"
-version = "0.42.4"
+version = "0.42.5"
 dependencies = [
  "anyhow",
  "argon2",
