@@ -4,7 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- An app can go full screen in the desktop app too. Before, that was refused there.
+- When the assistant tries an app, an app that shows new rows as soon as they are saved no longer counts as broken, and a message such as "Oma saved" no longer counts as proof that Oma is still there after opening the app again. A button that appears a moment later is found. A try takes two minutes at most, and **Stop** in the chat stops it.
+- A model in Ollama keeps enough room for its answer in a long chat. When a model cannot even read the assistant's instructions, such as one with a context of 8k or 16k, the chat says so. Before, it answered without having seen them.
+- In a long reply, the assistant still knows which scripts it ran, so it does not add the same rows twice.
 - When an app the assistant makes looks bare because its styles reach nothing, the assistant hears that, with the likely cause. The same goes for code that uses `eval`: it now hears that this does not work and what to do instead, not a message about a security policy.
 - An app can keep a number, yes or no, or a list as a personal setting (`store.ui.setPreference`), not just text. If a setting cannot be kept, the error says why.
 - A new app that you make yourself with **New app** no longer lists the saved views of its table as if they were rows. Apps the assistant makes do not either.
