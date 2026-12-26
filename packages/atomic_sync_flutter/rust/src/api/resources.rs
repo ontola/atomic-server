@@ -1741,6 +1741,35 @@ mod tests {
         assert!(!rows[0]["snapshot"].as_str().unwrap().is_empty());
     }
 
+    /// The page with the AI tools needs a default ontology in the drive, also
+    /// in one this library made.
+    #[tokio::test]
+    async fn a_drive_gets_its_default_ontology_on_a_handle_and_the_default_store() {
+        let _guard = crate::api::simple::tests::PRIVATE_DRIVE.lock().await;
+        let shared = shared_drive().await.to_string();
+        let own = open(&temp_dir("ontology")).await;
+        let home = own.setup("Builder".into()).await.unwrap().drive;
+        let house = own.new_drive("House".into()).await.unwrap();
+        let default = AtomicStore::default_store().unwrap();
+        for (store, drive) in [(&own, home), (&own, house), (&default, shared)] {
+            let args = serde_json::json!([drive]).to_string();
+            let method = "ensureDefaultOntology".to_string();
+            let answer = if store.on_default_store() {
+                crate::api::embed::embed_call(method, args).await
+            } else {
+                store.embed_call(method, args).await
+            };
+            let ontology: String = serde_json::from_str(&answer.unwrap()).unwrap();
+            let read = store.db.get_resource(&drive.as_str().into()).await.unwrap();
+            assert_eq!(
+                read.get(urls::DEFAULT_ONTOLOGY).unwrap().to_string(),
+                ontology
+            );
+            let made = store.db.get_resource(&ontology.as_str().into()).await.unwrap();
+            assert!(made.has_class(urls::ONTOLOGY));
+        }
+    }
+
     /// A document made from a template keeps its text when the app then
     /// sets its own properties on it (for example a kind and an author).
     #[tokio::test]

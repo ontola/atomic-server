@@ -23,7 +23,8 @@
 //! - [`chat_rooms`]: the chat of a meeting or chat room (`ChatLog` entries): read, send.
 //! - [`conversations`]: end-to-end encrypted conversations: list, read, send.
 //! - [`context`]: a resource as plain text, to hand to an AI.
-//! - [`create`]: a new resource of a class in a drive (the "New" buttons).
+//! - [`create`]: a new resource of a class in a drive (the "New" buttons), and
+//!   the drive's default ontology.
 //! - [`move_resource`]: drag and drop in the drive tree: re-parent and reorder.
 //! - [`notifications`]: the Inbox of the private drive: list, mark read.
 //! - [`files`]: upload a file (a blob and its `File`) and read its bytes.

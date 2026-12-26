@@ -297,6 +297,7 @@ class WebViewToolBridge implements WebToolBridge, ReviewableBridge {
   /// The drive the tools work on (its subject); empty while unknown.
   final Future<String> Function() drive;
 
+  Future<ChannelToolBridge>? _opening;
   ChannelToolBridge? _bridge;
   WarmPage? _page;
   bool _closed = false;
@@ -306,10 +307,26 @@ class WebViewToolBridge implements WebToolBridge, ReviewableBridge {
   static Future<WarmPage> Function(
       Uri url, void Function(String message) onMessage)? pageFactory;
 
-  Future<ChannelToolBridge> _open() async {
-    final started = _bridge;
-    if (started != null) return started;
+  /// One page, also for calls that come while it is made (an answer asks for
+  /// the tools and the prompt at once). A failure is not kept.
+  Future<ChannelToolBridge> _open() =>
+      _opening ??= _openPage().catchError((Object e, StackTrace st) {
+        _opening = null;
+        return Future<ChannelToolBridge>.error(e, st);
+      });
+
+  Future<ChannelToolBridge> _openPage() async {
     final driveSubject = await drive();
+    // The page puts the classes of an app or a table in the drive's default
+    // ontology and does not make one. Before the page reads the drive.
+    if (driveSubject.isNotEmpty) {
+      try {
+        await api.embedCall(
+            'ensureDefaultOntology', jsonEncode([driveSubject]));
+      } catch (e) {
+        debugPrint('[ai] no default ontology for $driveSubject: $e');
+      }
+    }
     final factory = pageFactory;
     final Uri url;
     if (factory == null) {
@@ -408,5 +425,6 @@ class WebViewToolBridge implements WebToolBridge, ReviewableBridge {
     _page?.release();
     _page = null;
     _bridge = null;
+    _opening = null;
   }
 }

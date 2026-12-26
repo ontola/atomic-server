@@ -578,6 +578,8 @@ class _FakePage implements WarmPage {
     void answer(String payload) => _send(jsonEncode(
         {'method': 'aiResult', 'callId': id, 'ok': true, 'payload': payload}));
     switch (m[2]) {
+      case 'tools':
+        answer('[]');
       case 'prompt':
         answer('prompt of the page');
       case 'run':

@@ -754,6 +754,17 @@ impl EmbedHost {
                     _ => Json::Null,
                 }
             }
+            // `ensureDefaultOntology(drive)`: asked by the app before it opens
+            // the page with the AI tools, which put the classes of an app or a
+            // table there. Answers its subject, or null.
+            "ensureDefaultOntology" => json!(super::create::ensure_default_ontology(
+                &self.node,
+                &InBackground(self.pusher.clone()),
+                &self.profiles,
+                str_arg(&args, 0)?,
+            )
+            .await
+            .map_err(err)?),
             // `setAppAgent(drive, app, secret)`: hands the app's key to this
             // node. Answers `{ agent, createdAt }`, never the secret.
             "setAppAgent" => {
