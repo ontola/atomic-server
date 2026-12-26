@@ -1038,18 +1038,22 @@ async fn net_fetch_cannot_carry_a_key_grant() {
 #[actix_rt::test]
 async fn a_spent_write_budget_ends_the_slice_and_the_run_goes_on() {
     let mut setup = setup("background_budget", "once").await;
-    // Three writes a minute, for the person and for what runs as them alike:
-    // turning it on is the first.
-    setup.fixture.appstate.write_rate_limiter =
-        std::sync::Arc::new(crate::rate_limit::WriteRateLimiter::new(3, 0));
-    ask(&setup, "enable", json!({})).await;
+    let (_, state) = ask(&setup, "enable", json!({})).await;
     script(
         &setup,
         json!([{ "op": "create" }, { "op": "create" }, { "op": "create" }, { "op": "create" }]),
     )
     .await;
+    // Three writes a minute, for the person and for what runs as them alike:
+    // the person makes the first.
+    let limiter = std::sync::Arc::new(crate::rate_limit::WriteRateLimiter::new(3, 0));
+    setup.fixture.appstate.write_rate_limiter = limiter.clone();
     let before = atomic_lib::utils::now();
+    limiter
+        .check(state["actor"].as_str().unwrap(), false)
+        .unwrap();
     assert!(slice(&setup).await, "the run goes on");
+    let after = atomic_lib::utils::now();
     assert_eq!(made(&setup).await, 2);
     let (_, state) = ask(&setup, "state", json!({})).await;
     assert!(state["lastError"].is_null(), "{state}");
@@ -1057,9 +1061,11 @@ async fn a_spent_write_budget_ends_the_slice_and_the_run_goes_on() {
     let steps = state["result"]["steps"].as_array().unwrap();
     assert!(refused(&steps[2], "rate-limited"), "{state}");
     assert!(refused(&steps[3], "rate-limited"), "{state}");
-    // Not at once: when the budget has a write again (20 s at 3 a minute).
-    let wait = state["nextRunAt"].as_i64().unwrap() - before;
-    assert!((10_000..=30_000).contains(&wait), "{wait}: {state}");
+    // Not at once: when the budget has a write again, 20 s after the first at
+    // 3 a minute. How long the slice took is in between.
+    let next = state["nextRunAt"].as_i64().unwrap();
+    assert!(next >= before + 20_000, "{before}: {state}");
+    assert!(next <= after + 21_000, "{after}: {state}");
     // And until then it is a run that is not done, not an idle one.
     assert_eq!(state["queued"], true, "{state}");
 }
