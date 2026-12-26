@@ -1,11 +1,14 @@
 import type { JSX, ReactNode } from 'react';
 import {
+  canonicalizeScheme,
   isAtomicIdentifier,
   isNotFound,
   isServerUnreachable,
   isTransportError,
   useStore,
 } from '@tomic/react';
+import { hintedDrive } from '../components/BreadCrumbs';
+import { useTaskTimer } from '../components/MyTasks/TaskTimerControl';
 import { Spinner } from '../components/Spinner';
 import {
   VaultRestoreAction,
@@ -55,7 +58,14 @@ export function DriveUnavailable({
   const hasBackup = canRecover && canRestoreFromVault(driveVault);
   const unreachable = isTransportError(error);
   const missing = isNotFound(error) && isAtomicIdentifier(subject);
-  const { settling, retrying, retry } = useKeepRetrying(subject, {
+  const timer = useTaskTimer();
+  const timedIn =
+    timer && canonicalizeScheme(timer.task) === canonicalizeScheme(subject)
+      ? timer.drive
+      : undefined;
+  const { settling, retrying, retry, lookup } = useKeepRetrying(subject, {
+    // The current drive is only a guess: the page can be of another one.
+    drive: timedIn ?? hintedDrive(subject) ?? store.getDrive(),
     // A restore writes the drive piece by piece: don't open half of it.
     enabled:
       route !== 'checking' &&
@@ -105,7 +115,33 @@ export function DriveUnavailable({
       ];
     }
 
-    if (unreachable) {
+    // What the app heard when it looked for the page.
+    if (lookup === 'deleted') {
+      return ['This page no longer exists', 'It was deleted on this device.'];
+    }
+
+    if (lookup === 'refused') {
+      return [
+        'This account does not have access',
+        'You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you.',
+      ];
+    }
+
+    if (lookup === 'notFound') {
+      return [
+        'This page could not be found',
+        'It is not on this device, and the server does not have it either. It may have been deleted.',
+      ];
+    }
+
+    if (lookup === 'noServer') {
+      return [
+        'This page could not be found',
+        'It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it.',
+      ];
+    }
+
+    if (unreachable || lookup === 'unreachable') {
       return [
         'The server did not answer',
         'This page is not stored on this device, and its server could not be reached. The app keeps trying, and the page opens as soon as the server answers.',

@@ -26,11 +26,15 @@
 //! [`AgentProfiles`] instead: the profile the connected server has, in memory
 //! only, never written to the store (this device did not sign or verify it).
 //!
+//! A page that is not here: when the page shows that it cannot open a resource
+//! it asks for it (`fetchMissing`), and only then a server is asked. The other
+//! reads never wait on the network.
+//!
 //! Recents: the page says which resource it settled on (`opened`, with the
 //! drive the app shows it in), so one reached inside the page (a folder's
 //! child, a link, one just created) is in the app's Recents too.
 
-use super::{profiles::AgentProfiles, recents::RecentsIndex, LocalWritePusher};
+use super::{profiles::AgentProfiles, recents::RecentsIndex, LocalWritePusher, Lookup};
 use crate::{
     agents::ForAgent,
     db::app_agent::{AppAgent, AppAgentKey},
@@ -129,6 +133,49 @@ async fn read_many(store: &Db, profiles: &AgentProfiles, raws: &[String]) -> Vec
         }
     }
     rows
+}
+
+/// Looks for `raw` on the server of `drive`, the drive it is in as far as the
+/// page knows. Without a drive, or for one whose server this device does not
+/// know, on the server it is connected to. `None` for what is not looked up
+/// this way: a web address, an agent (see [`read_many`]), and a drive the
+/// page knows to be one, which comes with its content through sync.
+async fn fetch_missing(
+    store: &Db,
+    profiles: &AgentProfiles,
+    raw: &str,
+    drive: Option<&str>,
+) -> Result<Option<Lookup>, String> {
+    let subject = subject_of(store, raw);
+    let drive = drive.map(|d| subject_of(store, d));
+    let is_drive = drive
+        .as_ref()
+        .is_some_and(|d| d.pure_id() == subject.pure_id());
+    if !subject.is_did() || subject.is_agent_did() || is_drive {
+        return Ok(None);
+    }
+    if store.has_stored_resource(&subject) {
+        return Ok(Some(Lookup::Found));
+    }
+    // Deleted here: it must not come back by itself.
+    if crate::sync::tombstones::is_tombstoned(store, raw) {
+        return Ok(Some(Lookup::Deleted));
+    }
+    let mut server = None;
+    let mut no_server = false;
+    if let Some(drive) = drive {
+        server = crate::sync::outbox::Outbox::drive_server(store, drive.as_str()).map_err(err)?;
+        no_server = server.is_none() && store.has_stored_resource(&drive);
+    }
+    let answer = profiles
+        .fetch_missing(subject.as_str(), server.as_deref())
+        .await;
+    // A drive that came from another device can be on a server without this
+    // device having noted which, so the connected one is asked first.
+    Ok(Some(match answer {
+        Lookup::NotFound | Lookup::Unreachable if no_server => Lookup::NoServer,
+        answer => answer,
+    }))
 }
 
 async fn query(store: &Db, opts: &Json) -> Result<Json, String> {
@@ -585,6 +632,11 @@ impl EmbedHost {
             "getResourcesWithSnapshots" => {
                 json!(read_many(store, &self.profiles, &strings(&args, 0)).await)
             }
+            // `fetchMissing(subject, drive?)`: a [`Lookup`], or null.
+            "fetchMissing" => {
+                let drive = args.get(1).and_then(Json::as_str).filter(|d| !d.is_empty());
+                json!(fetch_missing(store, &self.profiles, str_arg(&args, 0)?, drive).await?)
+            }
             "getLoroSnapshot" => json!(store
                 .get_loro_snapshot(&subject_of(store, str_arg(&args, 0)?))
                 .map(|b| b64(&b))),
@@ -811,6 +863,143 @@ mod tests {
             ask(&host(&d), "opened", json!(["x", d.drive])).await,
             json!(false)
         );
+    }
+
+    /// A server with one page, and which servers were asked for what.
+    struct OneServer {
+        store: Db,
+        answer: Lookup,
+        asked: std::sync::Mutex<Vec<(String, Option<String>)>>,
+    }
+
+    #[async_trait::async_trait]
+    impl crate::host::AgentProfileFetcher for OneServer {
+        async fn fetch_agent_resource(&self, _: &str) -> Option<String> {
+            None
+        }
+
+        async fn fetch_missing(&self, subject: &str, server: Option<&str>) -> Lookup {
+            let asked = (subject.to_string(), server.map(str::to_string));
+            self.asked.lock().unwrap().push(asked);
+            if self.answer == Lookup::Found {
+                let mut page = Resource::new(subject.to_string());
+                page.set_unsafe(urls::NAME.into(), crate::Value::String("Far".into()))
+                    .unwrap();
+                let state = page.build_state_doc().unwrap().export_snapshot();
+                crate::sync::ws_apply::apply_state_update(&self.store, subject, &state)
+                    .await
+                    .unwrap();
+            }
+            self.answer
+        }
+    }
+
+    fn with_server(d: &Device, answer: Lookup) -> (Arc<OneServer>, EmbedHost) {
+        let server = Arc::new(OneServer {
+            store: d.store.clone(),
+            answer,
+            asked: Default::default(),
+        });
+        let profiles = AgentProfiles::new(server.clone());
+        let host = EmbedHost::new(d.node.clone(), Arc::new(NoPush), profiles);
+        (server, host)
+    }
+
+    #[tokio::test]
+    async fn a_missing_page_is_asked_of_its_drives_server_and_then_opens() {
+        use crate::sync::outbox::Outbox;
+        let d = Device::new().await;
+        let (page, far) = ("atomic:far-page", "atomic:far-drive");
+        let theirs = "https://team.example";
+        Outbox::confirm_server(&d.store, far, theirs, true)
+            .await
+            .unwrap();
+        let (server, h) = with_server(&d, Lookup::Found);
+
+        // A read alone asks no server.
+        let read = json!([[page]]);
+        let rows = ask(&h, "getResourcesWithSnapshots", read.clone()).await;
+        assert!(rows[0]["jsonAd"].is_null());
+        assert!(server.asked.lock().unwrap().is_empty());
+
+        assert_eq!(ask(&h, "fetchMissing", json!([page, far])).await, "found");
+        let rows = ask(&h, "getResourcesWithSnapshots", read).await;
+        assert!(rows[0]["jsonAd"].as_str().unwrap().contains("Far"));
+        // Here now, so not asked again.
+        assert_eq!(ask(&h, "fetchMissing", json!([page, far])).await, "found");
+        assert_eq!(
+            *server.asked.lock().unwrap(),
+            [(page.to_string(), Some(theirs.to_string()))]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_page_hears_why_a_missing_resource_stays_away() {
+        let d = Device::new().await;
+        let page = "atomic:far-page";
+        for (answer, said) in [
+            (Lookup::NotFound, "notFound"),
+            (Lookup::Refused, "refused"),
+            (Lookup::Unreachable, "unreachable"),
+        ] {
+            let (server, h) = with_server(&d, answer);
+            // No drive, or one this device knows nothing of: the server it is
+            // connected to.
+            for args in [json!([page]), json!([page, "atomic:unknown-drive"])] {
+                assert_eq!(ask(&h, "fetchMissing", args).await, said);
+            }
+            let asked = server.asked.lock().unwrap().clone();
+            assert_eq!(asked, vec![(page.to_string(), None); 2]);
+        }
+    }
+
+    /// This device holds the drive and has not noted a server for it.
+    #[tokio::test]
+    async fn a_drive_without_a_known_server_is_asked_of_the_connected_one() {
+        let d = Device::new().await;
+        for (answer, said) in [
+            (Lookup::NotFound, "noServer"),
+            (Lookup::Unreachable, "noServer"),
+            (Lookup::Refused, "refused"),
+            (Lookup::Found, "found"),
+        ] {
+            let (server, h) = with_server(&d, answer);
+            let args = json!(["atomic:far-page", d.drive]);
+            assert_eq!(ask(&h, "fetchMissing", args).await, said);
+            assert_eq!(server.asked.lock().unwrap()[0].1, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn no_server_is_asked_for_what_is_deleted_here() {
+        let d = Device::new().await;
+        let (server, h) = with_server(&d, Lookup::Found);
+        let gone = d
+            .store
+            .create_resource(urls::FOLDER, &d.drive, "Gone", None)
+            .await
+            .unwrap();
+        d.store
+            .remove_resource(&gone.as_str().into())
+            .await
+            .unwrap();
+        crate::sync::tombstones::record_tombstone(&d.store, &gone);
+        assert_eq!(
+            ask(&h, "fetchMissing", json!([gone, d.drive])).await,
+            "deleted"
+        );
+        assert!(!d.store.has_stored_resource(&gone.as_str().into()));
+
+        let agent = crate::agents::Agent::new(None).unwrap().subject.to_string();
+        for (other, drive) in [
+            ("https://elsewhere.example/page", None),
+            (agent.as_str(), None),
+            ("atomic:a-drive", Some("atomic:a-drive")),
+        ] {
+            let answer = ask(&h, "fetchMissing", json!([other, drive])).await;
+            assert_eq!(answer, Json::Null, "{other}");
+        }
+        assert!(server.asked.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

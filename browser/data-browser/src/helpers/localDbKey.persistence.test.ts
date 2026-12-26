@@ -23,6 +23,7 @@ import {
   getOrCreateSessionDbKey,
   getSessionDbKey,
   hasWrappedDbKey,
+  restoreSessionDbKey,
   trackDbKeySignIn,
   waitForSessionDbKey,
   wrapDbKey,
@@ -140,6 +141,29 @@ describe('persistent local database keys', () => {
     expect(await ensureDbKeyOnSignIn(subject, credentials, withWasm)).toEqual(
       legacyKey,
     );
+  });
+
+  it('opens a kept account’s database again without its secret', async () => {
+    const key = await ensureDbKeyOnSignIn(subject, credentials, withWasm);
+    await clearSessionDbKeys();
+    const restore = (proof?: string) =>
+      restoreSessionDbKey(subject, proof, withWasm);
+
+    expect(await restore()).toBe(false);
+    expect(await restore(otherCredentials.vaultProof)).toBe(false);
+    expect(await hasWrappedDbKey(subject)).toBe(true);
+    expect(await restore(credentials.vaultProof)).toBe(true);
+    expect(await getSessionDbKey(subject)).toEqual(key);
+  });
+
+  it('keeps the session keys of the accounts kept on this device', async () => {
+    const leaving = 'did:ad:agent:signing-out';
+    const key = await ensureDbKeyOnSignIn(subject, credentials, withWasm);
+    await ensureDbKeyOnSignIn(leaving, otherCredentials, withWasm);
+    await clearSessionDbKeys([subject]);
+
+    expect(await getSessionDbKey(subject)).toEqual(key);
+    expect(await getSessionDbKey(leaving)).toBeUndefined();
   });
 
   it('does not hand the key to a different secret', async () => {

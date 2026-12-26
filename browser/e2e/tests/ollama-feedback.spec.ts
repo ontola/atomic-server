@@ -57,6 +57,8 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
           ? {
               models: [
                 { name: 'nomic-embed-text', model: 'nomic-embed-text' },
+                // First by name, but it cannot use tools.
+                { name: 'gemma:test', model: 'gemma:test' },
                 { name: 'qwen:test', model: 'qwen:test' },
               ],
             }
@@ -64,7 +66,16 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
       });
     }
 
-    if (path === '/api/show') return route.fulfill({ json: {} });
+    if (path === '/api/show') {
+      const { model } = route.request().postDataJSON();
+
+      return route.fulfill({
+        json: {
+          capabilities:
+            model === 'qwen:test' ? ['completion', 'tools'] : ['completion'],
+        },
+      });
+    }
 
     const body = route.request().postDataJSON();
     chatModels.push(body.model);
@@ -85,6 +96,9 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
   // An atomic.place account with AI: it must not take over from Ollama.
   await page.route('https://portal.example/api/**', route => {
     const path = new URL(route.request().url()).pathname;
+    // An account without an identity: no backup and no link.
+    if (path === '/api/recovery-secret') return route.fulfill({ status: 204 });
+    if (path === '/api/agent-link') return route.fulfill({ json: null });
 
     return route.fulfill({
       json:
@@ -152,7 +166,10 @@ test('one click on Ollama in the settings is enough to chat with it', async ({
   await page.goto(drive);
   await sendChatMessage(page, 'Hello');
   const sidebar = page.getByTestId('ai-sidebar');
-  await expect(sidebar.getByText(REPLY)).toBeVisible();
+  // Not the whole sidebar: the mocked title of the chat is the same text.
+  await expect(
+    sidebar.getByTestId('ai-message-text').getByText(REPLY),
+  ).toBeVisible();
   await expect(
     sidebar.getByRole('button', { name: 'AI settings' }),
   ).toHaveCount(0);

@@ -48,6 +48,8 @@ export async function loadAppCode(
   store: Store,
   app: string,
   drive: string,
+  /** The store client a frame that comes with its code gets. */
+  client = VIEW_CLIENT_SOURCE,
 ): Promise<AppCode | NoAppCode> {
   const entrypoint = await entrypointOf(store, app, drive).catch(e => {
     console.warn(/* @wc-ignore */ 'Could not read the entry point of', app, e);
@@ -62,7 +64,7 @@ export async function loadAppCode(
     // on every visit. A packaged one's code comes from the server, except on
     // a drive that no server holds.
     return entrypoint !== app || store.noServer || store.isUnhostedDrive(drive)
-      ? await localCode(store, app, drive, entrypoint)
+      ? await localCode(store, app, drive, entrypoint, client)
       : await servedCode(store, drive, entrypoint);
   } catch (e) {
     return { problem: (e as Error).message };
@@ -98,6 +100,7 @@ async function localCode(
   app: string,
   drive: string,
   entrypoint: string,
+  client: string,
 ): Promise<AppCode | NoAppCode> {
   // An Installation's code is on its Release, a drive app's on its script.
   const packaged = entrypoint === app;
@@ -127,7 +130,7 @@ async function localCode(
     ...code,
     srcDoc: appFrameDocument({
       source,
-      client: VIEW_CLIENT_SOURCE,
+      client,
       nonce: newFrameNonce(),
     }),
   };

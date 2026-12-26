@@ -15,8 +15,9 @@ import { Agent } from '@tomic/lib';
 import { buildTheme } from '../../styling';
 
 const state = vi.hoisted(() => ({
-  dockable: true,
-  setSideBarLocked: vi.fn(),
+  identity: { status: 'none' } as { status: string; agent?: string },
+  /** The account has another identity than the one held here. */
+  choice: false,
   portal: 'https://portal.example',
   hosted: false,
   unavailable: false,
@@ -30,6 +31,8 @@ const state = vi.hoisted(() => ({
   accountReady: vi.fn(),
   connectHosted: vi.fn(),
   recovery: vi.fn(),
+  kept: [] as { subject: string; details?: { name: string } }[],
+  switchTo: vi.fn(async () => true),
   account: null as { email: string } | null,
   hasData: true,
   drive: 'did:ad:home',
@@ -81,8 +84,6 @@ vi.mock('@tomic/react', async original => ({
 }));
 vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({
-    sideBarDockable: state.dockable,
-    setSideBarLocked: state.setSideBarLocked,
     baseURL: 'https://node.example',
     setAgent: state.setAgent,
     setDrive: state.setDrive,
@@ -93,6 +94,16 @@ vi.mock('../../helpers/AppSettings', () => ({
 vi.mock('../../hooks/useNavigateWithTransition', () => ({
   useNavigateWithTransition: () => state.navigate,
 }));
+vi.mock('../../hooks/useKeptAccounts', () => ({
+  useKeptAccounts: () => ({
+    accounts: state.kept,
+    busy: false,
+    switchTo: state.switchTo,
+  }),
+}));
+vi.mock('../../helpers/accountSwitch', () => ({
+  listKeptAccounts: async () => state.kept,
+}));
 vi.mock('../../hooks/useWelcomeLayoutEffect', () => ({
   useWelcomeLayoutEffect: () => undefined,
 }));
@@ -102,7 +113,7 @@ vi.mock('../../helpers/managed', () => ({
   logoutManagedSession: vi.fn(),
 }));
 vi.mock('../../helpers/managed/signOut', () => ({
-  endAccountSession: () => logoutManagedSession(),
+  endAccountSession: async () => logoutManagedSession(),
 }));
 vi.mock('../../helpers/managed/cloudSync', () => ({
   getAccountServiceUrl: () => state.portal,
@@ -137,16 +148,11 @@ vi.mock('../../helpers/managed/recovery', () => ({
   unlockMethods: () => state.methods,
   unlockBackup: () => promptForPasskey('get', {}),
   secretAccountConflict: (
-    stored: { owner_email: string; agent_subject: string } | null,
+    email: string,
+    accountAgent: string,
     secretAgent: string,
   ) =>
-    stored && stored.agent_subject !== secretAgent
-      ? {
-          email: stored.owner_email,
-          accountAgent: stored.agent_subject,
-          secretAgent,
-        }
-      : null,
+    accountAgent === secretAgent ? null : { email, accountAgent, secretAgent },
 }));
 // The tests sign in with placeholder secrets; Agent.fromSecret is stubbed below.
 vi.mock('../../helpers/verifyAgentSecret', async original => ({
@@ -159,6 +165,10 @@ vi.mock('../../helpers/managed/vaultAutoBackup', () => ({
   restoreListedDrives: state.restoreListed,
 }));
 vi.mock('../../helpers/managed/reconcile', () => ({
+  accountIdentity: async () => state.identity,
+  accountHasIdentity: async () => state.identity.status !== 'none',
+  evaluateIdentityReconciliation: async () => ({ ok: !state.choice }),
+  needsIdentityChoice: (result: { ok: boolean }) => !result.ok,
   connectHostedDrive: state.connectHosted,
   shortDid: (subject: string) => subject,
 }));
@@ -272,7 +282,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.portal = 'https://portal.example';
   state.hosted = false;
-  state.dockable = true;
+  state.kept = [];
+  state.identity = { status: 'none' };
+  state.choice = false;
   state.unavailable = false;
   state.startLocalIdentity.mockResolvedValue({
     agent: { subject: 'did:ad:agent:new' },
@@ -342,16 +354,57 @@ it('starts with a real local identity and lands on the Start here document of th
   expect(state.nudge).not.toHaveBeenCalled();
 });
 
-it('starts in the menu where the sidebar is a drawer', async () => {
-  state.dockable = false;
+// Joep's phone, 25 Dec 2026: signed in on the website, then Get started in the
+// app made a new identity that carried his address and had none of his drives.
+it.each(['backup', 'linked', 'unknown'])(
+  'opens the account instead of making a new identity when signed in (identity: %s)',
+  async status => {
+    state.agent = { subject: undefined };
+    state.account = { email: 'robin@example.com' };
+    state.identity = { status, agent: 'did:ad:agent:robin' };
+    await show();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+    });
+    expect(state.startLocalIdentity).not.toHaveBeenCalled();
+    expect(state.setAgent).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Get started' })).toBeNull();
+  },
+);
+
+it('stays on the sign-in step when the account has another identity than this browser', async () => {
+  state.account = { email: 'robin@example.com' };
+  state.choice = true;
+  await show();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  });
+  expect(await screen.findByText('Continue where you started')).toBeTruthy();
+  expect(state.navigate).not.toHaveBeenCalled();
+});
+
+it('starts with a new identity when the account has none yet', async () => {
+  state.account = { email: 'robin@example.com' };
   await show();
   await act(async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
   });
-  expect(state.navigate).toHaveBeenCalledWith(
-    '/app/show?subject=did:ad:welcome',
-  );
-  expect(state.setSideBarLocked).toHaveBeenCalledWith(true);
+  expect(state.startLocalIdentity).toHaveBeenCalledOnce();
+});
+
+it('lets someone sign out of an account whose identity is elsewhere, to start anew', async () => {
+  state.agent = { subject: undefined };
+  state.account = { email: 'robin@example.com' };
+  state.identity = { status: 'linked', agent: 'did:ad:agent:robin' };
+  await show();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }));
+  });
+  await screen.findByText('Continue where you started');
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+  });
+  expect(screen.getByRole('button', { name: 'Get started' })).toBeTruthy();
 });
 
 it('opens the personal drive when the welcome drive cannot be made', async () => {
@@ -403,6 +456,23 @@ it('opens settings requests directly at unlock', async () => {
   expect(screen.getByLabelText('Agent secret')).toBeTruthy();
 });
 
+it('opens an account kept on this device with one click, and asks for another one to sign in', async () => {
+  state.kept = [{ subject: 'did:ad:agent:kept', details: { name: 'Work' } }];
+  // Without a session, the backup cached here is the kept account's own.
+  state.recovery.mockResolvedValue({
+    agent_subject: 'atomic:agent:kept',
+    owner_email: 'work@example.com',
+  });
+  await show('?step=signin');
+
+  await waitFor(() =>
+    expect(screen.getByText('or sign in to another account')).toBeTruthy(),
+  );
+  expect(screen.queryByText('work@example.com')).toBeNull();
+  expect(screen.getByLabelText('Agent secret')).toBeTruthy();
+  fireEvent.click(screen.getByTitle('Switch to Work'));
+  expect(state.switchTo).toHaveBeenCalledWith('did:ad:agent:kept');
+});
 it('preserves private-drive unlock', async () => {
   await show('?next=did%3Aad%3Ashared');
   expect(
@@ -1263,10 +1333,7 @@ it('restores no listed drives when the home itself did not come back', async () 
 
 const pasteOtherAgentsSecret = async () => {
   state.account = { email: 'joep@ontola.io' };
-  state.recovery.mockResolvedValue({
-    owner_email: 'joep@ontola.io',
-    agent_subject: 'did:ad:agent:account',
-  });
+  state.identity = { status: 'linked', agent: 'did:ad:agent:account' };
   await show('?return_to=agent');
   await act(async () => {
     fireEvent.input(screen.getByLabelText('Agent secret'), {
@@ -1309,10 +1376,8 @@ it('signs out of the account only once the user picks the secret', async () => {
 });
 
 it('signs in without asking when the secret is the account agent', async () => {
-  state.recovery.mockResolvedValue({
-    owner_email: 'joep@ontola.io',
-    agent_subject: 'did:ad:agent:test',
-  });
+  state.account = { email: 'joep@ontola.io' };
+  state.identity = { status: 'linked', agent: 'did:ad:agent:test' };
   await show('?return_to=agent');
   await act(async () => {
     fireEvent.input(screen.getByLabelText('Agent secret'), {

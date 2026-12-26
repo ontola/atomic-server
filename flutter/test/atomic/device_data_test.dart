@@ -51,6 +51,7 @@ void main() {
       'atomic_agent_secret': 'mine',
       'atomic_previous_secrets': '["older"]',
       'openrouter_api_key': 'key',
+      'atomic_account_secrets': '{"b":{"session":"x"}}',
     });
     SharedPreferences.setMockInitialValues(
         {'atomic_server_url': 'https://s.example', 'atomic_drive': 'did:ad:a'});

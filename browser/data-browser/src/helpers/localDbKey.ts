@@ -497,15 +497,61 @@ export async function ensureDbKeyOnSignIn(
 }
 
 /**
- * Sign-out: delete every session-key record (any agent, since sign-out ends
- * whichever session was active). Wrapped records stay, so each agent's cache
+ * Put an agent's session key in place without its secret, from the vault
+ * proof stored beside its keypair: how a kept account opens its database again
+ * after a switch. False when only a sign-in can open it (no proof, or a legacy
+ * v1 record alone). Never discards a record, unlike a sign-in, which can
+ * replace it. Throws when the wasm bundle did not load.
+ */
+export async function restoreSessionDbKey(
+  agentSubject: string,
+  vaultProof: string | undefined,
+  loadWrapOps: () => Promise<DbKeyWrapOps> = loadDefaultWrapOps,
+): Promise<boolean> {
+  // Without a wrapped copy there is no earlier database to lose.
+  if (
+    (await getSessionDbKey(agentSubject)) ||
+    !(await hasWrappedDbKey(agentSubject))
+  )
+    return true;
+
+  const fingerprint = await agentDbFingerprint(agentSubject);
+  const record = (await get(WRAPPED_KEY_V2_PREFIX + fingerprint)) as
+    | WrappedDbKeyRecordV2
+    | undefined;
+  if (!record || !vaultProof) return false;
+
+  const ops = await withTimeout(loadWrapOps(), WRAP_OPS_LOAD_TIMEOUT_MS);
+
+  try {
+    const dbKey = ops.unwrap(record.envelope, decodeVaultProof(vaultProof));
+    if (dbKey.length !== DB_KEY_BYTES) return false;
+    await set(SESSION_KEY_PREFIX + fingerprint, dbKey);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sign-out: delete the session-key records, except those of the accounts that
+ * stay on this device (`keep`). Wrapped records stay, so each agent's cache
  * becomes readable again on their next sign-in.
  */
-export async function clearSessionDbKeys(): Promise<void> {
+export async function clearSessionDbKeys(keep: string[] = []): Promise<void> {
+  // An insecure context has no encrypted databases, nor a way to name them.
+  if (keep.length && !globalThis.crypto?.subtle) return;
+
+  const kept = await Promise.all(keep.map(agentDbFingerprint));
   const allKeys = await keys();
 
   for (const key of allKeys) {
-    if (typeof key === 'string' && key.startsWith(SESSION_KEY_PREFIX)) {
+    if (
+      typeof key === 'string' &&
+      key.startsWith(SESSION_KEY_PREFIX) &&
+      !kept.includes(key.slice(SESSION_KEY_PREFIX.length))
+    ) {
       await del(key);
     }
   }

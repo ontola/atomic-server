@@ -267,10 +267,27 @@ What `createApp` makes is held to one list, `lib/tests/fixtures/app-create.json`
 the vitest of `plugin-app.ts` writes it, a server test compares `app create`
 with it resource by resource.
 
+**Being built.** An app says that it is not ready with `building-since`: when it
+was last worked on. `app create` always sets it, `app update` with a source
+renews it, and a check that is not `broken` takes it away. A person who opens
+the app meanwhile sees a loading screen, and after ten minutes without a
+renewal that building seems to have stopped. An app that was finished once
+never gets it again, so an update does not close it. The assistant in the app
+does the same (`setAppBuilding`), and writes 0 when its reply ends too early.
+So the first step is `app create` without a source.
+
+Not built: a table made with `create --class table --parent APP` is not in
+`(await store.getData()).tables`, as it is for the assistant (`addAppTable`).
+The source names it by its subject.
+
 **The check** (`app_check.rs`, `plugin-runtime/src/check.js`) opens the module
 in the embedded QuickJS with a small DOM and the real `viewClient.js`, answered
 by a store without data: no network, no secrets, no capabilities, 5 seconds,
-and the runtime's fuel and memory limits. An error counts as `broken` only when
+and the runtime's fuel and memory limits. That store (`checkHost` in
+`checkAnswers.js`) knows how the app's own tables are defined (`known_of` in
+`app.rs`, `readCheckedApp.ts` in the browser) and keeps what the app writes in
+memory. The browser's check also presses the buttons; here that would need the
+promise loop of `lib.rs` for every press, so it is not done. An error counts as `broken` only when
 nothing the stand-in lacks was touched before it. A name or a property that
 browsers have and the stand-in does not (`browser-names.txt`, generated from
 Chromium), a layout measure, or an answer the store made up turns the verdict

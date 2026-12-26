@@ -134,6 +134,14 @@ class ResourceView extends StatefulWidget {
     this.reassign = false,
   });
 
+  /// Has every page, also one being closed, hand its edits to the store: for a
+  /// host that is about to sign in as somebody else. Takes [flushTimeout] at
+  /// most.
+  static Future<void> flushAll() => Future.wait([
+        ..._ResourceViewState._closing.values,
+        for (final view in _ResourceViewState._open) view._flush(),
+      ]);
+
   @override
   State<ResourceView> createState() => _ResourceViewState();
 }
@@ -213,7 +221,8 @@ class _ResourceViewState extends State<ResourceView>
 
   /// Pages that were closed while handing over their last edits: kept here
   /// (and answered) until they are done, so a close never cuts an edit off.
-  static final _closing = <EmbedPage>{};
+  static final _closing = <EmbedPage, Future<void>>{};
+  static final _open = <_ResourceViewState>{};
 
   /// Whether the web view is shown. Until then a [ResourceSkeleton] in the
   /// page's colours covers it (the resource's title where the page's header
@@ -250,6 +259,7 @@ class _ResourceViewState extends State<ResourceView>
   @override
   void initState() {
     super.initState();
+    _open.add(this);
     WidgetsBinding.instance.addObserver(this);
     _follow = ShellScope.maybeOf(context)?.follow ?? FollowController();
     _follow.addListener(_followChanged);
@@ -907,6 +917,7 @@ class _ResourceViewState extends State<ResourceView>
 
   @override
   void dispose() {
+    _open.remove(this);
     _revealCap?.cancel();
     _menuCap?.cancel();
     unawaited(_changes?.cancel());
@@ -929,11 +940,10 @@ class _ResourceViewState extends State<ResourceView>
     // under it): hand over what is left, keeping the page until it has.
     final page = _page;
     if (!_leaving && page != null) {
-      _closing.add(page);
-      unawaited(_flush(leaving: true).whenComplete(() {
-        _closing.remove(page);
+      _closing[page] = _flush(leaving: true).whenComplete(() {
+        unawaited(_closing.remove(page));
         _release(page);
-      }));
+      });
     } else if (page != null) {
       _release(page);
     }
@@ -1515,7 +1525,7 @@ class _ResourceViewState extends State<ResourceView>
                                   setState(() => _skeletonGone = true);
                                 }
                               },
-                              child: const ResourceSkeleton(),
+                              child: ResourceSkeleton(underHeader: _headerShown),
                             ),
                           ),
                         // Until the page shows its own arrow in the same place
@@ -1628,7 +1638,9 @@ Color _pageColor(BuildContext context) =>
 /// the titles the app passed ([_ResourceViewState._crumbHint]), and from then
 /// on this covers only the part under it.
 class ResourceSkeleton extends StatelessWidget {
-  const ResourceSkeleton({super.key});
+  /// Whether this covers only the part under the page's header.
+  final bool underHeader;
+  const ResourceSkeleton({super.key, this.underHeader = false});
 
   static const headerHeight = kEmbedNavBarHeight;
 
@@ -1639,11 +1651,15 @@ class ResourceSkeleton extends StatelessWidget {
         // Not for a page that is there at once.
         child: TweenAnimationBuilder<double>(
           tween: Tween(begin: 0, end: 1),
-          duration: const Duration(milliseconds: 600),
-          curve: const Interval(0.6, 1),
+          duration: const Duration(milliseconds: 900),
+          curve: const Interval(0.75, 1),
           builder: (_, opacity, child) =>
               Opacity(opacity: opacity, child: child),
-          child: const Center(child: AtomicSpinner()),
+          // At the same place with and without the header.
+          child: Padding(
+            padding: EdgeInsets.only(top: underHeader ? 0 : headerHeight),
+            child: const Center(child: AtomicSpinner()),
+          ),
         ),
       );
 }

@@ -76,6 +76,7 @@ export interface SchemaResource {
   error?: Error;
   get(property: string): unknown;
   set(property: string, value: JSONValue, validate?: boolean): Promise<void>;
+  remove?(property: string): void;
   save(options?: { localFirst?: boolean }): Promise<unknown>;
   pushListItem?(property: string, value: JSONValue): void;
   getPropVals?(): Record<string, unknown>;

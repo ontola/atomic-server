@@ -5,6 +5,15 @@ import { renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { Agent, JSCryptoProvider, Store, StoreContext } from '@tomic/react';
 
+const apps = vi.hoisted(() => ({
+  describeApp: vi.fn(),
+  updateApp: vi.fn(),
+}));
+
+vi.mock('@tomic/lib', async importOriginal => ({
+  ...(await importOriginal<typeof import('@tomic/lib')>()),
+  ...apps,
+}));
 vi.mock('../../components/AppSetup/AppSetupProvider', () => ({
   useAppSetup: () => vi.fn(),
 }));
@@ -28,7 +37,9 @@ vi.mock('../../hooks/useSavedDrives', () => ({
   useSavedDrives: () => [[]],
 }));
 vi.mock('@chunks/AppPage/AppVerifierContext', () => ({
-  useAppVerifier: () => ({ verifyApp: vi.fn() }),
+  useAppVerifier: () => ({
+    verifyApp: async () => ({ verdict: 'unknown', message: 'not run' }),
+  }),
 }));
 
 const { useAtomicMCPTools, TOOL_NAMES } = await import('./useAtomicTools');
@@ -162,4 +173,32 @@ it('describes the commands, and says what a script may not do', async () => {
     'cannot delete, change the read, write or append grants',
   );
   expect(write[TOOL_NAMES.SH].description).toContain('saved at once');
+});
+
+it('changes the code of an app by its edits, or not at all', async () => {
+  const { write } = tools(await signedIn());
+  const update = (input: object) =>
+    write[TOOL_NAMES.UPDATE_APP].execute({ app: 'atomic:app', ...input }, call);
+  apps.describeApp.mockResolvedValue({ source: 'const rij = tabel();' });
+  apps.updateApp.mockResolvedValue({ app: 'atomic:app' });
+
+  await update({ edits: [{ old: 'tabel()', new: 'rijen()' }] });
+  expect(apps.updateApp).toHaveBeenCalledOnce();
+  expect(apps.updateApp.mock.calls[0][2]).toMatchObject({
+    app: 'atomic:app',
+    source: 'const rij = rijen();',
+  });
+
+  expect(
+    await update({
+      edits: [
+        { old: 'rij', new: 'x' },
+        { old: 'nergens', new: 'y' },
+      ],
+    }),
+  ).toEqual({ error: expect.stringContaining('Edit 2 of 2 ("nergens")') });
+  expect(
+    await update({ source: 'x', edits: [{ old: 'rij', new: 'x' }] }),
+  ).toEqual({ error: expect.stringContaining('not both') });
+  expect(apps.updateApp).toHaveBeenCalledOnce();
 });
