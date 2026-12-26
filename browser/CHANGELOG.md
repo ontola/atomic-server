@@ -24,6 +24,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Enter picks the highlighted option of the `/` and `@` menus on a checklist item in a document. It started a new item instead. Typing `/as` now lists Assign before Task List, and the menu has **Assign to me**.
 - An assigned checklist item in a document has a button that opens the task itself, with its due date, assignees and details. The task page links back to the item.
 - Cmd/Ctrl+Z brings back an assignment you removed from a checklist item, with the same people, due date and done state. The removed task is kept in the Trash instead of deleted.
+- My tasks also shows tasks this device still has to send to the server. Right after a page load it could say there were none.
 - The people in the Assign window have a focus outline that is no longer cut off, and it only shows when you use the keyboard.
 
 - Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known. My tasks in the sidebar no longer shows the large box about drives that could not be loaded; that box is on the My tasks page.

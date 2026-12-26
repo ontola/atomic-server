@@ -7,6 +7,7 @@ import {
   ITEM_TASK_ATTR,
 } from '@tomic/resource-ui/chunks/RTE/assignableTaskItem';
 import {
+  DOC_TASK_SAVE,
   findDocTaskItem,
   followDocItem,
   newDocTask,
@@ -42,9 +43,9 @@ function setItemTask(
 
 /**
  * Assigns the item with `itemId` to `agent`: a new task that the item points
- * at. The document is saved BEFORE the task: when the server sees the task,
- * the document already says which item it is, so the notification can quote
- * it.
+ * at. The document is saved BEFORE the task, and the outbox sends a parent
+ * before its child: when the server sees the task, the document already says
+ * which item it is, so the notification can quote it.
  */
 export async function assignDocItem(
   editor: Editor,
@@ -64,8 +65,8 @@ export async function assignDocItem(
   setItemTask(editor, itemId, ITEM_ID_ATTR, task.subject);
 
   try {
-    await (await store.getResource(document)).save();
-    await task.save();
+    await (await store.getResource(document)).save(DOC_TASK_SAVE);
+    await task.save(DOC_TASK_SAVE);
   } catch (error) {
     setItemTask(editor, itemId, ITEM_ID_ATTR, null);
     throw error;
