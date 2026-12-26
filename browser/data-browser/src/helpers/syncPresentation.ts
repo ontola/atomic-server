@@ -4,11 +4,12 @@ export function noBackupWarning(input: {
   local: boolean;
   /** No server hosts it and no paired device has it. */
   onlyHere: boolean;
-  /** An encrypted backup exists, by whoever. Absent while that is unknown, or
-   *  when a server has the drive. */
+  /** A server is expected to have the drive, so it is not at risk. */
+  onServer: boolean;
+  /** An encrypted backup exists, by whoever. Absent while that is unknown. */
   backedUp?: boolean;
 }): string | null {
-  if (input.missing || input.backedUp !== false) return null;
+  if (input.missing || input.onServer || input.backedUp !== false) return null;
 
   return input.local && input.onlyHere
     ? 'This drive is only on this device. There is no backup.'
