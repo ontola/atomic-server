@@ -1,4 +1,5 @@
 // @wc-ignore-file
+import { MAX_OLLAMA_CONTEXT } from './useOllamaModelContext';
 import {
   asSchema,
   type AssistantModelMessage,
@@ -9,18 +10,17 @@ import {
 
 type AssistantPart = Exclude<AssistantModelMessage['content'], string>[number];
 
-/**
- * Trimming starts at the first and goes on until the second, as parts of the
- * context. The gap is wide on purpose: every change near the start of a prompt
- * makes a local model read all of it again, which takes tens of seconds.
- */
-const START_AT = 0.8;
-const UNTIL = 0.6;
+/** The most a prompt may take of the context. Less when an answer can be
+ *  longer than the rest, but never under half. */
+const MOST = 0.8;
+const LEAST = 0.5;
 /** The newest steps, which the model is working from. */
 const KEEP_STEPS = 2;
 /** Low on purpose (code and subjects cost more tokens than prose): too many
  *  tokens is what must not happen. */
 const CHARS_PER_TOKEN = 3;
+/** The instructions and tools are English prose, for which 3.9 was counted. */
+const INSTRUCTION_CHARS_PER_TOKEN = 3.75;
 /** Never fewer tokens than this says, whatever the model counted: some
  *  versions of Ollama leave out what they still had in their cache. */
 const MOST_CHARS_PER_TOKEN = 5;
@@ -31,8 +31,13 @@ const SHORT_NEWEST = { most: 6000, keep: 4000 };
 /** A picture costs its size in pixels, not in base64. */
 const PICTURE_CHARS = 4500;
 
+/** What is left of an old step that may have made something. */
+const SHORTEST = { most: 60, keep: 40 };
+
 /** Tools that make things: their results hold the subjects of what they made. */
 const MAKES = /^(create|add|ensure|import|setup)_/;
+/** Tools whose script may have made something, which nothing else tells. */
+const SCRIPTS = /^(sh|run_code)$/;
 
 /**
  * What was trimmed, by the id of a step's first tool call. Kept by the caller
@@ -48,16 +53,28 @@ export type Trimmed = Map<string, 'short' | 'newest' | 'gone'>;
  * question), or the machine runs out of memory. So the oldest steps are
  * shortened first: long inputs and results, such as the versions of an app,
  * make place for a note that says how to read them again. When that is not
- * enough the oldest go altogether, except those that made something. The
+ * enough the oldest go altogether, or stay in a few words when they may have
+ * made something: a model that no longer sees it did would do it again. The
  * instructions, everything the person or the model wrote and the newest steps
  * stay. Only what is sent changes: the chat keeps all of it.
+ *
+ * Throws when the instructions alone are more than the model can read.
  */
 export async function trimToContext(
-  contextLength: number,
+  { context, answer = 0 }: { context: number; answer?: number },
   { system, tools }: { system: string; tools: ToolSet },
   trimmed: Trimmed,
 ): Promise<PrepareStepFunction> {
   const fixed = system.length + (await sizeOfTools(tools));
+  if (fixed / MOST_CHARS_PER_TOKEN > context)
+    throw new Error(
+      `This model reads at most ${context} tokens at once, and the instructions and tools of the assistant are more than that. Choose a model with a larger context, or in Ollama raise its num_ctx. ${MAX_OLLAMA_CONTEXT} is enough.`,
+    );
+  /** Where trimming starts: from there on an answer may not fit. */
+  const startAt = Math.max(
+    LEAST * context,
+    Math.min(MOST * context, context - answer),
+  );
   let sent = 0;
 
   return ({ messages, steps }) => {
@@ -69,7 +86,7 @@ export async function trimToContext(
             counted + (size - sent) / CHARS_PER_TOKEN,
             (fixed + size) / MOST_CHARS_PER_TOKEN,
           )
-        : (fixed + size) / CHARS_PER_TOKEN;
+        : fixed / INSTRUCTION_CHARS_PER_TOKEN + size / CHARS_PER_TOKEN;
     const parts = splitSteps(messages);
     const toolSteps = parts.filter(part => part.id !== undefined);
     const old = toolSteps.slice(0, -KEEP_STEPS);
@@ -87,22 +104,25 @@ export async function trimToContext(
       until: number,
     ) => {
       for (const part of candidates) {
-        if (tokens(size) <= until * contextLength) return;
+        if (tokens(size) <= until) return;
         const before = sizeOf(now(part));
         trimmed.set(part.id!, how);
         size += sizeOf(now(part)) - before;
       }
     };
 
-    if (tokens(size) > START_AT * contextLength) {
+    if (tokens(size) > startAt) {
+      // Halfway to what can't be left out. The gap is wide on purpose: every
+      // change near the start of a prompt makes a local model read all of it
+      // again, which takes tens of seconds.
+      const until = Math.min(startAt, (tokens(0) + startAt) / 2);
       const isLeft = ({ id }: Part) => trimmed.get(id!) !== 'gone';
-      trim(old.filter(isLeft), 'short', UNTIL);
-      trim(
-        old.filter(part => isLeft(part) && !part.made),
-        'gone',
-        UNTIL,
-      );
-      trim(newest, 'newest', START_AT);
+      trim(old.filter(isLeft), 'short', until);
+      if (tokens(size) > startAt) trim(old.filter(isLeft), 'gone', until);
+      trim(newest.slice(0, -1), 'newest', startAt);
+      // The model works from this one: whole, even if that leaves less room
+      // for the answer, as long as there is some.
+      trim(newest.slice(-1), 'newest', MOST * context);
     }
 
     sent = size;
@@ -116,7 +136,7 @@ interface Part {
   messages: ModelMessage[];
   /** Of a step with tool calls: the id of the first. */
   id?: string;
-  /** Whether it made something. */
+  /** Whether it made something, or may have. */
   made?: boolean;
 }
 
@@ -138,7 +158,9 @@ function splitSteps(messages: ModelMessage[]): Part[] {
     parts.push({
       messages: [message],
       id: calls[0]?.toolCallId,
-      made: calls.some(call => MAKES.test(call.toolName)),
+      made: calls.some(
+        ({ toolName }) => MAKES.test(toolName) || SCRIPTS.test(toolName),
+      ),
     });
   }
 
@@ -146,14 +168,15 @@ function splitSteps(messages: ModelMessage[]): Part[] {
 }
 
 function trimStep(
-  { messages }: Part,
+  { messages, made }: Part,
   how: 'short' | 'newest' | 'gone',
 ): ModelMessage[] {
-  const limit = how === 'newest' ? SHORT_NEWEST : SHORT;
+  const limit = { newest: SHORT_NEWEST, short: SHORT, gone: SHORTEST }[how];
+  const gone = how === 'gone' && !made;
 
   return messages.flatMap((message): ModelMessage[] => {
     if (message.role === 'tool') {
-      if (how === 'gone') return [];
+      if (gone) return [];
 
       return [
         {
@@ -171,9 +194,9 @@ function trimStep(
       return [message];
 
     const content = message.content.flatMap((part): AssistantPart[] => {
-      if (how === 'gone')
+      if (gone)
         return part.type === 'text' || part.type === 'file' ? [part] : [];
-      if (part.type === 'reasoning' && how === 'short') return [];
+      if (part.type === 'reasoning' && how !== 'newest') return [];
       if (part.type !== 'tool-call') return [part];
 
       return [{ ...part, input: shortValues(part.input, limit, part) }];
@@ -247,7 +270,9 @@ function shortText(
   const again =
     toolName === 'update_app'
       ? 'read the current source with sh, as update_app says'
-      : `call ${toolName} again if you need it`;
+      : SCRIPTS.test(toolName)
+        ? 'it ran; run it again only to read'
+        : `call ${toolName} again if you need it`;
 
   return `${text.slice(0, keep)} [… ${text.length - keep} characters left out to save room: ${again}]`;
 }

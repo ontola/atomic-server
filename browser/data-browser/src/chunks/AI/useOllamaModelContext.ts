@@ -24,6 +24,9 @@ export const MAX_OLLAMA_CONTEXT = 65_536;
  */
 export const MAX_OLLAMA_ANSWER = 24_576;
 
+/** Of a smaller context: the rest is for what it has to read. */
+const MOST_ANSWER = MAX_OLLAMA_ANSWER / MAX_OLLAMA_CONTEXT;
+
 /** What broke off within this time did not reach that limit. */
 const QUICK_MS = 3 * 60_000;
 
@@ -44,7 +47,12 @@ const knownModels = new Map<string, Promise<Known>>();
 export function answerLengthFromShow(data: OllamaShowResponse): number {
   const own = data.parameters?.match(/^\s*num_predict\s+(\d+)/m);
 
-  return own ? parseInt(own[1], 10) : MAX_OLLAMA_ANSWER;
+  return own
+    ? parseInt(own[1], 10)
+    : Math.min(
+        MAX_OLLAMA_ANSWER,
+        Math.floor(contextLengthFromShow(data) * MOST_ANSWER),
+      );
 }
 
 /** What we run a model with: what its Modelfile says, else the model's own
@@ -105,6 +113,13 @@ function aboutModel(url: string, modelId: string): Promise<Known> {
   knownModels.set(key, asked);
 
   return asked;
+}
+
+/** How much a model reads and writes at most, in tokens. */
+export async function ollamaLimits(url: string, modelId: string) {
+  const { limits } = await aboutModel(url, modelId);
+
+  return { context: limits.num_ctx, answer: limits.num_predict };
 }
 
 type StreamPart =

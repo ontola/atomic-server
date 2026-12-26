@@ -43,8 +43,21 @@ type Prompt = MockLanguageModelV3['doGenerateCalls'][number]['prompt'];
 const sizeOf = (prompt: Prompt) =>
   JSON.stringify(prompt).length * TOKENS_PER_CHAR;
 
+const usual = (turn: number): [string, object] =>
+  turn % 3 === 0
+    ? ['sh', { script: 'cat APP' }]
+    : ['update_app', { app: '#appSubject', source: source(turn) }];
+
 /** Calls an app into being and then works on it for `turns` steps. */
-async function work(turns: number, contextLength: number, trimmed?: Trimmed) {
+async function work(
+  turns: number,
+  context: number,
+  {
+    trimmed = new Map(),
+    answer,
+    calls = usual,
+  }: { trimmed?: Trimmed; answer?: number; calls?: typeof usual } = {},
+) {
   const usage = (tokens: number) => ({
     inputTokens: {
       total: Math.round(tokens),
@@ -60,9 +73,7 @@ async function work(turns: number, contextLength: number, trimmed?: Trimmed) {
       const [toolName, input] =
         turn === 0
           ? ['create_app', { name: 'Schaak', columns: 'x'.repeat(2000) }]
-          : turn % 3 === 0
-            ? ['sh', { script: 'cat APP' }]
-            : ['update_app', { app: '#appSubject', source: source(turn) }];
+          : calls(turn);
       turn++;
       const done = turn > turns;
 
@@ -95,9 +106,9 @@ async function work(turns: number, contextLength: number, trimmed?: Trimmed) {
     tools,
     stopWhen: stepCountIs(1000),
     prepareStep: await trimToContext(
-      contextLength,
+      { context, answer },
       { system: SYSTEM, tools },
-      trimmed ?? new Map(),
+      trimmed,
     ),
   });
 
@@ -143,6 +154,32 @@ describe('a long tool loop', () => {
     });
   });
 
+  it('still says which scripts ran, as they may have added rows', async () => {
+    const add = (turn: number) =>
+      `create --name rij-${turn}. ${'x'.repeat(2000)}`;
+    const { prompts } = await work(80, CONTEXT, {
+      answer: 24_576,
+      calls: turn => ['sh', { script: add(turn) }],
+    });
+    const last = prompts.at(-1)!;
+
+    expect(sizeOf(last)).toBeLessThan(CONTEXT - 24_576);
+    expect(ids(last, 'tool-call')).toHaveLength(80);
+    for (let turn = 1; turn < 80; turn++)
+      expect(JSON.stringify(last)).toContain(`rij-${turn}.`);
+  });
+
+  it('leaves the last step whole and the question in, however little room', async () => {
+    const { prompts } = await work(12, 40_000, { answer: 15_000 });
+
+    for (const [turn, prompt] of prompts.entries()) {
+      const said = JSON.stringify(prompt);
+      expect(said).toContain(QUESTION);
+      if (turn > 1 && (turn - 1) % 3 !== 0)
+        expect(said).toContain(JSON.stringify(source(turn - 1)).slice(1, -1));
+    }
+  });
+
   it('trims in big steps, so a local model can reuse what it read', async () => {
     const { prompts } = await work(60, CONTEXT);
     const changed = prompts.slice(1).filter((prompt, i) => {
@@ -165,10 +202,10 @@ describe('a long tool loop', () => {
 
   it('keeps what was trimmed the same in the next reply', async () => {
     const trimmed: Trimmed = new Map();
-    await work(60, CONTEXT, trimmed);
+    await work(60, CONTEXT, { trimmed });
     const before = new Map(trimmed);
     expect(before.size).toBeGreaterThan(0);
-    await work(3, CONTEXT, trimmed);
+    await work(3, CONTEXT, { trimmed });
 
     expect(trimmed).toEqual(before);
   });

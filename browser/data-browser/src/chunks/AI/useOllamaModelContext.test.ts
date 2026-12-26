@@ -35,6 +35,8 @@ it('takes the Modelfile’s own limit of an answer, else ours', () => {
     MAX_OLLAMA_ANSWER,
   );
   expect(answerLengthFromShow({})).toBe(MAX_OLLAMA_ANSWER);
+  // Never most of a small context.
+  expect(answerLengthFromShow({ parameters: 'num_ctx 16384' })).toBe(6144);
 });
 
 it('sends that context with every call, and asks for it once', async () => {
@@ -70,11 +72,11 @@ it('sends that context with every call, and asks for it once', async () => {
   ]);
   expect(asked[1].body).toMatchObject({
     model: 'qwen3',
-    options: { num_ctx: 32_768, num_predict: MAX_OLLAMA_ANSWER },
+    options: { num_ctx: 32_768, num_predict: 12_288 },
   });
   expect(asked[2].body.options).toEqual({
     num_ctx: 32_768,
-    num_predict: MAX_OLLAMA_ANSWER,
+    num_predict: 12_288,
   });
 });
 

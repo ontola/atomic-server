@@ -183,6 +183,43 @@ describe('Ollama in a chat', () => {
     expect(errors).toEqual([]);
   });
 
+  it('says so when the model cannot even read the instructions', async () => {
+    const tools = {
+      look: tool({
+        description: 'Rules. '.repeat(16_000),
+        inputSchema: z.object({}),
+      }),
+    };
+
+    for (const context of [8192, 16_384])
+      await expect(
+        reply([[done]], tools, { show: { parameters: `num_ctx ${context}` } }),
+      ).rejects.toThrow(
+        `This model reads at most ${context} tokens at once, and the instructions`,
+      );
+
+    const { errors } = await reply([[says({ content: 'Hi' }), done]], tools);
+    expect(errors).toEqual([]);
+  });
+
+  it('leaves room for the longest answer of a model', async () => {
+    const { bodies } = await reply(
+      Array.from({ length: 30 }, () => [calls('look', {}), done]),
+      {
+        look: tool({
+          inputSchema: z.object({}),
+          execute: async () => 'x'.repeat(9000),
+        }),
+      },
+    );
+    const { num_ctx, num_predict } = JSON.parse(bodies[0]).options;
+
+    // Ollama counts a token per 3.3 characters here.
+    expect(Math.max(...bodies.map(body => body.length / 3.3))).toBeLessThan(
+      num_ctx - num_predict,
+    );
+  });
+
   it('leaves out old tool output when the context fills up', async () => {
     const steps = 12;
     const { bodies } = await reply(
@@ -193,7 +230,7 @@ describe('Ollama in a chat', () => {
           execute: async () => 'x'.repeat(9000),
         }),
       },
-      { contextLength: 16_000 },
+      { show: { parameters: 'num_ctx 16000' } },
     );
 
     expect(bodies).toHaveLength(steps + 1);
@@ -245,7 +282,7 @@ describe('Ollama in a chat', () => {
         done,
       ]),
       { look: tool({ inputSchema: z.object({}), execute: async () => 'x' }) },
-      { contextLength: 16_000 },
+      { show: { parameters: 'num_ctx 16000' } },
     );
 
     expect(Math.max(...bodies.map(body => body.length))).toBeLessThan(48_000);

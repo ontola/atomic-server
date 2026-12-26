@@ -30,7 +30,7 @@ import { useSettings } from '@helpers/AppSettings';
 import { shortenSubject } from '@tomic/react';
 import { getClassesOnDrive } from '@tomic/react';
 import { createHostedModel } from './hostedModel';
-import { ollamaModel } from './useOllamaModelContext';
+import { ollamaLimits, ollamaModel } from './useOllamaModelContext';
 import { hostedVoiceModel } from './hostedVoiceModel';
 
 export type Modalities = 'text' | 'image';
@@ -169,10 +169,14 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
   private async keepWithinContext(
     system: string,
   ): Promise<PrepareStepFunction | undefined> {
-    const { contextLength, tools } = this.options;
+    const { contextLength, model, ollamaURL, tools } = this.options;
+    const limits =
+      model.provider === AIProvider.Ollama && ollamaURL
+        ? await ollamaLimits(ollamaURL, model.id)
+        : contextLength && { context: contextLength };
 
-    return contextLength
-      ? trimToContext(contextLength, { system, tools }, this.trimmed)
+    return limits
+      ? trimToContext(limits, { system, tools }, this.trimmed)
       : undefined;
   }
 
