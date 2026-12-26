@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Which panels you show in the sidebar is now saved with your other settings on your personal drive, so it is the same on all your devices. What you had turned on or off on a device moves along.
+
 ## [v0.42.5] - 2026-12-26
 
 - Searching on the "Create something new" page works again in an app built on macOS or Windows. The page broke with "Element type is invalid" there.

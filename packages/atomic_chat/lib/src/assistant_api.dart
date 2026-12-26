@@ -364,6 +364,11 @@ abstract class AssistantApi {
   /// its arguments as JSON, answered as JSON (see `ResourceView`).
   Future<String> embedCall(String method, String argsJson);
 
+  /// Sets [property] of [subject] to the JSON value [json], as one signed edit
+  /// that syncs like any other.
+  Future<void> setJson(String subject, String property, Object json) =>
+      throw UnsupportedError('AssistantApi.setJson');
+
   /// The children of a drive or folder [parent] as the web sidebar lists them
   /// (its order, without the folders it hides). Empty by default.
   Future<DriveChildren> driveChildren(String parent) async =>

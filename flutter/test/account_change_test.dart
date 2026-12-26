@@ -138,6 +138,8 @@ void main() {
         before.api.addMessage('c', 'user', 'x'), throwsStateError);
     await expectLater(before.api.runShell('ls'), throwsStateError);
     await expectLater(before.api.embedCall('commit', '[]'), throwsStateError);
+    await expectLater(
+        before.api.setJson('atomic:home', 'p', {'a': true}), throwsStateError);
 
     // No tap and no back gets through meanwhile, and every page closes.
     before = shell();

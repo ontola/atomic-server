@@ -1,5 +1,12 @@
 import { useCallback, useMemo } from 'react';
-import { useLocalStorage } from '../../hooks/useLocalStorage';
+import {
+  isJSONObject,
+  useStore,
+  type JSONObject,
+  type JSONValue,
+} from '@tomic/react';
+import { useSettings } from '../../helpers/AppSettings';
+import { userSettingProps, useUserSetting } from '../../hooks/useUserSetting';
 
 export enum Panel {
   Notifications = 'notifications',
@@ -17,65 +24,111 @@ export function availablePanels(signedIn: boolean) {
   return signedIn ? Object.values(Panel) : [Panel.Ontologies, Panel.Apps];
 }
 
-/** Stored with the original opt-in preferences. AI Chats defaults to on. */
-const OPT_IN: Panel[] = [Panel.Ontologies, Panel.AIChats];
+/** Panels that stay hidden until someone turns them on; the rest shows. */
+const DEFAULT_OFF: Panel[] = [Panel.Ontologies];
 
-/** Panels that are visible until someone hides them. */
-const OPT_OUT: Panel[] = [
-  Panel.Notifications,
-  Panel.Tasks,
-  Panel.Messages,
-  Panel.Favorites,
-  Panel.SharedWithMe,
-  Panel.Apps,
-];
+/**
+ * What the person turned on or off, by panel name. Panels left alone are not in
+ * it, and other apps store names this one does not know.
+ */
+type PanelChoices = JSONObject;
 
+const NO_CHOICES: PanelChoices = {};
+
+/** Tolerates a malformed stored value. */
+const asChoices = (value: JSONValue): PanelChoices =>
+  isJSONObject(value) ? value : NO_CHOICES;
+
+const panelsKey = (agent?: string) =>
+  `atomic.sidebar-panels:${agent ?? 'anonymous'}`;
+
+/**
+ * Panels used to be two lists per device: the opt-in ones that are on
+ * (`sidebar-panels`) and the others that are hidden. Copies what differs from
+ * the defaults into this agent's key, unless that has a value, so
+ * `useUserSetting` moves it onto the drive.
+ */
+function carryOverLegacyPanels(key: string): void {
+  try {
+    if (localStorage.getItem(key) !== null) return;
+
+    const read = (legacyKey: string): unknown =>
+      JSON.parse(localStorage.getItem(legacyKey) ?? 'null');
+    const optedIn = read('atomic.sidebar-panels');
+    const hidden = read('atomic.sidebar-hidden-panels');
+    const choices: PanelChoices = {};
+
+    if (Array.isArray(optedIn)) {
+      if (optedIn.includes(Panel.Ontologies)) choices[Panel.Ontologies] = true;
+      if (!optedIn.includes(Panel.AIChats)) choices[Panel.AIChats] = false;
+    }
+
+    if (Array.isArray(hidden)) {
+      for (const panel of Object.values(Panel)) {
+        // The other list decided about these two.
+        if (panel === Panel.Ontologies || panel === Panel.AIChats) continue;
+        if (hidden.includes(panel)) choices[panel] = false;
+      }
+    }
+
+    if (Object.keys(choices).length > 0) {
+      localStorage.setItem(key, JSON.stringify(choices));
+    }
+  } catch {
+    // Unreadable storage: the defaults apply.
+  }
+}
+
+/** Which panels the person shows, kept with their other settings on their
+ * personal drive (see `useUserSetting`). */
 export const usePanelList = (): {
   enabledPanels: Set<Panel>;
   enablePanel: (panel: Panel) => void;
   disablePanel: (panel: Panel) => void;
 } => {
-  // Opted-in panels (the original list, so existing preferences survive).
-  const [optedIn, setOptedIn] = useLocalStorage<Panel[]>(
-    'atomic.sidebar-panels',
-    [Panel.AIChats],
+  const store = useStore();
+  const { agent } = useSettings();
+  const key = panelsKey(agent?.subject);
+  carryOverLegacyPanels(key);
+
+  const onSaveError = useCallback(
+    (error: unknown) => store.notifyError(error),
+    [store],
   );
-  // Panels the person hid; everything else in OPT_OUT shows.
-  const [hidden, setHidden] = useLocalStorage<Panel[]>(
-    'atomic.sidebar-hidden-panels',
-    [],
+  const [stored, setStored] = useUserSetting<PanelChoices>(
+    userSettingProps.sidebarPanels,
+    key,
+    NO_CHOICES,
+    onSaveError,
   );
 
+  const choose = useCallback(
+    (panel: Panel, shown: boolean) =>
+      setStored(current => ({ ...asChoices(current), [panel]: shown })),
+    [setStored],
+  );
   const enablePanel = useCallback(
-    (panel: Panel) => {
-      if (OPT_OUT.includes(panel)) {
-        setHidden(hidden.filter(p => p !== panel));
-      } else if (!optedIn.includes(panel)) {
-        setOptedIn([...optedIn, panel]);
-      }
-    },
-    [optedIn, hidden, setOptedIn, setHidden],
+    (panel: Panel) => choose(panel, true),
+    [choose],
   );
-
   const disablePanel = useCallback(
-    (panel: Panel) => {
-      if (OPT_OUT.includes(panel)) {
-        if (!hidden.includes(panel)) setHidden([...hidden, panel]);
-      } else if (optedIn.includes(panel)) {
-        setOptedIn(optedIn.filter(p => p !== panel));
-      }
-    },
-    [optedIn, hidden, setOptedIn, setHidden],
+    (panel: Panel) => choose(panel, false),
+    [choose],
   );
 
-  const enabledPanels = useMemo(
-    () =>
-      new Set<Panel>([
-        ...optedIn.filter(p => OPT_IN.includes(p)),
-        ...OPT_OUT.filter(p => !hidden.includes(p)),
-      ]),
-    [optedIn, hidden],
-  );
+  const enabledPanels = useMemo(() => {
+    const choices = asChoices(stored);
+
+    return new Set(
+      Object.values(Panel).filter(panel => {
+        const choice = choices[panel];
+
+        return typeof choice === 'boolean'
+          ? choice
+          : !DEFAULT_OFF.includes(panel);
+      }),
+    );
+  }, [stored]);
 
   return { enabledPanels, enablePanel, disablePanel };
 };
