@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop app: opening a website no longer shows two red errors when its server cannot publish websites. See the [browser changelog](browser/CHANGELOG.md).
+
 - Connected AI agents (MCP): the instructions for apps say what a date, a timestamp and a relation look like as a value. A `<form>` in an app works now. See the [browser changelog](browser/CHANGELOG.md).
 - Connected AI agents (MCP): the instructions for apps say how an app shows the rows of a table that is already there, without copying them, and that what can be added can be changed and deleted. `app check` accepts a personal setting that is a number, yes or no, or a list.
 - Connected AI agents (MCP): the instructions for apps say that `store.query` gives subjects and `store.getRows` the rows, how an app saves a file it makes itself (`store.files.upload`), and that `onclick="…"` in HTML never runs.

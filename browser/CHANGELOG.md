@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Opening a website on a server that cannot publish websites, such as the desktop app's own, or in a drive that no server hosts, no longer shows two red errors. The page says next to **Publish site** that publishing is not possible there. Editing and previewing keep working.
+
 - When the assistant tries an app about a table you already have, that table has a few made-up rows ("Example 1"), so the assistant finds a button that does not work before you do. It never sees your own rows that way. It is also told of values the app changed but did not save, and to remove test rows it put in your tables.
 - In an app, a `<form>` now works: its `submit` handler runs when you press the button or Enter. `store.search` takes a list of classes as `isA`, as well as one.
 - When an app saves a value that a column does not take, such as a number in a date column, the error says what the column takes and what it was given.

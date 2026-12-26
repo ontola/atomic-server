@@ -502,6 +502,10 @@ Website publication state: browser coverage verifies unchanged output after publ
 and reload, pending document edits, and pending changes after rollback. Unit tests
 compare page bytes and image hashes, including removed files and entry ordering.
 
+Website hosting not available: `WebsiteHosting.test.tsx` covers a drive without a
+server (no request at all) and a server without `ATOMIC_WEBSITE_ORIGIN`: no toast,
+and a plain line in place. A 503 still reports an error.
+
 Website error recovery: Chromium verifies an unreadable selected image emits the
 Store toast and console error, replaces the loading placeholder, disables publication,
 and recovers after repairing the selection. Explicit retry is available.
