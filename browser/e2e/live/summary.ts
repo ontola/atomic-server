@@ -22,6 +22,8 @@ export interface CaseResult {
   id: string;
   answers: Answer[];
   apps: AppFound[];
+  /** All there is in the drive, or nothing when that could not be read. */
+  tree?: string[];
   /** What went wrong with the suite itself. */
   trouble?: string;
   /** Why it was not started, if so. */
@@ -70,7 +72,25 @@ function listed(title: string, lines: string[], most: number): string[] {
   ];
 }
 
-function caseLines({ id, answers, apps, trouble }: CaseResult): string[] {
+/** What there is instead of an app. */
+function withoutApp(tree: string[] | undefined): string {
+  if (!tree) return 'the drive could not be read, so what was made is unknown';
+  if (tree.some(line => /\[app\]$/i.test(line)))
+    return 'an app was made, but not opened';
+  const made = ['table', 'dashboard'].flatMap(kind => {
+    const count = tree.filter(line =>
+      line.toLowerCase().endsWith(`[${kind}]`),
+    ).length;
+
+    return count > 0 ? [`${count} ${kind}${count > 1 ? 's' : ''}`] : [];
+  });
+
+  return made.length > 0
+    ? `made ${made.join(' and ')}, no app`
+    : 'no app was made';
+}
+
+function caseLines({ id, answers, apps, tree, trouble }: CaseResult): string[] {
   const turns = answers.flatMap(each => each.turns);
   const results = answers
     .flatMap(each => each.results)
@@ -89,7 +109,7 @@ function caseLines({ id, answers, apps, trouble }: CaseResult): string[] {
       return `- message ${i + 1}: ${each.minutes.toFixed(1)} min, ${each.turns.length} turns, ${tokens} tokens out, highest prompt ${highest} of ${each.turns[0]?.contextLength ?? '?'}`;
     }),
     ...(trouble ? [`- suite: ${short(trouble, 200)}`] : []),
-    ...(apps.length === 0 && !trouble ? ['- no app was made'] : []),
+    ...(apps.length === 0 ? [`- ${withoutApp(tree)}`] : []),
     ...apps.map(
       app =>
         `- app "${short(app.name, 30)}": ${short(app.opens, 120)}; tables: ${app.rows.join(', ') || 'none'}; shows: "${short(app.shows, 300)}"`,

@@ -42,6 +42,9 @@ could think, and which cases were skipped and why. A folder per case has
 `log.jsonl`, every request and answer (`turn-*`), screenshots, `drive.txt` and
 the code of the app (`app-*.js`).
 
+When there is no app, it says so, with what was made instead, or that the drive
+could not be read.
+
 A case ends when the model is done, breaks off or runs out of time, when the
 page crashes or freezes, or when a prompt is longer than the context of the
 model: Ollama then drops the start of it, so what follows says nothing. After a

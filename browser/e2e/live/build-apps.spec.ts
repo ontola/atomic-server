@@ -155,6 +155,7 @@ for (const [n, { id, messages }] of chosen.entries())
       await shoot('end');
       const { tree, apps } = await inTime(readDrive(page, drive), 90_000);
       writeFileSync(join(folder, 'drive.txt'), tree.join('\n'));
+      result.tree = tree;
 
       for (const [i, app] of apps.entries()) {
         writeFileSync(join(folder, `app-${i}.js`), app.source);

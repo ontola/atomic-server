@@ -39,6 +39,14 @@ const STEPS = [
   { see: '42' },
 ];
 
+/** An answer to the question that is no app. */
+const tables = (): Reply => ({
+  calls: ['Gasten', 'Tafels'].map(name => ({
+    name: 'create_table',
+    arguments: { name, columns: [{ name: 'Plek', type: 'number' }] },
+  })),
+});
+
 const create = (): Reply => ({
   calls: [
     {
@@ -77,6 +85,7 @@ const scripts = (
       return { text: 'Nu loopt de pagina vast' };
     },
   ],
+  [tables, () => ({ text: 'De tafelschikking is klaar.' })],
 ];
 
 /** `n`: which case of the run it answers. `freeze` makes its page hang. */
