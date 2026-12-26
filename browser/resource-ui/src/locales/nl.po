@@ -10369,7 +10369,7 @@ msgstr "Bevestigd na controle bij de provider:{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Uitvoeren"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "De laatste achtergronduitvoering is mislukt: {0}"
@@ -18810,3 +18810,19 @@ msgstr "Huidige code goedkeuren"
 #: ../data-browser/src/chunks/Website/WebsitePreview.tsx
 msgid "Search works on the published site."
 msgstr "Zoeken werkt op de gepubliceerde site."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "De code is opnieuw veranderd. Bekijk die nog een keer."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "Ik heb de nieuwe code bekeken"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Een uitvoering met de eerdere code wacht op een integratieactie. Die kan niet verder met de nieuwe code. Breek die uitvoering eerst af in de actiegeschiedenis van de integratie."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Een uitvoering met de eerdere code wacht op een integratieactie. Die kan niet verder met de nieuwe code. Verwerp die uitvoering eerst."

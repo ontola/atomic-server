@@ -6,7 +6,7 @@ use actix_web::{test, web::Data, App};
 use atomic_lib::{db::plugin_release::PluginRelease, urls, Storelike, Value};
 use serde_json::{json, Value as Json};
 
-use super::app_endpoints_test::{body_of, post_json};
+use super::app_endpoints_test::{body_of, post_json, share, signed_v2};
 use crate::plugins::scheduler::{plugin_source, run_due};
 use crate::plugins::test_fixture::{fixture, genesis, write_plugin, Fixture};
 
@@ -30,11 +30,65 @@ async fn post(f: &Fixture, path: &str, mut body: Json) -> (u16, String) {
     (response.status().as_u16(), body_of(response))
 }
 
-/// Turns the schedule on, the way a person does.
-async fn turn_on(f: &Fixture, interval: u64) -> Json {
-    let (status, body) = post(f, "/plugin-schedule", json!({"intervalSeconds": interval})).await;
+/// A post that has to succeed, and what it answers.
+async fn posted(f: &Fixture, path: &str, body: Json) -> Json {
+    let (status, body) = post(f, path, body).await;
     assert_eq!(status, 200, "{body}");
     serde_json::from_str(&body).unwrap()
+}
+
+/// What the plugin page sees of the schedule or trigger.
+async fn seen(f: &Fixture, path: &str) -> Json {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("drive", &f.drive)
+        .append_pair("plugin", &f.plugin)
+        .finish();
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(f.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let path = format!("{path}?{query}");
+    let get = actix_web::http::Method::GET;
+    let request = signed_v2(&path, &f.appstate, get, "", "").to_request();
+    let body = body_of(test::call_service(&service, request).await);
+    serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}"))
+}
+
+/// Sets the schedule's interval, the way a person does. The first time that
+/// turns it on.
+async fn turn_on(f: &Fixture, interval: u64) -> Json {
+    posted(f, "/plugin-schedule", json!({"intervalSeconds": interval})).await
+}
+
+/// Goes on as someone else who may edit the drive. Returns who that is.
+async fn as_a_colleague(f: &Fixture) -> String {
+    let store = &f.appstate.store;
+    let colleague = store.create_agent(Some("Colleague")).await.unwrap();
+    share(f, &f.drive, &colleague, urls::WRITE).await;
+    let subject = colleague.subject.to_string();
+    store.set_default_agent(colleague);
+    subject
+}
+
+/// Records a run with this source whose changes a person applied.
+async fn review(f: &Fixture, source: &str) {
+    genesis(
+        &f.appstate.store,
+        vec![
+            (urls::PARENT, Value::AtomicUrl(f.plugin.as_str().into())),
+            (
+                f.terms.property("run-status").unwrap(),
+                Value::String("applied".into()),
+            ),
+            (
+                f.terms.property("plugin-source").unwrap(),
+                Value::String(source.into()),
+            ),
+        ],
+    )
+    .await;
 }
 
 async fn set(f: &Fixture, shortname: &str, value: Value) {
@@ -73,24 +127,98 @@ async fn a_schedule_runs_the_code_and_schemas_it_was_turned_on_with() {
         ),
     ] {
         set(&f, shortname, value).await;
+        // Visible before a run was refused.
+        let changed = seen(&f, "/plugin-schedule").await;
+        assert_eq!(changed["codeChanged"], true, "{changed}");
+        assert!(changed["lastError"].is_null(), "{changed}");
         let refused = run_now(&f).await;
         assert!(refused.pending_verdict.is_none(), "{shortname}");
         let error = refused.last_error.unwrap();
         assert!(error.contains("turn it on again"), "{error}");
 
-        // The same request approves what the plugin is now, and the old
-        // refusal is gone.
-        let info = turn_on(&f, 3600).await;
+        // Approving what the page showed also ends the old refusal.
+        let approval = json!({"intervalSeconds": 3600, "approveCode": changed["codeHash"]});
+        let info = posted(&f, "/plugin-schedule", approval).await;
         assert!(info["lastError"].is_null(), "{info}");
         assert_eq!(info["codeChanged"], false);
         let ran = run_now(&f).await;
         assert!(ran.pending_verdict.is_some(), "{shortname}: {ran:?}");
     }
+}
 
-    // A new interval is a new approval too.
+#[actix_rt::test]
+async fn another_interval_does_not_approve_new_code() {
+    let mut f = fixture("schedule_new_interval").await;
+    write_plugin(&mut f, "Approved").await;
+    turn_on(&f, 3600).await;
+    let approved = plugin_source(&f.appstate.store, &f.drive, &f.plugin)
+        .await
+        .unwrap();
+    let first = f.appstate.store.get_default_agent().unwrap().subject;
+
+    set(&f, "plugin-source", Value::String(OTHER.into())).await;
+    let colleague = as_a_colleague(&f).await;
+    let info = turn_on(&f, 7200).await;
+    assert_eq!(info["intervalSeconds"], 7200);
+    assert_eq!(info["codeChanged"], true, "{info}");
+    let refused = run_now(&f).await;
+    assert_eq!(refused.run_as, Some(first.to_string()));
+    assert!(refused.pending_verdict.is_none());
+    let info = turn_on(&f, 3600).await;
+    assert!(info["lastError"].is_string(), "{info}");
+
+    // The approved code again: nothing to approve, and it goes on as whoever
+    // sets it.
+    set(&f, "plugin-source", Value::String(approved)).await;
+    let info = turn_on(&f, 7200).await;
+    assert_eq!(info["codeChanged"], false, "{info}");
+    assert!(info["lastError"].is_null(), "{info}");
+    let ran = run_now(&f).await;
+    assert_eq!(ran.run_as, Some(colleague));
+    assert!(ran.pending_verdict.is_some(), "{ran:?}");
+}
+
+#[actix_rt::test]
+async fn an_approval_is_for_the_code_that_was_shown() {
+    let mut f = fixture("approval_of_shown_code").await;
+    write_plugin(&mut f, "Approved").await;
+    let mut trigger = watching();
+    turn_on(&f, 3600).await;
+    posted(&f, "/plugin-trigger", trigger.clone()).await;
+    set(&f, "plugin-source", Value::String(OTHER.into())).await;
+    let shown = seen(&f, "/plugin-schedule").await["codeHash"].clone();
+    assert_eq!(seen(&f, "/plugin-trigger").await["codeHash"], shown);
+
     set(&f, "plugin-source", Value::String(format!("{OTHER} // 2"))).await;
-    turn_on(&f, 7200).await;
-    assert!(run_now(&f).await.pending_verdict.is_some());
+    trigger["onLeave"] = json!(true);
+    trigger["approveCode"] = shown.clone();
+    let schedule = json!({"intervalSeconds": 7200, "approveCode": shown});
+    for (path, body) in [("/plugin-schedule", schedule), ("/plugin-trigger", trigger)] {
+        let before = seen(&f, path).await;
+        let (status, answer) = post(&f, path, body).await;
+        assert_eq!(status, 400, "{answer}");
+        assert!(answer.contains("changed again"), "{answer}");
+        assert_eq!(seen(&f, path).await, before);
+        assert_eq!(before["codeChanged"], true, "{before}");
+    }
+}
+
+#[actix_rt::test]
+async fn a_schedule_says_when_a_run_waits_for_an_action() {
+    let mut f = fixture("schedule_waits_for_action").await;
+    write_plugin(&mut f, "Waiting").await;
+    assert_eq!(turn_on(&f, 3600).await["waitsForAction"], false);
+    let store = &f.appstate.store;
+    let key = atomic_lib::db::plugin_schedule::PluginScheduleKey::new(&f.drive, &f.plugin);
+    let mut schedule = store.get_plugin_schedule(&key).unwrap().unwrap();
+    for (verdict, waits) in [
+        (json!({"intents": []}), false),
+        (json!({"integrationWaits": [{"id": "a"}]}), true),
+    ] {
+        schedule.pending_verdict = Some(verdict.to_string());
+        store.set_plugin_schedule(&key, &schedule).unwrap();
+        assert_eq!(seen(&f, "/plugin-schedule").await["waitsForAction"], waits);
+    }
 }
 
 /// Automatic writes rest on a review of the current code, so the person who
@@ -101,21 +229,7 @@ async fn code_reviewed_for_automatic_writes_is_approved() {
     write_plugin(&mut f, "Earlier").await;
     turn_on(&f, 3600).await;
     set(&f, "plugin-source", Value::String(OTHER.into())).await;
-    genesis(
-        &f.appstate.store,
-        vec![
-            (urls::PARENT, Value::AtomicUrl(f.plugin.as_str().into())),
-            (
-                f.terms.property("run-status").unwrap(),
-                Value::String("applied".into()),
-            ),
-            (
-                f.terms.property("plugin-source").unwrap(),
-                Value::String(OTHER.into()),
-            ),
-        ],
-    )
-    .await;
+    review(&f, OTHER).await;
     for enabled in [true, false] {
         let (status, body) = post(&f, "/plugin-auto-apply", json!({"enabled": enabled})).await;
         assert_eq!(status, 200, "{body}");
@@ -149,12 +263,8 @@ async fn a_schedule_from_before_approvals_keeps_its_code_from_its_first_run() {
 
 /// The trigger's state once `field` is filled in.
 async fn trigger_with(f: &Fixture, field: &str) -> Json {
-    let key = atomic_lib::db::plugin_trigger::PluginTriggerKey::new(&f.drive, &f.plugin);
     for _ in 0..200 {
-        let trigger = f.appstate.store.get_plugin_trigger(&key).unwrap().unwrap();
-        let info = json!(atomic_lib::db::plugin_trigger::PluginTriggerInfo::from(
-            &trigger
-        ));
+        let info = seen(f, "/plugin-trigger").await;
         if !info[field].is_null() {
             return info;
         }
@@ -163,16 +273,13 @@ async fn trigger_with(f: &Fixture, field: &str) -> Json {
     panic!("the trigger never had a {field}");
 }
 
-#[actix_rt::test]
-async fn a_trigger_runs_the_code_it_was_turned_on_with() {
-    let mut f = fixture("trigger_approved_code").await;
-    write_plugin(&mut f, "Approved").await;
-    let body = json!({"onEnter": true,
-        "filters": [{"property": urls::DESCRIPTION, "value": "watched"}]});
-    let (status, answer) = post(&f, "/plugin-trigger", body.clone()).await;
-    assert_eq!(status, 200, "{answer}");
-    set(&f, "plugin-source", Value::String(OTHER.into())).await;
-    crate::plugins::triggers::spawn(f.appstate.clone());
+/// A trigger on every resource that [`arrive`] adds.
+fn watching() -> Json {
+    json!({"onEnter": true,
+        "filters": [{"property": urls::DESCRIPTION, "value": "watched"}]})
+}
+
+async fn arrive(f: &Fixture) {
     genesis(
         &f.appstate.store,
         vec![
@@ -181,15 +288,87 @@ async fn a_trigger_runs_the_code_it_was_turned_on_with() {
         ],
     )
     .await;
+}
+
+#[actix_rt::test]
+async fn a_trigger_runs_the_code_it_was_turned_on_with() {
+    let mut f = fixture("trigger_approved_code").await;
+    write_plugin(&mut f, "Approved").await;
+    let mut body = watching();
+    posted(&f, "/plugin-trigger", body.clone()).await;
+    set(&f, "plugin-source", Value::String(OTHER.into())).await;
+    assert_eq!(seen(&f, "/plugin-trigger").await["codeChanged"], true);
+    crate::plugins::triggers::spawn(f.appstate.clone());
+    arrive(&f).await;
     let refused = trigger_with(&f, "lastError").await;
     assert_eq!(refused["codeChanged"], true, "{refused}");
     assert!(refused["pendingVerdict"].is_null());
 
-    // Turned on again, the event that was refused runs with the new code.
-    let (status, answer) = post(&f, "/plugin-trigger", body).await;
-    assert_eq!(status, 200, "{answer}");
+    // Approved, the event that was refused runs with the new code.
+    body["approveCode"] = refused["codeHash"].clone();
+    posted(&f, "/plugin-trigger", body).await;
     let ran = trigger_with(&f, "pendingVerdict").await;
     assert_eq!(ran["codeChanged"], false, "{ran}");
+}
+
+#[actix_rt::test]
+async fn a_trigger_goes_on_when_it_has_its_approved_code_again() {
+    let mut f = fixture("trigger_code_restored").await;
+    write_plugin(&mut f, "Approved").await;
+    let approved = plugin_source(&f.appstate.store, &f.drive, &f.plugin)
+        .await
+        .unwrap();
+    posted(&f, "/plugin-trigger", watching()).await;
+    set(&f, "plugin-source", Value::String(OTHER.into())).await;
+    crate::plugins::triggers::spawn(f.appstate.clone());
+    arrive(&f).await;
+    trigger_with(&f, "lastError").await;
+    set(&f, "plugin-source", Value::String(approved)).await;
+    let ran = trigger_with(&f, "pendingVerdict").await;
+    assert!(ran["lastError"].is_null(), "{ran}");
+}
+
+#[actix_rt::test]
+async fn other_trigger_settings_do_not_approve_new_code() {
+    let mut f = fixture("trigger_new_settings").await;
+    write_plugin(&mut f, "Approved").await;
+    let approved = plugin_source(&f.appstate.store, &f.drive, &f.plugin)
+        .await
+        .unwrap();
+    let key = atomic_lib::db::plugin_trigger::PluginTriggerKey::new(&f.drive, &f.plugin);
+    let run_as = || {
+        let trigger = f.appstate.store.get_plugin_trigger(&key).unwrap();
+        trigger.unwrap().run_as
+    };
+    let mut body = watching();
+    posted(&f, "/plugin-trigger", body.clone()).await;
+    let first = run_as();
+
+    set(&f, "plugin-source", Value::String(OTHER.into())).await;
+    let colleague = Some(as_a_colleague(&f).await);
+    body["onLeave"] = json!(true);
+    let info = posted(&f, "/plugin-trigger", body.clone()).await;
+    assert_eq!(info["onLeave"], true);
+    assert_eq!(info["codeChanged"], true, "{info}");
+    assert_eq!(run_as(), first);
+
+    // Automatic writes rest on a review of this code. Turning them off again
+    // keeps that approval, and gives none to code that came later.
+    review(&f, OTHER).await;
+    body["autoApply"] = json!(true);
+    posted(&f, "/plugin-trigger", body.clone()).await;
+    assert_eq!(run_as(), colleague);
+    body["autoApply"] = json!(false);
+    let info = posted(&f, "/plugin-trigger", body.clone()).await;
+    assert_eq!(info["codeChanged"], false, "{info}");
+    body["autoApply"] = json!(true);
+    posted(&f, "/plugin-trigger", body.clone()).await;
+    set(&f, "plugin-source", Value::String(approved)).await;
+    let info = seen(&f, "/plugin-trigger").await;
+    assert_eq!(info["codeChanged"], false, "the reviewed release runs");
+    body["autoApply"] = json!(false);
+    let info = posted(&f, "/plugin-trigger", body).await;
+    assert_eq!(info["codeChanged"], true, "{info}");
 }
 
 fn release(source: &str) -> PluginRelease {
@@ -281,6 +460,73 @@ async fn outside_requests_need_a_release_the_plugin_uses() {
     )
     .await;
     assert_eq!(status, 200, "{body}");
+}
+
+#[actix_rt::test]
+async fn a_connection_that_cannot_be_read_says_so() {
+    let mut f = fixture("external_unreadable").await;
+    write_plugin(&mut f, "Draft").await;
+    let other = f.appstate.store.publish_plugin_release(&release(OTHER));
+    set(&f, "plugin-connection", Value::Json(json!({"config": {}}))).await;
+    let preview = json!({"release": other.unwrap(), "config": {}});
+    let (status, body) = post(&f, "/plugin-sync-preview", preview).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("connection of this plugin"), "{body}");
+}
+
+/// Takes more steps than one request does, then finishes.
+const LONG_SYNC: &str = r#"export function run(input) {
+  if (input.phase === "preview") return {kind: "preview", proposal: {}, problems: []};
+  const step = (input.cursor ?? 0) + 1;
+  if (step === 41) return {kind: "effect", cursor: step,
+    effect: {kind: "checkpoint", id: "done", records: []}};
+  return step > 41 ? {kind: "complete"} : {kind: "continue", cursor: step};
+}"#;
+
+#[actix_rt::test]
+async fn an_approved_sync_finishes_with_its_own_release() {
+    let mut f = fixture("sync_own_release").await;
+    write_plugin(&mut f, "Draft").await;
+    let store = f.appstate.store.clone();
+    let publish = |source: &str| store.publish_plugin_release(&release(source)).unwrap();
+    let first = publish(LONG_SYNC);
+    let newer = publish(&format!("{LONG_SYNC} // newer"));
+    let bind = |id: &str| Value::Json(json!({"release": id, "config": {}}));
+    let preview = |id: &str| json!({"release": id, "config": {}});
+    let run = |session: &Json| json!({"run": session["run"]});
+
+    // Not approved yet: only the release the plugin uses now.
+    set(&f, "plugin-connection", bind(&first)).await;
+    let session = posted(&f, "/plugin-sync-preview", preview(&first)).await;
+    set(&f, "plugin-connection", bind(&newer)).await;
+    let (status, body) = post(&f, "/plugin-sync-apply", run(&session)).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains(NOT_USED), "{body}");
+
+    set(&f, "plugin-connection", bind(&first)).await;
+    let session = posted(&f, "/plugin-sync-preview", preview(&first)).await;
+    let halfway = posted(&f, "/plugin-sync-apply", run(&session)).await;
+    assert_eq!(halfway["status"], "running", "{halfway}");
+    set(&f, "plugin-connection", bind(&newer)).await;
+    let done = posted(&f, "/plugin-sync-apply", run(&session)).await;
+    assert_eq!(done["status"], "complete", "{done}");
+    assert_eq!(done["release"], json!(first));
+    posted(&f, "/plugin-sync-preview", preview(&newer)).await;
+}
+
+/// The release a draft holds, without a connection.
+#[actix_rt::test]
+async fn a_sync_that_was_not_approved_needs_the_current_source() {
+    let mut f = fixture("sync_draft_source").await;
+    write_plugin(&mut f, "Draft").await;
+    set(&f, "plugin-source", Value::String(LONG_SYNC.into())).await;
+    let id = f.appstate.store.publish_plugin_release(&release(LONG_SYNC));
+    let preview = json!({"release": id.unwrap(), "config": {}});
+    let session = posted(&f, "/plugin-sync-preview", preview).await;
+    set(&f, "plugin-source", Value::String(OTHER.into())).await;
+    let (status, body) = post(&f, "/plugin-sync-apply", json!({"run": session["run"]})).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains(NOT_USED), "{body}");
 }
 
 /// An active Installation of a JS release.

@@ -45,11 +45,10 @@ pub(crate) async fn release_of(
     };
     let bound = release_binding::read(store, drive, plugin)
         .await
-        .ok()
-        .flatten()
-        .map(|binding| binding.release);
-    if [&own, &of_app, &bound]
+        .map(|binding| binding.map(|b| b.release));
+    if [Some(&own), Some(&of_app), bound.as_ref().ok()]
         .into_iter()
+        .flatten()
         .any(|used| used.as_deref() == Some(id))
     {
         return Ok(release);
@@ -60,9 +59,10 @@ pub(crate) async fn release_of(
     {
         return Ok(release);
     }
-    Err(AtomicServerError::bad_request(
-        "This plugin does not use this release",
-    ))
+    Err(AtomicServerError::bad_request(match bound {
+        Ok(_) => "This plugin does not use this release".to_string(),
+        Err(e) => format!("The connection of this plugin cannot be read: {e}"),
+    }))
 }
 
 pub async fn apply(

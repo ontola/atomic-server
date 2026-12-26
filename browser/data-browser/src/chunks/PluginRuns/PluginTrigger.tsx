@@ -4,7 +4,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { Card } from '@tomic/ui/components/Card';
 import { CodeChanged } from './CodeChanged';
-import { fetchPlugin, pluginUrl } from './pluginRequest';
+import { fetchPlugin, otherError, pluginUrl } from './pluginRequest';
 
 interface TriggerInfo {
   queuedEvents: number;
@@ -14,8 +14,12 @@ interface TriggerInfo {
   autoApply: unknown | null;
   pendingVerdict: string | null;
   lastError: string | null;
-  /** The last run was refused: the code is not what was approved. */
+  /** Identifies the code the plugin has now. */
+  codeHash: string;
+  /** That is not the code that was approved, so runs wait. */
   codeChanged: boolean;
+  /** `pendingVerdict` is a run that waits for an integration action. */
+  waitsForAction: boolean;
 }
 
 export function PluginTrigger({
@@ -58,7 +62,7 @@ export function PluginTrigger({
     };
   }, [store, endpoint, drive, plugin]);
 
-  const update = async (enabled: boolean) => {
+  const update = async (enabled: boolean, approveCode?: string) => {
     if (!trigger) return;
     setBusy(true);
     setError(undefined);
@@ -74,6 +78,7 @@ export function PluginTrigger({
         onEnter: trigger.onEnter,
         onLeave: trigger.onLeave,
         autoApply: enabled,
+        approveCode,
       });
       const response = await fetchPlugin(store.getAgent()!, endpoint, {
         method: 'POST',
@@ -89,6 +94,8 @@ export function PluginTrigger({
   };
 
   if (!trigger) return error ? <Card role='alert'>{error}</Card> : null;
+
+  const failure = error || otherError(trigger);
 
   return (
     <Column gap='0.5rem'>
@@ -115,11 +122,20 @@ export function PluginTrigger({
         </Button>
       </Row>
       {trigger.codeChanged && (
-        <CodeChanged onApprove={() => update(!!trigger.autoApply)} />
+        <CodeChanged
+          codeHash={trigger.codeHash}
+          onApprove={hash => update(!!trigger.autoApply, hash)}
+        >
+          {trigger.waitsForAction && (
+            <p>
+              A run with the earlier code is waiting for an integration action.
+              It cannot continue with the new code. First abandon that run in
+              the action history of the integration.
+            </p>
+          )}
+        </CodeChanged>
       )}
-      {(error || (trigger.lastError && !trigger.codeChanged)) && (
-        <Card role='alert'>{error || trigger.lastError}</Card>
-      )}
+      {failure && <Card role='alert'>{failure}</Card>}
     </Column>
   );
 }

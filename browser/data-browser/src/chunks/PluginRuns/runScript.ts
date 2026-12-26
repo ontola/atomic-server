@@ -500,11 +500,15 @@ export async function applyRun(
  * Shared by the page and the assistant so there is one place that knows the
  * endpoint's shape — and so scheduling means the same thing however it is
  * asked for.
+ *
+ * `approveCode` is the code a person looked at and approves; only the page
+ * passes it.
  */
 export async function setPluginSchedule(
   store: Store,
   target: { plugin: string; drive: string },
   intervalSeconds: number | null,
+  approveCode?: string,
 ): Promise<void> {
   const agent = store.getAgent();
 
@@ -515,6 +519,7 @@ export async function setPluginSchedule(
     drive: target.drive,
     plugin: target.plugin,
     intervalSeconds,
+    approveCode,
   });
   const response = await fetchPlugin(agent, url, {
     method: 'POST',

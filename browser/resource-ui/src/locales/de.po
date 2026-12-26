@@ -10366,7 +10366,7 @@ msgstr "Nach Prüfung beim Anbieter bestätigt:{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Ausführen"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "Der letzte Hintergrunddurchlauf ist fehlgeschlagen: {0}"
@@ -18807,3 +18807,19 @@ msgstr "Aktuellen Code genehmigen"
 #: ../data-browser/src/chunks/Website/WebsitePreview.tsx
 msgid "Search works on the published site."
 msgstr "Die Suche funktioniert auf der veröffentlichten Website."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "Der Code hat sich erneut geändert. Prüfe ihn noch einmal."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "Ich habe den neuen Code geprüft"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Ein Durchlauf mit dem früheren Code wartet auf eine Integrationsaktion. Er kann mit dem neuen Code nicht fortgesetzt werden. Gib diesen Durchlauf zuerst im Aktionsverlauf der Integration auf."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Ein Durchlauf mit dem früheren Code wartet auf eine Integrationsaktion. Er kann mit dem neuen Code nicht fortgesetzt werden. Verwirf diesen Durchlauf zuerst."

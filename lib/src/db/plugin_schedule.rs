@@ -144,9 +144,6 @@ pub struct PluginScheduleInfo {
     pub last_run_at: Option<i64>,
     pub pending_verdict: Option<String>,
     pub last_error: Option<String>,
-    /// The last run was refused with [`CODE_CHANGED`].
-    #[serde(default)]
-    pub code_changed: bool,
     pub auto_apply: Option<AutoApplyGrant>,
 }
 
@@ -158,7 +155,6 @@ impl From<&PluginSchedule> for PluginScheduleInfo {
             last_run_at: schedule.last_run_at,
             pending_verdict: schedule.pending_verdict.clone(),
             last_error: schedule.last_error.clone(),
-            code_changed: schedule.last_error.as_deref() == Some(CODE_CHANGED),
             auto_apply: schedule.auto_apply.clone(),
         }
     }
@@ -186,15 +182,6 @@ mod tests {
         assert_eq!(loaded.run_as, None);
         assert!(!loaded.running);
         assert_eq!(loaded.auto_apply.unwrap().source, None);
-    }
-
-    #[test]
-    fn what_a_caller_sees_says_when_the_code_changed() {
-        let mut schedule = PluginSchedule::new(HOUR, 0).unwrap();
-        schedule.record_error("offline".into());
-        assert!(!PluginScheduleInfo::from(&schedule).code_changed);
-        schedule.record_error(CODE_CHANGED.into());
-        assert!(PluginScheduleInfo::from(&schedule).code_changed);
     }
 
     #[test]

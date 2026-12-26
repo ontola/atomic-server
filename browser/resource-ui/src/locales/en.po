@@ -10369,7 +10369,7 @@ msgstr "Confirmed after checking the provider:{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Run"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "The last background run failed: {0}"
@@ -18810,3 +18810,19 @@ msgstr "Approve current code"
 #: ../data-browser/src/chunks/Website/WebsitePreview.tsx
 msgid "Search works on the published site."
 msgstr "Search works on the published site."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "The code changed again. Check it once more."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "I checked the new code"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."

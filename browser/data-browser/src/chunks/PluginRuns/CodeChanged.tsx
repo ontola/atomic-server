@@ -5,16 +5,25 @@ import { Column } from '@tomic/ui/components/Row';
 
 /** An unattended run that waits, because the code is not what was approved. */
 export function CodeChanged({
+  codeHash,
   onApprove,
+  children,
 }: {
-  /** Turns the schedule or trigger on again with the same settings. */
-  onApprove: () => Promise<void>;
+  /** The code the plugin has now. */
+  codeHash: string;
+  /** Keeps the settings and approves the code this was shown for. */
+  onApprove: (codeHash: string) => Promise<void>;
+  /** What else has to happen before runs go on. */
+  children?: React.ReactNode;
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false);
+  // The panels refresh by themselves. Code that arrives while this is open is
+  // approved only after the person saw that it did.
+  const [shown, setShown] = useState(codeHash);
 
   const approve = () => {
     setBusy(true);
-    void onApprove().finally(() => setBusy(false));
+    void onApprove(shown).finally(() => setBusy(false));
   };
 
   return (
@@ -24,9 +33,19 @@ export function CodeChanged({
           The code changed after this was turned on, so it no longer runs by
           itself. Check the code first, then approve it.
         </p>
-        <Button disabled={busy} onClick={approve}>
-          Approve current code
-        </Button>
+        {children}
+        {codeHash === shown ? (
+          <Button disabled={busy} onClick={approve}>
+            Approve current code
+          </Button>
+        ) : (
+          <>
+            <p>The code changed again. Check it once more.</p>
+            <Button disabled={busy} onClick={() => setShown(codeHash)}>
+              I checked the new code
+            </Button>
+          </>
+        )}
       </Column>
     </Card>
   );

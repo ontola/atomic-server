@@ -10363,7 +10363,7 @@ msgstr "Confirmé après vérification auprès du fournisseur :{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Exécuter"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "La dernière exécution en arrière-plan a échoué : {0}"
@@ -18804,3 +18804,19 @@ msgstr "Approuver le code actuel"
 #: ../data-browser/src/chunks/Website/WebsitePreview.tsx
 msgid "Search works on the published site."
 msgstr "La recherche fonctionne sur le site publié."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "Le code a encore changé. Vérifiez-le à nouveau."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "J’ai vérifié le nouveau code"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Une exécution avec l’ancien code attend une action d’intégration. Elle ne peut pas continuer avec le nouveau code. Abandonnez d’abord cette exécution dans l’historique des actions de l’intégration."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Une exécution avec l’ancien code attend une action d’intégration. Elle ne peut pas continuer avec le nouveau code. Abandonnez d’abord cette exécution."
