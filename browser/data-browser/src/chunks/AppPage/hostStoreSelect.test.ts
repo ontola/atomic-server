@@ -146,3 +146,29 @@ it.each([true, false])(
     fetched.mockRestore();
   },
 );
+
+it('keeps nothing of a row with an option its column does not have', async () => {
+  const { ask, save, row, rows } = games();
+  const message = /^Value for resultaat breaks enum/;
+  const propVals = { [name]: 'Oma', [RESULT]: ['https://example.com/tag/x'] };
+
+  await expect(ask('create', { isA: [GAME], propVals })).rejects.toThrow(
+    message,
+  );
+  await expect(save(propVals)).rejects.toThrow(message);
+
+  expect(rows()).toEqual([]);
+  expect(row.get(name)).toBeUndefined();
+  expect(row.get(RESULT)).toBeUndefined();
+});
+
+it('keeps nothing of a row that could not be stored', async () => {
+  const { ask, rows } = games();
+  vi.spyOn(Resource.prototype, 'save').mockRejectedValue(new Error('full'));
+
+  await expect(
+    ask('create', { isA: [GAME], propVals: { [name]: 'Oma' } }),
+  ).rejects.toThrow('full');
+  expect(rows()).toEqual([]);
+  vi.restoreAllMocks();
+});

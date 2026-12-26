@@ -16,6 +16,7 @@ import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import {
+  checkResourceConstraints,
   core,
   destinationTablesFor,
   errorMessageFromResponse,
@@ -1006,12 +1007,47 @@ async function refuseInvalid(
   }
 }
 
+/**
+ * Refuses values that a class of the row does not allow, such as an option its
+ * column does not have. `save` checks this too, but by then the values are in
+ * the store, which keeps them: the row was there after a reload.
+ */
+async function refuseBreakingClass(
+  store: Store,
+  { subject, isA, propVals = {} }: NativeAppWrite,
+): Promise<void> {
+  const row = subject ? await store.getResource(subject) : undefined;
+
+  const get = (property: string): unknown =>
+    property in propVals
+      ? propVals[property]
+      : property === core.properties.isA && isA
+        ? isA
+        : row?.get(property);
+  const classes = [get(core.properties.isA) ?? []].flat() as string[];
+  const known = new Map(
+    await Promise.all(
+      classes.map(
+        async each =>
+          [each, await store.getResource(each).catch(() => undefined)] as const,
+      ),
+    ),
+  );
+
+  checkResourceConstraints(
+    { subject: subject ?? '', getClasses: () => classes, get },
+    each => known.get(each) ?? store.resources.get(each),
+  );
+}
+
 /** `writeAsApp` for an unhosted drive: the store saves it into the device's database. */
 async function writeOnDevice(
   store: Store,
   request: NativeAppWrite,
 ): Promise<{ subject: string }> {
   await refuseInvalid(store, request.propVals);
+  if (request.op === 'create' || request.op === 'save')
+    await refuseBreakingClass(store, request);
 
   if (request.op === 'create') {
     const resource = await store.newResource({
@@ -1019,11 +1055,17 @@ async function writeOnDevice(
       isA: request.isA,
     });
 
-    for (const [property, value] of Object.entries(request.propVals ?? {})) {
-      await resource.set(property, value as never);
-    }
+    try {
+      for (const [property, value] of Object.entries(request.propVals ?? {})) {
+        await resource.set(property, value as never);
+      }
 
-    await resource.save();
+      await resource.save();
+    } catch (e) {
+      // The app hears that there is no row, so there must be none.
+      store.removeResource(resource.subject);
+      throw e;
+    }
 
     return { subject: resource.subject };
   }
