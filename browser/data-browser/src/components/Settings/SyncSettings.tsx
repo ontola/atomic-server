@@ -1368,6 +1368,13 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
           ? false
           : undefined;
 
+  const refusedByServer = store.isDriveRefusedByServer(status.drive);
+  const unhostedOnProvider = driveUnhostedOnProvider({
+    managed: managedInfo.managed,
+    refusedByServer,
+    cloudEnrolled,
+  });
+
   const warning = noBackupWarning({
     missing: driveMissing,
     local: localPresent === true,
@@ -1376,7 +1383,9 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       !hasPairedDevice &&
       !browserPeers &&
       isOriginWithoutNode(store.getServerUrl()),
-    backedUp: unhostedDrive ? backedUp : undefined,
+    // The provider's node may refuse a drive before the app marks it unhosted.
+    onServer: !unhostedDrive && !(refusedByServer && unhostedOnProvider),
+    backedUp,
   });
 
   const cloudHosted = hasHostedDriveConnection(
@@ -1837,12 +1846,6 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   // On the provider's node such a drive is not a problem: it lives on the
   // person's devices. Its card in the list offers Cloud Server instead, unless
   // the plan row already says the plan is waiting, moving or paid.
-  const refusedByServer = store.isDriveRefusedByServer(status.drive);
-  const unhostedOnProvider = driveUnhostedOnProvider({
-    managed: managedInfo.managed,
-    refusedByServer,
-    cloudEnrolled,
-  });
   const cloudServerUpgrade = serverRow.state === 'off' &&
     !serverRow.standing &&
     !cloudServerBlocked &&

@@ -5,7 +5,13 @@ import {
   showSavedServer,
 } from './syncPresentation';
 
-const lost = { missing: false, local: true, onlyHere: true, backedUp: false };
+const lost = {
+  missing: false,
+  local: true,
+  onlyHere: true,
+  onServer: false,
+  backedUp: false,
+};
 
 it('warns when there is no backup, and only then', () => {
   expect(noBackupWarning(lost)).toBe(
@@ -19,8 +25,9 @@ it('warns when there is no backup, and only then', () => {
     'There is no backup.',
   );
   expect(noBackupWarning({ ...lost, backedUp: true })).toBeNull();
-  // Not known yet, or a server has it: no claim either way.
+  // Not known yet: no claim either way.
   expect(noBackupWarning({ ...lost, backedUp: undefined })).toBeNull();
+  expect(noBackupWarning({ ...lost, onServer: true })).toBeNull();
   // An unreadable drive has its own notice.
   expect(noBackupWarning({ ...lost, missing: true })).toBeNull();
 });
