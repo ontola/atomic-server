@@ -1474,7 +1474,7 @@ mod tests {
                 .cloned()
                 .collect()
         };
-        assert_eq!(dropped(false), [edit.clone()]);
+        assert_eq!(dropped(false), std::slice::from_ref(&edit));
         assert_eq!(dropped(true), [edit, arrival]);
     }
 
