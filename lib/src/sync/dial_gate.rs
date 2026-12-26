@@ -11,6 +11,8 @@
 //! - only one attempt per peer runs at a time;
 //! - a success, [`DialGate::reset_all`] (network change, app back in the
 //!   foreground, the user's "sync now") and a forced dial clear/bypass it.
+//!
+//! [`REFUSED_DRIVES`] does the same for a drive that a peer refused.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
@@ -121,8 +123,10 @@ impl DialGate {
 pub static DIAL_GATE: LazyLock<DialGate> = LazyLock::new(DialGate::default);
 
 /// Peers that answered but refused a drive, such as a server that does not host
-/// it. Keyed by peer and drive, with the same backoff: asking again within
-/// seconds rechecks the whole drive to hear the same answer.
+/// it, or a device that does not have it or may not share it with us. Keyed by
+/// peer and drive, with the same backoff: asking again within seconds rechecks
+/// the whole drive to hear the same answer. Only a dial that somebody asked for
+/// ignores it.
 pub static REFUSED_DRIVES: LazyLock<DialGate> = LazyLock::new(DialGate::default);
 
 /// The key of `drive` with `peer` in [`REFUSED_DRIVES`].

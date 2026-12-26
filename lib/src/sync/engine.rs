@@ -181,6 +181,8 @@ pub struct WireScheme {
     /// And [`protocol::CAP_ENVELOPE_SNAPSHOT_REFS`], which this build can
     /// act on.
     snapshot_refs: bool,
+    /// See [`WireScheme::with_unsigned_removals`].
+    unsigned_removals: bool,
 }
 
 impl WireScheme {
@@ -189,12 +191,14 @@ impl WireScheme {
         canonical: true,
         envelope_refs: false,
         snapshot_refs: false,
+        unsigned_removals: false,
     };
     /// The peer predates the rename.
     pub const LEGACY: Self = Self {
         canonical: false,
         envelope_refs: false,
         snapshot_refs: false,
+        unsigned_removals: false,
     };
 
     pub fn from_caps(caps: &[impl AsRef<str>]) -> Self {
@@ -204,7 +208,18 @@ impl WireScheme {
             envelope_refs: lists(protocol::CAP_ENVELOPE_REFS),
             snapshot_refs: cfg!(target_pointer_width = "64")
                 && lists(protocol::CAP_ENVELOPE_SNAPSHOT_REFS),
+            unsigned_removals: false,
         }
+    }
+
+    /// For a server's answers to its clients: `SYNC_DIFF.remove` also names what
+    /// is gone here without a signed deletion, such as chat messages that were
+    /// packed into a page, so a browser drops its cached copy. Without this only
+    /// subjects with their signed deletion are named: up to 0.42.3 a device
+    /// deletes its own copy of anything another device names.
+    pub const fn with_unsigned_removals(mut self) -> Self {
+        self.unsigned_removals = true;
+        self
     }
 
     pub fn is_canonical(self) -> bool {
@@ -2062,6 +2077,8 @@ pub async fn handle_sync_vv_reconcile(
     };
     let mut remove = Vec::new();
     let mut remove_commits = HashMap::new();
+    // Something the peer has is gone here, and no signed deletion says so.
+    let mut left_out = false;
     // A destroyed subject has no resource left to `check_read` against, so
     // the signed destroy envelope is gated on read access to the drive being
     // synced. Computed once, lazily: most reconciles carry no tombstones.
@@ -2171,7 +2188,11 @@ pub async fn handle_sync_vv_reconcile(
                     remove_commits.insert(key.clone(), json);
                 }
             }
-            remove.push(key);
+            if wire.unsigned_removals || remove_commits.contains_key(&key) {
+                remove.push(key);
+            } else {
+                left_out = true;
+            }
         } else if held_in_another_drive(store, &subject, drive).await {
             // The import would refuse a resource stamped with another drive.
             tracing::debug!(
@@ -2202,6 +2223,16 @@ pub async fn handle_sync_vv_reconcile(
                 pull_from.clear();
             }
         }
+    }
+
+    // An empty `SYNC_DIFF` would read as an exchange that failed. There is
+    // nothing to exchange, so say that, unless the whole drive is gone here.
+    if left_out && pull.is_empty() && push_entries.is_empty() && remove.is_empty() {
+        return vec![if not_held_here {
+            drive_not_held_error(drive, wire)
+        } else {
+            protocol::encode_sync_ok(&wire.subject(drive))
+        }];
     }
 
     let push_subjects: Vec<_> = push_entries.iter().map(|(s, _)| wire.subject(s)).collect();
@@ -5352,6 +5383,64 @@ mod bootstrap_and_sub_tests {
             assert_eq!(owner.remove_commits[&key], stored);
             assert_eq!(owner.remove, [key]);
         }
+    }
+
+    /// Only a server names what is gone without a signed deletion. Another
+    /// device gets the signed ones, and `SYNC_OK` when there is nothing else.
+    #[tokio::test]
+    async fn a_device_only_names_signed_deletions() {
+        let db = Db::init_temp("unsigned_removals").await.unwrap();
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let owner = ForAgent::from(&alice);
+        let signed = secret_child(&db, &drive).await;
+        let subject = crate::Subject::from_raw(&signed, None);
+        let json = signed_destroy_json(&db, &alice, &subject).await;
+        ingest_commit_json(&db, &json, &CommitIngestOpts::peer())
+            .await
+            .unwrap();
+        let unsigned = secret_child(&db, &drive).await;
+        db.remove_resource(&unsigned.as_str().into()).await.unwrap();
+
+        // The peer is level, except for what `gone` names.
+        let level = collect_drive_subjects(&db, &drive.as_str().into()).await;
+        let level = build_drive_vvs(&db, &level);
+        let ask = |drive: &str, gone: &[&String], wire| {
+            let mut theirs = if gone.contains(&&drive.to_string()) {
+                Default::default()
+            } else {
+                level.clone()
+            };
+            for subject in gone {
+                theirs.insert(
+                    subject.to_string(),
+                    std::collections::HashMap::from([("1".to_string(), 1)]),
+                );
+            }
+            let (db, owner, drive) = (&db, &owner, drive.to_string());
+            async move {
+                handle_sync_vv_reconcile(&drive, "", 2, || theirs, None, db, owner, wire, false)
+                    .await
+            }
+        };
+        let device = WireScheme::CANONICAL;
+        let both = decode_diff(ask(&drive, &[&signed, &unsigned], device).await);
+        assert_eq!(both.remove, std::slice::from_ref(&signed));
+        assert!(both.remove_commits.contains_key(&signed) && both.pull.is_empty());
+        assert_eq!(
+            ask(&drive, &[&unsigned], device).await,
+            [protocol::encode_sync_ok(&drive)]
+        );
+        let server = device.with_unsigned_removals();
+        let named = decode_diff(ask(&drive, &[&unsigned], server).await);
+        assert_eq!(named.remove, [unsigned]);
+
+        // A drive that is gone as a whole is not level with the peer's copy.
+        let other = db.create_drive("Other").await.unwrap();
+        db.remove_resource(&other.as_str().into()).await.unwrap();
+        assert_eq!(
+            ask(&other, &[&other], device).await,
+            [drive_not_held_error(&other, device)]
+        );
     }
 
     /// A destroy envelope is durable and re-sent by bulk sync, so a stale

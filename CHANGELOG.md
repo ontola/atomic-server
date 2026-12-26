@@ -62,6 +62,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Installing with Nix (`nix run github:ontola/atomic-server`) builds again.
 
 - Sync between devices: a device that has something again after it was deleted no longer passes the old deletion on to your other devices.
+- Sync between devices: a device no longer tells your other devices to remove something when nobody signed the deletion, for example old chat messages it packed together. Devices with version 0.42.3 or older removed their own copy because of it.
+- Sync between devices: when another device does not have a drive, or does not share it with you, the app waits longer each time before it asks that device again (from 30 seconds up to 15 minutes). It asked every 25 seconds. Syncing yourself, or coming back to the app, still asks right away.
 - After a server packs the old messages of a chat, browsers clean up their own copies of those messages again.
 - History keeps who signed a change that was made on top of edits from several devices at once. Another device could refuse that signature; the change itself did arrive.
 
