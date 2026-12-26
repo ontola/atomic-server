@@ -6,11 +6,14 @@ use crate::{
     errors::{AtomicServerError, AtomicServerResult},
     plugins::{
         external::{self, ExternalIntent},
+        installation::{self, pinned_release},
         js_runtime::StoreHost,
         manifest::Manifest,
+        release_binding, scheduler,
     },
 };
 use actix_web::{web, HttpResponse};
+use atomic_lib::{db::plugin_release::PluginRelease, Db, Storelike};
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -20,6 +23,46 @@ pub struct Approval {
     pub release: String,
     pub run: String,
     pub intent: ExternalIntent,
+}
+
+/// The release `id`, when `plugin` uses it in `drive`: its connection is bound
+/// to it, its Installation pins it, or it holds the current source of a draft.
+/// Ids are shared by the whole node, so an id alone does not say whose it is.
+async fn release_of(
+    store: &Db,
+    drive: &str,
+    plugin: &str,
+    id: &str,
+) -> AtomicServerResult<PluginRelease> {
+    let app = installation::resolve(store, drive, plugin)
+        .await?
+        .signing_as;
+    let release = store.get_plugin_release(id)?;
+    let own = pinned_release(&store.get_resource(&plugin.into()).await?);
+    let of_app = match app {
+        Some(key) => pinned_release(&store.get_resource(&key.app.as_str().into()).await?),
+        None => None,
+    };
+    let bound = release_binding::read(store, drive, plugin)
+        .await
+        .ok()
+        .flatten()
+        .map(|binding| binding.release);
+    if [&own, &of_app, &bound]
+        .into_iter()
+        .any(|used| used.as_deref() == Some(id))
+    {
+        return Ok(release);
+    }
+    if own.is_none()
+        && release.source.is_some()
+        && release.source == scheduler::plugin_source(store, drive, plugin).await
+    {
+        return Ok(release);
+    }
+    Err(AtomicServerError::bad_request(
+        "This plugin does not use this release",
+    ))
 }
 
 pub async fn apply(
@@ -32,7 +75,7 @@ pub async fn apply(
     let account =
         crate::helpers::authorize_plugin_write(&appstate, &req, &context, &raw, &body.plugin)
             .await?;
-    let release = appstate.store.get_plugin_release(&body.release)?;
+    let release = release_of(&appstate.store, &body.drive, &body.plugin, &body.release).await?;
     let manifest = Manifest::parse(release.manifest)?.ok_or_else(|| {
         AtomicServerError::bad_request("Remote writes require a versioned release")
     })?;
@@ -165,7 +208,7 @@ pub async fn read(
     let account =
         crate::helpers::authorize_plugin_write(&appstate, &req, &context, &raw, &body.plugin)
             .await?;
-    let release = appstate.store.get_plugin_release(&body.release)?;
+    let release = release_of(&appstate.store, &body.drive, &body.plugin, &body.release).await?;
     let manifest = Manifest::parse(release.manifest)?
         .ok_or_else(|| AtomicServerError::bad_request("Versioned release required"))?;
     let mut host = StoreHost::bound(

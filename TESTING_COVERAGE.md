@@ -2749,7 +2749,9 @@ selection now includes the sandbox; the updated container gate has not been run.
 
 - `handlers/plugin_approval_test.rs`, over HTTP: a schedule or trigger runs only the
   code and schemas it was turned on with, turning it on again approves the current
-  ones, one stored before approvals keeps working. `plugins/scheduler.rs`
+  ones, one stored before approvals keeps working; outside requests need a release
+  the plugin uses, and status/confirm still work for an earlier one; an Installation
+  runs only its pinned release, a draft also unsaved code. `plugins/scheduler.rs`
   covers a run waiting for an integration action, `plugins/host_core.rs` that a
   draft reads only its own drive and what is public, `CodeChanged.test.tsx` the
   button on the plugin page. Not covered: that button in a browser test.

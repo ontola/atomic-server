@@ -1,11 +1,13 @@
-//! A schedule or trigger runs the code a person approved.
+//! What a person approved is what runs: the code of a schedule or trigger,
+//! the releases a plugin's outside requests are checked against, and the code
+//! of an Installation.
 
 use actix_web::{test, web::Data, App};
-use atomic_lib::{urls, Storelike, Value};
+use atomic_lib::{db::plugin_release::PluginRelease, urls, Storelike, Value};
 use serde_json::{json, Value as Json};
 
 use super::app_endpoints_test::{body_of, post_json};
-use crate::plugins::scheduler::run_due;
+use crate::plugins::scheduler::{plugin_source, run_due};
 use crate::plugins::test_fixture::{fixture, genesis, write_plugin, Fixture};
 
 const OTHER: &str = "export function run() { return { intents: [] }; }";
@@ -188,4 +190,147 @@ async fn a_trigger_runs_the_code_it_was_turned_on_with() {
     assert_eq!(status, 200, "{answer}");
     let ran = trigger_with(&f, "pendingVerdict").await;
     assert_eq!(ran["codeChanged"], false, "{ran}");
+}
+
+fn release(source: &str) -> PluginRelease {
+    PluginRelease::js(
+        source.into(),
+        json!({
+            "schemaVersion": 1,
+            "operations": [
+                {"id": "list", "method": "GET", "url": "http://127.0.0.1:9/x", "effect": "read"},
+                {"id": "add", "method": "POST", "url": "http://127.0.0.1:9/x", "effect": "write"},
+            ],
+        }),
+        Default::default(),
+    )
+}
+
+const NOT_USED: &str = "does not use this release";
+
+/// Whether a request under `release` gets past the release check, on both
+/// routes. It then stops at the address check, before anything is sent, and a
+/// repeated write at the record of the first.
+async fn accepts(f: &Fixture, release: &str) -> bool {
+    let mut accepted = Vec::new();
+    for (path, operation, method) in [
+        ("/plugin-external-read", "list", "GET"),
+        ("/plugin-external-apply", "add", "POST"),
+    ] {
+        let intent = json!({"id": release, "operation": operation, "method": method,
+            "url": "http://127.0.0.1:9/x"});
+        let (status, body) = post(
+            f,
+            path,
+            json!({"release": release, "run": "r", "intent": intent}),
+        )
+        .await;
+        assert_ne!(status, 200, "{body}");
+        let refused = body.contains(NOT_USED);
+        assert!(
+            refused || body.contains("Loopback") || body.contains("uncertain"),
+            "{path}: {body}"
+        );
+        accepted.push(!refused);
+    }
+    assert_eq!(accepted[0], accepted[1]);
+    accepted[0]
+}
+
+#[actix_rt::test]
+async fn outside_requests_need_a_release_the_plugin_uses() {
+    let mut f = fixture("external_release").await;
+    write_plugin(&mut f, "Draft").await;
+    let store = f.appstate.store.clone();
+    let source = plugin_source(&store, &f.drive, &f.plugin).await.unwrap();
+    let current = store.publish_plugin_release(&release(&source)).unwrap();
+    let other = store.publish_plugin_release(&release(OTHER)).unwrap();
+
+    // A draft: the release of its current source.
+    assert!(accepts(&f, &current).await);
+    assert!(!accepts(&f, &other).await);
+
+    // A connection: the release it is bound to, also after an update.
+    let bind = |id: &str| Value::Json(json!({"release": id, "config": {}}));
+    set(&f, "plugin-connection", bind(&other)).await;
+    assert!(accepts(&f, &other).await);
+    set(&f, "plugin-source", Value::String(OTHER.into())).await;
+    set(&f, "plugin-connection", bind(&current)).await;
+    assert!(accepts(&f, &current).await);
+
+    // What started under an earlier release can still be looked up and settled.
+    let third = store
+        .publish_plugin_release(&release(&format!("{OTHER} // 3")))
+        .unwrap();
+    set(&f, "plugin-connection", bind(&third)).await;
+    assert!(!accepts(&f, &current).await);
+    let operation = json!({"release": current, "run": "r", "intent": current});
+    let (status, body) = post(&f, "/plugin-external-status", operation.clone()).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("127.0.0.1:9"), "{body}");
+    let (status, body) = post(
+        &f,
+        "/plugin-external-confirm",
+        json!({"operation": operation, "receipt": {"status": 201, "body": ""},
+            "evidence": "seen at the provider"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+}
+
+/// An active Installation of a JS release.
+async fn install(f: &Fixture, id: &str) -> String {
+    genesis(
+        &f.appstate.store,
+        vec![
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::INSTALLATION.into()]),
+            ),
+            (urls::PARENT, Value::AtomicUrl(f.drive.as_str().into())),
+            (urls::NAME, Value::String("importer".into())),
+            (urls::NAMESPACE, Value::String("acme".into())),
+            (urls::RELEASE_PROP, Value::String(id.into())),
+            (urls::RELEASE_ID, Value::String(id.into())),
+            (urls::INSTALLATION_STATUS, Value::String("active".into())),
+            (urls::GRANTS, Value::Json(json!([]))),
+        ],
+    )
+    .await
+}
+
+#[actix_rt::test]
+async fn an_installation_uses_and_runs_only_the_release_it_pins() {
+    let mut f = fixture("installation_release").await;
+    let store = f.appstate.store.clone();
+    let pinned = store.publish_plugin_release(&release(OTHER)).unwrap();
+    f.plugin = install(&f, &pinned).await;
+    let edited = format!("{OTHER} // edited");
+    let other = store.publish_plugin_release(&release(&edited)).unwrap();
+    // Source kept on the Installation itself does not count.
+    set(&f, "plugin-source", Value::String(edited.clone())).await;
+    assert!(accepts(&f, &pinned).await);
+    assert!(!accepts(&f, &other).await);
+
+    let run = |source: &str| json!({"source": source, "input": "{\"trigger\":{\"kind\":\"manual\",\"at\":0}}"});
+    let (status, body) = post(&f, "/plugin-run", run(OTHER)).await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("intents"), "{body}");
+    let (status, body) = post(&f, "/plugin-run", run(&edited)).await;
+    assert_eq!(status, 400, "{body}");
+    assert!(body.contains("installed"), "{body}");
+}
+
+#[actix_rt::test]
+async fn a_draft_runs_code_that_is_not_saved_yet() {
+    let mut f = fixture("draft_unsaved_run").await;
+    write_plugin(&mut f, "Saved").await;
+    let (status, body) = post(
+        &f,
+        "/plugin-run",
+        json!({"source": OTHER, "input": "{\"trigger\":{\"kind\":\"manual\",\"at\":0}}"}),
+    )
+    .await;
+    assert_eq!(status, 200, "{body}");
+    assert!(body.contains("intents"), "{body}");
 }

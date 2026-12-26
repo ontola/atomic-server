@@ -8,7 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Plugins: a schedule or trigger runs the code you approved when you turned it on. When the code or schemas change, it waits until you approve them on the plugin page. Existing schedules and triggers keep working: the code of their first run after this update counts as approved.
-- Plugins: a draft reads only its own drive and what is public.
+- Plugins: a draft reads only its own drive and what is public. An installed app runs only the version that is installed, and requests to outside services need a release that the plugin uses.
 
 ## [v0.42.5] - 2026-12-26
 
