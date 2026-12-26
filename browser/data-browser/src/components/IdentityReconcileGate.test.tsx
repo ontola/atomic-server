@@ -52,7 +52,12 @@ vi.mock('@tanstack/react-router', () => ({
   useLocation: () => ({ pathname: state.pathname }),
   useNavigate: () => state.navigate,
 }));
-vi.mock('../helpers/managed', () => ({
+vi.mock('../helpers/managed', async () => ({
+  needsIdentityChoice: (
+    await vi.importActual<typeof import('../helpers/managed/reconcile')>(
+      '../helpers/managed/reconcile',
+    )
+  ).needsIdentityChoice,
   evaluateIdentityReconciliation: state.evaluate,
   localAgentWorkspace: state.workspace,
   evaluateServerReconciliation: state.server,
@@ -149,6 +154,64 @@ it('ignores a mismatch that finishes after a newer secret sign-in', async () => 
   expect(state.workspace).not.toHaveBeenCalled();
 });
 
+it('shows the app while the account does not answer, and still acts on a late answer', async () => {
+  vi.useFakeTimers();
+
+  try {
+    let answer: (result: IdentityReconcileResult) => void = () => undefined;
+    state.evaluate.mockReturnValue(
+      new Promise<IdentityReconcileResult>(resolve => {
+        answer = resolve;
+      }),
+    );
+    state.workspace.mockResolvedValue('none');
+    const mounted = render(<IdentityReconcileGate>app</IdentityReconcileGate>);
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(mounted.container.textContent).toBe('');
+
+    await act(() => vi.advanceTimersByTimeAsync(4000));
+    expect(mounted.container.textContent).toBe('app');
+
+    await act(async () => {
+      answer({
+        ok: false,
+        issue: {
+          managedAccountEmail: 'me@example.com',
+          localAgentSubject: 'did:ad:agent:old',
+          expectedAgentSubject: 'did:ad:agent:new',
+          reason: 'recovery_agent',
+        },
+      });
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(state.navigate).toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the app hidden while a known mismatch is being resolved', async () => {
+  vi.useFakeTimers();
+
+  try {
+    state.evaluate.mockResolvedValue({
+      ok: false,
+      issue: {
+        managedAccountEmail: 'me@example.com',
+        localAgentSubject: 'did:ad:agent:old',
+        expectedAgentSubject: 'did:ad:agent:new',
+        reason: 'recovery_agent',
+      },
+    });
+    state.workspace.mockReturnValue(new Promise(() => undefined));
+    const mounted = render(<IdentityReconcileGate>app</IdentityReconcileGate>);
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(mounted.container.textContent).toBe('');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('ignores a pending workspace check after entering the unlock flow', async () => {
   const workspace = Promise.withResolvers<'none'>();
   state.evaluate.mockResolvedValue(mismatch);
@@ -218,6 +281,83 @@ it('still routes a current disposable mismatch to unlock', async () => {
   expect(state.link).not.toHaveBeenCalled();
 });
 
+it('changes nothing about the account when its identity could not be read', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: {
+      ...mismatch.issue,
+      expectedAgentSubject: null,
+      reason: 'unknown',
+    },
+  });
+  const { getByText } = render(view());
+  await act(async () => {});
+  expect(getByText('Workspace')).toBeTruthy();
+  expect(state.binding).not.toHaveBeenCalled();
+  expect(state.link).not.toHaveBeenCalled();
+  expect(state.backup).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  'asks before replacing an identity the account has no backup of (guest: %s)',
+  async guest => {
+    state.guest = guest;
+    state.evaluate.mockResolvedValue({
+      ok: false,
+      issue: { ...mismatch.issue, reason: 'linked_agent' },
+    });
+    const { getByTestId } = render(view());
+    await act(async () => {});
+    expect(getByTestId('identity-conflict-keep')).toBeTruthy();
+    expect(state.binding).not.toHaveBeenCalled();
+    expect(state.link).not.toHaveBeenCalled();
+  },
+);
+
+it('replaces the identity of the account only when someone chooses that', async () => {
+  state.evaluate.mockResolvedValueOnce({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'linked_agent' },
+  });
+  const { getByTestId, getByText } = render(view());
+  await act(async () => {});
+  await act(async () => {
+    fireEvent.click(getByTestId('identity-conflict-replace'));
+  });
+  expect(state.link).toHaveBeenCalledWith(
+    expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    true,
+  );
+  expect(getByText('Workspace')).toBeTruthy();
+});
+
+it('says so when the account could not be changed', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'linked_agent' },
+  });
+  state.link.mockResolvedValue('failed');
+  const { getByTestId, getByRole } = render(view());
+  await act(async () => {});
+  await act(async () => {
+    fireEvent.click(getByTestId('identity-conflict-replace'));
+  });
+  expect(getByRole('alert').textContent).toContain('could not be changed');
+});
+
+it('leaves no binding behind when the account refuses the link', async () => {
+  state.evaluate.mockResolvedValue({
+    ok: false,
+    issue: { ...mismatch.issue, reason: 'stale_local_agent' },
+  });
+  state.link.mockResolvedValue('failed');
+  render(view());
+  await act(async () => {});
+  expect(state.link).toHaveBeenCalled();
+  expect(state.binding).not.toHaveBeenCalled();
+  expect(state.backup).not.toHaveBeenCalled();
+});
+
 it('links the identity the account adopted', async () => {
   state.evaluate.mockResolvedValue({
     ok: false,
@@ -231,6 +371,7 @@ it('links the identity the account adopted', async () => {
   );
   expect(state.link).toHaveBeenCalledWith(
     expect.objectContaining({ subject: 'did:ad:agent:old' }),
+    false,
   );
 });
 

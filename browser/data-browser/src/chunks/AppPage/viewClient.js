@@ -443,6 +443,8 @@ export const store = {
   /**
    * The columns of a table by their key (the property's shortname), as
    * property subjects: `row.get((await store.getColumns(rowClass)).rate)`.
+   * Those an app declares in its catalog entry (`app-schema`) are among them,
+   * except on a host from before that, so check that a key is there.
    */
   async getColumns(rowClass) {
     const cls = await store.getResource(rowClass);
@@ -764,8 +766,8 @@ export const store = {
 
     /**
      * The integration proxy in use and the services it offers:
-     * `{ origin, platforms: [{ id, name, description? }] }`. Needs no
-     * connection.
+     * `{ origin, platforms: [{ id, name, description?, icon? }] }`.
+     * Needs no connection.
      */
     async platforms() {
       return send('proxyPlatforms', {});

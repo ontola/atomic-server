@@ -12,36 +12,33 @@ import { setDueDate } from '../../helpers/tasks/commentTask';
 import { setRepeat, stopRepeating } from '../../helpers/tasks/done';
 import { TaskAction, TaskSchedule } from './TaskSchedule';
 import { RoutineCheckIns } from './RoutineCheckIns';
-import { TaskHistoryButton } from './TaskWork';
 import { TaskTimerButton } from './TaskTimerControl';
 
-interface TaskActionsProps {
+interface TaskDueProps {
   resource: Resource;
   me: string;
   title: string;
   today: string;
   done: boolean;
   canWrite: boolean;
-  canReassign?: boolean;
-  driveSubject?: string;
   due?: string;
   repeat?: Frequency;
+  /** The calendar button. */
+  dueRef?: React.Ref<HTMLButtonElement>;
 }
 
-export function TaskActions({
+/** How far a task is and when it is due, both of which open to change. */
+export function TaskDue({
   resource,
   me,
   title,
   today,
   done,
   canWrite,
-  canReassign = true,
-  driveSubject,
   due,
   repeat,
-}: TaskActionsProps) {
-  const { subject } = resource;
-
+  dueRef,
+}: TaskDueProps) {
   return (
     <>
       <RoutineCheckIns
@@ -58,8 +55,29 @@ export function TaskActions({
           today={today}
           due={due}
           repeat={repeat}
+          dueRef={dueRef}
         />
       )}
+    </>
+  );
+}
+
+export function TaskActions({
+  resource,
+  me,
+  title,
+  done,
+  canWrite,
+  canReassign,
+  driveSubject,
+}: Pick<TaskDueProps, 'resource' | 'me' | 'title' | 'done' | 'canWrite'> & {
+  canReassign: boolean;
+  driveSubject?: string;
+}) {
+  const { subject } = resource;
+
+  return (
+    <>
       {canWrite && canReassign && (
         <TaskAction
           type='button'
@@ -72,7 +90,6 @@ export function TaskActions({
         </TaskAction>
       )}
       {!done && <TaskTimerButton resource={resource} me={me} title={title} />}
-      <TaskHistoryButton title={title} resource={resource} />
     </>
   );
 }
@@ -83,13 +100,15 @@ export function TaskDeadline({
   today,
   due,
   repeat,
-}: Pick<TaskActionsProps, 'resource' | 'title' | 'today' | 'due' | 'repeat'>) {
+  dueRef,
+}: Omit<TaskDueProps, 'me' | 'done' | 'canWrite'>) {
   const store = useStore();
   const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
   const { state, progress, again } = useTaskProgress(resource);
 
   return (
     <TaskSchedule
+      triggerRef={dueRef}
       repeat={repeat}
       repeatOn={repeatOn}
       last={state?.plan?.from && progress && { due: progress.due, again }}

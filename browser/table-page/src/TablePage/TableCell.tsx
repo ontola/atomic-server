@@ -1,5 +1,7 @@
+import { styled } from 'styled-components';
 import {
   commits,
+  core,
   Datatype,
   JSONValue,
   Property,
@@ -38,6 +40,7 @@ import { useSettings } from '@tomic/resource-ui/ResourceUIHost';
 import { hasUserContent, isUnsavedDraft } from './draftRow.js';
 import { TableCalendarRowContext } from './Calendar/useTableCalendarRow.js';
 import { rangeProblem } from './useColumnConstraint.js';
+import { SubtaskCount } from '@tomic/resource-ui/components/SubtaskCount';
 import { RepeatSummaryCell } from './Calendar/RepeatSummaryCell.js';
 
 interface TableCellProps {
@@ -405,9 +408,16 @@ export function TableCell({
       ) : (
         display
       )}
+      {!isEditing && property.subject === core.properties.name && (
+        <NameCount resource={resource} />
+      )}
       {remoteAgents && remoteAgents.length > 0 && (
         <RemoteCellPresence agents={remoteAgents} />
       )}
     </Cell>
   );
 }
+
+const NameCount = styled(SubtaskCount)`
+  margin-inline-start: 0.6rem;
+`;

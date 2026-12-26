@@ -30,4 +30,15 @@ describe('useRehypeKatex', () => {
       timeout: 5_000,
     });
   });
+
+  it('gives text mounted after KaTeX has loaded the plugin itself', async () => {
+    const first = renderHook(() => useRehypeKatex('Energy: $E=mc^2$'));
+    await waitFor(() => expect(first.result.current).toBeTypeOf('function'), {
+      timeout: 5_000,
+    });
+
+    const later = renderHook(() => useRehypeKatex('plain **bold** text'));
+
+    expect(later.result.current).toBe(first.result.current);
+  });
 });

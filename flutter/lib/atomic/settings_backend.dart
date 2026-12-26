@@ -1,10 +1,14 @@
 import 'dart:io' show Platform;
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'account_store.dart';
+import 'accounts.dart';
 import 'atomic_client.dart';
+import 'drive_server.dart';
 import 'own_profile.dart';
+import 'move_drive.dart' as move;
 import 'profile_picture_picker.dart';
 import 'atomic_auth.dart';
 import 'server_info.dart';
@@ -22,7 +26,7 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
       final p = await OwnProfile.load();
       return shared.AtomicIdentity(
         subject: agent.subject,
-        name: p.name ?? agent.name,
+        name: shared.chosenAgentName(p.name ?? agent.name),
         description: p.description,
         imageUrl: p.imageUrl,
         imageBytes: p.imageBytes,
@@ -30,7 +34,8 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
       );
     } catch (e) {
       debugPrint('Own profile not read: $e');
-      return shared.AtomicIdentity(subject: agent.subject, name: agent.name);
+      return shared.AtomicIdentity(
+          subject: agent.subject, name: shared.chosenAgentName(agent.name));
     }
   }
 
@@ -121,7 +126,10 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
         }
         final result = await AtomicClient.peerSync(nodeId)
             .timeout(const Duration(seconds: 30));
-        return result.describe();
+        return result.describe(
+            null,
+            shared.tFor(shared.AtomicLocale.override ??
+                PlatformDispatcher.instance.locale.languageCode));
       };
 
   @override
@@ -187,11 +195,23 @@ class AppSettingsBackend extends shared.AtomicSettingsBackend {
   @override
   shared.AtomicServerBackend get servers => AppServerBackend();
   @override
-  Future<void> Function() get signOut => () async {
-        await AtomicClient.clearAgent();
-        await AccountStore.clear();
-        await AtomicSession.clear();
-      };
+  Future<void> Function() get signOut =>
+      () => Accounts.instance.signOut(keep: false);
+  @override
+  Future<void> Function() get signOutAndKeep =>
+      () => Accounts.instance.signOut(keep: true);
+  @override
+  Future<List<shared.AtomicIdentity>> otherAccounts() =>
+      Accounts.instance.others();
+  @override
+  Future<void> Function(String subject) get switchAccount =>
+      Accounts.instance.switchTo;
+  @override
+  Future<void> Function(String subject) get forgetAccount =>
+      Accounts.instance.forget;
+  @override
+  Future<String> exportAccountSecret(String subject) =>
+      Accounts.instance.secretOf(subject);
 }
 
 class AppServerBackend extends shared.AtomicServerBackend {
@@ -199,6 +219,19 @@ class AppServerBackend extends shared.AtomicServerBackend {
   Future<List<String>> knownServers() => AtomicSession.knownServers();
   @override
   Future<String?> activeServer() => AtomicSession.activeServer();
+  @override
+  Future<String?> driveServer() async {
+    final drive = AtomicClient.getActiveDrive();
+    return drive == null ? activeServer() : AtomicClient.driveServer(drive);
+  }
+
+  @override
+  Future<bool> hasOtherDrives(String url) async {
+    final drive = AtomicClient.driveKey(AtomicClient.getActiveDrive() ?? '');
+    return AtomicClient.drivesOnServer(url)
+        .any((other) => AtomicClient.driveKey(other) != drive);
+  }
+
   @override
   Future<shared.ServerInfo> serverInfo(String url) => fetchServerInfo(url);
 
@@ -212,23 +245,50 @@ class AppServerBackend extends shared.AtomicServerBackend {
   }
 
   @override
-  Future<void> switchTo(String url) async {
-    await AtomicClient.closeWsSync();
-    // Picked by the person: never replaced by the account's answer.
-    await AtomicSession.setActiveServer(url, chosen: true);
-    await AtomicClient.openWsSync(url, chosen: true);
+  Future<void> switchTo(String url) {
+    final drive = AtomicClient.getActiveDrive();
+    return oneSessionAtATime(() async {
+      if (AtomicClient.getActiveDrive() != drive) throw anotherDriveOpened;
+      await AtomicClient.closeWsSync();
+      // Picked by the person: never replaced by the account's answer.
+      await AtomicSession.setActiveServer(url, chosen: true);
+      await AtomicClient.openWsSync(url, chosen: true);
+    });
   }
+
+  @override
+  Future<String?> hostingProvider() async {
+    try {
+      return '${await AccountStore.portal() ?? AccountStore.defaultPortal}';
+    } catch (_) {
+      return AccountStore.defaultPortal;
+    }
+  }
+
+  @override
+  Future<shared.DriveHosting> driveHosting() async {
+    final drive = AtomicClient.getActiveDrive();
+    if (drive == null) return const shared.DriveHosting.unknown();
+    return AccountStore.driveHosting(drive);
+  }
+
+  @override
+  late final Listenable changes =
+      Listenable.merge([AccountStore.sessionChanges, driveServerChanges]);
+
+  @override
+  Future<void> moveDriveTo(String url) => move.moveDriveTo(url);
 
   @override
   Future<void> add(String url) => AtomicSession.addKnownServer(url);
   @override
-  Future<void> remove(String url) async {
-    if (shared.sameOrigin(url, await AtomicSession.activeServer())) {
-      await AtomicClient.closeWsSync();
-    }
-    await AtomicClient.forgetServer(url);
-    await AtomicSession.removeKnownServer(url);
-  }
+  Future<void> remove(String url) => oneSessionAtATime(() async {
+        if (shared.sameOrigin(url, await AtomicSession.activeServer())) {
+          await AtomicClient.closeWsSync();
+        }
+        await AtomicClient.forgetServer(url);
+        await AtomicSession.removeKnownServer(url);
+      });
 
   @override
   Future<int> pushWorkspace(String url) => AtomicClient.syncDriveToServer(url);

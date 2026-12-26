@@ -1,5 +1,24 @@
 ## Unreleased
 
+* `ChatScreen.stopAnswers` and `ResourceView.flushAll` end the answers being
+  written and hand over the last edits of open pages: for a host that signs in as
+  somebody else.
+* `BackgroundState.drives` holds the sync status of each drive.
+  `BackgroundState.otherWork` (null when there is nothing to say) replaces
+  `summary` and `caption`, and `directoryLookups` is gone.
+* My tasks on the home lists the open drive or all drives, as chosen on the My
+  tasks page (its `taskScope` call). A task of another drive names that drive.
+* Search, favorites and the drive picker show a task with its circle
+  (`ResourceRow.taskDone`), and search and the picker its project, progress,
+  due date and assignees (`ResourcePicture.task`, from the `task` of a host
+  row). `classLabel` is empty for an identifier; such a row names its table or
+  folder (`ResourcePicture.parentName`). Recents and hits are read again when
+  search opens and after a result was opened.
+* My tasks on the home shows a task's project before its progress and due date,
+  and each row has a button for the web app's Reassign dialog
+  (`showResourceMenu(reassign: true)`). A transparent page of
+  `showResourceMenu` that shows nothing within 10 seconds, or cannot load,
+  closes by itself.
 * My tasks: the box that completes a task is the same as in the web app and on
   the watch, and shows its green check for a moment before the row leaves.
 * Hooks for an app with its own tools and pages: `ChatScreen.actions` (title

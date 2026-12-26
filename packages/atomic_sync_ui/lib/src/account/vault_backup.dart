@@ -249,8 +249,12 @@ String _vaultPseudonym(Object? value) {
 /// sees a drive key or plaintext. Mirrors `helpers/managed/vault.ts` of the web
 /// app. Every method throws [AtomicVaultException].
 class AtomicVaultClient {
-  AtomicVaultClient(this.account);
+  AtomicVaultClient(this.account, {this.silence = const Duration(minutes: 1)});
   final AtomicAccountClient account;
+
+  /// How long a download may bring nothing. Not how long it may take: that
+  /// depends on its size and the connection.
+  final Duration silence;
 
   /// The most objects one request may name.
   static const maxBatch = 64;
@@ -493,37 +497,52 @@ class AtomicVaultClient {
   }
 
   /// Storage requests carry no portal credentials and follow no redirect.
+  /// Without a [timeout] the answer may take as long as it keeps coming.
   Future<http.Response> _storage(
     String method,
     Uri url,
-    Duration timeout,
-    String what, {
+    Duration? timeout, {
     Map<String, String> headers = const {},
     Uint8List? bytes,
   }) async {
+    // Whole sentences, so that they can be translated (`errorTexts`).
+    final failed = method == 'PUT'
+        ? 'Uploading the backup failed'
+        : 'Downloading the backup failed';
     final request = http.Request(method, url)
       ..followRedirects = false
       ..headers.addAll(headers);
     if (bytes != null) request.bodyBytes = bytes;
     final http.Response response;
     try {
-      response = await (() async => http.Response.fromStream(
-                await account._http.send(request),
-              ))()
-          .timeout(timeout);
+      if (timeout == null) {
+        final answer = await account._http.send(request).timeout(silence);
+        // Ends the connection too when it goes quiet.
+        response = http.Response.bytes(
+          await http.ByteStream(answer.stream.timeout(silence)).toBytes(),
+          answer.statusCode,
+        );
+      } else {
+        response = await (() async => http.Response.fromStream(
+                  await account._http.send(request),
+                ))()
+            .timeout(timeout);
+      }
     } catch (e) {
       // The exception's text can carry the signed URL.
       throw AtomicVaultException(
         AtomicVaultFailure.unreachable,
         e is TimeoutException
-            ? '$what took too long'
-            : '$what failed (${e.runtimeType})',
+            ? (method == 'PUT'
+                ? 'Uploading the backup took too long'
+                : 'Downloading the backup took too long')
+            : '$failed (${e.runtimeType})',
       );
     }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw AtomicVaultException(
         AtomicVaultFailure.unreachable,
-        '$what failed (${response.statusCode})',
+        '$failed (${response.statusCode})',
       );
     }
     return response;
@@ -542,7 +561,6 @@ class AtomicVaultClient {
       'PUT',
       url,
       transferTimeout(bytes.length),
-      'Uploading the backup',
       headers: slot._headers,
       bytes: bytes,
     );
@@ -609,8 +627,7 @@ class AtomicVaultClient {
             _storage(
               'GET',
               _storageUrl(urls[batch[coming.length].key]),
-              const Duration(minutes: 20),
-              'Downloading the backup',
+              null,
               // Told when it is its turn.
             )..ignore(),
           );

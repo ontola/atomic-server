@@ -1,9 +1,12 @@
-/// Server settings: which server this device syncs through, and what it costs.
+/// Which server the open drive syncs with, and which devices this one syncs with.
+///
+/// The server belongs to the drive: every drive has its own. Paired devices
+/// belong to this device, for all its drives. Hence the two groups.
 ///
 /// A sync hub is optional here — the data lives locally and syncs peer-to-peer
 /// just as well — so "no server" is a first-class state, not an error.
 ///
-/// Mirrors the data-browser's Sync page: one stable list, the active server
+/// Mirrors the data-browser's Sync page: one stable list, the drive's server
 /// marked rather than moved (a list that reorders under the finger that tapped
 /// it is a bad list), URLs that do not demand a scheme, and the node's own
 /// account of itself read from `/server`.
@@ -21,13 +24,17 @@ import 'settings_backend.dart';
 import 'device_stats.dart';
 import 'server_info.dart';
 import 'server_url.dart';
+import 'error_texts.dart';
 import 'strings.dart';
 import 'sync_widgets.dart';
 import 'theme.dart';
 
 class ServerSettingsSection extends StatefulWidget {
   const ServerSettingsSection(
-      {super.key, required this.backend, this.onServerChanged});
+      {super.key,
+      required this.backend,
+      this.onServerChanged,
+      this.openHostingProvider});
 
   final AtomicSettingsBackend backend;
 
@@ -35,19 +42,32 @@ class ServerSettingsSection extends StatefulWidget {
   /// it read from the old one.
   final VoidCallback? onServerChanged;
 
+  /// Opens the hosting provider's own page, where a drive that is not hosted
+  /// yet can be. Null where the app may not link to purchases: no button.
+  final Future<void> Function(Uri provider)? openHostingProvider;
+
   @override
   State<ServerSettingsSection> createState() => _ServerSettingsSectionState();
 }
+
+/// What the hosting provider's card says.
+enum _ProviderState { none, checking, inUse, offer, notHosted }
 
 class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   Translate get t => tOf(context);
 
   List<String> _servers = [];
+
+  /// The server of the open drive, and the one this device is connected to.
+  /// The second can lag behind: the drive's own may not be reachable.
+  String? _driveServer;
   String? _active;
+  String? _driveName;
+
+  /// Whether other drives of the person are on [_driveServer].
+  bool _othersThere = false;
   ServerInfo _info = ServerInfo.unknown;
   DriveUsage? _usage;
-  // Paired devices (Iroh peers) share this one Devices list with servers — a
-  // server is just an always-on device, and the browser lists them together.
   List<Map<String, String>> _peers = [];
   Set<String> _livePeerIds = {};
   List<Map<String, String>> _unsaved = [];
@@ -68,6 +88,24 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   bool _showSearchDetail = false;
   bool _discovered = false;
 
+  /// The recommended hosting service ([AtomicServerBackend.hostingProvider]).
+  String? _provider;
+
+  /// What its account says about the active drive; null while it is asked.
+  DriveHosting? _hosting;
+  int _hostingRequest = 0;
+  Listenable? _changes;
+
+  /// Servers that proved they hold the active drive, and whether that lookup
+  /// ended: a drive somebody else keeps at the provider is in no account here.
+  List<String> _holding = const [];
+  bool _holdingKnown = false;
+
+  /// The drive [_hosting] and [_holding] are about.
+  String? _drive;
+  /// The server the active drive is being moved to.
+  String? _movingTo;
+
   @override
   void initState() {
     super.initState();
@@ -86,11 +124,46 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         }
       });
     }
+    _drive = _readDrive();
+    _changes = widget.backend.servers?.changes?..addListener(_onChanges);
     _load();
+  }
+
+  void _onChanges() {
+    if (!_followDrive() && !_busy) _load();
+  }
+
+  String? _readDrive() {
+    try {
+      return widget.backend.getActiveDrive();
+    } catch (_) {
+      return null; // The host's store is not open (yet).
+    }
+  }
+
+  @override
+  void didUpdateWidget(ServerSettingsSection old) {
+    super.didUpdateWidget(old);
+    _followDrive();
+  }
+
+  /// Reads everything again when another drive was opened.
+  bool _followDrive() {
+    final drive = _readDrive();
+    if (drive == _drive) return false;
+    _drive = drive;
+    _driveName = null;
+    _hosting = null;
+    _holding = const [];
+    _holdingKnown = false;
+    _discovered = false;
+    _load();
+    return true;
   }
 
   @override
   void dispose() {
+    _changes?.removeListener(_onChanges);
     _searchPoll?.cancel();
     _addController.dispose();
     super.dispose();
@@ -150,20 +223,91 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     final backend = widget.backend.servers;
     if (backend == null || _discovered) return;
     _discovered = true;
+    final drive = _drive;
     try {
-      final found = await backend.discoverServers();
-      if (!mounted) return;
+      final found = await backend
+          .discoverServers()
+          .whenComplete(() => _holdingKnown |= drive == _drive);
+      if (!mounted || drive != _drive) return;
+      setState(() => _holding = found);
       if (found.any((url) => !_servers.any((s) => sameOrigin(s, url)))) {
         await _load();
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<String?> _readProvider() async {
+    try {
+      return await widget.backend.servers?.hostingProvider();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// What the provider's account says about the active drive. The last answer
+  /// stays on screen while it is asked again.
+  Future<void> _loadHosting() async {
+    final request = ++_hostingRequest;
+    final provider = await _readProvider();
+    if (!mounted || request != _hostingRequest) return;
+    if (provider != _provider) {
+      setState(() {
+        _provider = provider;
+        _hosting = null;
+      });
+    }
+    var hosting = const DriveHosting.unknown();
+    if (provider != null) {
+      try {
+        hosting = await widget.backend.servers!.driveHosting();
+      } catch (_) {}
+    }
+    if (!mounted || request != _hostingRequest) return;
+    setState(() => _hosting = hosting);
+  }
+
+  Future<String?> _readDriveName() async {
+    final drive = _drive;
+    if (drive == null) return null;
+    try {
+      final name = (await widget.backend.getDriveName(drive)).trim();
+      return name.isEmpty ? null : name;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Which server the drive has, and which one this device is connected to.
+  Future<void> _readServers() async {
+    final backend = widget.backend.servers;
+    if (backend == null) return;
+    final drive = _drive;
+    final active = await backend.activeServer();
+    var own = active;
+    var others = false;
+    try {
+      own = await backend.driveServer();
+      others = own != null && await backend.hasOtherDrives(own);
+    } catch (_) {
+      // The host's store is not open (yet).
+    }
+    if (!mounted || drive != _drive) return;
+    setState(() {
+      _active = active;
+      _driveServer = own;
+      _othersThere = others;
+    });
   }
 
   Future<void> _load() async {
+    final drive = _drive;
     try {
       final servers =
           await widget.backend.servers?.knownServers() ?? <String>[];
-      final active = await widget.backend.servers?.activeServer();
+      await _readServers();
+      final driveName = await _readDriveName();
 
       // Peers come from the Rust side; tolerate its absence (widget tests, a
       // not-yet-initialized bridge) by showing the servers alone rather than
@@ -184,11 +328,15 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         ownAgent = (await widget.backend.getActiveAgent())?.subject;
       } catch (_) {}
 
-      if (!mounted) return;
+      if (!mounted || drive != _drive) return;
 
+      final own = _driveServer;
       setState(() {
-        _servers = servers;
-        _active = active;
+        _servers = [
+          ...servers,
+          if (own != null && !servers.any((s) => sameOrigin(s, own))) own,
+        ];
+        _driveName = driveName;
         _peers = peers;
         _livePeerIds = livePeerIds;
         _unsaved = unsaved;
@@ -196,14 +344,17 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         _loading = false;
       });
 
+      // Neither waits for the servers' own answers: one that is down can take
+      // long. Nor does the list wait for these two.
+      unawaited(_loadHosting());
+      unawaited(_discoverServers());
       await _loadActiveDetails();
       await _loadServerInfos();
-      unawaited(_discoverServers());
     } catch (e) {
       if (mounted) {
         setState(() {
           _loading = false;
-          _error = '$e';
+          _error = shownError(t, e);
         });
       }
     }
@@ -244,25 +395,63 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
 
       if (!mounted) return;
 
-      setState(() => _active = normalizeServerUrl(url));
+      await _readServers();
       widget.onServerChanged?.call();
       await _loadActiveDetails();
     } catch (e) {
-      // The server stays selected: it is the one the session now points at, and
-      // saying so beats silently snapping back to the old one. It can also be
-      // connected and only lack the drive, which "Sync drive here" on its card
-      // solves.
-      final active = await widget.backend.servers!.activeServer();
+      // The device stays connected to it, also when it only lacks the drive,
+      // which "Sync drive here" on its card solves. Until then the drive keeps
+      // the server it had.
+      await _readServers();
       if (!mounted) return;
-      setState(() {
-        _active = active;
-        _error = t('Connecting did not finish: {why}', {'why': '$e'});
-      });
+      setState(() =>
+          _error = t('Connecting did not finish: {why}', {'why': shownError(t, e)}));
       // Best effort: the card must not call a server that answers unreachable.
       await _loadActiveDetails().catchError((_) {});
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Makes [url], shown as [name], the server of the active drive.
+  Future<void> _moveDriveTo(String url, String name) async {
+    if (_busy) return;
+    final before = _driveServer;
+    final wasActive = _active;
+    setState(() {
+      _busy = true;
+      _movingTo = url;
+      _error = null;
+    });
+    Object? failure;
+    try {
+      await widget.backend.servers!.moveDriveTo(url);
+    } catch (e) {
+      failure = e;
+    }
+    try {
+      await _readServers();
+    } catch (_) {}
+    if (!mounted) return;
+    final own = _driveServer;
+    setState(() {
+      _busy = false;
+      _movingTo = null;
+      if (failure != null) {
+        _error = own != null && sameOrigin(own, before)
+            ? t(
+                'Switching to {provider} did not work. {server} stays in use. {why}',
+                {
+                    'provider': name,
+                    'server': serverLabel(own),
+                    'why': shownError(t, failure)
+                  })
+            : t('Switching to {provider} did not work. {why}',
+                {'provider': name, 'why': shownError(t, failure)});
+      }
+    });
+    if (_active != wasActive) widget.onServerChanged?.call();
+    await _load();
   }
 
   Future<void> _add() async {
@@ -323,9 +512,11 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         ),
       );
 
+      // This is the drive's server from now on.
+      await _readServers();
       await _loadActiveDetails();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = shownError(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -340,7 +531,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     try {
       await action();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = shownError(t, e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -379,6 +570,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   @override
   Widget build(BuildContext context) {
     final c = syncColors(context);
+    final provider = _providerState;
 
     if (_loading) {
       return const Padding(
@@ -387,40 +579,80 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       );
     }
 
+    final devices = [
+      for (final peer in _peers)
+        if (!_servers.any((s) => _isServerPeer(s, peer)) &&
+            !(provider != _ProviderState.none && _isProviderPeer(peer)))
+          peer,
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const SizedBox(height: SyncGap.m),
-        SyncHeader(t('Devices')),
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(bottom: SyncGap.s),
             child: SyncNote(_error!,
                 tone: SyncTone.error, icon: Icons.error_outline),
           ),
-        if (_search != null) _searchStatus(c, _search!),
-        if (_servers.isEmpty && _peers.isEmpty)
+        if (widget.backend.servers != null) ...[
+          SyncHeader(t('Server for {drive}',
+              {
+                'drive': _driveName == null
+                    ? t('this drive')
+                    : shownDriveName(t, _driveName!)
+              })),
+          _groupNote(
+              c,
+              _driveServer == null
+                  ? t('This drive has no server yet. Every drive has its own.')
+                  : '${t('Changes to this drive go to the server in use. Every drive has its own.')} '
+                      '${t('Switching copies this drive to the new server.')}'),
+          if (provider != _ProviderState.none) _providerCard(c, provider),
+          for (final server in _servers)
+            if (!_ofProvider(server)) _serverCard(c, server),
+          const SizedBox(height: SyncGap.xs),
+          if (_showAdd)
+            _addField(c)
+          else
+            SyncActionButton(
+              label: t('Connect by address'),
+              icon: Icons.add,
+              onPressed: () => setState(() => _showAdd = true),
+            ),
+          const SizedBox(height: SyncGap.l),
+        ],
+        SyncHeader(t('Your devices')),
+        _groupNote(c, t('Paired with this device, for all your drives.')),
+        if (_search != null)
+          _searchStatus(c, _search!)
+        else if (devices.isEmpty && _unsaved.isEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: SyncGap.s),
-            child: SyncNote(
-              widget.backend.servers == null
-                  ? t('No other devices yet. Pair one below.')
-                  : t('No other devices yet. Pair one below, or add an always-on device by address.'),
-            ),
+            child: SyncNote(t('No other devices yet. Pair one below.')),
           ),
-        for (final server in _servers) _serverCard(c, server),
-        for (final peer in _peers)
-          if (!_servers.any((s) => _isServerPeer(s, peer))) _peerCard(c, peer),
+        for (final peer in devices) _peerCard(c, peer),
         if (_unsaved.isNotEmpty) ...[
           const SizedBox(height: SyncGap.s),
           SyncHeader(t('Connected now')),
           for (final peer in _unsaved) _unsavedCard(c, peer),
         ],
         const SizedBox(height: SyncGap.xs),
-        if (_showAdd) _addField(c) else _addButton(),
+        SyncActionButton(
+          label: t('Pair with QR code'),
+          icon: Icons.qr_code_2,
+          kind: SyncButtonKind.primary,
+          onPressed: _pairWithQr,
+        ),
       ],
     );
   }
+
+  /// The muted line under a group's header.
+  Widget _groupNote(AppColors c, String text) => Padding(
+        padding: const EdgeInsets.only(bottom: SyncGap.m),
+        child: Text(text, style: SyncText.caption(c)),
+      );
 
   /// Whether a paired device *is* this server: the same always-on device
   /// reached two ways, over https and over Iroh. Pairing with a server's code
@@ -442,11 +674,216 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     return nodeId != null && isLiveAtomicPeer(peer['node_id'] ?? '', {nodeId});
   }
 
+  /// Whether `server` is the hosting provider's: by its address, or because the
+  /// provider's own account names it. Never by what the server says.
+  bool _ofProvider(String server) {
+    final provider = _provider;
+    return provider != null &&
+        (belongsToProvider(server, provider) ||
+            sameOrigin(server, _hosting?.server));
+  }
+
+  List<String> get _providerServers => _servers.where(_ofProvider).toList();
+
+  /// Whether a paired device is the hosting provider's server: as for any
+  /// server ([_isServerPeer]), or by its name (`example.org (node1...)`), which
+  /// can hold an older address. The name only counts while the provider's
+  /// servers do not tell their node id.
+  bool _isProviderPeer(Map<String, String> peer) {
+    final servers = _providerServers;
+    if (servers.any((s) => _isServerPeer(s, peer))) return true;
+    final host = Uri.tryParse(_provider ?? '')?.host ?? '';
+    return host.isNotEmpty &&
+        servers.every((s) => _infos[s]?.nodeId == null) &&
+        (peer['name'] ?? '').trim().toLowerCase().startsWith('$host (');
+  }
+
+  /// The provider's server that holds the active drive, or has a place for it;
+  /// while the account cannot say, one this device knows.
+  String? get _offered =>
+      _hosting?.server ??
+      _holding.where(_ofProvider).firstOrNull ??
+      (_hosting?.state == DriveHostingState.unknown
+          ? _providerServers.firstOrNull
+          : null);
+
+  _ProviderState get _providerState {
+    if (_provider == null) return _ProviderState.none;
+    final own = _driveServer;
+    if (own != null && _ofProvider(own)) return _ProviderState.inUse;
+    if (_offered != null) return _ProviderState.offer;
+    final notHosted = _hosting?.state == DriveHostingState.notHosted;
+    // Not said before the drive's record was read as well.
+    if (notHosted && _holdingKnown) return _ProviderState.notHosted;
+    return notHosted || (_hosting == null && _providerServers.isNotEmpty)
+        ? _ProviderState.checking
+        : _ProviderState.none;
+  }
+
+  /// The one card of the hosting provider, however many of its addresses this
+  /// device knows. It stands out while there is something to do.
+  Widget _providerCard(AppColors c, _ProviderState state) {
+    final provider = Uri.parse(_provider!);
+    final name = provider.host;
+    if (state == _ProviderState.inUse) {
+      return _serverCard(c, _driveServer!, provider: name);
+    }
+    final own = _driveServer;
+    final offered = state == _ProviderState.offer ? _offered : null;
+    final open = widget.openHostingProvider;
+    final peer = _peers.where(_isProviderPeer).firstOrNull;
+    final known = _providerServers;
+    // Hosted there, the card stays whatever this device forgets.
+    final removable =
+        known.isNotEmpty && _hosting?.state != DriveHostingState.hosted;
+    return Padding(
+      key: const ValueKey('hosting-provider-card'),
+      padding: const EdgeInsets.only(bottom: SyncGap.m),
+      child: SyncCard(
+        accent: offered != null,
+        padding: const EdgeInsets.all(SyncGap.l),
+        children: [
+          Row(
+            children: [
+              Icon(Icons.cloud_outlined,
+                  size: 24, color: offered != null ? c.main : c.textSecondary),
+              const SizedBox(width: SyncGap.m),
+              Expanded(
+                child: Text(name,
+                    style: SyncText.bodyStrong(c),
+                    overflow: TextOverflow.ellipsis),
+              ),
+              if (state == _ProviderState.checking) const SyncSpinner(),
+              if (offered != null)
+                StatusChip(t('Recommended'), tone: SyncTone.info),
+            ],
+          ),
+          if (offered != null)
+            Text(serverLabel(offered), style: SyncText.caption(c)),
+          if (offered != null && peer != null) _pairedLine(c, peer),
+          const SizedBox(height: SyncGap.s),
+          Text(
+            switch (state) {
+              _ProviderState.checking => t(
+                  'Checking whether this drive is on {provider}',
+                  {'provider': name}),
+              _ProviderState.offer when sameOrigin(offered!, _movingTo) => t(
+                  'Moving this drive to {provider}. Keep the app open.',
+                  {'provider': name}),
+              _ProviderState.offer when own != null => [
+                  t('This drive will sync with {provider}. The copy on {server} stays there.',
+                      {'provider': name, 'server': serverLabel(own)}),
+                  if (_othersThere)
+                    t('Your other drives on {server} sync again when you open them.',
+                        {'server': serverLabel(own)}),
+                ].join(' '),
+              _ProviderState.offer =>
+                t('This drive will sync with {provider}.', {'provider': name}),
+              _ => t(
+                  'This drive is not on {provider} yet. That needs Cloud Server.',
+                  {'provider': name}),
+            },
+            style: SyncText.body(c),
+          ),
+          if (offered != null) ...[
+            const SizedBox(height: SyncGap.m),
+            if (sameOrigin(offered, _movingTo))
+              const Padding(
+                padding: EdgeInsets.only(bottom: SyncGap.m),
+                child: SizedBox(height: 2, child: LinearProgressIndicator()),
+              ),
+            SizedBox(
+              width: double.infinity,
+              child: SyncActionButton(
+                label: t('Switch to {provider}', {'provider': name}),
+                kind: SyncButtonKind.primary,
+                onPressed:
+                    _busy ? null : () => _moveDriveTo(offered, name),
+              ),
+            ),
+          ],
+          if (state == _ProviderState.notHosted && open != null) ...[
+            const SizedBox(height: SyncGap.m),
+            SizedBox(
+              width: double.infinity,
+              child: SyncActionButton(
+                label: t('Set up on {provider}', {'provider': name}),
+                icon: Icons.open_in_new,
+                onPressed: _busy
+                    ? null
+                    : () => _runAction(() async {
+                          await open(provider);
+                          if (mounted) await _loadHosting();
+                        }),
+              ),
+            ),
+          ],
+          if (removable)
+            Align(
+              alignment: Alignment.centerRight,
+              child: _removeButton(known),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _removeButton(List<String> servers) => SyncActionButton(
+        label: t('Remove'),
+        kind: SyncButtonKind.destructive,
+        onPressed: _busy
+            ? null
+            : () => _runAction(() async {
+                  for (final server in servers) {
+                    await _remove(server);
+                  }
+                }),
+      );
+
+  /// The state of the paired device that is this same server.
+  Widget _pairedLine(AppColors c, Map<String, String> peer) {
+    final synced = int.tryParse(peer['last_synced'] ?? '');
+    return Padding(
+      padding: const EdgeInsets.only(top: SyncGap.xs),
+      child: Text(
+        [
+          if (isLiveAtomicPeer(peer['node_id'] ?? '', _livePeerIds))
+            t('Connected')
+          else
+            t('Paired'),
+          if (synced != null)
+            t('last synced {ago}', {'ago': relativeTime(synced, t)}),
+        ].join(' · '),
+        style: SyncText.caption(c),
+      ),
+    );
+  }
+
   /// A peer that is a server whose address this device does not know: an
   /// atomic-server names itself `…atomic-server` unless configured otherwise.
   /// Shown as a server, not as a phone.
   static bool _looksLikeServer(Map<String, String> peer) =>
       (peer['name'] ?? '').trim().toLowerCase().endsWith('atomic-server');
+
+  /// The status comes from the Rust node, in English (`message_for` in
+  /// `lib/src/host/peer_search.rs`).
+  static String _searchMessage(Translate t, PeerSearchInfo search) {
+    final devices =
+        RegExp(r'^Connected to (\d+) devices?$').firstMatch(search.message)?[1];
+    if (devices == '1') return t('Connected to 1 device');
+    if (devices != null) {
+      return t('Connected to {count} devices', {'count': devices});
+    }
+    return switch (search.message) {
+      'Getting ready to look for devices…' =>
+        t('Getting ready to look for devices…'),
+      'Looking for devices…' => t('Looking for devices…'),
+      'No other device found yet' => t('No other device found yet'),
+      final text when text.startsWith("Can't look for devices: ") =>
+        '${t("Can't look for devices")}${text.substring(22)}',
+      final text => text,
+    };
+  }
 
   /// The search's line ("Looking for devices…", "No other device found yet"),
   /// a "Search again" button and, on tap, why.
@@ -483,7 +920,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                       padding: const EdgeInsets.symmetric(vertical: SyncGap.s),
                       child: Text(
                         [
-                          search.message,
+                          _searchMessage(t, search),
                           if (!search.busy &&
                               !search.connected &&
                               (search.retryInSecs ?? 0) > 0)
@@ -516,10 +953,14 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     );
   }
 
-  Widget _serverCard(AppColors c, String server) {
-    final peer = _peers.where((p) => _isServerPeer(server, p)).firstOrNull;
-    final peerSynced = int.tryParse(peer?['last_synced'] ?? '');
+  /// [provider]: this is the hosting provider's card, titled with that name.
+  Widget _serverCard(AppColors c, String server, {String? provider}) {
+    final peer = _peers
+        .where((p) =>
+            provider == null ? _isServerPeer(server, p) : _isProviderPeer(p))
+        .firstOrNull;
     final isActive = sameOrigin(server, _active);
+    final isOwn = sameOrigin(server, _driveServer);
 
     return Padding(
       padding: const EdgeInsets.only(bottom: SyncGap.s),
@@ -528,36 +969,45 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
         children: [
           Row(
             children: [
-              Icon(isActive ? Icons.cloud_done : Icons.cloud_outlined,
-                  size: 24, color: isActive ? c.main : c.textSecondary),
+              Icon(
+                  isOwn && isActive ? Icons.cloud_done : Icons.cloud_outlined,
+                  size: 24,
+                  color: isOwn ? c.main : c.textSecondary),
               const SizedBox(width: SyncGap.m),
               Expanded(
                 child: Text(
-                  serverLabel(server),
-                  style: isActive ? SyncText.bodyStrong(c) : SyncText.body(c),
+                  provider ?? serverLabel(server),
+                  style: isOwn ? SyncText.bodyStrong(c) : SyncText.body(c),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (isActive) StatusChip(t('In use'), tone: SyncTone.info),
+              if (isOwn) StatusChip(t('In use'), tone: SyncTone.info),
             ],
           ),
-          _serverAddressLine(c, server, peer, showId: !isActive),
+          _serverAddressLine(
+              c,
+              server,
+              provider != null
+                  ? serverLabel(server)
+                  : _provider != null
+                      ? t('Self-hosted')
+                      : server,
+              peer,
+              showId: !isActive),
           if (isActive) ..._activeDetails(c),
-          if (peer != null)
-            Padding(
-              padding: const EdgeInsets.only(top: SyncGap.xs),
-              child: Text(
-                [
-                  if (isLiveAtomicPeer(peer['node_id'] ?? '', _livePeerIds))
-                    t('Connected')
-                  else
-                    t('Paired'),
-                  if (peerSynced != null)
-                    t('last synced {ago}', {'ago': relativeTime(peerSynced, t)}),
-                ].join(' · '),
-                style: SyncText.caption(c),
-              ),
-            ),
+          if (isOwn && !isActive)
+            Text(t('Not connected'),
+                style: SyncText.caption(c)
+                    .copyWith(color: SyncTone.warning.color(c))),
+          if (peer != null) _pairedLine(c, peer),
+          if (sameOrigin(server, _movingTo)) ...[
+            Text(
+                t('Moving this drive to {provider}. Keep the app open.',
+                    {'provider': serverLabel(server)}),
+                style: SyncText.caption(c)),
+            const SizedBox(height: SyncGap.s),
+            const SizedBox(height: 2, child: LinearProgressIndicator()),
+          ],
           Align(
             alignment: Alignment.centerRight,
             child: Wrap(
@@ -570,15 +1020,14 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                   ),
                 if (!isActive)
                   SyncTextAction(
-                    label: t('Switch to this'),
-                    onPressed: _busy ? null : () => _switchTo(server),
+                    label: isOwn ? t('Connect') : t('Switch to this'),
+                    onPressed: _busy
+                        ? null
+                        : () => isOwn
+                            ? _switchTo(server)
+                            : _moveDriveTo(server, serverLabel(server)),
                   ),
-                SyncActionButton(
-                  label: t('Remove'),
-                  kind: SyncButtonKind.destructive,
-                  onPressed:
-                      _busy ? null : () => _runAction(() => _remove(server)),
-                ),
+                _removeButton(provider == null ? [server] : _providerServers),
               ],
             ),
           ),
@@ -587,17 +1036,17 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
     );
   }
 
-  /// Where the server is known: its https URL, with a Copy ID button for its
+  /// Where the server is known ([address], its https URL by default), with a Copy ID button for its
   /// node id (from its `/server`, else from the paired peer that is it). The
   /// active server's id is shown in its details below instead.
   Widget _serverAddressLine(
-      AppColors c, String server, Map<String, String>? peer,
+      AppColors c, String server, String address, Map<String, String>? peer,
       {required bool showId}) {
     final nodeId = _infos[server]?.nodeId ?? peer?['node_id'];
     return Row(
       children: [
         Expanded(
-          child: Text(server,
+          child: Text(address,
               style: SyncText.caption(c), overflow: TextOverflow.ellipsis),
         ),
         if (showId && nodeId != null && nodeId.isNotEmpty)
@@ -611,7 +1060,7 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
   List<Widget> _activeDetails(AppColors c) {
     final labelStyle = SyncText.caption(c);
 
-    if (_busy) {
+    if (_busy && _movingTo == null) {
       return const [
         SizedBox(height: SyncGap.s),
         SizedBox(height: 2, child: LinearProgressIndicator()),
@@ -635,7 +1084,9 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       if (_usage != null) ...[
         const SizedBox(height: SyncGap.xs),
         Text(
-          '${t('{n} resources', {'n': _usage!.resourceCount})} · ${formatBytes(_usage!.totalBytes)}',
+          '${t('{n} resources', {
+                'n': _usage!.resourceCount
+              })} · ${formatBytes(_usage!.totalBytes)}',
           style: labelStyle,
         ),
         if (_usage!.blobBytes > 0)
@@ -749,7 +1200,8 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
                       else
                         t('Not synced yet'),
                       if (relay.isNotEmpty)
-                        t('via {relay}', {'relay': relay.replaceAll(RegExp(r'\.$'), '')}),
+                        t('via {relay}',
+                            {'relay': relay.replaceAll(RegExp(r'\.$'), '')}),
                     ].join(' · '),
                     style: SyncText.caption(c),
                   ),
@@ -818,29 +1270,8 @@ class _ServerSettingsSectionState extends State<ServerSettingsSection> {
       await widget.backend.pair(context);
       if (mounted) await _load();
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = shownError(t, e));
     }
-  }
-
-  Widget _addButton() {
-    return Wrap(
-      spacing: SyncGap.s,
-      runSpacing: SyncGap.s,
-      children: [
-        SyncActionButton(
-          label: t('Pair with QR code'),
-          icon: Icons.qr_code_2,
-          kind: SyncButtonKind.primary,
-          onPressed: _pairWithQr,
-        ),
-        if (widget.backend.servers != null)
-          SyncActionButton(
-            label: t('Connect by address'),
-            icon: Icons.add,
-            onPressed: () => setState(() => _showAdd = true),
-          ),
-      ],
-    );
   }
 
   Widget _addField(AppColors c) {

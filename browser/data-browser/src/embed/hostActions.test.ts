@@ -8,11 +8,14 @@ import {
   hostMeetingStarted,
   joinCall,
   leaveCall,
+  newDriveServersOnHost,
+  putDriveOnServer,
   hostUnfollow,
   reportPresence,
   openNative,
   reportShown,
   reportSidebarIcons,
+  reportTaskScope,
   SHOW_SIDEBAR_ICONS_KEY,
   reportTheme,
   setActionsHost,
@@ -108,6 +111,40 @@ describe('driveUsageOnHost', () => {
   });
 });
 
+describe('a new drive on a server of the app', () => {
+  const server = { url: 'https://a.example', answer: 'open' as const };
+
+  it('asks the app for its servers', async () => {
+    expect(await newDriveServersOnHost()).toBeNull();
+
+    const call = vi.fn().mockResolvedValue({ servers: [server], inUse: null });
+    setActionsHost({ call });
+    expect(await newDriveServersOnHost()).toEqual({ servers: [server] });
+    expect(call).toHaveBeenCalledWith('newDriveServers', []);
+
+    setActionsHost({ call: vi.fn().mockRejectedValue(new Error('unknown')) });
+    expect(await newDriveServersOnHost()).toBeNull();
+  });
+
+  it('is only on the server when the app says so', async () => {
+    const put = () => putDriveOnServer('atomic:drive', server.url);
+    await expect(put()).rejects.toThrow('could not put the drive there');
+
+    const call = vi.fn().mockResolvedValue(true);
+    setActionsHost({ call });
+    await put();
+    expect(call).toHaveBeenCalledWith('putDriveOnServer', [
+      'atomic:drive',
+      server.url,
+    ]);
+
+    setActionsHost({ call: vi.fn().mockResolvedValue(null) });
+    await expect(put()).rejects.toThrow('could not put the drive there');
+    setActionsHost({ call: vi.fn().mockRejectedValue(new Error('refused')) });
+    await expect(put()).rejects.toThrow('refused');
+  });
+});
+
 describe('reportShown', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -165,6 +202,20 @@ it('tells the app the theme chosen on the page', () => {
     ['theme', ['light']],
     ['theme', ['auto']],
   ]);
+});
+
+it('reports the drives of My tasks to the app, which may not know the call', async () => {
+  const call = vi.fn().mockResolvedValue('true');
+
+  reportTaskScope('all');
+  setActionsHost({ call });
+  reportTaskScope('all');
+  expect(call.mock.calls).toEqual([['taskScope', ['all']]]);
+
+  call.mockRejectedValue(new Error('unknown'));
+  // Vitest fails on an unhandled rejection.
+  reportTaskScope('drive');
+  await Promise.resolve();
 });
 
 it('reports the sidebar icons choice to the app, which may not know the call', () => {

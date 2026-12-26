@@ -1,7 +1,22 @@
+import { Datatype } from './datatypes.js';
 import { isNotFound } from './error.js';
 import { core } from './ontologies/core.js';
-import type { Resource } from './resource.js';
+import type { Resource, SaveOptions } from './resource.js';
 import type { Store } from './store.js';
+import { isTrashed } from './trash.js';
+import type { JSONValue } from './value.js';
+
+export interface DriveLocationSpec {
+  isA: string;
+  name: string;
+  /** What the location holds besides its name, such as a Table's `classtype`. */
+  propVals?: Record<string, JSONValue>;
+  /**
+   * Make a new location when the current one is in the Trash, for things that
+   * must not be filed there. By default the trashed one stays in use.
+   */
+  replaceTrashed?: boolean;
+}
 
 /**
  * Standard locations are well-known resources inside a Drive (the Comments
@@ -19,7 +34,9 @@ export function getOrCreateDriveLocation(
   store: Store,
   driveSubject: string,
   pointerProperty: string,
-  create: { isA: string; name: string },
+  create: DriveLocationSpec,
+  /** How a location made here is saved. */
+  save?: SaveOptions,
 ): Promise<string> {
   // Single-flight per (drive, pointer): callers in one tab (a menu, a panel and
   // a drop handler at once) would otherwise each find no pointer, each create
@@ -36,7 +53,13 @@ export function getOrCreateDriveLocation(
 
   if (pending) return pending;
 
-  const request = findOrCreate(store, driveSubject, pointerProperty, create);
+  const request = findOrCreate(
+    store,
+    driveSubject,
+    pointerProperty,
+    create,
+    save,
+  );
   requests.set(key, request);
   // Settled either way: a later call re-reads the (now set) pointer, or retries.
   const forget = () => requests.delete(key);
@@ -51,7 +74,8 @@ async function findOrCreate(
   store: Store,
   driveSubject: string,
   pointerProperty: string,
-  create: { isA: string; name: string },
+  create: DriveLocationSpec,
+  save?: SaveOptions,
 ): Promise<string> {
   // An unhosted drive has no server to ask: only this device's copy answers
   // (filled by a Cloud Vault restore or a paired device, when there is one).
@@ -76,7 +100,11 @@ async function findOrCreate(
       target = await refetched(store, existing, target);
     }
 
-    if (!target.error) {
+    const replace =
+      create.replaceTrashed &&
+      isTrashed(store, target, driveSubject, { deep: true });
+
+    if (!target.error && !replace) {
       return existing;
     }
 
@@ -84,7 +112,10 @@ async function findOrCreate(
     // overwritten below. A read that failed for another reason (offline,
     // unauthorized, not synced yet) says nothing about it: creating a new
     // location then would orphan the real one and what is in it.
-    if (!isNotFound(target.error) || (!askServer && !isUnhosted)) {
+    if (
+      target.error &&
+      (!isNotFound(target.error) || (!askServer && !isUnhosted))
+    ) {
       throw target.error;
     }
   }
@@ -92,13 +123,15 @@ async function findOrCreate(
   const resource = await store.newResource({
     parent: driveSubject,
     isA: create.isA,
-    propVals: { [core.properties.name]: create.name },
+    propVals: { [core.properties.name]: create.name, ...create.propVals },
   });
-  await resource.save();
+  await resource.save(save);
   store.notifyResourceManuallyCreated(resource);
 
-  await drive.set(pointerProperty, resource.subject);
-  await drive.save();
+  // Every pointer is a link. Saying so keeps the write working, and tagged, on
+  // a server that predates the property and cannot tell.
+  await drive.set(pointerProperty, resource.subject, true, Datatype.ATOMIC_URL);
+  await drive.save(save);
 
   return resource.subject;
 }

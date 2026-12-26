@@ -113,6 +113,13 @@ impl From<&loro::ChangeMeta> for GenesisChange {
     }
 }
 
+/// When the newest change in a snapshot or update was made (ms), read from
+/// its header. `None` when it does not say.
+pub fn last_change_ms(blob: &[u8]) -> Option<i64> {
+    let meta = LoroDoc::decode_import_blob_meta(blob, false).ok()?;
+    Some(normalize_change_timestamp_ms(meta.end_timestamp)).filter(|at| *at > 0)
+}
+
 /// Coerce a Loro change timestamp to Unix **milliseconds**. Loro's own
 /// auto-recording uses seconds, but we stamp commits with millisecond
 /// precision (Loro orders changes by lamport, not timestamp, so a finer
@@ -597,6 +604,28 @@ impl AtomicLoroDoc {
             .collect();
         peers.sort_unstable();
         Some(UpdateSpan { snapshot, peers })
+    }
+
+    /// Whether a change in `span` builds on changes of several peers at once.
+    /// Loro keeps those in a hash map and writes them in its order, which
+    /// depends on how they got into the doc and on the platform. Another doc
+    /// with the same history can export such a change to other bytes.
+    pub fn span_has_merge(&self, span: &UpdateSpan) -> bool {
+        span.peers.iter().any(|(peer, start, end)| {
+            let mut at = *start;
+            while at < *end {
+                let Some(change) = self.doc.get_change(loro::ID::new(*peer, at)) else {
+                    return true;
+                };
+                // A span that starts inside a change does not name what that
+                // change builds on.
+                if change.id.counter >= *start && change.deps.len() > 1 {
+                    return true;
+                }
+                at = change.id.counter + change.len as i32;
+            }
+            false
+        })
     }
 
     /// Export the update `span` describes from this doc's history. The bytes

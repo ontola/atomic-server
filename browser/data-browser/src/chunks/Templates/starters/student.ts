@@ -31,7 +31,7 @@ export const studentStarter = (): TemplateDefinition => ({
         '- [ ] Take notes in {{notes}} during your next lecture',
         '- [ ] Add a book to {{books}}',
         '# Good to know',
-        '- Assignments with your name on them are also in **My tasks** in the sidebar.',
+        '- Assignments with your name on them are also in **My tasks**, in the menu (☰).',
         '- Your own cards go in {{cards}}: the question is the name, and the app decides when you see it again.',
         '- The courses are examples. Rename them in the Course column.',
       ].join('\n'),

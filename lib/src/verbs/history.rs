@@ -346,11 +346,12 @@ pub async fn revert<B: Backend>(cx: Cx<'_, B>, subject: &str, version: &str) -> 
 }
 
 /// The properties a revert leaves alone.
-const KEPT: [&str; 4] = [
+const KEPT: [&str; 5] = [
     crate::urls::READ,
     crate::urls::WRITE,
     crate::urls::APPEND,
     crate::urls::ROUTINE_LOG,
+    crate::urls::TASK_INVITED,
 ];
 
 /// Left alone too when the task repeats in that version.

@@ -1,6 +1,5 @@
 import {
   Resource,
-  useResource,
   useStore,
   Server,
   unknownSubject,
@@ -14,27 +13,32 @@ import toast from 'react-hot-toast';
 import { isContentAddressed } from '@tomic/resource-ui/helpers/propertyIdentity';
 import { sortSubjectList } from '@tomic/resource-ui/views/OntologyPage/sortSubjectList';
 
+/**
+ * {@link addToOntology} for the drive in use. Without `ontologySubject` it
+ * looks the drive's ontology up when called: one taken from the render is
+ * missing while the drive still loads, and a class made in the ontology would
+ * then be moved out of it.
+ */
 export function useAddToOntology(ontologySubject?: string) {
   const store = useStore();
-  const { drive: driveSubject } = useSettings();
-  const drive = useResource<Server.Drive>(driveSubject);
-
-  const targetSubject = useResource<Core.Ontology>(
-    ontologySubject ?? drive.props.defaultOntology ?? unknownSubject,
-  ).subject;
+  const { drive } = useSettings();
 
   return useCallback(
-    (resource: Resource) =>
-      addToOntology(store, driveSubject, targetSubject, resource),
-    [store, driveSubject, targetSubject],
+    async (resource: Resource) =>
+      addToOntology(
+        store,
+        drive,
+        ontologySubject ?? (await driveOntology(store, drive)),
+        resource,
+      ),
+    [store, drive, ontologySubject],
   );
 }
 
 /**
  * Lists `resource` in the ontology `targetSubject` (and parents it there), or
- * parents it under the drive when the drive has no ontology yet. The hook
- * above resolves the drive's default ontology; this is for callers outside
- * React, which pass {@link driveOntology}.
+ * parents it under the drive when the drive has no ontology yet. Callers
+ * outside React pass {@link driveOntology}.
  */
 export async function addToOntology(
   store: Store,

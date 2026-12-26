@@ -7,14 +7,1164 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received {received}, sent {sent}"
+msgstr "{received} diterima, {sent} dikirim"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "1 resource received"
+msgstr "1 item diterima"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "{n} resources received"
+msgstr "{n} item diterima"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "1 resource sent"
+msgstr "1 item dikirim"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "{n} resources sent"
+msgstr "{n} item dikirim"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Already in sync"
+msgstr "Sudah sinkron"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Nothing to sync"
+msgstr "Tidak ada yang perlu disinkronkan"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Synced: sent {sent}, received {received}"
+msgstr "Disinkronkan: {sent} dikirim, {received} diterima"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Sent 1 resource"
+msgstr "1 item dikirim"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Sent {sent} resources"
+msgstr "{sent} item dikirim"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received 1 resource"
+msgstr "1 item diterima"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received {received} resources"
+msgstr "{received} item diterima"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Synced with {name}: sent {sent}, received {received}"
+msgstr "Disinkronkan dengan {name}: {sent} dikirim, {received} diterima"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Sent 1 resource with {name}"
+msgstr "1 item dikirim ke {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Sent {sent} resources with {name}"
+msgstr "{sent} item dikirim ke {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received 1 resource with {name}"
+msgstr "1 item diterima dari {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received {received} resources with {name}"
+msgstr "{received} item diterima dari {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Already in sync with {name}"
+msgstr "Sudah sinkron dengan {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Nothing to sync with {name}"
+msgstr "Tidak ada yang perlu disinkronkan dengan {name}"
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "On a device or browser that is signed in, open Settings and copy your secret, then paste it here."
+msgstr "Di perangkat atau browser yang sudah masuk, buka Pengaturan, salin kunci rahasiamu, lalu tempel di sini."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "Paste your secret"
+msgstr "Tempel kunci rahasiamu"
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is your agent ID, which is public. Signing in needs your secret, the long private code."
+msgstr "Itu ID akunmu, yang bersifat publik. Untuk masuk kamu perlu kunci rahasiamu, kode panjang yang bersifat pribadi."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is a link, not a secret."
+msgstr "Itu tautan, bukan kunci rahasia."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is an ID of a drive or resource, not your secret."
+msgstr "Itu ID sebuah drive atau item, bukan kunci rahasiamu."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is not a secret: it contains \"{character}\", which a secret never has."
+msgstr "Itu bukan kunci rahasia: ada \"{character}\" di dalamnya, yang tidak pernah ada di kunci rahasia."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That secret looks cut off: part of it is missing. Copy the whole secret again and paste it here."
+msgstr "Kunci rahasia itu tampaknya terpotong: ada bagian yang hilang. Salin lagi seluruh kunci rahasia dan tempel di sini."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is not a secret, or it was cut off when it was copied. Copy the whole secret again and paste it here."
+msgstr "Itu bukan kunci rahasia, atau terpotong saat disalin. Salin lagi seluruh kunci rahasia dan tempel di sini."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is not a secret."
+msgstr "Itu bukan kunci rahasia."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That secret has no private key in it."
+msgstr "Kunci rahasia itu tidak berisi kunci pribadi."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That secret does not say which agent it belongs to."
+msgstr "Kunci rahasia itu tidak menyebutkan milik akun mana."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here."
+msgstr "Kunci rahasia itu rusak: panjang kunci pribadinya salah. Salin lagi seluruh kunci rahasia dan tempel di sini."
+
+#: ../../../flutter/lib/main.dart
+msgid "Link this account?"
+msgstr "Tautkan akun ini?"
+
+#: ../../../flutter/lib/main.dart
+msgid "Use {address} as the linked account on this device?"
+msgstr "Gunakan {address} sebagai akun tertaut di perangkat ini?"
+
+#: ../../../flutter/lib/main.dart
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../../flutter/lib/screens/pair_screen.dart
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Cancel"
+msgstr "Batal"
+
+#: ../../../flutter/lib/main.dart
+msgid "Link account"
+msgstr "Tautkan akun"
+
+#: ../../../flutter/lib/main.dart
+msgid "Signed in"
+msgstr "Sudah masuk"
+
+#: ../../../flutter/lib/main.dart
+#: ../lib/src/error_texts.dart
+msgid "Could not sign in with the link"
+msgstr "Tidak dapat masuk dengan tautan itu"
+
+#: ../../../flutter/lib/main.dart
+msgid "Couldn't sync right now. We'll keep trying."
+msgstr "Saat ini tidak dapat menyinkronkan. Kami akan terus mencoba."
+
+#: ../../../flutter/lib/screens/account_list.dart
+#: ../lib/src/user_panel.dart
+msgid "Could not switch account"
+msgstr "Tidak dapat mengganti akun"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "OpenRouter API key"
+msgstr "Kunci API OpenRouter"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Remove key"
+msgstr "Hapus kunci"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "Save"
+msgstr "Simpan"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Could not load"
+msgstr "Gagal memuat"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "{left} of {total} this month"
+msgstr "{left} dari {total} bulan ini"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "{n} left"
+msgstr "{n} tersisa"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "{n} used"
+msgstr "{n} terpakai"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "{n} purchased"
+msgstr "{n} dibeli"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "resets {date}"
+msgstr "diperbarui {date}"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "offline, last known"
+msgstr "offline, terakhir diketahui"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "AI settings"
+msgstr "Pengaturan AI"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "This chat"
+msgstr "Obrolan ini"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Used in this chat"
+msgstr "Terpakai di obrolan ini"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Report this chat"
+msgstr "Laporkan obrolan ini"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Tell us what went wrong"
+msgstr "Beri tahu kami apa yang salah"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "AI provider"
+msgstr "Penyedia AI"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "atomic.place (included)"
+msgstr "atomic.place (termasuk)"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Your atomic.place account (not linked)"
+msgstr "Akun atomic.place-mu (belum ditautkan)"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Your atomic.place account, paid with its credits"
+msgstr "Akun atomic.place-mu, dibayar dengan kreditnya"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Your own OpenRouter key"
+msgstr "Kunci OpenRouter-mu sendiri"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Add an API key"
+msgstr "Tambahkan kunci API"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Key saved"
+msgstr "Kunci disimpan"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Change or remove the key"
+msgstr "Ubah atau hapus kunci"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Credits"
+msgstr "Kredit"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "AI credits"
+msgstr "Kredit AI"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Refresh AI credits"
+msgstr "Segarkan kredit AI"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Buy credits"
+msgstr "Beli kredit"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "AI usage"
+msgstr "Penggunaan AI"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Credits, models and chats this month"
+msgstr "Kredit, model, dan obrolan bulan ini"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Chat"
+msgstr "Obrolan"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "AI model"
+msgstr "Model AI"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Used this period"
+msgstr "Terpakai pada periode ini"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "{used} of {total} credits"
+msgstr "{used} dari {total} kredit"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "{n} credits"
+msgstr "{n} kredit"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Left"
+msgstr "Tersisa"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Purchased"
+msgstr "Dibeli"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "{n} credits left"
+msgstr "{n} kredit tersisa"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Resets"
+msgstr "Diperbarui"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Refresh"
+msgstr "Segarkan"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Usage per model and per chat is not available from your account provider."
+msgstr "Penggunaan per model dan per obrolan tidak tersedia dari penyedia akunmu."
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Models"
+msgstr "Model"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Chats"
+msgstr "Obrolan"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "AI chat"
+msgstr "Obrolan AI"
+
+#: ../../../flutter/lib/screens/device_data_removed_screen.dart
+msgid "This device's data is removed"
+msgstr "Data perangkat ini sudah dihapus"
+
+#: ../../../flutter/lib/screens/device_data_removed_screen.dart
+msgid "Close the app to finish. When you open it again, it starts as new."
+msgstr "Tutup aplikasi untuk menyelesaikan. Saat dibuka lagi, aplikasi mulai dari awal."
+
+#: ../../../flutter/lib/screens/device_data_removed_screen.dart
+msgid "Close the app in the app switcher to finish. When you open it again, it starts as new."
+msgstr "Tutup aplikasi di pengalih aplikasi untuk menyelesaikan. Saat dibuka lagi, aplikasi mulai dari awal."
+
+#: ../../../flutter/lib/screens/device_data_removed_screen.dart
+msgid "Close the app"
+msgstr "Tutup aplikasi"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Profile"
+msgstr "Profil"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Change photo"
+msgstr "Ganti foto"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Add photo"
+msgstr "Tambah foto"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Remove photo"
+msgstr "Hapus foto"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "Name"
+msgstr "Nama"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Description"
+msgstr "Deskripsi"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Others see this name and description wherever you show up: in chats, comments and the history of what you edit."
+msgstr "Orang lain melihat nama dan deskripsi ini di mana pun kamu muncul: di obrolan, komentar, dan riwayat perubahanmu."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Looking for the server your drive lives on…"
+msgstr "Mencari server tempat drive-mu berada…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Looking for your devices…"
+msgstr "Mencari perangkatmu…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Synced, but your drive isn’t here yet. Try again."
+msgstr "Sudah disinkronkan, tetapi drive-mu belum ada di sini. Coba lagi."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t save your sign-in on this device; you’ll need to sign in again next time"
+msgstr "Info masukmu tidak dapat disimpan di perangkat ini. Lain kali kamu perlu masuk lagi."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Nothing to paste"
+msgstr "Tidak ada yang bisa ditempel"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Enter your email address."
+msgstr "Masukkan alamat emailmu."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Could not send the email. Try again."
+msgstr "Email tidak dapat dikirim. Coba lagi."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "Add account"
+msgstr "Tambah akun"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Your data stays on this device.\nSync with others when you choose to."
+msgstr "Datamu tetap di perangkat ini.\nSinkronkan dengan orang lain kapan pun kamu mau."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Get started"
+msgstr "Mulai"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+msgid "Sign in"
+msgstr "Masuk"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Setting up your drive…"
+msgstr "Menyiapkan drive-mu…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Making your identity and a drive to look around in."
+msgstr "Membuat identitasmu dan sebuah drive untuk dijelajahi."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Email address"
+msgstr "Alamat email"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with email"
+msgstr "Masuk dengan email"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Resend email"
+msgstr "Kirim ulang email"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
+msgstr "Buka tautan yang dikirim ke {address} di perangkat ini. Di Android, pilih Buka aplikasi Android jika browser terbuka."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with atomic.place"
+msgstr "Masuk dengan atomic.place"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with a secret"
+msgstr "Masuk dengan kunci rahasia"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Your secret"
+msgstr "Kunci rahasiamu"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Paste your secret to restore your identity."
+msgstr "Tempel kunci rahasiamu untuk memulihkan identitasmu."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Show"
+msgstr "Tampilkan"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Hide"
+msgstr "Sembunyikan"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Paste"
+msgstr "Tempel"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Drive not synced yet. Try again."
+msgstr "Drive belum disinkronkan. Coba lagi."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not a node ID"
+msgstr "Bukan ID node"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Paste node ID"
+msgstr "Tempel ID node"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Hubungkan"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
+msgstr "Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia."
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Back"
+msgstr "Kembali"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Syncing your drive…"
+msgstr "Menyinkronkan drive-mu…"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../atomic_chat/lib/src/background_activity.dart
+#: ../lib/src/user_panel.dart
+msgid "Looking for your devices"
+msgstr "Mencari perangkat Anda"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Searching the network and your account"
+msgstr "Mencari di jaringan dan akunmu"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Open Atomic on a device that has your drive and keep it on the same network."
+msgstr "Buka Atomic di perangkat yang memiliki drive-mu dan biarkan di jaringan yang sama."
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Try again"
+msgstr "Coba lagi"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Pair with QR"
+msgstr "Pasangkan dengan QR"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Details"
+msgstr "Detail"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../lib/src/copyable_error.dart
+#: ../lib/src/error_snack.dart
+msgid "Copy"
+msgstr "Salin"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Pair a device"
+msgstr "Pasangkan perangkat"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Pair"
+msgstr "Pasangkan"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Done"
+msgstr "Selesai"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Retry"
+msgstr "Coba lagi"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Unknown error"
+msgstr "Kesalahan tidak dikenal"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Pair Device"
+msgstr "Pasangkan Perangkat"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Show your QR or scan theirs"
+msgstr "Tunjukkan QR-mu atau pindai QR perangkat lain"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Pair with {name}?"
+msgstr "Pasangkan dengan {name}?"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "It can add its drive to this device."
+msgstr "Perangkat itu dapat menambahkan drive-nya ke perangkat ini."
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "It can read and change the drive on this device."
+msgstr "Perangkat itu dapat membaca dan mengubah drive di perangkat ini."
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "It can read and change {drive}."
+msgstr "Perangkat itu dapat membaca dan mengubah {drive}."
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Pasangkan hanya dengan perangkat milikmu. Periksa apakah ID node perangkat itu diawali karakter yang sama."
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+#: ../lib/src/drive_sync_status.dart
+msgid "Connecting to {name}"
+msgstr "Menghubungkan ke {name}"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "device"
+msgstr "perangkat"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Paired with {name}"
+msgstr "Dipasangkan dengan {name}"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Connection Failed"
+msgstr "Koneksi Gagal"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Copy error"
+msgstr "Salin kesalahan"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Error copied"
+msgstr "Kesalahan disalin"
+
+#: ../../../flutter/lib/screens/scanner_frame.dart
+msgid "Switch camera"
+msgstr "Ganti kamera"
+
+#: ../../../flutter/lib/screens/scanner_frame.dart
+msgid "Torch"
+msgstr "Senter"
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "The app could not start"
+msgstr "Aplikasi tidak dapat dimulai"
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "Removing this device's data is not finished: some of it is still here."
+msgstr "Penghapusan data perangkat ini belum selesai: sebagian masih ada."
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "Nothing was changed or deleted."
+msgstr "Tidak ada yang diubah atau dihapus."
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "Try again, or restart the app. If this keeps happening, copy the details and send them to us."
+msgstr "Coba lagi atau mulai ulang aplikasi. Jika terus terjadi, salin detailnya dan kirimkan kepada kami."
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+#: ../../atomic_chat/lib/src/markdown_view.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../lib/src/copyable_error.dart
+#: ../lib/src/remove_device_data.dart
+msgid "Copied"
+msgstr "Disalin"
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "Copy details"
+msgstr "Salin detail"
+
+#: ../../../flutter/lib/screens/startup_screen.dart
+msgid "Preparing your data…"
+msgstr "Menyiapkan datamu…"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Could not share the file"
+msgstr "Tidak dapat membagikan file"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Your local data was repaired"
+msgstr "Data lokalmu sudah diperbaiki"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Your local data could not be opened"
+msgstr "Data lokalmu tidak dapat dibuka"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "The app was closed while it was saving, and the data on this device was damaged. It has been repaired; the last changes before the app closed may be missing. Changes that reached a server or a paired device come back when they sync."
+msgstr "Aplikasi ditutup saat sedang menyimpan dan data di perangkat ini rusak. Data sudah diperbaiki; perubahan terakhir sebelum aplikasi ditutup mungkin hilang. Perubahan yang sudah sampai ke server atau perangkat yang dipasangkan akan kembali saat disinkronkan."
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "The app was closed while it was saving, and the data on this device was damaged beyond repair. The app starts with an empty local copy. Your identity is kept, so you stay signed in, and your drives come back from your server or paired devices when they sync. Anything that only existed on this device is in the damaged file, which is kept."
+msgstr "Aplikasi ditutup saat sedang menyimpan dan data di perangkat ini rusak hingga tidak dapat diperbaiki. Aplikasi mulai dengan salinan lokal kosong. Identitasmu tetap ada, jadi kamu tetap masuk, dan drive-mu kembali dari server atau perangkat yang dipasangkan saat disinkronkan. Apa pun yang hanya ada di perangkat ini tersimpan di file yang rusak itu."
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+#: ../lib/src/remove_device_data.dart
+msgid "Continue"
+msgstr "Lanjutkan"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Start fresh"
+msgstr "Mulai dari awal"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Share the damaged file"
+msgstr "Bagikan file yang rusak"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Kept at {path}"
+msgstr "Disimpan di {path}"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "The app could not open its local data"
+msgstr "Aplikasi tidak dapat membuka data lokalnya"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "The app isn't allowed to write its data folder. Nothing was changed or deleted. Check the folder's permissions, then try again."
+msgstr "Aplikasi tidak diizinkan menulis ke folder datanya. Tidak ada yang diubah atau dihapus. Periksa izin folder itu, lalu coba lagi."
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Nothing was changed or deleted. This can happen when the device is out of storage. Free some space and try again, or restart the app."
+msgstr "Tidak ada yang diubah atau dihapus. Ini bisa terjadi saat penyimpanan perangkat penuh. Kosongkan ruang lalu coba lagi, atau mulai ulang aplikasi."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Sync problem"
+msgstr "Masalah sinkronisasi"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Background activity"
+msgstr "Aktivitas latar belakang"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Error"
+msgstr "Kesalahan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Sync in the background"
+msgstr "Sinkronkan di latar belakang"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Keeps this device up to date when the app is closed. Your phone decides when it runs."
+msgstr "Menjaga perangkat ini tetap terbaru saat aplikasi ditutup. Ponselmu yang menentukan kapan berjalan."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Could not open the browser"
+msgstr "Tidak dapat membuka browser"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "You"
+msgstr "Anda"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Settings"
+msgstr "Pengaturan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/this_device_card.dart
+msgid "Storage"
+msgstr "Penyimpanan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "User"
+msgstr "Pengguna"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Send feedback"
+msgstr "Kirim masukan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Privacy"
+msgstr "Privasi"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "Blocked people"
+msgstr "Orang yang diblokir"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Remove this device's data"
+msgstr "Hapus data perangkat ini"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Provider, credits, model and usage"
+msgstr "Penyedia, kredit, model, dan penggunaan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Could not link the account"
+msgstr "Tidak dapat menautkan akun"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account_row.dart
+msgid "Account"
+msgstr "Akun"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Could not read your account"
+msgstr "Tidak dapat membaca akunmu"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Status unavailable"
+msgstr "Status tidak tersedia"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Off for {drive}"
+msgstr "Nonaktif untuk {drive}"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Manage in the portal"
+msgstr "Kelola di portal"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Unlink this device"
+msgstr "Lepaskan tautan perangkat ini"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Delete account"
+msgstr "Hapus akun"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "On"
+msgstr "Aktif"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "last backup {ago}"
+msgstr "cadangan terakhir {ago}"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "1 resource"
+msgstr "1 item"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/tool_step.dart
+#: ../lib/src/server_settings_section.dart
+msgid "{n} resources"
+msgstr "{n} item"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Link your account"
+msgstr "Tautkan akunmu"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Show Cloud Vault and Cloud Server from {provider}"
+msgstr "Tampilkan Cloud Vault dan Cloud Server dari {provider}"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "and"
+msgstr "dan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Added to your account: {names}."
+msgstr "Ditambahkan ke akunmu: {names}."
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Check your email"
+msgstr "Periksa emailmu"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Check your email and open the link. Your drives and documents stay as they are."
+msgstr "Periksa emailmu dan buka tautannya. Drive dan dokumenmu tetap seperti semula."
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Change email"
+msgstr "Ganti email"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Resend"
+msgstr "Kirim ulang"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Tutup"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Your atomic.place account"
+msgstr "Akun atomic.place-mu"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Enter its email. We mail you a link that signs this device in, or creates the account if you have none."
+msgstr "Masukkan emailnya. Kami mengirim tautan yang memasukkan perangkat ini, atau membuat akun jika kamu belum punya."
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Your email address"
+msgstr "Alamat emailmu"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Send link"
+msgstr "Kirim tautan"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "1 credit"
+msgstr "1 kredit"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "{input} in, {output} out"
+msgstr "{input} masuk, {output} keluar"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "1 request"
+msgstr "1 permintaan"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "{n} requests"
+msgstr "{n} permintaan"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "All models"
+msgstr "Semua model"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "Search models"
+msgstr "Cari model"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "Could not load the models."
+msgstr "Gagal memuat model."
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Menu"
+msgstr "Menu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Close sidebar"
+msgstr "Tutup bilah sisi"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Menu sections"
+msgstr "Bagian menu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "hidden"
+msgstr "tersembunyi"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Search"
+msgstr "Cari"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "New"
+msgstr "Baru"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../lib/src/user_panel.dart
+msgid "New drive"
+msgstr "Drive baru"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New chat room"
+msgstr "Ruang obrolan baru"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New task"
+msgstr "Tugas baru"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "AI voice"
+msgstr "Suara AI"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Document"
+msgstr "Dokumen"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Other…"
+msgstr "Lainnya…"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Profile menu"
+msgstr "Menu profil"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "View profile"
+msgstr "Lihat profil"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Switch account"
+msgstr "Ganti akun"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "All drives"
+msgstr "Semua drive"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/strings.dart
+msgid "Untitled drive"
+msgstr "Drive tanpa judul"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "AI chats"
+msgstr "Obrolan AI"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Messages"
+msgstr "Pesan"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Show mine"
+msgstr "Tampilkan milikku"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Show list"
+msgstr "Tampilkan daftar"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Hide list"
+msgstr "Sembunyikan daftar"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Show sidebar (⌘B)"
+msgstr "Tampilkan bilah sisi (⌘B)"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Show sidebar (Ctrl+B)"
+msgstr "Tampilkan bilah sisi (Ctrl+B)"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Activity"
+msgstr "Aktivitas"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Nothing yet: what you and others change in your drives shows up here."
+msgstr "Belum ada apa-apa: perubahanmu dan orang lain di drive-mu muncul di sini."
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Nothing yet: what others change in your drives shows up here. \"Show mine\" adds your own changes."
+msgstr "Belum ada apa-apa: perubahan orang lain di drive-mu muncul di sini. \"Tampilkan milikku\" menambahkan perubahanmu sendiri."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "This AI can't see images."
+msgstr "AI ini tidak dapat melihat gambar."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "{name} is too large."
+msgstr "{name} terlalu besar."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Can't read {name}: the AI reads text files and images."
+msgstr "Tidak dapat membaca {name}: AI membaca file teks dan gambar."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "{name} is too large (at most 200 KB of text)."
+msgstr "{name} terlalu besar (teks maksimal 200 KB)."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Not available in this app yet"
+msgstr "Belum tersedia di aplikasi ini"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "The included AI reads text only"
+msgstr "AI bawaan hanya membaca teks"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Photo library"
+msgstr "Galeri foto"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Camera"
+msgstr "Kamera"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "File"
+msgstr "File"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "From my drive"
+msgstr "Dari drive saya"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Untitled"
+msgstr "Tanpa judul"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Recent"
+msgstr "Terbaru"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Nothing found"
+msgstr "Tidak ditemukan"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Search your drives"
+msgstr "Cari di drive-mu"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Remove {name}"
+msgstr "Hapus {name}"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "Loading pictures"
+msgstr "Memuat gambar"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "Catching up on activity"
+msgstr "Memperbarui aktivitas"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "Uploading"
+msgstr "Mengunggah"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "syncing"
+msgstr "menyinkronkan"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "sync problem"
+msgstr "masalah sinkronisasi"
+
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "That did not work"
 msgstr "Itu tidak berhasil"
-
-#: ../../atomic_chat/lib/src/blocked_people_screen.dart
-msgid "Blocked people"
-msgstr "Orang yang diblokir"
 
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 msgid "You have not blocked anyone. Press and hold a message to block who wrote it."
@@ -25,6 +1175,8 @@ msgid "What they write is hidden and they send you no notifications. Only you ca
 msgstr "Tulisan mereka disembunyikan dan Anda tidak menerima notifikasi dari mereka. Hanya Anda yang dapat melihat daftar ini."
 
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/conversation_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Unknown member"
 msgstr "Anggota tidak dikenal"
@@ -33,9 +1185,130 @@ msgstr "Anggota tidak dikenal"
 msgid "Unblock"
 msgstr "Buka blokir"
 
+#: ../../atomic_chat/lib/src/chat_bubbles.dart
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Send"
+msgstr "Kirim"
+
+#: ../../atomic_chat/lib/src/chat_bubbles.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Message"
+msgstr "Pesan"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Rename chat"
+msgstr "Ganti nama obrolan"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Couldn't rename"
+msgstr "Tidak dapat mengganti nama"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Couldn't send"
+msgstr "Tidak dapat mengirim"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Notes"
+msgstr "Catatan"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "{n} members"
+msgstr "{n} anggota"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Chat room"
+msgstr "Ruang obrolan"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "No messages yet"
+msgstr "Belum ada pesan"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Viewing {title}"
+msgstr "Melihat {title}"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "{name} is viewing {title}"
+msgstr "{name} sedang melihat {title}"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Join call"
+msgstr "Gabung panggilan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Nothing used yet"
+msgstr "Belum ada yang dipakai"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not load the usage: {why}"
+msgstr "Pemakaian tidak dapat dimuat: {why}"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Jan"
+msgstr "Jan"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Feb"
+msgstr "Feb"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Mar"
+msgstr "Mar"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Apr"
+msgstr "Apr"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "May"
+msgstr "Mei"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Jun"
+msgstr "Jun"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Jul"
+msgstr "Jul"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Aug"
+msgstr "Agu"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Sep"
+msgstr "Sep"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Oct"
+msgstr "Okt"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Nov"
+msgstr "Nov"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Dec"
+msgstr "Des"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Hari ini"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Yesterday"
+msgstr "Kemarin"
+
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Could not add the practice tasks"
-msgstr ""
+msgstr "Tugas latihan tidak dapat ditambahkan"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Adding tasks…"
@@ -43,15 +1316,68 @@ msgstr "Menambahkan tugas…"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Add practice tasks"
-msgstr ""
+msgstr "Tambahkan tugas latihan"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Untitled"
-msgstr "Tanpa judul"
+msgid "No notifications"
+msgstr "Tidak ada notifikasi"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No favorites yet"
+msgstr "Belum ada favorit"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Syncing drives…"
+msgstr "Menyinkronkan drive…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Loading drives…"
+msgstr "Memuat drive…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Untitled chat"
+msgstr "Obrolan tanpa judul"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Tandai selesai"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reassign"
+msgstr "Alihkan"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Subtasks"
+msgstr "Subtugas"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reopen"
+msgstr "Buka kembali"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skip this time"
+msgstr "Lewati kali ini"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Besok"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "1 day later"
+msgstr "1 hari kemudian"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skipped"
+msgstr "Dilewati"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Moved to {date}"
+msgstr "Dipindahkan ke {date}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Urungkan"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
@@ -64,22 +1390,30 @@ msgid "Start task timer"
 msgstr "Mulai pengatur waktu tugas"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/user_panel.dart
-msgid "Try again"
-msgstr "Coba lagi"
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Add subtask"
+msgstr "Tambah subtugas"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No open tasks assigned to you"
 msgstr "Tidak ada tugas terbuka yang diberikan kepada Anda"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "No favorites yet"
-msgstr ""
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "No drives yet"
+msgstr "Belum ada drive"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "No messages yet"
-msgstr "Belum ada pesan"
+msgid "Nothing changed yet"
+msgstr "Belum ada perubahan"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No activity from others yet"
+msgstr "Belum ada aktivitas dari orang lain"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No chats yet"
+msgstr "Belum ada obrolan"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Nothing has been shared with you yet."
@@ -87,19 +1421,140 @@ msgstr "Belum ada yang dibagikan dengan Anda."
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No ontologies yet"
-msgstr ""
+msgstr "Belum ada ontologi"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Discover apps"
 msgstr "Temukan aplikasi"
 
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Expand {section}"
+msgstr "Buka {section}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Collapse {section}"
+msgstr "Ciutkan {section}"
+
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Conversation"
+msgstr "Percakapan"
+
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 msgid "Report or block"
 msgstr "Laporkan atau blokir"
 
-#: ../../atomic_chat/lib/src/feedback_dialog.dart
-msgid "Send feedback"
-msgstr "Kirim masukan"
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Direct message"
+msgstr "Pesan langsung"
+
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "This message can't be opened"
+msgstr "Pesan ini tidak dapat dibuka"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "List all drives"
+msgstr "Tampilkan semua drive"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Search drives"
+msgstr "Cari drive"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "Drives"
+msgstr "Drive"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/this_device_card.dart
+#: ../lib/src/user_panel.dart
+msgid "Drive"
+msgstr "Drive"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Open drive {name}"
+msgstr "Buka drive {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Switch drive"
+msgstr "Ganti drive"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Remove from list?"
+msgstr "Hapus dari daftar?"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Remove “{name}” from your drive list? The drive and its contents will stay intact."
+msgstr "Hapus “{name}” dari daftar drive-mu? Drive dan isinya tetap utuh."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Remove from list"
+msgstr "Hapus dari daftar"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Couldn’t remove “{name}” from the list."
+msgstr "Tidak dapat menghapus “{name}” dari daftar."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Current drive, {name}"
+msgstr "Drive saat ini, {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Switch to {name}"
+msgstr "Beralih ke {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Removing drive"
+msgstr "Menghapus drive"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Actions for {name}"
+msgstr "Tindakan untuk {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Open drive"
+msgstr "Buka drive"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Remove from list…"
+msgstr "Hapus dari daftar…"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Clear search"
+msgstr "Bersihkan pencarian"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "No drives match"
+msgstr "Tidak ada drive yang cocok"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Collapse"
+msgstr "Ciutkan"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Expand"
+msgstr "Bentangkan"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Could not move"
+msgstr "Tidak dapat memindahkan"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../lib/src/peer_details_sheet.dart
+#: ../lib/src/user_panel.dart
+msgid "Syncing…"
+msgstr "Menyinkronkan…"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Loading…"
+msgstr "Memuat…"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Nothing here yet"
+msgstr "Belum ada apa-apa di sini"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
@@ -119,22 +1574,12 @@ msgstr "Umpan balik Anda tidak dapat dikirim. Teks Anda masih ada; coba lagi."
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
-msgid "Send"
-msgstr "Kirim"
-
-#: ../../atomic_chat/lib/src/feedback_dialog.dart
-#: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Sending"
 msgstr "Mengirim"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Feedback"
 msgstr "Masukan"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
-#: ../lib/src/peer_details_sheet.dart
-msgid "Drives"
-msgstr "Drive"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
 msgid "Notifications"
@@ -145,24 +1590,12 @@ msgid "My tasks"
 msgstr "Tugas saya"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
-msgid "Activity"
-msgstr "Aktivitas"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
-msgid "Messages"
-msgstr "Pesan"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
 msgid "Favorites"
 msgstr "Favorit"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
 msgid "Shared with me"
 msgstr "Dibagikan kepada saya"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
-msgid "AI chats"
-msgstr ""
 
 #: ../../atomic_chat/lib/src/home_sections.dart
 msgid "Ontologies"
@@ -172,27 +1605,116 @@ msgstr "Ontologi"
 msgid "Apps"
 msgstr "Aplikasi"
 
-#: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Today"
-msgstr "Hari ini"
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Reset to default"
+msgstr "Kembalikan ke bawaan"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Dutch"
+msgstr "Belanda"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "English"
+msgstr "Inggris"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "German"
+msgstr "Jerman"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "French"
+msgstr "Prancis"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Spanish"
+msgstr "Spanyol"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Italian"
+msgstr "Italia"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Portuguese"
+msgstr "Portugis"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Turkish"
+msgstr "Turki"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Arabic"
+msgstr "Arab"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Live meeting"
+msgstr "Rapat langsung"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Open"
+msgstr "Buka"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Join"
+msgstr "Gabung"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Following"
+msgstr "Mengikuti"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Following {name}"
+msgstr "Mengikuti {name}"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "You are leading the meeting"
+msgstr "Kamu memimpin rapat"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "In a meeting"
+msgstr "Sedang rapat"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Stop following"
+msgstr "Berhenti mengikuti"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Stop leading"
+msgstr "Berhenti memimpin"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Leave call"
+msgstr "Tinggalkan panggilan"
+
+#: ../../atomic_chat/lib/src/markdown_view.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Copy code"
+msgstr "Salin kode"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Tomorrow"
-msgstr "Besok"
+msgid "{done} of {total} subtasks done"
+msgstr "{done} dari {total} subtugas selesai"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
 msgstr "Lanjutkan pengatur waktu tugas"
 
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+msgid "New document"
+msgstr "Dokumen baru"
+
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+msgid "No drive to create it in."
+msgstr "Tidak ada drive untuk membuatnya."
+
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+msgid "Create"
+msgstr "Buat"
+
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Copy message"
 msgstr "Salin pesan"
-
-#: ../../atomic_chat/lib/src/people_actions.dart
-#: ../lib/src/copyable_error.dart
-#: ../lib/src/remove_device_data.dart
-msgid "Copied"
-msgstr "Disalin"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Report {name}"
@@ -221,16 +1743,6 @@ msgstr "Blokir {name}?"
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people."
 msgstr "Pesan langsung Anda dengan orang ini hilang dari daftar, tulisannya di obrolan disembunyikan, dan Anda tidak menerima notifikasi tentangnya. Orang ini tidak diberi tahu dan masih dapat menulis di tempat yang dapat Anda berdua akses. Buka blokir di halaman Pengguna, pada Orang yang diblokir."
-
-#: ../../atomic_chat/lib/src/people_actions.dart
-#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
-#: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/remove_device_data.dart
-#: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Cancel"
-msgstr "Batal"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Block"
@@ -289,9 +1801,13 @@ msgstr "Lainnya"
 msgid "Message from a blocked person"
 msgstr "Pesan dari orang yang diblokir"
 
-#: ../../atomic_chat/lib/src/people_actions.dart
-msgid "Show"
-msgstr "Tampilkan"
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Someone"
+msgstr "Seseorang"
+
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Follow"
+msgstr "Ikuti"
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
 msgid "Report AI chat"
@@ -329,6 +1845,91 @@ msgstr "Transkrip obrolan (dapat diedit)"
 msgid "{count} earlier messages were omitted to fit the report. The most recent messages are included."
 msgstr "{count} pesan sebelumnya dihilangkan agar laporan muat. Pesan terbaru disertakan."
 
+#: ../../atomic_chat/lib/src/resource_chrome.dart
+msgid "More"
+msgstr "Lainnya"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Table"
+msgstr "Tabel"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Folder"
+msgstr "Folder"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Meeting"
+msgstr "Rapat"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Canvas"
+msgstr "Kanvas"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Bookmark"
+msgstr "Markah"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Dashboard"
+msgstr "Dasbor"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Tag"
+msgstr "Tag"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Class"
+msgstr "Kelas"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Property"
+msgstr "Properti"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Ontology"
+msgstr "Ontologi"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Form field"
+msgstr "Kolom formulir"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Form"
+msgstr "Formulir"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Article"
+msgstr "Artikel"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "Agent"
+msgstr "Agen"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Not done"
+msgstr "Belum selesai"
+
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr "Tidak dapat membuka ini"
+
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "Scroll to newest"
+msgstr "Gulir ke yang terbaru"
+
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "1 new message"
+msgstr "1 pesan baru"
+
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "{n} new messages"
+msgstr "{n} pesan baru"
+
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "{n} new"
+msgstr "{n} baru"
+
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Email for a reply (optional)"
 msgstr "Email untuk balasan (opsional)"
@@ -342,15 +1943,293 @@ msgid "Report copied to clipboard."
 msgstr "Laporan disalin ke papan klip."
 
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Tutup"
-
-#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Copy report"
 msgstr "Salin laporan"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Running a script"
+msgstr "Menjalankan skrip"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Ran a script"
+msgstr "Skrip dijalankan"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searching your drives"
+msgstr "Mencari di drive-mu"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searched your drives"
+msgstr "Drive-mu sudah dicari"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searching your drives for “{query}”"
+msgstr "Mencari “{query}” di drive-mu"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searched your drives for “{query}”"
+msgstr "Selesai mencari “{query}” di drive-mu"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Querying your data"
+msgstr "Mengueri datamu"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Queried your data"
+msgstr "Data dikueri"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading {name}"
+msgstr "Membaca {name}"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read {name}"
+msgstr "{name} dibaca"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading {n} resources"
+msgstr "Membaca {n} item"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read {n} resources"
+msgstr "{n} item dibaca"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading a resource"
+msgstr "Membaca item"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read a resource"
+msgstr "Item dibaca"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading a file"
+msgstr "Membaca file"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read a file"
+msgstr "File dibaca"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searching online"
+msgstr "Mencari di internet"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searched online"
+msgstr "Selesai mencari di internet"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading a web page"
+msgstr "Membaca halaman web"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read a web page"
+msgstr "Halaman web dibaca"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Editing a resource"
+msgstr "Mengedit item"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Edited a resource"
+msgstr "Item diedit"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading schema"
+msgstr "Membaca skema"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searching schemas"
+msgstr "Mencari skema"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Saving schema"
+msgstr "Menyimpan skema"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "a resource"
+msgstr "item"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Creating {name}"
+msgstr "Membuat {name}"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Created {name}"
+msgstr "{name} dibuat"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Creating table"
+msgstr "Membuat tabel"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Created table"
+msgstr "Tabel dibuat"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Creating table {name}"
+msgstr "Membuat tabel {name}"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Created table {name}"
+msgstr "Tabel {name} dibuat"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Loading skill"
+msgstr "Memuat keahlian"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Loading skill: {name}"
+msgstr "Memuat keahlian: {name}"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Deleting a resource"
+msgstr "Menghapus item"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Deleted a resource"
+msgstr "Item dihapus"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Toggling favorite"
+msgstr "Mengubah favorit"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Opening a resource"
+msgstr "Membuka item"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Opening share settings"
+msgstr "Membuka pengaturan berbagi"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Opening history"
+msgstr "Membuka riwayat"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Using tool {name}"
+msgstr "Menggunakan alat {name}"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Used tool {name}"
+msgstr "Alat {name} digunakan"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Failed"
+msgstr "Gagal"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "No results"
+msgstr "Tidak ada hasil"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "1 result"
+msgstr "1 hasil"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "{n} results"
+msgstr "{n} hasil"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read 1 resource"
+msgstr "1 item dibaca"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "running"
+msgstr "berjalan"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "failed"
+msgstr "gagal"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "done"
+msgstr "selesai"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Tool: {name}"
+msgstr "Alat: {name}"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Thinking"
+msgstr "Berpikir"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Auto-detect"
+msgstr "Deteksi otomatis"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Suggested"
+msgstr "Disarankan"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "All languages"
+msgstr "Semua bahasa"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "System default"
+msgstr "Bawaan sistem"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Voice input"
+msgstr "Input suara"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Your OpenRouter key"
+msgstr "Kunci OpenRouter-mu"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "atomic.place account"
+msgstr "Akun atomic.place"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Checking…"
+msgstr "Memeriksa…"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Checking your account…"
+msgstr "Memeriksa akunmu…"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Gemini, any language, billed to your key"
+msgstr "Gemini, semua bahasa, ditagih ke kuncimu"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Whisper, any language, uses credits"
+msgstr "Whisper, semua bahasa, memakai kredit"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Not available"
+msgstr "Tidak tersedia"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+#: ../lib/src/this_device_card.dart
+msgid "This device"
+msgstr "Perangkat ini"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Apple speech recognition, free, live words"
+msgstr "Pengenalan suara Apple, gratis, kata langsung muncul"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Google speech recognition, free, live words"
+msgstr "Pengenalan suara Google, gratis, kata langsung muncul"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Language"
+msgstr "Bahasa"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Auto-detect, Whisper recognises it by itself"
+msgstr "Otomatis, Whisper mengenali bahasanya sendiri"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Search language"
+msgstr "Cari bahasa"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "No languages available."
+msgstr "Tidak ada bahasa yang tersedia."
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
@@ -364,50 +2243,29 @@ msgstr "Perkecil panggilan"
 msgid "Full screen"
 msgstr "Layar penuh"
 
-#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
-msgid "Leave call"
-msgstr "Tinggalkan panggilan"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
-msgid "Account"
-msgstr "Akun"
-
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You are signed out."
-msgstr ""
+msgstr "Kamu sudah keluar."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Could not open the browser."
-msgstr ""
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "and"
-msgstr "dan"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Untitled drive"
-msgstr ""
+msgstr "Tidak dapat membuka browser."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You are signed in."
-msgstr ""
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Added to your account: {names}."
-msgstr ""
+msgstr "Kamu sudah masuk."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Your drive is not on this device yet. Connect to a server or add a device to get it."
-msgstr ""
+msgstr "Drive-mu belum ada di perangkat ini. Hubungkan ke server atau tambahkan perangkat untuk mengambilnya."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "There is no drive to invite to."
-msgstr ""
+msgstr "Tidak ada drive untuk dibagikan lewat undangan."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "This device cannot be reached by others right now. {why}"
-msgstr ""
+msgstr "Perangkat ini sedang tidak dapat dijangkau orang lain. {why}"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Invitation accepted."
@@ -415,35 +2273,35 @@ msgstr "Undangan diterima."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "It is still loading from the other device."
-msgstr ""
+msgstr "Masih dimuat dari perangkat lain."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "the drive"
-msgstr ""
+msgstr "drive itu"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You can now edit {what}, and it is open."
-msgstr ""
+msgstr "Sekarang kamu dapat mengedit {what}, dan sudah terbuka."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You can now read {what}, and it is open."
-msgstr ""
+msgstr "Sekarang kamu dapat membaca {what}, dan sudah terbuka."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Everything was already in sync."
-msgstr ""
+msgstr "Semuanya sudah sinkron."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Received {received} and sent {sent} items."
-msgstr ""
+msgstr "{received} item diterima dan {sent} dikirim."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "That is not a code from another device."
-msgstr ""
+msgstr "Itu bukan kode dari perangkat lain."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Device added. {detail}"
-msgstr ""
+msgstr "Perangkat ditambahkan. {detail}"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add a device"
@@ -451,107 +2309,185 @@ msgstr "Tambahkan perangkat"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Type this code on your other device, or scan it, to sync without a server."
-msgstr ""
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Copy code"
-msgstr "Salin kode"
+msgstr "Ketik kode ini di perangkatmu yang lain, atau pindai, untuk menyinkronkan tanpa server."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Code from another device"
-msgstr ""
+msgstr "Kode dari perangkat lain"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
-msgstr ""
+msgstr "Tambahkan perangkat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off on this device"
+msgstr "Nonaktif di perangkat ini"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up this drive from this device"
+msgstr "Cadangkan drive ini dari perangkat ini"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up now"
+msgstr "Cadangkan sekarang"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Kirim file hanya lewat Wi-Fi"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Perubahan lain juga memakai data seluler."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Last backup: {ago}"
+msgstr "Cadangan terakhir: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Switched off on another device"
+msgstr "Dinonaktifkan di perangkat lain"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Nonaktif"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Paused: sign in to your account again"
+msgstr "Dijeda: masuk lagi ke akun Anda"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off: the linked account belongs to someone else"
+msgstr "Nonaktif: akun yang ditautkan milik orang lain"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Checking the backup…"
+msgstr "Memeriksa cadangan…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backing up…"
+msgstr "Mencadangkan…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up"
+msgstr "Sudah dicadangkan"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up: {ago}"
+msgstr "Dicadangkan: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Changes from another device are missing: {reason}"
+msgstr "Perubahan dari perangkat lain belum ada: {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "File menunggu Wi-Fi: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files too large to back up: {n}"
+msgstr "File terlalu besar untuk dicadangkan: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Your backup is full"
+msgstr "Cadangan Anda penuh"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "This drive is too large for Cloud Vault"
+msgstr "Drive ini terlalu besar untuk Cloud Vault"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault is paused for this account"
+msgstr "Cloud Vault dijeda untuk akun ini"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+#: ../lib/src/error_texts.dart
+msgid "The backup failed"
+msgstr "Pencadangan gagal"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Not backed up: {reason}"
+msgstr "Belum dicadangkan: {reason}"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This account is already being deleted. You do not have to do anything."
-msgstr ""
+msgstr "Akun ini sudah dalam proses penghapusan. Kamu tidak perlu melakukan apa pun."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your sign-in has expired. Link your account again on the User page, then try again."
-msgstr ""
+msgstr "Sesi masukmu sudah kedaluwarsa. Tautkan lagi akunmu di halaman Pengguna, lalu coba lagi."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This app cannot delete this account. Sign in at {provider} in your browser and choose Delete account there."
-msgstr ""
+msgstr "Aplikasi ini tidak dapat menghapus akun ini. Masuk ke {provider} di browser lalu pilih Hapus akun di sana."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This is not the address of your account."
-msgstr ""
+msgstr "Ini bukan alamat akunmu."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Could not reach {provider}. Check your connection and try again."
-msgstr ""
+msgstr "Tidak dapat menghubungi {provider}. Periksa koneksimu dan coba lagi."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "The email could not be sent. Try again later."
-msgstr ""
-
-#: ../lib/src/account/delete_account_dialog.dart
-msgid "Check your email"
-msgstr ""
-
-#: ../lib/src/account/delete_account_dialog.dart
-msgid "Delete account"
-msgstr ""
+msgstr "Email tidak dapat dikirim. Coba lagi nanti."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "We sent a link to {address}. It works for one hour. Open it and confirm there. Until then nothing is deleted."
-msgstr ""
+msgstr "Kami mengirim tautan ke {address}. Tautan berlaku satu jam. Buka dan konfirmasikan di sana. Sebelum itu tidak ada yang dihapus."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This is deleted"
-msgstr ""
+msgstr "Ini dihapus"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your account, linked devices, passkeys, recovery backup and unused AI credits"
-msgstr ""
+msgstr "Akunmu, perangkat tertaut, passkey, cadangan pemulihan, dan kredit AI yang belum terpakai"
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
-msgstr ""
+msgid "Your drives on Cloud Server that only you can open"
+msgstr "Drive-mu di Cloud Server yang hanya bisa kamu buka"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your Cloud Vault backups"
-msgstr ""
+msgstr "Cadangan Cloud Vault-mu"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your web addresses; someone else can take them"
-msgstr ""
+msgstr "Alamat webmu; orang lain dapat mengambilnya"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Paid subscriptions stop."
-msgstr ""
+msgstr "Langganan berbayar berhenti."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This stays"
-msgstr ""
+msgstr "Ini tetap ada"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Drives on Cloud Server that others can open too"
+msgstr "Drive di Cloud Server yang juga dapat dibuka orang lain"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Messages and comments you wrote in other people's drives"
-msgstr ""
+msgstr "Pesan dan komentar yang kamu tulis di drive orang lain"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Data on your own devices"
-msgstr ""
+msgstr "Data di perangkatmu sendiri"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Type {address} to get an email with a link to confirm."
-msgstr ""
+msgstr "Ketik {address} untuk menerima email berisi tautan konfirmasi."
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your email"
-msgstr ""
+msgstr "Emailmu"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Open {provider}"
-msgstr ""
-
-#: ../lib/src/account/delete_account_dialog.dart
-msgid "Remove this device's data"
-msgstr ""
+msgstr "Buka {provider}"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Sending…"
@@ -559,39 +2495,34 @@ msgstr "Mengirim…"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Send confirmation email"
-msgstr ""
+msgstr "Kirim email konfirmasi"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "That code expired. Start again."
-msgstr ""
+msgstr "Kode itu sudah kedaluwarsa. Mulai lagi."
 
 #: ../lib/src/account/link_dialog.dart
 msgid "This is not a whole secret key. Copy it again and paste it here."
-msgstr ""
+msgstr "Kunci rahasia ini tidak lengkap. Salin lagi dan tempel di sini."
 
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/account/secret_sign_in.dart
 #: ../lib/src/user_panel.dart
 msgid "Secret key"
-msgstr ""
-
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/account/secret_sign_in.dart
-msgid "Sign in"
-msgstr "Masuk"
+msgstr "Kunci rahasia"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Too many attempts. Wait a minute, then try again."
-msgstr ""
+msgstr "Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi."
 
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Sign in with a secret key"
-msgstr ""
+msgstr "Masuk dengan kunci rahasia"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Connect to {host}"
-msgstr ""
+msgstr "Hubungkan ke {host}"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Finish signing in with your browser. It checks that you are not a bot, then emails {email} a link. Approve this code there:"
@@ -599,23 +2530,27 @@ msgstr "Selesaikan proses masuk di browser Anda. Di sana diperiksa bahwa Anda bu
 
 #: ../lib/src/account/link_dialog.dart
 msgid "On any device, go to"
-msgstr ""
+msgstr "Di perangkat apa pun, buka"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "and enter this code:"
-msgstr ""
+msgstr "dan masukkan kode ini:"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Or scan it with a phone that is signed in."
-msgstr ""
+msgstr "Atau pindai dengan ponsel yang sudah masuk."
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Waiting for approval…"
-msgstr ""
+msgstr "Menunggu persetujuan…"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Open in your browser"
-msgstr ""
+msgstr "Buka di browser"
+
+#: ../lib/src/account_row.dart
+msgid "Switch to this account"
+msgstr "Beralih ke akun ini"
 
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart
@@ -628,63 +2563,516 @@ msgstr "Tampilkan lebih sedikit"
 
 #: ../lib/src/copyable_error.dart
 msgid "Show more"
-msgstr ""
-
-#: ../lib/src/copyable_error.dart
-#: ../lib/src/error_snack.dart
-msgid "Copy"
-msgstr "Salin"
+msgstr "Tampilkan lainnya"
 
 #: ../lib/src/device_stats.dart
 msgid "{count} resource"
-msgstr ""
+msgstr "{count} item"
 
 #: ../lib/src/device_stats.dart
 msgid "{count} resources"
-msgstr ""
+msgstr "{count} item"
 
 #: ../lib/src/device_stats.dart
 msgid "just now"
-msgstr ""
+msgstr "baru saja"
 
 #: ../lib/src/device_stats.dart
 #: ../lib/src/peer_details_sheet.dart
 msgid "{n}m ago"
-msgstr ""
+msgstr "{n} mnt lalu"
 
 #: ../lib/src/device_stats.dart
 #: ../lib/src/peer_details_sheet.dart
 msgid "{n}h ago"
-msgstr ""
+msgstr "{n} jam lalu"
 
 #: ../lib/src/device_stats.dart
 #: ../lib/src/peer_details_sheet.dart
 msgid "{n}d ago"
-msgstr ""
+msgstr "{n} hari lalu"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "another device"
+msgstr "perangkat lain"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "trying again"
+msgstr "mencoba lagi"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "last synced {when}"
+msgstr "terakhir disinkronkan {when}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name}"
+msgstr "Menyinkronkan dengan {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} of {total} items received"
+msgstr "{n} dari {total} item diterima"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "1 item received"
+msgstr "1 item diterima"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} items received"
+msgstr "{n} item diterima"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Up to date"
+msgstr "Terbaru"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Can't reach {name}"
+msgstr "Tidak dapat menjangkau {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name} did not finish"
+msgstr "Sinkronisasi dengan {name} belum selesai"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Perangkat lain memiliki perubahan yang belum ada di perangkat ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} memiliki perubahan yang belum ada di perangkat ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "hubungkan untuk mengambilnya"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has this drive"
+msgstr "Menunggu perangkat yang memiliki drive ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Other drives"
+msgstr "Drive lainnya"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "1 more drive not on this device yet"
+msgstr "1 drive lain belum ada di perangkat ini"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "{n} more drives not on this device yet"
+msgstr "{n} drive lain belum ada di perangkat ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Menunggu perangkat yang memiliki drive-drive ini"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} more drives up to date"
+msgstr "{n} drive lainnya sudah terbaru"
+
+#: ../lib/src/error_texts.dart
+msgid "{host} does not answer."
+msgstr "{host} tidak menjawab."
+
+#: ../lib/src/error_texts.dart
+msgid "Sign in again to continue"
+msgstr "Masuk lagi untuk melanjutkan"
+
+#: ../lib/src/error_texts.dart
+msgid "Sign in first"
+msgstr "Masuk dulu"
+
+#: ../lib/src/error_texts.dart
+msgid "This sign-in link has expired or was already used"
+msgstr "Tautan masuk ini sudah kedaluwarsa atau sudah dipakai"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not send the email"
+msgstr "Tidak dapat mengirim email"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not start the sign-up"
+msgstr "Tidak dapat memulai pendaftaran"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not create the account"
+msgstr "Tidak dapat membuat akun"
+
+#: ../lib/src/error_texts.dart
+msgid "The account provider took too long to answer"
+msgstr "Penyedia akun terlalu lama menjawab"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not reach the account provider"
+msgstr "Tidak dapat menghubungi penyedia akun"
+
+#: ../lib/src/error_texts.dart
+msgid "Too many attempts. Try again shortly"
+msgstr "Terlalu banyak percobaan. Coba lagi sebentar lagi"
+
+#: ../lib/src/error_texts.dart
+msgid "Account request failed"
+msgstr "Permintaan akun gagal"
+
+#: ../lib/src/error_texts.dart
+msgid "Invalid account response"
+msgstr "Jawaban akun tidak valid"
+
+#: ../lib/src/error_texts.dart
+msgid "This account has no backup yet."
+msgstr "Akun ini belum punya cadangan."
+
+#: ../lib/src/error_texts.dart
+msgid "This account has an older backup the app cannot open."
+msgstr "Akun ini punya cadangan lama yang tidak dapat dibuka aplikasi."
+
+#: ../lib/src/error_texts.dart
+msgid "Account backup belongs to another account"
+msgstr "Cadangan akun ini milik akun lain"
+
+#: ../lib/src/error_texts.dart
+msgid "Sign in again in the browser to unlock this device"
+msgstr "Masuk lagi di browser untuk membuka kunci perangkat ini"
+
+#: ../lib/src/error_texts.dart
+msgid "Your account could not unlock this backup"
+msgstr "Akunmu tidak dapat membuka kunci cadangan ini"
+
+#: ../lib/src/error_texts.dart
+msgid "Included AI is unavailable"
+msgstr "AI bawaan tidak tersedia"
+
+#: ../lib/src/error_texts.dart
+msgid "Included AI failed"
+msgstr "AI bawaan gagal"
+
+#: ../lib/src/error_texts.dart
+msgid "The identity from the browser could not be opened"
+msgstr "Identitas dari browser tidak dapat dibuka"
+
+#: ../lib/src/error_texts.dart
+msgid "The identity from the browser is incomplete"
+msgstr "Identitas dari browser tidak lengkap"
+
+#: ../lib/src/error_texts.dart
+msgid "The identity from the browser does not match"
+msgstr "Identitas dari browser tidak cocok"
+
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault request failed"
+msgstr "Permintaan ke Cloud Vault gagal"
+
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault is not available on this account"
+msgstr "Cloud Vault tidak tersedia untuk akun ini"
+
+#: ../lib/src/error_texts.dart
+msgid "The stored vault key is malformed"
+msgstr "Kunci cadangan yang tersimpan rusak"
+
+#: ../lib/src/error_texts.dart
+msgid "The vault key was not stored"
+msgstr "Kunci cadangan tidak tersimpan"
+
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault gave no place for a part of this backup"
+msgstr "Cloud Vault tidak memberi tempat untuk sebagian cadangan ini"
+
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault answered with an invalid address"
+msgstr "Cloud Vault memberi alamat yang tidak valid"
+
+#: ../lib/src/error_texts.dart
+msgid "This part of the backup does not fit its place"
+msgstr "Bagian cadangan ini tidak cocok dengan tempatnya"
+
+#: ../lib/src/error_texts.dart
+msgid "Uploading the backup took too long"
+msgstr "Pengunggahan cadangan terlalu lama"
+
+#: ../lib/src/error_texts.dart
+msgid "Uploading the backup failed"
+msgstr "Pengunggahan cadangan gagal"
+
+#: ../lib/src/error_texts.dart
+msgid "Downloading the backup took too long"
+msgstr "Pengunduhan cadangan terlalu lama"
+
+#: ../lib/src/error_texts.dart
+msgid "Downloading the backup failed"
+msgstr "Pengunduhan cadangan gagal"
+
+#: ../lib/src/error_texts.dart
+msgid "atomic.place limits how often an account is checked. It allows it again within an hour"
+msgstr "atomic.place membatasi seberapa sering akun diperiksa. Dalam satu jam sudah bisa lagi"
+
+#: ../lib/src/error_texts.dart
+msgid "The account could not be checked"
+msgstr "Akun tidak dapat diperiksa"
+
+#: ../lib/src/error_texts.dart
+msgid "This account belongs to another identity"
+msgstr "Akun ini milik identitas lain"
+
+#: ../lib/src/error_texts.dart
+msgid "The backup of this drive was switched off elsewhere"
+msgstr "Cadangan drive ini dinonaktifkan di tempat lain"
+
+#: ../lib/src/error_texts.dart
+msgid "This account cannot back this drive up"
+msgstr "Akun ini tidak dapat mencadangkan drive ini"
+
+#: ../lib/src/error_texts.dart
+msgid "The backup of this drive belongs to another identity"
+msgstr "Cadangan drive ini milik identitas lain"
+
+#: ../lib/src/error_texts.dart
+msgid "A part of the backup of another device could not be read"
+msgstr "Sebagian cadangan dari perangkat lain tidak dapat dibaca"
+
+#: ../lib/src/error_texts.dart
+msgid "The key of this backup is missing from the account"
+msgstr "Kunci cadangan ini tidak ada di akun"
+
+#: ../lib/src/error_texts.dart
+msgid "The key of this backup was just replaced"
+msgstr "Kunci cadangan ini baru saja diganti"
+
+#: ../lib/src/error_texts.dart
+msgid "There is nothing in this backup yet"
+msgstr "Cadangan ini masih kosong"
+
+#: ../lib/src/error_texts.dart
+msgid "This drive is larger than Cloud Vault takes"
+msgstr "Drive ini lebih besar dari yang diterima Cloud Vault"
+
+#: ../lib/src/error_texts.dart
+msgid "Another device is backing up at the same time"
+msgstr "Perangkat lain sedang mencadangkan pada saat yang sama"
+
+#: ../lib/src/error_texts.dart
+msgid "This account has no backup of this drive"
+msgstr "Akun ini tidak punya cadangan drive ini"
+
+#: ../lib/src/error_texts.dart
+msgid "The backup of this drive could not be read"
+msgstr "Cadangan drive ini tidak dapat dibaca"
+
+#: ../lib/src/error_texts.dart
+msgid "Someone else signed in in the meantime"
+msgstr "Sementara itu orang lain sudah masuk"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not start pairing"
+msgstr "Tidak dapat memulai pemasangan"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not open the drive of that code"
+msgstr "Tidak dapat membuka drive dari kode itu"
+
+#: ../lib/src/error_texts.dart
+msgid "This is not an Atomic pairing code"
+msgstr "Ini bukan kode pemasangan Atomic"
+
+#: ../lib/src/error_texts.dart
+msgid "That is not an invite link. Paste the whole link you were sent."
+msgstr "Itu bukan tautan undangan. Tempel seluruh tautan yang kamu terima."
+
+#: ../lib/src/error_texts.dart
+msgid "This account is not kept on this device."
+msgstr "Akun ini tidak disimpan di perangkat ini."
+
+#: ../lib/src/error_texts.dart
+msgid "Sign in with an account, or with the secret key of a device."
+msgstr "Masuk dengan akun, atau dengan kunci rahasia sebuah perangkat."
+
+#: ../lib/src/error_texts.dart
+msgid "A browser keeps no other accounts."
+msgstr "Browser tidak menyimpan akun lain."
+
+#: ../lib/src/error_texts.dart
+msgid "Signed out."
+msgstr "Sudah keluar."
+
+#: ../lib/src/error_texts.dart
+msgid "A name is needed."
+msgstr "Nama harus diisi."
+
+#: ../lib/src/error_texts.dart
+msgid "Connect to a server to invite someone from a browser."
+msgstr "Hubungkan ke server untuk mengundang seseorang dari browser."
+
+#: ../lib/src/error_texts.dart
+msgid "A browser cannot sync with a device directly. Use the app for that."
+msgstr "Browser tidak dapat menyinkronkan langsung dengan perangkat. Gunakan aplikasi untuk itu."
+
+#: ../lib/src/error_texts.dart
+msgid "This device has no identity yet"
+msgstr "Perangkat ini belum punya identitas"
+
+#: ../lib/src/error_texts.dart
+msgid "Another account is signed in now"
+msgstr "Akun lain sekarang sedang masuk"
+
+#: ../lib/src/error_texts.dart
+msgid "This account is no longer on this device"
+msgstr "Akun ini sudah tidak ada di perangkat ini"
+
+#: ../lib/src/error_texts.dart
+msgid "This is not a secret key"
+msgstr "Ini bukan kunci rahasia"
+
+#: ../lib/src/error_texts.dart
+msgid "Sign out of this account to remove it"
+msgstr "Keluar dari akun ini untuk menghapusnya"
+
+#: ../lib/src/error_texts.dart
+msgid "Secure storage holds other accounts"
+msgstr "Penyimpanan aman berisi akun lain"
+
+#: ../lib/src/error_texts.dart
+msgid "The portal could not identify the account for this link"
+msgstr "Portal tidak dapat mengenali akun untuk tautan ini"
+
+#: ../lib/src/error_texts.dart
+msgid "Another drive was opened in the meantime."
+msgstr "Sementara itu drive lain dibuka."
+
+#: ../lib/src/error_texts.dart
+msgid "This drive is not on a server, so you can only share the whole drive with a link. Open the drive and share it from there."
+msgstr "Drive ini tidak ada di server, jadi dengan tautan kamu hanya dapat membagikan seluruh drive. Buka drive itu dan bagikan dari sana."
+
+#: ../lib/src/error_texts.dart
+msgid "A link to a drive that is not on a server cannot have a limit."
+msgstr "Tautan ke drive yang tidak ada di server tidak dapat diberi batas."
+
+#: ../lib/src/error_texts.dart
+msgid "This app does not know that server."
+msgstr "Aplikasi ini tidak mengenal server itu."
+
+#: ../lib/src/error_texts.dart
+msgid "The server did not answer in time."
+msgstr "Server tidak menjawab tepat waktu."
+
+#: ../lib/src/error_texts.dart
+msgid "The server does not have the drive."
+msgstr "Server tidak punya drive itu."
+
+#: ../lib/src/error_texts.dart
+msgid "Choose an image (JPEG, PNG, GIF or WebP)"
+msgstr "Pilih gambar (JPEG, PNG, GIF, atau WebP)"
+
+#: ../lib/src/error_texts.dart
+msgid "That picture is larger than 16 MB"
+msgstr "Gambar itu lebih besar dari 16 MB"
+
+#: ../lib/src/error_texts.dart
+msgid "Feedback is not set up in this build"
+msgstr "Masukan tidak disiapkan di versi ini"
+
+#: ../lib/src/error_texts.dart
+msgid "Couldn’t access the Keychain"
+msgstr "Tidak dapat mengakses Keychain"
+
+#: ../lib/src/error_texts.dart
+msgid "Couldn’t access secure storage"
+msgstr "Tidak dapat mengakses penyimpanan aman"
+
+#: ../lib/src/error_texts.dart
+msgid "Couldn’t reach your devices"
+msgstr "Tidak dapat menghubungi perangkatmu"
+
+#: ../lib/src/error_texts.dart
+msgid "No other device answered. Open the app on a device that has your drive and keep it on the same network."
+msgstr "Tidak ada perangkat lain yang menjawab. Buka aplikasi di perangkat yang memiliki drive-mu dan biarkan di jaringan yang sama."
+
+#: ../lib/src/error_texts.dart
+msgid "Could not look for your devices. Check your internet connection and try again."
+msgstr "Tidak dapat mencari perangkatmu. Periksa koneksi internetmu dan coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "Could not reach your other devices."
+msgstr "Tidak dapat menghubungi perangkatmu yang lain."
+
+#: ../lib/src/error_texts.dart
+msgid "Something went wrong while syncing. Try again in a moment."
+msgstr "Terjadi masalah saat menyinkronkan. Coba lagi sebentar lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "Couldn’t connect. Check your internet connection and try again."
+msgstr "Tidak dapat terhubung. Periksa koneksi internetmu dan coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "Sync timed out after 25s. Keep both devices open on Wi-Fi and try again."
+msgstr "Waktu sinkronisasi habis setelah 25 detik. Biarkan kedua perangkat terbuka di Wi-Fi dan coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "Link your atomic.place account to use this."
+msgstr "Tautkan akun atomic.place-mu untuk memakai ini."
+
+#: ../lib/src/error_texts.dart
+msgid "Your account does not include AI."
+msgstr "Akunmu tidak mencakup AI."
+
+#: ../lib/src/error_texts.dart
+msgid "Turn on AI in a chat first."
+msgstr "Aktifkan AI di obrolan dulu."
+
+#: ../lib/src/error_texts.dart
+msgid "Could not reach your account."
+msgstr "Tidak dapat menghubungi akunmu."
+
+#: ../lib/src/error_texts.dart
+msgid "Voice is not on for your account."
+msgstr "Suara tidak aktif untuk akunmu."
+
+#: ../lib/src/error_texts.dart
+msgid "No credits left."
+msgstr "Kredit habis."
+
+#: ../lib/src/error_texts.dart
+msgid "No credits left for voice input."
+msgstr "Kredit untuk input suara habis."
+
+#: ../lib/src/error_texts.dart
+msgid "No internet connection for voice input."
+msgstr "Tidak ada koneksi internet untuk input suara."
+
+#: ../lib/src/error_texts.dart
+msgid "The account could not transcribe that. Try again."
+msgstr "Akun tidak dapat mentranskripsikan itu. Coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "Voice input failed."
+msgstr "Input suara gagal."
+
+#: ../lib/src/error_texts.dart
+msgid "The welcome drive came back without a document to open"
+msgstr "Drive selamat datang kembali tanpa dokumen untuk dibuka"
 
 #: ../lib/src/hold_fan.dart
 msgid "More options"
-msgstr ""
+msgstr "Opsi lainnya"
 
 #: ../lib/src/paired_device.dart
 msgid "Your device"
-msgstr ""
+msgstr "Perangkatmu"
 
 #: ../lib/src/paired_device.dart
 msgid "Shared with you"
-msgstr ""
+msgstr "Dibagikan denganmu"
 
 #: ../lib/src/paired_device.dart
 msgid "Holds your data"
-msgstr ""
+msgstr "Menyimpan datamu"
 
 #: ../lib/src/paired_device.dart
 msgid "received {n}"
-msgstr ""
+msgstr "{n} diterima"
 
 #: ../lib/src/paired_device.dart
 msgid "sent {n}"
-msgstr ""
+msgstr "{n} dikirim"
 
 #: ../lib/src/peer_details_sheet.dart
 #: ../lib/src/server_settings_section.dart
@@ -698,40 +3086,31 @@ msgstr "Offline"
 
 #: ../lib/src/peer_details_sheet.dart
 msgid "Someone else's device. It gets only what they may read: the drives shared with them."
-msgstr ""
+msgstr "Perangkat orang lain. Perangkat itu hanya menerima yang boleh dibaca orang tersebut: drive yang dibagikan dengannya."
 
 #: ../lib/src/peer_details_sheet.dart
 msgid "Signed in as"
-msgstr ""
-
-#: ../lib/src/peer_details_sheet.dart
-msgid "Agent"
-msgstr "Agen"
+msgstr "Masuk sebagai"
 
 #: ../lib/src/peer_details_sheet.dart
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/this_device_card.dart
 msgid "Device ID"
-msgstr ""
+msgstr "ID perangkat"
 
 #: ../lib/src/peer_details_sheet.dart
 #: ../lib/src/server_settings_section.dart
 msgid "ID"
-msgstr ""
+msgstr "ID"
 
 #: ../lib/src/peer_details_sheet.dart
 #: ../lib/src/server_settings_section.dart
 msgid "Last synced"
-msgstr ""
+msgstr "Terakhir disinkronkan"
 
 #: ../lib/src/peer_details_sheet.dart
 msgid "Not yet"
-msgstr ""
-
-#: ../lib/src/peer_details_sheet.dart
-#: ../lib/src/user_panel.dart
-msgid "Syncing…"
-msgstr "Menyinkronkan…"
+msgstr "Belum"
 
 #: ../lib/src/peer_details_sheet.dart
 msgid "Sync now"
@@ -739,32 +3118,32 @@ msgstr "Sinkronkan sekarang"
 
 #: ../lib/src/peer_details_sheet.dart
 msgid "Forget this device"
-msgstr ""
+msgstr "Lupakan perangkat ini"
 
 #: ../lib/src/peer_details_sheet.dart
 msgid "Just now"
-msgstr ""
+msgstr "Baru saja"
 
 #: ../lib/src/remove_device_data.dart
 msgid "Unknown account"
-msgstr ""
+msgstr "Akun tidak dikenal"
 
 #: ../lib/src/remove_device_data.dart
 #: ../lib/src/user_panel.dart
 msgid "Could not copy the secret key"
-msgstr ""
+msgstr "Tidak dapat menyalin kunci rahasia"
 
 #: ../lib/src/remove_device_data.dart
 msgid "Not everything could be removed. Try again."
-msgstr ""
+msgstr "Tidak semuanya dapat dihapus. Coba lagi."
 
 #: ../lib/src/remove_device_data.dart
 msgid "Remove everything now?"
-msgstr ""
+msgstr "Hapus semuanya sekarang?"
 
 #: ../lib/src/remove_device_data.dart
 msgid "Remove this device's data?"
-msgstr ""
+msgstr "Hapus data perangkat ini?"
 
 #: ../lib/src/remove_device_data.dart
 msgid "This cannot be undone."
@@ -772,116 +3151,156 @@ msgstr "Ini tidak dapat diurungkan."
 
 #: ../lib/src/remove_device_data.dart
 msgid "This removes your identity, its secret key and all drives, messages and settings from this device. What is on a server, in Cloud Vault or on your other devices stays there."
-msgstr ""
+msgstr "Ini menghapus identitasmu, kunci rahasianya, serta semua drive, pesan, dan pengaturan dari perangkat ini. Yang ada di server, di Cloud Vault, atau di perangkatmu yang lain tetap ada di sana."
 
 #: ../lib/src/remove_device_data.dart
 msgid "The list of other accounts used on this device could not be read. If there are any, their secret keys are removed too, and they are not in the copy."
-msgstr ""
+msgstr "Daftar akun lain yang dipakai di perangkat ini tidak dapat dibaca. Jika ada, kunci rahasianya juga dihapus, dan tidak termasuk dalam salinan."
 
 #: ../lib/src/remove_device_data.dart
 msgid "It also removes 1 other account that was used on this device, with its secret key."
-msgstr ""
+msgstr "Ini juga menghapus 1 akun lain yang pernah dipakai di perangkat ini, beserta kunci rahasianya."
 
 #: ../lib/src/remove_device_data.dart
 msgid "It also removes {count} other accounts that were used on this device, with their secret keys."
-msgstr ""
+msgstr "Ini juga menghapus {count} akun lain yang pernah dipakai di perangkat ini, beserta kunci rahasianya."
 
 #: ../lib/src/remove_device_data.dart
 msgid "Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too."
-msgstr ""
+msgstr "Tanpa cadangan, perangkat lain, atau kunci rahasia yang tersimpan, datamu hilang selamanya. Tidak ada yang dapat mengembalikannya. Jika kamu juga menghapus akunmu, cadangannya ikut hilang."
 
 #: ../lib/src/remove_device_data.dart
 msgid "Copy all secret keys"
-msgstr ""
+msgstr "Salin semua kunci rahasia"
 
 #: ../lib/src/remove_device_data.dart
 #: ../lib/src/user_panel.dart
 msgid "Copy secret key"
-msgstr ""
+msgstr "Salin kunci rahasia"
 
 #: ../lib/src/remove_device_data.dart
 msgid "Removing…"
-msgstr ""
+msgstr "Menghapus…"
 
 #: ../lib/src/remove_device_data.dart
 msgid "Remove everything"
-msgstr ""
-
-#: ../lib/src/remove_device_data.dart
-msgid "Continue"
-msgstr "Lanjutkan"
+msgstr "Hapus semuanya"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Connecting did not finish: {why}"
 msgstr "Penyambungan tidak selesai: {why}"
 
 #: ../lib/src/server_settings_section.dart
+msgid "Switching to {provider} did not work. {server} stays in use. {why}"
+msgstr "Gagal beralih ke {provider}. {server} tetap digunakan. {why}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switching to {provider} did not work. {why}"
+msgstr "Gagal beralih ke {provider}. {why}"
+
+#: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
-msgstr ""
+msgstr "Sudah terbaru"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Synced 1 resource to {server}"
-msgstr ""
+msgstr "1 item disinkronkan ke {server}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Synced {n} resources to {server}"
-msgstr ""
+msgstr "{n} item disinkronkan ke {server}"
 
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/sync_widgets.dart
 #: ../lib/src/user_panel.dart
 msgid "{what} copied"
-msgstr ""
+msgstr "{what} disalin"
 
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/user_panel.dart
 msgid "Copy ID"
-msgstr ""
+msgstr "Salin ID"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Devices"
-msgstr "Perangkat"
+msgid "Server for {drive}"
+msgstr "Server untuk {drive}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "this drive"
+msgstr "drive ini"
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive has no server yet. Every drive has its own."
+msgstr "Drive ini belum punya server. Setiap drive punya servernya sendiri."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Changes to this drive go to the server in use. Every drive has its own."
+msgstr "Perubahan di drive ini dikirim ke server yang dipakai. Setiap drive punya servernya sendiri."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switching copies this drive to the new server."
+msgstr "Saat beralih, drive ini disalin ke server baru."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connect by address"
+msgstr "Hubungkan lewat alamat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your devices"
+msgstr "Perangkat Anda"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Paired with this device, for all your drives."
+msgstr "Dipasangkan dengan perangkat ini, untuk semua drive Anda."
 
 #: ../lib/src/server_settings_section.dart
 msgid "No other devices yet. Pair one below."
-msgstr ""
-
-#: ../lib/src/server_settings_section.dart
-msgid "No other devices yet. Pair one below, or add an always-on device by address."
-msgstr ""
+msgstr "Belum ada perangkat lain. Pasangkan satu di bawah."
 
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/this_device_card.dart
 msgid "Connected now"
-msgstr ""
+msgstr "Sedang terhubung"
 
 #: ../lib/src/server_settings_section.dart
-msgid "trying again in"
-msgstr ""
+msgid "Pair with QR code"
+msgstr "Pasangkan dengan kode QR"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Search again"
-msgstr "Cari lagi"
+msgid "Recommended"
+msgstr "Disarankan"
 
 #: ../lib/src/server_settings_section.dart
-msgid "In use"
-msgstr ""
+msgid "Checking whether this drive is on {provider}"
+msgstr "Memeriksa apakah drive ini ada di {provider}"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Paired"
-msgstr "Dipasangkan"
+msgid "Moving this drive to {provider}. Keep the app open."
+msgstr "Memindahkan drive ini ke {provider}. Biarkan aplikasi tetap terbuka."
 
 #: ../lib/src/server_settings_section.dart
-msgid "last synced {ago}"
-msgstr ""
+msgid "This drive will sync with {provider}. The copy on {server} stays there."
+msgstr "Drive ini akan disinkronkan dengan {provider}. Salinan di {server} tetap di sana."
 
 #: ../lib/src/server_settings_section.dart
-msgid "Sync drive here"
-msgstr ""
+msgid "Your other drives on {server} sync again when you open them."
+msgstr "Drive Anda yang lain di {server} disinkronkan lagi saat Anda membukanya."
 
 #: ../lib/src/server_settings_section.dart
-msgid "Switch to this"
-msgstr ""
+msgid "This drive will sync with {provider}."
+msgstr "Drive ini akan disinkronkan dengan {provider}."
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive is not on {provider} yet. That needs Cloud Server."
+msgstr "Drive ini belum ada di {provider}. Untuk itu Anda memerlukan Cloud Server."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switch to {provider}"
+msgstr "Beralih ke {provider}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Set up on {provider}"
+msgstr "Siapkan di {provider}"
 
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/user_panel.dart
@@ -889,28 +3308,84 @@ msgid "Remove"
 msgstr "Hapus"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Not reachable"
-msgstr ""
+msgid "Paired"
+msgstr "Dipasangkan"
 
 #: ../lib/src/server_settings_section.dart
-msgid "{n} resources"
-msgstr ""
+msgid "last synced {ago}"
+msgstr "terakhir disinkronkan {ago}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to 1 device"
+msgstr "Terhubung ke 1 perangkat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to {count} devices"
+msgstr "Terhubung ke {count} perangkat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Getting ready to look for devices…"
+msgstr "Bersiap mencari perangkat…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Looking for devices…"
+msgstr "Mencari perangkat…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "No other device found yet"
+msgstr "Belum ada perangkat lain yang ditemukan"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Can't look for devices"
+msgstr "Tidak dapat mencari perangkat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "trying again in"
+msgstr "mencoba lagi dalam"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Search again"
+msgstr "Cari lagi"
+
+#: ../lib/src/server_settings_section.dart
+msgid "In use"
+msgstr "Sedang dipakai"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Self-hosted"
+msgstr "Dihosting sendiri"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Not connected"
+msgstr "Tidak terhubung"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Sync drive here"
+msgstr "Sinkronkan drive ke sini"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switch to this"
+msgstr "Beralih ke ini"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Not reachable"
+msgstr "Tidak dapat dijangkau"
 
 #: ../lib/src/server_settings_section.dart
 msgid "files {files} · edits {edits}"
-msgstr ""
+msgstr "file {files} · perubahan {edits}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Connected to you · not saved"
-msgstr ""
+msgstr "Terhubung denganmu · tidak disimpan"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Server, address unknown"
-msgstr ""
+msgstr "Server, alamat tidak diketahui"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Up to date, syncing live"
-msgstr ""
+msgstr "Terbaru, disinkronkan langsung"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Not synced yet"
@@ -918,19 +3393,11 @@ msgstr "Belum disinkronkan"
 
 #: ../lib/src/server_settings_section.dart
 msgid "via {relay}"
-msgstr ""
+msgstr "melalui {relay}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Data size unknown"
-msgstr ""
-
-#: ../lib/src/server_settings_section.dart
-msgid "Pair with QR code"
-msgstr ""
-
-#: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
-msgstr ""
+msgstr "Ukuran data tidak diketahui"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Add"
@@ -938,19 +3405,19 @@ msgstr "Tambahkan"
 
 #: ../lib/src/strings.dart
 msgid "Me"
-msgstr ""
+msgstr "Saya"
 
 #: ../lib/src/strings.dart
 msgid "Me's Drive"
-msgstr ""
+msgstr "Drive saya"
 
-#: ../lib/src/this_device_card.dart
-msgid "This device"
-msgstr "Perangkat ini"
+#: ../lib/src/strings.dart
+msgid "My drive"
+msgstr "Drive saya"
 
 #: ../lib/src/this_device_card.dart
 msgid "Device name, only on this device. Tap to rename."
-msgstr ""
+msgstr "Nama perangkat, hanya di perangkat ini. Ketuk untuk mengganti nama."
 
 #: ../lib/src/this_device_card.dart
 msgid "Status"
@@ -958,7 +3425,7 @@ msgstr "Status"
 
 #: ../lib/src/this_device_card.dart
 msgid "Online"
-msgstr ""
+msgstr "Online"
 
 #: ../lib/src/this_device_card.dart
 msgid "Version"
@@ -966,72 +3433,63 @@ msgstr "Versi"
 
 #: ../lib/src/this_device_card.dart
 msgid "Identity"
-msgstr ""
+msgstr "Identitas"
 
 #: ../lib/src/this_device_card.dart
 msgid "Synced with"
-msgstr ""
+msgstr "Disinkronkan dengan"
 
 #: ../lib/src/this_device_card.dart
 msgid "No device yet"
-msgstr ""
+msgstr "Belum ada perangkat"
 
 #: ../lib/src/this_device_card.dart
 msgid "1 device"
-msgstr ""
+msgstr "1 perangkat"
 
 #: ../lib/src/this_device_card.dart
 msgid "{n} devices"
-msgstr ""
+msgstr "{n} perangkat"
 
 #: ../lib/src/this_device_card.dart
 msgid "Last sync"
-msgstr ""
+msgstr "Sinkronisasi terakhir"
 
 #: ../lib/src/this_device_card.dart
 msgid "None"
 msgstr "Tidak ada"
 
 #: ../lib/src/this_device_card.dart
-msgid "Storage"
-msgstr ""
-
-#: ../lib/src/this_device_card.dart
 msgid "{size} files"
-msgstr ""
+msgstr "{size} file"
 
 #: ../lib/src/this_device_card.dart
 msgid "{size} · 1 drive"
-msgstr ""
+msgstr "{size} · 1 drive"
 
 #: ../lib/src/this_device_card.dart
 msgid "{size} · {n} drives"
-msgstr ""
+msgstr "{size} · {n} drive"
 
 #: ../lib/src/this_device_card.dart
 msgid "Count again"
-msgstr ""
+msgstr "Hitung lagi"
 
 #: ../lib/src/this_device_card.dart
 msgid "On disk"
-msgstr ""
-
-#: ../lib/src/this_device_card.dart
-#: ../lib/src/user_panel.dart
-msgid "Drive"
-msgstr "Drive"
+msgstr "Di disk"
 
 #: ../lib/src/this_device_card.dart
 msgid "Storage of {name}"
-msgstr ""
+msgstr "Penyimpanan {name}"
 
 #: ../lib/src/user_panel.dart
-msgid "Save"
-msgstr "Simpan"
+msgid "Could not read the accounts on this device"
+msgstr "Tidak dapat membaca akun di perangkat ini"
 
 #: ../lib/src/user_panel.dart
 msgid "Device name"
-msgstr ""
+msgstr "Nama perangkat"
 
 #: ../lib/src/user_panel.dart
 msgid "Only on this device"
@@ -1039,7 +3497,7 @@ msgstr "Hanya di perangkat ini"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not rename the device"
-msgstr ""
+msgstr "Tidak dapat mengganti nama perangkat"
 
 #: ../lib/src/user_panel.dart
 msgid "Your name"
@@ -1047,43 +3505,35 @@ msgstr "Nama Anda"
 
 #: ../lib/src/user_panel.dart
 msgid "Name, seen on all your devices"
-msgstr ""
+msgstr "Nama, terlihat di semua perangkatmu"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not save the name"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "New drive"
-msgstr "Drive baru"
-
-#: ../lib/src/user_panel.dart
-msgid "Name"
-msgstr "Nama"
+msgstr "Tidak dapat menyimpan nama"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not create the drive"
-msgstr ""
+msgstr "Tidak dapat membuat drive"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not switch drive"
-msgstr ""
+msgstr "Tidak dapat mengganti drive"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not show the secret key"
-msgstr ""
+msgstr "Tidak dapat menampilkan kunci rahasia"
 
 #: ../lib/src/user_panel.dart
 msgid "Sign out?"
-msgstr ""
+msgstr "Keluar?"
 
 #: ../lib/src/user_panel.dart
 msgid "Your data stays on this device, but you'll need your secret key to sign back in."
-msgstr ""
+msgstr "Datamu tetap di perangkat ini, tetapi kamu perlu kunci rahasiamu untuk masuk lagi."
 
 #: ../lib/src/user_panel.dart
 msgid "Keep this account on this device to switch back to it later. Anyone who can open this app can then do that too. If you remove it, only your secret key opens your data again, so save a copy of the key first."
-msgstr ""
+msgstr "Simpan akun ini di perangkat ini agar nanti bisa beralih kembali. Siapa pun yang dapat membuka aplikasi ini juga bisa melakukannya. Jika kamu menghapusnya, hanya kunci rahasiamu yang dapat membuka datamu lagi, jadi simpan salinannya dulu."
 
 #: ../lib/src/user_panel.dart
 msgid "Sign out"
@@ -1091,75 +3541,71 @@ msgstr "Keluar"
 
 #: ../lib/src/user_panel.dart
 msgid "Sign out and remove"
-msgstr ""
+msgstr "Keluar dan hapus"
 
 #: ../lib/src/user_panel.dart
 msgid "Sign out and keep"
-msgstr ""
+msgstr "Keluar dan simpan"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not sign out"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "Could not switch account"
-msgstr ""
+msgstr "Tidak dapat keluar"
 
 #: ../lib/src/user_panel.dart
 msgid "New account"
-msgstr ""
+msgstr "Akun baru"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not make the account"
-msgstr ""
+msgstr "Tidak dapat membuat akun"
 
 #: ../lib/src/user_panel.dart
 msgid "Remove {name} from this device?"
-msgstr ""
+msgstr "Hapus {name} dari perangkat ini?"
 
 #: ../lib/src/user_panel.dart
 msgid "This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first."
-msgstr ""
+msgstr "Ini menghapus kunci rahasia akun ini dari perangkat ini. Tanpa salinannya, tidak ada yang dapat membuka datanya lagi di sini, jadi simpan dulu kuncinya."
+
+#: ../lib/src/user_panel.dart
+msgid "The data itself stays on this device."
+msgstr "Datanya sendiri tetap ada di perangkat ini."
 
 #: ../lib/src/user_panel.dart
 msgid "Could not remove the account"
-msgstr ""
-
-#: ../lib/src/user_panel.dart
-msgid "Switch to this account"
-msgstr ""
+msgstr "Tidak dapat menghapus akun"
 
 #: ../lib/src/user_panel.dart
 msgid "Remove from this device"
-msgstr ""
+msgstr "Hapus dari perangkat ini"
 
 #: ../lib/src/user_panel.dart
 msgid "Starts with an empty drive"
-msgstr ""
+msgstr "Dimulai dengan drive kosong"
 
 #: ../lib/src/user_panel.dart
 msgid "View the demo"
-msgstr ""
+msgstr "Lihat demo"
 
 #: ../lib/src/user_panel.dart
 msgid "Made-up data, apart from your own"
-msgstr ""
+msgstr "Data contoh, terpisah dari datamu"
 
 #: ../lib/src/user_panel.dart
 msgid "Open an invite"
-msgstr ""
+msgstr "Buka undangan"
 
 #: ../lib/src/user_panel.dart
 msgid "Paste the invite link"
-msgstr ""
+msgstr "Tempel tautan undangan"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not open the invite"
-msgstr ""
+msgstr "Tidak dapat membuka undangan"
 
 #: ../lib/src/user_panel.dart
 msgid "Invite to this drive"
-msgstr ""
+msgstr "Undang ke drive ini"
 
 #: ../lib/src/user_panel.dart
 msgid "Can read"
@@ -1167,31 +3613,27 @@ msgstr "Dapat membaca"
 
 #: ../lib/src/user_panel.dart
 msgid "Can edit"
-msgstr ""
+msgstr "Dapat mengedit"
 
 #: ../lib/src/user_panel.dart
 msgid "Link copied. Whoever has it can open this drive in their Atomic app, while this device is online."
-msgstr ""
+msgstr "Tautan disalin. Siapa pun yang memilikinya dapat membuka drive ini di aplikasi Atomic selama perangkat ini online."
 
 #: ../lib/src/user_panel.dart
 msgid "Link copied. Anyone with it can open this drive."
-msgstr ""
+msgstr "Tautan disalin. Siapa pun yang memilikinya dapat membuka drive ini."
 
 #: ../lib/src/user_panel.dart
 msgid "Could not make the link: {why}"
-msgstr ""
+msgstr "Tidak dapat membuat tautan: {why}"
 
 #: ../lib/src/user_panel.dart
 msgid "Copy invite link"
 msgstr "Salin tautan undangan"
 
 #: ../lib/src/user_panel.dart
-msgid "You"
-msgstr "Anda"
-
-#: ../lib/src/user_panel.dart
 msgid "Agent ID"
-msgstr ""
+msgstr "ID akun"
 
 #: ../lib/src/user_panel.dart
 msgid "Edit profile"
@@ -1199,35 +3641,35 @@ msgstr "Edit profil"
 
 #: ../lib/src/user_panel.dart
 msgid "Edit your name"
-msgstr ""
+msgstr "Edit namamu"
 
 #: ../lib/src/user_panel.dart
 msgid "Sign in to another account"
-msgstr ""
+msgstr "Masuk ke akun lain"
 
 #: ../lib/src/user_panel.dart
 msgid "Show secret key"
-msgstr ""
+msgstr "Tampilkan kunci rahasia"
 
 #: ../lib/src/user_panel.dart
 msgid "Hide secret key"
-msgstr ""
+msgstr "Sembunyikan kunci rahasia"
 
 #: ../lib/src/user_panel.dart
 msgid "Sign in with {provider}"
-msgstr ""
+msgstr "Masuk dengan {provider}"
 
 #: ../lib/src/user_panel.dart
 msgid "Linked to {provider}"
-msgstr ""
+msgstr "Tertaut ke {provider}"
 
 #: ../lib/src/user_panel.dart
 msgid "What you made on this device is added to it."
-msgstr ""
+msgstr "Yang kamu buat di perangkat ini ditambahkan ke sana."
 
 #: ../lib/src/user_panel.dart
 msgid "No drive"
-msgstr ""
+msgstr "Tidak ada drive"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not load drives"
@@ -1237,17 +3679,17 @@ msgstr "Gagal memuat drive"
 msgid "Invite someone"
 msgstr "Undang seseorang"
 
-#: ../lib/src/user_panel.dart
-msgid "1 more drive not on this device yet"
-msgstr ""
+#~ msgid "Included AI"
+#~ msgstr "AI bawaan"
 
-#: ../lib/src/user_panel.dart
-msgid "{n} more drives not on this device yet"
-msgstr ""
+#~ msgid "Devices"
+#~ msgstr "Perangkat"
 
-#: ../lib/src/user_panel.dart
-msgid "User"
-msgstr "Pengguna"
+#~ msgid "No other devices yet. Pair one below, or add an always-on device by address."
+#~ msgstr ""
+
+#~ msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+#~ msgstr ""
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr ""

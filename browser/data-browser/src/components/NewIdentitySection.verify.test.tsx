@@ -85,8 +85,9 @@ async function makeKeys() {
 const settle = () => act(() => new Promise(done => setTimeout(done, 20)));
 
 async function paste(text: string) {
-  fireEvent.change(screen.getByLabelText('Enter your Agent Secret'), {
+  fireEvent.input(screen.getByLabelText('Enter your Agent Secret'), {
     target: { value: text },
+    inputType: 'insertText',
   });
   await settle();
 }

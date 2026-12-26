@@ -1,0 +1,1059 @@
+use actix_web::{http::Method, test, web::Data, App as ActixApp};
+use atomic_lib::{agents::Agent, db::app_agent::AppAgentKey, urls, Storelike, Value};
+use serde_json::{json, Value as Json};
+
+use super::*;
+use crate::{
+    handlers::app_endpoints_test::{body_of, signed_as},
+    mcp::sh::tests::{self, grant, host_only, sh, shared_drive},
+    plugins::test_fixture::genesis,
+};
+
+const VIEW: &str = "export function view({ root }) { root.textContent = \"hi\"; }";
+const CREATE: &str = "app create --name 'Baby 2 log' --emoji 🍼 --row Measurement/Measurements";
+
+/// With the plugin runtime ready. It is compiled once per process, which on a
+/// busy machine takes longer than a script may, and every test may have a
+/// process of its own.
+async fn appstate() -> AppState {
+    #[cfg(feature = "wasm-plugins")]
+    tokio::task::spawn_blocking(crate::plugins::js_runtime::embedded_runtime)
+        .await
+        .unwrap()
+        .unwrap();
+    tests::appstate().await
+}
+
+/// A drive as a person has it: with a default ontology.
+async fn drive(appstate: &AppState, agent: &str, write: bool) -> String {
+    let drive = shared_drive(appstate, agent, write).await;
+    let ontology = genesis(
+        &appstate.store,
+        vec![
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::ONTOLOGY.into()]),
+            ),
+            (urls::PARENT, Value::AtomicUrl(drive.as_str().into())),
+            (urls::SHORTNAME, Value::Slug("mine".into())),
+            (urls::DESCRIPTION, Value::Markdown("Mine".into())),
+        ],
+    )
+    .await;
+    let mut resource = resource(appstate, &drive).await;
+    resource
+        .set_unsafe(
+            urls::DEFAULT_ONTOLOGY.into(),
+            Value::AtomicUrl(ontology.as_str().into()),
+        )
+        .unwrap();
+    resource.save(&appstate.store).await.unwrap();
+    drive
+}
+
+async fn resource(appstate: &AppState, subject: &str) -> atomic_lib::Resource {
+    appstate.store.get_resource(&subject.into()).await.unwrap()
+}
+
+fn list(resource: &atomic_lib::Resource, property: &str) -> Vec<String> {
+    resource
+        .get(property)
+        .map(|v| v.to_subjects(None).unwrap())
+        .unwrap_or_default()
+}
+
+async fn ok(appstate: &AppState, grant: &Grant, script: &str) -> String {
+    let ran = sh(appstate, grant, script).await;
+    assert_eq!(ran.exit_code, 0, "{script}: {}", ran.output);
+    ran.stdout
+}
+
+async fn refused(appstate: &AppState, grant: &Grant, script: &str) -> String {
+    let ran = sh(appstate, grant, script).await;
+    assert_ne!(ran.exit_code, 0, "{script}: {}", ran.output);
+    ran.stderr
+}
+
+/// Creates an app and returns what the command said.
+async fn create(appstate: &AppState, grant: &Grant, more: &str, source: &str) -> Json {
+    let script = format!("{CREATE} {more} <<'EOF'\n{source}\nEOF");
+    serde_json::from_str(&ok(appstate, grant, &script).await).unwrap()
+}
+
+/// What a listing prints for an app is what the `app` commands take.
+#[actix_rt::test]
+async fn the_short_ref_of_a_listing_names_an_app() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    let made = create(&appstate, &grant, "", VIEW).await;
+    let short = ok(&appstate, &grant, "query --class app | jq -r '.[\"@id\"]'").await;
+    let short = short.trim();
+    assert!(short.len() < 30, "{short}");
+    assert!(made["app"].as_str().unwrap().starts_with(short));
+    assert_eq!(
+        ok(&appstate, &grant, &format!("app source {short}"))
+            .await
+            .trim(),
+        VIEW
+    );
+    ok(&appstate, &grant, &format!("app check {short}")).await;
+    assert!(refused(&appstate, &grant, "app source atomic:nosuchapp1")
+        .await
+        .contains("was not found"));
+}
+
+/// The drive has its terms already, so the app itself is the first commit.
+#[actix_rt::test]
+async fn no_app_is_made_or_changed_in_a_drive_that_is_not_hosted_here() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let stale = drive(&appstate, &grant.agent, true).await;
+    let made = create(&appstate, &grant, "", VIEW).await;
+    let hosted = drive(&appstate, &grant.agent, true).await;
+    host_only(&appstate, &[&hosted]);
+
+    let app = made["app"].as_str().unwrap();
+    for script in [
+        format!("{CREATE} --drive {stale} <<< '{VIEW}'"),
+        format!("app update {app} <<< '{VIEW}//'"),
+    ] {
+        let error = refused(&appstate, &grant, &script).await;
+        assert!(error.contains("does not host this drive"), "{error}");
+    }
+    let apps = ok(
+        &appstate,
+        &grant,
+        &format!("query --class app --drive {stale}"),
+    )
+    .await;
+    assert_eq!(apps.lines().count(), 1, "{apps}");
+}
+
+/// An app takes several commits. One that is refused halfway is named, so
+/// that trying again does not leave a second one.
+#[actix_rt::test]
+async fn an_app_that_is_not_finished_is_named() {
+    let mut appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    create(&appstate, &grant, "", VIEW).await;
+    appstate.write_rate_limiter =
+        std::sync::Arc::new(crate::rate_limit::WriteRateLimiter::new(3, 0));
+
+    let error = refused(&appstate, &grant, &format!("{CREATE} <<< '{VIEW}'")).await;
+    let app = error
+        .split("Destroy it (destroy ")
+        .nth(1)
+        .and_then(|rest| rest.split(')').next())
+        .unwrap_or_else(|| panic!("{error}"));
+    resource(&appstate, app).await;
+}
+
+/// `app create` against the list `createApp` in `plugin-app.ts` is held to
+/// (`plugin-app.test.ts` writes it).
+#[actix_rt::test]
+async fn an_app_is_made_of_the_same_resources_as_in_the_browser() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let drive = drive(&appstate, &grant.agent, true).await;
+    let script = format!("printf '%s' '{VIEW}' | {CREATE} --description 'Weights and lengths'");
+    is_made_as_in_the_browser(&appstate, &grant, &drive, &script, false).await;
+}
+
+/// The same without a source: an app that says it is being built.
+#[actix_rt::test]
+async fn an_app_without_a_source_is_being_built_until_a_check_passes() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let drive = drive(&appstate, &grant.agent, true).await;
+    let script = format!("{CREATE} --description 'Weights and lengths'");
+    is_made_as_in_the_browser(&appstate, &grant, &drive, &script, true).await;
+
+    let made: Json = serde_json::from_str(&ok(&appstate, &grant, CREATE).await).unwrap();
+    assert!(made["check"].is_null(), "{made}");
+    assert!(
+        made["next"].as_str().unwrap().contains("app update"),
+        "{made}"
+    );
+    let app = made["app"].as_str().unwrap();
+    let terms = drive_terms(&appstate.store, &drive).await.unwrap();
+    let property = terms.property("building-since").unwrap();
+    let since = async || {
+        resource(&appstate, app)
+            .await
+            .get(property)
+            .ok()
+            .map(|value| value.to_string().parse::<i64>().unwrap())
+    };
+    let update = async |source: &str| {
+        let script = format!("app update {app} <<'EOF'\n{source}\nEOF");
+        serde_json::from_str::<Json>(&ok(&appstate, &grant, &script).await).unwrap()
+    };
+
+    let first = since().await.unwrap();
+    let broken = update("export function view() { nope(); }").await;
+    assert_eq!(broken["check"]["verdict"], "broken");
+    assert!(since().await.unwrap() > first);
+    assert_eq!(update(VIEW).await["check"]["verdict"], "ok");
+    assert_eq!(since().await, None);
+    // Finished: a later mistake does not close it for who uses it.
+    let broken = update("export function view() { nope(); }").await;
+    assert_eq!(broken["check"]["verdict"], "broken");
+    assert_eq!(since().await, None);
+}
+
+async fn is_made_as_in_the_browser(
+    appstate: &AppState,
+    grant: &Grant,
+    drive: &str,
+    script: &str,
+    building: bool,
+) {
+    let (appstate, grant, drive) = (appstate.clone(), grant, drive.to_string());
+    let made: Json = serde_json::from_str(&ok(&appstate, grant, script).await).unwrap();
+    if !building {
+        assert_eq!(made["check"]["verdict"], "ok", "{made}");
+    }
+
+    let text = |key: &str| made[key].as_str().unwrap().to_string();
+    let terms = drive_terms(&appstate.store, &drive).await.unwrap();
+    let app = resource(&appstate, &text("app")).await;
+    let drive_resource = resource(&appstate, &drive).await;
+    let identities = drive_resource
+        .get(terms.property("app-identities").unwrap())
+        .unwrap()
+        .to_string();
+    let roles = [
+        ("drive", drive.clone()),
+        ("app", text("app")),
+        (
+            "ontology",
+            app.get(urls::DEFAULT_ONTOLOGY).unwrap().to_string(),
+        ),
+        ("entrypoint", text("entrypoint")),
+        ("rowClass", text("rowClass")),
+        ("table", text("table")),
+        ("identities", identities),
+        ("agent", text("agent")),
+    ];
+    let named = |subject: &str| {
+        roles
+            .iter()
+            .find(|(_, s)| s == subject)
+            .map(|(role, _)| format!("{{{role}}}"))
+            .or_else(|| {
+                terms
+                    .properties
+                    .iter()
+                    .chain(&terms.classes)
+                    .find(|(_, s)| *s == subject)
+                    .map(|(shortname, _)| format!("{{term {shortname}}}"))
+            })
+            .unwrap_or_else(|| subject.to_string())
+    };
+    // One subject and a list of one are the same value here.
+    let shape = |value: &Json| match value {
+        Json::Array(items) => Json::Array(
+            items
+                .iter()
+                .map(|item| json!(named(item.as_str().unwrap())))
+                .collect(),
+        ),
+        Json::String(one) => json!(named(one)),
+        other => other.clone(),
+    };
+    let single = |value: Json| match value {
+        Json::String(one) => json!([one]),
+        other => other,
+    };
+
+    let mut expected: Json =
+        serde_json::from_str(include_str!("../../../lib/tests/fixtures/app-create.json")).unwrap();
+    if building {
+        let differs = expected["withoutSource"].take();
+        for (role, props) in differs.as_object().unwrap() {
+            for (property, value) in props.as_object().unwrap() {
+                expected[role][property] = value.clone();
+            }
+        }
+    }
+    // What the server adds to anything it stores, and the key itself.
+    const EVERY: [&str; 7] = [
+        urls::CREATED_AT,
+        urls::DRIVE_PROP,
+        urls::GENESIS,
+        urls::LAST_COMMIT,
+        urls::LORO_UPDATE,
+        urls::PUBLIC_KEY,
+        "@id",
+    ];
+    for (role, subject) in &roles[1..] {
+        let stored = resource(&appstate, subject).await;
+        let json: Json = serde_json::from_str(&stored.to_json_ad(None).unwrap()).unwrap();
+        let mut found = Map::new();
+        for (property, value) in json.as_object().unwrap() {
+            if EVERY.contains(&property.as_str()) {
+                continue;
+            }
+            let mut value = shape(value);
+            // The one who signed a resource may write it: in the browser that
+            // is the person, here the connection.
+            if property == urls::WRITE {
+                value
+                    .as_array_mut()
+                    .unwrap()
+                    .retain(|agent| *agent != json!(grant.agent));
+                if value == json!([]) {
+                    continue;
+                }
+            }
+            if named(property) == "{term building-since}" {
+                assert!(value.is_i64(), "{value}");
+                value = json!("{now}");
+            }
+            found.insert(named(property), single(value));
+        }
+        let mut wanted = expected[role].as_object().unwrap().clone();
+        for value in wanted.values_mut() {
+            *value = single(value.take());
+        }
+        assert_eq!(json!(found), json!(wanted), "{role}");
+    }
+
+    // The app's key is held by this node, and opens as that agent.
+    let key = AppAgentKey::new(&drive, &text("app"));
+    let signs_as = appstate
+        .store
+        .with_app_agent(&key, |agent| agent.subject.to_string())
+        .unwrap()
+        .unwrap();
+    assert_eq!(signs_as, text("agent"));
+
+    // A second app shares the terms and the folder of the first.
+    let second = create(&appstate, grant, "", VIEW).await;
+    let again = drive_terms(&appstate.store, &drive).await.unwrap();
+    assert_eq!(again.properties, terms.properties);
+    assert_eq!(again.classes, terms.classes);
+    let agent = resource(&appstate, second["agent"].as_str().unwrap()).await;
+    assert_eq!(
+        named(&agent.get(urls::PARENT).unwrap().to_string()),
+        "{identities}"
+    );
+    assert_ne!(second["agent"], made["agent"]);
+}
+
+#[actix_rt::test]
+async fn fields_become_columns_and_the_source_round_trips() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    // Reads its columns by name while opening, as the guide says.
+    let source = "export async function view({ root, store }) {\n  const { rowClass } = await store.getData();\n  const columns = await store.getColumns(rowClass);\n  if (!columns.weight || !columns.mood) throw new Error('no columns');\n  root.append(document.createElement('h1'));\n}";
+    let fields = r#"--fields '{"weight": {"type": "number", "description": "In kg"}, "taken-on": {"type": "string", "format": "date"}, "mood": {"enum": ["good", "bad"]}, "name": {"type": "string"}}'"#;
+    let made = create(&appstate, &grant, fields, source).await;
+    assert_eq!(made["check"]["verdict"], "ok", "{made}");
+    let class = resource(&appstate, made["rowClass"].as_str().unwrap()).await;
+    let columns = made["columns"].as_object().unwrap();
+    assert_eq!(columns.len(), 3, "{made}");
+    assert_eq!(
+        list(&class, urls::RECOMMENDS),
+        [
+            urls::NAME,
+            columns["weight"].as_str().unwrap(),
+            columns["taken-on"].as_str().unwrap(),
+            columns["mood"].as_str().unwrap(),
+        ]
+    );
+    // A row takes them.
+    let app = made["app"].as_str().unwrap();
+    let row = ok(
+        &appstate,
+        &grant,
+        &format!(
+            "create --class {} --parent {} name=One weight=3.4 taken-on=2026-12-24 | jq -r '.[\"@id\"]' | xargs cat | jq -r .weight",
+            made["rowClass"].as_str().unwrap(),
+            made["table"].as_str().unwrap()
+        ),
+    )
+    .await;
+    assert_eq!(row, "3.4\n");
+
+    // Out, changed, and in again: rows, fields and rights stay.
+    let out = ok(&appstate, &grant, &format!("app source {app}")).await;
+    assert_eq!(out.trim_end(), source);
+    let before = resource(&appstate, app).await;
+    let updated = ok(
+        &appstate,
+        &grant,
+        &format!(
+            "app source {app} | sed 's/h1/h2/' > view.js; app update {app} --name Log < view.js"
+        ),
+    )
+    .await;
+    let updated: Json = serde_json::from_str(&updated).unwrap();
+    assert_eq!(updated["updated"], json!(["source", "name"]));
+    assert_eq!(updated["check"]["verdict"], "ok", "{updated}");
+    let out = ok(&appstate, &grant, &format!("app source {app}")).await;
+    assert_eq!(out.trim_end(), source.replace("h1", "h2"));
+    let after = resource(&appstate, app).await;
+    assert_eq!(after.get(urls::NAME).unwrap().to_string(), "Log");
+    for property in [urls::READ, urls::WRITE] {
+        assert_eq!(list(&after, property), list(&before, property));
+    }
+
+    let url = ok(&appstate, &grant, &format!("app open {app}")).await;
+    assert_eq!(
+        url,
+        format!(
+            "http://localhost/app/show?subject={}\n",
+            urlencoding::encode(app)
+        )
+    );
+
+    // A source as large as a bundled app, at once and in parts.
+    let line = format!("// {}\n", "x".repeat(996));
+    let large = format!("{}{VIEW}", line.repeat(180));
+    let size = "wc -c | tr -d ' '";
+    let at_once = ok(
+        &appstate,
+        &grant,
+        &format!("app update {app} <<'EOF' >/dev/null\n{large}\nEOF\napp source {app} | {size}"),
+    )
+    .await;
+    assert_eq!(at_once.trim(), (large.len() + 1).to_string());
+    ok(
+        &appstate,
+        &grant,
+        &format!("cat > big.js <<'EOF'\n{}EOF", line.repeat(200)),
+    )
+    .await;
+    let parts = ok(
+        &appstate,
+        &grant,
+        &format!(
+            "cat >> big.js <<'EOF'\n{}{VIEW}\nEOF\napp update {app} < big.js | jq -r .check.verdict; app source {app} | {size}",
+            line.repeat(200)
+        ),
+    )
+    .await;
+    assert_eq!(parts, format!("ok\n{}\n", 400 * 1000 + VIEW.len() + 1));
+}
+
+#[actix_rt::test]
+async fn a_check_tells_broken_from_unknown() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    drive(&appstate, &grant.agent, true).await;
+    let check = async |source: &str| {
+        let ran = sh(
+            &appstate,
+            &grant,
+            &format!("app check <<'EOF'\n{source}\nEOF"),
+        )
+        .await;
+        let verdict: Json = serde_json::from_str(&ran.stdout).unwrap_or_else(|e| {
+            panic!("{e}: {}", ran.output);
+        });
+        assert!(
+            verdict["note"]
+                .as_str()
+                .unwrap()
+                .contains("not a real browser"),
+            "{verdict}"
+        );
+        let broken = matches!(verdict["verdict"].as_str(), Some("broken" | "blank"));
+        assert_eq!(ran.exit_code, i32::from(broken), "{verdict}");
+        verdict
+    };
+
+    assert_eq!(check(VIEW).await["verdict"], "ok");
+    for (source, message, line) in [
+        // Syntax.
+        ("\nexport function view({ root }) { root.append(; }", "SyntaxError", Some(2)),
+        ("export const app = 1;", "exports no view()", None),
+        // The author's own mistakes, also after an await.
+        (
+            "export async function view({ root, store }) {\n  await store.getApp();\n  refresh();\n}",
+            "refresh is not defined",
+            Some(3),
+        ),
+        (
+            "export function view({ root }) {\n  const rows = undefined;\n  root.append(rows.length);\n}",
+            "TypeError",
+            Some(3),
+        ),
+        (
+            "export function view({ root }) {\n  root.textContent = 'hi';\n  setTimeout(() => {\n    nope();\n  });\n}",
+            "nope is not defined",
+            Some(4),
+        ),
+    ] {
+        let verdict = check(source).await;
+        assert_eq!(verdict["verdict"], "broken", "{source}: {verdict}");
+        assert!(
+            verdict["message"].as_str().unwrap().contains(message),
+            "{verdict}"
+        );
+        assert_eq!(verdict["line"].as_u64(), line, "{verdict}");
+    }
+    // What the stand-in lacks says nothing about the app.
+    for source in [
+        "export function view({ root }) { const c = document.createElement('canvas'); root.append(c); c.getContext('2d').fillRect(0, 0, 1, 1); }",
+        "export function view({ root }) { new ResizeObserver(() => {}).observe(root); }",
+        "export function view({ root }) { root.append('x'); if (root.clientWidth === 0) throw new Error('too small'); }",
+        "export async function view({ root, store }) { root.append((await store.getResource('did:ad:x')).title); }",
+        "export function view() { while (true) {} }",
+        "export async function view() { await new Promise(() => {}); }",
+    ] {
+        let verdict = check(source).await;
+        assert_eq!(verdict["verdict"], "could not tell", "{source}: {verdict}");
+    }
+    assert_eq!(check("export function view() {}").await["verdict"], "blank");
+
+    // Saved all the same, and said so.
+    let made = create(&appstate, &grant, "", "export function view() { nope(); }").await;
+    assert_eq!(made["check"]["verdict"], "broken");
+    assert!(made["next"].as_str().unwrap().contains("does not work"));
+    let app = made["app"].as_str().unwrap();
+    let ran = sh(&appstate, &grant, &format!("app check {app}")).await;
+    assert_eq!(ran.exit_code, 1, "{}", ran.output);
+}
+
+/// An app that finds its second table as the guide says always failed the
+/// check. Now it can also save and read back; what is there for real it cannot.
+#[actix_rt::test]
+async fn a_check_knows_the_tables_of_the_app_and_not_what_is_in_them() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let drive = drive(&appstate, &grant.agent, true).await;
+    let fields = r#"--fields '{"notatie": {"type": "string"}, "uitslag": {"enum": ["Gewonnen"]}}'"#;
+    let made = create(&appstate, &grant, fields, VIEW).await;
+    let elsewhere = create(&appstate, &grant, fields, VIEW).await;
+    let of = |made: &Json, key: &str| made[key].as_str().unwrap().to_string();
+    let (app, table, row_class) = (of(&made, "app"), of(&made, "table"), of(&made, "rowClass"));
+    let foreign = json!({"table": of(&elsewhere, "table"), "rowClass": of(&elsewhere, "rowClass")});
+
+    let games = genesis(
+        &appstate.store,
+        vec![
+            (urls::IS_A, Value::ResourceArray(vec![urls::TABLE.into()])),
+            (urls::PARENT, Value::AtomicUrl(app.as_str().into())),
+            (urls::NAME, Value::String("Partijen".into())),
+            (
+                urls::CLASSTYPE_PROP,
+                Value::AtomicUrl(row_class.as_str().into()),
+            ),
+        ],
+    )
+    .await;
+    let terms = drive_terms(&appstate.store, &drive).await.unwrap();
+    let mut changed = resource(&appstate, &app).await;
+    changed
+        .set_unsafe(
+            terms.property("plugin-schemas").unwrap().into(),
+            Value::Json(json!({"tables": {
+                "zetten": {"table": table, "rowClass": row_class},
+                "partijen": {"table": games, "rowClass": row_class},
+                "ander": foreign,
+            }})),
+        )
+        .unwrap();
+    changed.save(&appstate.store).await.unwrap();
+    let row = ok(
+        &appstate,
+        &grant,
+        &format!("create --class {row_class} --parent {table} name=Echt | jq -r '.[\"@id\"]'"),
+    )
+    .await;
+    let row = row.trim();
+    let foreign_class = of(&elsewhere, "rowClass");
+
+    let check = async |source: &str| -> Json {
+        let script = format!("app check {app} <<'EOF'\n{source}\nEOF");
+        serde_json::from_str(&sh(&appstate, &grant, &script).await.stdout).unwrap()
+    };
+    let verdict = check(&format!(
+        "export async function view({{ root, store }}) {{
+  const games = (await store.getData()).tables['partijen'];
+  const columns = await store.getColumns(games.rowClass);
+  const add = notatie => store.newResource({{ parent: games.table, isA: [games.rowClass], propVals: {{ [columns.notatie]: notatie }} }});
+  if ((await store.getRows((await store.getData()).tables['zetten'])).length) throw new Error('sees rows');
+  await add('e4');
+  const [row] = await store.getRows(games);
+  if (row.get(columns.notatie) !== 'e4') throw new Error('lost');
+  await row.destroy();
+  for (const subject of ['{row}', '{foreign_class}', '{drive}']) {{
+    const [found] = await store.getMany([subject]);
+    if (!found.error) throw new Error('reached ' + subject);
+  }}
+  root.append('x');
+}}"
+    ))
+    .await;
+    assert_eq!(verdict["verdict"], "ok", "{verdict}");
+    // The row that was there is there, and no other.
+    let rows = ok(
+        &appstate,
+        &grant,
+        &format!("query --class {row_class} --parent {games}"),
+    )
+    .await;
+    assert_eq!(rows.trim(), "", "{rows}");
+
+    // A mistake about its own tables is the app's; one after a question the
+    // check has no answer to need not be.
+    let verdict = check(
+        "export async function view({ store }) { (await store.getData()).tables['zet'].table; }",
+    )
+    .await;
+    assert_eq!(verdict["verdict"], "broken", "{verdict}");
+    let verdict = check(&format!(
+        "export async function view({{ store }}) {{ const [row] = await store.getMany(['{row}']); row.get('x').length; }}"
+    ))
+    .await;
+    assert_eq!(verdict["verdict"], "could not tell", "{verdict}");
+}
+
+/// No network, no store and no secrets: a check cannot do anything.
+#[actix_rt::test]
+async fn a_check_reaches_nothing() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let drive = drive(&appstate, &grant.agent, true).await;
+    let source = format!(
+        "export async function view({{ root, store }}) {{
+  root.append('x');
+  const tried = [
+    () => store.getResource('{drive}'),
+    () => store.newResource({{ parent: '{drive}', isA: [], propVals: {{}} }}),
+    () => store.proxy.fetch({{ platform: 'x', path: '/' }}),
+    () => fetch('http://localhost'),
+  ];
+  for (const attempt of tried) {{
+    let failed = false;
+    try {{ await attempt(); }} catch {{ failed = true; }}
+    if (!failed) throw new Error('reached ' + attempt);
+  }}
+}}"
+    );
+    let verdict = ok(
+        &appstate,
+        &grant,
+        &format!("app check <<'EOF'\n{source}\nEOF"),
+    )
+    .await;
+    let verdict: Json = serde_json::from_str(&verdict).unwrap();
+    assert_eq!(verdict["verdict"], "ok", "{verdict}");
+}
+
+#[actix_rt::test]
+async fn making_an_app_takes_the_right_to_edit() {
+    let appstate = appstate().await;
+    let command = format!("{CREATE} <<< '{VIEW}'");
+
+    // The person did not allow editing.
+    let reader = grant(&appstate, false);
+    drive(&appstate, &reader.agent, true).await;
+    let error = refused(&appstate, &reader, &command).await;
+    assert!(error.contains("read-only"), "{error}");
+
+    // The drive was shared for reading.
+    let guest = grant(&appstate, true);
+    let shared = drive(&appstate, &guest.agent, false).await;
+    let error = refused(&appstate, &guest, &command).await;
+    assert!(error.contains("may not edit that drive"), "{error}");
+
+    // Adding to a drive is less than editing it.
+    let mut resource = resource(&appstate, &shared).await;
+    resource
+        .set_unsafe(
+            urls::APPEND.into(),
+            Value::ResourceArray(vec![guest.agent.as_str().into()]),
+        )
+        .unwrap();
+    resource.save(&appstate.store).await.unwrap();
+    ok(&appstate, &guest, "create --class folder name=Mine").await;
+    let error = refused(&appstate, &guest, &command).await;
+    assert!(error.contains("may not edit that drive"), "{error}");
+    assert!(appstate.store.app_agents_in_drive(&shared).is_empty());
+
+    // A drive that is not shared at all, named in full.
+    let stranger = grant(&appstate, true);
+    refused(
+        &appstate,
+        &stranger,
+        &format!("{CREATE} --drive {shared} <<< '{VIEW}'"),
+    )
+    .await;
+}
+
+/// The exception for an app's own agent is that and nothing more.
+#[actix_rt::test]
+async fn app_create_gives_rights_to_nobody_else() {
+    let appstate = appstate().await;
+    let writer = grant(&appstate, true);
+    let drive = drive(&appstate, &writer.agent, true).await;
+    let friend = Agent::new(Some("friend")).unwrap().subject.to_string();
+    let ran = sh(&appstate, &writer, &format!("{CREATE} <<< '{VIEW}'")).await;
+    let made: Json = serde_json::from_str(&ran.stdout).unwrap();
+    let app = made["app"].as_str().unwrap();
+    let own = made["agent"].as_str().unwrap();
+
+    // The key is nowhere in what a script can see.
+    let secret = appstate
+        .store
+        .with_app_agent(&AppAgentKey::new(&drive, app), |agent| {
+            (
+                agent.build_secret().unwrap(),
+                agent.private_key.clone().unwrap(),
+            )
+        })
+        .unwrap()
+        .unwrap();
+    let everything = sh(
+        &appstate,
+        &writer,
+        &format!("cat {app} {own} {drive}; log {app}; log {own}; ls {app}"),
+    )
+    .await;
+    for text in [&ran.output, &everything.output] {
+        assert!(!text.contains(&secret.0) && !text.contains(&secret.1));
+    }
+
+    // No option names an agent, and the app's rights stay what they are.
+    for option in ["--write", "--read", "--agent", "--append"] {
+        let error = refused(
+            &appstate,
+            &writer,
+            &format!("{CREATE} {option} {friend} <<< '{VIEW}'"),
+        )
+        .await;
+        assert!(error.contains("has no option"), "{error}");
+    }
+    let class = drive_terms(&appstate.store, &drive)
+        .await
+        .unwrap()
+        .class("app")
+        .unwrap()
+        .to_string();
+    for script in [
+        format!("share {app} --write {friend}"),
+        format!("share {app} --revoke {own}"),
+        format!("set {app} {}='[\"{friend}\"]'", urls::WRITE),
+        // An app made by hand, with rights on it.
+        format!(
+            "create --class {class} --parent {drive} name=Mine {}='[\"{friend}\"]'",
+            urls::WRITE
+        ),
+        // The app's own agent on something else.
+        format!("share {drive} --write {own}"),
+        format!(
+            "create --class folder --parent {drive} name=Mine {}='[\"{own}\"]'",
+            urls::WRITE
+        ),
+    ] {
+        refused(&appstate, &writer, &script).await;
+    }
+    let rights = resource(&appstate, app).await;
+    assert_eq!(list(&rights, urls::READ), [own]);
+    let mut writers = list(&rights, urls::WRITE);
+    writers.sort();
+    let mut expected = vec![own.to_string(), writer.agent.clone()];
+    expected.sort();
+    assert_eq!(writers, expected);
+    assert!(!list(&resource(&appstate, &drive).await, urls::WRITE).contains(&own.to_string()));
+
+    // And the last look at the commit refuses any other shape.
+    let signer = writer.agent_key(&appstate).unwrap();
+    let store = &appstate.store;
+    let one = |agent: &str| super::subjects(&[agent]);
+    let shapes = [
+        (
+            "somebody else",
+            class.as_str(),
+            drive.as_str(),
+            vec![(urls::READ, one(own)), (urls::WRITE, one(&friend))],
+        ),
+        (
+            "somebody extra",
+            class.as_str(),
+            drive.as_str(),
+            vec![
+                (urls::READ, one(own)),
+                (urls::WRITE, super::subjects(&[own, &friend])),
+            ],
+        ),
+        (
+            "everybody reads",
+            class.as_str(),
+            drive.as_str(),
+            vec![
+                (urls::READ, one(urls::PUBLIC_AGENT)),
+                (urls::WRITE, one(own)),
+            ],
+        ),
+        (
+            "append too",
+            class.as_str(),
+            drive.as_str(),
+            vec![
+                (urls::READ, one(own)),
+                (urls::WRITE, one(own)),
+                (urls::APPEND, one(own)),
+            ],
+        ),
+        (
+            "not an app",
+            urls::FOLDER,
+            drive.as_str(),
+            vec![(urls::READ, one(own)), (urls::WRITE, one(own))],
+        ),
+        (
+            "somewhere else",
+            class.as_str(),
+            app,
+            vec![(urls::READ, one(own)), (urls::WRITE, one(own))],
+        ),
+    ];
+    for (what, made_class, parent, values) in shapes {
+        let commit = super::genesis(store, &signer, made_class, parent, values)
+            .await
+            .unwrap();
+        super::grants_only(store, &commit, &class, &drive, own)
+            .await
+            .expect_err(what);
+    }
+    let right = vec![(urls::READ, one(own)), (urls::WRITE, one(own))];
+    let commit = super::genesis(store, &signer, &class, &drive, right)
+        .await
+        .unwrap();
+    super::grants_only(store, &commit, &class, &drive, own)
+        .await
+        .expect("the shape app create makes");
+    // Not for an app that exists.
+    let mut existing = resource(&appstate, app).await;
+    existing.set_unsafe(urls::WRITE.into(), one(own)).unwrap();
+    let commit = existing
+        .sign_pending(&signer, store)
+        .await
+        .unwrap()
+        .unwrap();
+    super::grants_only(store, &commit, &class, &drive, own)
+        .await
+        .expect_err("a change of an existing app");
+}
+
+/// From the browser's report to `app errors`, over the real route.
+#[actix_rt::test]
+async fn errors_are_reported_and_read_by_writers() {
+    let appstate = appstate().await;
+    let writer = grant(&appstate, true);
+    let drive = drive(&appstate, &writer.agent, true).await;
+    let made = create(&appstate, &writer, "", VIEW).await;
+    let app = made["app"].as_str().unwrap();
+    let errors = format!("app errors {app}");
+    let ran = sh(&appstate, &writer, &errors).await;
+    assert!(ran.stdout.is_empty());
+    assert!(
+        ran.stderr.contains("Nothing was reported")
+            && ran.stderr.contains("does not mean the app works"),
+        "{}",
+        ran.stderr
+    );
+
+    let service = test::init_service(
+        ActixApp::new()
+            .app_data(Data::new(appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let post = async |agent: &Agent, path: &str, body: Json| {
+        let request = signed_as(path, &appstate, agent)
+            .method(Method::POST)
+            .insert_header(("Content-Type", "application/json"))
+            .set_payload(body.to_string())
+            .to_request();
+        let response = test::call_service(&service, request).await;
+        let status = response.status().as_u16();
+        (
+            status,
+            serde_json::from_str::<Json>(&body_of(response)).unwrap_or_default(),
+        )
+    };
+
+    // Somebody who may edit the app too opens it.
+    let visitor = Agent::new(Some("visitor")).unwrap();
+    let mut shared = resource(&appstate, app).await;
+    for right in [urls::READ, urls::WRITE] {
+        let mut agents = list(&shared, right);
+        agents.push(visitor.subject.to_string());
+        shared.set_unsafe(right.into(), agents.into()).unwrap();
+    }
+    shared.save(&appstate.store).await.unwrap();
+    let (status, token) = post(
+        &visitor,
+        "/plugin-view-token",
+        json!({"drive": drive, "plugin": made["entrypoint"]}),
+    )
+    .await;
+    assert_eq!(status, 200, "{token}");
+    let source = token["codeHash"].as_str().expect("the hash of the code");
+    let stack = format!(
+        "TypeError: x\n    at view (http://localhost/plugin-ui?drive=a&token={}&format=js:3:5)",
+        token["token"].as_str().unwrap()
+    );
+    let report = |source: &str, message: &str| {
+        json!({"drive": drive, "app": app, "source": source, "errors": [
+            {"phase": "runtime", "message": message, "stack": stack, "count": 2},
+            {"phase": "made-up", "message": "ignored"},
+        ]})
+    };
+    for _ in 0..2 {
+        let (status, body) = post(&visitor, "/app-errors", report(source, "x is null")).await;
+        assert_eq!(status, 200, "{body}");
+    }
+    post(&visitor, "/app-errors", report("anoldsource", "older one")).await;
+
+    let out = ok(&appstate, &writer, &errors).await;
+    let rows: Vec<Json> = out
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2, "{out}");
+    let of = |message: &str| rows.iter().find(|row| row["message"] == message).unwrap();
+    assert_eq!(of("x is null")["source"], "current");
+    assert_eq!(of("x is null")["count"], 4);
+    assert_eq!(of("x is null")["phase"], "runtime");
+    assert_eq!(
+        of("x is null")["stack"],
+        "TypeError: x\n    at view (app:3:5)"
+    );
+    assert_eq!(of("older one")["source"], "older");
+    let one = ok(&appstate, &writer, &format!("{errors} --limit 1")).await;
+    assert_eq!(one.lines().count(), 1);
+
+    // After a fix, what is there came from the source before it.
+    let ran = sh(
+        &appstate,
+        &writer,
+        &format!("app update {app} <<< '{VIEW} // fixed' >/dev/null; {errors}"),
+    )
+    .await;
+    assert!(!ran.stdout.contains("\"current\""), "{}", ran.output);
+    assert!(ran.stderr.contains("None of these"), "{}", ran.output);
+
+    // Who may only read the app may not read what others ran into: another
+    // connection, or one the person did not allow to edit.
+    let reader = grant(&appstate, true);
+    let mut shared = resource(&appstate, app).await;
+    let mut readers = list(&shared, urls::READ);
+    readers.push(reader.agent.clone());
+    let only_reads = Agent::new(Some("only reads")).unwrap();
+    readers.push(only_reads.subject.to_string());
+    shared
+        .set_unsafe(urls::READ.into(), readers.into())
+        .unwrap();
+    shared.save(&appstate.store).await.unwrap();
+    ok(&appstate, &reader, &format!("app source {app} >/dev/null")).await;
+    let error = refused(&appstate, &reader, &errors).await;
+    assert!(error.contains("only a connection that may edit"), "{error}");
+    let same_agent = Grant {
+        write: false,
+        ..writer.clone()
+    };
+    let error = refused(&appstate, &same_agent, &errors).await;
+    assert!(error.contains("only a connection that may edit"), "{error}");
+    let stranger = grant(&appstate, true);
+    let error = refused(&appstate, &stranger, &errors).await;
+    assert!(!error.contains("x is null"), "{error}");
+
+    // An app reads what the person who opens it may read. What it says of
+    // somebody who may only read the app never gets to who writes the app.
+    let (status, _) = post(
+        &only_reads,
+        "/app-errors",
+        report(source, "from my own drive"),
+    )
+    .await;
+    assert_eq!(status, 401);
+    let out = ok(&appstate, &writer, &errors).await;
+    assert!(!out.contains("from my own drive"), "{out}");
+
+    // Nobody reports on what they cannot read, or on what is not an app.
+    let outsider = Agent::new(Some("outsider")).unwrap();
+    let (status, _) = post(&outsider, "/app-errors", report(source, "from outside")).await;
+    assert_eq!(status, 401);
+    let mut elsewhere = report(source, "on a table");
+    elsewhere["app"] = made["table"].clone();
+    let (status, _) = post(&visitor, "/app-errors", elsewhere).await;
+    assert_eq!(status, 400);
+    let unsigned = test::TestRequest::post()
+        .uri("/app-errors")
+        .insert_header(("Host", "localhost"))
+        .set_payload(report(source, "unsigned").to_string())
+        .to_request();
+    assert_eq!(test::call_service(&service, unsigned).await.status(), 401);
+
+    // One reporter is held to a budget of its own.
+    let mut last = 0;
+    for _ in 0..25 {
+        last = post(&visitor, "/app-errors", report(source, "again"))
+            .await
+            .0;
+    }
+    assert_eq!(last, 429);
+
+    // They go with the app.
+    ok(&appstate, &writer, &format!("destroy {app}")).await;
+    assert!(appstate.store.app_errors(app).unwrap().is_empty());
+}
+
+#[actix_rt::test]
+async fn the_help_is_a_guide_without_tools_that_are_not_here() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let help = ok(&appstate, &grant, "app --help").await;
+    for word in [
+        "export async function view",
+        "store.getData()",
+        "store.ui.confirm",
+        "store.getColumns",
+        "ONE RESOURCE PER ROW",
+        "app check",
+        "Do not invent demo data",
+        "--fields",
+    ] {
+        assert!(help.to_lowercase().contains(&word.to_lowercase()), "{word}");
+    }
+    for tool in [
+        "create_app",
+        "update_app",
+        "create_plugin",
+        "create_table",
+        "add_table_columns",
+        "configure_view",
+        "rowNamePlural",
+    ] {
+        assert!(!help.contains(tool), "{tool}");
+    }
+    assert!(ok(&appstate, &grant, "help").await.contains("app create"));
+
+    // A mistake says what to do.
+    for (script, says) in [
+        ("app", ""),
+        ("app make x", "There is: create"),
+        ("app create --name X", "needs --emoji"),
+        ("app source Log", "query --class app"),
+        ("app source $DRIVE", "needs the subject"),
+        // Never fetched: a script does not make the server call other hosts.
+        (
+            "app source http://localhost:1/x",
+            "not found on this server",
+        ),
+        ("app check", "a source on stdin"),
+    ] {
+        let ran = sh(&appstate, &grant, script).await;
+        assert!(ran.stderr.contains(says), "{script}: {}", ran.output);
+    }
+}

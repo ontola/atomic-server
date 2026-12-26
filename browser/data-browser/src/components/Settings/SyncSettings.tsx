@@ -61,7 +61,6 @@ import {
   truncateUrl,
   Datatype,
   isAtomicIdentifier,
-  nodeId as parseNodeId,
   nodeSubject,
   core,
   server as serverOntology,
@@ -157,6 +156,7 @@ import {
   isClientDbEnabled,
   setClientDbEnabled,
 } from '../../helpers/clientDbMode';
+import { rememberDesktopDriveServer } from '../../helpers/managed/desktopDrive';
 import { PRODUCT_NAME } from '../../helpers/managed/product';
 import {
   enableCloudSyncForDrive,
@@ -171,12 +171,7 @@ import { useConnectDeviceProps } from '../../hooks/useConnectDeviceProps';
 import { useAccountAddress } from '../SideBar/useAccountAddress';
 import { pickAccountAddress } from '../SideBar/accountRowName';
 import { serverURLStorage } from '../../helpers/serverURLStorage';
-
-function nodeDidToRaw(nodeDid: string): string | undefined {
-  const raw = parseNodeId(nodeDid)?.split(':')[0];
-
-  return raw && /^[0-9a-f]{64}$/i.test(raw) ? raw.toLowerCase() : undefined;
-}
+import { nodeDidToRaw } from '../../helpers/serverOntology';
 
 function rawToNodeDid(raw: string): string {
   return nodeSubject(raw);
@@ -1739,8 +1734,12 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
   function switchToServer(server: string) {
     try {
       if (server !== baseURL) setServer(server);
-      if (status.drive && !store.isUnhostedDrive(status.drive))
+
+      if (status.drive && !store.isUnhostedDrive(status.drive)) {
         store.setDriveServer(status.drive, server);
+        rememberDesktopDriveServer(store, status.drive, server);
+      }
+
       // The open connection has not synced this drive yet.
       if (server === baseURL)
         store.reconnect().catch(e => store.notifyError(e));
@@ -2256,7 +2255,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
       <ServiceRows>
         <VaultPanel
           vault={vault}
-          mergeOnly={isNode}
+          canRollBack={!isNode}
           included={serverRow.standing === 'current'}
           onRestored={() => window.location.reload()}
         />

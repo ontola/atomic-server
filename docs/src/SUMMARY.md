@@ -86,6 +86,7 @@
   - [Sync performance](atomic-sync/performance.md)
   - [Browser peer sync (WebRTC)](browser-peer-sync.md)
   - [Remote peers](atomic-sync/remote-peers.md)
+  - [Calendar feeds](calendar-feeds.md)
 
 - [atomic.place](all-in-one-workspace.md)
   - [Run it: hosted, desktop or your own server](atomicserver/gui.md)
@@ -141,6 +142,7 @@
     - [IPFS](interoperability/ipfs.md)
     - [SQL](interoperability/sql.md)
     - [Graph Databases](interoperability/graph-database.md)
+    - [Publication feeds](interoperability/sync-feed.md)
 
 ---
 

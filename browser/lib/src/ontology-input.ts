@@ -42,6 +42,11 @@ export interface OntologyClassInput {
    * `undefined` leaves the class's constraints alone, `{}` clears them.
    */
   constraints?: Record<string, ConstraintInput>;
+  /**
+   * The class this was exported from (`x-atomic-subject`). Only tells apart
+   * classes of one ontology that share a shortname.
+   */
+  subject?: string;
 }
 
 export interface OntologyInput {
@@ -68,6 +73,8 @@ export interface OntologyPlan {
     description: string;
     requires: string[];
     recommends: string[];
+    /** See {@link OntologyClassInput.subject}. */
+    exportedFrom?: string;
   }>;
   /** Class shortname to property shortname to keywords. Absent: not managed. */
   constraints: Record<string, Record<string, ConstraintInput> | undefined>;
@@ -213,6 +220,8 @@ export function planOntology(input: OntologyInput): OntologyPlan {
     ]);
 
     const name = klass.name ?? klass.shortname;
+    // A definition copied to start another class still names the original.
+    const copied = classes.some(c => c.exportedFrom === klass.subject);
 
     classes.push({
       shortname: klass.shortname,
@@ -220,6 +229,7 @@ export function planOntology(input: OntologyInput): OntologyPlan {
       description: klass.description ?? name,
       requires,
       recommends,
+      ...(klass.subject && !copied ? { exportedFrom: klass.subject } : {}),
     });
 
     if (klass.constraints === undefined) continue;

@@ -2,79 +2,27 @@
 //! integration actions have separate grants. Unapproved actions persist a wait;
 //! resuming reuses the original input and completed external receipts.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use atomic_lib::agents::ForAgent;
 use atomic_lib::db::plugin_schedule::{AutoApplyGrant, PluginScheduleKey};
-use atomic_lib::{urls, Db, Storelike};
+use atomic_lib::{Db, Storelike};
 
 use crate::appstate::AppState;
+pub use crate::plugins::app_schema::{drive_terms, DriveTerms};
 use crate::plugins::apply::ApplyOptions;
 use crate::plugins::js_runtime;
 use crate::plugins::plan::plan_verdict;
 use crate::plugins::run_log;
+use crate::plugins::run_places::{Place, WithoutHost};
 use crate::plugins::store_host::StoreApplyHost;
 
 /// How often to look for work. Well below the minimum interval a plugin may
 /// ask for, so a run is late by seconds rather than by a whole period.
 const TICK_SECONDS: u64 = 15;
 
-/// A drive's plugin vocabulary, by shortname.
-///
-/// A plugin's properties and classes are created per drive, so their subjects
-/// are not constants the server can hold. The scheduler has no browser to ask,
-/// so it walks drive → default ontology → properties and classes, and matches
-/// on shortname.
-pub struct DriveTerms {
-    pub properties: HashMap<String, String>,
-    pub classes: HashMap<String, String>,
-}
-
-impl DriveTerms {
-    pub fn property(&self, shortname: &str) -> Option<&str> {
-        self.properties.get(shortname).map(String::as_str)
-    }
-
-    pub fn class(&self, shortname: &str) -> Option<&str> {
-        self.classes.get(shortname).map(String::as_str)
-    }
-}
-
-pub async fn drive_terms(store: &Db, drive: &str) -> Option<DriveTerms> {
-    let drive_resource = store.get_resource(&drive.into()).await.ok()?;
-    let ontology = drive_resource.get(urls::DEFAULT_ONTOLOGY).ok()?.to_string();
-    let ontology_resource = store.get_resource(&ontology.as_str().into()).await.ok()?;
-
-    let mut terms = DriveTerms {
-        properties: HashMap::new(),
-        classes: HashMap::new(),
-    };
-
-    for (list, into) in [
-        (urls::PROPERTIES, &mut terms.properties),
-        (urls::CLASSES, &mut terms.classes),
-    ] {
-        let subjects = match ontology_resource.get(list) {
-            Ok(value) => value.to_subjects(None).ok()?,
-            // An ontology with no classes yet is not an error; it just has
-            // nothing to offer.
-            Err(_) => continue,
-        };
-
-        for subject in subjects {
-            let Ok(resource) = store.get_resource(&subject.as_str().into()).await else {
-                continue;
-            };
-
-            if let Ok(shortname) = resource.get(urls::SHORTNAME) {
-                into.insert(shortname.to_string(), subject);
-            }
-        }
-    }
-
-    Some(terms)
-}
+/// What a schedule or trigger says when the server stopped during its run.
+pub(crate) const INTERRUPTED: &str = "Run interrupted; reconcile its effects before reactivating";
 
 /// The source of a plugin, resolved through the drive's ontology.
 pub async fn plugin_source(store: &Db, drive: &str, plugin: &str) -> Option<String> {
@@ -204,19 +152,40 @@ pub async fn run_due(appstate: &AppState) -> usize {
                 }
             }
         }
+        // Before the run is claimed: a server that stops while this waits must
+        // not find an interrupted run when it starts again.
+        let Some(place) = super::run_places::take(&key.drive).await else {
+            // Stays due for the next tick.
+            continue;
+        };
+        // That can take a while. Changed or turned off meanwhile, or taken
+        // over by another node: the next tick looks again.
+        let unchanged = appstate
+            .store
+            .get_plugin_schedule(&key)
+            .is_ok_and(|stored| stored.as_ref() == Some(&schedule));
+        if !unchanged
+            || !appstate
+                .leases
+                .holds(&appstate.store, &key.drive, &key.plugin)
+                .await
+        {
+            continue;
+        }
         if !resuming {
             schedule.advance(now);
         }
         let run_at = schedule.last_run_at.unwrap_or(now);
         schedule.running = true;
-        schedule.last_error =
-            Some("Run interrupted; reconcile its effects before reactivating".into());
+        schedule.last_error = Some(INTERRUPTED.into());
         if let Err(error) = appstate.store.set_plugin_schedule(&key, &schedule) {
             tracing::warn!(plugin = %key.plugin, %error, "could not claim scheduled run");
             continue;
         }
 
-        match run_one(appstate, &key).await {
+        let outcome = run_one(appstate, &place, &key).await;
+        drop(place);
+        match outcome {
             Ok(verdict) if super::actions::waits(&verdict).is_some() => {
                 schedule.record_verdict(verdict);
                 schedule.next_run_at = now;
@@ -390,9 +359,11 @@ pub(crate) struct PreparedRun {
 }
 
 /// `what` names the consumer ("trigger", "schedule") in the error shown when
-/// nobody authorized its reads.
+/// nobody authorized its reads. `place` is the run's own: reading the manifest
+/// runs the source too.
 pub(crate) async fn prepare_run(
     appstate: &AppState,
+    place: &Place,
     drive: &str,
     plugin: &str,
     auto_apply: Option<&AutoApplyGrant>,
@@ -436,7 +407,7 @@ pub(crate) async fn prepare_run(
         plugin: plugin.to_string(),
         drive: drive.to_string(),
         for_agent: ForAgent::AgentSubject(agent.as_str().into()),
-        manifest: js_runtime::describe_manifest(&source).await?,
+        manifest: js_runtime::describe_manifest(WithoutHost::In(place), &source).await?,
     };
     host.validate_binding().await?;
     Ok(PreparedRun {
@@ -447,7 +418,11 @@ pub(crate) async fn prepare_run(
     })
 }
 
-async fn run_one(appstate: &AppState, key: &PluginScheduleKey) -> Result<String, String> {
+async fn run_one(
+    appstate: &AppState,
+    place: &Place,
+    key: &PluginScheduleKey,
+) -> Result<String, String> {
     let runtime = js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
 
     let schedule = appstate
@@ -462,6 +437,7 @@ async fn run_one(appstate: &AppState, key: &PluginScheduleKey) -> Result<String,
         host,
     } = prepare_run(
         appstate,
+        place,
         &key.drive,
         &key.plugin,
         schedule.auto_apply.as_ref(),
@@ -560,6 +536,27 @@ pub async fn latest_cursor(store: &Db, drive: &str, plugin: &str) -> Option<Stri
         .map(|(_, cursor)| cursor)
 }
 
+/// How much unattended plugin work is stored, for the log. Counts only.
+pub fn stored_work(store: &Db) -> String {
+    use atomic_lib::db::trees::Tree;
+    let count = |rows: atomic_lib::db::kv_store::KvIter| {
+        rows.map(|row| row.map(|_| 1))
+            .sum::<Result<usize, _>>()
+            .map_or("an unknown number of".to_string(), |n| n.to_string())
+    };
+    format!(
+        "{} schedules, {} triggers, {} syncs, {} background jobs",
+        count(store.kv.iter_tree(Tree::PluginSchedule)),
+        count(store.kv.iter_tree(Tree::PluginTrigger)),
+        count(
+            store
+                .kv
+                .scan_prefix(Tree::PluginMeta, super::sync_worker::PREFIX)
+        ),
+        super::background::granted(store),
+    )
+}
+
 /// Starts the loop. Does nothing but sleep on a server with no schedules.
 pub fn spawn(appstate: AppState) {
     actix_web::rt::spawn(async move {
@@ -579,6 +576,7 @@ pub fn spawn(appstate: AppState) {
 mod tests {
     use super::*;
     use crate::plugins::test_fixture::{children_named, fixture, write_plugin, Fixture};
+    use atomic_lib::urls;
 
     /// Grants auto-apply (or not) and makes the schedule due right now.
     async fn arm(fixture: &Fixture, auto_apply: bool) -> PluginScheduleKey {
@@ -671,6 +669,21 @@ mod tests {
             .is_none());
         assert!(journal.finished().unwrap().is_none());
         assert_eq!(children_named(&f, &f.drive, "Must stay absent").await, 0);
+    }
+
+    #[actix_rt::test]
+    async fn the_log_counts_stored_work_without_naming_it() {
+        let mut f = fixture("stored_plugin_work").await;
+        write_plugin(&mut f, "Counted").await;
+        assert_eq!(
+            stored_work(&f.appstate.store),
+            "0 schedules, 0 triggers, 0 syncs, 0 background jobs"
+        );
+        arm(&f, true).await;
+        assert_eq!(
+            stored_work(&f.appstate.store),
+            "1 schedules, 0 triggers, 0 syncs, 0 background jobs"
+        );
     }
 
     #[actix_rt::test]

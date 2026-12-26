@@ -1,76 +1,85 @@
 // @wc-ignore-file
-import type { HostReply, HostRequest } from './hostStore';
+import { datatypeFromUrl, validateDatatype } from '@tomic/lib';
+import type { AtomicValue } from '@tomic/lib';
+import { parseViewQuery } from '@helpers/extensions/viewQuery';
+import { parseViewSearch } from '@helpers/extensions/viewSearch';
+import {
+  parseConfirm,
+  parseForm,
+  parseMenu,
+  parsePickFile,
+  parsePickResource,
+  parsePoint,
+  parseSubject,
+  parseToast,
+} from '@components/HostUI/hostUIRequests';
+import { checkHost, type CheckedApp, type CheckHost } from './checkAnswers.js';
+import type { HostRequest } from './hostStore';
+
+export { CHECK_NO_DATA_MESSAGE } from './checkAnswers.js';
+export type { CheckedApp } from './checkAnswers.js';
 
 /**
- * What a request for data is answered with while an app is being checked.
- * `AppVerifierContext` looks for it to tell "the app needs data to open" apart
- * from "the app is broken".
- */
-export const CHECK_NO_DATA_MESSAGE =
-  'Not available while the app is being checked: the check runs without access to data.';
-
-/**
- * Answers an app's request during the automatic check, without a store.
+ * Answers an app's requests during the automatic check, without a store.
  *
  * The check runs code nobody has read yet, so it gets no data and can change
- * nothing: this function is handed the request and two subjects, and nothing it
- * could read from. Loading and rendering still happen for real, which is what
- * the check is for.
+ * nothing. `checkHost` is handed definitions (`readCheckedApp`, which is where
+ * the line is drawn) and has nothing else it could read from: no store, no
+ * agent, no network. Loading, rendering and pressing buttons still happen for
+ * real, which is what the check is for.
  *
- * An app's first render usually asks where its rows live and then lists them.
- * Refusing those would make every working app fail the check, so the questions
- * with a list for an answer get an empty list, as a new app with no rows would
- * see. A request for one resource, a file, another service or any write is
- * refused.
+ * An app's first render asks where its rows live and which columns they have,
+ * and then lists them. Those get true answers, and an empty list, as a new app
+ * with no rows would see. What the app writes goes into a store of its own
+ * that lives as long as the check, so saving and reading back work too, and
+ * fail for the reasons they would fail for real. Anything else (another
+ * resource, a file, another service) is refused, with a message that tells
+ * "the check cannot do this" apart from "the app is broken".
+ *
+ * Nothing it asks of the page is shown to the person: a question gets an
+ * answer, a menu or picker is dismissed.
+ *
+ * The answers are in a plain JS file, which the server's `app check` runs too.
  */
-export function answerWithoutData(
-  request: HostRequest,
-  { app, table }: { app: string; table?: string },
-): HostReply {
-  const result = (value: unknown): HostReply => ({
-    id: request.id,
-    result: value,
+export function newCheckHost(
+  known: CheckedApp,
+  changed?: (subject: string) => void,
+): CheckHost {
+  const host = checkHost(known, {
+    changed,
+    validate: (datatype, value) =>
+      validateDatatype(value as AtomicValue, datatypeFromUrl(datatype)),
   });
 
-  switch (request.op) {
-    case 'app':
-      return result(app);
+  return {
+    limited: host.limited,
+    answer(request) {
+      try {
+        ASKED_AS_FOR_REAL[request.op]?.(
+          request as unknown as Record<string, unknown>,
+        );
+      } catch (e) {
+        return { id: request.id, error: (e as Error).message };
+      }
 
-    case 'context':
-      return result({ subject: table ?? app });
-
-    // Where rows would go. No row class: reading it means reading the table.
-    case 'data':
-      return result({ table: table ?? app });
-
-    case 'environment':
-      return result({ locale: 'en', placement: table ? 'tab' : 'page' });
-
-    case 'getPreferences':
-      return result({});
-
-    case 'query':
-    case 'search':
-    case 'proxyConnections':
-      return result([]);
-
-    case 'getMany':
-      return result(
-        (Array.isArray(request.subjects) ? request.subjects : [])
-          .filter((subject): subject is string => typeof subject === 'string')
-          .map(subject => ({ subject, error: CHECK_NO_DATA_MESSAGE })),
-      );
-
-    // Nothing is watched, so nothing is ever reported.
-    case 'subscribe':
-    case 'unsubscribe':
-      return result(true);
-
-    // Shown to nobody: the frame is off-screen.
-    case 'toast':
-      return result(true);
-
-    default:
-      return { id: request.id, error: CHECK_NO_DATA_MESSAGE };
-  }
+      return host.answer(request);
+    },
+  };
 }
+
+/** The real host's own reading of a request, which refuses a malformed one. */
+const ASKED_AS_FOR_REAL: Partial<
+  Record<HostRequest['op'], (args: Record<string, unknown>) => unknown>
+> = {
+  query: parseViewQuery,
+  search: parseViewSearch,
+  confirm: parseConfirm,
+  toast: parseToast,
+  menu: parseMenu,
+  resourceMenu: args => [parseSubject(args), parsePoint(args.at)],
+  share: parseSubject,
+  openResource: parseSubject,
+  pickResource: parsePickResource,
+  pickFile: parsePickFile,
+  form: parseForm,
+};

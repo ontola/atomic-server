@@ -133,7 +133,9 @@ These carry what JSON Schema cannot say, so that an export imports again as the 
 | `x-atomic-subject` | root and classes, export only | The Ontology's or Class's subject |
 
 `x-atomic-property` and `x-atomic-subject` are for readers.
-Import ignores them: a Property's identity follows from its Ontology, shortname and datatype, and is never taken on trust from a document.
+A Property's identity follows from its Ontology, shortname and datatype, and is never taken on trust from a document.
+Import uses a Class's `x-atomic-subject` for one thing: to find the right Class when several in that Ontology share a shortname.
+It is ignored when that Class is not in the Ontology, or when the definition has another name.
 
 ## Export
 
@@ -142,7 +144,7 @@ A `class` constraint on a Class of the same Ontology becomes a `$ref` to its ent
 
 Import followed by `ensureOntology` followed by export gives the input back, with these normalisations:
 
-- `$defs` keys are the class name when that is an identifier whose slug is the shortname (`LineItem`), else the shortname. Property keys are always shortnames: `unitPrice` becomes `unit-price`.
+- `$defs` keys are the class name when that is an identifier whose slug is the shortname (`LineItem`), else the shortname. When several classes share a shortname, the first keeps its key and the next become `item-2`, `item-3`, with their own name as `title`. Property keys are always shortnames: `unitPrice` becomes `unit-price`.
 - `title` is left out when it equals the key or shortname, and `description` when it equals the name.
 - A `json` property is written as `{ "x-atomic-datatype": "json" }`, without its `type`.
 - `const` becomes a one-item `enum`, and an `enum` without a `type` gains the type of its values.

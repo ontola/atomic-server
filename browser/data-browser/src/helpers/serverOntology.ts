@@ -44,11 +44,12 @@ export const NODE_DID_PREFIX = 'did:ad:node:';
 
 /** True for a well-formed `atomic:node:<64 hex>` / `did:ad:node:<64 hex>`. */
 export function isValidNodeDid(value: unknown): value is string {
-  if (typeof value !== 'string') {
-    return false;
-  }
+  return typeof value === 'string' && nodeDidToRaw(value) !== undefined;
+}
 
-  const hex = nodeId(value)?.split(':')[0];
+/** The hex part, the same for both spellings of a node. */
+export function nodeDidToRaw(nodeDid: string): string | undefined {
+  const raw = nodeId(nodeDid)?.split(':')[0];
 
-  return !!hex && /^[0-9a-f]{64}$/i.test(hex);
+  return raw && /^[0-9a-f]{64}$/i.test(raw) ? raw.toLowerCase() : undefined;
 }

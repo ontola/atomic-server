@@ -370,6 +370,7 @@ const DEFAULT_FILES: &[(&str, &str)] = &[
     ("forms.json", include_str!("../defaults/forms.json")),
     ("ai.json", include_str!("../defaults/ai.json")),
     ("plugins.json", include_str!("../defaults/plugins.json")),
+    ("feeds.json", include_str!("../defaults/feeds.json")),
     ("tasks.json", include_str!("../defaults/tasks.json")),
     (
         "vocabularies.json",
@@ -385,6 +386,7 @@ const DEFAULT_FILES: &[(&str, &str)] = &[
         include_str!("../defaults/conversations.json"),
     ),
     ("contacts.json", include_str!("../defaults/contacts.json")),
+    ("calendar.json", include_str!("../defaults/calendar.json")),
     ("i18n.json", include_str!("../defaults/i18n.json")),
 ];
 

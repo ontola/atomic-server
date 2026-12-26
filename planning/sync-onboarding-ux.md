@@ -302,9 +302,11 @@ Flutter has neither: its Get started makes an identity without a verify step.
 Every screen that signs in to the account (the portal's sign-in page and its
 homepage panel, the app's sign-in and restore steps) renders the same
 `AccountSignIn` from `@tomic/service-ui`: Google, passkey, email link. The app
-adds only what the portal cannot do, pasting an agent secret. Native builds that
-cannot hold the account cookie link the device with a code instead. Flutter has
-no account sign-in yet.
+adds only what the portal cannot do, pasting an agent secret. Builds that cannot
+hold the account cookie (native apps, a self-hosted origin) show the email link,
+so someone new can just leave an address, and one button, "Sign in with
+atomic.place", for every other way in. Both open the system browser with a
+device-link code. Flutter has no account sign-in yet.
 
 Signing in to the app with a secret also signs in to the account that identity
 is linked to (`signInAccountWithAgent`, `POST /api/auth/agent`; only a proven
@@ -350,8 +352,10 @@ Developer.
   Cloud Server plan: the vault's allowance there is a Cloud Server entitlement
   (50 GiB, against 100 MB for free Cloud Vault), and quoting it on the vault
   row reads as the vault's own limit. The bar returns at 90% of the quota even
-  when included. Cloud Vault adds a **Manage storage**
-  action in its row actions (subtle, like Restore and Turn off) that opens a
+  when included. Cloud Vault shows only **Back up now** as a
+  button; restore, the backup file, turning off and **Manage storage** sit in
+  its **More options** menu (the apps on their own node have no restore there:
+  they get other devices' changes by themselves). Manage storage opens a
   **dialog** (`VaultStorage`), not a nested card: one stacked bar (Snapshots,
   Change history, Files and images, Other) sized by bytes, a legend with count
   and size per item ("Snapshots · 3 · 21 MB"), and, when the control plane sends
@@ -372,7 +376,9 @@ Developer.
   synced elsewhere are lost, and that the workspace is not touched. Compress and
   Discard cannot free another device's history, because a snapshot only covers
   the devices its author imported; the device rows are the way to remove it.
-  The Flutter app has no storage view yet (no vault code exists there), so it
+  The Flutter app keeps the backups the account has going, and starts one only
+  when its switch is turned on; files wait for wifi (`vault_backup_host.dart`,
+  `VaultBackupRows`). It has no storage view yet, so it
   has no twin for this dialog. Cloud Server, once on, shows
   `CloudServerDetails`: the usage meter with "(see where space goes)", a line
   "N resources · Synced <ago>", and the drive's web address
@@ -402,6 +408,63 @@ Developer.
   outbox (`reportRepeatedCommitFailures`); the page reports only what that does
   not cover (`reportSyncProblem`). Flutter has no equivalent banner.
 
+## Server per drive, and atomic.place, on the Flutter User page (2026-12-24)
+
+Two groups (`ServerSettingsSection`). **Server for {drive}**: the edits of a
+drive go to its own server (`Outbox::drive_server`). **Your devices**: paired
+devices belong to this device, for all drives.
+
+- **"In use" is the server of the open drive** (`driveServer`), which need not be
+  the connected one (`activeServer`). None recorded: said, and nothing is in
+  use. Recorded but not connected: "Not connected", with "Connect".
+- **There is one server session.** A drive kept on another server than the
+  connected one does not sync through it. So opening a drive connects to its
+  server: `AtomicClient.setActiveDrive`, which every switch goes through, calls
+  `connectDriveServer` (`flutter/lib/atomic/drive_server.dart`) in the
+  background. No recorded server changes nothing; one that cannot be reached
+  leaves the old session, and stays the server of the drive. A start resumes on
+  the drive's own server too (`resume_origin`).
+- **Everything that opens a session waits its turn** (`oneSessionAtATime`), and
+  then checks that the drive it was asked for is still open: the bridge always
+  works on the active drive.
+- Connecting for a drive is no pick by the person. `AtomicSession` remembers
+  which servers were picked (`atomic_picked_servers`), so going to another drive
+  and back keeps `atomic_server_chosen` right.
+- Switching a server moves only the open drive. Other drives on the old server
+  wait until they are opened; the card says so when there are any.
+
+The hosted service is one card, first in the group, however many of its
+addresses the device knows. Every other server is captioned "Self-hosted".
+`AtomicServerBackend.hostingProvider` turns this on; an app without it (Medical,
+Buildings) keeps the plain list.
+
+- **Whose server is it.** By address only (`belongsToProvider`: https, on the
+  portal's host or a subdomain), or because the linked account names it. Never
+  by the server's own `/server` answer: servers join the list from public pkarr
+  records, and any of them can claim to be atomic.place.
+- **Hosted, not in use:** accent border, "Recommended", and the one primary
+  button "Switch to atomic.place". An enrollment without data yet counts, and so
+  does a node of it that proved to hold the drive (somebody else's drive, which
+  is in no enrollment here).
+- **Not hosted:** says so up front, with "Set up on atomic.place" (not on iOS),
+  which opens the portal. No price, no switch.
+- **Unknown** (no account linked, portal unreachable): the switch when a node of
+  it is known, else no card.
+- **Switching** (`flutter/lib/atomic/move_drive.dart`): nothing changes when
+  the node does not answer. A node that lacks the drive gets all of it first
+  (`syncDriveToServer`, verified) and is then connected to. On a failure the
+  server that was in use is opened again with its previous `chosen` flag. Only
+  when the drive is already verified on the node and the old server cannot take
+  it back, the node stays in use.
+- "Switch to this" on a self-hosted server connects to it, also when it lacks
+  the drive. The drive then keeps its server until "Sync drive here", on the
+  connected server, puts it there.
+- **Old address.** `https://node1.atomicserver.eu` is `https://node1.atomic.place`
+  (`publicNodeOrigin` in `flutter/lib/atomic/node_origin.dart`,
+  `public_node_origin` in `lib/src/sync/outbox.rs`, `discoverHomeServer.ts`).
+  Dart maps what it saves and reads; the outbox maps stored rows and incoming
+  origins, or a drive chosen under the old name would refuse the new one.
+
 ## This device, data per device, Sync styling (2026-10-20)
 
 Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
@@ -415,6 +478,13 @@ Flutter Sync screen (`flutter/lib/screens/sync_screen.dart`,
   `atomic_lib::host::store_stats`, counted on the async pool, cached 30 s in
   `AppSettingsBackend`) and `device_info()`. Free disk space and the Android
   model are not shown: no plugin for them is a dependency yet.
+- **How each drive syncs** (2026-12-24): the row of the drive in use and the
+  "Other drives" section say it in one line. Source: `atomic_lib::host::drive_sync`,
+  fed by the Iroh dial and accept side and the server catch-up, through the
+  bridge's `background_activity().drives`. "Can't reach" and "did not finish"
+  only follow a real attempt that failed with no success since it began, or a
+  side that said nothing for 130 s. Not fed yet: WebRTC peer links. The
+  data-browser twin has no such lines.
 - **Style tokens** (`SyncGap`, `SyncText`, `SyncTone`, `SyncCard`, `SyncSection`,
   `KeyValueRow`, `SyncRow`, `StatusChip`, `SyncActionButton`): 4/8/12/16/24
   spacing; 15 sp section header, 14 body, 13 caption, 12 chip, 20 title; cards
@@ -486,6 +556,38 @@ another device can create one without a click. It only confirms a choice to
 turn backup on that v0.41.5 or v0.41.6 stored without the account. A
 self-hosted app without any choice stored on the device waits for a click on
 "Turn on".
+
+### Where a new drive goes
+
+`helpers/newDrivePlaces.ts` is the one place that decides this for the web app,
+the desktop app and the page the Flutter app opens for a new drive. The places
+are this device (a browser: unhosted; desktop: the embedded node; Flutter: the
+app's own store) and every known server that is open and takes new drives. A
+managed node is never offered: it refuses drives that are not enrolled.
+
+The first choice is the last one the person made, if still possible. Without
+one: this device on desktop and in Flutter, else the server that serves the
+app, else this device. The server of the drive that is open plays no part. With
+one possible place nothing is asked, unless the expected server gave no answer.
+
+`cloud` is Cloud Server that still has to be turned on. It is offered where the
+app works with an account service (`hasManagedApi`, signed in or not) and that
+service names a price. The drive is made on this device and its Sync page opens;
+the choice itself enrolls nothing. `autoEnroll` there only runs for a drive with
+its own enrollment or its own paid plan, which a new drive never has.
+
+The Flutter app's page asks the app for its servers (`newDriveServers`) and has
+it copy the new drive (`putDriveOnServer`, `new_drive_server.dart`). An app that
+does not know these calls keeps the drive on the device. When the copy fails the
+drive stays on the device and the page says so. The app talks to one server at a
+time, so later changes to a drive on another one wait until the person switches.
+Cloud Server is not offered there: the app has no screen with its price.
+
+`createDrive({ server })` sends the drive to the chosen server without switching
+the store. That server has to accept it before the drive is listed.
+Desktop remembers such a drive's server in `desktopDrive.ts`. Automatic drives
+(welcome, personal, dev) and Flutter's native "New drive" in `atomic_sync_ui`
+do not ask; the latter always creates on the device.
 
 ### Native drive destinations
 

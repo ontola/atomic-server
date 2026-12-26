@@ -32,8 +32,16 @@ import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show shouldAdoptHostedServer;
+    show
+        DriveSyncState,
+        DriveSyncStatus,
+        Translate,
+        sameOrigin,
+        shouldAdoptHostedServer,
+        tEn;
 import 'account_store.dart';
+import 'drive_server.dart';
+import 'node_origin.dart';
 import 'session.dart';
 import '../screens/store_recovery_screen.dart' show StoreRecoveryNotice;
 import 'package:atomic_sync_flutter/bridge/api/simple/agent.dart' as ffi;
@@ -71,8 +79,7 @@ class AtomicClient {
 
   /// [allowCompaction] is false for a start somebody waits for, when a later
   /// open can do it: see `BackgroundSync.compactsTheStore`.
-  static Future<void> openDb(String path,
-      {bool allowCompaction = true}) async {
+  static Future<void> openDb(String path, {bool allowCompaction = true}) async {
     await ffi.openDb(path: path, allowCompaction: allowCompaction);
     dbPath = path;
   }
@@ -94,8 +101,20 @@ class AtomicClient {
       byKind: Map<String, int>.of(a.byKind),
       lastError: a.lastError,
       lastOkMs: a.lastOkMs?.toInt(),
-      directoryLookups:
-          peerSearchStatus()['directory_lookups_last_hour'] as int?,
+      drives: [
+        for (final d in a.drives)
+          DriveSyncStatus(
+            drive: d.drive,
+            state: DriveSyncState.byHostName(d.state),
+            otherSide: d.otherSide,
+            connected: d.connected,
+            received: d.received,
+            expected: d.expected,
+            lastOkMs: d.lastOkMs?.toInt(),
+            retrying: d.retrying,
+            connectToGet: d.connectToGet,
+          ),
+      ],
     );
   }
 
@@ -135,6 +154,17 @@ class AtomicClient {
   static Future<void> clearAgent() => ffi.clearAgent();
 
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
+
+  static Future<({String subject, String secret})?> activeIdentity() async {
+    final agent = await getActiveAgent();
+    return agent == null
+        ? null
+        : (subject: agent.subject, secret: agent.secret);
+  }
+
+  /// Stands for the account the app works as. Another object once `Accounts`
+  /// left it, so that what still runs for it can tell.
+  static Object account = Object();
 
   /// The active agent's profile as JSON `{subject, name, description, emoji?,
   /// imageUrl?, iconFile?}`.
@@ -202,8 +232,19 @@ class AtomicClient {
 
   static String? getActiveDrive() => ffi.getActiveDrive();
 
-  static Future<void> setActiveDrive(String subject) async =>
-      ffi.setActiveDrive(subject: subject);
+  /// Every switch of drive in the app comes through here. The connection to the
+  /// drive's own server follows in the background: it can take many seconds.
+  static Future<void> setActiveDrive(String subject) async {
+    await ffi.setActiveDrive(subject: subject);
+    unawaited(connectDriveServer());
+  }
+
+  /// The server the edits of [drive] go to; null when it has none yet.
+  static String? driveServer(String drive) => ffi.driveServer(drive: drive);
+
+  /// The drives on this device whose server is [serverUrl].
+  static List<String> drivesOnServer(String serverUrl) =>
+      ffi.drivesOnServer(serverUrl: serverUrl);
 
   // ── 4. Resource ──────────────────────────────────────────────────────────
 
@@ -255,9 +296,43 @@ class AtomicClient {
   static Future<void> setTaskDone(String subject, bool done) =>
       assistant.setTaskDone(subject: subject, done: done);
 
+  /// Adds a subtask to the task [parent], synced like any other edit.
+  static Future<void> addSubtask(String parent, String title) =>
+      assistant.addSubtask(parent: parent, title: title);
+
   /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
   static Future<bool> checkOffTask(String subject, String id, int at) =>
       assistant.checkOffTask(subject: subject, id: id, at: at);
+
+  /// Opens a task again for a tap at [at] (ms) on the watch, unless it was done
+  /// after that.
+  static Future<bool> reopenTask(String subject, int at) =>
+      assistant.reopenTask(subject: subject, at: at);
+
+  /// Moves a due date that is still [from] to [to] ('' is no date).
+  static Future<bool> snoozeTask(String subject, String from, String to) =>
+      assistant.snoozeTask(subject: subject, from: from, to: to);
+
+  /// Adds a task said at [at] (ms) on the watch to the person's own drive,
+  /// once per [id]. Throws while that drive is not on this device.
+  static Future<bool> addTask(String text, String id, int at) =>
+      assistant.addTask(text: text, id: id, at: at);
+
+  /// Improves the task that [addTask] made of [text]; "" is no [due] date or
+  /// [repeat]. False when someone changed the task since.
+  static Future<bool> refineTask(String text, String id,
+          {required String title,
+          required String due,
+          required String repeat}) =>
+      assistant.refineTask(
+          text: text, id: id, title: title, due: due, repeat: repeat);
+
+  /// Skips the period of a repeating task that [at] (ms) is in, once per [id].
+  static Future<bool> skipTask(String subject, String id, int at) =>
+      assistant.skipTask(subject: subject, id: id, at: at);
+
+  static Future<bool> undoSkipTask(String subject, String id) =>
+      assistant.undoSkipTask(subject: subject, id: id);
 
   /// The newest interval of the person's Task time table; null without one.
   static Future<TaskTimer?> taskTimer() async =>
@@ -612,7 +687,7 @@ class AtomicClient {
     // The logic lives in the package (HomeServerDiscovery); this keeps the
     // app's log and its default-store connect.
     final discovery = HomeServerDiscovery(
-        resolve: resolve ?? _resolveOrigins,
+        resolve: _publicOrigins(resolve ?? _resolveOrigins),
         verifies: verifies ?? _verifies,
         client: client,
         timeout: timeout);
@@ -638,11 +713,16 @@ class AtomicClient {
     int maxOrigins = 6,
   }) =>
       HomeServerDiscovery(
-              resolve: resolve ?? _resolveOrigins,
+              resolve: _publicOrigins(resolve ?? _resolveOrigins),
               verifies: verifies ?? _verifies,
               client: client,
               timeout: timeout)
           .verifiedOrigins(drive, maxOrigins: maxOrigins);
+
+  /// Records keep earlier announcements: an old name is checked by its new one.
+  static Future<List<String>> Function(String drive) _publicOrigins(
+          Future<List<String>> Function(String drive) resolve) =>
+      (drive) async => publicNodeOrigins(await resolve(drive));
 
   static Future<List<String>> _resolveOrigins(String drive) =>
       ffi.resolveDriveOrigins(drive: drive);
@@ -721,6 +801,10 @@ class AtomicClient {
     }
   }
 
+  /// The person pairs with this device: see [PairBackend.sync]. Not for a
+  /// plain sync.
+  static void choosePeer(String nodeId) => ffi.choosePeer(nodeId: nodeId);
+
   /// Add a peer with optional device name.
   static Future<void> addKnownPeer(String nodeId, [String name = '']) async =>
       ffi.addKnownPeer(nodeId: nodeId, name: name);
@@ -762,17 +846,37 @@ class AtomicClient {
       ffi.syncDriveToServer(serverUrl: serverUrl);
 
   /// Boot / auto-login: load agent, WS sync, fetch drive, optional Iroh discover.
-  /// Returns `ok` or `needs_sync`.
+  /// Returns `ok` or `needs_sync`. A drive with a server of its own is resumed
+  /// there; [serverUrl] is for one that has none.
+  ///
+  /// [switching]: to another account, so [drive] is the one to open whatever
+  /// is open now. Any other resume does nothing once that account was left.
   static Future<String> resumeSession({
     required String serverUrl,
     required String secret,
     String? drive,
+    bool switching = false,
   }) async {
-    final status = await ffi.resumeAppSession(
-      serverUrl: serverUrl,
-      secret: secret,
-      driveHint: drive,
-    );
+    final before = getActiveDrive();
+    final status = await oneSessionAtATime(() async {
+      if (!switching) {
+        if (await AtomicSession.superseded(secret)) return 'needs_sync';
+      }
+      // Another drive can be opened while this waits for its turn.
+      final now = getActiveDrive();
+      final status = await ffi.resumeAppSession(
+        serverUrl: serverUrl,
+        secret: secret,
+        driveHint: switching || now == before ? drive : now,
+      );
+      final active = getActiveDrive();
+      final server = active == null ? null : driveServer(active);
+      if (server != null &&
+          !sameOrigin(server, await AtomicSession.activeServer())) {
+        await AtomicSession.useDriveServer(server);
+      }
+      return status;
+    });
     // No server in use, but known ones (paired with a code, say): the drive is
     // very likely on one of them. Looked for in the background.
     final active = getActiveDrive();
@@ -805,15 +909,15 @@ class AtomicClient {
   }) {
     final running = _knownServerLookup;
     if (running != null) return running;
-    final lookup = _connectKnownServer(
-      drive,
-      activeServer: activeServer,
-      knownServers: knownServers,
-      setActiveServer: setActiveServer,
-      client: client,
-      verifies: verifies,
-      connect: connect,
-    ).whenComplete(() => _knownServerLookup = null);
+    final lookup = oneSessionAtATime(() => _connectKnownServer(
+          drive,
+          activeServer: activeServer,
+          knownServers: knownServers,
+          setActiveServer: setActiveServer,
+          client: client,
+          verifies: verifies,
+          connect: connect,
+        )).whenComplete(() => _knownServerLookup = null);
     return _knownServerLookup = lookup;
   }
 
@@ -866,41 +970,44 @@ class AtomicClient {
     Future<void> Function(String origin)? connect,
     Future<void> Function(String origin)? reconnect,
     Future<void> Function(String origin)? remember,
+    String? Function()? activeDrive,
   }) async {
-    // Not under a known-server lookup that is opening its own session.
-    final running = _knownServerLookup;
-    if (running != null) await running.catchError((Object _) => null);
     final isChosen = serverChosen ?? AtomicSession.serverChosen;
     if (await isChosen()) return null;
     final hosted = await (hostedServer ?? AccountStore.hostedServer)(drive);
     // The person may switch while the account or the server is slow to answer,
-    // so what is in use is read after each wait.
-    final chosen = await isChosen();
-    final current = await (activeServer ?? AtomicSession.activeServer)();
-    if (!shouldAdoptHostedServer(
-        current: current, chosen: chosen, hosted: hosted)) {
-      return null;
-    }
-    try {
-      // The account knows where it hosts this drive, so this may replace an
-      // earlier guess in the store too.
-      await (connect ?? (origin) => _connect(origin, chosen: true))(hosted!);
-    } catch (e) {
-      debugPrint('[home] the account\'s server $hosted: $e');
-      if (current != null && !await isChosen()) {
-        await (reconnect ??
-                (origin) => openWsSync(origin, chosen: false))(current)
-            .catchError((Object e) {
-          debugPrint('[home] reconnecting to $current failed: $e');
-        });
+    // so what is in use is read after each wait. The answer is about [drive].
+    return oneSessionAtATime(() async {
+      if (drive != null && (activeDrive ?? getActiveDrive)() != drive) {
+        return null;
       }
-      return null;
-    }
-    if (await isChosen()) return null;
-    await (remember ??
-        (o) => AtomicSession.setActiveServer(o, chosen: false))(hosted);
-    notifyStoreChanged();
-    return hosted;
+      final chosen = await isChosen();
+      final current = await (activeServer ?? AtomicSession.activeServer)();
+      if (!shouldAdoptHostedServer(
+          current: current, chosen: chosen, hosted: hosted)) {
+        return null;
+      }
+      try {
+        // The account knows where it hosts this drive, so this may replace an
+        // earlier guess in the store too.
+        await (connect ?? (origin) => _connect(origin, chosen: true))(hosted!);
+      } catch (e) {
+        debugPrint('[home] the account\'s server $hosted: $e');
+        if (current != null && !await isChosen()) {
+          await (reconnect ??
+                  (origin) => openWsSync(origin, chosen: false))(current)
+              .catchError((Object e) {
+            debugPrint('[home] reconnecting to $current failed: $e');
+          });
+        }
+        return null;
+      }
+      if (await isChosen()) return null;
+      await (remember ??
+          (o) => AtomicSession.setActiveServer(o, chosen: false))(hosted);
+      notifyStoreChanged();
+      return hosted;
+    });
   }
 
   /// Block until a DB event (changed / destroyed / query membership). Null on timeout.
@@ -1025,36 +1132,51 @@ class PeerSyncResult {
       );
 
   /// What moved, without who: under a "Paired with Polle's iPhone" title.
-  String counts() {
-    String n(int count) => '$count ${count == 1 ? 'resource' : 'resources'}';
-    if (imported > 0 && pushed > 0) return 'Received $imported, sent $pushed';
-    if (imported > 0) return '${n(imported)} received';
-    if (pushed > 0) return '${n(pushed)} sent';
-    return inSync ? 'Already in sync' : 'Nothing to sync';
+  String counts([Translate t = tEn]) {
+    if (imported > 0 && pushed > 0) {
+      return t('Received {received}, sent {sent}',
+          {'received': imported, 'sent': pushed});
+    }
+    if (imported > 0) {
+      return imported == 1
+          ? t('1 resource received')
+          : t('{n} resources received', {'n': imported});
+    }
+    if (pushed > 0) {
+      return pushed == 1
+          ? t('1 resource sent')
+          : t('{n} resources sent', {'n': pushed});
+    }
+    return inSync ? t('Already in sync') : t('Nothing to sync');
   }
 
   /// What happened, as a person would say it.
-  String describe([String? fallbackName]) {
+  String describe([String? fallbackName, Translate t = tEn]) {
     final name = peerName?.isNotEmpty == true ? peerName : fallbackName;
-    final withWhom = name == null ? '' : ' with $name';
+    final args = {'name': name, 'sent': pushed, 'received': imported};
 
+    if (name == null) {
+      if (imported > 0 && pushed > 0) {
+        return t('Synced: sent {sent}, received {received}', args);
+      }
+      if (pushed == 1) return t('Sent 1 resource');
+      if (pushed > 1) return t('Sent {sent} resources', args);
+      if (imported == 1) return t('Received 1 resource');
+      if (imported > 1) return t('Received {received} resources', args);
+      return inSync ? t('Already in sync') : t('Nothing to sync');
+    }
     if (imported > 0 && pushed > 0) {
-      return 'Synced$withWhom — sent $pushed, received $imported';
+      return t('Synced with {name}: sent {sent}, received {received}', args);
     }
-
-    if (pushed > 0) {
-      return 'Sent $pushed ${pushed == 1 ? 'resource' : 'resources'}$withWhom';
+    if (pushed == 1) return t('Sent 1 resource with {name}', args);
+    if (pushed > 1) return t('Sent {sent} resources with {name}', args);
+    if (imported == 1) return t('Received 1 resource with {name}', args);
+    if (imported > 1) {
+      return t('Received {received} resources with {name}', args);
     }
-
-    if (imported > 0) {
-      return 'Received $imported ${imported == 1 ? 'resource' : 'resources'}$withWhom';
-    }
-
-    if (inSync) {
-      return 'Already in sync$withWhom';
-    }
-
-    return 'Nothing to sync$withWhom';
+    return inSync
+        ? t('Already in sync with {name}', args)
+        : t('Nothing to sync with {name}', args);
   }
 }
 

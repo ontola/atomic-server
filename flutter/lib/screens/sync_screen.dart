@@ -1,6 +1,9 @@
 import 'dart:async';
 
+import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
+    show VaultBackup, VaultBackupRows;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -22,15 +25,16 @@ import 'package:atomic_chat/atomic_chat.dart'
         BackgroundActivity,
         BackgroundState,
         showFeedbackDialog,
-        timeAgo,
         ToastScope;
 
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
 import '../atomic/background_sync.dart';
 import '../atomic/device_data.dart';
+import '../atomic/network_meter.dart';
 import '../atomic/session.dart';
 import '../atomic/settings_backend.dart';
+import '../atomic/vault_backup_host.dart';
 import 'ai_settings_screen.dart';
 import 'edit_profile_screen.dart';
 import 'login_screen.dart';
@@ -38,29 +42,33 @@ import 'login_screen.dart';
 /// Where the Storage row's expanded state is kept.
 const _storageExpandedKey = 'sync_storage_expanded';
 
-/// What the app does in the background; counts only while it is shown.
+/// What the app does in the background that no drive's status shows, and why
+/// something failed. The text is a sentence that ends with what to do, so it
+/// wraps; a tap copies a failure.
 class _BackgroundActivityRow extends StatelessWidget {
-  const _BackgroundActivityRow();
+  const _BackgroundActivityRow(this.text, {required this.problem});
+
+  final String text;
+  final bool problem;
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<BackgroundState>(
-        valueListenable: BackgroundActivity.instance,
-        builder: (context, activity, _) => shared.KeyValueRow(
-          key: const Key('background-activity-row'),
-          label: 'Background activity',
-          value: activity.summary,
-          // The reason ends with what to do: never cut off.
-          stacked: activity.problem,
-          // A failure's text is copied with a tap.
-          copy: activity.problem ? activity.lastError : null,
-          copyLabel: 'Error',
-          icon: activity.busy
-              ? Icons.sync
-              : activity.problem
-                  ? Icons.sync_problem
-                  : Icons.check_circle_outline,
-        ),
-      );
+  Widget build(BuildContext context) {
+    final t = shared.tOf(context);
+    return shared.KeyValueRow(
+      key: const Key('background-activity-row'),
+      label: problem ? t('Sync problem') : t('Background activity'),
+      value: _shown(t),
+      stacked: true,
+      copy: problem ? text : null,
+      copyLabel: t('Error'),
+      icon: problem ? Icons.sync_problem : Icons.sync,
+    );
+  }
+
+  /// [text] is kept in English (it is compared to see whether it changed).
+  String _shown(shared.Translate t) => [
+        for (final part in text.split(' · ')) shared.shownError(t, part),
+      ].join(' · ');
 }
 
 /// The switch for syncing while the app is closed (Android and iOS).
@@ -91,15 +99,19 @@ class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
   }
 
   @override
-  Widget build(BuildContext context) => shared.KeyValueRow(
-        key: const Key('background-sync-row'),
-        label: 'Sync in the background',
-        subtitle: 'Keeps this device up to date when the app is closed. '
-            'Your phone decides when it runs.',
-        icon: Icons.sync,
-        onTap: () => _set(!_enabled),
-        trailing: Switch(value: _enabled, onChanged: _set),
-      );
+  Widget build(BuildContext context) {
+    final t = shared.tOf(context);
+    return shared.KeyValueRow(
+      key: const Key('background-sync-row'),
+      label: t('Sync in the background'),
+      subtitle: t('Keeps this device up to date when the app is closed. '
+          'Your phone decides when it runs.'),
+      stacked: true,
+      icon: Icons.sync,
+      onTap: () => _set(!_enabled),
+      trailing: Switch(value: _enabled, onChanged: _set),
+    );
+  }
 }
 
 /// In the system browser: it is where the emailed sign-in link will open, and
@@ -107,7 +119,9 @@ class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
 Future<void> _openInBrowser(BuildContext context, Uri url) async {
   final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
   if (!opened && context.mounted) {
-    shared.showErrorSnack(context, 'Could not open the browser: ${url.host}');
+    final t = shared.tOf(context);
+    shared.showErrorSnack(
+        context, '${t('Could not open the browser')}: ${url.host}');
   }
 }
 
@@ -130,6 +144,39 @@ Future<void> editOwnProfile(Future<void> Function(Widget page) push) async {
       save: backend.saveProfile,
       pickPicture: backend.pickProfilePicture,
       editName: true));
+}
+
+/// Opens the portal already signed in as the agent, so the person does not
+/// meet a second login; without a cookie it opens as it always did.
+Future<void> _openPortal(
+  BuildContext context,
+  Uri portal, {
+  Future<String?> Function(Uri portal)? portalCookie,
+  Widget Function(ResourceWebView page)? portalPage,
+}) async {
+  final url = shared.AtomicAccountClient.portalDrivesUrl(portal);
+  String? cookie;
+  try {
+    cookie = await (portalCookie ?? AccountStore.portalCookie)(url);
+  } catch (_) {
+    cookie = null;
+  }
+  if (!context.mounted) return;
+  final page = ResourceWebView(
+    api: AtomicAssistantApi(),
+    subject: url.toString(),
+    url: url.toString(),
+    title: url.host,
+    keepOnHost: true,
+    injectCss: portalChromeCss,
+    cookies: [
+      if (cookie != null && cookie.isNotEmpty)
+        WebViewCookie(name: 'session_token', value: cookie, domain: url.host),
+    ],
+  );
+  await Navigator.of(context).push(MaterialPageRoute<void>(
+    builder: (_) => portalPage?.call(page) ?? page,
+  ));
 }
 
 /// Hides the portal's own top bar: the app already has its own.
@@ -158,6 +205,10 @@ class SyncScreen extends StatefulWidget {
   /// by default.
   final Future<String?> Function(Uri portal)? portalCookie;
 
+  /// The running Cloud Vault backup; the app's own by default.
+  @visibleForTesting
+  final ValueListenable<VaultBackup?>? vaultBackup;
+
   /// Test seam for the page the agent profile opens in.
   @visibleForTesting
   final Widget Function(String subject)? profilePage;
@@ -171,14 +222,9 @@ class SyncScreen extends StatefulWidget {
   @visibleForTesting
   final Widget Function(ResourceWebView page)? portalPage;
 
-  /// Tells the app that another account was signed in, so it shows that
-  /// account's drives.
-  final VoidCallback? onSignedInAsOther;
-
-  /// Test seam for the sign-in screen the "Sign in to another account" entry
-  /// opens (it gets the callback for the signed-in app).
+  /// Test seam for the sign-in screen "Add account" opens.
   @visibleForTesting
-  final Widget Function(VoidCallback onLoggedIn)? signInPage;
+  final WidgetBuilder? signInPage;
 
   /// Called once this device's identity and data are gone; the app then has
   /// nothing left to show.
@@ -198,7 +244,6 @@ class SyncScreen extends StatefulWidget {
     this.onDeviceDataRemoved,
     this.removeDeviceData,
     this.requestDeletion,
-    this.onSignedInAsOther,
     this.signInPage,
     this.backend,
     this.loadAccount,
@@ -207,6 +252,7 @@ class SyncScreen extends StatefulWidget {
     this.loadUsage,
     this.loadModels,
     this.portalCookie,
+    this.vaultBackup,
     this.portalPage,
     this.profilePage,
     this.storagePage,
@@ -217,26 +263,65 @@ class SyncScreen extends StatefulWidget {
 }
 
 class _SyncScreenState extends State<SyncScreen> {
+  shared.Translate get t => shared.tOf(context);
+
   late final shared.AtomicSettingsBackend _backend =
       widget.backend ?? AppSettingsBackend();
   final _activity = BackgroundActivity.instance;
   late bool _syncingDrives;
+  late List<shared.DriveSyncStatus> _drives;
+
+  /// The Background activity row; null hides it.
+  String? _work;
+  bool _problem = false;
+  Timer? _workTimer;
 
   @override
   void initState() {
     super.initState();
     _activity.start();
     _syncingDrives = _activity.value.syncingDrives;
+    _drives = _activity.value.drives;
     _activity.addListener(_syncChanged);
+    _workChanged();
   }
 
   void _syncChanged() {
-    final syncing = _activity.value.syncingDrives;
-    if (syncing != _syncingDrives) setState(() => _syncingDrives = syncing);
+    final BackgroundState(:syncingDrives, :drives) = _activity.value;
+    if (syncingDrives != _syncingDrives || !listEquals(drives, _drives)) {
+      setState(() {
+        _syncingDrives = syncingDrives;
+        _drives = drives;
+      });
+    }
+    _workChanged();
+  }
+
+  /// Most work takes a moment: a row that came and went with each picture
+  /// would keep moving the page. It comes after two seconds of work.
+  void _workChanged() {
+    final work = _activity.value.otherWork;
+    final problem = _activity.value.problem;
+    if (work == null || problem || _work != null) {
+      _workTimer?.cancel();
+      _workTimer = null;
+      if (work != _work || problem != _problem) {
+        setState(() {
+          _work = work;
+          _problem = problem;
+        });
+      }
+    } else {
+      _workTimer ??= Timer(const Duration(seconds: 2), () {
+        _workTimer = null;
+        if (mounted) setState(() => _work = _activity.value.otherWork);
+      });
+    }
   }
 
   @override
   void dispose() {
+    _workTimer?.cancel();
     _activity.removeListener(_syncChanged);
     _activity.stop();
     super.dispose();
@@ -258,10 +343,10 @@ class _SyncScreenState extends State<SyncScreen> {
         builder: (_) =>
             widget.profilePage?.call(agent.subject) ??
             openResourceView(
-              api: const AtomicAssistantApi(),
+              api: AtomicAssistantApi(),
               drive: drive,
               subject: agent.subject,
-              title: (agent.name?.isNotEmpty ?? false) ? agent.name! : 'You',
+              title: (agent.name?.isNotEmpty ?? false) ? agent.name! : t('You'),
             ),
       ));
     }
@@ -295,9 +380,9 @@ class _SyncScreenState extends State<SyncScreen> {
   void _openSettings() {
     final drive = _backend.getActiveDrive() ?? '';
     Widget build(BuildContext _) => ResourceView(
-        api: const AtomicAssistantApi(),
+        api: AtomicAssistantApi(),
         drive: drive,
-        title: 'Settings',
+        title: t('Settings'),
         path: '/app/settings');
     openFromList<void>(context, build, subject: '$drive#settings');
   }
@@ -305,41 +390,20 @@ class _SyncScreenState extends State<SyncScreen> {
   /// The web app's storage page for [drive], in the shell's detail pane next
   /// to the list, else pushed with the native app bar.
   void _openStorage(String drive, String name) {
-    final title = 'Storage · $name';
+    final title = '${t('Storage')} · $name';
     Widget build(BuildContext _) =>
         widget.storagePage?.call(drive, title) ??
         ResourceView(
-            api: const AtomicAssistantApi(),
+            api: AtomicAssistantApi(),
             drive: drive,
             title: title,
             path: '/app/storage?drive=${Uri.encodeComponent(drive)}');
     openFromList<void>(context, build, subject: '$drive#storage');
   }
 
-  /// The login screen's sign-in options, on top of this one. It comes back
-  /// with the names of the drives of the account signed in before that came
-  /// along. Resolves true when the panel has to reload.
-  Future<bool> _signInAsOther(BuildContext context) async {
-    final onLoggedIn = widget.onSignedInAsOther ?? () {};
-    // Taken before leaving: showing the app as the other account may rebuild
-    // this screen, and the line still has to be said.
-    final toasts = ToastScope.maybeOf(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final brought =
-        await Navigator.of(context).push<List<String>>(MaterialPageRoute(
-      builder: (_) =>
-          widget.signInPage?.call(onLoggedIn) ??
-          LoginScreen(switchAccount: true, onLoggedIn: onLoggedIn),
-    ));
-    if (brought != null && brought.isNotEmpty) {
-      final message = broughtAlongMessage(brought);
-      if (toasts != null) {
-        toasts.show('signed-in-as-other', message, icon: Icons.check);
-      } else {
-        messenger?.showSnackBar(SnackBar(content: Text(message)));
-      }
-    }
-    return brought != null;
+  Future<bool> _addAccount(BuildContext context) async {
+    await addAccount(context, signInPage: widget.signInPage);
+    return true;
   }
 
   @override
@@ -351,20 +415,20 @@ class _SyncScreenState extends State<SyncScreen> {
       // The user panel: the page is about you and your devices; the web
       // app's settings are one tap away (and nowhere else in the app).
       appBar: AppTopBar(
-        title: 'User',
+        title: t('User'),
         actions: [
           IconButton(
             key: const ValueKey('sync-feedback'),
-            tooltip: 'Send feedback',
+            tooltip: t('Send feedback'),
             onPressed: () => showFeedbackDialog(context,
-                api: const AtomicAssistantApi(), source: 'user-page'),
+                api: AtomicAssistantApi(), source: 'user-page'),
             icon: const Icon(Icons.feedback_outlined),
           ),
           TextButton.icon(
             key: const ValueKey('sync-open-settings'),
             onPressed: _openSettings,
             icon: const Icon(Icons.settings_outlined, size: 20),
-            label: const Text('Settings'),
+            label: Text(t('Settings')),
           ),
           const SizedBox(width: 8),
         ],
@@ -376,15 +440,22 @@ class _SyncScreenState extends State<SyncScreen> {
                 key: ValueKey(shell?.drive.value),
                 backend: _backend,
                 syncingDrives: _syncingDrives,
+                driveSync: _drives,
                 openDrives: shell == null
                     ? null
                     : () => shell.openHomeSection(HomeSection.drives),
                 avatarBuilder: (agent, radius) =>
                     agentAvatar(agent, radius: radius),
                 openProfile: _openProfile,
-                signInAsOther: _signInAsOther,
-                onSignedOut: () => Navigator.of(context).pop(true),
+                addAccount: _addAccount,
+                // The app starts over by itself (`Accounts.changes`).
+                onSignedOut: () {},
                 onCopied: _copied,
+                openHostingProvider: mayLinkToPurchases
+                    ? (provider) => _openPortal(context, provider,
+                        portalCookie: widget.portalCookie,
+                        portalPage: widget.portalPage)
+                    : null,
                 accountBuilder: (context, info) => Column(children: [
                   _AccountSection(
                     backend: _backend,
@@ -396,16 +467,18 @@ class _SyncScreenState extends State<SyncScreen> {
                     loadModels: widget.loadModels,
                     portalCookie: widget.portalCookie,
                     portalPage: widget.portalPage,
+                    vaultBackup: widget.vaultBackup ??
+                        VaultBackupHost.instance.service,
                     deleteAccount: _deleteAccount,
                   ),
-                  shared.SyncSection(title: 'Privacy', children: [
+                  shared.SyncSection(title: t('Privacy'), children: [
                     shared.SyncRow(
                       key: const Key('blocked-people'),
                       icon: Icons.block,
-                      title: shared.tOf(context)('Blocked people'),
+                      title: t('Blocked people'),
                       onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                              builder: (_) => const BlockedPeopleScreen(
+                              builder: (_) => BlockedPeopleScreen(
                                   api: AtomicAssistantApi()))),
                     ),
                     // Also for the identity the app made by itself, without
@@ -415,7 +488,7 @@ class _SyncScreenState extends State<SyncScreen> {
                         key: const Key('remove-device-data'),
                         icon: Icons.phonelink_erase,
                         destructive: true,
-                        title: shared.tOf(context)("Remove this device's data"),
+                        title: t("Remove this device's data"),
                         onTap: _removeDeviceData,
                       ),
                   ]),
@@ -429,7 +502,8 @@ class _SyncScreenState extends State<SyncScreen> {
                   onRename: info.rename,
                   onOpenStorage: _openStorage,
                   extraRows: [
-                    const _BackgroundActivityRow(),
+                    if (_work case final work?)
+                      _BackgroundActivityRow(work, problem: _problem),
                     if (BackgroundSync.supported) const _BackgroundSyncRow(),
                   ],
                   loadExpanded: () async =>
@@ -483,9 +557,11 @@ class _AccountSection extends StatefulWidget {
   final Future<String?> Function(Uri portal)? portalCookie;
   final Widget Function(ResourceWebView page)? portalPage;
   final void Function(AccountSummary account) deleteAccount;
+  final ValueListenable<VaultBackup?> vaultBackup;
 
   const _AccountSection({
     required this.deleteAccount,
+    required this.vaultBackup,
     required this.backend,
     required this.info,
     this.loadAccount,
@@ -502,6 +578,8 @@ class _AccountSection extends StatefulWidget {
 }
 
 class _AccountSectionState extends State<_AccountSection> {
+  shared.Translate get t => shared.tOf(context);
+
   AccountSummary? _account;
   String? _accountError;
 
@@ -587,43 +665,20 @@ class _AccountSectionState extends State<_AccountSection> {
   Widget get _aiSettingsRow => shared.SyncRow(
         key: const Key('ai-settings-row'),
         icon: Icons.auto_awesome_outlined,
-        title: 'AI settings',
-        subtitle: 'Provider, credits, model and usage',
+        title: t('AI settings'),
+        subtitle: t('Provider, credits, model and usage'),
         onTap: _openAiSettings,
       );
 
   void _fail(String what, Object e) =>
       shared.showErrorSnack(context, '$what: $e');
 
-  /// Opens the portal already signed in as the agent, so the person does not
-  /// meet a second login; without a cookie it opens as it always did.
-  Future<void> _openPortal(Uri portal) async {
-    final url = shared.AtomicAccountClient.portalDrivesUrl(portal);
+  Future<void> _manage(Uri portal) async {
     if (_openingPortal) return;
     setState(() => _openingPortal = true);
-    String? cookie;
-    try {
-      cookie = await (widget.portalCookie ?? AccountStore.portalCookie)(url);
-    } catch (_) {
-      cookie = null;
-    }
-    if (!mounted) return;
-    setState(() => _openingPortal = false);
-    final page = ResourceWebView(
-      api: const AtomicAssistantApi(),
-      subject: url.toString(),
-      url: url.toString(),
-      title: url.host,
-      keepOnHost: true,
-      injectCss: portalChromeCss,
-      cookies: [
-        if (cookie != null && cookie.isNotEmpty)
-          WebViewCookie(name: 'session_token', value: cookie, domain: url.host),
-      ],
-    );
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => widget.portalPage?.call(page) ?? page,
-    ));
+    await _openPortal(context, portal,
+        portalCookie: widget.portalCookie, portalPage: widget.portalPage);
+    if (mounted) setState(() => _openingPortal = false);
   }
 
   Future<void> _link(String portal) async {
@@ -646,7 +701,7 @@ class _AccountSectionState extends State<_AccountSection> {
       }
       await _loadAccount();
     } catch (e) {
-      if (mounted) _fail('Could not link the account', e);
+      if (mounted) _fail(t('Could not link the account'), e);
     }
   }
 
@@ -670,14 +725,14 @@ class _AccountSectionState extends State<_AccountSection> {
   Widget _account_(shared.AppColors c) {
     final account = _account;
     if (account == null) {
-      return shared.SyncSection(title: 'Account', children: [
+      return shared.SyncSection(title: t('Account'), children: [
         shared.SyncRow(
           icon: Icons.error_outline,
           iconColor: c.alert,
-          title: 'Could not read your account',
+          title: t('Could not read your account'),
           subtitle: '',
           trailing:
-              shared.SyncTextAction(label: 'Retry', onPressed: _loadAccount),
+              shared.SyncTextAction(label: t('Retry'), onPressed: _loadAccount),
         ),
         if (_accountError != null)
           Padding(
@@ -689,28 +744,46 @@ class _AccountSectionState extends State<_AccountSection> {
     }
     final vault = account.vault;
     final server = account.server;
-    return shared.SyncSection(title: 'Account', children: [
+    return shared.SyncSection(title: t('Account'), children: [
       shared.SyncRow(
         icon: Icons.alternate_email,
         title: account.address,
         subtitle: account.portal.host,
       ),
-      shared.SyncRow(
-        icon: Icons.shield_outlined,
-        title: 'Cloud Vault',
-        subtitle: !account.vaultKnown
-            ? 'Status unavailable'
-            : vault == null
-                ? 'Off for ${_driveLabel()}'
-                : _vaultLine(vault),
+      ValueListenableBuilder<VaultBackup?>(
+        valueListenable: widget.vaultBackup,
+        builder: (context, backup, _) {
+          final line = !account.vaultKnown
+              ? t('Status unavailable')
+              : vault == null
+                  ? t('Off for {drive}', {'drive': _driveLabel()})
+                  : _vaultLine(vault);
+          final drive = widget.info.activeDrive;
+          return backup == null || drive == null
+              ? shared.SyncRow(
+                  icon: Icons.shield_outlined,
+                  title: 'Cloud Vault',
+                  subtitle: line,
+                )
+              : VaultBackupRows(
+                  backup: backup,
+                  drive: drive,
+                  otherwise: line,
+                  filesOnlyOnWifi: networkCanBeMetered
+                      ? VaultBackupHost.instance.filesOnlyOnWifi
+                      : null,
+                  onFilesOnlyOnWifi:
+                      VaultBackupHost.instance.setFilesOnlyOnWifi,
+                );
+        },
       ),
       shared.SyncRow(
         icon: Icons.cloud_outlined,
         title: 'Cloud Server',
         subtitle: !account.serverKnown
-            ? 'Status unavailable'
+            ? t('Status unavailable')
             : server == null
-                ? 'Off for ${_driveLabel()}'
+                ? t('Off for {drive}', {'drive': _driveLabel()})
                 : _serverLine(server),
       ),
       _aiSettingsRow,
@@ -718,14 +791,14 @@ class _AccountSectionState extends State<_AccountSection> {
       if (mayLinkToPurchases)
         shared.SyncRow(
           icon: Icons.open_in_new,
-          title: 'Manage in the portal',
+          title: t('Manage in the portal'),
           trailing: _openingPortal ? const shared.SyncSpinner() : null,
-          onTap: () => _openPortal(account.portal),
+          onTap: () => _manage(account.portal),
         ),
       shared.SyncRow(
         icon: Icons.link_off,
         iconColor: c.textSecondary,
-        title: 'Unlink this device',
+        title: t('Unlink this device'),
         onTap: _unlink,
       ),
       // On every platform: on iOS there is no link to the portal.
@@ -733,16 +806,16 @@ class _AccountSectionState extends State<_AccountSection> {
         key: const Key('delete-account'),
         icon: Icons.delete_outline,
         destructive: true,
-        title: shared.tOf(context)('Delete account'),
+        title: t('Delete account'),
         onTap: () => widget.deleteAccount(account),
       ),
     ]);
   }
 
   String _enrollmentStatus(Map<String, dynamic> row) => switch (row['status']) {
-        'Active' || null => 'On',
+        'Active' || null => t('On'),
         String status => status,
-        _ => 'Status unavailable',
+        _ => t('Status unavailable'),
       };
 
   String _vaultLine(Map<String, dynamic> vault) {
@@ -751,7 +824,11 @@ class _AccountSectionState extends State<_AccountSection> {
     return [
       _enrollmentStatus(vault),
       if (last is num && last > 0)
-        'last backup ${timeAgo(last.toInt() > 100000000000 ? last.toInt() : last.toInt() * 1000)}',
+        t('last backup {ago}', {
+          'ago': shared.relativeTime(
+              last.toInt() > 100000000000 ? last.toInt() : last.toInt() * 1000,
+              t),
+        }),
       if (used is num) shared.formatBytes(used.toInt()),
     ].join(' · ');
   }
@@ -764,30 +841,43 @@ class _AccountSectionState extends State<_AccountSection> {
     return [
       _enrollmentStatus(server),
       if (origin is String && origin.isNotEmpty) Uri.parse(origin).host,
-      if (count is num) '${count.toInt()} resources',
+      if (count is num)
+        count.toInt() == 1
+            ? t('1 resource')
+            : t('{n} resources', {'n': count.toInt()}),
       if (bytes > 0) shared.formatBytes(bytes.toInt()),
     ].join(' · ');
   }
 
   Widget _linkRow(shared.AppColors c, String portal) =>
-      shared.SyncSection(title: 'Account', children: [
+      shared.SyncSection(title: t('Account'), children: [
         shared.SyncRow(
           icon: Icons.link,
-          title: 'Link your account',
-          subtitle:
-              'Show Cloud Vault and Cloud Server from ${Uri.tryParse(portal)?.host ?? portal}',
+          title: t('Link your account'),
+          subtitle: t('Show Cloud Vault and Cloud Server from {provider}',
+              {'provider': Uri.tryParse(portal)?.host ?? portal}),
           onTap: () => _link(portal),
         ),
         _aiSettingsRow,
       ]);
 }
 
-/// The line after signing in as another account: which drives of the one
-/// before are in this account now.
-String broughtAlongMessage(List<String> names) {
-  final quoted = [for (final n in names) '"$n"'];
+/// The line after a guest signed in to their account: which of the guest's
+/// drives are in this account now.
+String broughtAlongMessage(List<String> names,
+    [shared.Translate t = shared.tEn]) {
+  final quoted = [for (final n in names) '"${shared.shownDriveName(t, n)}"'];
   final list = quoted.length == 1
       ? quoted.single
-      : '${quoted.sublist(0, quoted.length - 1).join(', ')} and ${quoted.last}';
-  return 'Added to your account: $list.';
+      : '${quoted.sublist(0, quoted.length - 1).join(', ')} ${t('and')} '
+          '${quoted.last}';
+  return t('Added to your account: {names}.', {'names': list});
 }
+
+/// "Add account": the login screen's sign-in options, on top of this screen.
+/// With another account the app starts over ([Accounts.changes]).
+Future<void> addAccount(BuildContext context, {WidgetBuilder? signInPage}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: signInPage ??
+          (_) => LoginScreen(addAccount: true, onLoggedIn: () {}),
+    ));

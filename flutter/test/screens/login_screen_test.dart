@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/get_started.dart';
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
@@ -241,6 +242,28 @@ void main() {
     });
   });
 
+  testWidgets('says that nobody was signed in, not that a sign-in was lost',
+      (tester) async {
+    AtomicSession.resetForTest();
+    addTearDown(AtomicSession.resetForTest);
+    var none = 0;
+    Future<void> start() => tester.pumpWidget(MaterialApp(
+          key: UniqueKey(),
+          theme: ThemeData(extensions: const [AppColors.light]),
+          home: LoginScreen(onLoggedIn: () {}, onNoSession: () => none++),
+        ));
+    await start();
+    await tester.pumpAndSettle();
+    expect(none, 1);
+
+    SharedPreferences.setMockInitialValues(
+        {'atomic_server_url': 'https://atomic.place'});
+    await start();
+    await tester.pumpAndSettle();
+    expect(AtomicSession.lastLoadProblem, SecretProblem.missing);
+    expect(none, 1);
+  });
+
   testWidgets('the welcome screen shows the wordmark, not the brush icon',
       (tester) async {
     await tester.pumpWidget(_app());
@@ -301,7 +324,7 @@ void main() {
       await tester.tap(find.text('Get started'));
       await tester.pump();
       // While it works: one calm screen, nothing to fill in.
-      expect(find.text('Setting up your workspace\u2026'), findsOneWidget);
+      expect(find.text('Setting up your drive\u2026'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(events, isEmpty);
 
@@ -340,7 +363,7 @@ void main() {
       await tester.pump();
       await tester.binding.handlePopRoute();
       await tester.pump();
-      expect(find.text('Setting up your workspace\u2026'), findsOneWidget);
+      expect(find.text('Setting up your drive\u2026'), findsOneWidget);
       gate.complete(const NewIdentity(personalDrive: 'p', drive: 'p'));
       await tester.pump(const Duration(milliseconds: 300));
     });
@@ -636,7 +659,7 @@ void main() {
         final seen = await openSignIn(tester);
         await tester.enterText(
             find.byKey(const ValueKey('signin-secret')), text);
-        await tester.tap(find.text('Sign In'));
+        await tester.tap(find.text('Sign in'));
         // Signed in, the screen keeps its spinner until the app replaces
         // it, so it never settles.
         await tester.pump();
@@ -680,7 +703,7 @@ void main() {
       ]) {
         await tester.enterText(
             find.byKey(const ValueKey('signin-secret')), text);
-        await tester.tap(find.text('Sign In'));
+        await tester.tap(find.text('Sign in'));
         await tester.pumpAndSettle();
         expect(find.textContaining(says), findsOneWidget, reason: text);
       }

@@ -119,18 +119,33 @@ export async function buildAgentLinkProof(
 
 /** The agent the account is linked to, or null: none, no session, no support, or an error. */
 export async function getAgentLink(): Promise<ManagedAgentLink | null> {
-  try {
-    const response = await managedFetch('/agent-link', {});
-
-    if (!response.ok) return null;
-
-    return ((await response.json()) as ManagedAgentLink | null) ?? null;
-  } catch {
-    return null;
-  }
+  return readAgentLink().catch(() => null);
 }
 
-async function link(agent: Agent, subject: string): Promise<AgentLinkOutcome> {
+/** Like `getAgentLink`, but throws when the account service could not say. */
+export async function readAgentLink(): Promise<ManagedAgentLink | null> {
+  const response = await managedFetch('/agent-link', {});
+
+  // A service without agent links. A session that just ended (401) is not an
+  // account without one, so it throws like any other failure.
+  if (response.status === 404 || response.status === 204) return null;
+  if (!response.ok) throw new Error('Could not load the account identity.');
+
+  const answer = (await response.json()) as ManagedAgentLink | null;
+  if (answer === null) return null;
+
+  if (!answer.agent_subject) {
+    throw new Error('The account service sent no identity it could name.');
+  }
+
+  return answer;
+}
+
+async function link(
+  agent: Agent,
+  subject: string,
+  replace: boolean,
+): Promise<AgentLinkOutcome> {
   const current = await managedFetch('/agent-link', {});
 
   if (current.status === 404) return 'unsupported';
@@ -172,7 +187,7 @@ async function link(agent: Agent, subject: string): Promise<AgentLinkOutcome> {
   const response = await managedFetch('/agent-link', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(proof),
+    body: JSON.stringify({ ...proof, replace }),
   });
 
   if (response.ok) return 'linked';
@@ -189,20 +204,22 @@ async function link(agent: Agent, subject: string): Promise<AgentLinkOutcome> {
   return 'failed';
 }
 
+const RETRY_AFTER_MS = 60_000;
 const attempts = new Map<string, Promise<AgentLinkOutcome>>();
 
 /**
- * Link `agent` to the signed-in account. Best-effort, and tried once per app
- * session for each account and agent: a failure waits for the next load
- * rather than repeating on every navigation. Never throws, so callers can
+ * Link `agent` to the signed-in account. Best-effort, and answered once per app
+ * session for each account and agent: a failure is tried again after a minute,
+ * rather than on every navigation. Never throws, so callers can
  * fire and forget.
  *
- * A link replaces the account's previous one, so callers pass the agent the
- * account has adopted: the identity reconcile gate does, once it has
- * converged.
+ * Callers pass the agent the account has adopted: the identity reconcile gate
+ * does, once it has converged. `replace` takes the link from another agent the
+ * account has; without it the account keeps that one.
  */
 export async function linkAgentToAccount(
   agent: Agent | undefined,
+  replace = false,
 ): Promise<AgentLinkOutcome> {
   const subject = agent?.subject;
 
@@ -212,18 +229,25 @@ export async function linkAgentToAccount(
 
   if (!account) return 'skipped';
 
-  const key = `${account.email}\n${keyOf(subject) ?? subject}`;
+  const key = `${account.email}\n${keyOf(subject) ?? subject}\n${replace}`;
   const pending = attempts.get(key);
 
   if (pending) return pending;
 
-  const attempt = link(agent, subject)
+  const attempt = link(agent, subject, replace)
     // Offline, or an answer that is not JSON (an older control plane serves
-    // its own app for paths it does not know): try on the next load.
+    // its own app for paths it does not know): try again later.
     .catch((): AgentLinkOutcome => 'failed')
     .then(outcome => {
       // The session ended while linking. A new sign-in should try again.
       if (outcome === 'skipped') attempts.delete(key);
+
+      // Someone can press "Try again" at once; what runs by itself on every
+      // navigation waits a little.
+      if (outcome === 'failed') {
+        if (replace) attempts.delete(key);
+        else setTimeout(() => attempts.delete(key), RETRY_AFTER_MS);
+      }
 
       return outcome;
     });

@@ -10,7 +10,11 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         HoldFanItem,
         HoldMenuStyle,
         SectionHeaderStyle,
-        shortId;
+        Translate,
+        shortId,
+        shownDriveName,
+        tEn,
+        tOf;
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,7 +26,9 @@ import 'resource_row.dart';
 import 'row_leading.dart';
 import 'sidebar_metrics.dart';
 
-String driveTitle(DriveInfo d) => d.name.isEmpty ? 'Untitled drive' : d.name;
+/// A drive's name as shown.
+String driveTitle(DriveInfo d, [Translate t = tEn]) =>
+    d.name.isEmpty ? t('Untitled drive') : shownDriveName(t, d.name);
 
 /// A drive's avatar: its picture or emoji, else a folder.
 class DriveAvatar extends StatelessWidget {
@@ -104,13 +110,14 @@ class CurrentDriveHeader extends StatelessWidget {
       this.onNew});
 
   List<HoldFanItem<VoidCallback>> _holdItems(BuildContext context) {
+    final t = tOf(context);
     final actions = <HoldFanItem<VoidCallback>>[
       if (onList case final list?)
-        HoldFanItem('List all drives', list, icon: Icons.list),
+        HoldFanItem(t('List all drives'), list, icon: Icons.list),
       if (onSearch case final search?)
-        HoldFanItem('Search drives', search, icon: Icons.search),
+        HoldFanItem(t('Search drives'), search, icon: Icons.search),
       if (onNew case final create?)
-        HoldFanItem('New drive', create, icon: Icons.add),
+        HoldFanItem(t('New drive'), create, icon: Icons.add),
     ];
     final pick = onPick;
     if (pick == null || recent.isEmpty) return actions;
@@ -125,14 +132,15 @@ class CurrentDriveHeader extends StatelessWidget {
     final others = recent.where((d) => driveKeyOf(d.subject) != current);
     return [
       for (final d in others.take(count))
-        HoldFanItem(driveTitle(d), () => pick(d),
+        HoldFanItem(driveTitle(d, t), () => pick(d),
             emoji: d.emoji, icon: d.emoji == null ? driveIcon : null),
       ...actions,
     ];
   }
 
   /// [child] as the target of [onTap], with the hold menu when there is one.
-  Widget _holdable(List<HoldFanItem<VoidCallback>> items,
+  Widget _holdable(
+      BuildContext context, List<HoldFanItem<VoidCallback>> items,
       {required Key key,
       required VoidCallback? onTap,
       required Widget child,
@@ -153,7 +161,7 @@ class CurrentDriveHeader extends StatelessWidget {
       // The bottom bar's gesture: swipe or hold, drag to a drive, let go.
       opensOnDown: true,
       defaultIndex: null,
-      menuLabel: 'Drives',
+      menuLabel: tOf(context)('Drives'),
       borderRadius: BorderRadius.circular(8),
       width: width,
       size: height ?? 40,
@@ -188,7 +196,8 @@ class CurrentDriveHeader extends StatelessWidget {
     final c = context.appColors;
     final items = _holdItems(context);
     final d = drive;
-    final name = d == null ? 'Drive' : driveTitle(d);
+    final t = tOf(context);
+    final name = d == null ? t('Drive') : driveTitle(d, t);
     final m = SidebarMetrics.of(context);
     final open = onOpen;
     // The title bar ends 4 dp (its actions) plus its title spacing before the
@@ -217,10 +226,10 @@ class CurrentDriveHeader extends StatelessWidget {
               alignment: Alignment.centerLeft,
               child: Semantics(
                 button: true,
-                label: 'Open drive $name',
+                label: t('Open drive {name}', {'name': name}),
                 excludeSemantics: true,
                 onTap: open,
-                child: _holdable(items,
+                child: _holdable(context, items,
                   key: const Key('current-drive-open'),
                   onTap: open,
                   child: ConstrainedBox(
@@ -258,10 +267,10 @@ class CurrentDriveHeader extends StatelessWidget {
               offset: Offset(out, 0),
               child: Semantics(
                 button: true,
-                label: 'Switch drive',
+                label: t('Switch drive'),
                 excludeSemantics: true,
                 onTap: onTap,
-                child: _holdable(items,
+                child: _holdable(context, items,
                   key: const Key('current-drive-switch'),
                   onTap: onTap,
                   width: m.chevronSlot,
@@ -337,6 +346,8 @@ class DriveSwitcherContent extends StatefulWidget {
 enum _DriveAction { open, remove }
 
 class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
+  Translate get t => tOf(context);
+
   final _query = TextEditingController();
   late final _home = widget.privateDrive();
   String? _removing;
@@ -348,22 +359,22 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   }
 
   Future<void> _remove(DriveInfo drive) async {
-    final name = driveTitle(drive);
+    final name = driveTitle(drive, t);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         scrollable: true,
-        title: const Text('Remove from list?'),
-        content: Text('Remove “$name” from your drive list? '
-            'The drive and its contents will stay intact.\n\n${drive.subject}'),
+        title: Text(t('Remove from list?')),
+        content: Text(
+            '${t('Remove “{name}” from your drive list? The drive and its contents will stay intact.', {'name': name})}\n\n${drive.subject}'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
+            child: Text(t('Cancel')),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove from list'),
+            child: Text(t('Remove from list')),
           ),
         ],
       ),
@@ -376,7 +387,8 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
       debugPrint('Could not remove drive: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Couldn’t remove “$name” from the list.')),
+          SnackBar(content: Text(t(
+                  'Couldn’t remove “{name}” from the list.', {'name': name}))),
         );
       }
     } finally {
@@ -387,7 +399,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
   Widget _row(DriveInfo drive, String? home, {required bool duplicate}) {
     final subject = drive.subject;
     final selected = driveKey(subject) == driveKey(widget.current);
-    final name = driveTitle(drive);
+    final name = driveTitle(drive, t);
     final id = duplicate ? shortId(subject) : null;
     final label = id == null ? name : '$name, $id';
     final canRemove =
@@ -399,7 +411,9 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
       minTileHeight: id == null ? 56 : 72,
       leading: ExcludeSemantics(child: DriveAvatar(drive: drive, size: 32)),
       title: Text(name,
-          semanticsLabel: selected ? 'Current drive, $name' : 'Switch to $name',
+          semanticsLabel: selected
+              ? t('Current drive, {name}', {'name': name})
+              : t('Switch to {name}', {'name': name}),
           maxLines: 1,
           overflow: TextOverflow.ellipsis),
       subtitle: id == null
@@ -409,15 +423,15 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (selected) const Icon(Icons.check, size: 20),
         if (_removing == subject)
-          const SizedBox.square(
+          SizedBox.square(
             dimension: 48,
             child: Center(
                 child:
-                    AtomicSpinner(size: 20, semanticsLabel: 'Removing drive')),
+                    AtomicSpinner(size: 20, semanticsLabel: t('Removing drive'))),
           )
         else
           PopupMenuButton<_DriveAction>(
-            tooltip: 'Actions for $label',
+            tooltip: t('Actions for {name}', {'name': label}),
             style: IconButton.styleFrom(
               minimumSize: const Size.square(kMinInteractiveDimension),
               visualDensity: VisualDensity.standard,
@@ -432,15 +446,15 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
               }
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(
+              PopupMenuItem(
                 value: _DriveAction.open,
-                child: Text('Open drive'),
+                child: Text(t('Open drive')),
               ),
               if (canRemove)
                 PopupMenuItem(
                   enabled: _removing == null,
                   value: _DriveAction.remove,
-                  child: const Text('Remove from list…'),
+                  child: Text(t('Remove from list…')),
                 ),
             ],
           ),
@@ -457,11 +471,11 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
     final names = <String>{};
     final repeated = <String>{
       for (final d in widget.drives)
-        if (!names.add(driveTitle(d))) driveTitle(d),
+        if (!names.add(driveTitle(d, t))) driveTitle(d, t),
     };
     final shown = [
       for (final d in widget.drives)
-        if (driveTitle(d).toLowerCase().contains(query) ||
+        if (driveTitle(d, t).toLowerCase().contains(query) ||
             driveKey(d.subject).toLowerCase() == address)
           d,
     ];
@@ -470,7 +484,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
     return Scaffold(
       backgroundColor: c.bgBody,
       appBar: AppTopBar(
-        title: 'Drives',
+        title: t('Drives'),
         leading: BackButton(
           key: const Key('current-drive-switch'),
           onPressed: widget.onClose,
@@ -485,7 +499,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
               ),
               onPressed: widget.onNew,
               icon: const Icon(Icons.add),
-              label: const Text('New drive'),
+              label: Text(t('New drive')),
             ),
         ],
       ),
@@ -509,12 +523,12 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                     onChanged: (_) => setState(() {}),
                     textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
-                      hintText: 'Search drives',
+                      hintText: t('Search drives'),
                       prefixIcon: const Icon(Icons.search, size: 20),
                       suffixIcon: _query.text.isEmpty
                           ? null
                           : IconButton(
-                              tooltip: 'Clear search',
+                              tooltip: t('Clear search'),
                               onPressed: () {
                                 setState(_query.clear);
                                 widget.searchFocus.requestFocus();
@@ -537,7 +551,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                 hasScrollBody: false,
                 child: Center(
                   child: widget.status ??
-                      Text(query.isEmpty ? 'No drives yet' : 'No drives match',
+                      Text(query.isEmpty ? t('No drives yet') : t('No drives match'),
                           key: const Key('drive-switcher-empty'),
                           style: TextStyle(color: c.textSecondary)),
                 ),
@@ -552,7 +566,7 @@ class _DriveSwitcherContentState extends State<DriveSwitcherContent> {
                   itemBuilder: (context, i) => _row(
                     shown[i],
                     home.data,
-                    duplicate: repeated.contains(driveTitle(shown[i])),
+                    duplicate: repeated.contains(driveTitle(shown[i], t)),
                   ),
                 ),
               ),
@@ -711,6 +725,8 @@ class _StatusItem extends _Item {
 }
 
 class DriveTreeState extends State<DriveTree> {
+  Translate get t => tOf(context);
+
   static const _maxDepth = 10;
   final Map<String, _Level> _levels = {};
   Set<String> _open = {};
@@ -850,7 +866,7 @@ class DriveTreeState extends State<DriveTree> {
     final button = IconButton(
       key: ValueKey('drive-tree-toggle-${child.subject}'),
       mouseCursor: WidgetStateMouseCursor.clickable,
-      tooltip: open ? 'Collapse' : 'Expand',
+      tooltip: open ? t('Collapse') : t('Expand'),
       padding: EdgeInsets.zero,
       iconSize: m.chevronSize,
       constraints:
@@ -889,7 +905,7 @@ class DriveTreeState extends State<DriveTree> {
         image: lead.image,
         shape: lead.shape,
         showInitial: lead.initial,
-        title: child.title.isEmpty ? 'Untitled' : child.title,
+        title: child.title.isEmpty ? t('Untitled') : child.title,
         trailing: child.expandable && _canHaveChildren(child)
             ? _chevron(child, open, m)
             : null,
@@ -901,7 +917,7 @@ class DriveTreeState extends State<DriveTree> {
       // A mouse drags at once; a finger holds first, so a swipe still scrolls.
       holdToDrag: !m.compact,
       data: DriveDrag(child.subject, item.parent, widget.drive),
-      title: child.title.isEmpty ? 'Untitled' : child.title,
+      title: child.title.isEmpty ? t('Untitled') : child.title,
       canHoldChildren: _canDropInto(child),
       hint: _hint?.subject == child.subject ? _hint!.zone : null,
       resolve: (dragged, zone) => _resolve(dragged, item, zone),
@@ -952,7 +968,7 @@ class DriveTreeState extends State<DriveTree> {
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
           key: const Key('drive-tree-move-error'),
-          content: Text('Could not move: $e')));
+          content: Text('${t('Could not move')}: $e')));
       return;
     }
     if (!mounted) return;
@@ -989,7 +1005,7 @@ class DriveTreeState extends State<DriveTree> {
           TextButton(
               key: ValueKey('drive-tree-retry-${s.parent}'),
               onPressed: () => _load(s.parent),
-              child: const Text('Retry')),
+              child: Text(t('Retry'))),
         ]),
       );
     }
@@ -1013,7 +1029,7 @@ class DriveTreeState extends State<DriveTree> {
       return SidebarRow(
         key: const Key('drive-new-row'),
         icon: Icon(Icons.add, size: m.iconSize, color: c.textSecondary),
-        title: 'New',
+        title: tOf(context)('New'),
         titleStyle: SidebarRow.text(c.textSecondary, m.textSize),
         onTap: widget.onNew,
       );
@@ -1023,7 +1039,7 @@ class DriveTreeState extends State<DriveTree> {
       mouseCursor: WidgetStateMouseCursor.clickable,
       onTap: widget.onNew,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 48),
+        constraints: BoxConstraints(minHeight: m.rowHeight),
         child: Padding(
           padding: EdgeInsets.symmetric(horizontal: m.hPad),
           child: Row(children: [
@@ -1032,7 +1048,8 @@ class DriveTreeState extends State<DriveTree> {
                 child: GlyphStart(
                     icon: Icons.add, size: 20, color: c.textSecondary)),
             SizedBox(width: m.gap),
-            Text('New', style: TextStyle(color: c.textSecondary, fontSize: 15)),
+            Text(tOf(context)('New'),
+                style: TextStyle(color: c.textSecondary, fontSize: 15)),
           ]),
         ),
       ),
@@ -1060,12 +1077,12 @@ class DriveTreeState extends State<DriveTree> {
             };
           }
           if (rootEmpty && i == items.length) {
-            if (widget.syncing) return const DriveProgress('Syncing…');
-            if (root!.loading) return const DriveProgress('Loading…');
+            if (widget.syncing) return DriveProgress(t('Syncing…'));
+            if (root!.loading) return DriveProgress(t('Loading…'));
             return Padding(
               padding: const EdgeInsets.all(24),
               child: Center(
-                child: Text('Nothing here yet',
+                child: Text(t('Nothing here yet'),
                     key: const Key('drive-tree-empty'),
                     style: TextStyle(color: c.textSecondary)),
               ),

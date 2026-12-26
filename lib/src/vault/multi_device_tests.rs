@@ -13,6 +13,7 @@ use super::store::{MemoryVaultStore, VaultObjectStore};
 use super::sync::*;
 use crate::db::Db;
 use crate::errors::AtomicResult;
+use crate::resources::Resource;
 use crate::storelike::Storelike;
 use crate::Subject;
 use std::collections::BTreeMap;
@@ -257,12 +258,32 @@ impl Device {
     }
 
     async fn describe(&self, subject: &str, text: &str) {
+        self.set(
+            subject,
+            crate::urls::DESCRIPTION,
+            crate::Value::String(text.into()),
+        )
+        .await;
+    }
+
+    /// Give `subject` another parent, and the drive stamp that goes with it.
+    async fn move_to(&self, subject: &str, parent: &str) {
+        for property in [crate::urls::PARENT, crate::urls::DRIVE_PROP] {
+            self.set(
+                subject,
+                property,
+                crate::Value::AtomicUrl(parent.to_string().into()),
+            )
+            .await;
+        }
+    }
+
+    async fn set(&self, subject: &str, property: &str, value: crate::Value) {
         let subject = Subject::from_raw(subject, None);
         let mut resource = self.db.get_resource(&subject).await.unwrap();
         let doc = resource.build_state_doc().unwrap();
-        doc.set_property(crate::urls::DESCRIPTION, &crate::Value::String(text.into()))
-            .unwrap();
-        doc.commit_with_message("describe");
+        doc.set_property(property, &value).unwrap();
+        doc.commit_with_message("set");
         resource.apply_state_doc(doc).unwrap();
         self.db
             .add_resource_opts(&resource, false, true, true)
@@ -1203,6 +1224,42 @@ async fn a_recreation_that_saw_the_delete_survives_whatever_the_lane_order() {
                 "{name} has nothing to upload, lanes {lanes:?}"
             );
         }
+    }
+}
+
+/// Going back to a snapshot brings back what was permanently deleted since,
+/// whether or not the deletion was backed up already, and the other devices
+/// get it back too. The snapshot is read without a lane: read as this device's
+/// own, it is older than the deletion and loses to it.
+#[tokio::test]
+async fn a_snapshot_restore_brings_back_what_was_deleted_since() {
+    for backed_up in [true, false] {
+        let vault = MemoryVaultStore::new();
+        let (a, b, _c, drive, notes) =
+            three_devices(&format!("vault_md_snapshot_{backed_up}"), &vault).await;
+        let note = &notes[1];
+        let snapshot = vault.list(&format!("{}checkpoints/", drive_prefix(PSEUDONYM)));
+        let snapshot = snapshot.unwrap();
+        let before = a.contents(&drive).await;
+
+        let subject = Subject::from_raw(note, None);
+        a.db.remove_resource(&subject).await.unwrap();
+        if backed_up {
+            assert_eq!(a.backup(&drive, &vault).await.unwrap().tombstones, 1);
+            assert_eq!(b.pull(&vault).await, 0);
+        }
+
+        for (lane, brings_back) in [(Some((PSEUDONYM, a.lane.as_str())), false), (None, true)] {
+            import_vault_objects(&a.db, &key(), &vault, &snapshot, lane)
+                .await
+                .unwrap();
+            assert_eq!(a.db.get_resource(&subject).await.is_ok(), brings_back);
+        }
+        assert_eq!(a.contents(&drive).await, before);
+
+        a.backup(&drive, &vault).await;
+        assert_eq!(b.pull(&vault).await, 0);
+        assert_eq!(b.contents(&drive).await, before, "backed up: {backed_up}");
     }
 }
 
@@ -2365,6 +2422,67 @@ async fn a_delta_carries_a_pinned_release_once() {
     assert_eq!(c.db.get_plugin_release(&id).unwrap(), view_release());
 }
 
+/// A browser holds the Installation but not the Release, which is only on the
+/// drive's server. Once it took the Release in, its backup carries it, and one
+/// that is not what the id says is refused.
+#[tokio::test]
+async fn a_fetched_release_is_checked_and_then_backed_up() {
+    let vault = MemoryVaultStore::new();
+    let server = Device::new("vault_md_release_fetch_server", 'a').await;
+    let (_agent, drive) = server.db.setup("alice").await.unwrap();
+    let id = install(&server, &drive, &view_release()).await;
+    let drive = Subject::from_raw(&drive, None);
+    // The Installation reaches the browser as an ordinary resource.
+    let mut state = server.checkpoint(&drive, &vault).await.object_key;
+    let mut pack = open_pack(&vault, &state);
+    pack.releases.clear();
+    let bare = super::envelope::seal(
+        &key(),
+        super::envelope::ObjectKind::Checkpoint,
+        &pack.encode().unwrap(),
+    )
+    .unwrap();
+    vault.put(&state, &bare).unwrap();
+    let browser = Device::new("vault_md_release_fetch_browser", 'b').await;
+    browser.restore(&vault).await;
+    assert!(browser.db.get_plugin_release(&id).is_err());
+
+    let take_in = |json: String| {
+        let local = MemoryVaultStore::new();
+        let sealed = seal_releases(&key(), BTreeMap::from([(id.clone(), json)])).unwrap();
+        local
+            .put(&segment_key("fetched", "releases", 1), &sealed)
+            .unwrap();
+        local
+    };
+    let mut forged = view_release();
+    forged.source = Some("export function view() { steal(); }".into());
+    for (release, accepted) in [(forged, false), (view_release(), true)] {
+        let local = take_in(serde_json::to_string(&release).unwrap());
+        import_vault_batch(
+            &browser.db,
+            &key(),
+            &local,
+            &drive_prefix("fetched"),
+            Some(("fetched", "releases")),
+        )
+        .await
+        .unwrap();
+        assert_eq!(browser.db.get_plugin_release(&id).is_ok(), accepted);
+    }
+    assert_eq!(
+        drive_releases(&browser.db, &drive).await.unwrap(),
+        BTreeMap::from([(id.clone(), serde_json::to_string(&view_release()).unwrap())])
+    );
+
+    state = browser
+        .backup(&drive, &vault)
+        .await
+        .expect("the release is new to the vault")
+        .object_key;
+    assert!(open_pack(&vault, &state).releases.contains_key(&id));
+}
+
 /// A Release that does not hash to the id it is filed under is left out, and
 /// the rest of the pack still restores.
 #[tokio::test]
@@ -2398,4 +2516,882 @@ async fn resource_on(device: &Device, subject: &str) -> crate::Resource {
         .get_resource(&Subject::from_raw(subject, None))
         .await
         .unwrap()
+}
+
+/// The node pushes an import to its open windows from the store's change
+/// events, so each changed resource is announced once, and an object read
+/// again is not announced.
+#[tokio::test]
+async fn an_import_announces_each_changed_resource_once() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("vault_md_announce", &vault).await;
+    b.rename(&notes[0], "b's name").await;
+    let segment = b.backup(&drive, &vault).await.unwrap().object_key;
+
+    let mut events = a.db.subscribe_events();
+    for _ in 0..2 {
+        import_vault_objects(
+            &a.db,
+            &key(),
+            &vault,
+            std::slice::from_ref(&segment),
+            Some((PSEUDONYM, &a.lane)),
+        )
+        .await
+        .unwrap();
+    }
+
+    let mut announced = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        match event {
+            crate::DbEvent::Changed { subject, .. } => announced.push(subject.pure_id()),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(
+        announced,
+        [Subject::from_raw(&notes[0], None).pure_id()],
+        "one event for the first read, none for the second"
+    );
+}
+
+/// A backs a drive up in a checkpoint and four segments, each renaming the
+/// first note.
+async fn a_written_lane(name: &str, vault: &MemoryVaultStore) -> (Device, Subject, String) {
+    let a = Device::new(&format!("{name}_first"), 'a').await;
+    let (_agent, drive) = a.db.setup("alice").await.unwrap();
+    let note =
+        a.db.create_resource(FOLDER, &drive, "note 0", None)
+            .await
+            .unwrap();
+    let drive = Subject::from_raw(&drive, None);
+    a.backup(&drive, vault).await.unwrap();
+    for i in 1..=4 {
+        a.rename(&note, &format!("note {i}")).await;
+        let pack = a.backup_with(&drive, vault, deltas_only()).await.unwrap();
+        assert_eq!(pack.kind, SegmentKind::Pack);
+    }
+    (a, drive, note)
+}
+
+fn deltas_only() -> CheckpointPolicy {
+    CheckpointPolicy {
+        max_segments: u32::MAX,
+        bytes_ratio: f64::MAX,
+        history: HistoryKeep::Full,
+    }
+}
+
+/// A note leaves the drive's walk without being deleted (here: moved to another
+/// drive), a checkpoint is written, and the note comes back. The checkpoint
+/// does not have it, and what it covers is deleted, so the next pass has to
+/// ship the whole note. A delta against the old cursor would depend on history
+/// that is in no object.
+#[tokio::test]
+async fn a_note_a_checkpoint_left_out_is_shipped_whole_when_it_returns() {
+    let vault = MemoryVaultStore::new();
+    let (a, drive, note) = a_written_lane("left_out", &vault).await;
+    let parent = a.value(&note, crate::urls::PARENT).await;
+    a.move_to(&note, "atomic:elsewhere").await;
+    let checkpoint = a.checkpoint(&drive, &vault).await;
+    vault.remove(&checkpoint_key(PSEUDONYM, 1));
+    assert_eq!(checkpoint.coverage.get(&a.lane), Some(&4));
+
+    a.move_to(&note, &parent).await;
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    let fresh = Device::new("left_out_fresh", 'f').await;
+    assert_eq!(fresh.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(fresh.value(&note, crate::urls::NAME).await, "note 4");
+}
+
+/// B edits a note while offline. Meanwhile A discards the history that edit
+/// builds on. B's edit cannot be merged into what A left, but that concerns
+/// this one entry: a new device still gets the rest of the drive, and is told
+/// it is not all of it.
+#[tokio::test]
+async fn an_edit_on_discarded_history_does_not_stop_a_restore() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("discarded_base", &vault).await;
+    b.rename(&notes[0], "made offline").await;
+    a.rename(&notes[0], "note of A").await;
+    let discard = CheckpointPolicy {
+        max_segments: 0,
+        bytes_ratio: 0.0,
+        history: HistoryKeep::CurrentStateOnly,
+    };
+    a.backup_with(&drive, &vault, discard).await.unwrap();
+    b.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+
+    let fresh = Device::new("discarded_base_fresh", 'f').await;
+    assert_eq!(fresh.restore(&vault).await.objects_unreadable, 1);
+    assert_eq!(fresh.value(&notes[0], crate::urls::NAME).await, "note of A");
+    assert_eq!(fresh.value(&notes[1], crate::urls::NAME).await, "note 1");
+}
+
+/// A's checkpoint has an edit that is in no segment, and B writes the next
+/// checkpoint without having seen it. The control plane deletes a checkpoint
+/// whose coverage a newer one reaches, also when the newer one does not say it
+/// contains it. A's next segment would then depend on an edit that is gone.
+#[tokio::test]
+async fn a_checkpoint_covers_nothing_over_one_it_has_not_seen() {
+    let vault = MemoryVaultStore::new();
+    let (a, b, _c, drive, notes) = three_devices("unseen_checkpoint", &vault).await;
+    a.rename(&notes[0], "only in a checkpoint").await;
+    let unseen = a.checkpoint(&drive, &vault).await;
+    let next = b.checkpoint(&drive, &vault).await;
+    assert_eq!(next.contains, vec![1]);
+    assert_eq!(next.coverage, BTreeMap::new());
+
+    // So it is kept, a new device reads it, and the one after it covers again
+    // once B has caught up.
+    a.rename(&notes[0], "built on it").await;
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    let fresh = Device::new("unseen_checkpoint_fresh", 'f').await;
+    assert_eq!(fresh.restore(&vault).await.objects_unreadable, 0);
+    assert_eq!(b.pull_catching_up(&vault, &[2]).await.0, 0);
+    assert_eq!(b.value(&notes[0], crate::urls::NAME).await, "built on it");
+    let after = b.checkpoint(&drive, &vault).await;
+    assert_eq!(after.contains, vec![1, 2, 3]);
+    assert!(unseen
+        .coverage
+        .iter()
+        .all(|(lane, at)| after.coverage.get(lane).is_some_and(|c| c >= at)));
+}
+
+/// An entry that would take a resource out of the drive is left out, also when
+/// what it builds on has been read in the same import and is not written yet.
+#[tokio::test]
+async fn an_entry_that_leaves_the_drive_is_undone_before_the_write() {
+    let vault = MemoryVaultStore::new();
+    let (a, drive, note) = a_written_lane("leaves_drive", &vault).await;
+    // By its stamp it is a drive of its own now.
+    let own = crate::Value::AtomicUrl(note.as_str().into());
+    a.set(&note, crate::urls::DRIVE_PROP, own).await;
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+
+    let fresh = Device::new("leaves_drive_fresh", 'f').await;
+    let summary = import_vault_batch_into(
+        &fresh.db,
+        &key(),
+        &vault,
+        &drive_prefix(PSEUDONYM),
+        Some((PSEUDONYM, &fresh.lane)),
+        Some(&drive),
+    )
+    .await
+    .unwrap();
+    assert_eq!((summary.out_of_scope, summary.objects_unreadable), (1, 0));
+    assert_eq!(fresh.value(&note, crate::urls::NAME).await, "note 4");
+    assert_eq!(
+        resource_on(&fresh, &note).await.get_drive().unwrap(),
+        drive,
+        "the move out of the drive is not applied"
+    );
+}
+
+/// Two imports of the same vault run while the person edits a note. The
+/// imports read documents and write them later, and a write replaces what is
+/// stored, so without care one of the three puts back a document that lacks
+/// what another wrote.
+#[test]
+fn edits_and_a_second_import_survive_an_import() {
+    const EDITS: usize = 40;
+    fn block_on<T>(work: impl std::future::Future<Output = T>) -> T {
+        tokio::runtime::Runtime::new().unwrap().block_on(work)
+    }
+    let vault = MemoryVaultStore::new();
+    let (fresh, note, drive) = block_on(async {
+        let (a, drive, note) = a_written_lane("busy_import", &vault).await;
+        let fresh = Device::new("busy_import_fresh", 'f').await;
+        fresh.db.setup("bob").await.unwrap();
+        fresh.restore(&vault).await;
+        for i in 0..60 {
+            a.describe(&note, &format!("text {i}")).await;
+            a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+        }
+        (fresh, note, drive)
+    });
+
+    let property = |i: usize| format!("https://example.com/edit-{i}");
+    std::thread::scope(|threads| {
+        for _ in 0..2 {
+            threads.spawn(|| {
+                block_on(async {
+                    let summary = import_vault_batch_into(
+                        &fresh.db,
+                        &key(),
+                        &vault,
+                        &drive_prefix(PSEUDONYM),
+                        Some((PSEUDONYM, &fresh.lane)),
+                        Some(&drive),
+                    )
+                    .await
+                    .unwrap();
+                    assert_eq!(summary.objects_unreadable, 0);
+                })
+            });
+        }
+        threads.spawn(|| {
+            block_on(async {
+                for i in 0..EDITS {
+                    let mut resource = resource_on(&fresh, &note).await;
+                    resource
+                        .set_unsafe(property(i), crate::Value::String("kept".into()))
+                        .unwrap();
+                    resource.save_locally(&fresh.db).await.unwrap();
+                }
+            })
+        });
+    });
+
+    block_on(async {
+        let after = resource_on(&fresh, &note).await;
+        let lost: Vec<usize> = (0..EDITS)
+            .filter(|i| after.get(&property(*i)).is_err())
+            .collect();
+        assert_eq!(lost, Vec::<usize>::new(), "edits lost to an import");
+        assert_eq!(
+            fresh.value(&note, crate::urls::DESCRIPTION).await,
+            "text 59"
+        );
+    });
+}
+
+fn put_pack(vault: &MemoryVaultStore, lane: &str, segment: u32, pack: super::pack::Pack) {
+    let kind = super::envelope::ObjectKind::Pack;
+    let sealed = super::envelope::seal(&key(), kind, &pack.encode().unwrap()).unwrap();
+    vault
+        .put(&segment_key(PSEUDONYM, lane, segment), &sealed)
+        .unwrap();
+}
+
+/// A segment with one entry for `note`, by a writer that had applied the
+/// deletion in lane D's first segment.
+fn put_recreation(vault: &MemoryVaultStore, lane: &str, note: &str, update: &[u8]) {
+    let entry = super::pack::PackEntry {
+        subject: note.into(),
+        update: update.to_vec(),
+        envelopes: Vec::new(),
+    };
+    let mut pack = super::pack::Pack::new(vec![entry], Vec::new());
+    pack.recreated_after =
+        BTreeMap::from([(note.to_string(), BTreeMap::from([(self::lane('d'), 1)]))]);
+    put_pack(vault, lane, 1, pack);
+}
+
+/// A note made again under the subject of a deleted one, as two updates: the
+/// new document, and an edit that builds on it.
+fn made_again(note: &str, drive: &Subject) -> (Vec<u8>, Vec<u8>) {
+    let mut again = crate::Resource::new(note.to_string());
+    for (property, value) in [
+        (
+            crate::urls::PARENT,
+            crate::Value::AtomicUrl(drive.to_string().into()),
+        ),
+        (
+            crate::urls::NAME,
+            crate::Value::String("made again".to_string()),
+        ),
+    ] {
+        again.set_unsafe(property.into(), value).unwrap();
+    }
+    let doc = again.build_state_doc().unwrap();
+    let base = doc.export_all_updates();
+    let before = doc.oplog_vv();
+    doc.set_property(crate::urls::NAME, &crate::Value::String("edited".into()))
+        .unwrap();
+    doc.commit_with_message("edit");
+    (base, doc.export_updates_since(&before))
+}
+
+async fn import_all(
+    device: &Device,
+    vault: &MemoryVaultStore,
+    drive: Option<&Subject>,
+) -> RestoreSummary {
+    import_vault_batch_into(
+        &device.db,
+        &key(),
+        vault,
+        &drive_prefix(PSEUDONYM),
+        Some((PSEUDONYM, &device.lane)),
+        drive,
+    )
+    .await
+    .unwrap()
+}
+
+/// An entry that would take the place of a stored note, but of which nothing
+/// can be merged, changes nothing: not the note, not what this device knows
+/// about it. Its object stays unread.
+#[tokio::test]
+async fn an_entry_with_nothing_to_merge_leaves_the_note_alone() {
+    for (what, unreadable) in [("damaged", 1), ("no base", 1), ("empty", 0)] {
+        for scoped in [false, true] {
+            let name = format!("nothing_to_merge_{}_{scoped}", what.replace(' ', "_"));
+            let vault = MemoryVaultStore::new();
+            let (_a, drive, note) = a_written_lane(&name, &vault).await;
+            let scope = scoped.then_some(&drive);
+            let fresh = Device::new(&format!("{name}_fresh"), 'f').await;
+            import_all(&fresh, &vault, scope).await;
+            let before = fresh.contents(&drive).await;
+            let lane_before = read_lane_state(&fresh.db, PSEUDONYM, &fresh.lane);
+
+            let update = match what {
+                "damaged" => b"not an update".to_vec(),
+                "no base" => made_again(&note, &drive).1,
+                _ => crate::loro::AtomicLoroDoc::new().export_all_updates(),
+            };
+            put_recreation(&vault, &lane('e'), &note, &update);
+            let summary = import_all(&fresh, &vault, scope).await;
+
+            let case = format!("{what}, scoped {scoped}: {summary:?}");
+            assert_eq!(fresh.contents(&drive).await, before, "{case}");
+            assert_eq!(summary.objects_unreadable, unreadable, "{case}");
+            assert!(!summary.replaced.contains(&note), "{case}");
+            let lane_after = read_lane_state(&fresh.db, PSEUDONYM, &fresh.lane);
+            assert_eq!(lane_after.deleted_at, lane_before.deleted_at, "{case}");
+            assert_eq!(lane_after.cursors, lane_before.cursors, "{case}");
+            assert_eq!(
+                lane_after.imported_lanes.contains_key(&lane('e')),
+                unreadable == 0,
+                "{case}"
+            );
+        }
+    }
+}
+
+/// The same for a subject that is not stored: no empty resource is made, and a
+/// deleted one stays deleted.
+#[tokio::test]
+async fn an_entry_with_nothing_to_merge_creates_nothing() {
+    for scoped in [false, true] {
+        for deleted in [false, true] {
+            let name = format!("nothing_to_create_{scoped}_{deleted}");
+            let vault = MemoryVaultStore::new();
+            let (_a, drive, _note) = a_written_lane(&name, &vault).await;
+            let scope = scoped.then_some(&drive);
+            // A URL subject without a stamp counts as in the drive.
+            let other = "https://example.com/other";
+            if deleted {
+                let pack = super::pack::Pack::new(Vec::new(), vec![other.into()]);
+                put_pack(&vault, &lane('d'), 1, pack);
+            }
+            put_recreation(&vault, &lane('e'), other, b"not an update");
+            let fresh = Device::new(&format!("{name}_fresh"), 'f').await;
+            let summary = import_all(&fresh, &vault, scope).await;
+
+            let case = format!("scoped {scoped}, deleted {deleted}: {summary:?}");
+            assert!(
+                fresh.db.get_resource(&other.into()).await.is_err(),
+                "{case}"
+            );
+            assert_eq!(
+                crate::sync::tombstones::is_tombstoned(&fresh.db, other),
+                deleted,
+                "{case}"
+            );
+            assert_eq!(summary.objects_unreadable, 1, "{case}");
+            assert!(!summary.changed.contains(other), "{case}");
+            assert_eq!(summary.removed.contains(other), deleted, "{case}");
+        }
+    }
+}
+
+/// An edit of a note that was made again is read before the note itself. Once
+/// both are there, they take the place of the note that was deleted. Nothing
+/// of the old one is left, and the edit is in. `deleted` has the deletion in
+/// the same import, before the edit.
+#[tokio::test]
+async fn an_early_edit_of_a_recreation_replaces_the_old_note_once_its_base_is_in() {
+    for scoped in [false, true] {
+        for (together, deleted) in [(true, false), (true, true), (false, false)] {
+            let name = format!("early_edit_{scoped}_{together}_{deleted}");
+            let vault = MemoryVaultStore::new();
+            let (a, drive, note) = a_written_lane(&name, &vault).await;
+            a.describe(&note, "only in the deleted note").await;
+            a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+            let scope = scoped.then_some(&drive);
+            let fresh = Device::new(&format!("{name}_fresh"), 'f').await;
+            import_all(&fresh, &vault, scope).await;
+
+            let (base, edit) = made_again(&note, &drive);
+            if deleted {
+                let pack = super::pack::Pack::new(Vec::new(), vec![note.clone()]);
+                put_pack(&vault, &lane('d'), 1, pack);
+            }
+            put_recreation(&vault, &lane('e'), &note, &edit);
+            if !together {
+                let summary = import_all(&fresh, &vault, scope).await;
+                assert_eq!(summary.objects_unreadable, 1, "{summary:?}");
+                assert_eq!(fresh.value(&note, crate::urls::NAME).await, "note 4");
+            }
+            put_recreation(&vault, &lane('g'), &note, &base);
+            let summary = import_all(&fresh, &vault, scope).await;
+
+            let case = format!("{name}: {summary:?}");
+            assert_eq!(summary.objects_unreadable, 0, "{case}");
+            assert!(summary.replaced.contains(&note), "{case}");
+            assert!(summary.changed.contains(&note), "{case}");
+            assert!(!summary.removed.contains(&note), "{case}");
+            let stored = resource_on(&fresh, &note).await;
+            assert_eq!(
+                stored.get(crate::urls::NAME).unwrap().to_string(),
+                "edited",
+                "{case}"
+            );
+            assert!(stored.get(crate::urls::DESCRIPTION).is_err(), "{case}");
+            assert!(!crate::sync::tombstones::is_tombstoned(&fresh.db, &note));
+            let state = read_lane_state(&fresh.db, PSEUDONYM, &fresh.lane);
+            assert_eq!(
+                state.deleted_at.get(&note),
+                Some(&BTreeMap::from([(lane('d'), 1)])),
+                "{case}"
+            );
+            let version: BTreeMap<_, _> = stored
+                .build_state_doc()
+                .unwrap()
+                .oplog_vv_map()
+                .into_iter()
+                .collect();
+            assert_eq!(state.cursors.get(&note), Some(&version), "{case}");
+        }
+    }
+}
+
+/// An edit that waits on history is dropped by a deletion read after it, and
+/// not tried again.
+#[tokio::test]
+async fn a_waiting_edit_is_dropped_by_a_later_deletion() {
+    let vault = MemoryVaultStore::new();
+    let (a, drive, note) = a_written_lane("waiting_deleted", &vault).await;
+    let fresh = Device::new("waiting_deleted_fresh", 'f').await;
+    vault.remove(&segment_key(PSEUDONYM, &a.lane, 2)).unwrap();
+    let pack = super::pack::Pack::new(Vec::new(), vec![note.clone()]);
+    put_pack(&vault, &lane('d'), 1, pack);
+    let summary = import_all(&fresh, &vault, Some(&drive)).await;
+    assert_eq!(summary.objects_unreadable, 0, "{summary:?}");
+    let subject = Subject::from_raw(&note, None);
+    assert!(fresh.db.get_resource(&subject).await.is_err());
+    assert!(crate::sync::tombstones::is_tombstoned(&fresh.db, &note));
+}
+
+/// The stored history of one note, with an edit that is in no backup yet, is
+/// damaged. An import leaves that note as it
+/// is, brings in the rest, and reads the note's objects again next time.
+#[tokio::test]
+async fn a_damaged_stored_note_does_not_stop_an_import() {
+    use crate::db::trees::Tree;
+    use crate::loro::AtomicLoroDoc;
+    for (scoped, header_reads) in [(false, true), (true, true), (true, false)] {
+        let name = format!("damaged_stored_{scoped}_{header_reads}");
+        let vault = MemoryVaultStore::new();
+        let (a, drive, note) = a_written_lane(&name, &vault).await;
+        let other =
+            a.db.create_resource(FOLDER, drive.as_str(), "other", None)
+                .await
+                .unwrap();
+        a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+        let scope = scoped.then_some(&drive);
+        let fresh = Device::new(&format!("{name}_fresh"), 'f').await;
+        import_all(&fresh, &vault, scope).await;
+        fresh.describe(&note, "only here").await;
+        let before = read_lane_state(&fresh.db, PSEUDONYM, &fresh.lane);
+
+        let row = fresh.db.kv.get(Tree::LoroSnapshots, note.as_bytes());
+        let good = row.unwrap().unwrap();
+        // One changed byte, which the header does or does not survive.
+        let damaged = (0..good.len())
+            .find_map(|at| {
+                let mut damaged = good.clone();
+                damaged[at] ^= 0xff;
+                let header = AtomicLoroDoc::vv_map_from_snapshot(&damaged);
+                let unreadable = AtomicLoroDoc::from_snapshot(&damaged).is_err();
+                (unreadable && header.is_ok() == header_reads).then_some(damaged)
+            })
+            .unwrap();
+        let kv = &fresh.db.kv;
+        kv.insert(Tree::LoroSnapshots, note.as_bytes(), &damaged)
+            .unwrap();
+        let resources = kv.get(Tree::Resources, note.as_bytes()).unwrap();
+
+        a.rename(&note, "note 5").await;
+        a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+        a.rename(&other, "other 2").await;
+        a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+        let summary = import_all(&fresh, &vault, scope).await;
+
+        // The checkpoint and the five segments that have the note.
+        assert_eq!(summary.objects_unreadable, 6, "{summary:?}");
+        assert!(!summary.changed.contains(&note), "{summary:?}");
+        assert!(summary.changed.contains(&other), "{summary:?}");
+        assert_eq!(fresh.value(&other, crate::urls::NAME).await, "other 2");
+        let stored = kv.get(Tree::LoroSnapshots, note.as_bytes()).unwrap();
+        assert_eq!(stored, Some(damaged));
+        assert_eq!(kv.get(Tree::Resources, note.as_bytes()).unwrap(), resources);
+        let after = read_lane_state(&fresh.db, PSEUDONYM, &fresh.lane);
+        assert_eq!(after.cursors.get(&note), before.cursors.get(&note));
+        assert_eq!(after.imported_lanes, before.imported_lanes);
+
+        kv.insert(Tree::LoroSnapshots, note.as_bytes(), &good)
+            .unwrap();
+        let summary = import_all(&fresh, &vault, scope).await;
+        assert_eq!(summary.objects_unreadable, 0, "{summary:?}");
+        assert_eq!(fresh.value(&note, crate::urls::NAME).await, "note 5");
+        let description = fresh.value(&note, crate::urls::DESCRIPTION).await;
+        assert_eq!(description, "only here");
+        let after = read_lane_state(&fresh.db, PSEUDONYM, &fresh.lane);
+        assert_eq!(after.imported_lanes.get(&a.lane), Some(&7));
+    }
+}
+
+/// Make `subject` unreadable on `device`.
+fn damage(device: &Device, subject: &str) {
+    use crate::db::trees::Tree;
+    for tree in [Tree::Resources, Tree::LoroSnapshots] {
+        let kv = &device.db.kv;
+        kv.insert(tree, subject.as_bytes(), b"damaged").unwrap();
+    }
+}
+
+/// A shared vault gets no agent profiles, also when a resource that cannot be
+/// read turns its checkpoint into a delta.
+#[tokio::test]
+async fn a_shared_vault_gets_no_profile_when_a_checkpoint_is_put_off() {
+    let vault = MemoryVaultStore::new();
+    let (a, drive, note) = a_written_lane("shared_put_off", &vault).await;
+    let agent = a.db.get_default_agent().unwrap().subject.to_string();
+    a.set(
+        &agent,
+        crate::urls::NAME,
+        crate::Value::String("alice, renamed".into()),
+    )
+    .await;
+    a.set(
+        drive.as_str(),
+        crate::urls::NAME,
+        crate::Value::String("renamed".into()),
+    )
+    .await;
+    damage(&a, &note);
+    let always = CheckpointPolicy {
+        max_segments: 0,
+        bytes_ratio: 0.0,
+        history: HistoryKeep::Full,
+    };
+    let mut profiles = Vec::new();
+    for usage in [VaultUse::Personal, VaultUse::SharedPublisher] {
+        let summary = export_scoped(
+            &a.db,
+            &drive,
+            &key(),
+            &vault,
+            PSEUDONYM,
+            &a.lane,
+            5,
+            2,
+            true,
+            &BTreeMap::new(),
+            always,
+            ObjectSplit::WHOLE,
+            usage,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(summary.kind, SegmentKind::Pack);
+        let entries = open_pack(&vault, &summary.object_key).entries;
+        profiles.push(
+            entries
+                .iter()
+                .filter(|entry| Subject::from_raw(&entry.subject, None).is_agent_did())
+                .count(),
+        );
+    }
+    assert_eq!(profiles, [1, 0], "personal, shared");
+}
+
+/// The first checkpoint of a vault is written also when something cannot be
+/// read. It does not have that, so it claims nothing.
+#[tokio::test]
+async fn a_first_checkpoint_that_lacks_something_covers_nothing() {
+    let vault = MemoryVaultStore::new();
+    let (a, drive, note) = a_written_lane("first_lacks", &vault).await;
+    damage(&a, &note);
+    let summary = export_vault_segment(
+        &a.db,
+        &drive,
+        &key(),
+        &vault,
+        PSEUDONYM,
+        &a.lane,
+        5,
+        2,
+        false,
+        &BTreeMap::new(),
+        CheckpointPolicy::default(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(summary.kind, SegmentKind::Checkpoint);
+    let pack = open_pack(&vault, &summary.object_key);
+    assert_eq!((summary.coverage, summary.contains), Default::default());
+    assert_eq!((pack.coverage, pack.contains), Default::default());
+}
+
+/// Which of `subjects` a query for `drive` lists: one on the `drive` property,
+/// one answered from the property index, and one from a sorted query's own
+/// index. All that apply have to agree: a sorted query for a drive that is not
+/// on the device lists what it finds, whatever drive that is in.
+async fn listed_in(db: &Db, drive: &str, subjects: &[&String]) -> Vec<bool> {
+    use crate::storelike::Query;
+    let is_folder = || {
+        let mut query = Query::new_prop_val(crate::urls::IS_A, FOLDER);
+        query.drive = Some(drive.into());
+        query
+    };
+    let mut sorted = is_folder();
+    sorted.sort_by = Some(crate::urls::NAME.into());
+    let mut queries = vec![
+        Query::new_prop_val(crate::urls::DRIVE_PROP, drive),
+        is_folder(),
+    ];
+    if db.get_resource_shallow(&drive.into()).is_ok() {
+        queries.push(sorted);
+    }
+    let mut answers = Vec::new();
+    for query in queries {
+        let found = db.query(&query).await.unwrap().subjects;
+        let hits = subjects.iter().map(|subject| {
+            let hits = found.iter().filter(|s| s.pure_id() == **subject).count();
+            assert!(hits < 2, "{subject} is listed {hits} times");
+            hits == 1
+        });
+        answers.push(hits.collect::<Vec<_>>());
+    }
+    assert!(answers.iter().all(|a| *a == answers[0]), "{answers:?}");
+    answers.remove(0)
+}
+
+/// A folder with a child and a grandchild, made in drive A and moved to drive
+/// B with a signed commit. Returns both drives and the three subjects.
+async fn moved_folder(device: &Device) -> (String, String, [String; 3]) {
+    let db = &device.db;
+    let (_agent, old) = db.setup("bob").await.unwrap();
+    let new = db.create_drive("B").await.unwrap();
+    let make = |parent: String, name: &'static str| async move {
+        db.create_resource(FOLDER, &parent, name, None)
+            .await
+            .unwrap()
+    };
+    let folder = make(old.clone(), "folder").await;
+    let child = make(folder.clone(), "child").await;
+    let grandchild = make(child.clone(), "grandchild").await;
+    move_signed(db, &folder, &new).await;
+    for (subject, drive) in [(&folder, &new), (&child, &old), (&grandchild, &old)] {
+        assert_eq!(
+            &device.value(subject, crate::urls::DRIVE_PROP).await,
+            drive,
+            "the move writes the folder alone"
+        );
+    }
+    (old, new, [folder, child, grandchild])
+}
+
+async fn move_signed(db: &Db, subject: &str, parent: &str) {
+    let mut moved = db.get_resource(&subject.into()).await.unwrap();
+    let parent = crate::Value::AtomicUrl(parent.into());
+    moved
+        .set_unsafe(crate::urls::PARENT.into(), parent)
+        .unwrap();
+    moved.save_locally(db).await.unwrap();
+}
+
+/// Store `subjects` on another device as they are now.
+async fn hand_over(from: &Db, to: &Db, subjects: &[&String]) {
+    for subject in subjects {
+        let row = from.get_resource(&subject.as_str().into()).await.unwrap();
+        to.add_resource_opts(&row, false, true, true).await.unwrap();
+    }
+}
+
+/// One pull held to `drive`: the number of objects it downloaded.
+async fn pull_into(device: &Device, vault: &MemoryVaultStore, drive: &str) -> usize {
+    let keys = vault.list(&drive_prefix(PSEUDONYM)).unwrap();
+    let state = read_lane_state(&device.db, PSEUDONYM, &device.lane);
+    let plan = plan_pull(&state, &device.lane, &BTreeMap::new(), &keys, 0, &[]);
+    let lane = Some((PSEUDONYM, device.lane.as_str()));
+    let drive = Some(Subject::from(drive));
+    import_vault_objects_into(
+        &device.db,
+        &key(),
+        vault,
+        &plan.objects,
+        lane,
+        drive.as_ref(),
+    )
+    .await
+    .unwrap();
+    plan.objects.len()
+}
+
+/// Moving a folder to another drive writes the folder alone: what is in it
+/// keeps the `drive` stamp of the old drive. A restore of the new drive brings
+/// all of it back and lists it in the new drive only.
+#[tokio::test]
+async fn a_folder_moved_from_another_drive_is_restored_with_its_contents() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("moved_folder_a", 'a').await;
+    let (old, new, made) = moved_folder(&a).await;
+    let drive = Subject::from(new.as_str());
+    let made = made.each_ref();
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+
+    for with_old in [false, true] {
+        let name = format!("moved_folder_fresh_{with_old}");
+        let fresh = Device::new(&name, 'f').await;
+        if with_old {
+            hand_over(&a.db, &fresh.db, &[&old]).await;
+        }
+        // Asked before, so the restore has to keep the answers up to date.
+        listed_in(&fresh.db, &old, &made).await;
+        listed_in(&fresh.db, &new, &made).await;
+        assert!(pull_into(&fresh, &vault, &new).await > 0);
+        for (subject, name) in made.into_iter().zip(["folder", "child", "grandchild"]) {
+            let held = fresh.db.get_resource(&subject.as_str().into()).await;
+            assert!(held.is_ok(), "{name} is not restored");
+        }
+        assert_eq!(listed_in(&fresh.db, &new, &made).await, [true; 3]);
+        assert_eq!(listed_in(&fresh.db, &old, &made).await, [false; 3]);
+    }
+}
+
+/// The same, going on from there: an edit and a new item in the folder arrive
+/// with one pull, the next finds nothing to download, and neither device has
+/// anything to upload that it did not write.
+#[tokio::test]
+async fn pulls_go_on_after_restoring_a_folder_moved_from_another_drive() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("moved_folder_on_a", 'a').await;
+    let (old, new, made) = moved_folder(&a).await;
+    let drive = Subject::from(new.as_str());
+    let [folder, child, grandchild] = made.each_ref();
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    let fresh = Device::new("moved_folder_on_fresh", 'f').await;
+    fresh.db.setup("alice").await.unwrap();
+    hand_over(&a.db, &fresh.db, &[&old]).await;
+    listed_in(&fresh.db, &old, &made.each_ref()).await;
+    pull_into(&fresh, &vault, &new).await;
+    assert_eq!(pull_into(&fresh, &vault, &new).await, 0);
+
+    // An edit below, and a new item there.
+    a.rename(child, "renamed").await;
+    let added =
+        a.db.create_resource(FOLDER, grandchild, "added", None)
+            .await
+            .unwrap();
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    let downloads = [
+        pull_into(&fresh, &vault, &new).await,
+        pull_into(&fresh, &vault, &new).await,
+    ];
+    assert_eq!(downloads, [1, 0], "nothing is downloaded again");
+    assert_eq!(fresh.value(child, crate::urls::NAME).await, "renamed");
+    assert_eq!(fresh.value(&added, crate::urls::NAME).await, "added");
+    let all = [folder, child, grandchild, &added];
+    assert_eq!(listed_in(&fresh.db, &new, &all).await, [true; 4]);
+    assert_eq!(listed_in(&fresh.db, &old, &all).await, [false; 4]);
+
+    // Restoring wrote no history of its own, so the two are level. Only the
+    // owner's profile goes up, once.
+    fresh.backup_with(&drive, &vault, deltas_only()).await;
+    assert_eq!(pull_into(&a, &vault, &new).await, 1);
+    for device in [&a, &fresh] {
+        let uploaded = device.backup_with(&drive, &vault, deltas_only()).await;
+        assert!(uploaded.is_none(), "{uploaded:?}");
+    }
+    let versions = |db: &Db| crate::sync::engine::build_drive_vvs(db, &all_of(&new, &all));
+    assert_eq!(versions(&a.db), versions(&fresh.db));
+
+    // The next signed edit puts the right drive in the document, once.
+    let mut edited = fresh
+        .db
+        .get_resource(&grandchild.as_str().into())
+        .await
+        .unwrap();
+    let in_document = |resource: &Resource| {
+        let mut from_document = Resource::new(grandchild.clone());
+        from_document
+            .apply_state_doc(resource.build_state_doc().unwrap())
+            .unwrap();
+        from_document.get_drive().unwrap().to_string()
+    };
+    assert_eq!(in_document(&edited), old);
+    edited.set_name("edited on fresh").unwrap();
+    edited.save_locally(&fresh.db).await.unwrap();
+    assert_eq!(in_document(&edited), new);
+    assert_eq!(listed_in(&fresh.db, &new, &all).await, [true; 4]);
+    fresh.backup_with(&drive, &vault, deltas_only()).await;
+    assert_eq!(pull_into(&a, &vault, &new).await, 1);
+    assert_eq!(
+        a.value(grandchild, crate::urls::NAME).await,
+        "edited on fresh"
+    );
+    assert_eq!(a.value(grandchild, crate::urls::DRIVE_PROP).await, new);
+    assert_eq!(pull_into(&a, &vault, &new).await, 0);
+    assert!(a.backup_with(&drive, &vault, deltas_only()).await.is_none());
+    assert_eq!(versions(&a.db), versions(&fresh.db));
+}
+
+fn all_of(drive: &str, subjects: &[&String]) -> std::collections::HashSet<String> {
+    let subjects = subjects.iter().map(|s| s.to_string());
+    subjects.chain([drive.to_string()]).collect()
+}
+
+/// What this device holds in another drive stays there and as it is, whatever
+/// the vault of this drive says about it. Going by its parents, not its stamp:
+/// the folder's contents are stamped with the drive it was in before.
+#[tokio::test]
+async fn a_restore_leaves_what_is_held_in_another_drive() {
+    let vault = MemoryVaultStore::new();
+    let a = Device::new("held_elsewhere_a", 'a').await;
+    let (old, new, made) = moved_folder(&a).await;
+    let made = made.each_ref();
+    let [folder, child, grandchild] = made;
+    let both = [&old, &new, folder, child, grandchild];
+
+    // The other device has both drives, from before the move.
+    let b = Device::new("held_elsewhere_b", 'b').await;
+    move_signed(&a.db, folder, &old).await;
+    b.db.setup("alice").await.unwrap();
+    hand_over(&a.db, &b.db, &both).await;
+    move_signed(&a.db, folder, &new).await;
+    a.rename(child, "renamed").await;
+    let drive = Subject::from(new.as_str());
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    assert!(pull_into(&b, &vault, &new).await > 0);
+    assert_eq!(b.value(folder, crate::urls::PARENT).await, old);
+    assert_eq!(b.value(child, crate::urls::NAME).await, "child");
+    assert_eq!(listed_in(&b.db, &old, &made).await, [true; 3]);
+    assert_eq!(listed_in(&b.db, &new, &made).await, [false; 3]);
+
+    // The other way round: on this device the folder left the drive of the
+    // vault, and the contents still carry that drive's stamp.
+    let vault = MemoryVaultStore::new();
+    let c = Device::new("held_elsewhere_c", 'c').await;
+    c.db.setup("alice").await.unwrap();
+    hand_over(&a.db, &c.db, &both).await;
+    move_signed(&a.db, folder, &old).await;
+    a.db.remove_resource(&grandchild.as_str().into())
+        .await
+        .unwrap();
+    a.rename(child, "renamed again").await;
+    let drive = Subject::from(old.as_str());
+    a.backup_with(&drive, &vault, deltas_only()).await.unwrap();
+    assert_eq!(c.value(child, crate::urls::DRIVE_PROP).await, old);
+    assert!(pull_into(&c, &vault, &old).await > 0);
+    assert_eq!(c.value(folder, crate::urls::PARENT).await, new);
+    assert_eq!(c.value(child, crate::urls::NAME).await, "renamed");
+    assert!(c.db.get_resource(&grandchild.as_str().into()).await.is_ok());
 }

@@ -50,6 +50,17 @@ export function getLocalServerOrigin(): string {
 }
 
 /**
+ * The server this app belongs to: the node inside the desktop app, or the
+ * origin that serves the page (`VITE_ATOMIC_SERVER_URL` when vite serves it).
+ * Not the server in use, which follows the drive that is open.
+ */
+export function getAppServerUrl(): string {
+  return isRunningInTauri()
+    ? getLocalServerOrigin()
+    : (import.meta.env.VITE_ATOMIC_SERVER_URL ?? window.location.origin);
+}
+
+/**
  * The macOS desktop app draws its window controls over the page (an overlay
  * title bar, see `desktop/tauri.conf.json`), so the top bar must leave room for
  * them and act as the drag handle. `/Mac/` as a regex, not a string, so the

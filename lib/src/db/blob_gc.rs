@@ -158,7 +158,7 @@ fn scan_sub_resource(sub: &SubResource, out: &mut HashSet<BlobHash>) {
     }
 }
 
-fn scan_value(value: &Value, out: &mut HashSet<BlobHash>) {
+pub(super) fn scan_value(value: &Value, out: &mut HashSet<BlobHash>) {
     match value {
         // Binary CRDT payloads are base64 text, never a hex blob reference.
         Value::LoroDoc(_) | Value::Integer(_) | Value::Float(_) | Value::Boolean(_) => {}

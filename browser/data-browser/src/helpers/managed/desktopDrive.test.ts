@@ -18,11 +18,12 @@ import {
 import { serverURLStorage } from '../serverURLStorage';
 import { setManagedDeviceToken } from './api';
 import { connectHostedDrive } from './reconcile';
-import { noteManagedSessionChanged } from './session';
+import { logoutManagedSession, noteManagedSessionChanged } from './session';
 import {
   desktopDriveRoute,
   installDesktopDriveRouting,
   prepareDesktopDrive,
+  rememberDesktopDriveServer,
   rememberDesktopHosting,
   watchMissingDesktopPage,
 } from './desktopDrive';
@@ -87,6 +88,40 @@ function remember(status = 'Active', count = 10) {
   ]);
 }
 
+/** Servers that do not answer. */
+const down = new Set<string>();
+
+/** What a start of the app does. A second one is a reload: only what is in
+ *  localStorage is still there. */
+function startApp(agent: Agent) {
+  store = new Store({
+    agent,
+    serverUrl: LOCAL,
+    connect: false,
+    requireOnlineWrites: true,
+  });
+  store.injectFetch(async input => {
+    const url = new URL(String(input));
+    if (down.has(url.origin)) throw new TypeError('Failed to fetch');
+    const subject = url.searchParams.get('subject');
+    if (subject && url.origin !== LOCAL) return Response.json(root(subject));
+
+    return new Response('DID Resource not found locally', { status: 404 });
+  });
+  store.hydrateResourceFromJsonAd(HOME, JSON.stringify(root(HOME)));
+  store.on(StoreEvents.ServerURLChanged, origin => origins.push(origin));
+  stop = installDesktopDriveRouting(store);
+}
+
+function reload() {
+  const agent = store.getAgent()!;
+  stop();
+  setManagedDeviceToken(null);
+  noteManagedSessionChanged();
+  origins.length = 0;
+  startApp(agent);
+}
+
 beforeEach(async () => {
   const storage = new Map<string, string>();
   vi.stubGlobal('localStorage', {
@@ -102,25 +137,13 @@ beforeEach(async () => {
   vi.mocked(resolveDriveOrigins).mockReset().mockResolvedValue([]);
   requests.mockReset().mockResolvedValue(new Response(null, { status: 204 }));
   origins.length = 0;
+  down.clear();
   const keys = await Agent.generateKeyPair();
-  store = new Store({
-    agent: await Agent.fromSecret(
+  startApp(
+    await Agent.fromSecret(
       Agent.buildSecret(keys.privateKey, `did:ad:agent:${keys.publicKey}`),
     ),
-    serverUrl: LOCAL,
-    connect: false,
-    requireOnlineWrites: true,
-  });
-  store.injectFetch(async input => {
-    const url = new URL(String(input));
-    const subject = url.searchParams.get('subject');
-    if (subject && url.origin === HOST) return Response.json(root(subject));
-
-    return new Response('DID Resource not found locally', { status: 404 });
-  });
-  store.hydrateResourceFromJsonAd(HOME, JSON.stringify(root(HOME)));
-  store.on(StoreEvents.ServerURLChanged, origin => origins.push(origin));
-  stop = installDesktopDriveRouting(store);
+  );
 });
 
 afterEach(() => {
@@ -130,6 +153,41 @@ afterEach(() => {
 });
 
 describe('desktop drive routing', () => {
+  it.each([undefined, LOCAL])(
+    'opens a drive on the server it was made on, also after a restart (chosen server %s)',
+    async chosen => {
+      if (chosen) serverURLStorage.set(chosen, true);
+      const home = await store.privateDriveSubject();
+      rememberDesktopDriveServer(store, DRIVE, OTHER);
+      stop();
+      stop = installDesktopDriveRouting(store);
+
+      await prepareDesktopDrive(store, DRIVE);
+      store.setDrive(DRIVE);
+      expect(store.getServerUrl()).toBe(OTHER);
+      expect(store.getKnownDriveServer(DRIVE)).toBe(OTHER);
+      // The list of drives stays on this device's node.
+      expect(store.getServerUrl(home)).toBe(LOCAL);
+
+      store.setDrive(HOME);
+      expect(store.getServerUrl()).toBe(LOCAL);
+    },
+  );
+
+  it('follows the account once that hosts a drive made elsewhere', () => {
+    rememberDesktopDriveServer(store, DRIVE, OTHER);
+    remember();
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(HOST);
+  });
+
+  it('needs no record for a drive on its own node', () => {
+    rememberDesktopDriveServer(store, DRIVE, OTHER);
+    rememberDesktopDriveServer(store, DRIVE, LOCAL);
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(LOCAL);
+  });
+
   it.each([true, false])(
     'opens a missing sign-in drive without persisting its server (account %s)',
     async signedIn => {
@@ -138,6 +196,9 @@ describe('desktop drive routing', () => {
       const reads: string[] = [];
       requests.mockImplementation(async input => {
         const url = new URL(String(input));
+        // The copy on this device, in the background.
+        if (url.pathname === '/replicate-drive')
+          return new Response(null, { status: 204 });
         reads.push(url.pathname);
         if (url.pathname === '/api/me')
           return signedIn
@@ -337,6 +398,17 @@ describe('desktop drive routing', () => {
     expect(origins).toEqual([HOST]);
     expect(store.getServerUrl()).toBe(HOST);
     expect(serverURLStorage.get()).toBeUndefined();
+    // Opened there, but only a host that the account service names gets the
+    // copy on this device.
+    await vi.waitFor(() =>
+      expect(desktopDriveRoute(store, drive.subject)?.looking).toBeFalsy(),
+    );
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(
+      requests.mock.calls.filter(([input]) =>
+        String(input).endsWith('/replicate-drive'),
+      ),
+    ).toEqual([]);
   });
 
   it('resolves a classless placeholder and stays local if no node can prove the drive', async () => {
@@ -436,7 +508,9 @@ describe('desktop drive routing', () => {
       store.setDrive(DRIVE);
       await desktopDriveRoute(store, DRIVE)?.pending;
       expect(store.getServerUrl()).toBe(HOST);
-      expect(requests).toHaveBeenCalledTimes(2);
+      expect(
+        requests.mock.calls.filter(([u]) => String(u).includes('/drives/host')),
+      ).toHaveLength(2);
     } finally {
       now.mockRestore();
     }
@@ -540,4 +614,462 @@ describe('desktop drive routing', () => {
       expect(resolveDriveOrigins).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('desktop drive routing after a reload', () => {
+  type Enrollments = { drive_subject: string; [key: string]: unknown }[];
+  const placed = (origin = HOST, status = 'Active'): Enrollments => [
+    {
+      drive_subject: 'did:ad:team',
+      status,
+      resource_count: 3,
+      http_origin: origin,
+    },
+  ];
+  // Its own origin: the client remembers an unreachable one for a while.
+  const ASLEEP = 'https://asleep.example.com';
+  const realTimeout = setTimeout;
+  const realNow = performance.now.bind(performance);
+  const never = () => new Promise<Response>(() => undefined);
+
+  /** The account service: what it lists, and what the directory names. */
+  function account(list: Enrollments, directory?: string) {
+    requests.mockImplementation(async input => {
+      const { pathname } = new URL(String(input));
+      if (pathname === '/api/me')
+        return Response.json({ email: 'dev@example.com' });
+      if (pathname === '/api/sync-enrollments') return Response.json(list);
+      if (pathname === '/api/drives/host' && directory)
+        return Response.json({ http_origin: directory });
+
+      return new Response(null, { status: 204 });
+    });
+  }
+
+  const settled = () =>
+    vi.waitFor(() => {
+      const route = desktopDriveRoute(store, DRIVE);
+      expect(route?.pending).toBeUndefined();
+      expect(route?.looking).toBeFalsy();
+    });
+
+  /** The embedded node has an older copy of the drive. */
+  const oldCopy = () =>
+    store.hydrateResourceFromJsonAd(DRIVE, JSON.stringify(root(DRIVE)));
+
+  async function openedOnHost(directory?: string, origin = HOST) {
+    account(directory ? [] : placed(origin), directory);
+    store.setDrive(DRIVE);
+    await settled();
+    expect(store.getServerUrl()).toBe(origin);
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it.each([
+    ['hangs', never],
+    ['answers 503', async () => new Response(null, { status: 503 })],
+    ['cannot be reached', () => Promise.reject(new TypeError('offline'))],
+    ['has no session', async () => new Response(null, { status: 401 })],
+  ])('returns to the host while the account %s', async (_what, answer) => {
+    await openedOnHost();
+    reload();
+    requests.mockImplementation(answer);
+    oldCopy();
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(HOST);
+    await desktopDriveRoute(store, DRIVE)?.pending;
+    expect(store.getKnownDriveServer(DRIVE)).toBe(HOST);
+    expect(origins).toEqual([HOST]);
+  });
+
+  it('takes an account answer that comes after the deadline', async () => {
+    vi.useFakeTimers();
+    const me = Promise.withResolvers<Response>();
+    account(placed());
+    const answer = requests.getMockImplementation()!;
+    requests.mockImplementation((input, init) =>
+      String(input).endsWith('/me') ? me.promise : answer(input, init),
+    );
+    oldCopy();
+    store.setDrive(DRIVE);
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(desktopDriveRoute(store, DRIVE)?.pending).toBeUndefined();
+    expect(store.getServerUrl()).toBe(LOCAL);
+    me.resolve(Response.json({ email: 'dev@example.com' }));
+    await vi.waitFor(() => expect(origins).toEqual([HOST]));
+  });
+
+  it('asks again when the account could not be read, only for the open drive', async () => {
+    vi.useFakeTimers();
+    requests.mockImplementation(
+      async () => new Response(null, { status: 503 }),
+    );
+    oldCopy();
+    store.setDrive(DRIVE);
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(store.getServerUrl()).toBe(LOCAL);
+    account(placed());
+    await vi.advanceTimersByTimeAsync(10_000);
+    await vi.waitFor(() => expect(origins).toEqual([HOST]));
+
+    reload();
+    localStorage.removeItem('desktopDriveHosts');
+    requests.mockImplementation(
+      async () => new Response(null, { status: 503 }),
+    );
+    oldCopy();
+    store.setDrive(DRIVE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    store.setDrive(HOME);
+    account(placed());
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(store.getServerUrl()).toBe(LOCAL);
+    expect(origins).not.toContain(HOST);
+  });
+
+  it('keeps looking after the account session changed', async () => {
+    requests.mockImplementation(
+      async () => new Response(null, { status: 401 }),
+    );
+    oldCopy();
+    store.setDrive(DRIVE);
+    await settled();
+    expect(store.getServerUrl()).toBe(LOCAL);
+    account(placed());
+    noteManagedSessionChanged();
+    await settled();
+    expect(origins).toEqual([HOST]);
+  });
+
+  it('works on the copy here while the host is down, and goes back once', async () => {
+    await openedOnHost(undefined, ASLEEP);
+    reload();
+    vi.useFakeTimers();
+    down.add(ASLEEP);
+    oldCopy();
+    store.setDrive(DRIVE);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(origins).toEqual([ASLEEP, LOCAL]);
+    // Reads and edits of the drive stay on this device meanwhile.
+    expect(store.getServerUrl(DRIVE)).toBe(LOCAL);
+    expect(store.getKnownDriveServer(DRIVE)).not.toBe(ASLEEP);
+
+    down.clear();
+
+    // The searches do real work (signing) between the timers.
+    for (let i = 0; i < 200 && origins.length < 3; i++) {
+      await vi.advanceTimersByTimeAsync(1_000);
+      await new Promise(resolve => realTimeout(resolve, 5));
+    }
+
+    expect(origins).toEqual([ASLEEP, LOCAL, ASLEEP]);
+    expect(store.getKnownDriveServer(DRIVE)).toBe(ASLEEP);
+  });
+
+  it('does not go back once the person chose a server', async () => {
+    await openedOnHost(undefined, ASLEEP);
+    reload();
+    vi.useFakeTimers();
+    down.add(ASLEEP);
+    store.setDrive(DRIVE);
+    await vi.advanceTimersByTimeAsync(1_000);
+    serverURLStorage.set(OTHER, true);
+    store.setServerUrl(OTHER);
+    down.clear();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(store.getServerUrl()).toBe(OTHER);
+  });
+
+  it('follows the account to another host', async () => {
+    await openedOnHost();
+    reload();
+    account(placed(OTHER));
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(HOST);
+    await settled();
+    expect(origins).toEqual([HOST, OTHER]);
+    reload();
+    requests.mockImplementation(never);
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(OTHER);
+  });
+
+  it.each([
+    ['suspended', undefined, placed(HOST, 'Suspended')],
+    ['no longer listed', undefined, []],
+    ['no longer in the directory', HOST, []],
+  ])(
+    'goes home and forgets the host of a drive that is %s',
+    async (_what, directory, list) => {
+      await openedOnHost(directory);
+      reload();
+      account(list);
+      oldCopy();
+      store.setDrive(DRIVE);
+      await settled();
+      expect(origins).toEqual([HOST, LOCAL]);
+      expect(store.getServerUrl(DRIVE)).toBe(LOCAL);
+      reload();
+      requests.mockImplementation(never);
+      store.setDrive(DRIVE);
+      expect(store.getServerUrl()).toBe(LOCAL);
+    },
+  );
+
+  it('keeps a shared drive on its host while the directory fails', async () => {
+    await openedOnHost(HOST);
+    reload();
+    account([]);
+    const answer = requests.getMockImplementation()!;
+    requests.mockImplementation(async (input, init) =>
+      String(input).includes('/drives/host')
+        ? new Response(null, { status: 502 })
+        : answer(input, init),
+    );
+    store.setDrive(DRIVE);
+    await vi.waitFor(() =>
+      expect(
+        requests.mock.calls.some(([u]) => String(u).includes('/drives/host')),
+      ).toBe(true),
+    );
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(origins).toEqual([HOST]);
+  });
+
+  it('forgets the hosts when the account signs out', async () => {
+    await openedOnHost();
+    await logoutManagedSession();
+    expect(localStorage.getItem('desktopDriveHosts')).toBe('{}');
+    reload();
+    requests.mockImplementation(never);
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(LOCAL);
+  });
+
+  it.each(['http://evil.example', 'https://node.example.com/path', 7])(
+    'does not trust %s from storage',
+    async origin => {
+      await openedOnHost();
+      const stored = localStorage.getItem('desktopDriveHosts')!;
+      expect(stored).toContain(`"${HOST}"`);
+      reload();
+      localStorage.setItem(
+        'desktopDriveHosts',
+        stored.replace(`"${HOST}"`, JSON.stringify(origin)),
+      );
+      requests.mockImplementation(never);
+      store.setDrive(DRIVE);
+      expect(store.getServerUrl()).toBe(LOCAL);
+    },
+  );
+
+  it('does not use the hosts of another agent', async () => {
+    await openedOnHost();
+    const keys = await Agent.generateKeyPair();
+    stop();
+    noteManagedSessionChanged();
+    startApp(
+      await Agent.fromSecret(
+        Agent.buildSecret(keys.privateKey, `did:ad:agent:${keys.publicKey}`),
+      ),
+    );
+    requests.mockImplementation(never);
+    store.setDrive(DRIVE);
+    expect(store.getServerUrl()).toBe(LOCAL);
+  });
+
+  it('prefers the server a drive was made on', async () => {
+    await openedOnHost();
+    rememberDesktopDriveServer(store, DRIVE, OTHER);
+    reload();
+    store.setDrive(DRIVE);
+    await settled();
+    expect(origins).toEqual([OTHER]);
+  });
+
+  it.each([
+    ['its own placement', true],
+    ['the directory', false],
+  ])(
+    'returns a personal drive to its host only by %s',
+    async (_what, listed) => {
+      const home = await store.privateDriveSubject();
+      account(
+        listed ? [{ ...placed()[0], drive_subject: home }] : [],
+        listed ? undefined : HOST,
+      );
+      store.setDrive(home);
+      await vi.waitFor(() => expect(store.getServerUrl()).toBe(HOST));
+      await vi.waitFor(() =>
+        expect(desktopDriveRoute(store, home)?.looking).toBeFalsy(),
+      );
+      reload();
+      requests.mockImplementation(never);
+      store.setDrive(home);
+      expect(store.getServerUrl()).toBe(listed ? HOST : LOCAL);
+    },
+  );
+
+  describe('merging the copy on this device with the host', () => {
+    /** What the embedded node was asked to merge, with the requests it saw. */
+    const merges = () =>
+      requests.mock.calls
+        .filter(([input]) => String(input) === `${LOCAL}/replicate-drive`)
+        .map(([, init]) => JSON.parse(String(init?.body)));
+    const once = [{ drive: DRIVE, target: HOST, merge: true }];
+    const pause = () => new Promise(resolve => realTimeout(resolve, 50));
+
+    /** The searches and signing do real work between the timers. */
+    async function pass(ms: number) {
+      for (let done = 0; done < ms; done += 1_000) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        await new Promise(resolve => realTimeout(resolve, 2));
+      }
+    }
+
+    /** Like `pass`, until `count` merges were asked for. A busy machine gets
+     * more real time for the signing, but no more than `ms` on the clock. */
+    async function passUntilMerges(count: number, ms: number) {
+      const giveUp = realNow() + 10_000;
+
+      for (let done = 0; merges().length < count; done += 1_000) {
+        if (realNow() > giveUp) break;
+        if (done < ms) await vi.advanceTimersByTimeAsync(1_000);
+        await new Promise(resolve => realTimeout(resolve, 2));
+      }
+
+      expect(merges()).toHaveLength(count);
+    }
+
+    it('asks the embedded node once, signed, when the drive opened there', async () => {
+      await openedOnHost();
+      await vi.waitFor(() => expect(merges()).toEqual(once));
+      const [, init] = requests.mock.calls.find(([input]) =>
+        String(input).endsWith('/replicate-drive'),
+      )!;
+      expect(JSON.stringify(init?.headers)).toContain(
+        store.getAgent()!.subject!,
+      );
+      // Visiting another drive and coming back is no reason to ask again.
+      store.setDrive(HOME);
+      store.setDrive(DRIVE);
+      await pause();
+      expect(merges()).toEqual(once);
+    });
+
+    it('asks after a restart that went straight to the host', async () => {
+      await openedOnHost();
+      await vi.waitFor(() => expect(merges()).toHaveLength(1));
+      reload();
+      requests.mockClear();
+      account(placed());
+      oldCopy();
+      store.setDrive(DRIVE);
+      await vi.waitFor(() => expect(merges()).toEqual(once));
+      await pause();
+      expect(merges()).toHaveLength(1);
+    });
+
+    it('asks after a spell on the copy here', async () => {
+      await openedOnHost(undefined, ASLEEP);
+      await vi.waitFor(() => expect(merges()).toHaveLength(1));
+      reload();
+      requests.mockClear();
+      vi.useFakeTimers();
+      down.add(ASLEEP);
+      oldCopy();
+      store.setDrive(DRIVE);
+      await pass(20_000);
+      expect(store.getServerUrl()).toBe(LOCAL);
+      expect(merges()).toEqual([]);
+      down.clear();
+      await passUntilMerges(1, 90_000);
+      expect(store.getServerUrl()).toBe(ASLEEP);
+      expect(merges()).toEqual([{ ...once[0], target: ASLEEP }]);
+    });
+
+    it('waits for the account before it sends anything to the host of last time', async () => {
+      await openedOnHost();
+      await vi.waitFor(() => expect(merges()).toHaveLength(1));
+      reload();
+      requests.mockClear();
+      account(placed(OTHER));
+      oldCopy();
+      store.setDrive(DRIVE);
+      expect(store.getServerUrl()).toBe(HOST);
+      await vi.waitFor(() =>
+        expect(merges()).toEqual([{ ...once[0], target: OTHER }]),
+      );
+    });
+
+    it('tries a few times when it fails, then leaves it, without an error', async () => {
+      vi.useFakeTimers();
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const notified = vi.spyOn(store, 'notifyError');
+      account(placed());
+      const answer = requests.getMockImplementation()!;
+      requests.mockImplementation(async (input, init) =>
+        String(input).endsWith('/replicate-drive')
+          ? new Response('busy', { status: 500 })
+          : answer(input, init),
+      );
+      store.setDrive(DRIVE);
+      await passUntilMerges(1, 5_000);
+      await passUntilMerges(4, 3_600_000);
+      await pass(900_000);
+      expect(merges()).toHaveLength(4);
+      expect(warn).toHaveBeenCalled();
+      expect(notified).not.toHaveBeenCalled();
+      expect(store.getServerUrl()).toBe(HOST);
+      warn.mockRestore();
+    });
+
+    it('leaves a drive alone that has no host', async () => {
+      account([]);
+      oldCopy();
+      store.setDrive(DRIVE);
+      await settled();
+      await pause();
+      expect(store.getServerUrl()).toBe(LOCAL);
+      expect(merges()).toEqual([]);
+    });
+
+    it('leaves an unhosted drive alone', async () => {
+      account(placed());
+      vi.spyOn(store, 'isUnhostedDrive').mockReturnValue(true);
+      store.setDrive(DRIVE);
+      await pause();
+      expect(merges()).toEqual([]);
+    });
+
+    it('leaves the drives alone once the person chose a server', async () => {
+      account(placed());
+      serverURLStorage.set(OTHER, true);
+      store.setServerUrl(OTHER);
+      store.setDrive(DRIVE);
+      await pause();
+      expect(merges()).toEqual([]);
+    });
+
+    it.each([
+      ['its own placement', true],
+      ['the directory', false],
+    ])('sends a personal drive to a host by %s: %s', async (_what, listed) => {
+      const home = await store.privateDriveSubject();
+      account(
+        listed ? [{ ...placed()[0], drive_subject: home }] : [],
+        listed ? undefined : HOST,
+      );
+      store.setDrive(home);
+      await vi.waitFor(() => expect(store.getServerUrl()).toBe(HOST));
+      await vi.waitFor(() =>
+        expect(desktopDriveRoute(store, home)?.looking).toBeFalsy(),
+      );
+      await pause();
+      expect(merges()).toEqual(listed ? [{ ...once[0], drive: home }] : []);
+    });
+  });
 });

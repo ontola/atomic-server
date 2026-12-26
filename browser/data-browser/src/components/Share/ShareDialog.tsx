@@ -46,7 +46,6 @@ import {
 } from '../../helpers/managed/session';
 import { useIsLinkedToAccount } from '@hooks/useIsLinkedToAccount';
 import { isEmbedded } from '../../helpers/embedMode';
-import { driveIsOnServer } from '../../embed/hostActions';
 import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
 import { sendShareInvites } from '../../helpers/managed/shareInvites';
 import { EmailInviteInput, parseRecipients } from './EmailInviteInput';
@@ -59,6 +58,7 @@ import { RoleSwitch, type ShareRole } from './RoleSelect';
 import { grantShareAccess, useShareRights } from './useShareRights';
 import { usePendingInvites } from './usePendingInvites';
 import { useClassLabel } from './useClassLabel';
+import { useDriveOnlyOnDevices } from './useDriveOnlyOnDevices';
 import { inviteLinkPrefix, useCreateInviteLink } from './useCreateInviteLink';
 import { copyInviteLink, type CreateInviteLink } from './copyInviteLink';
 import {
@@ -616,27 +616,6 @@ function InviteLinkField({
       {err && <ErrorLook>{err.message}</ErrorLook>}
     </>
   );
-}
-
-/**
- * True for a drive no server hosts: people reach it only through a device
- * that has it open. The app knows this for its own drives, so ask it there.
- */
-function useDriveOnlyOnDevices(subject: string, isDrive: boolean): boolean {
-  const store = useStore();
-  const [askedApp, setAskedApp] = useState(false);
-
-  useEffect(() => {
-    if (!isDrive || !isEmbedded()) return;
-    let live = true;
-    void driveIsOnServer(subject).then(on => live && setAskedApp(!on));
-
-    return () => {
-      live = false;
-    };
-  }, [subject, isDrive]);
-
-  return isDrive && (askedApp || store.isUnhostedDrive(subject));
 }
 
 /**

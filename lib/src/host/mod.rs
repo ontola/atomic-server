@@ -19,6 +19,7 @@
 //! - [`lists`]: the home lists (AI chats, favorites, recently opened, activity),
 //!   icons and full-text search across drives.
 //! - [`chats`]: AI chats stored as `ChatLog` pages: read, start, append.
+//! - [`log`]: a log under any resource, many small records as `ChatLog` entries.
 //! - [`chat_rooms`]: the chat of a meeting or chat room (`ChatLog` entries): read, send.
 //! - [`conversations`]: end-to-end encrypted conversations: list, read, send.
 //! - [`context`]: a resource as plain text, to hand to an AI.
@@ -32,6 +33,7 @@
 //!   a status a screen can show.
 //! - `shell`: one script of the assistant in the agent shell, as this
 //!   device's agent (feature `shell`).
+//! - [`shared_vault`]: experimental encrypted sync between trusted drive writers.
 //! - [`store_stats`]: how much data this device holds (disk, per drive).
 //! - [`tasks`]: My tasks: what is assigned to this agent in every drive; mark done.
 //! - [`recents`]: the event-driven, persisted index behind the home lists.
@@ -47,7 +49,7 @@
 //!   queued in the outbox (drain it to a server, hand it to live peers). A
 //!   host without a network passes [`NoPush`].
 //! - [`AgentProfileFetcher`]: how the profile of an agent this device does not
-//!   hold is looked up (the Flutter host asks the connected server).
+//!   hold, or a resource a page misses, is looked up on a server.
 //!   [`profiles::AgentProfiles`] caches the results in memory and is shared by
 //!   the lists (names, in the background) and the embedded page (the whole
 //!   profile, with a short wait).
@@ -63,9 +65,11 @@ pub mod comments;
 pub mod context;
 pub mod conversations;
 pub mod create;
+pub mod drive_sync;
 pub mod embed;
 pub mod files;
 pub mod lists;
+pub mod log;
 pub mod move_resource;
 pub mod notifications;
 pub mod onboarding;
@@ -75,6 +79,7 @@ pub mod presence;
 pub mod profiles;
 pub mod recents;
 pub mod rows;
+pub mod shared_vault;
 #[cfg(feature = "shell")]
 pub mod shell;
 pub mod store_stats;
@@ -129,7 +134,25 @@ impl LocalWritePusher for NoPush {
     async fn push(&self, _response: &CommitResponse) {}
 }
 
-/// Looks up the profile of an agent this device does not hold.
+/// What looking for a resource this device does not hold gave.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Lookup {
+    /// It is in the store now.
+    Found,
+    /// It was deleted on this device, so no server was asked.
+    Deleted,
+    /// The server answered that it does not have it.
+    NotFound,
+    /// The server does not let this account read it.
+    Refused,
+    /// No server answered.
+    Unreachable,
+    /// It is in a drive that has no server.
+    NoServer,
+}
+
+/// Looks up what this device does not hold on a server.
 #[async_trait]
 pub trait AgentProfileFetcher: Send + Sync {
     /// The agent's resource as JSON-AD (at least its name and public key),
@@ -143,6 +166,13 @@ pub trait AgentProfileFetcher: Send + Sync {
     /// server, it refuses or it cannot be reached.
     async fn fetch_history_attribution(&self, _subject: &str) -> Option<String> {
         None
+    }
+
+    /// Ask one server for `subject`, and put it in the store when it has it:
+    /// `server`, or without one the server this device is connected to. No
+    /// other server may be asked. The host bounds how long this takes.
+    async fn fetch_missing(&self, _subject: &str, _server: Option<&str>) -> Lookup {
+        Lookup::Unreachable
     }
 }
 

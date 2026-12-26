@@ -167,7 +167,8 @@ pub const CAP_ENVELOPE_REFS: &str = "envelope-refs/loro-1.18";
 /// 64-bit sender acts on it: a snapshot's blocks are LZ4, and `lz4_flex`
 /// compresses to different bytes on a 32-bit target (the browser's WASM), so
 /// neither side can rebuild what the other width signed. Updates are not
-/// compressed and rebuild the same everywhere, which is why a creation now
+/// compressed and rebuild the same everywhere, except on top of concurrent
+/// edits (`AtomicLoroDoc::span_has_merge`), which is why a creation now
 /// signs one (`AtomicLoroDoc::export_all_updates`); this capability is for
 /// the creations signed before that.
 pub const CAP_ENVELOPE_SNAPSHOT_REFS: &str = "envelope-refs-snapshot64/loro-1.18";
@@ -1727,6 +1728,16 @@ pub struct DecodedSyncPush {
     pub last: bool,
     /// The [`sync_push_flags::ENVELOPES`] section, empty when absent.
     pub envelopes: Vec<SyncPushEnvelope>,
+}
+
+/// The drive, the number of entries and the `LAST` flag of a whole `SYNC_PUSH`
+/// frame, without decoding the entries. `None` for any other frame.
+pub fn peek_sync_push(frame: &[u8]) -> Option<(&str, usize, bool)> {
+    let mut data = frame.strip_prefix(&[tag::SYNC_PUSH])?;
+    let drive = take_u16_str(&mut data)?;
+    let flag_bits = *data.split_off_first()?;
+    let count = take_u16(&mut data)? as usize;
+    Some((drive, count, flag_bits & sync_push_flags::LAST != 0))
 }
 
 /// Decode a SYNC_PUSH message (after the type tag).

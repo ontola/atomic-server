@@ -7,6 +7,8 @@ import 'comments.dart';
 import 'exceptions.dart';
 import 'files.dart';
 import 'lists.dart';
+import 'private_drive.dart';
+import 'search_query.dart';
 import 'server_search.dart';
 import 'urls.dart';
 import 'value.dart';
@@ -23,8 +25,9 @@ import 'value.dart';
 /// everything below it by walking the `parent` chain, [SearchResult.drive] is
 /// the nearest ancestor that is a Drive and [SearchResult.className] the name
 /// of the first class. It differs from the real backend in matching (title
-/// and description, case-insensitive substring of the whole query; the real
-/// index ranks, tolerates typos, splits words and indexes document bodies),
+/// (title, description and `textContent` with [SearchQuery]; the real index
+/// ranks, tolerates typos and indexes document bodies; here a hit in the title
+/// comes first),
 /// in ignoring the Trash, in having no agent, signatures, sync or
 /// permissions, and in leaving the order of [childSubjects] to insertion
 /// order.
@@ -37,6 +40,7 @@ class InMemoryBackend
         CommentsBackend,
         FilesBackend,
         ListsBackend,
+        PrivateDriveBackend,
         ServerSearchBackend {
   InMemoryBackend([Map<String, Map<String, Value>> resources = const {}]) {
     resources
@@ -61,6 +65,12 @@ class InMemoryBackend
 
   /// The agent who writes comments ([Comment.mine]).
   String agent = 'did:ad:agent:test';
+
+  /// The private drive derived from the key of [agent]. Null: not known.
+  String? privateDrive;
+
+  @override
+  Future<String?> privateDriveSubject() async => privateDrive;
 
   /// Every comment, oldest first.
   final List<Comment> comments = [];
@@ -125,6 +135,23 @@ class InMemoryBackend
     }
     resources.remove(subject);
     _emit(subject, ResourceEventKind.destroyed);
+  }
+
+  /// No signature, only text that differs when [agent], [feed] or [settings]
+  /// does.
+  @override
+  Future<String> signCalendarFeed(
+      String feed, CalendarFeedSettings settings) async {
+    _enter('signCalendarFeed $feed');
+    return jsonEncode([
+      agent,
+      feed,
+      settings.token,
+      settings.sources,
+      settings.privateSources,
+      settings.classes,
+      settings.mapping,
+    ]);
   }
 
   /// Stores each resource of the bundle under its `@id`, converting JSON
@@ -228,16 +255,18 @@ class InMemoryBackend
 
   List<SearchResult> _search(
       String query, String? drive, String? isA, int limit) {
-    final needle = query.toLowerCase();
+    final words = SearchQuery.parse(query);
+    // Only words to leave out: nothing to look for, unless in a class.
+    if (words.anyOf.isEmpty && words.none.isNotEmpty && isA == null) {
+      return const [];
+    }
     final hits = <SearchResult>[];
     for (final e in resources.entries) {
       final props = e.value;
       final title = _title(props);
       final text = _text(props[Props.description]);
-      if (!title.toLowerCase().contains(needle) &&
-          !text.toLowerCase().contains(needle)) {
-        continue;
-      }
+      final body = _text(props[Props.textContent]);
+      if (!words.matches('$title\n$text\n$body')) continue;
       final classes = _classes(props);
       if (isA != null && !classes.contains(isA)) continue;
       if (drive != null && !_isUnder(e.key, drive)) continue;
@@ -246,10 +275,13 @@ class InMemoryBackend
         title: title,
         className: classes.isEmpty ? '' : _className(classes.first),
         drive: _driveOf(e.key),
-        score: 1,
+        score: words.matches(title) ? 2 : 1,
       ));
     }
-    return hits.take(limit).toList();
+    return [
+      ...hits.where((h) => h.score == 2),
+      ...hits.where((h) => h.score == 1),
+    ].take(limit).toList();
   }
 
   static List<String> _classes(Map<String, Value> props) =>

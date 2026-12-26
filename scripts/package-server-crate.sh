@@ -9,7 +9,7 @@
 # build`, which includes the WASM). It then:
 #
 # 1. stages server/assets_tmp from browser/data-browser/dist, form-app/dist and
-#    viewClient.js, exactly what build.rs embeds in a checkout;
+#    the files build.rs shares with the browser, exactly what build.rs embeds in a checkout;
 # 2. packs it into server/assets.tar.xz, the only form the crate ships
 #    (server/Cargo.toml `include`; build.rs unpacks it into OUT_DIR);
 # 3. runs `cargo package --no-verify` and fails when the .crate is over
@@ -38,8 +38,12 @@ test -f "$repo/browser/form-app/dist/index.html" || { echo "error: browser/form-
 rm -rf "$server/assets_tmp"
 cp -r "$dist" "$server/assets_tmp"
 cp -r "$repo/browser/form-app/dist" "$server/assets_tmp/form-assets"
-# The crate has no browser/, so build.rs cannot copy the app view client itself.
-cp "$repo/browser/data-browser/src/chunks/AppPage/viewClient.js" "$server/assets_tmp/view-client.js"
+# The crate has no browser/, so build.rs cannot copy these itself (SHARED_FILES).
+app_page="$repo/browser/data-browser/src/chunks/AppPage"
+cp "$app_page/viewClient.js" "$server/assets_tmp/view-client.js"
+cp "$app_page/checkAnswers.js" "$server/assets_tmp/check-answers.js"
+cp "$app_page/appGuide.md" "$server/assets_tmp/app-guide.md"
+cp "$repo/browser/lib/src/plugin-schema-terms.json" "$server/assets_tmp/plugin-schema-terms.json"
 
 # Left out of the archive:
 # - `*.br`: build.rs writes these brotli siblings on release builds; it

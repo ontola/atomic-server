@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'copyable_error.dart';
 import 'device_stats.dart';
+import 'drive_sync_status.dart';
 import 'error_snack.dart';
 import 'server_settings_section.dart';
 import 'account/secret_sign_in.dart';
+import 'account_row.dart';
 import 'settings_backend.dart';
+import 'error_texts.dart';
 import 'strings.dart';
 import 'sync_widgets.dart';
 import 'this_device_card.dart';
@@ -62,21 +66,32 @@ class AtomicUserPanel extends StatefulWidget {
     super.key,
     required this.backend,
     this.syncingDrives = false,
+    this.driveSync = const [],
     this.openDrives,
     this.avatarBuilder,
     this.openProfile,
     this.accountBuilder,
     this.thisDeviceBuilder,
     this.signInAsOther,
+    this.addAccount,
+    this.onAccountSwitched,
     this.onSignedOut,
     this.openDemo,
     this.onCopied,
+    this.openHostingProvider,
   });
 
   final AtomicSettingsBackend backend;
 
+  /// See [ServerSettingsSection.openHostingProvider].
+  final Future<void> Function(Uri provider)? openHostingProvider;
+
   /// The host is syncing. Read the local drive list again when it finishes.
   final bool syncingDrives;
+
+  /// How each drive's sync stands: on the row of the drive in use, and a row
+  /// for each other drive. A host that cannot say leaves it empty.
+  final List<DriveSyncStatus> driveSync;
 
   /// Opens the host's drive list. Standalone panels use their own picker.
   final VoidCallback? openDrives;
@@ -100,6 +115,14 @@ class AtomicUserPanel extends StatefulWidget {
   /// Signing in as another account, after the backend's own way of signing in
   /// with a pasted secret. Resolves true when the panel has to reload.
   final Future<bool> Function(BuildContext context)? signInAsOther;
+
+  /// "Add account", below the accounts of this device: signing in to another
+  /// one next to this one. Resolves true when the panel has to reload.
+  final Future<bool> Function(BuildContext context)? addAccount;
+
+  /// Called after switching to another account of this device, for a host that
+  /// starts over as that account.
+  final VoidCallback? onAccountSwitched;
 
   /// Called after signing out. Without it the panel reloads.
   final VoidCallback? onSignedOut;
@@ -127,6 +150,11 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   String? _activeDrive;
   Map<String, String> _drives = {};
   final _driveChanges = ValueNotifier(0);
+
+  /// Names of the drives in [AtomicUserPanel.driveSync], and those being read.
+  final Map<String, String> _syncNames = {};
+  final Set<String> _namesAsked = {};
+  Timer? _agoTick;
   int _driveRead = 0;
   bool _readingDrives = false;
   String? _driveError;
@@ -140,15 +168,49 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   bool _signInFailed = false;
   List<AtomicIdentity> _others = const [];
 
+  /// The account being switched to.
+  String? _switching;
+
   @override
   void initState() {
     super.initState();
+    _readSyncNames();
     _load();
+  }
+
+  /// A name is asked again while it is unknown: a drive gets one when it
+  /// arrives.
+  void _readSyncNames() {
+    for (final status in widget.driveSync) {
+      final drive = status.drive;
+      if (status.state == DriveSyncState.waiting ||
+          (_syncNames[drive] ?? '').isNotEmpty ||
+          !_namesAsked.add(drive)) {
+        continue;
+      }
+      _backend.getDriveName(drive).then((name) {
+        if (mounted && name.isNotEmpty) {
+          setState(() => _syncNames[drive] = name);
+        }
+      }, onError: (Object _) {
+        // Not on this device yet.
+      }).whenComplete(() => _namesAsked.remove(drive));
+    }
+    // "2m ago" grows older without news from the host.
+    if (widget.driveSync.isEmpty) {
+      _agoTick?.cancel();
+      _agoTick = null;
+    } else {
+      _agoTick ??= Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted) setState(() {});
+      });
+    }
   }
 
   @override
   void didUpdateWidget(AtomicUserPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (!listEquals(oldWidget.driveSync, widget.driveSync)) _readSyncNames();
     if (oldWidget.syncingDrives == widget.syncingDrives) return;
     // The picker is on a separate route. Notify it after the panel rebuilds.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -172,6 +234,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   @override
   void dispose() {
     _watch?.cancel();
+    _agoTick?.cancel();
     _driveChanges.dispose();
     super.dispose();
   }
@@ -181,9 +244,19 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       final agent = await _backend.getActiveAgent();
       final deviceName = await _backend.getDeviceName();
       final peerId = await _backend.getPeerId();
-      final others = _backend.switchAccount == null
-          ? const <AtomicIdentity>[]
-          : await _backend.otherAccounts();
+      // A locked keychain is said, but does not hide the rest of the page.
+      var others = const <AtomicIdentity>[];
+      String? othersError;
+      try {
+        if (_backend.switchAccount != null) {
+          others = await _backend.otherAccounts();
+        }
+      } catch (e) {
+        debugPrint('The accounts were not read: $e');
+        if (mounted) {
+          othersError = t('Could not read the accounts on this device');
+        }
+      }
       if (!mounted) return;
       // Show the panel now; a person with many drives must not wait for
       // every drive's name before seeing their own devices.
@@ -194,7 +267,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         _deviceName = deviceName;
         _peerId = peerId;
         _activeDrive = _backend.getActiveDrive();
-        _error = null;
+        _error = othersError;
         _loading = false;
         _loads++;
       });
@@ -208,7 +281,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = '$e';
+          _error = shownError(t, e);
           _loading = false;
           _loads++;
         });
@@ -248,7 +321,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         }
       }));
     } catch (e) {
-      update(() => _driveError = '$e');
+      update(() => _driveError = shownError(t, e));
     } finally {
       update(() => _readingDrives = false);
     }
@@ -386,12 +459,13 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   }
 
   Future<void> _signInWithAccount() async {
+    final t = this.t;
     String? note;
     var failed = false;
     try {
       note = await _backend.signInWithAccount!(context);
     } catch (e) {
-      note = '$e'.replaceFirst('Bad state: ', '');
+      note = shownError(t, e);
       failed = true;
     }
     if (!mounted || note == null) return;
@@ -405,6 +479,10 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
 
   Future<void> _signInAsOther() async {
     if (await widget.signInAsOther!(context) && mounted) await _load();
+  }
+
+  Future<void> _addAccount() async {
+    if (await widget.addAccount!(context) && mounted) await _load();
   }
 
   Future<void> _signOut() async {
@@ -450,19 +528,19 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     }
   }
 
-  String _accountName(AtomicIdentity account) =>
-      (account.name?.isNotEmpty ?? false)
-          ? shownAgentName(t, account.name!)
-          : t('Account');
-
   Future<void> _switchAccount(AtomicIdentity account) async {
+    if (_switching != null) return;
+    setState(() => _switching = account.subject);
+    final switched = widget.onAccountSwitched;
     try {
       await _backend.switchAccount!(account.subject);
+      switched?.call();
     } catch (e) {
       if (mounted) _fail(t('Could not switch account'), e);
     }
     if (!mounted) return;
     setState(() {
+      _switching = null;
       _revealed = null;
       _signInNote = null;
     });
@@ -486,9 +564,11 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text(t('Remove {name} from this device?',
-            {'name': _accountName(account)})),
-        content: Text(t(
-            'This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.')),
+            {'name': accountName(t, account)})),
+        content: Text([
+          t('This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first.'),
+          t('The data itself stays on this device.'),
+        ].join(' ')),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: Text(t('Cancel'))),
@@ -518,10 +598,10 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         padding: const EdgeInsets.only(top: SyncGap.l),
         child: SyncCard(divided: true, children: [
           for (final account in _others)
-            SyncRow(
-              icon: Icons.switch_account_outlined,
-              title: _accountName(account),
-              subtitle: t('Switch to this account'),
+            AccountRow(
+              account: account,
+              avatar: _avatar(account, 16),
+              switching: _switching == account.subject,
               onTap: () => _switchAccount(account),
               trailing: _backend.forgetAccount == null
                   ? null
@@ -531,6 +611,15 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
                       tooltip: t('Remove from this device'),
                       onPressed: () => _forgetAccount(account),
                     ),
+            ),
+          if (_agent != null && widget.addAccount != null)
+            SyncRow(
+              // As wide as the pictures above it.
+              leading: SizedBox(
+                  width: 32,
+                  child: Icon(Icons.person_add_outlined, color: c.main)),
+              title: t('Add account'),
+              onTap: _switching == null ? _addAccount : null,
             ),
           if (_agent == null && _backend.createAccount != null)
             SyncRow(
@@ -618,7 +707,7 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
                       failed = null;
                     });
                   } catch (e) {
-                    if (ctx.mounted) setInner(() => failed = '$e');
+                    if (ctx.mounted) setInner(() => failed = shownError(t, e));
                   }
                 },
                 child: Text(t('Copy invite link')),
@@ -665,10 +754,18 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
             _backend.signInWithAccount != null)
           _secrets(c),
         if (_others.isNotEmpty ||
+            (_agent != null && widget.addAccount != null) ||
             (_agent == null && _backend.createAccount != null) ||
             widget.openDemo != null)
           _accounts(c),
         _workspaceSwitcher(c),
+        OtherDrivesSync(
+          statuses: [
+            for (final s in widget.driveSync)
+              if (_activeDrive == null || !s.isFor(_activeDrive!)) s,
+          ],
+          nameOf: (drive) => _syncNames[drive] ?? _drives[drive] ?? '',
+        ),
         if (widget.accountBuilder != null)
           widget.accountBuilder!(context, info),
         widget.thisDeviceBuilder?.call(context, info) ??
@@ -682,7 +779,11 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
             ),
         // Servers, paired devices and the pairing code: the browser's
         // Devices list.
-        ServerSettingsSection(backend: _backend, onServerChanged: _load),
+        ServerSettingsSection(
+          backend: _backend,
+          onServerChanged: _load,
+          openHostingProvider: widget.openHostingProvider,
+        ),
       ],
     );
   }
@@ -691,14 +792,18 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
     final custom = widget.avatarBuilder;
     if (custom != null) return custom(agent, radius);
     final bytes = agent?.imageBytes;
-    final name = shownAgentName(t, agent?.name ?? '');
+    final emoji = agent?.emoji;
+    final name = chosenAgentName(agent?.name);
     return CircleAvatar(
       radius: radius,
       backgroundImage: bytes == null ? null : MemoryImage(bytes),
       child: bytes != null
           ? null
-          : Text(agent?.emoji ??
-              (name.isEmpty ? '?' : name.substring(0, 1).toUpperCase())),
+          : emoji != null
+              ? Text(emoji)
+              : name != null
+                  ? Text(name.characters.first.toUpperCase())
+                  : Icon(Icons.person, size: radius * 1.1),
     );
   }
 
@@ -856,7 +961,14 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
   /// Open the drive list from the current drive.
   Widget _workspaceSwitcher(AppColors c) {
     final active = _activeDrive;
-    final progress = _driveProgress;
+    final sync = active == null
+        ? null
+        : widget.driveSync.where((s) => s.isFor(active)).firstOrNull;
+    // The host may be busy with another drive: that one's row spins then.
+    final progress = sync != null || widget.driveSync.any((s) => s.busy)
+        ? (_readingDrives ? t('Loading') : null)
+        : _driveProgress;
+    final mark = progress == null ? sync?.mark(context) : null;
     final title = active != null
         ? _driveLabel(active)
         : progress ??
@@ -867,15 +979,20 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
         SyncRow(
           icon: Icons.folder_outlined,
           title: title,
-          subtitle: t('Drive'),
+          subtitle: sync?.line(t) ??
+              (active != null && progress != null && widget.syncingDrives
+                  ? t('Looking for your devices')
+                  : t('Drive')),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+            if (mark != null) mark,
             if (progress != null)
               ExcludeSemantics(
                 excluding: active == null,
                 child: AtomicSpinner(size: 20, semanticsLabel: progress),
               ),
+            // The same mark as the switcher on the drive's own page.
             Icon(
-              widget.openDrives == null ? Icons.expand_more : Icons.chevron_right,
+              Icons.unfold_more,
               size: 24,
               color: c.textSecondary,
             ),
@@ -922,14 +1039,12 @@ class _AtomicUserPanelState extends State<AtomicUserPanel> {
 
   /// Wait for all names before counting drives still missing on this device.
   Widget _driveChoices(BuildContext ctx) {
-    String key(String drive) =>
-        drive.replaceFirst(RegExp(r'^(did:ad:|atomic:)'), '').split('?').first;
     final progress = _driveProgress;
     final seen = <String>{};
     final shown = <String>[];
     var elsewhere = 0;
     for (final d in _drives.keys) {
-      if (!seen.add(key(d))) continue;
+      if (!seen.add(driveKey(d))) continue;
       final named = (_drives[d] ?? '').isNotEmpty;
       if (named || d == _activeDrive) {
         shown.add(d);

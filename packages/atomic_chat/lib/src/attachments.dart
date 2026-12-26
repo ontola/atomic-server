@@ -3,12 +3,13 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, AtomicSpinner;
+    show AppColors, AppColorsExt, AtomicSpinner, Translate, tEn, tOf;
 import 'package:flutter/material.dart';
 
 import 'assistant_api.dart';
 import 'chat_parts.dart';
 import 'models.dart';
+import 'my_tasks.dart' show resourceDetailLine, resourceDetails;
 import 'resource_row.dart';
 
 /// A file the person picked: its name, media type and bytes.
@@ -67,23 +68,27 @@ const maxImageSide = 1280;
 /// Why [file] cannot be attached; null when it can. [images] says whether
 /// the AI looks at images; [picker] may keep files that the AI cannot read.
 String? attachmentProblem(PickedFile file,
-    {required bool images, AttachmentPicker? picker}) {
+    {required bool images,
+    AttachmentPicker? picker,
+    Translate t = tEn}) {
   final image = file.mediaType.startsWith('image/');
   if (image) {
-    if (!images) return "This AI can't see images.";
-    if (file.bytes.length > maxImageBytes) return '${file.name} is too large.';
+    if (!images) return t("This AI can't see images.");
+    if (file.bytes.length > maxImageBytes) return t('{name} is too large.', {'name': file.name});
     return null;
   }
   if (picker != null && picker.keeps(file)) {
     return file.bytes.length > maxImageBytes
-        ? '${file.name} is too large.'
+        ? t('{name} is too large.', {'name': file.name})
         : null;
   }
   if (!isTextMediaType(file.mediaType, file.name)) {
-    return "Can't read ${file.name}: the AI reads text files and images.";
+    return t("Can't read {name}: the AI reads text files and images.",
+        {'name': file.name});
   }
   if (file.bytes.length > maxTextFileBytes) {
-    return '${file.name} is too large (at most 200 KB of text).';
+    return t('{name} is too large (at most 200 KB of text).',
+        {'name': file.name});
   }
   return null;
 }
@@ -157,8 +162,9 @@ Future<AttachChoice?> showAttachSheet(
   List<AttachAction> extra = const [],
 }) {
   final c = context.appColors;
-  const noPicker = 'Not available in this app yet';
-  const noImages = 'The included AI reads text only';
+  final t = tOf(context);
+  final noPicker = t('Not available in this app yet');
+  final noImages = t('The included AI reads text only');
   Widget tile(AttachChoice choice, IconData icon, String title,
           {String? off}) =>
       ListTile(
@@ -181,7 +187,7 @@ Future<AttachChoice?> showAttachSheet(
             tile(
               AttachChoice.photos,
               Icons.photo_library_outlined,
-              'Photo library',
+              t('Photo library'),
               off: picker == null || !picker.canPickImages
                   ? noPicker
                   : images
@@ -191,7 +197,7 @@ Future<AttachChoice?> showAttachSheet(
             tile(
               AttachChoice.camera,
               Icons.photo_camera_outlined,
-              'Camera',
+              t('Camera'),
               off: picker == null || !picker.canTakePhoto
                   ? noPicker
                   : images
@@ -201,10 +207,10 @@ Future<AttachChoice?> showAttachSheet(
             tile(
               AttachChoice.file,
               Icons.attach_file,
-              'File',
+              t('File'),
               off: picker == null ? noPicker : null,
             ),
-            tile(AttachChoice.drive, Icons.folder_outlined, 'From my drive'),
+            tile(AttachChoice.drive, Icons.folder_outlined, t('From my drive')),
             for (final a in extra)
               ListTile(
                 key: Key('attach-extra-${a.label}'),
@@ -277,10 +283,24 @@ class _DrivePickerState extends State<_DrivePicker> {
   void _pick(String subject, String title, String className, String? emoji) =>
       Navigator.pop<ContextResource>(context, (
         subject: subject,
-        title: title.isEmpty ? 'Untitled' : title,
+        title: title.isEmpty ? tOf(context)('Untitled') : title,
         className: className,
         emoji: emoji,
       ));
+
+  Widget _row(String subject, String title, String className, String? emoji,
+      ResourcePicture? about) {
+    final details = resourceDetails(context, className, about);
+    return ResourceRow(
+      emoji: emoji,
+      icon: iconForClass(className),
+      taskDone: about?.task?.done,
+      title: title.isEmpty ? tOf(context)('Untitled') : title,
+      detail: details.join(' · '),
+      detailWidget: resourceDetailLine(details, about),
+      onTap: () => _pick(subject, title, className, emoji),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -288,15 +308,9 @@ class _DrivePickerState extends State<_DrivePicker> {
     final hits = _hits;
     final rows = <Widget>[
       if (_query.isEmpty) ...[
-        if (widget.recent.isNotEmpty) _heading(c, 'Recent'),
+        if (widget.recent.isNotEmpty) _heading(c, tOf(context)('Recent')),
         for (final r in widget.recent)
-          ResourceRow(
-            emoji: r.emoji,
-            icon: iconForClass(r.className),
-            title: r.title.isEmpty ? 'Untitled' : r.title,
-            detail: classLabel(r.className),
-            onTap: () => _pick(r.subject, r.title, r.className, r.emoji),
-          ),
+          _row(r.subject, r.title, r.className, r.emoji, r.picture),
       ] else if (hits == null)
         const Padding(
           padding: EdgeInsets.all(24),
@@ -305,19 +319,13 @@ class _DrivePickerState extends State<_DrivePicker> {
       else if (hits.isEmpty)
         Padding(
           padding: const EdgeInsets.all(24),
-          child: Text('Nothing found',
+          child: Text(tOf(context)('Nothing found'),
               textAlign: TextAlign.center,
               style: TextStyle(color: c.textSecondary)),
         )
       else
         for (final h in hits)
-          ResourceRow(
-            emoji: h.emoji,
-            icon: iconForClass(h.className),
-            title: h.title.isEmpty ? 'Untitled' : h.title,
-            detail: classLabel(h.className),
-            onTap: () => _pick(h.subject, h.title, h.className, h.emoji),
-          ),
+          _row(h.subject, h.title, h.className, h.emoji, h.picture),
     ];
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -332,7 +340,7 @@ class _DrivePickerState extends State<_DrivePicker> {
                 autofocus: widget.recent.isEmpty,
                 onChanged: _changed,
                 decoration: InputDecoration(
-                  hintText: 'Search your drives',
+                  hintText: tOf(context)('Search your drives'),
                   prefixIcon: const Icon(Icons.search),
                   filled: true,
                   fillColor: c.bg1,
@@ -450,7 +458,7 @@ class AttachmentChip extends StatelessWidget {
                     padding: const EdgeInsets.all(3),
                     child: Icon(Icons.close,
                         size: 14,
-                        semanticLabel: 'Remove $label',
+                        semanticLabel: tOf(context)('Remove {name}', {'name': label}),
                         color: c.textSecondary),
                   ),
                 ),

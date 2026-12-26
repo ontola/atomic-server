@@ -1,5 +1,6 @@
 import { taskSchema } from '@tomic/lib';
 import { test, expect, type Page } from './fixtures';
+import type { Locator } from '@playwright/test';
 import {
   acceptInvite,
   before,
@@ -10,12 +11,14 @@ import {
   newDrive,
   openNotifications,
   openTaskInput,
+  pickTaskSchedule,
   reloadReconnected,
   searchInput,
   smoke,
   spaUrl,
   topBarShareButton,
   typeInSearch,
+  useUnhostedDrive,
   waitForSynced,
 } from './test-utils';
 
@@ -95,6 +98,14 @@ async function failTaskReads(page: Page, subjectToFail: string) {
     },
     { drive: subjectToFail, property: taskSchema.properties.assignees },
   );
+}
+
+const menuButton = (row: Locator) =>
+  row.getByRole('button', { name: /^Open .* menu$/ });
+
+async function pickFromMenu(row: Locator, id: string) {
+  await menuButton(row).click();
+  await row.page().getByTestId(`menu-item-${id}`).click();
 }
 
 async function addTask(page: Page, name: string) {
@@ -201,20 +212,27 @@ test.describe('My tasks', () => {
     const workingTask = () =>
       page.evaluate(() => window.store.getWorkingTask());
     const current = main.getByTestId('active-task-timer');
-    const activity = row.getByRole('button', {
-      name: 'Task activity for Track edits',
-    });
+    const activity = page.getByTestId('menu-item-linkedEdits');
     const dialog = page.getByRole('dialog', {
       name: 'Task activity',
       exact: true,
     });
     const close = dialog.getByRole('button', { name: /^close$/i });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(activity).toHaveCount(0);
     await expect.poll(workingTask).toBeUndefined();
-    await row.getByRole('button', { name: 'Start task timer' }).click();
+    // A phone row has no room for the timer until it runs.
+    await expect(
+      row.getByRole('button', { name: 'Start task timer' }),
+    ).toBeHidden();
+    await menuButton(row).click();
+    await expect(page.getByTestId('menu-item-timer')).toBeVisible();
+    await expect(activity).toHaveCount(0);
+    await page.getByTestId('menu-item-timer').click();
     await expect.poll(workingTask).toBe(task);
-    await expect(activity).toBeVisible();
+    await expect(
+      row.getByRole('button', { name: 'Pause task timer' }),
+    ).toBeVisible();
+    await page.setViewportSize({ width: 1200, height: 800 });
     await reloadReconnected(page);
     await expect(current).toHaveAttribute('data-paused', 'false');
     await expect.poll(workingTask).toBe(task);
@@ -250,14 +268,14 @@ test.describe('My tasks', () => {
     await waitForSynced(page);
     await rename(subjects[2]);
 
-    await activity.click();
+    await pickFromMenu(row, 'linkedEdits');
     const timeline = dialog.getByRole('region', { name: 'Task activity' });
     await expect(timeline).toBeVisible();
     await close.click();
     await reloadReconnected(page);
     await expect(current).toHaveAttribute('data-paused', 'true');
     await expect.poll(workingTask).toBeUndefined();
-    await activity.click();
+    await pickFromMenu(row, 'linkedEdits');
     await expect(
       timeline.locator(`[about="${subjects[0]}"]`).first(),
     ).toContainText('Updated target');
@@ -265,6 +283,7 @@ test.describe('My tasks', () => {
       timeline.locator(`[about="${subjects[1]}"]`).first(),
     ).toContainText('Updated before pause');
     await expect(timeline.locator(`[about="${subjects[2]}"]`)).toHaveCount(0);
+    await page.setViewportSize({ width: 390, height: 844 });
     expect(await body.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
       true,
     );
@@ -452,7 +471,7 @@ test.describe('My tasks', () => {
     });
     await expect(reopen).toBeChecked();
     await reopen.press('Space');
-    await main.getByRole('button', { name: /^Open\b/, pressed: false }).click();
+    await main.getByRole('button', { name: /^Open \d/ }).click();
     await expect(done).toBeVisible();
     await reloadReconnected(page);
     await expect(done).toBeVisible();
@@ -470,13 +489,11 @@ test.describe('My tasks', () => {
     await search.fill('   ');
     await create.click();
     await expect(field).toBeFocused();
-    await main
-      .getByRole('combobox', { name: 'Default due date' })
-      .selectOption('today');
+    await pickTaskSchedule(main, 'today');
     await create.click();
     await expect(field).toBeHidden();
 
-    await main.getByRole('button', { name: 'All drives' }).click();
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
     const title = 'Water the Plants';
     await search.fill(`  ${title}  `);
     await create.click();
@@ -661,27 +678,26 @@ test.describe('My tasks', () => {
         .getByRole('link', { name: task })
         .getAttribute('about');
       expect(subject).toBeTruthy();
-      const reassign = row.getByRole('button', { name: /^Reassign\b/ });
       const dialog = page.getByRole('dialog');
-      const recent = dialog.getByText('Recent people', { exact: true });
+      const search = dialog.getByPlaceholder('Search people');
+      const people = dialog.getByTestId('reassign-person');
       const writer = dialog.getByRole('button', { name, exact: true });
-      await reassign.click();
+      await pickFromMenu(row, 'reassign');
       await expect(
         dialog.getByRole('heading', { name: 'Reassign' }),
       ).toBeVisible();
-      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
-      await expect(
-        dialog.getByText('In this drive', { exact: true }),
-      ).toBeVisible();
+      // The only other person in the drive, so there is nothing to search.
+      await expect(writer).toBeFocused();
+      await expect(people).toHaveCount(1);
+      await expect(search).toHaveCount(0);
+      await expect(dialog).not.toContainText('Other assignees stay assigned');
       await expect(writer.locator('[data-agent-avatar]')).toBeVisible();
-      await expect(recent).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(dialog).toBeHidden();
       await expect(row).toBeVisible();
 
-      await reassign.click();
+      await pickFromMenu(row, 'reassign');
       await expect(writer).toBeVisible();
-      await expect(recent).toHaveCount(0);
       await writer.click();
       await expect(dialog).toBeHidden();
       await expect(row).toHaveCount(0);
@@ -724,28 +740,30 @@ test.describe('My tasks', () => {
       await openMyTasks(page);
       const local = 'Book the meeting room';
       await addTask(page, local);
-      await page.getByRole('button', { name: `Reassign ${local}` }).click();
-      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
-      await expect(writer).toHaveCount(0);
-      await expect(recent).toHaveCount(0);
+      const rowOf = (title: string) =>
+        page
+          .getByRole('main')
+          .getByTestId('issue-row')
+          .filter({ hasText: title });
+      await pickFromMenu(rowOf(local), 'reassign');
+      await expect(
+        dialog.getByLabel('Email address or Atomic ID'),
+      ).toBeFocused();
+      await expect(people).toHaveCount(0);
       await dialog.getByRole('button', { name: 'Cancel' }).click();
       await expect(dialog).toBeHidden();
 
       await page.getByRole('button', { name: /^All drives\b/ }).click();
-      const transfer = page.getByRole('button', {
-        name: `Reassign ${followUp}`,
-      });
-      await transfer.click();
-      await expect(recent).toBeVisible();
-      await expect(
-        dialog.getByTestId('reassign-person').first(),
-      ).toHaveAccessibleName(name);
-      await expect(writer).toHaveCount(1);
+      const transfer = rowOf(followUp);
+      await pickFromMenu(transfer, 'reassign');
+      await expect(writer).toBeFocused();
+      await expect(people).toHaveCount(1);
       await expect(writer.locator('[data-agent-avatar]')).toBeVisible();
-      await expect(dialog.getByPlaceholder('Search people')).toBeFocused();
-      await page.keyboard.type('Mira');
-      await expect(writer).toBeVisible();
       await page.keyboard.press('ArrowDown');
+      await expect(
+        dialog.getByRole('button', { name: 'Invite someone else' }),
+      ).toBeFocused();
+      await page.keyboard.press('ArrowUp');
       await expect(writer).toBeFocused();
       await page.keyboard.press('Enter');
       await expect(dialog).toBeHidden();
@@ -841,6 +859,208 @@ test.describe('My tasks', () => {
     await expect(notice).toBeHidden();
   });
 
+  test('the menu of a row trashes a task in its own drive, not the open one', async ({
+    page,
+  }) => {
+    const there = await useUnhostedDrive(page);
+    await page.goto(
+      `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(there)}`,
+    );
+    await openMyTasks(page);
+    const title = 'Paint the fence';
+    await addTask(page, title);
+    const here = await useUnhostedDrive(page);
+    await page.goto(
+      `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(here)}`,
+    );
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
+    const row = main.getByTestId('issue-row').filter({ hasText: title });
+    const link = row.getByRole('link', { name: title, exact: true });
+    const task = (await link.getAttribute('about'))!;
+    const reassign = page.getByTestId('menu-item-reassign');
+    const parentOf = () =>
+      page.evaluate(
+        async ([id, trashOf]) => {
+          const store = window.store;
+          const drive = await store.getResource(trashOf);
+          const parent = (await store.getResource(id)).get(
+            'https://atomicdata.dev/properties/parent',
+          );
+
+          return parent ===
+            drive.get('https://atomicdata.dev/properties/trashFolder')
+            ? 'trash'
+            : parent;
+        },
+        [task, there],
+      );
+    const home = await parentOf();
+
+    // With the keyboard, and back to the button.
+    await menuButton(row).press('Enter');
+    await expect(reassign).toBeVisible();
+    await expect(page.getByTestId('menu-item-assign')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(reassign).toBeHidden();
+    await expect(menuButton(row)).toBeFocused();
+
+    // The project keeps its own menu, the title has that of the task.
+    await row
+      .getByRole('link', { name: 'Project tasks' })
+      .click({ button: 'right' });
+    await expect(page.getByTestId('menu-item-share')).toBeVisible();
+    await expect(reassign).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await link.click({ button: 'right' });
+    await expect(reassign).toBeVisible();
+    await page.getByTestId('menu-item-trash').click();
+    await expect(row).toHaveCount(0);
+    await expect.poll(parentOf).toBe('trash');
+    expect(
+      await page.evaluate(
+        async drive =>
+          (await window.store.getResource(drive)).get(
+            'https://atomicdata.dev/properties/trashFolder',
+          ),
+        here,
+      ),
+    ).toBeUndefined();
+
+    await page.evaluate(
+      async ([id, drive]) => {
+        await window.store.restore(id, drive);
+      },
+      [task, there],
+    );
+    await expect(row).toHaveCount(1);
+    expect(await parentOf()).toBe(home);
+
+    // Marking done from the menu is the checkbox.
+    await pickFromMenu(row, 'markDone');
+    await expect(row).toHaveCount(0);
+    await main.getByRole('button', { name: /^Done\b/ }).click();
+    await expect(row.getByRole('checkbox')).toBeChecked();
+  });
+
+  test('a phone shows a task without details on one line, with its date in the menu', async ({
+    page,
+  }) => {
+    const title = 'Call the dentist';
+    await openMyTasks(page);
+    await addTask(page, title);
+    const main = page.getByRole('main');
+    const row = main.getByTestId('issue-row').filter({ hasText: title });
+    // A task without a project, which every new one gets.
+    await page.evaluate(
+      async ([id, drive]) => {
+        const task = await window.store.getResource(id);
+        await task.set('https://atomicdata.dev/properties/parent', drive);
+        await task.save();
+      },
+      [
+        (await row
+          .getByRole('link', { name: title, exact: true })
+          .getAttribute('about'))!,
+        await page.evaluate(() => JSON.parse(localStorage.getItem('drive')!)),
+      ],
+    );
+    await expect(row.getByRole('link', { name: 'Project tasks' })).toHaveCount(
+      0,
+    );
+    await page.setViewportSize({ width: 360, height: 760 });
+    await expect.poll(() => main.evaluate(el => el.clientWidth)).toBe(360);
+
+    const box = async (part: Locator) => (await part.boundingBox())!;
+    const line = await box(row);
+    const button = await box(menuButton(row));
+    const name = await box(row.getByRole('link', { name: title, exact: true }));
+    expect(line.height).toBeLessThan(48);
+    expect(button.width).toBeGreaterThanOrEqual(40);
+    expect(button.height).toBeGreaterThanOrEqual(40);
+    expect(
+      Math.abs(name.y + name.height / 2 - (line.y + line.height / 2)),
+    ).toBeLessThan(3);
+
+    await pickFromMenu(row, 'due');
+    await page.getByTestId('menu-item-today').click();
+    await expect(main.getByTestId('my-tasks-today')).toContainText(title);
+    await expect(
+      row.getByRole('button', {
+        name: new RegExp(`due date for ${title}`, 'i'),
+      }),
+    ).toContainText('Due');
+  });
+
+  test('a phone shows the details of a task on one line', async ({ page }) => {
+    const drive = await getCurrentSubject(page);
+    await openMyTasks(page);
+    const main = page.getByRole('main');
+    const title = 'Drink water';
+    await addTask(page, title);
+    const row = main.getByTestId('issue-row').filter({ hasText: title });
+    const schedule = row.getByRole('button', {
+      name: new RegExp(`(Set due date|Change repeat schedule) for ${title}`),
+    });
+    await schedule.click();
+    await page.getByTestId('menu-item-repeat').click();
+    await page.getByTestId('menu-item-repeat-daily').click();
+    // The row moves to its new group first, which would close the dialog.
+    await expect(main.getByTestId('my-tasks-today')).toContainText(title);
+    const checkIns = row.getByRole('button', {
+      name: `Check-ins for ${title}`,
+    });
+    await checkIns.click();
+    await page.getByRole('button', { name: 'Edit goal' }).click();
+    await page.getByRole('spinbutton', { name: 'Target' }).fill('2');
+    await page.getByRole('button', { name: 'Save goal' }).click();
+    await page.keyboard.press('Escape');
+    await expect(checkIns).toHaveText('0/2');
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
+    const driveName = 'A drive with a name that never fits on a phone';
+    await page.evaluate(
+      async ([subject, name]) => {
+        const resource = await window.store.getResource(subject);
+        await resource.set('https://atomicdata.dev/properties/name', name);
+        await resource.save();
+      },
+      [drive, driveName],
+    );
+    await row.getByRole('button', { name: 'Start task timer' }).click();
+    const timer = row.getByRole('button', { name: 'Pause task timer' });
+    await expect(timer).toBeVisible();
+
+    await page.setViewportSize({ width: 360, height: 760 });
+    // The sidebar slides out first.
+    await expect.poll(() => main.evaluate(el => el.clientWidth)).toBe(360);
+
+    const middle = async (part: Locator) => {
+      const { y, height } = (await part.boundingBox())!;
+
+      return y + height / 2;
+    };
+
+    const line = await middle(schedule);
+
+    for (const part of [
+      checkIns,
+      row.getByRole('link', { name: 'Project tasks' }),
+      row.getByRole('link', { name: driveName }),
+    ]) {
+      expect(Math.abs((await middle(part)) - line)).toBeLessThan(3);
+    }
+
+    const box = (await row.boundingBox())!;
+    expect(box.height).toBeLessThan(64);
+    const clock = (await timer.boundingBox())!;
+    expect(clock.x + clock.width).toBeLessThanOrEqual(360);
+    expect(clock.height).toBeGreaterThanOrEqual(40);
+    expect(await main.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(
+      true,
+    );
+  });
+
   test('shows failed task reads in the compact panel', async ({ page }) => {
     const drive = await getCurrentSubject(page);
     await failTaskReads(page, drive);
@@ -873,7 +1093,7 @@ test.describe('My tasks', () => {
 
     const main = page.getByRole('main');
     const notice = main.getByTestId('drive-load-notice');
-    await main.getByRole('button', { name: 'All drives' }).click();
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
     await expect(notice).toContainText('Couldn’t load tasks from Dev drive');
     await expect(notice).toContainText('The request timed out');
     await expect(notice).not.toContainText('private query parameters');
@@ -899,7 +1119,7 @@ test.describe('My tasks', () => {
     ).toBeVisible();
   });
 
-  test('defaults to this drive and can include another drive', async ({
+  test('defaults to this drive and remembers a choice for all drives', async ({
     page,
   }) => {
     await openMyTasks(page);
@@ -913,16 +1133,58 @@ test.describe('My tasks', () => {
     await expect(here).toHaveAttribute('aria-pressed', 'true');
     await expect(main.getByText('No open tasks')).toBeVisible();
 
-    await addTask(page, 'Review the proposal');
     const previous = main.getByText('Plan the workshop', { exact: true });
+    await main.getByRole('button', { name: 'View all drives' }).click();
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
+    await expect(previous).toBeVisible();
+    await here.click();
+
+    await addTask(page, 'Review the proposal');
     const current = main.getByText('Review the proposal', { exact: true });
     await expect(previous).toBeHidden();
     await all.click();
     await expect(all).toHaveAttribute('aria-pressed', 'true');
     await expect(previous).toBeVisible();
     await expect(current).toBeVisible();
+    // Opened again without a scope, and after a reload: the last choice.
+    await openMyTasks(page);
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
+    await page.reload();
+    await expect(all).toHaveAttribute('aria-pressed', 'true');
     await here.click();
     await expect(previous).toBeHidden();
     await expect(current).toBeVisible();
+  });
+
+  test('the sidebar panel follows the drives chosen on the page, without a reload', async ({
+    page,
+  }) => {
+    const openTasksOf = async (drive: string) => {
+      await page.goto(
+        `${FRONTEND_URL}/app/show?subject=${encodeURIComponent(drive)}`,
+      );
+      await openMyTasks(page);
+    };
+
+    await openTasksOf(await useUnhostedDrive(page));
+    await addTask(page, 'Paint the fence');
+    await openTasksOf(await useUnhostedDrive(page));
+    await addTask(page, 'Review the proposal');
+
+    const main = page.getByRole('main');
+    const panel = page.getByTestId('tasks-panel');
+    const there = panel.getByText('Paint the fence', { exact: true });
+    const here = panel.getByText('Review the proposal', { exact: true });
+    await panel.getByRole('button', { name: 'Expand My tasks' }).click();
+    await expect(here).toBeVisible();
+    await expect(there).toHaveCount(0);
+
+    await main.getByRole('button', { name: 'All drives', exact: true }).click();
+    await expect(there).toBeVisible();
+    await expect(here).toBeVisible();
+
+    await main.getByRole('button', { name: 'This drive', exact: true }).click();
+    await expect(there).toHaveCount(0);
+    await expect(here).toBeVisible();
   });
 });

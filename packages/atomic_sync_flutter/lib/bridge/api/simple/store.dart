@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `describe_file`, `index_pending_search`, `open_native_store`, `open_shared`, `open_store_catching`, `start_search_catch_up`
+// These functions are ignored because they are not marked as `pub`: `compaction_due`, `describe_file`, `drive_sync_statuses`, `index_pending_search`, `open_native_store`, `open_shared`, `open_store_catching`, `start_search_catch_up`
 
 /// Local-first Atomic Data SDK for Flutter.
 ///
@@ -77,16 +77,25 @@ class BackgroundActivity {
   /// Unix ms of the last success.
   final PlatformInt64? lastOkMs;
 
+  /// How each drive stands that syncs, synced since the app started, or is
+  /// listed by the account and missing here.
+  final List<DriveSyncStatus> drives;
+
   const BackgroundActivity({
     required this.total,
     required this.byKind,
     this.lastError,
     this.lastOkMs,
+    required this.drives,
   });
 
   @override
   int get hashCode =>
-      total.hashCode ^ byKind.hashCode ^ lastError.hashCode ^ lastOkMs.hashCode;
+      total.hashCode ^
+      byKind.hashCode ^
+      lastError.hashCode ^
+      lastOkMs.hashCode ^
+      drives.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -96,5 +105,74 @@ class BackgroundActivity {
           total == other.total &&
           byKind == other.byKind &&
           lastError == other.lastError &&
-          lastOkMs == other.lastOkMs;
+          lastOkMs == other.lastOkMs &&
+          drives == other.drives;
+}
+
+/// How the sync of one drive stands (`atomic_lib::host::drive_sync`).
+class DriveSyncStatus {
+  final String drive;
+
+  /// `connecting`, `syncing`, `done`, `unreachable`, `stopped`, `not_taken` or
+  /// `waiting`.
+  final String state;
+
+  /// The device's name or the server's host; null for a device without a
+  /// name, and while waiting.
+  final String? otherSide;
+
+  /// Connected now, so later changes arrive by themselves.
+  final bool connected;
+  final int received;
+
+  /// How many items the other side said it would send.
+  final int? expected;
+
+  /// Unix ms of the last exchange that completed.
+  final PlatformInt64? lastOkMs;
+
+  /// After a failure: it is tried again without anyone asking.
+  final bool retrying;
+
+  /// With `not_taken`: connecting to that device yourself gets its changes.
+  final bool connectToGet;
+
+  const DriveSyncStatus({
+    required this.drive,
+    required this.state,
+    this.otherSide,
+    required this.connected,
+    required this.received,
+    this.expected,
+    this.lastOkMs,
+    required this.retrying,
+    required this.connectToGet,
+  });
+
+  @override
+  int get hashCode =>
+      drive.hashCode ^
+      state.hashCode ^
+      otherSide.hashCode ^
+      connected.hashCode ^
+      received.hashCode ^
+      expected.hashCode ^
+      lastOkMs.hashCode ^
+      retrying.hashCode ^
+      connectToGet.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is DriveSyncStatus &&
+          runtimeType == other.runtimeType &&
+          drive == other.drive &&
+          state == other.state &&
+          otherSide == other.otherSide &&
+          connected == other.connected &&
+          received == other.received &&
+          expected == other.expected &&
+          lastOkMs == other.lastOkMs &&
+          retrying == other.retrying &&
+          connectToGet == other.connectToGet;
 }

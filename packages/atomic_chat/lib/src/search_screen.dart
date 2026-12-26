@@ -3,13 +3,14 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, Perf;
-import 'package:flutter/foundation.dart' show kReleaseMode;
+    show AppColors, AppColorsExt, Perf, tOf;
+import 'package:flutter/foundation.dart' show kReleaseMode, listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_top_bar.dart';
 
 import 'models.dart';
+import 'my_tasks.dart' show resourceDetailLine, resourceDetails;
 import 'page_swipe.dart';
 import 'slide_back_route.dart';
 import 'app_shell.dart';
@@ -605,14 +606,23 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   /// One drives call for both the names and the recents; it paints the cached
-  /// list first and refreshes behind it.
+  /// list first and refreshes behind it (a task in it may be done by now, so
+  /// the recents do not wait for the drives).
   Future<void> _load() async {
+    final cached = _model.drives;
     try {
+      final reading = cached.isEmpty ? null : _loadRecent(cached);
       final drives = await widget.api.drives();
       if (!mounted) return;
       _model.drives = drives;
       _model.changed();
-      await Future.wait([_loadRecent(drives), _loadKind()]);
+      await Future.wait([
+        (reading ?? Future.value()).then((_) =>
+            reading != null && listEquals(cached, drives)
+                ? null
+                : _loadRecent(drives)),
+        _loadKind(),
+      ]);
     } catch (_) {
       // Only names and a convenience: the search itself still works.
     }
@@ -720,18 +730,14 @@ class _SearchScreenState extends State<SearchScreen> {
   static String _id(String subject) =>
       subject.replaceFirst('did:ad:', '').replaceFirst('atomic:', '');
 
-  /// `<class> · <drive name>`: every result says which drive it is in.
-  String _detail(String className, String drive) {
+  /// The name of [drive], for the result in it.
+  String _driveName(String drive) {
     final id = _id(drive);
-    final name = drive.isEmpty
-        ? null
-        : _model.drives
+    return _model.drives
             .where((d) => _id(d.subject) == id)
             .map((d) => d.name)
-            .firstOrNull;
-    return [classLabel(className), if (name != null && name.isNotEmpty) name]
-        .where((t) => t.isNotEmpty)
-        .join(' · ');
+            .firstOrNull ??
+        '';
   }
 
   /// Opens a resource, notes it as opened, and refreshes the list after.
@@ -754,7 +760,12 @@ class _SearchScreenState extends State<SearchScreen> {
     );
     widget.onOpened?.call();
     await opened;
-    if (mounted) await _loadRecent(_model.drives);
+    if (!mounted) return;
+    // What was opened may have changed (a task is done now): the hits are
+    // searched again too.
+    _again = true;
+    if (!_searching) unawaited(_search());
+    await _loadRecent(_model.drives);
   }
 
   @override
@@ -773,6 +784,9 @@ class _SearchScreenState extends State<SearchScreen> {
   /// Whether a search is under way; a keystroke meanwhile only updates
   /// [_model.query], which is searched as soon as that one answers.
   bool _searching = false;
+
+  /// Search once more, also when the hits answer the query already.
+  bool _again = false;
 
   /// When the field last changed, for the `search keystroke to results` mark.
   final Stopwatch _typed = Stopwatch();
@@ -804,11 +818,13 @@ class _SearchScreenState extends State<SearchScreen> {
         final query = _model.query;
         final scope = _model.scope;
         final kind = _model.kind;
-        if (query == _model.hitsFor &&
+        if (!_again &&
+            query == _model.hitsFor &&
             kind == _model.hitsKind &&
             _model.error == null) {
           break;
         }
+        _again = false;
         final asked = _typed.elapsedMilliseconds;
         try {
           // The kind is chosen in the index, before the result limit.
@@ -1219,6 +1235,8 @@ class _SearchScreenState extends State<SearchScreen> {
     _Item i, {
     required bool top,
   }) {
+    final details = resourceDetails(context, i.className, i.picture,
+        drive: _driveName(i.shown));
     final row = ResourceRow(
       subject: i.subject,
       icon: iconForClass(i.className),
@@ -1228,8 +1246,10 @@ class _SearchScreenState extends State<SearchScreen> {
           ? RowShape.circle
           : RowShape.square,
       showInitial: i.picture?.person == true,
-      title: i.title.isEmpty ? i.subject : i.title,
-      detail: _detail(i.className, i.shown),
+      taskDone: i.picture?.task?.done,
+      title: i.title.isEmpty ? tOf(context)('Untitled') : i.title,
+      detail: details.join(' · '),
+      detailWidget: resourceDetailLine(details, i.picture),
       onTap: () => _open(i.drive, i.subject, i.title, i.classUrl),
       trailing: _isDrive(i.subject, i.className)
           ? IconButton(

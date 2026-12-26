@@ -211,6 +211,31 @@ pub struct Opts {
     #[clap(long, default_value = "256", env = "ATOMIC_BACKGROUND_MEMORY_MB")]
     pub background_memory_mb: u32,
 
+    /// The most memory one run of a plugin may use, in MiB, JavaScript and
+    /// WebAssembly alike, whatever its installation was granted. A run that
+    /// needs more fails and says so. Lower it on a server many people share.
+    /// Background runs have their own option, `--background-memory-mb`.
+    #[clap(long, default_value = "2000", env = "ATOMIC_PLUGIN_MEMORY_MB")]
+    pub plugin_memory_mb: u32,
+
+    /// How many runs of plugins' JavaScript work at the same time on this
+    /// server, over all drives and everything that starts one; the others wait
+    /// their turn. One drive gets at most all but one of them, and so do the
+    /// runs people start by hand together. Two more, short ones, can check
+    /// what a plugin is and prepare what it asks of an integration. So
+    /// together they use at most `--plugin-memory-mb` times this number plus
+    /// two. `--background-slices` limits background runs further.
+    #[clap(long, default_value = "8", env = "ATOMIC_PLUGIN_RUNS_AT_ONCE")]
+    pub plugin_runs_at_once: std::num::NonZeroUsize,
+
+    /// Do not run the JavaScript of plugins on this server: no schedules,
+    /// triggers, syncs or background work, and a request to run a plugin is
+    /// refused. What people set up is kept, and continues when the server is
+    /// started without this option. Apps and plugins in the browser still
+    /// work, and so do WebAssembly plugins.
+    #[clap(long, env = "ATOMIC_DISABLE_PLUGIN_RUNS")]
+    pub disable_plugin_runs: bool,
+
     /// Use HTTPS instead of HTTP.
     /// Will get certificates from LetsEncrypt fully automated.
     #[clap(long, env = "ATOMIC_HTTPS")]
@@ -612,6 +637,10 @@ pub struct Config {
     pub compaction: atomic_lib::db::compaction::CompactionPolicy,
     /// `--mcp-public-origin`, parsed and validated.
     pub mcp_public_origin: Option<McpPublicOrigin>,
+    /// Set by the desktop app: a data folder that was copied from another
+    /// computer then gets a NodeID of its own. A server keeps its NodeID when
+    /// its data folder moves; see [`atomic_lib::sync::peer::start_on`].
+    pub machine: Option<atomic_lib::sync::machine::Fingerprint>,
 }
 
 impl Config {
@@ -856,6 +885,7 @@ pub fn build_config(opts: Opts) -> AtomicServerResult<Config> {
     Ok(Config {
         host_mode,
         mcp_public_origin,
+        machine: None,
         compaction,
         initialize,
         repopulate_defaults,
@@ -1042,6 +1072,13 @@ mod tests {
             config.compaction,
             atomic_lib::db::compaction::CompactionPolicy::default()
         );
+    }
+
+    /// Only the desktop app sets it: recreating a container or moving the data
+    /// folder must not change a server's NodeID.
+    #[test]
+    fn a_server_keeps_its_node_id_on_every_machine() {
+        assert_eq!(build_temp_config("machine").unwrap().machine, None);
     }
 
     #[test]

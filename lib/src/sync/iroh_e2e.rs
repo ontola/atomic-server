@@ -230,6 +230,85 @@ async fn e2e_bidirectional_bulk_sync() {
         .expect("A should have B's canvas after bidirectional SYNC_PUSH");
 }
 
+/// What the drive's status line is made of: syncing with a count of what
+/// arrived while data moves, up to date once both sides have everything, on
+/// the device that dialled and on the one that answered.
+#[tokio::test]
+async fn e2e_the_drive_status_goes_from_syncing_to_up_to_date() {
+    use crate::host::drive_sync::{snapshot, Kind, Known, State, Status};
+    use crate::sync::peer;
+
+    let pair = setup_pair("e2e_drive_status").await;
+    peer::set_device_name(&pair.db_a, "Alice's Laptop");
+    // Distinct content, more than one chunk of a push in each direction.
+    let many = crate::sync::protocol::SYNC_PUSH_MAX_ENTRIES + 20;
+    for (db, side) in [(&pair.db_a, "a"), (&pair.db_b, "b")] {
+        for i in 0..many {
+            db.create_resource(CANVAS_CLASS, &pair.drive, &format!("{side} {i}"), None)
+                .await
+                .unwrap();
+        }
+    }
+    let node_b = peer::normalize_node_id(&pair.ep_b.id().to_string());
+    let node_a = peer::normalize_node_id(&pair.node_id_a);
+    let status = || -> Option<Status> {
+        snapshot(|_, party| Known {
+            linked: peer::live_peer_ids().contains(&party.id),
+            name: None,
+        })
+        .into_iter()
+        .find(|s| crate::Subject::from(s.drive.as_str()).pure_id() == pair.drive)
+    };
+    assert_eq!(status(), None);
+
+    // Both devices are in this process and share the registry, so the
+    // statuses seen are of either side: collect them by the other side's id.
+    let mut seen: Vec<Status> = Vec::new();
+    let sync = sync_b_from_a(&pair);
+    tokio::pin!(sync);
+    loop {
+        tokio::select! {
+            _ = &mut sync => break,
+            _ = tokio::time::sleep(std::time::Duration::from_millis(1)) => {
+                seen.extend(status().filter(|s| seen.last() != Some(s)));
+            }
+        }
+    }
+    let syncing = |s: &&Status| s.state == State::Syncing;
+    let from_a = |s: &&Status| s.party.as_ref().is_some_and(|p| p.id == node_a);
+    let some = seen
+        .iter()
+        .filter(syncing)
+        .filter(from_a)
+        .find(|s| s.received > 0);
+    let some = some.unwrap_or_else(|| panic!("no progress seen: {seen:?}"));
+    assert!(some
+        .expected
+        .is_some_and(|n| n >= some.received && n as usize >= many));
+    assert!(seen
+        .iter()
+        .all(|s| matches!(s.state, State::Connecting | State::Syncing | State::Done)));
+
+    // A still takes B's last chunk when B is done.
+    let done = wait_until(std::time::Duration::from_secs(10), || async {
+        status().is_some_and(|s| s.state == State::Done && s.connected)
+            && pair
+                .db_a
+                .all_resources(true)
+                .filter(|r| {
+                    r.get(crate::urls::NAME)
+                        .is_ok_and(|n| n.to_string().starts_with("b "))
+                })
+                .count()
+                == many
+    })
+    .await;
+    assert!(done, "{:?}", status());
+    let party = status().unwrap().party.unwrap();
+    assert_eq!(party.kind, Kind::Device);
+    assert!([&node_a, &node_b].contains(&&party.id));
+}
+
 /// After bulk sync, an edit on A reaches B via the live stream.
 /// An idle link stays up.
 ///
@@ -249,9 +328,10 @@ async fn e2e_an_idle_link_survives_on_keepalives() {
     sync_b_from_a(&pair).await;
     wait_for_live_peers(1, std::time::Duration::from_secs(3)).await;
 
-    // Quiet for longer than a keepalive interval — but inside the liveness
-    // timeout, so only the keepalives are holding it open.
-    tokio::time::sleep(crate::sync::protocol::KEEPALIVE_INTERVAL * 2).await;
+    // Exceed the silence deadline. A forced bulk sync here would mask
+    // a dead stream by reconnecting to fetch the edit.
+    tokio::time::sleep(crate::sync::protocol::LIVENESS_TIMEOUT + std::time::Duration::from_secs(1))
+        .await;
 
     assert!(
         crate::sync::peer::live_peer_count() >= 1,
@@ -275,7 +355,15 @@ async fn e2e_an_idle_link_survives_on_keepalives() {
         .await
         .unwrap();
 
-    sync_b_from_a(&pair).await;
+    assert!(
+        wait_until(std::time::Duration::from_secs(5), || async {
+            pair.db_b
+                .get_resource_shallow(&canvas.as_str().into())
+                .is_ok()
+        })
+        .await,
+        "edit did not arrive on the idle link"
+    );
     assert_eq!(stroke_count(&pair.db_b, &canvas).await, 1);
 }
 
@@ -387,6 +475,49 @@ async fn e2e_outbox_drains_over_the_live_link() {
     })
     .await;
     assert!(arrived, "A must hold B's edit as an applied signed commit");
+}
+
+/// A link is replaced whenever a device is asked for another drive. An edit
+/// whose delivery failed at that moment is in its backoff when the new link
+/// comes up; it is sent over that link once the backoff passes.
+#[tokio::test]
+async fn e2e_a_deferred_edit_goes_out_over_the_next_link() {
+    use crate::sync::outbox::{CommitRefused, CommitTransport, Outbox};
+
+    /// The link went away while the edit was on it.
+    struct LinkGone;
+    impl CommitTransport for LinkGone {
+        async fn post_commit(&mut self, _commit_json: &str) -> Result<String, CommitRefused> {
+            Err(CommitRefused {
+                code: crate::sync::protocol::error_code::UNKNOWN,
+                message: "gone".into(),
+            })
+        }
+    }
+
+    let pair = setup_pair("e2e_outbox_retry").await;
+    sync_b_from_a(&pair).await;
+    let node_b = crate::runtime::AtomicNode::from_db(pair.db_b.clone());
+    let drive: crate::Subject = pair.drive.as_str().into();
+    let mut edited = pair.db_b.get_resource(&drive).await.unwrap();
+    edited
+        .set_unsafe(
+            crate::urls::NAME.into(),
+            crate::Value::String("renamed on B".into()),
+        )
+        .unwrap();
+    node_b.save_locally(&mut edited).await.unwrap();
+    let report = Outbox::drain_drives(&pair.db_b, &mut LinkGone, [&pair.drive])
+        .await
+        .unwrap();
+    assert_eq!(report.deferred, 1, "{report:?}");
+
+    sync_b_from_a(&pair).await;
+    let delivered = wait_until(std::time::Duration::from_secs(20), || async {
+        !node_b.outbox().has_pending(&pair.drive)
+    })
+    .await;
+    assert!(delivered, "the edit is still waiting");
 }
 
 #[tokio::test]
@@ -1155,6 +1286,14 @@ async fn a_completed_peer_sync_names_the_drive_to_reconnect_to() {
         Some(drive.as_str()),
         "after syncing a drive, the device must know to dial back for it"
     );
+
+    // Another drive fetched in the background does not move the person there.
+    let other = db_a.create_drive("Other").await.unwrap();
+    peer::sync_drive_with_peer_using(&ep_b, &node_id_a.to_string(), &other, &db_b, true)
+        .await
+        .expect("the other drive should sync");
+    assert!(db_b.has_resource_locally(&other));
+    assert_eq!(db_b.get_active_drive().as_deref(), Some(drive.as_str()));
 }
 
 /// A device signed in with the secret (not paired) knows no other device: it
@@ -1179,17 +1318,19 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
             Ok(())
         }
     }
-    struct Dialer<'a> {
-        ep: &'a iroh::Endpoint,
-        db: &'a Db,
+    struct Dialer {
+        ep: iroh::Endpoint,
+        db: Db,
     }
     #[async_trait]
-    impl PeerDialer for Dialer<'_> {
+    impl PeerDialer for Dialer {
         async fn dial(&self, node_id: &str, drive: &str) -> Result<(), String> {
-            crate::sync::peer::sync_drive_with_peer_using(self.ep, node_id, drive, self.db, false)
-                .await
-                .map(|_| ())
-                .map_err(|e| e.to_string())
+            crate::sync::peer::sync_drive_with_peer_automatically(
+                &self.ep, node_id, drive, &self.db, false,
+            )
+            .await
+            .map(|_| ())
+            .map_err(|e| e.to_string())
         }
         fn live(&self) -> Vec<String> {
             crate::sync::peer::live_peer_ids()
@@ -1207,16 +1348,16 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
     let search = PeerSearch::new(PeerSearchSchedule::default());
     // The record names B itself first (it announced last), then A.
     let directory = Directory(vec![me.clone(), pair.node_id_a.clone()]);
-    let dialer = Dialer {
-        ep: &pair.ep_b,
-        db: &pair.db_b,
-    };
+    let dialer = std::sync::Arc::new(Dialer {
+        ep: pair.ep_b.clone(),
+        db: pair.db_b.clone(),
+    });
     let outcome = search
         .search_once(
             &me,
             std::slice::from_ref(&pair.drive),
             &directory,
-            &dialer,
+            dialer,
             false,
         )
         .await;
@@ -1233,6 +1374,262 @@ async fn a_fresh_device_finds_the_other_through_the_peer_search() {
         .get_resource(&page.as_str().into())
         .await
         .expect("B has the page made on A");
+    let known = crate::sync::peer::get_known_peers(&pair.db_b);
+    assert_eq!(known.len(), 1, "a device of the same account is remembered");
+    assert!(known[0].drives.is_empty(), "but paired for no drive");
+}
+
+/// A page was deleted on B, and A never heard of it: the deletion went to a
+/// server while A was off. When B dials A, A offers the page again. B keeps it
+/// deleted, tells A, and does not report the sync as failed.
+#[tokio::test]
+async fn a_dialer_passes_on_what_was_deleted_on_it() {
+    use crate::sync::{engine, tombstones};
+
+    let pair = setup_pair("dialer_deleted").await;
+    let page = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Old page", None)
+        .await
+        .unwrap();
+    sync_b_from_a(&pair).await;
+    assert!(pair.db_b.has_resource_locally(&page));
+
+    let subject = crate::Subject::from(page.as_str());
+    let agent = pair.db_b.get_default_agent().unwrap();
+    let mut commit = crate::commit::CommitBuilder::new(subject.clone());
+    commit.destroy(true);
+    let stored = pair.db_b.get_resource(&subject).await.unwrap();
+    let commit = commit.sign(&agent, &pair.db_b, &stored).await.unwrap();
+    let json = commit
+        .into_resource(&pair.db_b)
+        .await
+        .unwrap()
+        .to_json_ad(None)
+        .unwrap();
+    engine::ingest_commit_json(&pair.db_b, &json, &engine::CommitIngestOpts::peer())
+        .await
+        .unwrap();
+    assert!(tombstones::destroy_envelope(&pair.db_b, &page).is_some());
+
+    sync_b_from_a(&pair).await;
+    assert!(!pair.db_b.has_resource_locally(&page));
+    let gone = wait_until(std::time::Duration::from_secs(10), || async {
+        !pair.db_a.has_resource_locally(&page)
+    })
+    .await;
+    assert!(gone, "A still has the page that was deleted on B");
+}
+
+/// B holds a page again after a signed deletion of it. The old deletion is
+/// stale, so B does not pass it on to A.
+#[tokio::test]
+async fn a_dialer_does_not_pass_on_a_deletion_of_what_it_holds() {
+    use crate::sync::{engine, tombstones};
+
+    let pair = setup_pair("dialer_holds_deleted").await;
+    let page = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Back again", None)
+        .await
+        .unwrap();
+    sync_b_from_a(&pair).await;
+
+    let subject = crate::Subject::from(page.as_str());
+    let agent = pair.db_b.get_default_agent().unwrap();
+    let stored = pair.db_b.get_resource(&subject).await.unwrap();
+    let mut commit = crate::commit::CommitBuilder::new(subject.clone());
+    commit.destroy(true);
+    let commit = commit.sign(&agent, &pair.db_b, &stored).await.unwrap();
+    let json = commit
+        .into_resource(&pair.db_b)
+        .await
+        .unwrap()
+        .to_json_ad(None)
+        .unwrap();
+    engine::ingest_commit_json(&pair.db_b, &json, &engine::CommitIngestOpts::peer())
+        .await
+        .unwrap();
+    // Only the stored copy: the page is not in B's version vectors, so A
+    // offers it again.
+    pair.db_b
+        .kv
+        .insert(
+            crate::db::trees::Tree::Resources,
+            page.as_bytes(),
+            &pair
+                .db_a
+                .kv
+                .get(crate::db::trees::Tree::Resources, page.as_bytes())
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+    assert!(pair.db_b.has_resource_locally(&page));
+    assert!(tombstones::destroy_envelope(&pair.db_b, &page).is_some());
+
+    // Nothing else differs, and that is no failure.
+    sync_b_from_a(&pair).await;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    assert!(pair.db_a.has_resource_locally(&page));
+}
+
+/// A removed a page without a signed deletion, for example because it moved
+/// the content elsewhere. That is A's own housekeeping: B keeps its copy.
+#[tokio::test]
+async fn an_unsigned_removal_stays_on_the_device_that_made_it() {
+    let pair = setup_pair("unsigned_removal").await;
+    let page = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Keep me", None)
+        .await
+        .unwrap();
+    sync_b_from_a(&pair).await;
+    pair.db_a
+        .remove_resource(&page.as_str().into())
+        .await
+        .unwrap();
+
+    sync_b_from_a(&pair).await;
+    assert!(pair.db_b.has_resource_locally(&page));
+    assert!(!crate::sync::tombstones::is_tombstoned(&pair.db_b, &page));
+}
+
+/// A holds a page that it also marked as deleted. That mark is wrong, so A
+/// does not tell B that the page is gone.
+#[tokio::test]
+async fn what_a_device_still_holds_is_not_called_deleted() {
+    use crate::sync::{engine, protocol, tombstones};
+
+    let db = Db::init_temp("marked_but_held").await.unwrap();
+    let (agent, drive) = db.setup("Alice").await.unwrap();
+    let held = db
+        .create_resource(CANVAS_CLASS, "did:ad:elsewhere", "Held", None)
+        .await
+        .unwrap();
+    let gone = db
+        .create_resource(CANVAS_CLASS, &drive, "Gone", None)
+        .await
+        .unwrap();
+    tombstones::record_tombstone(&db, &held);
+    db.remove_resource(&gone.as_str().into()).await.unwrap();
+
+    let theirs = [&held, &gone].map(|s| (s.clone(), vec![0, 1])).into();
+    let agent = crate::agents::ForAgent::AgentSubject(agent.subject);
+    let frames = engine::handle_sync_vv(&drive, "", &["1".into()], &theirs, &db, &agent).await;
+    let diff = protocol::decode_sync_diff(&frames[0][1..]).unwrap();
+    assert_eq!(diff.remove, [gone]);
+}
+
+/// Deleting a page signs one deletion. What was under it goes on the other
+/// device too, because the signed deletion removes it there.
+#[tokio::test]
+async fn a_signed_deletion_takes_what_was_under_it() {
+    use crate::sync::engine;
+
+    let pair = setup_pair("signed_cascade").await;
+    let parent = pair
+        .db_a
+        .create_resource(CANVAS_CLASS, &pair.drive, "Parent", None)
+        .await
+        .unwrap();
+    let mut children = Vec::new();
+    for i in 0..5 {
+        children.push(
+            pair.db_a
+                .create_resource(CANVAS_CLASS, &parent, &format!("Child {i}"), None)
+                .await
+                .unwrap(),
+        );
+    }
+    sync_b_from_a(&pair).await;
+    assert!(children.iter().all(|c| pair.db_b.has_resource_locally(c)));
+
+    let subject = crate::Subject::from(parent.as_str());
+    let agent = pair.db_a.get_default_agent().unwrap();
+    let mut commit = crate::commit::CommitBuilder::new(subject.clone());
+    commit.destroy(true);
+    let stored = pair.db_a.get_resource(&subject).await.unwrap();
+    let commit = commit.sign(&agent, &pair.db_a, &stored).await.unwrap();
+    let json = commit
+        .into_resource(&pair.db_a)
+        .await
+        .unwrap()
+        .to_json_ad(None)
+        .unwrap();
+    engine::ingest_commit_json(&pair.db_a, &json, &engine::CommitIngestOpts::peer())
+        .await
+        .unwrap();
+
+    sync_b_from_a(&pair).await;
+    assert!(!pair.db_b.has_resource_locally(&parent));
+    for child in &children {
+        assert!(!pair.db_b.has_resource_locally(child));
+    }
+}
+
+/// A packs the messages of an old AI chat into a log page. B still has the old
+/// messages, and must not end up with a chat that has neither.
+#[tokio::test]
+async fn packing_an_ai_chat_on_one_device_keeps_it_on_the_other() {
+    const AI: &str = "https://atomicdata.dev/01jtjxtsa9syxmfca2zx5gcnmj/";
+    let pair = setup_pair("ai_chat_packed").await;
+    let a = &pair.db_a;
+    let chat = a
+        .create_resource(&format!("{AI}class/ai-chat"), &pair.drive, "Chat", None)
+        .await
+        .unwrap();
+    let mut messages = Vec::new();
+    for i in 0..3 {
+        messages.push(
+            a.create_resource(
+                &format!("{AI}class/ai-message"),
+                &chat,
+                &format!("Message {i}"),
+                None,
+            )
+            .await
+            .unwrap(),
+        );
+    }
+    let mut resource = a.get_resource(&chat.as_str().into()).await.unwrap();
+    resource
+        .set_unsafe(
+            format!("{AI}property/messages"),
+            crate::Value::ResourceArray(messages.iter().map(|m| m.clone().into()).collect()),
+        )
+        .unwrap();
+    let agent = a.get_default_agent().unwrap();
+    resource.save_as(&agent, a).await.unwrap();
+    sync_b_from_a(&pair).await;
+    assert!(messages.iter().all(|m| pair.db_b.has_resource_locally(m)));
+
+    // The app packs them when it opens the store, so nobody hears of it live.
+    for id in crate::sync::peer::live_peer_ids() {
+        crate::sync::peer::remove_live_peer_any(&id);
+    }
+    a.migrate_ai_chats().await.unwrap();
+    assert!(messages.iter().all(|m| !a.has_resource_locally(m)));
+
+    let outcome = sync_b_from_a_outcome(&pair).await;
+    assert_eq!(outcome.count, 2, "the page, and the chat without its list");
+    let mut entries = 0;
+    for page in pair.db_b.all_resources(false) {
+        if crate::hierarchy::is_chat_log(&page) {
+            let page = pair.db_b.get_resource(page.get_subject()).await.unwrap();
+            entries += page.build_state_doc().unwrap().entries().len();
+        }
+    }
+    assert_eq!(entries, 3, "B can read the whole chat");
+    assert!(
+        messages.iter().all(|m| pair.db_b.has_resource_locally(m)),
+        "what A replaced is not deleted on B"
+    );
+
+    // A does not take the old messages back, and nothing is left to exchange.
+    let outcome = sync_b_from_a_outcome(&pair).await;
+    assert_eq!(outcome.count, 0);
+    assert!(messages.iter().all(|m| !a.has_resource_locally(m)));
 }
 
 // ---- Invites redeemed at the inviter's device (no server) ----
@@ -1356,6 +1753,12 @@ async fn e2e_invite_redeemed_at_the_inviters_device_lets_the_invitee_sync() {
     assert_eq!(granted.drive, p.drive);
     assert!(!granted.write);
     assert!(lists(&p.db_a, &p.drive, crate::urls::READ, &p.agent_b).await);
+    // Alice chose to share with Bob's device, so hers remembers it and dials
+    // it too, instead of waiting for Bob to call.
+    let bob_node = p.ep_b.id().to_string();
+    assert!(peer::get_known_peers(&p.db_a)
+        .iter()
+        .any(|k| k.node_id == bob_node && k.drives.contains(&p.drive)));
     assert!(
         !lists(&p.db_a, &p.drive, crate::urls::WRITE, &p.agent_b).await,
         "a read invite grants no write"
@@ -1375,6 +1778,46 @@ async fn e2e_invite_redeemed_at_the_inviters_device_lets_the_invitee_sync() {
     invite::redeem_at(&p.ep_b, &p.db_b, &p.node_id_a, &token)
         .await
         .expect("a second redemption is harmless");
+}
+
+/// Dialing a device normally lets it relay a drive of ours on our authority.
+/// One we only know through a read invite must not write with that.
+#[tokio::test]
+async fn e2e_dialing_a_read_invitee_back_gives_it_no_write_access() {
+    use crate::sync::{invite, peer};
+
+    let p = invite_pair("invite_dial_back").await;
+    let (node_b, router_b) = peer::start(p.db_b.clone()).await.unwrap();
+    let node_b = node_b.to_string();
+    peer::add_endpoint_addr(router_b.endpoint(), p._router_a.endpoint().addr()).unwrap();
+    peer::add_endpoint_addr(p._router_a.endpoint(), router_b.endpoint().addr()).unwrap();
+    let token = token_for(&p, &p.agent_a, false, in_an_hour());
+    invite::redeem_at(router_b.endpoint(), &p.db_b, &p.node_id_a, &token)
+        .await
+        .unwrap();
+    peer::sync_drive_with_peer_using(router_b.endpoint(), &p.node_id_a, &p.drive, &p.db_b, true)
+        .await
+        .unwrap();
+
+    let planted = p
+        .db_b
+        .create_resource(
+            "https://atomicdata.dev/classes/Folder",
+            &p.drive,
+            "Planted",
+            None,
+        )
+        .await
+        .unwrap();
+    let _ =
+        peer::sync_drive_with_peer_using(p._router_a.endpoint(), &node_b, &p.drive, &p.db_a, true)
+            .await;
+    assert!(peer::is_paired_peer(&p.db_a, &node_b));
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    assert!(
+        !p.db_a.has_resource_locally(&planted),
+        "a read invitee wrote into the drive"
+    );
 }
 
 #[tokio::test]
@@ -1689,6 +2132,48 @@ impl DialedLink {
         wait_for_live_peers(2, std::time::Duration::from_secs(5)).await;
     }
 
+    /// A dial that Bob's app makes by itself, over a new link.
+    async fn dial_automatically(&self, drive: &str) -> crate::sync::peer::PeerSyncOutcome {
+        let outcome = crate::sync::peer::sync_drive_with_peer_automatically(
+            &self.ep_bob,
+            &self.node_id,
+            drive,
+            &self.db_bob,
+            true,
+        )
+        .await
+        .expect("Bob's app syncs the drive with the node");
+        wait_for_live_peers(2, std::time::Duration::from_secs(5)).await;
+        outcome
+    }
+
+    /// How `drive` stands on Bob's device. Both devices report to the registry
+    /// of this process.
+    fn status(&self, drive: &str) -> crate::host::drive_sync::Status {
+        use crate::host::drive_sync::{settle, snapshot, Known};
+        settle(&self.db_bob);
+        snapshot(|_, _| Known::default())
+            .into_iter()
+            .find(|s| crate::Subject::from(s.drive.as_str()).pure_id() == drive)
+            .expect("a status")
+    }
+
+    fn last_synced(&self) -> Option<i64> {
+        crate::sync::peer::get_known_peers(&self.db_bob)
+            .into_iter()
+            .find(|p| p.node_id == self.node_id)
+            .and_then(|p| p.last_synced)
+    }
+
+    /// The drives Bob's device has the node down for. `None` when it does not
+    /// know the node.
+    fn paired_drives(&self) -> Option<Vec<String>> {
+        crate::sync::peer::get_known_peers(&self.db_bob)
+            .into_iter()
+            .find(|p| p.node_id == self.node_id)
+            .map(|p| p.drives)
+    }
+
     /// Send `frame` to Bob over the node's end of the link.
     fn send_to_bob(&self, frame: &[u8]) {
         assert!(crate::sync::peer::send_frame_to_live_peer_for_test(
@@ -1699,6 +2184,17 @@ impl DialedLink {
 
     /// The node sends Bob a state of `subject` in which it is called `name`.
     fn send_rename(&self, subject: &str, name: &str) {
+        self.send_to_bob(&crate::sync::protocol::encode_update(
+            0,
+            0,
+            subject,
+            None,
+            &self.renamed(subject, name),
+        ));
+    }
+
+    /// Bob's state of `subject`, renamed by someone else.
+    fn renamed(&self, subject: &str, name: &str) -> Vec<u8> {
         let key = crate::Subject::from_raw(subject, None).pure_id();
         let stored = self.db_bob.get_loro_snapshot_bytes(&key).unwrap();
         let doc = crate::loro::AtomicLoroDoc::from_snapshot(&stored).unwrap();
@@ -1706,13 +2202,7 @@ impl DialedLink {
         doc.set_property(crate::urls::NAME, &crate::Value::String(name.into()))
             .unwrap();
         doc.commit_with_message("rename");
-        self.send_to_bob(&crate::sync::protocol::encode_update(
-            0,
-            0,
-            subject,
-            None,
-            &doc.export_snapshot(),
-        ));
+        doc.export_snapshot()
     }
 
     async fn name_at_bob(&self, subject: &str) -> String {
@@ -1831,6 +2321,237 @@ async fn e2e_a_relay_updates_every_drive_it_was_dialed_for() {
     }
 }
 
+/// The app reconnects by itself to a device of the same account for a drive the
+/// device was never paired for. The drive syncs on the rights of the account,
+/// and the device is not down as paired for it: signed in as someone else, it
+/// has the rights of that person. A dial somebody asks for does pair it.
+#[tokio::test]
+async fn e2e_an_automatic_dial_does_not_pair_the_device_for_the_drive() {
+    let link = dialed_link("auto_own").await;
+    let first = link.db_bob.create_drive("First").await.unwrap();
+    let_read(&link.db_bob, &first, &link.node_agent).await;
+    let page = link
+        .db_bob
+        .create_resource(CANVAS_CLASS, &first, "Page", None)
+        .await
+        .unwrap();
+    let shared = link.db_node.create_drive("Shared").await.unwrap();
+    let_read(&link.db_node, &shared, &link.bob).await;
+
+    link.db_node.set_default_agent(link.bob.clone());
+    link.dial_automatically(&first).await;
+    let has_page = wait_until(std::time::Duration::from_secs(5), || async {
+        link.db_node.has_resource_locally(&page)
+    })
+    .await;
+    assert!(has_page, "the drive syncs");
+    link.send_rename(&first, "From my other device");
+    assert!(link.is_renamed_at_bob(&first, "From my other device").await);
+    assert_eq!(link.paired_drives(), Some(vec![]), "known, for no drive");
+
+    // Someone else signs in there. The node has a newer name for the drive,
+    // Bob has a new page.
+    link.db_node.set_default_agent(link.node_agent.clone());
+    let newer = link.renamed(&first, "Newer at the node");
+    crate::sync::ws_apply::apply_state_update(&link.db_node, &first, &newer)
+        .await
+        .unwrap();
+    let late = link
+        .db_bob
+        .create_resource(CANVAS_CLASS, &first, "Late", None)
+        .await
+        .unwrap();
+    link.dial_automatically(&shared).await;
+    link.dial_automatically(&first).await;
+    let has_late = wait_until(std::time::Duration::from_secs(5), || async {
+        link.db_node.has_resource_locally(&late)
+    })
+    .await;
+    assert!(has_late, "Bob's own work still reaches the node");
+    // Frames are handled in order, so the first is handled once the second
+    // landed.
+    link.send_rename(&first, "Relayed");
+    link.send_rename(&shared, "Shared, renamed");
+    assert!(link.is_renamed_at_bob(&shared, "Shared, renamed").await);
+    assert_eq!(link.name_at_bob(&first).await, "From my other device");
+    assert_eq!(link.paired_drives(), Some(vec![]));
+
+    link.dial(&first, true).await;
+    assert_eq!(link.paired_drives(), Some(vec![first.clone()]));
+    assert!(link.is_renamed_at_bob(&first, "Newer at the node").await);
+    link.send_rename(&first, "Relayed after all");
+    assert!(link.is_renamed_at_bob(&first, "Relayed after all").await);
+}
+
+/// A device that the app found by itself has a newer version of Bob's drive.
+/// The status says so, whatever synced before or with whom, until Bob has the
+/// change: by connecting to that device, or from another one.
+#[tokio::test]
+async fn e2e_changes_that_were_not_taken_show_until_they_are_here() {
+    use crate::host::drive_sync::{begin, Party, State};
+    let link = dialed_link("not_taken").await;
+    let drive = link.db_bob.create_drive("First").await.unwrap();
+    let_read(&link.db_bob, &drive, &link.node_agent).await;
+    let other = link.db_bob.create_drive("Other").await.unwrap();
+    let_read(&link.db_bob, &other, &link.node_agent).await;
+    let change_at_node = async |name: &str| {
+        let newer = link.renamed(&drive, name);
+        crate::sync::ws_apply::apply_state_update(&link.db_node, &drive, &newer)
+            .await
+            .unwrap();
+        newer
+    };
+
+    link.dial(&other, true).await;
+    assert!(!link.dial_automatically(&drive).await.not_taken);
+    assert_eq!(link.status(&drive).state, State::Done);
+    let synced = link.last_synced().expect("the node is paired, for Other");
+    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+
+    let newer = change_at_node("Newer at the node").await;
+    let outcome = link.dial_automatically(&drive).await;
+    assert!(outcome.not_taken && !outcome.in_sync);
+    assert_eq!(link.name_at_bob(&drive).await, "First");
+    let status = link.status(&drive);
+    assert_eq!(status.state, State::NotTaken);
+    assert!(status.connect_to_get && status.name.is_some());
+    assert_eq!(link.last_synced(), Some(synced), "not a completed sync");
+
+    // A sync with a server that does not have the change either.
+    begin(&drive, Party::server("https://hub.example")).done();
+    assert_eq!(link.status(&drive).state, State::NotTaken);
+    // One that brings it.
+    crate::sync::ws_apply::apply_state_update(&link.db_bob, &drive, &newer)
+        .await
+        .unwrap();
+    assert_eq!(link.status(&drive).state, State::Done);
+
+    // The same for a change over the live link.
+    link.send_rename(&drive, "Relayed");
+    let shown = wait_until(std::time::Duration::from_secs(5), || async {
+        link.status(&drive).state == State::NotTaken
+    })
+    .await;
+    assert!(shown);
+
+    // Bob connects to the device himself.
+    change_at_node("Newest at the node").await;
+    link.dial(&drive, true).await;
+    assert!(link.is_renamed_at_bob(&drive, "Newest at the node").await);
+    assert_eq!(link.status(&drive).state, State::Done);
+    assert!(link.last_synced() > Some(synced));
+}
+
+/// The first transfer of a drive to Bob's new phone was cut off after a chunk.
+/// The next dial finishes it like the first would have.
+#[tokio::test]
+async fn e2e_a_first_transfer_that_was_cut_off_is_finished() {
+    use crate::sync::first_transfer;
+    let mut link = dialed_link("cut_off").await;
+    let drive = link.db_bob.create_drive("First").await.unwrap();
+    let_read(&link.db_bob, &drive, &link.node_agent).await;
+    let page = link
+        .db_bob
+        .create_resource(CANVAS_CLASS, &drive, "Page", None)
+        .await
+        .unwrap();
+    link.dial(&drive, true).await;
+    let has_page = wait_until(std::time::Duration::from_secs(5), || async {
+        link.db_node.has_resource_locally(&page)
+    })
+    .await;
+    assert!(has_page);
+
+    let phone = Db::init_temp("cut_off_phone").await.unwrap();
+    phone.set_default_agent(link.bob.clone());
+    let root = link.db_bob.get_loro_snapshot_bytes(&drive).unwrap();
+    crate::sync::ws_apply::apply_state_update(&phone, &drive, &root)
+        .await
+        .unwrap();
+    first_transfer::started(&phone, &drive).unwrap();
+    link.db_bob = phone;
+
+    assert!(!link.dial_automatically(&drive).await.not_taken);
+    assert!(link.db_bob.has_resource_locally(&page));
+    assert!(!first_transfer::is_unfinished(&link.db_bob, &drive));
+}
+
+/// Half a drive arrived on Bob's phone. A device without that drive takes the
+/// half, but it can't finish the transfer, also not once the two are level.
+#[tokio::test]
+async fn e2e_a_device_without_the_drive_does_not_finish_its_first_transfer() {
+    use crate::sync::first_transfer;
+    let link = dialed_link("half_given").await;
+    let drive = link.db_bob.create_drive("Half").await.unwrap();
+    link.db_node.set_default_agent(link.bob.clone());
+    first_transfer::started(&link.db_bob, &drive).unwrap();
+
+    link.dial_automatically(&drive).await;
+    assert!(link.db_node.has_resource_locally(&drive));
+    assert!(first_transfer::is_unfinished(&link.db_bob, &drive));
+    assert!(link.dial_automatically(&drive).await.in_sync);
+    assert!(first_transfer::is_unfinished(&link.db_bob, &drive));
+}
+
+/// Bob's phone made his private drive itself. A device that did not have one
+/// either says nothing about the real one, also once the two are level.
+#[tokio::test]
+async fn e2e_a_private_drive_is_only_the_real_one_after_a_device_had_it() {
+    let mut link = dialed_link("home_given").await;
+    link.db_node.set_default_agent(link.bob.clone());
+    let home = link.home.clone();
+    let real = link.db_bob.get_loro_snapshot_bytes(&home).unwrap();
+    for phone in ["first", "second"] {
+        let db = Db::init_temp(&format!("home_given_{phone}")).await.unwrap();
+        db.set_default_agent(link.bob.clone());
+        db.ensure_private_drive().await.unwrap();
+        assert!(!db.holds_private_drive(&home));
+        link.db_bob = db;
+        if phone == "first" {
+            link.dial_automatically(&home).await;
+            assert!(!link.db_bob.holds_private_drive(&home), "the node had none");
+            assert!(link.dial_automatically(&home).await.in_sync);
+            assert!(!link.db_bob.holds_private_drive(&home), "it has this one");
+            crate::sync::ws_apply::apply_state_update(&link.db_node, &home, &real)
+                .await
+                .unwrap();
+        } else {
+            link.dial_automatically(&home).await;
+            assert!(link.db_bob.holds_private_drive(&home));
+        }
+    }
+}
+
+/// A server that was paired for a drive keeps relaying it when the app
+/// reconnects by itself, also over a link opened for another drive.
+#[tokio::test]
+async fn e2e_a_paired_device_keeps_relaying_after_an_automatic_reconnect() {
+    let link = dialed_link("auto_relay").await;
+    let paired = link.db_bob.create_drive("Paired").await.unwrap();
+    let other = link.db_bob.create_drive("Other").await.unwrap();
+    for drive in [&paired, &other] {
+        let_read(&link.db_bob, drive, &link.node_agent).await;
+    }
+    link.dial(&paired, true).await;
+
+    // The node learned of a change from another device while Bob was away.
+    let newer = link.renamed(&paired, "Changed meanwhile");
+    crate::sync::ws_apply::apply_state_update(&link.db_node, &paired, &newer)
+        .await
+        .unwrap();
+    link.dial_automatically(&paired).await;
+    assert!(link.is_renamed_at_bob(&paired, "Changed meanwhile").await);
+    link.send_rename(&paired, "Relayed");
+    assert!(link.is_renamed_at_bob(&paired, "Relayed").await);
+
+    link.dial_automatically(&other).await;
+    link.send_rename(&other, "Not paired for this one");
+    link.send_rename(&paired, "Relayed again");
+    assert!(link.is_renamed_at_bob(&paired, "Relayed again").await);
+    assert_eq!(link.name_at_bob(&other).await, "Other");
+    assert_eq!(link.paired_drives(), Some(vec![paired]));
+}
+
 /// State on a live link is held to the id it names, as in a push.
 #[tokio::test]
 async fn e2e_a_live_property_matches_the_hash_in_its_id() {
@@ -1878,4 +2599,96 @@ async fn e2e_a_live_property_matches_the_hash_in_its_id() {
     })
     .await;
     assert!(landed, "a property that matches its id is stored");
+}
+
+// ── App streams ─────────────────────────────────────────────────────────
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_stream_messages_and_datagrams_between_devices_of_a_drive() {
+    use crate::sync::app_stream;
+
+    let pair = setup_pair("app_stream_ok").await;
+    let mut incoming = app_stream::listen("test/echo");
+
+    let dialer = app_stream::dial_using(
+        &pair.ep_b,
+        &pair.db_b,
+        &pair.node_id_a,
+        &pair.drive,
+        "test/echo",
+    )
+    .await
+    .expect("an agent that may read the drive opens the channel");
+    let responder = tokio::time::timeout(std::time::Duration::from_secs(5), incoming.recv())
+        .await
+        .expect("the listener gets the connection")
+        .expect("listener open");
+    assert_eq!(responder.channel, "test/echo");
+    assert_eq!(
+        responder.drive,
+        crate::identifiers::canonicalize_scheme(&pair.drive)
+    );
+    assert_eq!(
+        responder.peer_agent,
+        pair.db_b.get_default_agent().unwrap().subject.to_string()
+    );
+
+    dialer.send_message(b"hello").await.unwrap();
+    assert_eq!(responder.recv_message().await.unwrap().unwrap(), b"hello");
+    responder.send_message(b"back").await.unwrap();
+    assert_eq!(dialer.recv_message().await.unwrap().unwrap(), b"back");
+
+    assert!(responder.max_datagram_size().unwrap_or(0) >= 1000);
+    // Datagrams may be lost, even locally: send a few, expect one.
+    let got = tokio::spawn(async move {
+        tokio::time::timeout(std::time::Duration::from_secs(5), dialer.read_datagram())
+            .await
+            .expect("a datagram arrives")
+            .unwrap()
+    });
+    // The reader drops the dialer (and so the connection) once one arrived.
+    for _ in 0..20 {
+        if got.is_finished() {
+            break;
+        }
+        responder.send_datagram(vec![7u8; 60]).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(got.await.unwrap(), vec![7u8; 60]);
+    app_stream::unlisten("test/echo");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn app_stream_refuses_an_agent_without_read_rights_and_unknown_channels() {
+    use crate::sync::app_stream;
+
+    let pair = setup_pair("app_stream_refused").await;
+    let _incoming = app_stream::listen("test/private");
+
+    // A stranger: its own agent, not in the drive's rights.
+    let db_c = Db::init_temp("app_stream_refused_c").await.unwrap();
+    db_c.setup("Mallory").await.unwrap();
+    let err = app_stream::dial_using(
+        &pair.ep_b,
+        &db_c,
+        &pair.node_id_a,
+        &pair.drive,
+        "test/private",
+    )
+    .await
+    .expect_err("a stranger is refused");
+    assert!(err.to_string().contains("may not read"), "{err}");
+
+    // The right agent, but nobody listens on that channel.
+    let err = app_stream::dial_using(
+        &pair.ep_b,
+        &pair.db_b,
+        &pair.node_id_a,
+        &pair.drive,
+        "test/nobody",
+    )
+    .await
+    .expect_err("an unknown channel is refused");
+    assert!(err.to_string().contains("Nobody listens"), "{err}");
+    app_stream::unlisten("test/private");
 }

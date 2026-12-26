@@ -1,11 +1,13 @@
 import { expect, it } from 'vitest';
 import {
   AI_BUILD_SUGGESTIONS,
+  BASIC_CREATIONS,
+  DRIVE_CREATIONS,
   isUntouchedSuggestion,
   matchesCreationSearch,
   creationTableTemplates,
 } from './creationCatalog';
-import { FaAtom } from 'react-icons/fa6';
+import { LuAtom } from 'react-icons/lu';
 import { getIconForClass } from '../../helpers/iconMap';
 import { tableTemplates } from '@tomic/table-page/TablePage/tableTemplates';
 import { creationAssistantAsk } from './creationAssistant';
@@ -21,6 +23,16 @@ it('offers every configured table template and searches multiple words across it
   expect(
     matchesCreationSearch('calendar invoice', 'Issue Tracker', 'A calendar'),
   ).toBe(false);
+});
+it('starts with what people make most, and keeps Plugin for a search', () => {
+  expect(BASIC_CREATIONS.slice(0, 5).map(item => item.title)).toEqual([
+    'Table',
+    'Document',
+    'Task',
+    'AI chat',
+    'Folder',
+  ]);
+  expect(DRIVE_CREATIONS.every(item => item.searchOnly)).toBe(true);
 });
 it('hands off the actual request with the selected parent', () => {
   const ask = creationAssistantAsk('  A reading log  ', 'did:ad:nested-folder');
@@ -49,7 +61,7 @@ it('suggests four assistant-built starters, each left unfinished', () => {
     // Each one wears its class's icon, so it has to name a class.
     expect(item.subject ?? item.shortname).toBeTruthy();
     expect(getIconForClass(item.subject, undefined, item.shortname)).not.toBe(
-      FaAtom,
+      LuAtom,
     );
   }
 });

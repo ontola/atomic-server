@@ -1,0 +1,129 @@
+{
+  "properties": [
+    {
+      "shortname": "plugin-workspace",
+      "name": "Workspace",
+      "description": "Workspace using this connection. This relationship grants no access and does not change containment.",
+      "datatype": "https://atomicdata.dev/datatypes/atomicURL"
+    },
+    {
+      "shortname": "automation-integrations",
+      "name": "Used integrations",
+      "description": "Integrations this automation uses for events or connected data.",
+      "datatype": "https://atomicdata.dev/datatypes/resourceArray"
+    },
+    {
+      "shortname": "automation-trigger",
+      "name": "Automation trigger",
+      "description": "Integration and declared event that start this independent automation.",
+      "datatype": "https://atomicdata.dev/datatypes/json"
+    },
+    {
+      "shortname": "plugin-connection",
+      "name": "Integration connection",
+      "description": "Pinned sync release, configuration and available automation events.",
+      "datatype": "https://atomicdata.dev/datatypes/json"
+    },
+    {
+      "shortname": "plugin-schemas",
+      "name": "Schema bindings",
+      "description": "Explicit schema identities used by this plugin instance and run.",
+      "datatype": "https://atomicdata.dev/datatypes/json"
+    },
+    {
+      "shortname": "plugin-source",
+      "name": "Source",
+      "description": "The TypeScript the plugin runs. Compiled to a module before it reaches the sandbox.",
+      "datatype": "https://atomicdata.dev/datatypes/string",
+      "legacyDatatypes": ["https://atomicdata.dev/datatypes/markdown"]
+    },
+    {
+      "shortname": "trigger",
+      "name": "Trigger",
+      "description": "What started the run: manual, cron, a query edge, a webhook.",
+      "datatype": "https://atomicdata.dev/datatypes/string"
+    },
+    {
+      "shortname": "started-at",
+      "name": "Started at",
+      "description": "When the host began the run.",
+      "datatype": "https://atomicdata.dev/datatypes/timestamp"
+    },
+    {
+      "shortname": "run-status",
+      "name": "Status",
+      "description": "blocked, applied, partial or failed.",
+      "datatype": "https://atomicdata.dev/datatypes/string"
+    },
+    {
+      "shortname": "run-problems",
+      "name": "Problems",
+      "description": "Everything the run and the planner reported.",
+      "datatype": "https://atomicdata.dev/datatypes/json"
+    },
+    {
+      "shortname": "run-outcomes",
+      "name": "Outcomes",
+      "description": "What happened to every planned change, including the ones never attempted.",
+      "datatype": "https://atomicdata.dev/datatypes/json"
+    },
+    {
+      "shortname": "run-cursor",
+      "name": "Cursor",
+      "description": "Resume token the run returned, so the next one is incremental.",
+      "datatype": "https://atomicdata.dev/datatypes/string"
+    },
+    {
+      "shortname": "app-identities",
+      "name": "App identities",
+      "description": "The folder holding the agents apps on this drive write as. Kept as a pointer rather than found by name, so renaming the folder does not orphan it.",
+      "datatype": "https://atomicdata.dev/datatypes/atomicURL"
+    },
+    {
+      "shortname": "entrypoint",
+      "name": "Entry point",
+      "description": "The plugin whose view() opens when someone opens this app.",
+      "datatype": "https://atomicdata.dev/datatypes/atomicURL"
+    },
+    {
+      "shortname": "renders",
+      "name": "Renders",
+      "description": "The row classes this app knows how to show. A table offers an app as a view only when its rows are one of these — an app written against its own schema would otherwise be offered for every table on the drive and break on most of them.",
+      "datatype": "https://atomicdata.dev/datatypes/resourceArray"
+    },
+    {
+      "shortname": "app-data",
+      "name": "Data",
+      "description": "The table this app's rows live in. A table rather than a folder so the rows are sortable, filterable and editable without the app implementing any of that — and so they can be opened directly when the app is not what someone wants.",
+      "datatype": "https://atomicdata.dev/datatypes/atomicURL"
+    },
+    {
+      "shortname": "building-since",
+      "name": "Building since",
+      "description": "Set while this app is still being built: when somebody last worked on it, or 0 once they stopped before it was finished. Gone when the app is ready to open. A time rather than a yes or no, so that nobody waits forever for work that stopped.",
+      "datatype": "https://atomicdata.dev/datatypes/timestamp"
+    }
+  ],
+  "classes": [
+    {
+      "shortname": "plugin-script",
+      "name": "Plugin",
+      "description": "A plugin that proposes changes. Its run export returns intents the host reviews before writing anything.",
+      "requires": ["plugin-source"],
+      "recommends": ["trigger"]
+    },
+    {
+      "shortname": "plugin-run",
+      "name": "Plugin run",
+      "description": "One execution of a plugin: what triggered it, what it proposed, and what was written.",
+      "requires": ["trigger", "started-at", "run-status"],
+      "recommends": ["run-problems", "run-outcomes", "run-cursor"]
+    },
+    {
+      "shortname": "app",
+      "name": "App",
+      "description": "A parent whose children are its parts: its own ontology, the plugin that renders it, and any handlers that run on a schedule or a query edge. Sharing the app means sharing the subtree, which drive rights already do.",
+      "recommends": ["entrypoint", "app-data", "renders", "building-since"]
+    }
+  ]
+}

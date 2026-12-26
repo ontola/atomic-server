@@ -448,7 +448,7 @@ where
     // Start Iroh peer-to-peer transport
     let _iroh_router = {
         let store = appstate.store.clone();
-        match atomic_lib::sync::peer::start(store.clone()).await {
+        match atomic_lib::sync::peer::start_on(store.clone(), appstate.config.machine).await {
             Ok((node_id, router)) => {
                 tracing::info!(
                     "Iroh transport ready as \"{}\". Connect with: {}",
@@ -527,19 +527,32 @@ where
     }
     crate::notifier::spawn(appstate.clone());
 
-    // Runs plugins nobody is watching. Sleeps on a server with no schedules.
     #[cfg(feature = "wasm-plugins")]
-    crate::plugins::scheduler::spawn(appstate.clone());
-
-    // Runs plugins because the data moved. Idle on a server with no triggers.
-    #[cfg(feature = "wasm-plugins")]
-    crate::plugins::triggers::spawn(appstate.clone());
-    #[cfg(feature = "wasm-plugins")]
-    crate::plugins::sync_worker::spawn(appstate.clone());
-    // Runs a view's own module with nobody's tab open, where a person turned
-    // that on. Idle otherwise.
-    #[cfg(feature = "wasm-plugins")]
-    crate::plugins::background::spawn(appstate.clone());
+    {
+        let opts = &appstate.config.opts;
+        crate::plugins::js_runtime::configure(crate::plugins::js_runtime::RunSettings {
+            disabled: opts.disable_plugin_runs,
+            memory_mib: opts.plugin_memory_mb,
+            runs_at_once: opts.plugin_runs_at_once.get(),
+        });
+        // Also when nothing runs it: this says what would start if it did.
+        tracing::info!(
+            "stored plugin work: {}",
+            crate::plugins::scheduler::stored_work(&appstate.store)
+        );
+        if opts.disable_plugin_runs {
+            tracing::info!("running plugins is switched off (--disable-plugin-runs)");
+        } else {
+            // Runs plugins nobody is watching. Sleeps on a server with no schedules.
+            crate::plugins::scheduler::spawn(appstate.clone());
+            // Runs plugins because the data moved. Idle on a server with no triggers.
+            crate::plugins::triggers::spawn(appstate.clone());
+            crate::plugins::sync_worker::spawn(appstate.clone());
+            // Runs a view's own module with nobody's tab open, where a person turned
+            // that on. Idle otherwise.
+            crate::plugins::background::spawn(appstate.clone());
+        }
+    }
 
     // Embedder hook: the store, indexes and transports are up, but the HTTP
     // server hasn't started accepting connections yet. A managed-node wrapper

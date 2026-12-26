@@ -10,7 +10,7 @@ name = "atomic-server-tauri"
 # crates.io forbids — see the note on `publish` in ../wasm/Cargo.toml.
 publish = false
 repository = "https://github.com/atomicdata-dev/atomic-server"
-version = "0.42.2"
+version = "0.42.4"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -42,6 +42,8 @@ tauri-plugin-process = "2"
 # Option+A (Alt+A) opens the launcher window from any app, see `launcher.rs`.
 # Pinned to 2.3: 2.4 needs a newer tauri than the lockfile has.
 tauri-plugin-global-shortcut = "~2.3"
+# Opens the main window at the size and place it had last time.
+tauri-plugin-window-state = "2"
 # OS notifications for new messages and comments. Its init script replaces
 # `window.Notification` in the webview with one backed by the OS, so the
 # data-browser uses the same Notification API in the app as on the web.
@@ -67,8 +69,10 @@ toml = "0.8"
 [target.'cfg(target_os = "macos")'.dependencies]
 tauri-nspanel = "=2.1.1"
 # Same version tauri-nspanel already pulls in: remember the frontmost app when
-# the launcher opens and reactivate it on dismissal.
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWorkspace"] }
+# the launcher opens and reactivate it on dismissal, and hear when the main
+# window has left fullscreen (`block2` for the callback).
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSRunningApplication", "NSWindow", "NSWorkspace"] }
+block2 = "0.6"
 
 # Unix-only: the NFS "virtual drive" mount. `nfsserve` reaches for
 # `std::os::unix::fs::{MetadataExt, PermissionsExt}` in fs_util.rs, so it does

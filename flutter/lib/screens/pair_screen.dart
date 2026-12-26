@@ -11,7 +11,11 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         SyncText,
         SyncTone,
         SyncToneColors,
-        syncColors;
+        Translate,
+        shownDriveName,
+        shownError,
+        syncColors,
+        tOf;
 import 'package:flutter/services.dart';
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart' show PairingCode;
 import 'package:qr_flutter/qr_flutter.dart';
@@ -50,7 +54,11 @@ class PairBackend {
   Future<String> startPeer() async =>
       await AtomicClient.getPeerId() ?? await AtomicClient.startPeer();
 
-  Future<PeerSyncResult> sync(String nodeId) => AtomicClient.peerSync(nodeId);
+  /// Pairs with the device, which the person chose, and syncs with it.
+  Future<PeerSyncResult> sync(String nodeId) {
+    AtomicClient.choosePeer(nodeId);
+    return AtomicClient.peerSync(nodeId);
+  }
 
   Future<void> remember(String nodeId, String name) =>
       AtomicClient.addKnownPeer(nodeId, name);
@@ -151,6 +159,8 @@ class PairScreen extends StatefulWidget {
 }
 
 class _PairScreenState extends State<PairScreen> {
+  Translate get t => tOf(context);
+
   _Step _step = _Step.loading;
   String? _myNodeId;
   String? _scannedNodeId;
@@ -220,7 +230,7 @@ class _PairScreenState extends State<PairScreen> {
       });
     } catch (e) {
       setState(() {
-        _error = 'Failed to start peer: $e';
+        _error = 'Could not start pairing: $e';
         _step = _Step.error;
       });
     }
@@ -269,7 +279,7 @@ class _PairScreenState extends State<PairScreen> {
         if (!mounted) return;
 
         setState(() {
-          _error = 'Could not open the workspace that code names: $e';
+          _error = 'Could not open the drive of that code: $e';
           _step = _Step.error;
         });
 
@@ -290,7 +300,7 @@ class _PairScreenState extends State<PairScreen> {
       final result = await widget.backend.sync(nodeId).timeout(
         const Duration(seconds: 25),
         onTimeout: () => throw Exception(
-          'Sync timed out after 25s. Keep both devices open on Wi‑Fi and try again.',
+          'Sync timed out after 25s. Keep both devices open on Wi-Fi and try again.',
         ),
       );
       await widget.backend.remember(nodeId, name);
@@ -313,7 +323,7 @@ class _PairScreenState extends State<PairScreen> {
     final theme = Theme.of(context);
     final actions = _buildActions(theme);
     return Scaffold(
-      appBar: const AppTopBar(title: 'Pair a device'),
+      appBar: AppTopBar(title: t('Pair a device')),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -350,20 +360,20 @@ class _PairScreenState extends State<PairScreen> {
       case _Step.showQr:
         return [
           SyncActionButton(
-            label: 'Cancel',
+            label: t('Cancel'),
             onPressed: () => Navigator.pop(context),
           ),
         ];
       case _Step.confirm:
         return [
           SyncActionButton(
-            label: 'Cancel',
+            label: t('Cancel'),
             onPressed: () => Navigator.pop(context),
           ),
           const SizedBox(width: SyncGap.m),
           SyncActionButton(
             key: const ValueKey('pair-confirm'),
-            label: 'Pair',
+            label: t('Pair'),
             kind: SyncButtonKind.primary,
             onPressed: () => _doSync(_scannedNodeId!),
           ),
@@ -371,7 +381,7 @@ class _PairScreenState extends State<PairScreen> {
       case _Step.done:
         return [
           SyncActionButton(
-            label: 'Done',
+            label: t('Done'),
             kind: SyncButtonKind.primary,
             onPressed: () => Navigator.pop(context, _syncResult?.imported ?? 0),
           ),
@@ -379,12 +389,12 @@ class _PairScreenState extends State<PairScreen> {
       case _Step.error:
         return [
           SyncActionButton(
-            label: 'Cancel',
+            label: t('Cancel'),
             onPressed: () => Navigator.pop(context),
           ),
           const SizedBox(width: SyncGap.m),
           SyncActionButton(
-            label: 'Retry',
+            label: t('Retry'),
             kind: SyncButtonKind.primary,
             onPressed: () {
               if (_scannedNodeId != null) {
@@ -398,6 +408,10 @@ class _PairScreenState extends State<PairScreen> {
         ];
     }
   }
+
+  String get _shownProblem => _error == null
+      ? t('Unknown error')
+      : shownError(t, _error!);
 
   Widget _buildStep(ThemeData theme) {
     final c = syncColors(context);
@@ -415,10 +429,10 @@ class _PairScreenState extends State<PairScreen> {
           key: const ValueKey('qr'),
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('Pair Device', style: SyncText.header(c)),
+            Text(t('Pair Device'), style: SyncText.header(c)),
             const SizedBox(height: 8),
             Text(
-              'Show your QR or scan theirs',
+              t('Show your QR or scan theirs'),
               style: SyncText.caption(c),
               textAlign: TextAlign.center,
             ),
@@ -470,25 +484,26 @@ class _PairScreenState extends State<PairScreen> {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              'Pair with $shortId?',
+              t('Pair with {name}?', {'name': shortId}),
               style: SyncText.header(c),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
               driveName == null
-                  ? 'It can add its workspace to this device.'
+                  ? t('It can add its drive to this device.')
                   : driveName.isEmpty
-                      ? 'It can read and change the workspace on this device.'
-                      : 'It can read and change $driveName.',
+                      ? t('It can read and change the drive on this device.')
+                      : t('It can read and change {drive}.',
+                          {'drive': shownDriveName(t, driveName)}),
               key: const ValueKey('pair-confirm-scope'),
               style: SyncText.body(c),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 8),
             Text(
-              'Only pair with a device that is yours. Check that its node ID '
-              'starts with the same characters.',
+              t('Only pair with a device that is yours. Check that its node ID '
+              'starts with the same characters.'),
               style: SyncText.caption(c),
               textAlign: TextAlign.center,
             ),
@@ -508,7 +523,7 @@ class _PairScreenState extends State<PairScreen> {
               const AtomicSpinner(),
               const SizedBox(height: 16),
               Text(
-                'Connecting to $label',
+                t('Connecting to {name}', {'name': label}),
                 style: SyncText.caption(c),
               ),
             ],
@@ -523,7 +538,7 @@ class _PairScreenState extends State<PairScreen> {
             ? _scannedName!
             : helloName.isNotEmpty
                 ? helloName
-                : 'device';
+                : t('device');
         return Column(
           key: const ValueKey('done'),
           mainAxisSize: MainAxisSize.min,
@@ -531,13 +546,13 @@ class _PairScreenState extends State<PairScreen> {
             Icon(Icons.check_circle,
                 color: SyncTone.success.color(c), size: 48),
             const SizedBox(height: 12),
-            Text('Paired with $label', style: SyncText.header(c)),
+            Text(t('Paired with {name}', {'name': label}), style: SyncText.header(c)),
             const SizedBox(height: 8),
             // What happened, both directions. "Synced 0 resources" was true of
             // a workspace sent somewhere that had none, and of two devices
             // already holding the same thing — and read as failure for both.
             Text(
-              _syncResult?.counts() ?? 'Nothing to sync',
+              _syncResult?.counts(t) ?? t('Nothing to sync'),
               key: const ValueKey('pair-result-counts'),
               style: SyncText.caption(c),
             ),
@@ -551,10 +566,10 @@ class _PairScreenState extends State<PairScreen> {
           children: [
             Icon(Icons.error_outline, color: SyncTone.error.color(c), size: 48),
             const SizedBox(height: 12),
-            Text('Connection Failed', style: SyncText.header(c)),
+            Text(t('Connection Failed'), style: SyncText.header(c)),
             const SizedBox(height: 8),
             SelectableText(
-              _error ?? 'Unknown error',
+              _shownProblem,
               style:
                   SyncText.caption(c).copyWith(color: SyncTone.error.color(c)),
               textAlign: TextAlign.center,
@@ -562,14 +577,14 @@ class _PairScreenState extends State<PairScreen> {
             const SizedBox(height: 12),
             SyncActionButton(
               icon: Icons.copy,
-              label: 'Copy error',
+              label: t('Copy error'),
               onPressed: () {
                 Clipboard.setData(
-                    ClipboardData(text: _error ?? 'Unknown error'));
+                    ClipboardData(text: _shownProblem));
                 ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Error copied'),
-                    duration: Duration(seconds: 2),
+                  SnackBar(
+                    content: Text(t('Error copied')),
+                    duration: const Duration(seconds: 2),
                   ),
                 );
               },

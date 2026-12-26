@@ -9,14 +9,18 @@ import {
   type RefObject,
 } from 'react';
 import { styled } from 'styled-components';
-import { HeaderButton, HeaderRow, HeaderTitle } from './SidebarSectionHeader';
-import { FaGear, FaUser } from 'react-icons/fa6';
+import { SideBarButton } from './SideBarItem';
+import { SideBarMenuRowIcon, SideBarMenuRowLabel } from './SideBarMenuItem';
+import { SideBarIconButton } from './SideBarPanel';
 import {
   LuDownload,
   LuEllipsis,
   LuInfo,
   LuMessageSquare,
+  LuSettings,
   LuTrash2,
+  LuUser,
+  LuUsers,
 } from 'react-icons/lu';
 import {
   core,
@@ -33,13 +37,24 @@ import { toast } from 'react-hot-toast';
 import { useSettings } from '../../helpers/AppSettings';
 import { constructOpenURL } from '../../helpers/navigation';
 import { getOrCreateTrashFolder } from '../../helpers/standardLocations';
+import {
+  getOrCreateContactsTable,
+  moveLooseContacts,
+} from '../../helpers/contactsTable';
 import { paths } from '../../routes/paths';
 import { Panel, panelTitle } from './usePanelList';
 import { panelIcons } from './panelIcons';
 import { NotificationCount } from './NotificationsPanel';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
+import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
 import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
+import { useKeptAccounts } from '../../hooks/useKeptAccounts';
+import {
+  KeptAccountAvatar,
+  keptAccountDetail,
+  keptAccountName,
+} from '../KeptAccounts';
 import { fallbackAccountName } from './accountRowName';
 import { useAccountAddress } from './useAccountAddress';
 import {
@@ -48,7 +63,8 @@ import {
   type DropdownItem,
 } from '@tomic/resource-ui/components/Dropdown/index';
 import type { DropdownTriggerProps } from '@tomic/ui/components/Dropdown/DropdownTrigger';
-import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { Row } from '@tomic/ui/components/Row';
+import { layerClosed } from '@tomic/resource-ui/hooks/useBackToClose';
 import { ResourceGlyph } from '../ResourceGlyph';
 import { useCombineRefs } from '@tomic/ui/hooks/useCombineRefs';
 import { useFeedbackDialog } from './FeedbackButton';
@@ -99,6 +115,8 @@ export function AccountMenu({
     dataBrowser.properties.trashFolder,
   );
   const agentCanWrite = useCanWrite(driveResource);
+  const { privateDrive } = usePrivateDrive();
+  const { accounts, busy, switchTo } = useKeptAccounts();
 
   // "Give feedback" in the More menu opens this menu's feedback dialog.
   // Error pages and dialogs have their own FeedbackButton and don't listen.
@@ -130,6 +148,25 @@ export function AccountMenu({
     }
   };
 
+  // Your own contacts, so in your private drive, whichever drive is open.
+  const goToContacts = async (home: string) => {
+    try {
+      const [table] = await Promise.all([
+        getOrCreateContactsTable(store, home),
+        layerClosed(),
+      ]);
+
+      // Just made, but not by the person: don't ask them to name it.
+      store.consumeRecentlyCreated(table);
+      navigate(constructOpenURL(table));
+      onItemClick();
+      // Not waited for: rows appear in the open table as they move.
+      await moveLooseContacts(store, home, table);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Could not open Contacts');
+    }
+  };
+
   // A warning icon leads to the banner that explains it.
   const goToSync = () => {
     if (hasSyncWarning(syncStatus)) {
@@ -157,6 +194,17 @@ export function AccountMenu({
       };
     }),
     ...(hiddenPanels.length ? [DIVIDER] : []),
+    ...(privateDrive
+      ? [
+          {
+            id: 'contacts',
+            label: 'Contacts',
+            icon: <LuUsers />,
+            helper: 'People you invited by email',
+            onClick: () => goToContacts(privateDrive),
+          },
+        ]
+      : []),
     ...(showTrash
       ? [
           {
@@ -197,11 +245,24 @@ export function AccountMenu({
           },
         ]
       : []),
+    ...(accounts.length ? [DIVIDER] : []),
+    ...accounts.map(account => ({
+      id: `account-${account.subject}`,
+      label: `Switch to ${keptAccountName(account)}`,
+      icon: <KeptAccountAvatar account={account} size='1rem' />,
+      helper: keptAccountDetail(account),
+      disabled: busy,
+      // The list in the settings explains what went wrong.
+      onClick: () =>
+        void switchTo(account.subject).then(
+          switched => switched || goTo(paths.profileSettings)(),
+        ),
+    })),
   ];
 
   return (
     <MoreContext value={{ triggerRef, unread }}>
-      <AccountRow data-testid='account-menu'>
+      <Row gap='0' center data-testid='account-menu'>
         <AccountButton
           onClick={goTo(agent ? paths.profileSettings : paths.accountSettings)}
         />
@@ -222,9 +283,9 @@ export function AccountMenu({
           data-testid='sidebar-settings-button'
           onClick={goTo(paths.appSettings)}
         >
-          <FaGear />
+          <LuSettings />
         </AccountIconButton>
-      </AccountRow>
+      </Row>
       {feedback.dialog}
     </MoreContext>
   );
@@ -261,7 +322,6 @@ function MoreTrigger({
 }
 
 function AccountButton({ onClick }: { onClick: () => void }) {
-  const { showSidebarIcons } = useSettings();
   const [agent] = useCurrentAgent();
   // `loading` from the snapshot: a plain read of the stable resource object
   // stays at what the first render saw.
@@ -289,27 +349,27 @@ function AccountButton({ onClick }: { onClick: () => void }) {
     : 'Sign in';
 
   return (
-    <ProfileButton
+    <SideBarButton
       type='button'
       onClick={onClick}
       title={agent ? 'Profile' : 'Sign in'}
       data-testid='account-menu-trigger'
       data-signed-in={agent ? 'true' : undefined}
     >
-      {showSidebarIcons && (
-        <AgentGlyphSlot aria-hidden>
-          {agent ? (
-            // Your own avatar, by the same precedence every other resource
-            // row uses (icon image > emoji > class icon). `fallbackIcon`
-            // keeps the plain person glyph for agents without a picture.
-            <ResourceGlyph resource={agentResource} fallbackIcon={FaUser} />
-          ) : (
-            <FaUser aria-hidden />
-          )}
-        </AgentGlyphSlot>
-      )}
-      <AccountName title={name || undefined}>{name}</AccountName>
-    </ProfileButton>
+      <SideBarMenuRowIcon>
+        {agent ? (
+          // Your own avatar, by the same precedence every other resource
+          // row uses (icon image > emoji > class icon). `fallbackIcon`
+          // keeps the plain person glyph for agents without a picture.
+          <ResourceGlyph resource={agentResource} fallbackIcon={LuUser} />
+        ) : (
+          <LuUser />
+        )}
+      </SideBarMenuRowIcon>
+      <SideBarMenuRowLabel title={name || undefined}>
+        {name}
+      </SideBarMenuRowLabel>
+    </SideBarButton>
   );
 }
 
@@ -348,34 +408,15 @@ function useInstallPrompt(): [install: () => void, available: boolean] {
   return [install, available];
 }
 
-const AccountRow = styled(HeaderRow)`
-  container-type: inline-size;
-  gap: 0;
-`;
-
-const AccountIconButton = styled(IconButton)`
+const AccountIconButton = styled(SideBarIconButton)`
   --button-padding: 0.3em;
-  flex: none;
-
-  /* Keep the profile readable even when the sidebar is dragged to 200px. */
-  @container (max-width: 11.5rem) {
-    height: 1.75rem;
-  }
-`;
-
-const AccountName = styled(HeaderTitle)`
-  flex: 1;
-`;
-
-const ProfileButton = styled(HeaderButton)`
-  padding-inline-end: 0.25rem;
 `;
 
 const MoreButton = styled(AccountIconButton)`
   position: relative;
 
   &[aria-expanded='true'] {
-    background-color: ${p => p.theme.colors.bg1};
+    background-color: ${p => p.theme.colors.bg2};
   }
 `;
 
@@ -387,14 +428,4 @@ const UnreadDot = styled.span`
   height: 0.5rem;
   border-radius: 50%;
   background: ${p => p.theme.colors.main};
-`;
-
-const AgentGlyphSlot = styled.span`
-  flex: none;
-  width: 1rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.9rem;
-  line-height: 1;
 `;

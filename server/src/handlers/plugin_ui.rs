@@ -86,6 +86,9 @@ pub struct MintTokenBody {
 pub struct MintedToken {
     pub token: String,
     pub expires_at: i64,
+    /// Blake3 (hex) of the code this token admits, so the page can tell which
+    /// code it is about to open.
+    pub code_hash: String,
 }
 
 /// Mints the capability an iframe needs to read one plugin's source.
@@ -115,11 +118,15 @@ pub async fn handle_mint_view_token(
     check_read(store, &resource, &agent).await?;
 
     let now = atomic_lib::utils::now();
-    let token = appstate.view_tokens.mint(&body.drive, &body.plugin, now);
+    let code = code_hash(&appstate, &resource).await?;
+    let token = appstate
+        .view_tokens
+        .mint(&body.drive, &body.plugin, code, now);
 
     Ok(HttpResponse::Ok().json(MintedToken {
         token,
         expires_at: now + crate::plugins::view_token::TTL_MS,
+        code_hash: code.to_hex().to_string(),
     }))
 }
 
@@ -324,8 +331,11 @@ try {{
 // reporter exists by the time a load-time throw looks for it.
 {transport}
 
-window.__atomicReportError = function (error, phase) {{
+window.__atomicReportError = function (error, phase, where) {{
   var message = error && error.message ? error.message : String(error);
+  var stack = error && error.stack ? String(error.stack) : '';
+  // A syntax error's own stack does not name the line; the event does.
+  if (where && stack.indexOf(where) < 0) stack += (stack && '\n') + '    at ' + where;
 
   window.__atomicPost({{
     type: '__atomic_plugin_error',
@@ -334,13 +344,30 @@ window.__atomicReportError = function (error, phase) {{
     // The stack names the line, which is the difference between "it broke"
     // and a fix. It describes only the app's own source, which its author is
     // already allowed to read.
-    stack: error && error.stack ? String(error.stack) : undefined,
+    stack: stack || undefined,
   }});
 }};
 
 window.addEventListener('error', function (e) {{
-  window.__atomicReportError(e.error || e.message, 'runtime');
+  var where = e.filename && e.lineno ? e.filename + ':' + e.lineno + ':' + e.colno : undefined;
+  window.__atomicReportError(e.error || e.message, 'runtime', where);
 }});
+
+// What an app logs as an error it caught itself. The host keeps it for the
+// app's author and shows nobody anything.
+var consoleError = console.error;
+console.error = function () {{
+  consoleError.apply(console, arguments);
+  try {{
+    window.__atomicPost({{
+      type: '__atomic_plugin_console',
+      message: Array.prototype.map.call(arguments, function (value) {{
+        if (value && value.message) return String(value.name || 'Error') + ': ' + value.message;
+        return typeof value === 'object' ? JSON.stringify(value) : String(value);
+      }}).join(' ').slice(0, 1000),
+    }});
+  }} catch (e) {{}}
+}};
 
 // A rejected promise nobody caught is the common shape here: the host refuses
 // a write the app is not allowed to make, and an app that never awaited the
@@ -388,20 +415,23 @@ pub async fn handle_plugin_ui(
     if is_subject(plugin_name) {
         let token = query.token.as_deref().unwrap_or_default();
 
-        if !appstate
-            .view_tokens
-            .admits(token, drive_subject, plugin_name, atomic_lib::utils::now())
-        {
+        let Some(code) = appstate.view_tokens.admits(
+            token,
+            drive_subject,
+            plugin_name,
+            atomic_lib::utils::now(),
+        ) else {
             // Deliberately not "expired" versus "wrong plugin" versus "never
             // existed": the caller holding a token is the only one who needs
             // to know, and they can just mint another.
             return Ok(HttpResponse::Unauthorized()
                 .body("This plugin view needs a valid, unexpired token."));
-        }
+        };
 
         return serve_drive_plugin(
             &appstate,
             plugin_name,
+            code,
             format,
             req.query_string(),
             query.wants_port(),
@@ -487,6 +517,7 @@ fn frame_csp(nonce: &str) -> String {
 async fn serve_drive_plugin(
     appstate: &AppState,
     plugin: &str,
+    code: blake3::Hash,
     format: &str,
     query_string: &str,
     port: bool,
@@ -528,21 +559,55 @@ async fn serve_drive_plugin(
         .await
         .map_err(|e| format!("{plugin} could not be read: {e}"))?;
 
-    // A packaged plugin's Installation has no source in the drive: its code is
-    // the `ui.js` of the Release it pins, shared by every Installation of it.
-    let source = match source_of(appstate, &resource).await {
-        Some(source) => source,
-        None if resource.has_class(urls::INSTALLATION) => release_file(appstate, &resource, "js")
-            .await?
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .ok_or_else(|| AtomicServerError::bad_request("This plugin's release has no ui.js"))?,
-        None => return Err(AtomicServerError::bad_request("This plugin has no source")),
-    };
+    let source = drive_plugin_code(appstate, &resource).await?;
 
     Ok(HttpResponse::Ok()
         .content_type("application/javascript")
         .insert_header((header::ACCESS_CONTROL_ALLOW_ORIGIN, "*"))
-        .body(source))
+        .body(if blake3::hash(source.as_bytes()) == code {
+            source
+        } else {
+            CHANGED_MODULE.to_string()
+        }))
+}
+
+/// Served instead of code that is no longer what the token was minted for.
+const CHANGED_MODULE: &str = r#"export function view() {
+  throw new Error('This app was just changed. Reload to open it.');
+}
+"#;
+
+/// The module a plugin in the drive runs: what a token is minted for and what
+/// `format=js` serves.
+async fn drive_plugin_code(
+    appstate: &AppState,
+    resource: &atomic_lib::Resource,
+) -> AtomicServerResult<String> {
+    if let Some(source) = source_of(appstate, resource).await {
+        return Ok(source);
+    }
+
+    // A packaged plugin's Installation has no source in the drive: its code is
+    // the `ui.js` of the Release it pins, shared by every Installation of it.
+    if resource.has_class(urls::INSTALLATION) {
+        return release_file(appstate, resource, "js")
+            .await?
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .ok_or_else(|| AtomicServerError::bad_request("This plugin's release has no ui.js"));
+    }
+
+    Err(AtomicServerError::bad_request("This plugin has no source"))
+}
+
+/// Names the code of a plugin: what a page is told with its token, and what it
+/// sends along with an error in the app (`app_errors`).
+pub(crate) async fn code_hash(
+    appstate: &AppState,
+    resource: &atomic_lib::Resource,
+) -> AtomicServerResult<blake3::Hash> {
+    Ok(blake3::hash(
+        drive_plugin_code(appstate, resource).await?.as_bytes(),
+    ))
 }
 
 /// A plugin's source, found through the drive's own vocabulary.

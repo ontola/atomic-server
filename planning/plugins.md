@@ -603,7 +603,9 @@ So `view` moves onto that substrate, and the work is:
   requesting agent's *read* rights so it can never widen what that person
   could already see. Held in memory: they last minutes, a restart just means
   the page mints another, and keeping them out of the store means they cannot
-  sync somewhere they would still be valid.
+  sync somewhere they would still be valid. It also returns `codeHash`, the
+  blake3 of the code, and the token admits only that code: the page asks again
+  when it differs from what the person last opened (`OpenAppGate.tsx`).
 
 - **B2 (original note). The iframe cannot authenticate — mint it a capability.**
   This is the one genuinely new problem and it has to be solved before B1 ships. Today
@@ -777,6 +779,11 @@ restating here because apps make it far more tempting to break: receiving a
 drive that contains an app must not run its code, and its handlers must not
 start firing, until someone on this node approves it. An app that runs because
 it arrived is a drive-shaped worm.
+
+An app can also be made, checked and debugged by an agent connected over MCP:
+`app` in the `sh` tool. It makes the same resources as `createApp`; errors
+people run into are kept by the server that hosts the drive. See "Apps" in
+[`mcp-endpoint.md`](./mcp-endpoint.md).
 
 #### What this changes about the build order
 

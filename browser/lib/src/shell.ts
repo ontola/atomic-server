@@ -27,6 +27,8 @@ export interface ShellResult {
   truncated: boolean;
   /** The resources the script created or changed. All of it is saved. */
   changed: string[];
+  /** Those of `changed` that the script made. */
+  created: string[];
 }
 
 export interface RunShellOptions {
@@ -51,14 +53,14 @@ export interface RunShellOptions {
  * `verbs::HELP`; `destroy` and `share` are left out because a script in the
  * app may not delete or change grants.
  */
-export const SHELL_COMMANDS = `  ls [SUBJECT]                            what is in the drive or a folder
-  search WORDS [--parent SUBJECT]         full-text search in names, descriptions and document text
-  query --class CLASS [--where prop=value] [--sort prop] [--limit N]   resources of a class
-  cat SUBJECT...                          whole resources; cat --text SUBJECT prints a document's body
-  set SUBJECT prop=value...               change properties (remove SUBJECT prop... drops them)
-  create --class CLASS [--parent SUBJECT] prop=value...   new resources (--json - reads NDJSON)
-  log SUBJECT                             versions, newest first, each with what it changed ({from, to} per property)
-  cat --at VERSION SUBJECT                the resource at a version; revert SUBJECT VERSION makes it current again`;
+export const SHELL_COMMANDS = `  ls [-l] [SUBJECT]  what is in the drive, a folder or a table
+  search WORDS [--parent SUBJECT]  full-text search in names, descriptions and document text
+  query --class CLASS [--where prop=value] [--sort prop] [--limit N]  resources of a class
+  cat SUBJECT...  whole resources; cat --text SUBJECT prints a document's body
+  set SUBJECT prop=value...  change properties (remove SUBJECT prop... drops them)
+  create --class CLASS [--parent SUBJECT] prop=value...  new resources (--json - reads NDJSON); a row: create --parent TABLE prop=value...
+  log SUBJECT  versions, newest first, each with what it changed ({from, to} per property)
+  cat --at VERSION SUBJECT  the resource at a version; revert SUBJECT VERSION makes it current again`;
 
 /** What a model is told about the shell tool. `write`: whether scripts may change data. */
 export function shellToolDescription(write: boolean): string {
@@ -125,11 +127,11 @@ export async function runShell(
       drive: opts.drive,
       drives: opts.drives?.join(' '),
     }),
-  ) as Omit<ShellResult, 'changed'> & { commits: string[] };
+  ) as Omit<ShellResult, 'changed' | 'created'> & { commits: string[] };
 
   return {
     ...ran,
-    changed: await adopt(store, commits.map(parseCommitJSON), opts.onEdit),
+    ...(await adopt(store, commits.map(parseCommitJSON), opts.onEdit)),
   };
 }
 
@@ -145,7 +147,7 @@ async function adopt(
   store: Store,
   commits: Commit[],
   onEdit: RunShellOptions['onEdit'],
-): Promise<string[]> {
+): Promise<Pick<ShellResult, 'changed' | 'created'>> {
   const created = new Set<string>();
   /** Per edited resource: the script's edits, and where the open copy was saved to. */
   const edited = new Map<string, { updates: Uint8Array[]; saved?: string }>();
@@ -214,7 +216,10 @@ async function adopt(
   // What cannot be sent now stays in the outbox, which tries again.
   if (commits.length > 0) await store.syncDirtyResources().catch(() => {});
 
-  return [...new Set([...created, ...edited.keys()])];
+  return {
+    changed: [...new Set([...created, ...edited.keys()])],
+    created: [...created],
+  };
 }
 
 /**

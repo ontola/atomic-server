@@ -98,6 +98,24 @@ export function textToBlocks(
   return blocks;
 }
 
+/** Makes `blocks` the body of a document. The caller saves it. */
+export async function writeDocument(
+  store: Store,
+  document: Resource,
+  blocks: Json[],
+): Promise<void> {
+  const { applyPatchedJsonToLoroDocCollaborative } =
+    await import('../RTE/applyPatchedJsonToLoroDocCollaborative');
+  const loroDoc = document.getLoroDoc();
+  if (!loroDoc) throw new Error('Document storage is not ready.');
+  await applyPatchedJsonToLoroDocCollaborative({
+    store,
+    subject: document.subject,
+    loroDoc,
+    patchedJson: { type: 'doc', content: blocks },
+  });
+}
+
 /** How long to wait for a new app's key to reach the node before moving on. */
 const KEY_DELIVERY_TIMEOUT = 15_000;
 
@@ -285,18 +303,8 @@ async function makeParts(
 
   // Written last, so a document can link to the other parts.
   for (const { resource, text } of documents) {
-    if (text) {
-      const { applyPatchedJsonToLoroDocCollaborative } =
-        await import('../RTE/applyPatchedJsonToLoroDocCollaborative');
-      const loroDoc = resource.getLoroDoc();
-      if (!loroDoc) throw new Error('Document storage is not ready.');
-      await applyPatchedJsonToLoroDocCollaborative({
-        store,
-        subject: resource.subject,
-        loroDoc,
-        patchedJson: { type: 'doc', content: textToBlocks(text, subjects) },
-      });
-    }
+    if (text)
+      await writeDocument(store, resource, textToBlocks(text, subjects));
 
     await resource.save();
   }

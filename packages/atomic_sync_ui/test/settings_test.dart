@@ -161,10 +161,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Invite someone'), findsOneWidget);
     expect(find.text('Open an invite'), findsOneWidget);
+    expect(find.byIcon(Icons.unfold_more), findsOneWidget);
     await tester.tap(find.text('Music'));
     await tester.pumpAndSettle();
     expect(opened, 1);
     expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets('the drive row has the switcher arrows', (tester) async {
+    await showSettings(tester, TestBackend());
+    expect(
+        find.descendant(
+            of: find.ancestor(
+                of: find.text('Music'), matching: find.byType(SyncRow)),
+            matching: find.byIcon(Icons.unfold_more)),
+        findsOneWidget);
   });
 
   testWidgets('a drive without a name is called Drive', (tester) async {

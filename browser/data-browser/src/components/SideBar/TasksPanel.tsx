@@ -1,11 +1,7 @@
 import { useState } from 'react';
-import { canonicalizeScheme } from '@tomic/lib';
-import { useSettings } from '../../helpers/AppSettings';
-import { onboardingKeys } from '../../hooks/useOnboardingProgress';
-import { useUserSetting, userSettingProps } from '../../hooks/useUserSetting';
+import { useTaskScope } from '../../hooks/useTaskScope';
 import { Panel } from './usePanelList';
-import { panelURL } from './panelNavigation';
-import { SideBarPanel } from './SideBarPanel';
+import { PanelNotice, SideBarPanel } from './SideBarPanel';
 import { useCanWrite, useCurrentAgent, useResource } from '@tomic/react';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
 import { LoaderBlock } from '@tomic/ui/components/Loader';
@@ -19,27 +15,10 @@ import { useTaskLink } from '../MyTasks/useTaskLink';
 import { SideBarMenuItemLink, SideBarMenuRow } from './SideBarMenuItem';
 
 interface TasksPanelProps {
-  includePrivate: boolean;
   onItemClick: () => void;
 }
 
-export function useIncludePrivateTasks() {
-  const [agent] = useCurrentAgent();
-  const { drive } = useSettings();
-  const [welcomeDrive] = useUserSetting<string | undefined>(
-    userSettingProps.welcomeDrive,
-    onboardingKeys.welcomeDrive(agent?.subject),
-    undefined,
-  );
-
-  // Include earlier accounts whose practice tasks live on a private board.
-  return (
-    !!welcomeDrive &&
-    canonicalizeScheme(welcomeDrive) === canonicalizeScheme(drive)
-  );
-}
-
-export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
+export function TasksPanel({ onItemClick }: TasksPanelProps) {
   const [agent] = useCurrentAgent();
 
   if (!agent?.subject) return null;
@@ -47,7 +26,6 @@ export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
   return (
     <SideBarPanel
       panel={Panel.Tasks}
-      pageURL={panelURL(Panel.Tasks, includePrivate)}
       collapsedSummary={<TaskTimerButton me={agent.subject} collapsed />}
       heightStorageKey='tasksPanelHeight'
       initialHeight={240}
@@ -55,7 +33,6 @@ export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
     >
       <TaskList
         me={agent.subject}
-        includePrivate={includePrivate}
         key={agent.subject}
         onItemClick={onItemClick}
       />
@@ -64,15 +41,9 @@ export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
 }
 
 /** Only subscribe to assignments when the panel is open. */
-function TaskList({
-  me,
-  onItemClick,
-  includePrivate,
-}: TasksPanelProps & { me: string }) {
-  const { tasks, pending, loadNotice } = useAssignedTasks(
-    me,
-    includePrivate ? 'all' : 'drive',
-  );
+function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
+  const [scope] = useTaskScope();
+  const { tasks, pending, loadNotice } = useAssignedTasks(me, scope);
   // Keep the check visible briefly while the save starts, including when
   // several tasks are completed in quick succession.
   const [checking, setChecking] = useState(() => new Map<string, TaskLike>());
@@ -118,7 +89,7 @@ function TaskList({
   return (
     <>
       {!loadNotice && !rows.length && (
-        <Notice role='status'>No open tasks assigned to you</Notice>
+        <PanelNotice>No open tasks assigned to you</PanelNotice>
       )}
       {rows.map(task => (
         <Task
@@ -198,6 +169,7 @@ function Task({
 
 const TaskRow = styled(SideBarMenuRow)`
   flex-wrap: wrap;
+  gap: 0;
   padding-block: 0;
 
   label {
@@ -214,7 +186,6 @@ const TaskRow = styled(SideBarMenuRow)`
 
   &:has(:checked) a {
     text-decoration: line-through;
-    color: ${p => p.theme.colors.textLight};
   }
 `;
 
@@ -223,18 +194,8 @@ const TaskLink = styled(SideBarMenuItemLink)`
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding-block: 0.25rem;
-  color: ${p => p.theme.colors.text};
-  font-size: 0.875rem;
-  line-height: 1.4;
 `;
 
 const Loading = styled(LoaderBlock)`
   height: 2rem;
-`;
-
-const Notice = styled.p`
-  margin: 0.5rem 0.25rem;
-  color: ${p => p.theme.colors.textLight};
-  font-size: 0.875rem;
 `;

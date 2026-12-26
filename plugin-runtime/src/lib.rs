@@ -27,6 +27,11 @@ const PRELUDE: &str = include_str!("prelude.js");
 /// `structuredClone`, ...), after the prelude; see [`native`].
 const WEB: &str = include_str!("web.js");
 
+/// The page of a check (`input.check`), and the names a browser has that it
+/// lacks (written by `tools/browser-names.mjs`).
+const CHECK: &str = include_str!("check.js");
+const BROWSER_NAMES: &str = include_str!("browser-names.txt");
+
 /// 32 bits from the system's generator, for `crypto.getRandomValues` in a run
 /// on the real clock. `RandomState` is keyed from the system's entropy once
 /// and gives each new state a different key, so hashing nothing under it is a
@@ -147,6 +152,16 @@ fn native<'js>(ctx: &rquickjs::Ctx<'js>) -> rquickjs::Result<rquickjs::Object<'j
 impl Guest for Component {
     fn run(source: String, input: String) -> Result<String, String> {
         let runtime = Runtime::new().map_err(|e| e.to_string())?;
+        // A check asks what the app left unhandled; without its page nobody listens.
+        runtime.set_host_promise_rejection_tracker(Some(Box::new(
+            |ctx, promise, reason, is_handled| {
+                let _ = ctx
+                    .globals()
+                    .get::<_, rquickjs::Object>("__check")
+                    .and_then(|page| page.get::<_, Function>("rejection"))
+                    .and_then(|note| note.call::<_, ()>((promise, reason, is_handled)));
+            },
+        )));
         let context = Context::full(&runtime).map_err(|e| e.to_string())?;
 
         context.with(|ctx| {
@@ -203,6 +218,13 @@ impl Guest for Component {
             ctx.eval::<(), _>(WEB)
                 .map_err(|e| describe(&ctx, e, "runtime web APIs"))?;
 
+            if ctx
+                .eval::<bool, _>("__atomic.check !== undefined")
+                .unwrap_or(false)
+            {
+                return check(&ctx, source);
+            }
+
             // Evaluated as a module, not a script. The browser placement
             // imports the source as an ES module, so `export function run`
             // is the shape every plugin is written in — including the starter.
@@ -247,6 +269,121 @@ impl Guest for Component {
             settle::<String>(&ctx, &promise, "run()")
         })
     }
+}
+
+/// Opens an app's `view` in the stand-in page of `check.js` and returns the
+/// verdict as JSON. `Err` is a fault of the check itself, never of the app.
+///
+/// `input.check` brings the two modules the browser owns: the store client an
+/// app gets (`client`) and the answers it gets while it is checked
+/// (`answers`), so neither exists twice.
+fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
+    let ours = |e: rquickjs::Error| describe(ctx, e, "the check");
+    let globals = ctx.globals();
+    globals
+        .set("__browserNames", BROWSER_NAMES)
+        .map_err(|e| e.to_string())?;
+    let mut options = rquickjs::context::EvalOptions::default();
+    options.filename = Some("check".into());
+    ctx.eval_with_options::<(), _>(CHECK, options)
+        .map_err(ours)?;
+
+    let of_input = |name: &str| {
+        ctx.eval::<String, _>(format!("__atomic.check.{name}"))
+            .map_err(ours)
+    };
+    let module = |name: &str, code: String| -> Result<Module<'_, _>, String> {
+        let (module, promise) = Module::declare(ctx.clone(), name, code)
+            .and_then(|m| m.eval())
+            .map_err(ours)?;
+        settle::<()>(ctx, &promise, name)?;
+        Ok(module)
+    };
+    let answers = module("answers", of_input("answers")?)?;
+    let host: Function = answers.get("checkHost").map_err(ours)?;
+    let no_data: String = answers.get("CHECK_NO_DATA_MESSAGE").map_err(ours)?;
+    globals.set("__checkHost", host).map_err(ours)?;
+    let store: rquickjs::Value = module("store", of_input("client")?)?
+        .get("store")
+        .map_err(ours)?;
+
+    let page: rquickjs::Object = globals.get("__check").map_err(ours)?;
+    let begin: Function = page.get("begin").map_err(ours)?;
+    begin
+        .call::<_, ()>((source.as_str(), no_data))
+        .map_err(ours)?;
+
+    // What the app threw, judged. `phase` as `judge` in `check.js` takes it.
+    let judged = |error: rquickjs::Error, phase: &str| -> Result<String, String> {
+        if !matches!(error, rquickjs::Error::Exception) {
+            return Err(format!("the check: {error}"));
+        }
+        let thrown = ctx.catch();
+        page.get::<_, Function>("judge")
+            .and_then(|judge| judge.call((thrown, phase)))
+            .map_err(ours)
+    };
+    let said = |verdict: &str| -> Result<String, String> {
+        page.get::<_, Function>(verdict)
+            .and_then(|say| say.call(()))
+            .map_err(ours)
+    };
+    // To the end of a promise of the app's; `Some` when that is the verdict.
+    let finish = |promise: &rquickjs::Promise<'_>, phase: &str| -> Result<Option<String>, String> {
+        loop {
+            match promise.finish::<rquickjs::Value>() {
+                Ok(_) => return Ok(None),
+                Err(rquickjs::Error::WouldBlock) => {
+                    match ctx.eval::<bool, _>("__atomicNextTimer()") {
+                        Ok(true) => {}
+                        Ok(false) => return said("stuck").map(Some),
+                        Err(e) => return judged(e, phase).map(Some),
+                    }
+                }
+                Err(e) => return judged(e, phase).map(Some),
+            }
+        }
+    };
+
+    let declared = match Module::declare(ctx.clone(), "plugin", source) {
+        Ok(declared) => declared,
+        Err(e) => return judged(e, "parse"),
+    };
+    let (app, promise) = match declared.eval() {
+        Ok(evaluated) => evaluated,
+        Err(e) => return judged(e, "load"),
+    };
+    if let Some(verdict) = finish(&promise, "load")? {
+        return Ok(verdict);
+    }
+    let Ok(view) = app.get::<_, Function>("view") else {
+        return said("noView");
+    };
+
+    globals.set("__checkView", view).map_err(ours)?;
+    globals.set("__checkStore", store).map_err(ours)?;
+    let promise = match ctx.eval::<rquickjs::Promise, _>(
+        "(async () => { await __checkView({ root: __check.root, store: __checkStore }) })()",
+    ) {
+        Ok(promise) => promise,
+        Err(e) => return judged(e, "view"),
+    };
+    if let Some(verdict) = finish(&promise, "view")? {
+        return Ok(verdict);
+    }
+
+    // What the view started without waiting for it: its pending jobs, and the
+    // timers of its first moments (a first drawing in an animation frame).
+    for _ in 0..100 {
+        while ctx.execute_pending_job() {}
+        match ctx.eval::<bool, _>("__check.fire(200)") {
+            Ok(true) => {}
+            Ok(false) => break,
+            Err(e) => return judged(e, "view"),
+        }
+    }
+
+    said("finished")
 }
 
 /// Drives a promise to its end: `run` may be async.

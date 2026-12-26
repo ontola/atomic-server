@@ -15,10 +15,13 @@ pub mod app_document;
 #[cfg(all(test, feature = "wasm-plugins"))]
 mod app_document_test;
 #[cfg(all(test, feature = "wasm-plugins"))]
-mod app_endpoints_test;
+pub(crate) mod app_endpoints_test;
+#[cfg(feature = "wasm-plugins")]
+pub mod app_errors;
 #[cfg(feature = "wasm-plugins")]
 pub mod app_write;
 pub mod blob;
+pub mod calendar_feed;
 pub mod client_reports;
 pub mod client_telemetry;
 pub mod collection_frame;
@@ -57,6 +60,7 @@ pub mod plugin_ui;
 pub mod post_resource;
 pub mod search;
 pub mod single_page_app;
+pub mod sync_feed;
 pub mod task_activity;
 pub mod upload;
 #[cfg(feature = "vector-search")]

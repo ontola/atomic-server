@@ -10,12 +10,13 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:url_launcher/url_launcher.dart';
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
+import '../atomic/accounts.dart';
 import '../atomic/atomic_client.dart';
 import '../atomic/get_started.dart';
 import '../atomic/secret_input.dart';
 import '../atomic/session.dart';
-import '../atomic/switch_account.dart';
 import '../theme.dart';
+import 'account_list.dart';
 import 'needs_sync_view.dart';
 import 'pair_screen.dart';
 import 'startup_screen.dart';
@@ -28,6 +29,10 @@ class LoginScreen extends StatefulWidget {
   /// and, when the Welcome drive was made, on its Welcome document. Called
   /// just before [onLoggedIn].
   final ValueChanged<NewIdentity>? onStarted;
+
+  /// The app started with nobody signed in. Not called when there was a saved
+  /// sign-in that could not be used (see [SecretProblem]).
+  final VoidCallback? onNoSession;
 
   /// Test seam: makes the Welcome drive of a new identity (by default the
   /// web's own, run by the embedded page).
@@ -48,16 +53,15 @@ class LoginScreen extends StatefulWidget {
   final shared.AtomicAccountClient Function()? accountClient;
   final Future<void> Function(Uri url)? openBrowser;
 
-  /// Shown while already signed in, from the settings: the same ways to sign
-  /// in, without making a new account, and the work of the account signed in
-  /// now comes along. Pops with the number of drives that came along, or with
-  /// nothing when the person left or signed in as the same account.
-  final bool switchAccount;
+  /// "Add account", while already signed in: the same ways to sign in, next to
+  /// the account signed in now ([Accounts.add]). The app starts over once
+  /// another account is in, not with [onLoggedIn].
+  final bool addAccount;
 
-  /// Test seams: how a switch brings work along, and how the new sign-in is
-  /// started (its result is whether the drive is ready).
+  /// Test seams: the accounts of this device, and how a sign-in is started
+  /// (its result is whether the drive is ready).
   @visibleForTesting
-  final Future<AccountSwitch> Function(String secret)? switchAccountFn;
+  final Accounts? accounts;
   @visibleForTesting
   final Future<bool> Function(String serverUrl, String secret, String? drive)?
       activate;
@@ -71,13 +75,14 @@ class LoginScreen extends StatefulWidget {
       {super.key,
       required this.onLoggedIn,
       this.onStarted,
+      this.onNoSession,
       this.buildWelcome,
       this.startIdentity,
       this.accountSignIn,
       this.accountClient,
       this.openBrowser,
-      this.switchAccount = false,
-      this.switchAccountFn,
+      this.addAccount = false,
+      this.accounts,
       this.activate,
       this.hostedServer});
 
@@ -101,6 +106,9 @@ enum _Step {
 }
 
 class LoginScreenState extends State<LoginScreen> {
+  /// In the phone's language.
+  shared.Translate get t => shared.tOf(context);
+
   _Step _step = _Step.loading;
   Future<void>? _restoring;
 
@@ -128,31 +136,68 @@ class LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.switchAccount) {
+    if (widget.addAccount) {
+      adding = this;
       _step = _Step.signInOptions;
     } else {
       _restoring = _tryAutoLogin();
     }
   }
 
-  /// Signed in: tell the app, and when this screen was opened to switch, go
-  /// back to where it came from with what came along.
-  void _done() {
-    widget.onLoggedIn();
-    if (widget.switchAccount && mounted) {
-      Navigator.of(context).pop(_broughtAlong);
-    }
-  }
+  /// The open "Add account" screen.
+  static LoginScreenState? adding;
 
-  /// Where "back" leaves to: the welcome, or while switching accounts (which
+  /// Where the account session of this sign-in goes. An account that is added
+  /// gets it with [Accounts.add]: the one signed in now keeps its own.
+  late final shared.AtomicAccountSessionStore session = widget.addAccount
+      ? shared.MemoryAccountSessionStore()
+      : AccountStore.sessionStore;
+
+  Accounts get _accounts => widget.accounts ?? Accounts.instance;
+
+  /// Signed in, with the drive on this device: tell the app.
+  void _done() => switch (_added) {
+        final added? => _accounts.arrived(added),
+        null => widget.onLoggedIn(),
+      };
+
+  /// Where "back" leaves to: the welcome, or while adding an account (which
   /// makes no new identity) the ways to sign in.
-  _Step get _home => widget.switchAccount ? _Step.signInOptions : _Step.welcome;
+  _Step get _home => widget.addAccount ? _Step.signInOptions : _Step.welcome;
 
-  /// Names of the drives that came along.
-  List<String> _broughtAlong = const [];
+  /// The account added here whose drive is not on this device yet.
+  AccountSwitch? _added;
+
+  /// Back from waiting for the drive. An account that was being added is
+  /// taken off again, and the one before goes on.
+  Future<void> _leaveNeedsSync() async {
+    final added = _added;
+    if (added?.previous != null) {
+      setState(() => _busy = true);
+      try {
+        await _accounts.undoAdd(added!);
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _error = signInError(e, t);
+          });
+        }
+        return;
+      }
+      _added = null;
+      _busy = false;
+      if (!mounted) return;
+    }
+    setState(() {
+      _step = _home;
+      _error = null;
+    });
+  }
 
   @override
   void dispose() {
+    if (adding == this) adding = null;
     _email.dispose();
     _secretController.dispose();
     _accountNameController.dispose();
@@ -182,6 +227,7 @@ class LoginScreenState extends State<LoginScreen> {
       final session = await AtomicSession.loadEarly();
       Perf.once('session loaded');
       if (session == null || session.secret.isEmpty) {
+        if (AtomicSession.lastLoadProblem == null) widget.onNoSession?.call();
         setState(() => _step = _Step.welcome);
         return;
       }
@@ -240,7 +286,8 @@ class LoginScreenState extends State<LoginScreen> {
       // pkarr: one HTTPS round trip, so it goes before the device search.
       final wanted = AtomicClient.getActiveDrive();
       if (wanted != null && !await _driveReady()) {
-        setState(() => _status = 'Looking for the server your drive lives on…');
+        setState(
+            () => _status = t('Looking for the server your drive lives on…'));
         // The account knows where it hosts the drives; pkarr only names
         // servers that announced this one drive, so it is asked second.
         String? found;
@@ -265,8 +312,9 @@ class LoginScreenState extends State<LoginScreen> {
         _lookup = AtomicClient.discoveryLog.join('\n');
         if (found != null) {
           // Remember where it lives, so the next start reconnects there. Found,
-          // not chosen: the account's answer replaces it on a later start.
-          await AtomicSession.setActiveServer(found, chosen: false);
+          // not chosen: the account's answer replaces it on a later start. A
+          // server the person picked before stays a pick.
+          await AtomicSession.useDriveServer(found);
           await AtomicSession.saveDrive(wanted);
           if (await _driveReady()) {
             _done();
@@ -274,7 +322,7 @@ class LoginScreenState extends State<LoginScreen> {
           }
         }
       }
-      if (mounted) setState(() => _status = 'Looking for your devices…');
+      if (mounted) setState(() => _status = t('Looking for your devices…'));
       final report = await AtomicClient.syncConnectivityNow();
 
       final drive = AtomicClient.getActiveDrive();
@@ -291,7 +339,7 @@ class LoginScreenState extends State<LoginScreen> {
       setState(() => _error = [
             if (_lookup.isNotEmpty) _lookup,
             report.imported > 0 || report.livePeers > 0
-                ? 'Synced, but your workspace isn’t here yet — try again'
+                ? t('Synced, but your drive isn’t here yet. Try again.')
                 : report.message,
           ].join('\n'));
     } catch (e) {
@@ -322,9 +370,9 @@ class LoginScreenState extends State<LoginScreen> {
       final made = await (widget.startIdentity ?? _startIdentity)();
       if (!made.secretStored && mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Couldn\u2019t save your sign-in on this device; '
-                'you\u2019ll need to sign in again next time'),
+          SnackBar(
+            content: Text(t('Couldn\u2019t save your sign-in on this device; '
+                'you\u2019ll need to sign in again next time')),
           ),
         );
       }
@@ -334,7 +382,7 @@ class LoginScreenState extends State<LoginScreen> {
       debugPrint('Get started: $e');
       if (mounted) {
         setState(() {
-          _error = signInError(e);
+          _error = signInError(e, t);
           _busy = false;
           _step = _Step.welcome;
         });
@@ -345,7 +393,7 @@ class LoginScreenState extends State<LoginScreen> {
   Future<NewIdentity> _startIdentity() => startNewIdentity(
         buildWelcome: widget.buildWelcome ??
             (personal) => WelcomeDriveBuilder(
-                  api: const AtomicAssistantApi(),
+                  api: AtomicAssistantApi(),
                   timeout: const Duration(seconds: 45),
                 ).build(personal),
       );
@@ -362,7 +410,7 @@ class LoginScreenState extends State<LoginScreen> {
     final pasted = data?.text ?? '';
 
     if (pasted.trim().isEmpty) {
-      setState(() => _error = 'Nothing to paste');
+      setState(() => _error = t('Nothing to paste'));
 
       return;
     }
@@ -379,7 +427,7 @@ class LoginScreenState extends State<LoginScreen> {
   Future<void> _doSignIn() async {
     final String secret;
     try {
-      secret = normalizeSecret(_secretController.text);
+      secret = normalizeSecret(_secretController.text, t);
     } on SecretFormatException catch (e) {
       setState(() => _error = e.message);
       return;
@@ -391,7 +439,7 @@ class LoginScreenState extends State<LoginScreen> {
     final address = _email.text.trim();
     if (_busy) return;
     if (address.isEmpty) {
-      setState(() => _error = 'Enter your email address.');
+      setState(() => _error = t('Enter your email address.'));
       return;
     }
     setState(() {
@@ -410,8 +458,8 @@ class LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _error = e is StateError
-            ? e.message
-            : 'Could not send the email. Try again.');
+            ? shared.shownError(t, e)
+            : t('Could not send the email. Try again.'));
       }
     } finally {
       client.close();
@@ -431,7 +479,7 @@ class LoginScreenState extends State<LoginScreen> {
     final client = widget.accountClient?.call() ??
         shared.AtomicAccountClient(AccountStore.defaultPortal);
     try {
-      final saved = await AccountStore.read();
+      final saved = await session.read();
       if (!mounted || saved == null) return;
       // The link of a sign-in that went on in the browser can open in the app:
       // the dialog that waited for the browser is done then.
@@ -468,7 +516,7 @@ class LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '$e'.replaceFirst('Bad state: ', '');
+          _error = '$e';
           // The account is linked but its secret can't be recovered here:
           // the paste field is the way on.
           if (e is shared.AtomicNoAssistedRecovery) _step = _Step.signIn;
@@ -484,7 +532,8 @@ class LoginScreenState extends State<LoginScreen> {
     // connects there at once instead of leaving the server to pkarr's guess.
     // Bounded, and no answer just means signing in without a server.
     final hosted = await (widget.hostedServer ??
-        AccountStore.hostedServer)(identity.drive);
+        (drive) => AccountStore.hostedServer(drive,
+            store: session))(identity.drive);
     await _signInWithSecret(identity.secret,
         drive: identity.drive, hostedServer: hosted);
   }
@@ -497,7 +546,7 @@ class LoginScreenState extends State<LoginScreen> {
     final found = shared.signInWithAccountProvider(
       context,
       provider: Uri.parse(AccountStore.defaultPortal),
-      store: AccountStore.sessionStore,
+      store: session,
       deviceName: 'atomic.place',
       email: email,
       // This screen has its own step for it.
@@ -535,19 +584,20 @@ class LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      if (widget.switchAccount) {
-        final switched =
-            await (widget.switchAccountFn ?? switchAccountOnDevice)(secret);
-        if (switched.same) {
+      if (widget.addAccount) {
+        final added = await _accounts.add(secret,
+            drive: drive,
+            serverUrl: hostedServer ?? '',
+            session: await session.read());
+        TextInput.finishAutofillContext();
+        if (added.same) {
           if (mounted) Navigator.of(context).pop();
           return;
         }
-        // Before anything else changes: the old secret is never dropped.
-        final previous = switched.previousSecret;
-        if (previous != null) {
-          await AtomicSession.archivePreviousSecret(previous);
-        }
-        _broughtAlong = switched.broughtAlong;
+        // Ready: the app has started over already.
+        if (added.ready) return;
+        _added = added;
+        return _signedIn(false);
       }
       // The saved session's server (none on a fresh install) stays, unless
       // the account hosts the drives elsewhere and the person did not pick
@@ -566,9 +616,9 @@ class LoginScreenState extends State<LoginScreen> {
       );
       if (!stored && mounted) {
         ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-          const SnackBar(
-            content: Text('Couldn\u2019t save your sign-in on this device; '
-                'you\u2019ll need to sign in again next time'),
+          SnackBar(
+            content: Text(t('Couldn\u2019t save your sign-in on this device; '
+                'you\u2019ll need to sign in again next time')),
           ),
         );
       }
@@ -579,22 +629,24 @@ class LoginScreenState extends State<LoginScreen> {
       // The secret was accepted: let the password manager offer to save it.
       TextInput.finishAutofillContext();
 
-      if (ready) {
-        _done();
-      } else {
-        setState(() {
-          _busy = false;
-          _step = _Step.needsSync;
-          _peerSyncAttempted = false;
-        });
-      }
+      _signedIn(ready);
     } catch (e) {
       debugPrint('Sign in: $e');
+      if (!mounted) return;
       setState(() {
-        _error = signInError(e);
+        _error = signInError(e, t);
         _busy = false;
       });
     }
+  }
+
+  void _signedIn(bool ready) {
+    if (ready || !mounted) return _done();
+    setState(() {
+      _busy = false;
+      _step = _Step.needsSync;
+      _peerSyncAttempted = false;
+    });
   }
 
   // ── Build ───────────────────────────────────────────────────────────
@@ -613,9 +665,13 @@ class LoginScreenState extends State<LoginScreen> {
     final c = context.appColors;
     return PopScope(
       canPop: !_backToWelcome.contains(_step) ||
-          (widget.switchAccount && _step == _Step.signInOptions),
+          (widget.addAccount && _step == _Step.signInOptions && !_busy),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || _busy) return;
+        if (_step == _Step.needsSync) {
+          unawaited(_leaveNeedsSync());
+          return;
+        }
         setState(() {
           // The secret field goes back to the ways to sign in.
           _step = _step == _Step.signIn ? _Step.signInOptions : _home;
@@ -632,10 +688,8 @@ class LoginScreenState extends State<LoginScreen> {
     if (_step == _Step.needsSync) return _buildNeedsSync(c);
     return Scaffold(
       backgroundColor: c.pageBg,
-      appBar: widget.switchAccount
-          ? AppBar(
-              backgroundColor: c.pageBg,
-              title: const Text('Sign in to another account'))
+      appBar: widget.addAccount
+          ? AppBar(backgroundColor: c.pageBg, title: Text(t('Add account')))
           : null,
       body: SafeArea(
           child: Center(
@@ -684,7 +738,7 @@ class LoginScreenState extends State<LoginScreen> {
         ),
         const SizedBox(height: 24),
         Text(
-          'Your data stays on this device.\nSync with others when you choose to.',
+          t('Your data stays on this device.\nSync with others when you choose to.'),
           style: TextStyle(fontSize: 14, color: c.iconDisabled),
           textAlign: TextAlign.center,
         ),
@@ -694,7 +748,7 @@ class LoginScreenState extends State<LoginScreen> {
           onPressed: _busy ? null : _getStarted,
           style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Get started'),
+          child: Text(t('Get started')),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
@@ -707,9 +761,14 @@ class LoginScreenState extends State<LoginScreen> {
                   }),
           style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Sign in'),
+          child: Text(t('Sign in')),
         ),
         _errorWidget(),
+        // Signed out, and kept here to come back to.
+        if (!_busy)
+          AccountList(
+              accounts: _accounts,
+              padding: const EdgeInsets.only(top: 24)),
       ],
     );
   }
@@ -724,11 +783,11 @@ class LoginScreenState extends State<LoginScreen> {
       children: [
         const shared.AtomicSpinner(),
         const SizedBox(height: 24),
-        const Text('Setting up your workspace\u2026',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        Text(t('Setting up your drive\u2026'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
         const SizedBox(height: 8),
         Text(
-          'Making your identity and a drive to look around in.',
+          t('Making your identity and a drive to look around in.'),
           style: TextStyle(fontSize: 13, color: c.iconDisabled),
           textAlign: TextAlign.center,
         ),
@@ -748,7 +807,7 @@ class LoginScreenState extends State<LoginScreen> {
       children: [
         Row(
           children: [
-            if (!widget.switchAccount)
+            if (!widget.addAccount)
               IconButton(
                 icon: const Icon(Icons.arrow_back),
                 onPressed: () => setState(() {
@@ -756,18 +815,19 @@ class LoginScreenState extends State<LoginScreen> {
                   _error = null;
                 }),
               ),
-            const Text('Sign in',
-                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Text(t('Sign in'),
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
           ],
         ),
         const SizedBox(height: 24),
-        if (!widget.switchAccount) ...[
+        if (!widget.addAccount) ...[
           TextField(
             controller: _email,
             enabled: !_busy,
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email],
-            decoration: const InputDecoration(labelText: 'Email address'),
+            decoration: InputDecoration(labelText: t('Email address')),
             onSubmitted: (_) => _sendEmail(),
             onChanged: (_) {
               if (_sentTo != null) setState(() => _sentTo = null);
@@ -776,12 +836,13 @@ class LoginScreenState extends State<LoginScreen> {
           const SizedBox(height: 12),
           FilledButton(
             onPressed: _busy ? null : _sendEmail,
-            child:
-                Text(_sentTo == null ? 'Sign in with email' : 'Resend email'),
+            child: Text(
+                _sentTo == null ? t('Sign in with email') : t('Resend email')),
           ),
           if (_sentTo != null)
-            Text(
-                'Open the link sent to $_sentTo on this device. On Android, choose Open Android app if the browser opens.'),
+            Text(t(
+                'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.',
+                {'address': _sentTo})),
           const SizedBox(height: 12),
         ],
         ElevatedButton(
@@ -789,7 +850,7 @@ class LoginScreenState extends State<LoginScreen> {
           onPressed: _busy ? null : () => _signInWithAccount(),
           style: ElevatedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Sign in with atomic.place'),
+          child: Text(t('Sign in with atomic.place')),
         ),
         const SizedBox(height: 12),
         OutlinedButton(
@@ -802,7 +863,7 @@ class LoginScreenState extends State<LoginScreen> {
                   }),
           style: OutlinedButton.styleFrom(
               padding: const EdgeInsets.symmetric(vertical: 14)),
-          child: const Text('Sign in with a secret'),
+          child: Text(t('Sign in with a secret')),
         ),
         _errorWidget(),
       ],
@@ -827,14 +888,14 @@ class LoginScreenState extends State<LoginScreen> {
                     _error = null;
                   }),
                 ),
-                const Text('Your secret',
-                    style:
-                        TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                Text(t('Your secret'),
+                    style: const TextStyle(
+                        fontSize: 20, fontWeight: FontWeight.bold)),
               ],
             ),
             const SizedBox(height: 8),
             Text(
-              'Paste your secret to restore your identity.',
+              t('Paste your secret to restore your identity.'),
               style: TextStyle(fontSize: 13, color: c.iconDisabled),
             ),
             const SizedBox(height: 24),
@@ -867,7 +928,7 @@ class LoginScreenState extends State<LoginScreen> {
               // Enter submits — a secret is one line, pasted or not.
               onSubmitted: (_) => _busy ? null : _doSignIn(),
               decoration: InputDecoration(
-                labelText: 'Your secret',
+                labelText: t('Your secret'),
                 border: const OutlineInputBorder(),
                 isDense: true,
                 suffixIcon: IconButton(
@@ -875,7 +936,7 @@ class LoginScreenState extends State<LoginScreen> {
                     _obscureSecret ? Icons.visibility : Icons.visibility_off,
                     size: 20,
                   ),
-                  tooltip: _obscureSecret ? 'Show' : 'Hide',
+                  tooltip: _obscureSecret ? t('Show') : t('Hide'),
                   onPressed: () =>
                       setState(() => _obscureSecret = !_obscureSecret),
                 ),
@@ -894,7 +955,7 @@ class LoginScreenState extends State<LoginScreen> {
                             width: 18,
                             height: 18,
                             child: shared.AtomicSpinner())
-                        : const Text('Sign In'),
+                        : Text(t('Sign in')),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -903,7 +964,7 @@ class LoginScreenState extends State<LoginScreen> {
                 OutlinedButton.icon(
                   onPressed: _busy ? null : _pasteSecretAndSignIn,
                   icon: const Icon(Icons.content_paste, size: 18),
-                  label: const Text('Paste'),
+                  label: Text(t('Paste')),
                   style: OutlinedButton.styleFrom(
                       padding: const EdgeInsets.symmetric(
                           vertical: 14, horizontal: 12)),
@@ -929,10 +990,7 @@ class LoginScreenState extends State<LoginScreen> {
       onRetry: _retryPeerSync,
       onPair: () => _pairThenCheck(null),
       onPaste: _pasteNodeId,
-      onBack: () => setState(() {
-        _step = _home;
-        _error = null;
-      }),
+      onBack: _leaveNeedsSync,
     );
   }
 
@@ -956,7 +1014,7 @@ class LoginScreenState extends State<LoginScreen> {
     }
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Drive not synced yet — try again')),
+        SnackBar(content: Text(t('Drive not synced yet. Try again.'))),
       );
     }
   }
@@ -977,14 +1035,14 @@ class LoginScreenState extends State<LoginScreen> {
             void submit() {
               final info = PairScreen.parsePeerInfo(controller.text);
               if (info == null) {
-                setDialogState(() => error = 'Not a node ID');
+                setDialogState(() => error = t('Not a node ID'));
                 return;
               }
               Navigator.of(context).pop(info.nodeId);
             }
 
             return AlertDialog(
-              title: const Text('Paste node ID'),
+              title: Text(t('Paste node ID')),
               content: TextField(
                 controller: controller,
                 autofocus: true,
@@ -997,9 +1055,9 @@ class LoginScreenState extends State<LoginScreen> {
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Cancel'),
+                  child: Text(t('Cancel')),
                 ),
-                TextButton(onPressed: submit, child: const Text('Connect')),
+                TextButton(onPressed: submit, child: Text(t('Connect'))),
               ],
             );
           },
@@ -1036,16 +1094,18 @@ class LoginScreenState extends State<LoginScreen> {
 /// short, a word, something else on the clipboard) gets a sentence a person
 /// can act on, not the decoder's "Not valid Base64. Invalid last symbol 116,
 /// offset 9."; anything else as it came.
-String signInError(Object error) {
-  if (error is PlatformException) return keychainErrorMessage(error);
+String signInError(Object error, [shared.Translate t = shared.tEn]) {
+  if (error is PlatformException) {
+    return shared.shownError(t, keychainErrorMessage(error));
+  }
   final text = '$error';
   final notASecret = RegExp(r'Invalid key|Base64|base64|Invalid secret|decode',
           caseSensitive: false)
       .hasMatch(text);
   if (notASecret) {
-    return 'That is not a secret. A secret is the long code you saved when '
+    return t('That is not a secret. A secret is the long code you saved when '
         'you made your identity; on a device that is signed in, Sync → '
-        'Copy secret key gives it.';
+        'Copy secret key gives it.');
   }
-  return text.replaceFirst('Bad state: ', '');
+  return shared.shownError(t, text);
 }

@@ -97,11 +97,16 @@ it('runs an app in a srcdoc frame without signing when the store has no server',
 
   // jsdom runs no iframe, so the verdict stays open; what is testable is the
   // frame that was made for the run.
-  const frame = container.ownerDocument.querySelector('iframe');
+  const frame = await vi.waitFor(() => {
+    const made = container.ownerDocument.querySelector('iframe');
+    expect(made).not.toBeNull();
+
+    return made;
+  });
 
   expect(frame?.getAttribute('srcdoc')).toContain("connect-src 'none'");
-  expect(frame?.getAttribute('sandbox')).toBe('allow-scripts allow-modals');
-  expect(frame?.getAttribute('allow')).toBe('fullscreen');
+  expect(frame?.getAttribute('sandbox')).toBe('allow-scripts');
+  expect(frame?.hasAttribute('allow')).toBe(false);
   expect(frame?.hasAttribute('src')).toBe(false);
   expect(pending).toBeDefined();
   expect(refused).toEqual([]);

@@ -106,6 +106,12 @@ impl DialGate {
         }
     }
 
+    /// How long an automatic attempt still has to wait, if it has to.
+    pub fn backoff_left(&self, key: &str, now: Instant) -> Option<Duration> {
+        let at = self.lock().get(key)?.retry_at?;
+        (at > now).then(|| at - now)
+    }
+
     pub fn failures(&self, key: &str) -> u32 {
         self.lock().get(key).map_or(0, |e| e.failures)
     }
@@ -114,9 +120,21 @@ impl DialGate {
 /// The process's gate, one per Iroh endpoint like the endpoint itself.
 pub static DIAL_GATE: LazyLock<DialGate> = LazyLock::new(DialGate::default);
 
-/// Forget which peers were unreachable: dial them again on the next attempt.
+/// Peers that answered but refused a drive, such as a server that does not host
+/// it. Keyed by peer and drive, with the same backoff: asking again within
+/// seconds rechecks the whole drive to hear the same answer.
+pub static REFUSED_DRIVES: LazyLock<DialGate> = LazyLock::new(DialGate::default);
+
+/// The key of `drive` with `peer` in [`REFUSED_DRIVES`].
+pub fn drive_key(peer: &str, drive: &str) -> String {
+    format!("{peer} {}", crate::Subject::from(drive).pure_id())
+}
+
+/// Forget which peers were unreachable or refused a drive: dial them again on
+/// the next attempt.
 pub fn reset_unreachable_peers() {
     DIAL_GATE.reset_all();
+    REFUSED_DRIVES.reset_all();
 }
 
 #[cfg(test)]

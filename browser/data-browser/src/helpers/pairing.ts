@@ -66,6 +66,8 @@ export async function syncPeer(
   nodeDid: string,
   drive: string,
   agent: Agent | undefined,
+  /** The app picked the device: sync, but do not pair it for the drive. */
+  { automatic = false }: { automatic?: boolean } = {},
 ) {
   const finish = startDriveTransfer(agent?.subject, drive);
 
@@ -81,7 +83,11 @@ export async function syncPeer(
     const response = await fetch(url, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ nodeId: nodeDid, drive }),
+      body: JSON.stringify({
+        nodeId: nodeDid,
+        drive,
+        ...(automatic && { automatic }),
+      }),
     });
     // A refusal (401/403) may not carry JSON; still say what happened.
     const data = await response.json().catch(() => ({

@@ -144,6 +144,7 @@ it('a build without an account service asks nobody', async () => {
     google: false,
     apple: false,
     github: false,
+    microsoft: false,
     assisted_recovery: false,
   });
   expect(managedFetch).not.toHaveBeenCalled();

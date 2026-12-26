@@ -6,12 +6,13 @@ import {
   currentDialog,
   editableTitle,
   signInJourney,
+  sidebarResourceLink,
   waitForTableBuild,
 } from './test-utils';
 
 /**
- * Get started, all of it: every practice task is opened with one click from My
- * tasks and then really done. For each task this asserts what that single
+ * Get started, all of it: every practice task is opened with one click in the
+ * Start here document and then really done. For each task this asserts what that single
  * click opens, and that doing the thing ticks the task off by itself.
  *
  * What ticks a task on a plain node is covered in `get-started.spec.ts`. This
@@ -24,6 +25,8 @@ interface AccountService {
   asked: string[];
   /** Open the mailed link: the next `/me` has a session. */
   approve: () => void;
+  /** Signed in already, to an account that has this identity elsewhere. */
+  signedInWith: (agent: string) => void;
 }
 
 const json = <T>(text: string | null) => JSON.parse(text ?? '{}') as T;
@@ -221,6 +224,11 @@ async function accountService(page: Page): Promise<AccountService> {
     approve: () => {
       service.approved = true;
     },
+    signedInWith: agent_subject => {
+      service.email = 'robin@example.com';
+      service.approved = true;
+      agentLink = { agent_subject };
+    },
   };
 }
 
@@ -233,10 +241,7 @@ const test = base.extend<{ account: AccountService; guest: Page }>({
     async ({ page, account: _ }, use) => {
       await page.goto(`${FRONTEND_URL}/app/welcome`);
       await clickGetStartedWhenReady(page);
-      await expect(editableTitle(page)).toHaveText('Start here', {
-        timeout: 60_000,
-      });
-      // The last task is saved last, so the list is complete.
+      await expect(startHere(page)).toBeVisible({ timeout: 60_000 });
       await expect
         .poll(() => isDone(page, 'finish'), { timeout: 30_000 })
         .toBe(false);
@@ -286,6 +291,16 @@ const parentOf = (page: Page) =>
     { parent: core.properties.parent },
   );
 
+const startHere = (page: Page) => sidebarResourceLink(page, 'Start here');
+
+/** The practice task's line in the document, and the words on it. */
+const item = (page: Page, name: string) =>
+  page.locator('#document-editor li[data-task]').filter({
+    has: page.getByRole('button', { name: `Open ${name}`, exact: true }),
+  });
+const words = (page: Page, name: string) =>
+  item(page, name).locator('.doc-task-words');
+
 async function myTasks(page: Page): Promise<Locator> {
   await page.getByTestId('tasks-open-page').click();
   await expect(page).toHaveURL(/\/app\/my-tasks/);
@@ -293,16 +308,17 @@ async function myTasks(page: Page): Promise<Locator> {
   return page.getByRole('main');
 }
 
-/** The one click every task gets. */
+/** The one click every task gets, on its words. */
 async function openTask(page: Page, name: string) {
-  const main = await myTasks(page);
-  await main.getByRole('link', { name, exact: true }).click();
+  await startHere(page).click();
+  await expect(editableTitle(page)).toHaveText('Start here');
+  await words(page, name).click();
 }
 
 const ORDER = [
+  'Edit this document',
   'Set your name',
   'Name your drive',
-  'Edit the document',
   'Register with email',
   'Invite someone',
   'Make a table',
@@ -310,6 +326,7 @@ const ORDER = [
   'Send a message',
   'Talk to the AI',
   'Build an app with AI',
+  'Connect an app',
   'Install the desktop app',
   'Track time on this task',
   'Check off this task',
@@ -319,13 +336,16 @@ test(
   'every practice task opens what it is about in one click, and ticks itself off when done',
   signInJourney,
   async ({ guest: page, account, context }) => {
-    // Thirteen tasks for real, each a few seconds of ordinary app work.
+    // Fourteen tasks for real, each a few seconds of ordinary app work.
     test.setTimeout(240_000);
     await context.grantPermissions(['clipboard-read', 'clipboard-write']);
     const landing = page.url();
     const welcome = await page.evaluate(() => window.store.getDrive());
 
-    await test.step('the tasks are in a logical order', async () => {
+    await test.step('the tasks are in a logical order, in the document and in My tasks', async () => {
+      await expect(page.locator('#document-editor li[data-task] p')).toHaveText(
+        ORDER,
+      );
       const main = await myTasks(page);
       await expect(
         main.getByTestId('issue-row').getByRole('link', {
@@ -355,22 +375,26 @@ test(
       await ticksOff(page, 'name');
     });
 
-    await test.step('Edit the document: the Start here document', async () => {
-      await openTask(page, 'Edit the document');
+    await test.step('Edit this document: what to do, above the document', async () => {
+      await openTask(page, 'Edit this document');
+      // What was done elsewhere is checked off here, which is no edit.
+      for (const name of ['Set your name', 'Name your drive'])
+        await expect(item(page, name).getByRole('checkbox')).toBeChecked();
+      expect(await isDone(page, 'edit')).toBe(false);
       await expect(page.getByTestId('task-bar')).toContainText(
         'Type a sentence',
       );
       expect(new URL(page.url()).searchParams.get('subject')).toBe(
         new URL(landing).searchParams.get('subject'),
       );
-      await page.locator('#document-editor').click();
+      await page.locator('#document-editor p').first().click();
       await page.keyboard.type('My first edit');
       await ticksOff(page, 'edit');
     });
 
     await test.step('Register with email: the register dialog, right here', async () => {
       await openTask(page, 'Register with email');
-      await expect(page).toHaveURL(/\/app\/my-tasks/);
+      await expect(editableTitle(page)).toHaveText('Start here');
       const dialog = currentDialog(page);
       await expect(
         dialog.getByRole('heading', { name: 'Register with email' }),
@@ -424,8 +448,8 @@ test(
       await ticksOff(page, 'table');
     });
 
-    // The next four need a second person, a model or another device to finish,
-    // so only the click is checked.
+    // The next five need a second person, a model, an app catalog or another
+    // device to finish, so only the click is checked.
     await test.step('Send a message: a new message', async () => {
       await openTask(page, 'Send a message');
       const dialog = currentDialog(page);
@@ -444,15 +468,23 @@ test(
     });
 
     for (const name of ['Talk to the AI', 'Build an app with AI']) {
-      await test.step(`${name}: the AI panel, beside the tasks`, async () => {
+      await test.step(`${name}: the AI panel, beside the document`, async () => {
         await openTask(page, name);
         const panel = page.getByTestId('ai-sidebar');
         await expect(panel).toHaveAttribute('data-open');
-        await expect(page).toHaveURL(/\/app\/my-tasks/);
+        await expect(editableTitle(page)).toHaveText('Start here');
         await panel.getByRole('button', { name: 'Close AI Sidebar' }).click();
         await expect(panel).not.toHaveAttribute('data-open');
       });
     }
+
+    await test.step('Connect an app: the Apps page, every app in view', async () => {
+      await openTask(page, 'Connect an app');
+      await expect(page).toHaveURL(/\/app\/apps\?experimental=true/);
+      await expect(
+        page.getByRole('checkbox', { name: 'Show experimental apps' }),
+      ).toBeChecked();
+    });
 
     await test.step('Install the desktop app: the download', async () => {
       await openTask(page, 'Install the desktop app');
@@ -473,18 +505,90 @@ test(
     });
 
     await test.step('Check off this task: a checkbox', async () => {
-      const main = await myTasks(page);
-      const box = main.getByRole('checkbox', {
-        name: 'Done Check off this task',
-      });
-      await box.click();
+      await openTask(page, 'Check off this task');
+      await expect(page.getByTestId('task-bar')).toContainText(
+        'Click the circle',
+      );
+      await item(page, 'Check off this task').getByRole('checkbox').click();
       await ticksOff(page, 'finish');
+      await expect(
+        (await myTasks(page)).getByRole('link', {
+          name: 'Check off this task',
+        }),
+      ).toHaveCount(0);
     });
+  },
+);
+
+test(
+  'Get started opens the account someone is signed in to, not a new identity next to it',
+  signInJourney,
+  async ({ page, account }) => {
+    account.signedInWith(
+      'atomic:agent:aGFzIGFuIGlkZW50aXR5IGVsc2V3aGVyZSwgeWVzLi4',
+    );
+    await page.goto(`${FRONTEND_URL}/app/welcome`);
+    await clickGetStartedWhenReady(page);
+    await expect(
+      page.getByRole('heading', { name: 'Continue where you started' }),
+    ).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByText('robin@example.com')).toBeVisible();
+    expect(
+      await page.evaluate(() => window.store.getAgent()?.subject),
+    ).toBeUndefined();
   },
 );
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test(
+    'it starts on Start here without the menu, and a tap there opens a task without the keyboard',
+    signInJourney,
+    async ({ guest: page }) => {
+      const sidebar = page.getByTestId('sidebar');
+      await expect(editableTitle(page)).toHaveText('Start here');
+      await expect(page.locator('#document-editor')).toBeVisible();
+      await expect(startHere(page)).not.toBeInViewport();
+
+      // The menu is one tap away, and has no warnings for a newcomer.
+      await page.getByRole('button', { name: /Show \/ hide sidebar/ }).tap();
+      await expect(startHere(page)).toBeInViewport();
+      await expect(page.getByTestId('sidebar-unhosted')).toHaveCount(0);
+      // My tasks is there, folded: the document has the same tasks.
+      await expect(sidebar.getByTestId('tasks-open-page')).toBeVisible();
+      await expect(
+        sidebar.getByRole('link', { name: 'Set your name' }),
+      ).toHaveCount(0);
+
+      await startHere(page).tap();
+      await expect(startHere(page)).not.toBeInViewport();
+      const timer = 'Track time on this task';
+      await words(page, timer).tap();
+      const bar = page.getByTestId('task-bar');
+      await expect(
+        bar.getByRole('button', { name: 'Start task timer' }),
+      ).toBeInViewport();
+      await expect(page.locator('#document-editor')).not.toBeFocused();
+
+      // Beside the words it is an ordinary line of text.
+      const form = words(page, 'Make a form');
+      await form.scrollIntoViewIfNeeded();
+      const box = (await form.boundingBox())!;
+      await page.touchscreen.tap(330, box.y + box.height / 2);
+      await expect(page.locator('#document-editor')).toBeFocused();
+      await page.keyboard.type(' today');
+      await expect(page.locator('#document-editor')).toContainText(
+        'Make a form today',
+      );
+      await expect(currentDialog(page)).toHaveCount(0);
+
+      await item(page, 'Set your name')
+        .getByRole('button', { name: 'Open Set your name' })
+        .tap();
+      await expect(page.getByLabel('Your name', { exact: true })).toBeFocused();
+    },
+  );
 
   test(
     'Register and Invite open over the page, with the drawer out of the way',

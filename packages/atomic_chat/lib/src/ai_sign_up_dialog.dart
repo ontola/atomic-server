@@ -1,4 +1,5 @@
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show ErrorText;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart'
+    show ErrorText, Translate, tOf;
 import 'package:flutter/material.dart';
 
 import 'hosted_ai.dart';
@@ -19,6 +20,8 @@ class AiSignUpDialog extends StatefulWidget {
 }
 
 class _AiSignUpDialogState extends State<AiSignUpDialog> {
+  Translate get t => tOf(context);
+
   final _email = TextEditingController();
   bool _busy = false;
   bool _sent = false;
@@ -62,10 +65,10 @@ class _AiSignUpDialogState extends State<AiSignUpDialog> {
     if (_sent) {
       return AlertDialog(
         key: const Key('sign-up-dialog'),
-        title: const Text('Check your email'),
+        title: Text(t('Check your email')),
         content: Text(
-          'Check your email and open the link. Your drives and documents '
-          'stay as they are.',
+          t('Check your email and open the link. Your drives and documents '
+          'stay as they are.'),
           key: const Key('sign-up-sent'),
           style: muted,
         ),
@@ -74,30 +77,30 @@ class _AiSignUpDialogState extends State<AiSignUpDialog> {
           TextButton(
             key: const Key('sign-up-change'),
             onPressed: () => setState(() => _sent = false),
-            child: const Text('Change email'),
+            child: Text(t('Change email')),
           ),
           TextButton(
             key: const Key('sign-up-resend'),
             onPressed: _busy ? null : _send,
-            child: const Text('Resend'),
+            child: Text(t('Resend')),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close'),
+            child: Text(t('Close')),
           ),
         ],
       );
     }
     return AlertDialog(
       key: const Key('sign-up-dialog'),
-      title: const Text('Your atomic.place account'),
+      title: Text(t('Your atomic.place account')),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'Enter its email. We mail you a link that signs this device in, '
-            'or creates the account if you have none.',
+            t('Enter its email. We mail you a link that signs this device in, '
+            'or creates the account if you have none.'),
             style: muted,
           ),
           const SizedBox(height: 12),
@@ -108,7 +111,7 @@ class _AiSignUpDialogState extends State<AiSignUpDialog> {
             keyboardType: TextInputType.emailAddress,
             autofillHints: const [AutofillHints.email],
             textInputAction: TextInputAction.send,
-            decoration: const InputDecoration(hintText: 'Your email address'),
+            decoration: InputDecoration(hintText: t('Your email address')),
             onSubmitted: (_) => _send(),
           ),
           if (_error != null) ...[
@@ -120,12 +123,12 @@ class _AiSignUpDialogState extends State<AiSignUpDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancel'),
+          child: Text(t('Cancel')),
         ),
         FilledButton(
           key: const Key('sign-up-send'),
           onPressed: _busy ? null : _send,
-          child: const Text('Send link'),
+          child: Text(t('Send link')),
         ),
       ],
     );

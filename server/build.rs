@@ -20,9 +20,6 @@ struct Dirs {
     /// `form-assets/` subtree of `js_dist_tmp` alongside the data-browser
     /// dist — see `copy_form_assets`.
     form_app_dist_source: PathBuf,
-    /// The data API of app views, which the browser owns (`viewClient.js`); the
-    /// server embeds it from `js_dist_tmp` — see `copy_view_client`.
-    view_client_source: PathBuf,
     /// All source directories to watch for changes
     src_dirs: Vec<PathBuf>,
     browser_root: PathBuf,
@@ -56,9 +53,6 @@ fn main() -> std::io::Result<()> {
             js_dist_source: PathBuf::from("../browser/data-browser/dist"),
             js_dist_tmp,
             form_app_dist_source: PathBuf::from("../browser/form-app/dist"),
-            view_client_source: PathBuf::from(
-                "../browser/data-browser/src/chunks/AppPage/viewClient.js",
-            ),
             src_dirs: vec![
                 PathBuf::from("../browser/data-browser/src"),
                 PathBuf::from("../browser/lib/src"),
@@ -179,7 +173,7 @@ fn main() -> std::io::Result<()> {
     }
 
     // After every branch above, whether or not they replaced `assets_tmp`.
-    copy_view_client(&dirs)?;
+    copy_shared_files(&dirs)?;
 
     // Pre-compress big, compressible assets with brotli quality 11. The
     // runtime `middleware::Compress` only uses brotli at its default
@@ -538,30 +532,58 @@ fn copy_form_assets(dirs: &Dirs) -> std::io::Result<()> {
     dircpy::copy_dir(&dirs.form_app_dist_source, &dest)
 }
 
-/// Copies the app view client into `assets_tmp/view-client.js`, which
-/// `handlers/plugin_ui.rs` `include_str!`s. The browser file is the only
-/// source, so this runs on every build (a `.js` is cheap, and the JS build
-/// that refreshes `assets_tmp` is often skipped). A published crate has no
-/// `browser/`: it keeps the copy `assets_tmp` was shipped with.
-fn copy_view_client(dirs: &Dirs) -> std::io::Result<()> {
-    let dest = dirs.js_dist_tmp.join("view-client.js");
+/// Files of the browser that the server embeds too (`include_str!` from
+/// `ATOMIC_ASSETS_DIR`), by their name in `assets_tmp`. The browser file is the
+/// only source. A container that mounts a part of the repository needs these
+/// (`SERVER_SHARED_FILES` in `.dagger/src/index.ts`), so does the Nix build
+/// (`fileset` in `flake.nix`), and `scripts/package-server-crate.sh` stages
+/// them for the published crate.
+const SHARED_FILES: [(&str, &str); 4] = [
+    // The store client an app gets, for `handlers/plugin_ui.rs`.
+    (
+        "../browser/data-browser/src/chunks/AppPage/viewClient.js",
+        "view-client.js",
+    ),
+    // For `app` in `mcp/app.rs`: what an app that is checked gets for an
+    // answer, how an app is written, and the terms an app is made with.
+    (
+        "../browser/data-browser/src/chunks/AppPage/checkAnswers.js",
+        "check-answers.js",
+    ),
+    (
+        "../browser/data-browser/src/chunks/AppPage/appGuide.md",
+        "app-guide.md",
+    ),
+    (
+        "../browser/lib/src/plugin-schema-terms.json",
+        "plugin-schema-terms.json",
+    ),
+];
 
-    if !dirs.view_client_source.exists() {
-        assert!(
-            dest.exists(),
-            "{} is missing and so is {}, which handlers/plugin_ui.rs embeds",
-            dirs.view_client_source.display(),
-            dest.display()
-        );
-        return Ok(());
-    }
+/// Copies [`SHARED_FILES`] into `assets_tmp`. This runs on every build (they
+/// are small, and the JS build that refreshes `assets_tmp` is often skipped).
+/// A published crate has no `browser/`: it keeps the copies `assets_tmp` was
+/// shipped with.
+fn copy_shared_files(dirs: &Dirs) -> std::io::Result<()> {
+    for (source, name) in SHARED_FILES {
+        let dest = dirs.js_dist_tmp.join(name);
 
-    let source = fs::read(&dirs.view_client_source)?;
+        if !Path::new(source).exists() {
+            assert!(
+                dest.exists(),
+                "{source} is missing and so is {}, which the server embeds",
+                dest.display()
+            );
+            continue;
+        }
 
-    // Untouched when equal, so a build does not look like new assets.
-    if fs::read(&dest).ok().as_deref() != Some(source.as_slice()) {
-        fs::create_dir_all(&dirs.js_dist_tmp)?;
-        fs::write(&dest, source)?;
+        let source = fs::read(source)?;
+
+        // Untouched when equal, so a build does not look like new assets.
+        if fs::read(&dest).ok().as_deref() != Some(source.as_slice()) {
+            fs::create_dir_all(&dirs.js_dist_tmp)?;
+            fs::write(&dest, source)?;
+        }
     }
 
     Ok(())

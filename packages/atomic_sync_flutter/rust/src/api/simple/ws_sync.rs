@@ -8,8 +8,10 @@ use tokio::sync::{mpsc, oneshot};
 
 use atomic_lib::{
     client::ws::{WsClient, WsMessage},
+    host::{drive_sync, Lookup},
     sync::{
-        outbox::{CommitTransport, Outbox},
+        first_transfer,
+        outbox::{public_node_origin, CommitTransport, Outbox},
         protocol, ws_apply,
     },
     AtomicError, AtomicErrorType, Storelike,
@@ -18,7 +20,7 @@ use atomic_lib::{
 use super::state::{default_store, err};
 
 /// How long the server gets to answer a search, and then again for handing over
-/// the hits.
+/// the hits. Also the time to look for one missing resource.
 const SEARCH_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// Only an authenticated socket can take requests. One worker serializes
@@ -85,12 +87,14 @@ pub fn server_origin_to_ws_url(origin: &str) -> Result<String, String> {
     }
 }
 
-/// The origin as `WsClient::origin` spells it, for comparing with a drive's
+/// The origin as `WsClient::origin` spells it, by its current name
+/// ([`public_node_origin`]), for comparing with a drive's
 /// recorded server.
 pub(crate) fn canonical_origin(origin: &str) -> String {
-    server_origin_to_ws_url(origin)
+    let origin = server_origin_to_ws_url(origin)
         .map(|url| atomic_lib::client::ws::http_origin_of_ws_url(&url))
-        .unwrap_or_else(|_| origin.to_string())
+        .unwrap_or_else(|_| origin.to_string());
+    public_node_origin(&origin).to_string()
 }
 
 /// Tell the person why queued edits do not go out while `origin` is the server
@@ -161,6 +165,7 @@ impl SyncSession {
     }
 
     pub(crate) fn close(&self) {
+        drive_sync::forget(drive_sync::Kind::Server, None);
         *self.connection() = Connection::default();
     }
 
@@ -178,6 +183,7 @@ impl SyncSession {
     pub(crate) fn leave_account(&self) {
         self.close();
         self.clear_denied();
+        drive_sync::clear();
         *self.origin.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
@@ -199,6 +205,7 @@ impl SyncSession {
         chosen: bool,
     ) -> Result<Result<(), String>, String> {
         let url = server_origin_to_ws_url(server_origin)?;
+        drive_sync::forget(drive_sync::Kind::Server, None);
         let (ready, opened) = oneshot::channel();
         let link = {
             let mut connection = self.connection();
@@ -267,11 +274,26 @@ impl SyncSession {
             };
             let result = match &mut first {
                 Some(ready) => tokio::select! {
-                    _ = ready.closed() => return,
+                    _ = ready.closed() => {
+                        let origin = atomic_lib::client::ws::http_origin_of_ws_url(&url);
+                        drive_sync::server_unreachable(home.iter().map(|(d, _)| d), &origin, false);
+                        return;
+                    }
                     result = start => result,
                 },
                 None => start.await,
             };
+            if result
+                .as_ref()
+                .is_err_and(|e| e.error_type != AtomicErrorType::UnauthorizedError)
+            {
+                let home = home
+                    .iter()
+                    .map(|(drive, _)| drive)
+                    .filter(|d| !drives.contains(*d));
+                let origin = atomic_lib::client::ws::http_origin_of_ws_url(&url);
+                drive_sync::server_unreachable(drives.iter().chain(home), &origin, retry);
+            }
             let (client, served) = match result {
                 Ok(pair) => pair,
                 Err(error) => {
@@ -469,7 +491,7 @@ impl SyncSession {
         let identity = store.get_default_agent().map_err(err)?;
         let agent = identity.subject.to_string();
         let account = store.with_own_agent(Some(identity));
-        let origin = client.origin();
+        let origin = public_node_origin(client.origin());
         let elsewhere = |drive: &str| match Outbox::drive_server(&account, drive) {
             Ok(Some(host)) => format!("it is kept on {host}"),
             _ => "it is kept on another server".to_string(),
@@ -599,7 +621,6 @@ impl SyncSession {
         query: &str,
         mut opts: atomic_lib::client::search::SearchOpts,
     ) -> Result<Vec<String>, String> {
-        use futures::StreamExt;
         let client = self.client()?;
         opts.agent = Some(store.get_default_agent().map_err(err)?);
         let search = atomic_lib::client::search::search_server(client.origin(), query, opts);
@@ -615,26 +636,63 @@ impl SyncSession {
             .filter_map(|row| row["subject"].as_str().map(str::to_string))
             .collect();
         // The hits, then what they sit in, up to the drive.
-        let mut asked: BTreeSet<String> = kept.clone();
+        let mut asked = kept;
         let deadline = tokio::time::Instant::now() + SEARCH_TIMEOUT;
-        let mut wanted: Vec<String> = subjects.clone();
-        while !wanted.is_empty() {
-            // The server may not know yet that something was deleted here.
-            wanted.retain(|s| {
-                asked.insert(s.clone()) && !atomic_lib::sync::tombstones::is_tombstoned(store, s)
-            });
-            let mut fetching = futures::stream::iter(wanted.drain(..))
-                .map(|subject| Self::fetch_hit(&client, subject))
-                .buffer_unordered(8);
-            // Past the deadline, go on with what arrived.
-            let mut states: Vec<(String, Vec<u8>)> = Vec::new();
-            while let Ok(Some(hit)) = tokio::time::timeout_at(deadline, fetching.next()).await {
-                states.extend(hit);
-            }
-            drop(fetching);
+        let hits = Self::fetch_hits(&client, store, subjects.clone(), &mut asked, deadline).await;
+        Self::store_hits(&client, store, hits, &mut asked, deadline).await?;
+        Ok(subjects)
+    }
+
+    /// The states of `wanted`, without what was `asked` before.
+    async fn fetch_hits(
+        client: &WsClient,
+        store: &atomic_lib::Db,
+        mut wanted: Vec<String>,
+        asked: &mut BTreeSet<String>,
+        deadline: tokio::time::Instant,
+    ) -> Vec<(String, Vec<u8>)> {
+        use futures::StreamExt;
+        // The server may not know yet that something was deleted here.
+        wanted.retain(|s| {
+            asked.insert(s.clone()) && !atomic_lib::sync::tombstones::is_tombstoned(store, s)
+        });
+        let mut fetching = futures::stream::iter(wanted)
+            .map(|subject| Self::fetch_hit(client, subject))
+            .buffer_unordered(8);
+        // Past the deadline, go on with what arrived.
+        let mut states = Vec::new();
+        while let Ok(Some(hit)) = tokio::time::timeout_at(deadline, fetching.next()).await {
+            states.extend(hit);
+        }
+        states
+    }
+
+    /// Store `states`, and what they sit in, up to the drive.
+    async fn store_hits(
+        client: &WsClient,
+        store: &atomic_lib::Db,
+        mut states: Vec<(String, Vec<u8>)>,
+        asked: &mut BTreeSet<String>,
+        deadline: tokio::time::Instant,
+    ) -> Result<(), String> {
+        while !states.is_empty() {
+            let mut wanted = Vec::new();
+            let new: Vec<&String> = states
+                .iter()
+                .map(|(subject, _)| subject)
+                .filter(|s| !store.has_stored_resource(&s.as_str().into()))
+                .collect();
             ws_apply::apply_state_updates(store, &states, false)
                 .await
                 .map_err(err)?;
+            for subject in new {
+                if store
+                    .get_resource_shallow(&subject.as_str().into())
+                    .is_ok_and(|r| r.has_class(atomic_lib::urls::DRIVE))
+                {
+                    first_transfer::root_only(store, subject).map_err(err)?;
+                }
+            }
             for (subject, _) in &states {
                 let Ok(resource) = store.get_resource_shallow(&subject.as_str().into()) else {
                     continue;
@@ -646,8 +704,61 @@ impl SyncSession {
                     wanted.push(parent.to_string());
                 }
             }
+            states = Self::fetch_hits(client, store, wanted, asked, deadline).await;
         }
-        Ok(subjects)
+        Ok(())
+    }
+
+    /// Look for one resource `store` lacks, on `server` or else on the server
+    /// this session is on, and store it with the ancestors it lacks. Another
+    /// server than the session's is asked over a socket of its own, closed
+    /// right after: the session stays where it is.
+    pub(crate) async fn fetch_missing(
+        &self,
+        store: &atomic_lib::Db,
+        subject: &str,
+        server: Option<&str>,
+    ) -> Lookup {
+        let origin = server.map(str::to_string).or_else(|| self.origin());
+        let (Some(origin), Ok(agent)) = (origin, store.get_default_agent()) else {
+            return Lookup::Unreachable;
+        };
+        let deadline = tokio::time::Instant::now() + SEARCH_TIMEOUT;
+        let get = async {
+            let client = match self.client() {
+                Ok(c) if canonical_origin(c.origin()) == canonical_origin(&origin) => c,
+                _ => {
+                    let client = WsClient::connect(&server_origin_to_ws_url(&origin)?)
+                        .await
+                        .map_err(err)?;
+                    client.authenticate(&agent).await.map_err(err)?;
+                    Arc::new(client)
+                }
+            };
+            let state = Self::fetch_resource_state(&client, subject).await?;
+            Ok::<_, String>((client, state))
+        };
+        let answer = tokio::time::timeout_at(deadline, get).await;
+        let (client, state) = match answer.unwrap_or_else(|_| Err("timed out".into())) {
+            Ok(answer) => answer,
+            Err(e) => {
+                tracing::debug!("[ws_sync] {subject} not fetched from {origin}: {e}");
+                return why_not_fetched(&e);
+            }
+        };
+        if !store.get_default_agent().is_ok_and(|a| a.subject == agent.subject) {
+            return Lookup::Unreachable;
+        }
+        let mut asked = BTreeSet::from([subject.to_string()]);
+        let hit = vec![(subject.to_string(), state)];
+        if let Err(e) = Self::store_hits(&client, store, hit, &mut asked, deadline).await {
+            tracing::warn!("[ws_sync] {subject} from {origin} not stored: {e}");
+        }
+        if store.has_stored_resource(&subject.into()) {
+            Lookup::Found
+        } else {
+            Lookup::NotFound
+        }
     }
 
     async fn fetch_hit(client: &WsClient, subject: String) -> Option<(String, Vec<u8>)> {
@@ -900,10 +1011,25 @@ pub(crate) fn is_access_denied(message: &str) -> bool {
         || m.contains("forbidden") || m.contains("not publicly readable")
 }
 
+/// What a failed GET says. The server names no code for these, only its text.
+fn why_not_fetched(message: &str) -> Lookup {
+    let m = message.to_lowercase();
+    if m.contains("not found") {
+        Lookup::NotFound
+    } else if is_access_denied(&m) || m.contains(" right") {
+        Lookup::Refused
+    } else {
+        Lookup::Unreachable
+    }
+}
+
 fn host_of(subject: &str) -> Option<String> {
     let rest = subject.split_once("://")?.1;
-    let host = rest.split(['/', '?', '#']).next()?;
-    (!host.is_empty()).then(|| host.to_lowercase())
+    let host = rest.split(['/', '?', '#']).next()?.to_lowercase();
+    // One server under two names is one host.
+    let origin = format!("https://{host}");
+    let host = public_node_origin(&origin).strip_prefix("https://")?;
+    (!host.is_empty()).then(|| host.to_string())
 }
 
 /// A drive named by an http(s) URL is hosted at that URL's host; any other
@@ -985,6 +1111,10 @@ mod denied_tests {
         assert!(drive_belongs_to_origin(d, "https://atomicdata.dev"));
         assert!(!drive_belongs_to_origin(d, "https://staging.atomicdata.dev/"));
         assert!(drive_belongs_to_origin("did:ad:abc", "https://staging.atomicdata.dev"));
+        // The same machine, under its old and its new name.
+        let old = "https://node1.atomicserver.eu";
+        assert!(drive_belongs_to_origin(&format!("{old}/drive/x"), "https://node1.atomic.place"));
+        assert_eq!(canonical_origin(&format!("{old}/")), "https://node1.atomic.place");
     }
 
     #[test]

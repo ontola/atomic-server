@@ -89,10 +89,11 @@ export function Popover({
           // Radix dismisses the top layer during capture. Keep that same
           // Escape from reaching a parent dialog's document hotkey. A
           // popover that handles Escape itself does so here, as document
-          // listeners no longer see it.
+          // listeners no longer see it. One that prevents the default leaves
+          // the key to what has focus, such as an open menu.
           onEscapeKeyDown={event => {
             onEscapeKeyDown?.(event);
-            event.stopPropagation();
+            if (!event.defaultPrevented) event.stopPropagation();
           }}
           onOpenAutoFocus={onOpenAutoFocus}
           onCloseAutoFocus={onCloseAutoFocus}

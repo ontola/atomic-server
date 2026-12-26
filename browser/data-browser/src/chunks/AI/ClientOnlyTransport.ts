@@ -18,13 +18,13 @@ import {
 import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import { useRef } from 'react';
 import { useStore } from '@tomic/react';
-import { createOllama } from 'ollama-ai-provider-v2';
 import { addFieldsIf } from '@tomic/resource-ui/helpers/addIf';
 import { stringifyTree, useGetDriveStructure } from './useGetDriveStructure';
 import { useSettings } from '@helpers/AppSettings';
 import { shortenSubject } from '@tomic/react';
 import { getClassesOnDrive } from '@tomic/react';
 import { createHostedModel } from './hostedModel';
+import { ollamaModel } from './useOllamaModelContext';
 import { hostedVoiceModel } from './hostedVoiceModel';
 
 export type Modalities = 'text' | 'image';
@@ -65,7 +65,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     this.options = options;
   }
 
-  /** Use the configured personal provider when present, otherwise SaaS credits. */
+  /** Use the person's own provider when they chose one, otherwise SaaS credits. */
   public async runLiveTask(
     messages: AtomicUIMessage[],
     abortSignal: AbortSignal,
@@ -74,9 +74,11 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
       trimToLastSummary(messages),
     );
     const result = await generateText({
-      model: this.options.openRouterAPIKey
-        ? this.getModel(this.options.model)
-        : hostedVoiceModel(),
+      model:
+        this.options.openRouterAPIKey ||
+        this.options.model.provider === AIProvider.Ollama
+          ? this.getModel(this.options.model)
+          : hostedVoiceModel(),
       messages: await modelMessagesWithToolRecovery(prepared),
       system: `${await this._prepareSystemPrompt(this.options.selectedAgent.systemPrompt)}\nYou are handling a delegated request from a live voice conversation. Use the latest user request and its corrections. Perform only requested actions. Return a brief factual result suitable for speech, including whether actions actually succeeded.`,
       tools: this.options.tools,
@@ -166,11 +168,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
     }
 
     if (model.provider === AIProvider.Ollama && this.options.ollamaURL) {
-      const ollama = createOllama({
-        baseURL: `${this.options.ollamaURL}/api`,
-      });
-
-      return ollama(model.id);
+      return ollamaModel(this.options.ollamaURL, model.id);
     }
 
     throw new Error('Invalid model provider');

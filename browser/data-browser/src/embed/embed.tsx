@@ -27,6 +27,10 @@
  * the drive the app has open: a page that lists "this drive" has no other way
  * to know it.
  *
+ * `back=1`: the app draws no bar of its own, so the page has the back arrow at
+ * the left of its header (`EmbedBack.tsx`), and a page of the web app gets that
+ * header too. A tap posts `back`, which the app answers with `back()`.
+ *
  * Call mode: `embed.html?call=<meeting>` renders only the meeting's call
  * (`CallPage.tsx`); the page asks the app for one with `joinCall(meeting)` and
  * ends it with `leaveCall()` (`hostActions.ts`).
@@ -50,6 +54,8 @@ import {
   createRouter,
   Outlet,
   RouterProvider,
+  type RouteComponent,
+  useRouterState,
 } from '@tanstack/react-router';
 import {
   Client,
@@ -59,6 +65,7 @@ import {
   type PresenceItem,
 } from '@tomic/react';
 import {
+  enableEmbedBack,
   enableEmbedMode,
   setHostColorScheme,
   type HostColorScheme,
@@ -113,6 +120,13 @@ import { embedTouchCss } from './touchStyle';
 import { EmbedMenu } from './EmbedMenu';
 import { CallPage } from './CallPage';
 import { EditLesson } from './EditLesson';
+import {
+  BACK_WIDTH,
+  EmbedBack,
+  hasBackArrow,
+  HEADER_HEIGHT,
+  reportHeader,
+} from './EmbedBack';
 
 enableEmbedMode();
 registerEmbedActions();
@@ -208,7 +222,12 @@ declare global {
       /** The app's native screen asks for its "more" menu over itself: this
        * page shows only the menu (and its dialogs) for `subject`, at the
        * anchor, and posts `menuState` when it is done (`menuOverlay.ts`). */
-      showMenu(subject: string, anchor: { x: number; y: number }): void;
+      showMenu(
+        subject: string,
+        anchor: { x: number; y: number },
+        /** The Reassign dialog of a task instead of its menu. */
+        reassign?: boolean,
+      ): void;
       back(): boolean;
       /** A message to the app through the token-carrying channel. The app
        * drops messages without the token, so a script it injects into the
@@ -300,6 +319,24 @@ const AiToolsHost = lazy(() =>
   import('./AiToolsHost').then(m => ({ default: m.AiToolsHost })),
 );
 
+const withBack = hasBackArrow(location.search);
+
+if (withBack) enableEmbedBack();
+
+/** The arrow is the root's, not a page's: it stays when a page fails. Not on
+ * the menu over a native screen, nor on a page waiting for its resource. */
+function PageBack() {
+  const shown = useRouterState({
+    select: ({ location: { pathname, search } }) => {
+      const { subject, menu } = search as { subject?: string; menu?: string };
+
+      return pathname !== paths.show || (!!subject && !menu);
+    },
+  });
+
+  return shown ? <EmbedBack /> : null;
+}
+
 const rootRoute = createRootRoute({
   component: () => (
     <Providers>
@@ -308,12 +345,12 @@ const rootRoute = createRootRoute({
           <AiToolsHost drive={aiParams.get('drive') ?? undefined} />
         </Suspense>
       )}
+      {withBack && <PageBack />}
       {callMeeting ? <CallPage meeting={callMeeting} /> : <Outlet />}
     </Providers>
   ),
 });
 
-const HEADER_HEIGHT = '36px';
 const OuterHeight = 'var(--embed-outer-height)';
 
 /** The page area as the layout computed it, before the header took its part. */
@@ -322,7 +359,7 @@ const ShowFrame = styled.div`
   --embed-outer-height: ${CalculatedPageHeight.var()};
 `;
 
-const EmbedHeader = styled.header`
+const EmbedHeader = styled.header<{ $back: boolean }>`
   position: sticky;
   top: 0;
   z-index: 2;
@@ -330,6 +367,7 @@ const EmbedHeader = styled.header`
   align-items: center;
   height: ${HEADER_HEIGHT};
   box-sizing: border-box;
+  padding-left: ${p => (p.$back ? BACK_WIDTH : 0)};
   background: ${p => p.theme.colors.bg};
   border-bottom: 1px solid ${p => p.theme.colors.bg2};
 
@@ -380,6 +418,7 @@ const showRoute = createRoute({
     task?: string;
     share?: string;
     menu?: string;
+    reassign?: boolean;
     x?: number;
     y?: number;
   } => ({
@@ -393,20 +432,23 @@ const showRoute = createRoute({
       ? {}
       : {
           menu: String(search.menu),
+          reassign: !!search.reassign,
           x: Number(search.x),
           y: Number(search.y),
         }),
   }),
   component: function Show() {
     // The app's route tree types this path without the menu's keys.
-    const { subject, task, share, menu, x, y } = showRoute.useSearch() as {
+    const search = showRoute.useSearch() as {
       subject: string;
       task?: string;
       share?: string;
       menu?: string;
+      reassign?: boolean;
       x?: number;
       y?: number;
     };
+    const { subject, task, share, menu, reassign, x, y } = search;
 
     // The app's native "more" button opens the same menu as the web navbar's.
     const [menuId, setMenuId] = useState(0);
@@ -478,15 +520,7 @@ const showRoute = createRoute({
     useEffect(() => {
       if (menu || !subject) return;
 
-      let frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() =>
-          flutterChannel()?.postMessage(
-            JSON.stringify({ method: 'header', subject }),
-          ),
-        );
-      });
-
-      return () => cancelAnimationFrame(frame);
+      return reportHeader(subject);
     }, [subject, menu]);
 
     // A locked page stays on its resource.
@@ -521,8 +555,10 @@ const showRoute = createRoute({
     if (menu) {
       return (
         <EmbedMenu
+          key={menu}
           subject={subject}
           id={menu}
+          reassign={reassign}
           anchor={{ x: x ?? 16, y: y ?? window.innerHeight }}
         />
       );
@@ -530,7 +566,7 @@ const showRoute = createRoute({
 
     return (
       <ShowFrame>
-        <EmbedHeader>
+        <EmbedHeader $back={withBack}>
           <BreadCrumbs
             subject={subject}
             onNavigate={target =>
@@ -541,7 +577,7 @@ const showRoute = createRoute({
             }
           />
         </EmbedHeader>
-        {task && <EditLesson key={task} task={task} />}
+        <EditLesson key={`${subject} ${task}`} document={subject} task={task} />
         <BelowHeader>
           {driveOf === subject && (
             <ResourcePage
@@ -582,12 +618,28 @@ const showRoute = createRoute({
 /** The pages the resource menu leads to: the web app's own route components,
  * mounted under this root (they are made for the app's root, which the embed
  * does not use). */
-const actionRoutes = actionPages.map(([path, source]) =>
-  createRoute({
+const actionRoutes = actionPages.map(([path, source]) => {
+  const Page = source.options.component as RouteComponent;
+
+  /** The page under the row of its back arrow. */
+  function PageBelowBack() {
+    useEffect(() => reportHeader(), []);
+
+    return (
+      <ShowFrame>
+        <EmbedHeader $back />
+        <BelowHeader>
+          <Page />
+        </BelowHeader>
+      </ShowFrame>
+    );
+  }
+
+  return createRoute({
     getParentRoute: () => rootRoute,
     path: path as string,
     validateSearch: source.options.validateSearch,
-    component: source.options.component,
+    component: withBack ? PageBelowBack : Page,
     // Opening a task adopts its own drive. Back must restore the phone's
     // selection before a new task can be created from the list.
     onEnter: () => {
@@ -595,8 +647,8 @@ const actionRoutes = actionPages.map(([path, source]) =>
         setLocalStorageValue('drive', taskDrives[0] ?? '');
       }
     },
-  }),
-);
+  });
+});
 
 // The titles the app knows of the first resource (`hint`, as `open` gets
 // them), so its header is right from the first frame.
@@ -725,13 +777,14 @@ window.atomicEmbed = {
       new CustomEvent('atomic-embed-menu', { detail: anchor }),
     );
   },
-  showMenu(subject, anchor) {
+  showMenu(subject, anchor, reassign) {
     goToFirstEntry(history);
     void router.navigate({
       to: '/app/show',
       search: {
         subject,
         menu: String(Date.now()),
+        reassign,
         x: anchor.x,
         y: anchor.y,
       } as { subject: string },

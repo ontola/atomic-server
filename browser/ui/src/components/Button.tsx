@@ -211,6 +211,12 @@ export const ButtonDefault = styled(ButtonBase)<ButtonPropsStyled>`
   color: var(--button-text-color);
   border: solid 1px var(--button-border-color);
 
+  /* Rendered with as='a', a link is as tall as the button next to it. */
+  &:where(a) {
+    line-height: 1.15;
+    text-decoration: none;
+  }
+
   &:focus-visible:not([disabled]),
   &:hover:not([disabled]) {
     box-shadow: ${p => uiTheme(p.theme).boxShadowButton};

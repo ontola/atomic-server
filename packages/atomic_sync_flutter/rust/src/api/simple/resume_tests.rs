@@ -4,7 +4,7 @@
 //! its own, with no server, so it never touches the default store the other
 //! tests share.
 
-use super::sync::{drives_to_fetch, resume_session_on, same_drive};
+use super::sync::{drives_to_fetch, resume_origin, resume_session_on, same_drive};
 use crate::api::resources::AtomicStore;
 use atomic_lib::genesis::GenesisCert;
 use atomic_lib::Storelike;
@@ -184,6 +184,30 @@ async fn a_localhost_server_is_skipped() {
     assert!(started.elapsed() < std::time::Duration::from_secs(5));
 }
 
+/// The saved server is the last one connected. A drive with a server of its own
+/// resumes there.
+#[tokio::test]
+async fn a_drive_resumes_on_its_own_server() {
+    let device = open("own-server").await;
+    let first = device.setup("Alice".into()).await.unwrap().drive;
+    let second = device.db.create_drive("Second").await.unwrap();
+    let saved = "https://saved.example";
+    atomic_lib::sync::outbox::Outbox::confirm_server(
+        &device.db,
+        &first,
+        "https://own.example",
+        false,
+    )
+    .await
+    .unwrap();
+
+    device.db.set_active_drive(&first).unwrap();
+    assert_eq!(resume_origin(&device.db, saved), "https://own.example");
+    assert_eq!(resume_origin(&device.db, ""), "https://own.example");
+    device.db.set_active_drive(&second).unwrap();
+    assert_eq!(resume_origin(&device.db, saved), saved);
+}
+
 /// What is not a secret is refused, and changes nothing.
 #[tokio::test]
 async fn a_wrong_secret_is_refused() {
@@ -274,4 +298,127 @@ async fn a_personal_drive_that_is_here_or_in_use_is_not_fetched() {
         .unwrap();
     let here = drives_to_fetch(&phone.db, &other).await.unwrap();
     assert!(!here.iter().any(|d| same_drive(d, &made.drive)), "{here:?}");
+}
+
+/// A drive of which only a part arrived is asked for again, and so is the
+/// private drive while the one here was made on this device.
+#[tokio::test]
+async fn a_drive_that_is_only_partly_here_is_fetched_again() {
+    use atomic_lib::sync::first_transfer;
+    let phone = open("partly-here").await;
+    let made = phone.setup("Alice".into()).await.unwrap();
+    let listed = phone.new_drive("Listed".into()).await.unwrap();
+    let wanted = async |db: &atomic_lib::Db, drive: &str| {
+        let drives = drives_to_fetch(db, "").await.unwrap();
+        drives.iter().any(|d| same_drive(d, drive))
+    };
+    for drive in [&listed, &made.drive] {
+        assert!(!wanted(&phone.db, drive).await);
+        first_transfer::started(&phone.db, drive).unwrap();
+        assert!(wanted(&phone.db, drive).await, "{drive}");
+    }
+
+    let tablet = open("made-here").await;
+    resume_session_on(&tablet.db, "", &made.agent_secret, None)
+        .await
+        .unwrap();
+    tablet.db.ensure_private_drive().await.unwrap();
+    assert!(tablet.db.has_resource_locally(&made.drive));
+    assert!(wanted(&tablet.db, &made.drive).await);
+}
+
+/// "Add account" in the app: signing in next to another account that stays on
+/// this device. The new one gets no rights on its drives, and finds nothing of
+/// it in the lists over the whole store.
+#[tokio::test]
+async fn an_added_account_cannot_reach_the_data_of_the_other() {
+    use atomic_lib::{agents::ForAgent, hierarchy, urls};
+    let device = open("accounts").await;
+    let alice = device.setup("Alice".into()).await.unwrap();
+    let mut changes = device.db.subscribe_events();
+    let work = device.new_drive("Work".into()).await.unwrap();
+    let note = device
+        .db
+        .create_resource(urls::FOLDER, &work, "Quokka plans", None)
+        .await
+        .unwrap();
+    device.create_ai_chat("Quokka chat".into()).await.unwrap();
+    let bob = atomic_lib::agents::Agent::new(Some("Bob")).unwrap();
+
+    async fn seen(device: &AtomicStore) -> (String, String, usize, String) {
+        (
+            device
+                .search(None, "Quokka".into(), 20, vec![])
+                .await
+                .unwrap(),
+            device.list_ai_chats(20, 0).await.unwrap(),
+            device.list_activity(20, true).await.unwrap().len(),
+            device
+                .embed_call("search".into(), "[\"Quokka\",{}]".into())
+                .await
+                .unwrap(),
+        )
+    }
+    // As the app's listener does.
+    while let Ok(event) = changes.try_recv() {
+        device.recents.handle_event(&device.db, event).await;
+    }
+    // The index follows the store.
+    for _ in 0..100 {
+        if seen(&device).await.0.contains("Quokka plans") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let (hits, chats, activity, page_hits) = seen(&device).await;
+    assert!(hits.contains("Quokka plans"), "{hits}");
+    assert!(chats.contains("Quokka chat"), "{chats}");
+    assert!(page_hits.contains(&note), "{page_hits}");
+    assert!(activity > 0);
+
+    let secret = bob.build_secret().unwrap();
+    resume_session_on(&device.db, "", &secret, None)
+        .await
+        .unwrap();
+
+    let who = ForAgent::AgentSubject(bob.subject.clone());
+    // As the server checks it: not as the node, which may do anything.
+    let store = device.db.with_own_agent(None);
+    for drive in [&alice.drive, &work, &note] {
+        let resource = store.get_resource(&drive.as_str().into()).await.unwrap();
+        assert!(hierarchy::check_write(&store, &resource, &who)
+            .await
+            .is_err());
+        assert!(hierarchy::check_read(&store, &resource, &who)
+            .await
+            .is_err());
+    }
+    let listed = device.db.list_drives().await.unwrap();
+    assert!(!format!("{listed:?}").contains(&work), "{listed:?}");
+    let (hits, chats, activity, page_hits) = seen(&device).await;
+    assert_eq!((hits.as_str(), chats.as_str()), ("[]", "[]"));
+    assert_eq!((activity, page_hits.as_str()), (0, "[]"));
+
+    // Back again: everything is still there.
+    resume_session_on(&device.db, "", &alice.agent_secret, Some(work.clone()))
+        .await
+        .unwrap();
+    assert_eq!(device.db.get_active_drive(), Some(work));
+    let (hits, chats, ..) = seen(&device).await;
+    assert!(hits.contains("Quokka plans") && chats.contains("Quokka chat"));
+}
+
+/// A script or a page's call that began before a switch.
+#[tokio::test]
+async fn a_long_call_signs_as_who_began_it() {
+    let device = open("switched-meanwhile").await;
+    let alice = device.setup("Alice".into()).await.unwrap();
+    let node = super::state::node_as_now(&device.db);
+
+    let bob = atomic_lib::agents::Agent::new(Some("Bob")).unwrap();
+    device.db.set_default_agent(bob.clone());
+
+    let signer = |db: &atomic_lib::Db| db.get_default_agent().unwrap().subject.to_string();
+    assert_eq!(signer(node.db()), alice.agent_subject);
+    assert_eq!(signer(&device.db), bob.subject.to_string());
 }

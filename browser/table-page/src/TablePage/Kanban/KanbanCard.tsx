@@ -24,6 +24,7 @@ import {
 import { LuArrowUpRight } from 'react-icons/lu';
 import { Card as BaseCard } from '@tomic/ui/components/Card';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import { SubtaskCount } from '@tomic/resource-ui/components/SubtaskCount';
 import { TaskAssignees } from '../TaskAssignees.js';
 import ValueComp from '@tomic/resource-ui/components/ValueComp';
 import { useResourceContextMenu } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
@@ -215,6 +216,7 @@ export function KanbanCard({
           </IconButton>
         </CardActions>
       </CardHead>
+      <SubtaskCount resource={resource} />
       {fields.map(field => (
         <CardField key={field.subject} field={field} resource={resource} />
       ))}

@@ -17,6 +17,7 @@ import { onboardingTaskId } from '../../helpers/tasks/onboardingBoard';
 import { taskSchema } from '@tomic/react';
 import { useDocItem } from '../../hooks/useDocItem';
 import { useResourceUIHost } from '@tomic/resource-ui/ResourceUIHost';
+import { useTaskTimer } from './TaskTimerControl';
 
 /** Keep assignment titles and their exact navigation targets the same in
  * the compact checklist and the full page. */
@@ -64,14 +65,23 @@ export function useTaskLink(resource: Resource) {
     !comment && about && isA.length === 0 ? about : unknownSubject,
   );
   const docItem = useDocItem(aboutResource, subject);
+  // An item is called what its line says, also when its task has a name.
+  const itemText = docItem && textSnippet(docItem.text);
   const snippet =
-    name !== undefined
+    itemText ??
+    (name !== undefined
       ? undefined
       : comment
         ? (textSnippet(entry?.t) ?? 'Comment')
         : docItem
-          ? (textSnippet(docItem.text) ?? 'Checklist item')
-          : textSnippet(description);
+          ? 'Checklist item'
+          : textSnippet(description));
+  // A timed task can be in a drive that is not on this device.
+  const timer = useTaskTimer();
+  const timedName =
+    timer?.resource.subject === subject && (resource.error || resource.loading)
+      ? timer.name || 'Task'
+      : undefined;
   const linkTo = comment
     ? (commentOn ?? commentChat)
     : docItem
@@ -96,10 +106,12 @@ export function useTaskLink(resource: Resource) {
     practice,
     desktopInstall: step === 'desktop',
     onGuideClick: practice ? onGuideClick : undefined,
-    title: snippet ?? ownTitle,
+    title: timedName ?? snippet ?? ownTitle,
     linkTo,
     parent,
     comment,
     docItem,
+    /** Known before the comment or document itself has loaded. */
+    standIn: !!about && isA.length === 0,
   };
 }

@@ -1378,6 +1378,85 @@ mod installation_tests {
         assert_eq!(release::resolve(db, &js_url, &signer).await.unwrap(), js);
     }
 
+    /// A server that changed its public name still holds the releases its
+    /// Installations pin under the old one. `.example` never resolves, so
+    /// whatever loads here was found without the network.
+    #[actix_rt::test]
+    async fn an_installation_pinned_under_an_old_server_name_loads_the_local_release() {
+        let f = fixture("installation_old_origin").await;
+        let db = &f.appstate.store;
+        let origin = db.get_server_url();
+        let (id, published, _) = release::publish_package(db, TEST_PLUGIN_ZIP, None)
+            .await
+            .unwrap();
+        release::record_release(db, &id, &published, &f.drive, None, &origin)
+            .await
+            .unwrap();
+        let old_url = format!("https://old-name.example/releases/{id}");
+
+        let mut props =
+            installation_props(&f.drive, "ontola", "test-plugin", &old_url, &id, "draft");
+        props.retain(|(prop, _)| *prop != urls::GRANTS);
+        props.push((urls::GRANTS, Value::Json(json!(TEST_PLUGIN_GRANTS))));
+        let installation = genesis(db, props).await;
+        set_status(db, &installation, "active").await;
+        let key = PluginMetaKey::new(&f.drive, "ontola", "test-plugin");
+        let meta = db.get_plugin_meta(&key).unwrap().expect("installed");
+        assert_eq!(meta.subject, installation);
+        // The host loads as Sudo, the installer as the signer.
+        assert_eq!(
+            release::resolve(db, &old_url, &ForAgent::Sudo)
+                .await
+                .unwrap(),
+            published
+        );
+
+        // The release is private: someone without rights on it gets the same
+        // answer as for a release this node has never seen.
+        let stranger = ForAgent::AgentSubject("did:ad:agent:stranger".into());
+        let unknown = format!(
+            "https://old-name.example/releases/blake3:{}",
+            "0".repeat(64)
+        );
+        let refused = |url: String, agent: ForAgent| async move {
+            let err = release::resolve(db, &url, &agent).await.unwrap_err();
+            err.to_string().replace(&url, "<url>")
+        };
+        assert_eq!(
+            refused(old_url.clone(), stranger.clone()).await,
+            refused(unknown.clone(), stranger).await
+        );
+        // Not held here, or not exactly a release URL: still remote.
+        for url in [
+            unknown,
+            format!("{old_url}?version=2"),
+            format!("https://old-name.example/nested/releases/{id}"),
+        ] {
+            let err = refused(url.clone(), ForAgent::Sudo).await;
+            assert!(
+                err.contains("old-name.example") || err.contains("<url>"),
+                "{err}"
+            );
+        }
+    }
+
+    /// The id in the URL is only a claim: a local record whose content hashes
+    /// to something else does not answer for it.
+    #[actix_rt::test]
+    async fn a_local_release_that_does_not_match_the_id_in_an_external_url_is_not_used() {
+        let f = fixture("installation_old_origin_mismatch").await;
+        let db = &f.appstate.store;
+        let origin = db.get_server_url();
+        let wrong_id = format!("blake3:{}", "1".repeat(64));
+        let js = js_release(WORLD_EXTENSION);
+        let subject = release::record_release(db, &wrong_id, &js, &f.drive, None, &origin)
+            .await
+            .unwrap();
+        assert!(db.get_resource(&subject).await.is_ok());
+        let url = format!("https://old-name.example/releases/{wrong_id}");
+        assert!(release::resolve(db, &url, &ForAgent::Sudo).await.is_err());
+    }
+
     /// A drive with a plugin installed the way the legacy `Plugin` +
     /// `pluginFile` hook did it: a File holding the zip, a `Plugin` resource
     /// pointing at it, and a meta record holding the untranslated `plugin.json`.

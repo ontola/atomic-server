@@ -75,6 +75,37 @@ describe('appFrameFile', () => {
   });
 });
 
+describe('errors from the frame', () => {
+  it('name the module instead of its random address', () => {
+    const [, script] = [
+      ...appFrameDocument({ source: 'x', client: 'y', nonce: 'N' }).matchAll(
+        /<script (?!type="application\/json")[^>]*>([\s\S]*?)<\/script>/g,
+      ),
+    ].map(m => m[1]);
+    const logError = console.error;
+    const posted: { stack?: string }[] = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const frame: any = { addEventListener: () => undefined };
+    new Function('window', script)(frame);
+    console.error = logError;
+    frame.__atomicPost = (message: { stack?: string }) => posted.push(message);
+    frame.__atomicModules.push(
+      ['blob:null/1', 'app'],
+      ['blob:null/2', 'store'],
+    );
+
+    const error = new Error('no');
+    error.stack = 'at view (blob:null/1:12:8)\nat send (blob:null/2:3:1)';
+    frame.__atomicReportError(error, 'runtime');
+    frame.__atomicReportError('bad syntax', 'load', 'blob:null/1:4:2');
+
+    expect(posted.map(message => message.stack)).toEqual([
+      'at view (app:12:8)\nat send (store:3:1)',
+      '    at app:4:2',
+    ]);
+  });
+});
+
 const tauriConf = new URL(
   '../../../../../desktop/tauri.conf.json',
   import.meta.url,

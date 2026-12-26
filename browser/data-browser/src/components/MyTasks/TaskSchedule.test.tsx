@@ -47,7 +47,7 @@ it.each([
   expect(screen.getByText('Choose date')).toBeTruthy();
   expect(screen.queryByText(/Snooze|Remove due date/)).toBeNull();
   fireEvent.click(screen.getByText('Next week'));
-  expect(onChange).toHaveBeenCalledWith(monday);
+  expect(onChange).toHaveBeenCalledWith(monday, 'next-week');
 });
 
 it.each([
@@ -66,7 +66,7 @@ it.each([
     });
     expect(option.textContent).toContain(formatDueDate(expected));
     fireEvent.click(option);
-    expect(onChange).toHaveBeenCalledExactlyOnceWith(expected);
+    expect(onChange.mock.calls.map(([date]) => date)).toEqual([expected]);
   },
 );
 
@@ -149,7 +149,7 @@ it.each([
     expect(button.textContent?.trim()).toBe(
       `${label} ${formatDueDate(last.due)}`,
     );
-    expect(button.hasAttribute('data-overdue')).toBe(overdue);
+    expect(button.dataset.due).toBe(overdue ? 'overdue' : 'open');
     fireEvent.click(button);
     fireEvent.click(screen.getByText('Daily'));
     expect(onRepeat).toHaveBeenLastCalledWith('daily');

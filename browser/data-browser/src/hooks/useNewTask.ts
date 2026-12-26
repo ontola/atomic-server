@@ -1,14 +1,20 @@
 import { toast } from 'react-hot-toast';
-import { useCurrentAgent, useStore } from '@tomic/react';
+import {
+  useCurrentAgent,
+  useStore,
+  type TaskScheduleDraft,
+} from '@tomic/react';
 import { createAssignedTask } from '@tomic/table-page/TablePage/newTask';
 import { useSettings } from '../helpers/AppSettings';
 import { constructOpenURL } from '../helpers/navigation';
 import { addToOntology, driveOntology } from './useAddToOntology';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
-export function useNewTask() {
+/** @param inDrive The drive the task goes in; the open drive by default. */
+export function useNewTask(inDrive?: string) {
   const navigate = useNavigateWithTransition();
-  const { drive } = useSettings();
+  const { drive: openDrive } = useSettings();
+  const drive = inDrive ?? openDrive;
   const store = useStore();
   const [agent] = useCurrentAgent();
   const me = agent?.subject;
@@ -17,14 +23,14 @@ export function useNewTask() {
   // there is none), assigned to me, then opened to name it.
   if (!me || !drive) return;
 
-  return async (title?: string, dueDate?: string | null) => {
+  return async (title?: string, schedule?: TaskScheduleDraft) => {
     try {
       const ontology = await driveOntology(store, drive);
       const row = await createAssignedTask(store, {
         drive,
         agent: me,
         name: title ?? 'New task',
-        dueDate,
+        schedule,
         addToOntology: resource =>
           addToOntology(store, drive, ontology, resource),
       });

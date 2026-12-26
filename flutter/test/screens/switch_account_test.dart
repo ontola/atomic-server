@@ -1,36 +1,26 @@
 import 'dart:convert';
 
+import 'package:atomic_app/atomic/accounts.dart';
 import 'package:atomic_app/atomic/session.dart';
-import 'package:atomic_app/atomic/switch_account.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/screens/sync_screen.dart';
 import 'package:atomic_app/theme.dart';
 import 'package:atomic_chat/atomic_chat.dart' show ToastController, ToastScope;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
-import 'package:atomic_sync/atomic_sync.dart';
-import 'package:atomic_sync/testing.dart';
-import 'package:atomic_sync_flutter/testing.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:ed25519_edwards/ed25519_edwards.dart' as ed;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// A secret as the app exports one: the sign-in field reads what is typed as
-/// a secret, so a placeholder like 'B' is refused before it gets anywhere.
-String _secret(int n) {
-  final seed = Uint8List.fromList(List.filled(32, n));
-  String b64u(List<int> b) => base64Url.encode(b).replaceAll('=', '');
-  final subject =
-      'did:ad:agent:${b64u(ed.public(ed.newKeyFromSeed(seed)).bytes)}';
-  return base64.encode(
-      utf8.encode(jsonEncode({'privateKey': b64u(seed), 'subject': subject})));
-}
+import '../accounts_fakes.dart';
 
-final _a = _secret(1);
-final _b = _secret(2);
+final _a = testSecret(1);
+final _b = testSecret(2);
+String _subject(String secret) => shared.parsePastedSecret(secret)!.subject;
 
 class _Backend extends shared.AtomicSettingsBackend {
+  _Backend(this.accounts);
+  final Accounts accounts;
+
   @override
   Future<shared.AtomicIdentity?> getActiveAgent() async =>
       const shared.AtomicIdentity(subject: 'did:ad:agent', name: 'Joep');
@@ -61,76 +51,72 @@ class _Backend extends shared.AtomicSettingsBackend {
   @override
   Future<void> pair(BuildContext context) async {}
   @override
-  Future<void> Function()? get signOut => () async {};
+  Future<void> Function()? get signOut =>
+      () => accounts.signOut(keep: false);
+  @override
+  Future<void> Function()? get signOutAndKeep =>
+      () => accounts.signOut(keep: true);
+  @override
+  Future<List<shared.AtomicIdentity>> otherAccounts() => accounts.others();
+  @override
+  Future<void> Function(String)? get switchAccount => accounts.switchTo;
+  @override
+  Future<void> Function(String)? get forgetAccount => accounts.forget;
 }
 
-const _entry = 'Sign in to another account';
-const _brought = 'Added to your account: "did:ad:a" and "did:ad:shared".';
+const _entry = 'Add account';
 
 void main() {
-  late Map<String, String> secure;
-  late FakeIdentity identity;
+  late FakeKeychain keychain;
+  late FakeNode node;
+  late Accounts accounts;
   late ToastController toasts;
   late int loggedIn;
+  late List<String>? brought;
+  final navigator = GlobalKey<NavigatorState>();
 
-  setUp(() {
+  setUp(() async {
     SharedPreferences.setMockInitialValues({});
     AtomicSession.resetForTest();
-    secure = {};
-    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
-        .setMockMethodCallHandler(
-            const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
-            (call) async {
-      final args = (call.arguments as Map).cast<String, Object?>();
-      switch (call.method) {
-        case 'write':
-          secure['${args['key']}'] = '${args['value']}';
-          return null;
-        case 'read':
-          return secure['${args['key']}'];
-        default:
-          return null;
-      }
-    });
-    identity = FakeIdentity(Store(backend: InMemoryBackend()), secret: _a)
-      ..known[_a] = (drive: 'did:ad:a', needsSync: false)
-      ..known[_b] = (drive: 'did:ad:b', needsSync: false);
+    keychain = FakeKeychain()..install();
+    node = FakeNode()..active = _a;
+    accounts = node.accounts();
+    await AtomicSession.save(serverUrl: '', secret: _a, drive: 'did:ad:a');
     toasts = ToastController();
     loggedIn = 0;
+    brought = null;
+    // As the app does, which starts over.
+    accounts.changes.listen((account) {
+      if (account == null) return;
+      navigator.currentState!.popUntil((route) => route.isFirst);
+      loggedIn++;
+      brought = account.broughtAlong;
+    });
   });
 
   tearDown(() => toasts.dispose());
 
-  Future<void> open(WidgetTester tester) async {
+  Future<void> show(WidgetTester tester, Widget home) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(ToastScope(
       controller: toasts,
       child: MaterialApp(
-        theme: ThemeData(extensions: const [AppColors.light]),
-        home: SyncScreen(
-          backend: _Backend(),
-          loadAccount: (_) async => null,
-          onSignedInAsOther: () => loggedIn++,
-          signInPage: (onLoggedIn) => LoginScreen(
-            switchAccount: true,
-            onLoggedIn: onLoggedIn,
-            switchAccountFn: (secret) async {
-              final same = identity.secret == secret;
-              final found = await identity.signIn(secret);
-              return AccountSwitch(
-                  same: same,
-                  broughtAlong: found.broughtAlong,
-                  previousSecret: found.previousSecret);
-            },
-            activate: (_, __, ___) async => true,
-          ),
-        ),
-      ),
+          navigatorKey: navigator,
+          theme: ThemeData(extensions: const [AppColors.light]), home: home),
     ));
     await tester.pumpAndSettle();
   }
+
+  Future<void> open(WidgetTester tester) => show(
+      tester,
+      SyncScreen(
+        backend: _Backend(accounts),
+        loadAccount: (_) async => null,
+        signInPage: (_) => LoginScreen(
+            addAccount: true, onLoggedIn: () {}, accounts: accounts),
+      ));
 
   Future<void> signInWith(WidgetTester tester, String secret) async {
     await tester.tap(find.text(_entry));
@@ -138,16 +124,14 @@ void main() {
     await tester.tap(find.text('Sign in with a secret'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('signin-secret')), secret);
-    await tester.tap(find.text('Sign In'));
+    await tester.tap(find.text('Sign in'));
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the entry is next to Sign out while signed in', (tester) async {
+  testWidgets('Add account opens the ways to sign in', (tester) async {
     await open(tester);
-    expect(find.text(_entry), findsOneWidget);
+    expect(find.text('Sign in to another account'), findsNothing);
     expect(find.text('Sign out'), findsOneWidget);
-
-    // It opens the login options, without making a new account.
     await tester.tap(find.text(_entry));
     await tester.pumpAndSettle();
     expect(find.text('Sign in with a secret'), findsOneWidget);
@@ -155,50 +139,125 @@ void main() {
     expect(find.text('Get started'), findsNothing);
   });
 
-  testWidgets(
-      'signing in as another account brings the work along, says so and '
-      'keeps the old secret', (tester) async {
-    identity.work = ['did:ad:a', 'did:ad:shared'];
-    await open(tester);
-    await signInWith(tester, _b);
-
-    expect(toasts.toasts.map((t) => t.message), [_brought]);
-    expect(identity.secret, _b);
-    expect(secure['atomic_previous_secrets'], jsonEncode([_a]));
-    expect(loggedIn, 1);
-    // Back on the settings screen.
-    expect(find.text(_entry), findsOneWidget);
-  });
-
-  testWidgets('an older secret is added to the list, never replaced',
+  testWidgets('an added account shares nothing, and the first one is listed',
       (tester) async {
-    secure['atomic_previous_secrets'] = '["Z"]';
     await open(tester);
     await signInWith(tester, _b);
 
-    expect(secure['atomic_previous_secrets'], jsonEncode(['Z', _a]));
+    expect(node.active, _b);
+    expect(node.sharedWith, isEmpty);
+    expect(toasts.toasts, isEmpty);
+    expect(loggedIn, 1);
+    expect(keychain.values['atomic_previous_secrets'], jsonEncode([_a]));
+    expect(find.text(shared.shortId(_subject(_a))), findsOneWidget);
   });
 
-  testWidgets('with nothing to bring there is no extra line', (tester) async {
+  testWidgets('a guest brings its work along',
+      (tester) async {
+    await AtomicSession.markGuest(_subject(_a));
+    node.guestDrives = ['My drive', 'Shared'];
     await open(tester);
     await signInWith(tester, _b);
 
-    expect(toasts.toasts, isEmpty);
-    expect(identity.secret, _b);
+    expect(node.sharedWith, [_b]);
+    expect(brought, ['My drive', 'Shared']);
     expect(loggedIn, 1);
-    // Still kept, so that account can be signed in as again.
-    expect(secure['atomic_previous_secrets'], jsonEncode([_a]));
   });
 
   testWidgets('signing in as the same account does nothing', (tester) async {
-    identity.work = ['did:ad:a'];
     await open(tester);
     await signInWith(tester, _a);
 
-    expect(toasts.toasts, isEmpty);
     expect(loggedIn, 0);
-    expect(secure.containsKey('atomic_previous_secrets'), isFalse);
-    expect(identity.work, ['did:ad:a']);
+    expect(node.resumed, isEmpty);
+    expect(keychain.values.containsKey('atomic_previous_secrets'), isFalse);
     expect(find.text(_entry), findsOneWidget);
+  });
+
+  testWidgets('a failed sign-in says why and stays on the old account',
+      (tester) async {
+    node.failFor = _b;
+    await open(tester);
+    await signInWith(tester, _b);
+
+    expect(node.active, _a);
+    expect(loggedIn, 0);
+    expect(find.text('Sign in with a secret'), findsNothing);
+    expect(find.byKey(const ValueKey('signin-secret')), findsOneWidget);
+  });
+
+  testWidgets('back from waiting for the drive returns to the old account',
+      (tester) async {
+    node.ready = false;
+    await open(tester);
+    await tester.tap(find.text(_entry));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Sign in with a secret'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('signin-secret')), _b);
+    await tester.tap(find.text('Sign in'));
+    // The search for the drive runs, and ends with an error without a bridge.
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(node.active, _b);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(seconds: 1));
+    expect(node.active, _a);
+    expect(await accounts.others(), isEmpty);
+  });
+
+  testWidgets('one tap switches, a second one while it runs does nothing',
+      (tester) async {
+    await AtomicSession.archivePreviousSecret(_b);
+    await open(tester);
+    final row = find.text(shared.shortId(_subject(_b)));
+    await tester.tap(row);
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(node.active, _b);
+    expect(node.resumed, hasLength(1));
+    expect(loggedIn, 1);
+  });
+
+  testWidgets('a failed switch says so', (tester) async {
+    await AtomicSession.archivePreviousSecret(_b);
+    node.failFor = _b;
+    await open(tester);
+    await tester.tap(find.text(shared.shortId(_subject(_b))));
+    await tester.pumpAndSettle();
+    expect(node.active, _a);
+    expect(loggedIn, 0);
+    expect(find.textContaining('Could not switch account'), findsOneWidget);
+  });
+
+  testWidgets('a locked keychain is said, next to who is signed in',
+      (tester) async {
+    keychain.locked = true;
+    await open(tester);
+    expect(find.text('Could not read the accounts on this device'),
+        findsOneWidget);
+    expect(find.text('Joep'), findsOneWidget);
+  });
+
+  testWidgets('removing a kept account takes its secret away', (tester) async {
+    await AtomicSession.archivePreviousSecret(_b);
+    await open(tester);
+    await tester.tap(find.byTooltip('Remove from this device'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(await accounts.others(), isEmpty);
+    expect(keychain.values['atomic_previous_secrets'], '[]');
+  });
+
+  testWidgets('signed out, a kept account is one tap away', (tester) async {
+    await accounts.signOut(keep: true);
+    await show(
+        tester,
+        LoginScreen(onLoggedIn: () {}, accounts: accounts));
+    await tester.tap(find.text(shared.shortId(_subject(_a))));
+    await tester.pumpAndSettle();
+    expect(node.active, _a);
+    expect(loggedIn, 1);
   });
 }

@@ -1,0 +1,190 @@
+import {
+  core,
+  deviceReleaseSource,
+  errorMessageFromResponse,
+  server,
+  signRequest,
+  type Store,
+} from '@tomic/react';
+import { appSourceOf, readSchema, schemaValue } from '@tomic/lib';
+import appFrameUrl from 'virtual:app-frame-url';
+import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
+import { appFrameDocument, newFrameNonce } from './appFrameDocument';
+import { hashAppCode } from './openedApps';
+
+/**
+ * How long after asking for a token its frame may still be loaded: a little
+ * less than the server's `TTL_MS` in `view_token.rs`.
+ */
+const TOKEN_MS = 4 * 60_000;
+
+/** One exact version of an app's code, and the frame that runs it. */
+export interface AppCode {
+  /** Of the code the frame will run. An older server does not send it. */
+  hash?: string;
+  /**
+   * The resource that holds the code, or for a package on a server the
+   * Installation, which pins it by hash.
+   */
+  resource: string;
+  /** The same for a drive app, whose code can change while it runs. */
+  script?: string;
+  src?: string;
+  srcDoc?: string;
+  /** The code itself, when `src` is this build's own frame, which waits for it. */
+  source?: string;
+  /** When `src` stops loading (ms, this device's clock). */
+  expiresAt?: number;
+}
+
+/** Why there is nothing to run. */
+export type NoAppCode = { problem: string } | { problem: null };
+
+/**
+ * Finds the code of `app` as it is now, without running any of it. A `problem`
+ * of null means that the app has no entry point.
+ */
+export async function loadAppCode(
+  store: Store,
+  app: string,
+  drive: string,
+  /** The store client a frame that comes with its code gets. */
+  client = VIEW_CLIENT_SOURCE,
+): Promise<AppCode | NoAppCode> {
+  const entrypoint = await entrypointOf(store, app, drive).catch(e => {
+    console.warn(/* @wc-ignore */ 'Could not read the entry point of', app, e);
+
+    return undefined;
+  });
+  if (!entrypoint) return { problem: null };
+
+  try {
+    // A drive app's source is an ordinary property that this device already
+    // has, so it runs from there: asking the server would download it again
+    // on every visit. A packaged one's code comes from the server, except on
+    // a drive that no server holds.
+    return entrypoint !== app || store.noServer || store.isUnhostedDrive(drive)
+      ? await localCode(store, app, drive, entrypoint, client)
+      : await servedCode(store, drive, entrypoint);
+  } catch (e) {
+    return { problem: (e as Error).message };
+  }
+}
+
+/**
+ * Which plugin renders `app`. Resolved here rather than by each caller: a
+ * table tab and an app page both need it, and two copies would drift.
+ */
+async function entrypointOf(
+  store: Store,
+  app: string,
+  drive: string,
+): Promise<string | undefined> {
+  const schema = await readSchema(store, drive);
+  const resource = await store.getResource(app);
+
+  // A packaged plugin's Installation is its own entry point: its code is
+  // the `ui.js` of the Release it pins, which every Installation of that
+  // Release shares, instead of a source string copied into the drive.
+  const classes = resource.get(core.properties.isA);
+  if (Array.isArray(classes) && classes.includes(server.classes.installation))
+    return app;
+
+  const value = await schemaValue(store, schema, resource, 'entrypoint');
+
+  return typeof value === 'string' ? value : undefined;
+}
+
+async function localCode(
+  store: Store,
+  app: string,
+  drive: string,
+  entrypoint: string,
+  client: string,
+): Promise<AppCode | NoAppCode> {
+  // An Installation's code is on its Release, a drive app's on its script.
+  const packaged = entrypoint === app;
+  const source = packaged
+    ? await deviceReleaseSource(store, app)
+    : await appSourceOf(store, drive, entrypoint);
+
+  if (source === undefined) {
+    return {
+      problem:
+        /* @wc-ignore */ 'This app has no source, so there is nothing to run.',
+    };
+  }
+
+  const release = packaged
+    ? (await store.getResource(app)).get(server.properties.release)
+    : undefined;
+  const code = {
+    hash: hashAppCode(source),
+    resource: typeof release === 'string' ? release : entrypoint,
+    script: packaged ? undefined : entrypoint,
+  };
+
+  if (!store.noServer) return { ...code, source, src: appFrameUrl };
+
+  return {
+    ...code,
+    srcDoc: appFrameDocument({
+      source,
+      client,
+      nonce: newFrameNonce(),
+    }),
+  };
+}
+
+/** Asks the server for a token, which admits only the code it had then. */
+async function servedCode(
+  store: Store,
+  drive: string,
+  plugin: string,
+): Promise<AppCode | NoAppCode> {
+  const agent = store.getAgent();
+
+  if (!agent) return { problem: 'Sign in to open this app.' };
+
+  const expiresAt = Date.now() + TOKEN_MS;
+  const url = `${store.getServerUrl()}/plugin-view-token`;
+  const payload = JSON.stringify({ drive, plugin });
+  const headers = await signRequest(
+    url,
+    agent,
+    {},
+    { method: 'POST', body: payload },
+  );
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: payload,
+  });
+
+  if (!response.ok) {
+    return {
+      problem: errorMessageFromResponse(await response.text(), response.status),
+    };
+  }
+
+  const { token, codeHash } = (await response.json()) as {
+    token: string;
+    codeHash?: unknown;
+  };
+  const query = new URLSearchParams({
+    drive,
+    plugin,
+    token,
+    format: 'html',
+    // Ask for the shell that talks over a private port. A server that
+    // predates it ignores this and serves the window shell.
+    transport: 'port',
+  });
+
+  return {
+    hash: typeof codeHash === 'string' && codeHash ? codeHash : undefined,
+    resource: plugin,
+    src: `${store.getServerUrl()}/plugin-ui?${query.toString()}`,
+    expiresAt,
+  };
+}

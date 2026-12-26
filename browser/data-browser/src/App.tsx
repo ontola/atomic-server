@@ -4,6 +4,12 @@ import { StoreContext, Store, enableLoro, Client } from '@tomic/react';
 import { isDev, isE2E } from './config';
 import { saveBeforeLeaving } from './helpers/saveBeforeLeaving';
 import { registerHandlers } from './handlers';
+import {
+  followAccountSwitches,
+  lockKeptAccounts,
+  realignNode,
+} from './helpers/accountSwitch';
+import { claimSignedOutSettings } from './helpers/agentSettings';
 import { getAgentFromIDB, saveAgentToIDB } from './helpers/agentStorage';
 import { shouldLock } from './helpers/deviceLock';
 import { registerCustomCreateActions } from './components/forms/NewForm/CustomCreateActions';
@@ -12,7 +18,11 @@ import { serverURLStorage } from './helpers/serverURLStorage';
 import { driveStorage } from './helpers/driveStorage';
 import { restoredDrive } from './helpers/homeDrive';
 import { embeddedNodeFetch } from './helpers/embeddedNodeFetch';
-import { getLocalServerOrigin, isRunningInTauri } from './helpers/tauri';
+import {
+  getAppServerUrl,
+  getLocalServerOrigin,
+  isRunningInTauri,
+} from './helpers/tauri';
 import {
   isOriginWithoutNode,
   originMayLackNode,
@@ -50,9 +60,7 @@ import { PerformanceProfiler, attachStoreToProfiler } from './helpers/profiler';
  *   server (e.g. `http://localhost:9883`). This is the only "dev edge case" —
  *   no hardcoded vite port lives in the app anymore.
  */
-const defaultServerUrl = isRunningInTauri()
-  ? getLocalServerOrigin()
-  : (import.meta.env.VITE_ATOMIC_SERVER_URL ?? window.location.origin);
+const defaultServerUrl = getAppServerUrl();
 
 // `?server=` on the entry URL (set by drive links once the app is served
 // from a fixed shared origin instead of the hosting node's own domain — see
@@ -141,6 +149,9 @@ const storedAgent = await getAgentFromIDB();
 // them back in.
 const locked = shouldLock(storedAgent?.subject);
 
+// Also when locked: they are this account's, not of who signs in next.
+if (storedAgent?.subject) claimSignedOutSettings(storedAgent.subject);
+
 if (locked) {
   // A locked identity must not restore and subscribe its private drive anonymously.
   driveStorage.set('');
@@ -156,6 +167,11 @@ const store = new Store({
   connect: !isOriginWithoutNode(serverUrl),
   requireOnlineWrites: isRunningInTauri(),
 });
+
+void realignNode();
+// Before anything renders: the lock's clocks start again with the first screen.
+void lockKeptAccounts(store, locked ? 'all' : undefined);
+followAccountSwitches(store);
 
 // The server puts the opened resource in the page when anyone may read it.
 // First, so the drive can be adopted from it below without a request.
@@ -268,6 +284,10 @@ saveBeforeLeaving(store);
 import { startAppKeyRecovery } from './chunks/AppPage/appKeyHandover';
 const stopAppKeyRecovery = startAppKeyRecovery(store);
 if (import.meta.hot) import.meta.hot.dispose(stopAppKeyRecovery);
+
+import { rememberSavedAppCode } from './chunks/AppPage/openedApps';
+const stopRememberingAppCode = rememberSavedAppCode(store);
+if (import.meta.hot) import.meta.hot.dispose(stopRememberingAppCode);
 
 // Make the Store available globally for debugging
 window.store = store;

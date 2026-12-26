@@ -226,7 +226,7 @@ const SelectableResult: React.FC<SelectableResultProps> = ({
   return (
     <div ref={ref}>
       <ResourceCard
-        searchQuery={query}
+        searchQuery={query ?? ''}
         initialInView={initialInView}
         subject={subject}
         key={subject}

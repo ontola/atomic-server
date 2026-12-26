@@ -74,6 +74,8 @@ test.describe('sync page devices', () => {
           : answer(401);
       }
 
+      if (path === '/api/agent-link') return answer(200, null);
+
       if (path === '/api/auth/providers')
         return answer(200, { google: true, apple: false, github: false });
 
@@ -133,7 +135,9 @@ test.describe('sync page devices', () => {
     // secret, so only the apps offer it.
     await expect(dialog.locator('[data-test="secret-sign-in"]')).toHaveCount(0);
     const browserTab = page.context().waitForEvent('page');
-    await dialog.getByRole('button', { name: 'Google', exact: true }).click();
+    await dialog
+      .getByRole('button', { name: `Sign in with 127.0.0.1:${port}` })
+      .click();
     await (await browserTab).close();
     await expect(dialog.getByTestId('link-user-code')).toContainText(
       'ABCD-EFGH',
@@ -195,7 +199,10 @@ test.describe('sync page devices', () => {
         ? accountConnected
           ? route.fulfill({ json: { email: 'sync-account@example.com' } })
           : route.fulfill({ status: 204 })
-        : route.fulfill({ json: [] });
+        : // An account without an identity: no backup and no link.
+          path === '/api/recovery-secret'
+          ? route.fulfill({ status: 204 })
+          : route.fulfill({ json: path === '/api/agent-link' ? null : [] });
     });
     await gotoAccount(page);
     await expect.poll(() => managedInfoRequests).toBeGreaterThan(0);

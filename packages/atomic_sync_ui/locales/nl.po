@@ -7,14 +7,1164 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received {received}, sent {sent}"
+msgstr "{received} ontvangen, {sent} verstuurd"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "1 resource received"
+msgstr "1 item ontvangen"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "{n} resources received"
+msgstr "{n} items ontvangen"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "1 resource sent"
+msgstr "1 item verstuurd"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "{n} resources sent"
+msgstr "{n} items verstuurd"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Already in sync"
+msgstr "Al gesynchroniseerd"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Nothing to sync"
+msgstr "Niets om te synchroniseren"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Synced: sent {sent}, received {received}"
+msgstr "Gesynchroniseerd: {sent} verstuurd, {received} ontvangen"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Sent 1 resource"
+msgstr "1 item verstuurd"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Sent {sent} resources"
+msgstr "{sent} items verstuurd"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received 1 resource"
+msgstr "1 item ontvangen"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received {received} resources"
+msgstr "{received} items ontvangen"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Synced with {name}: sent {sent}, received {received}"
+msgstr "Gesynchroniseerd met {name}: {sent} verstuurd, {received} ontvangen"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Sent 1 resource with {name}"
+msgstr "1 item verstuurd naar {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Sent {sent} resources with {name}"
+msgstr "{sent} items verstuurd naar {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received 1 resource with {name}"
+msgstr "1 item ontvangen van {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Received {received} resources with {name}"
+msgstr "{received} items ontvangen van {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Already in sync with {name}"
+msgstr "Al gesynchroniseerd met {name}"
+
+#: ../../../flutter/lib/atomic/atomic_client.dart
+msgid "Nothing to sync with {name}"
+msgstr "Niets te synchroniseren met {name}"
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "On a device or browser that is signed in, open Settings and copy your secret, then paste it here."
+msgstr "Open Instellingen op een apparaat of in een browser waar je bent ingelogd, kopieer daar je secret en plak hem hier."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "Paste your secret"
+msgstr "Plak je secret"
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is your agent ID, which is public. Signing in needs your secret, the long private code."
+msgstr "Dat is je account-ID, die is openbaar. Om in te loggen heb je je secret nodig: de lange code die alleen jij hebt."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is a link, not a secret."
+msgstr "Dat is een link, geen secret."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is an ID of a drive or resource, not your secret."
+msgstr "Dat is het ID van een drive of item, niet je secret."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is not a secret: it contains \"{character}\", which a secret never has."
+msgstr "Dat is geen secret: er staat \"{character}\" in, en dat komt in een secret nooit voor."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That secret looks cut off: part of it is missing. Copy the whole secret again and paste it here."
+msgstr "Die secret is niet compleet: er ontbreekt een stuk. Kopieer de hele secret opnieuw en plak hem hier."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is not a secret, or it was cut off when it was copied. Copy the whole secret again and paste it here."
+msgstr "Dat is geen secret, of er is bij het kopiëren een stuk weggevallen. Kopieer de hele secret opnieuw en plak hem hier."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That is not a secret."
+msgstr "Dat is geen secret."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That secret has no private key in it."
+msgstr "Er zit geen privésleutel in die secret."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That secret does not say which agent it belongs to."
+msgstr "In die secret staat niet bij welk account hij hoort."
+
+#: ../../../flutter/lib/atomic/secret_input.dart
+msgid "That secret is damaged: its private key is the wrong length. Copy the whole secret again and paste it here."
+msgstr "Die secret is beschadigd: de privésleutel heeft niet de juiste lengte. Kopieer de hele secret opnieuw en plak hem hier."
+
+#: ../../../flutter/lib/main.dart
+msgid "Link this account?"
+msgstr "Dit account koppelen?"
+
+#: ../../../flutter/lib/main.dart
+msgid "Use {address} as the linked account on this device?"
+msgstr "{address} gebruiken als gekoppeld account op dit apparaat?"
+
+#: ../../../flutter/lib/main.dart
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../../flutter/lib/screens/pair_screen.dart
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/remove_device_data.dart
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Cancel"
+msgstr "Annuleren"
+
+#: ../../../flutter/lib/main.dart
+msgid "Link account"
+msgstr "Account koppelen"
+
+#: ../../../flutter/lib/main.dart
+msgid "Signed in"
+msgstr "Ingelogd"
+
+#: ../../../flutter/lib/main.dart
+#: ../lib/src/error_texts.dart
+msgid "Could not sign in with the link"
+msgstr "Inloggen met de link is niet gelukt"
+
+#: ../../../flutter/lib/main.dart
+msgid "Couldn't sync right now. We'll keep trying."
+msgstr "Synchroniseren lukt nu niet. We blijven het proberen."
+
+#: ../../../flutter/lib/screens/account_list.dart
+#: ../lib/src/user_panel.dart
+msgid "Could not switch account"
+msgstr "Wisselen van account is niet gelukt"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "OpenRouter API key"
+msgstr "OpenRouter-API-sleutel"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Remove key"
+msgstr "Sleutel verwijderen"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "Save"
+msgstr "Opslaan"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Could not load"
+msgstr "Laden is niet gelukt"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "{left} of {total} this month"
+msgstr "{left} van {total} deze maand"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "{n} left"
+msgstr "{n} over"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "{n} used"
+msgstr "{n} gebruikt"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "{n} purchased"
+msgstr "{n} gekocht"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "resets {date}"
+msgstr "vernieuwt op {date}"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "offline, last known"
+msgstr "offline, laatst bekend"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "AI settings"
+msgstr "AI-instellingen"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "This chat"
+msgstr "Deze chat"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Used in this chat"
+msgstr "Gebruikt in deze chat"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Report this chat"
+msgstr "Deze chat melden"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Tell us what went wrong"
+msgstr "Vertel ons wat er misging"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "AI provider"
+msgstr "AI-aanbieder"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "atomic.place (included)"
+msgstr "atomic.place (inbegrepen)"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Your atomic.place account (not linked)"
+msgstr "Je atomic.place-account (niet gekoppeld)"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Your atomic.place account, paid with its credits"
+msgstr "Je atomic.place-account, betaald met de credits daarvan"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Your own OpenRouter key"
+msgstr "Je eigen OpenRouter-sleutel"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Add an API key"
+msgstr "Een API-sleutel toevoegen"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Key saved"
+msgstr "Sleutel opgeslagen"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Change or remove the key"
+msgstr "De sleutel wijzigen of verwijderen"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Credits"
+msgstr "Credits"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "AI credits"
+msgstr "AI-credits"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Refresh AI credits"
+msgstr "AI-credits vernieuwen"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Buy credits"
+msgstr "Credits kopen"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "AI usage"
+msgstr "AI-gebruik"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "Credits, models and chats this month"
+msgstr "Credits, modellen en chats van deze maand"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Chat"
+msgstr "Chat"
+
+#: ../../../flutter/lib/screens/ai_settings_screen.dart
+msgid "AI model"
+msgstr "AI-model"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Used this period"
+msgstr "Gebruikt in deze periode"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "{used} of {total} credits"
+msgstr "{used} van {total} credits"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "{n} credits"
+msgstr "{n} credits"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Left"
+msgstr "Over"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Purchased"
+msgstr "Gekocht"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "{n} credits left"
+msgstr "{n} credits over"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Resets"
+msgstr "Vernieuwt op"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Refresh"
+msgstr "Vernieuwen"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Usage per model and per chat is not available from your account provider."
+msgstr "Je accountaanbieder geeft geen gebruik per model en per chat."
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Models"
+msgstr "Modellen"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+msgid "Chats"
+msgstr "Chats"
+
+#: ../../../flutter/lib/screens/ai_usage_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "AI chat"
+msgstr "AI-chat"
+
+#: ../../../flutter/lib/screens/device_data_removed_screen.dart
+msgid "This device's data is removed"
+msgstr "De gegevens van dit apparaat zijn verwijderd"
+
+#: ../../../flutter/lib/screens/device_data_removed_screen.dart
+msgid "Close the app to finish. When you open it again, it starts as new."
+msgstr "Sluit de app om het af te ronden. Als je hem weer opent, begint hij als nieuw."
+
+#: ../../../flutter/lib/screens/device_data_removed_screen.dart
+msgid "Close the app in the app switcher to finish. When you open it again, it starts as new."
+msgstr "Sluit de app in de appkiezer om het af te ronden. Als je hem weer opent, begint hij als nieuw."
+
+#: ../../../flutter/lib/screens/device_data_removed_screen.dart
+msgid "Close the app"
+msgstr "App sluiten"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Profile"
+msgstr "Profiel"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Change photo"
+msgstr "Foto wijzigen"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Add photo"
+msgstr "Foto toevoegen"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Remove photo"
+msgstr "Foto verwijderen"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "Name"
+msgstr "Naam"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Description"
+msgstr "Beschrijving"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+msgid "Others see this name and description wherever you show up: in chats, comments and the history of what you edit."
+msgstr "Anderen zien deze naam en beschrijving overal waar jij te zien bent: in chats, bij reacties en in de geschiedenis van wat je bewerkt."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Looking for the server your drive lives on…"
+msgstr "Zoeken naar de server waar je drive op staat…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Looking for your devices…"
+msgstr "Zoeken naar je apparaten…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Synced, but your drive isn’t here yet. Try again."
+msgstr "Gesynchroniseerd, maar je drive is er nog niet. Probeer het opnieuw."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Couldn’t save your sign-in on this device; you’ll need to sign in again next time"
+msgstr "Je login kon niet op dit apparaat worden bewaard. De volgende keer moet je opnieuw inloggen."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Nothing to paste"
+msgstr "Niets om te plakken"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Enter your email address."
+msgstr "Vul je e-mailadres in."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Could not send the email. Try again."
+msgstr "De e-mail kon niet worden verstuurd. Probeer het opnieuw."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "Add account"
+msgstr "Account toevoegen"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Your data stays on this device.\nSync with others when you choose to."
+msgstr "Je gegevens blijven op dit apparaat.\nJe synchroniseert pas met anderen als jij dat wilt."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Get started"
+msgstr "Aan de slag"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/account/secret_sign_in.dart
+msgid "Sign in"
+msgstr "Inloggen"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Setting up your drive…"
+msgstr "Je drive wordt klaargezet…"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Making your identity and a drive to look around in."
+msgstr "We maken je identiteit en een drive om in rond te kijken."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Email address"
+msgstr "E-mailadres"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with email"
+msgstr "Inloggen met e-mail"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Resend email"
+msgstr "E-mail opnieuw versturen"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
+msgstr "Open op dit apparaat de link die naar {address} is gestuurd. Opent op Android de browser, kies dan Android-app openen."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with atomic.place"
+msgstr "Inloggen met atomic.place"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with a secret"
+msgstr "Inloggen met een secret"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Your secret"
+msgstr "Je secret"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Paste your secret to restore your identity."
+msgstr "Plak je secret om weer bij je account te komen."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Show"
+msgstr "Tonen"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Hide"
+msgstr "Verbergen"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Paste"
+msgstr "Plakken"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Drive not synced yet. Try again."
+msgstr "De drive is nog niet gesynchroniseerd. Probeer het opnieuw."
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Not a node ID"
+msgstr "Dit is geen node-ID"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Paste node ID"
+msgstr "Node-ID plakken"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/server_settings_section.dart
+msgid "Connect"
+msgstr "Verbinden"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "That is not a secret. A secret is the long code you saved when you made your identity; on a device that is signed in, Sync → Copy secret key gives it."
+msgstr "Dat is geen secret. Je secret is de lange code die je hebt opgeslagen toen je je account maakte. Op een apparaat waar je bent ingelogd vind je hem onder Synchronisatie → Secret kopiëren."
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Back"
+msgstr "Terug"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Syncing your drive…"
+msgstr "Je drive wordt gesynchroniseerd…"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../atomic_chat/lib/src/background_activity.dart
+#: ../lib/src/user_panel.dart
+msgid "Looking for your devices"
+msgstr "Zoekt naar je apparaten"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Searching the network and your account"
+msgstr "Zoeken in het netwerk en in je account"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Open Atomic on a device that has your drive and keep it on the same network."
+msgstr "Open Atomic op een apparaat waar je drive op staat en houd het op hetzelfde netwerk."
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/account/link_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Try again"
+msgstr "Opnieuw proberen"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+msgid "Pair with QR"
+msgstr "Koppelen met QR"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Details"
+msgstr "Details"
+
+#: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../lib/src/copyable_error.dart
+#: ../lib/src/error_snack.dart
+msgid "Copy"
+msgstr "Kopiëren"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Pair a device"
+msgstr "Een apparaat koppelen"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Pair"
+msgstr "Koppelen"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Done"
+msgstr "Klaar"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Retry"
+msgstr "Opnieuw proberen"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Unknown error"
+msgstr "Onbekende fout"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Pair Device"
+msgstr "Apparaat koppelen"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Show your QR or scan theirs"
+msgstr "Toon je QR-code of scan die van de ander"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Pair with {name}?"
+msgstr "Koppelen met {name}?"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "It can add its drive to this device."
+msgstr "Het kan zijn drive aan dit apparaat toevoegen."
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "It can read and change the drive on this device."
+msgstr "Het kan de drive op dit apparaat lezen en wijzigen."
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "It can read and change {drive}."
+msgstr "Het kan {drive} lezen en wijzigen."
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Only pair with a device that is yours. Check that its node ID starts with the same characters."
+msgstr "Koppel alleen met een apparaat dat van jou is. Controleer of het node-ID daar met dezelfde tekens begint."
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+#: ../lib/src/drive_sync_status.dart
+msgid "Connecting to {name}"
+msgstr "Verbinden met {name}"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "device"
+msgstr "apparaat"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Paired with {name}"
+msgstr "Gekoppeld met {name}"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Connection Failed"
+msgstr "Verbinden mislukt"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Copy error"
+msgstr "Fout kopiëren"
+
+#: ../../../flutter/lib/screens/pair_screen.dart
+msgid "Error copied"
+msgstr "Fout gekopieerd"
+
+#: ../../../flutter/lib/screens/scanner_frame.dart
+msgid "Switch camera"
+msgstr "Andere camera"
+
+#: ../../../flutter/lib/screens/scanner_frame.dart
+msgid "Torch"
+msgstr "Zaklamp"
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "The app could not start"
+msgstr "De app kon niet starten"
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "Removing this device's data is not finished: some of it is still here."
+msgstr "Het verwijderen van de gegevens van dit apparaat is niet klaar: er staat nog iets."
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "Nothing was changed or deleted."
+msgstr "Er is niets gewijzigd of verwijderd."
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "Try again, or restart the app. If this keeps happening, copy the details and send them to us."
+msgstr "Probeer het opnieuw of start de app opnieuw. Blijft dit gebeuren, kopieer dan de details en stuur ze naar ons."
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+#: ../../atomic_chat/lib/src/markdown_view.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+#: ../lib/src/copyable_error.dart
+#: ../lib/src/remove_device_data.dart
+msgid "Copied"
+msgstr "Gekopieerd"
+
+#: ../../../flutter/lib/screens/startup_failed_screen.dart
+msgid "Copy details"
+msgstr "Details kopiëren"
+
+#: ../../../flutter/lib/screens/startup_screen.dart
+msgid "Preparing your data…"
+msgstr "Je gegevens worden klaargezet…"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Could not share the file"
+msgstr "Kon het bestand niet delen"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Your local data was repaired"
+msgstr "Je lokale gegevens zijn hersteld"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Your local data could not be opened"
+msgstr "Je lokale gegevens konden niet worden geopend"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "The app was closed while it was saving, and the data on this device was damaged. It has been repaired; the last changes before the app closed may be missing. Changes that reached a server or a paired device come back when they sync."
+msgstr "De app werd gesloten terwijl hij aan het opslaan was, waardoor de gegevens op dit apparaat beschadigd raakten. Ze zijn hersteld; de laatste wijzigingen van voor het sluiten ontbreken misschien. Wijzigingen die al op een server of gekoppeld apparaat stonden, komen terug bij het synchroniseren."
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "The app was closed while it was saving, and the data on this device was damaged beyond repair. The app starts with an empty local copy. Your identity is kept, so you stay signed in, and your drives come back from your server or paired devices when they sync. Anything that only existed on this device is in the damaged file, which is kept."
+msgstr "De app werd gesloten terwijl hij aan het opslaan was, waardoor de gegevens op dit apparaat onherstelbaar beschadigd raakten. De app begint met een lege lokale kopie. Je identiteit is bewaard, dus je blijft ingelogd, en je drives komen bij het synchroniseren terug van je server of gekoppelde apparaten. Wat alleen op dit apparaat stond, zit in het beschadigde bestand. Dat is bewaard."
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+#: ../lib/src/remove_device_data.dart
+msgid "Continue"
+msgstr "Doorgaan"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Start fresh"
+msgstr "Opnieuw beginnen"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Share the damaged file"
+msgstr "Het beschadigde bestand delen"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Kept at {path}"
+msgstr "Bewaard in {path}"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "The app could not open its local data"
+msgstr "De app kon de lokale gegevens niet openen"
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "The app isn't allowed to write its data folder. Nothing was changed or deleted. Check the folder's permissions, then try again."
+msgstr "De app mag niet in zijn gegevensmap schrijven. Er is niets gewijzigd of verwijderd. Controleer de rechten van de map en probeer het opnieuw."
+
+#: ../../../flutter/lib/screens/store_recovery_screen.dart
+msgid "Nothing was changed or deleted. This can happen when the device is out of storage. Free some space and try again, or restart the app."
+msgstr "Er is niets gewijzigd of verwijderd. Dit kan gebeuren als de opslag van het apparaat vol is. Maak ruimte vrij en probeer het opnieuw, of start de app opnieuw."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Sync problem"
+msgstr "Synchronisatieprobleem"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Background activity"
+msgstr "Activiteit op de achtergrond"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Error"
+msgstr "Fout"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Sync in the background"
+msgstr "Synchroniseren op de achtergrond"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Keeps this device up to date when the app is closed. Your phone decides when it runs."
+msgstr "Houdt dit apparaat bij als de app dicht is. Je telefoon bepaalt wanneer dat gebeurt."
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Could not open the browser"
+msgstr "Kon de browser niet openen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "You"
+msgstr "Jij"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Settings"
+msgstr "Instellingen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/this_device_card.dart
+msgid "Storage"
+msgstr "Opslag"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/user_panel.dart
+msgid "User"
+msgstr "Gebruiker"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+msgid "Send feedback"
+msgstr "Feedback verzenden"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Privacy"
+msgstr "Privacy"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/blocked_people_screen.dart
+msgid "Blocked people"
+msgstr "Geblokkeerde personen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Remove this device's data"
+msgstr "Gegevens van dit apparaat verwijderen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Provider, credits, model and usage"
+msgstr "Aanbieder, credits, model en gebruik"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Could not link the account"
+msgstr "Kon het account niet koppelen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account_row.dart
+msgid "Account"
+msgstr "Account"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Could not read your account"
+msgstr "Kon je account niet lezen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Status unavailable"
+msgstr "Status niet beschikbaar"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Off for {drive}"
+msgstr "Uit voor {drive}"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Manage in the portal"
+msgstr "Beheren in het portaal"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Unlink this device"
+msgstr "Dit apparaat ontkoppelen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Delete account"
+msgstr "Account verwijderen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "On"
+msgstr "Aan"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "last backup {ago}"
+msgstr "laatste back-up {ago}"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "1 resource"
+msgstr "1 item"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/tool_step.dart
+#: ../lib/src/server_settings_section.dart
+msgid "{n} resources"
+msgstr "{n} items"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Link your account"
+msgstr "Je account koppelen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+msgid "Show Cloud Vault and Cloud Server from {provider}"
+msgstr "Cloud Vault en Cloud Server van {provider} tonen"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "and"
+msgstr "en"
+
+#: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Added to your account: {names}."
+msgstr "Toegevoegd aan je account: {names}."
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Check your email"
+msgstr "Bekijk je e-mail"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Check your email and open the link. Your drives and documents stay as they are."
+msgstr "Open de link in je e-mail. Je drives en documenten blijven zoals ze zijn."
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Change email"
+msgstr "E-mailadres wijzigen"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Resend"
+msgstr "Opnieuw versturen"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/account/delete_account_dialog.dart
+#: ../lib/src/user_panel.dart
+msgid "Close"
+msgstr "Sluiten"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Your atomic.place account"
+msgstr "Je atomic.place-account"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Enter its email. We mail you a link that signs this device in, or creates the account if you have none."
+msgstr "Vul het e-mailadres in. We mailen je een link waarmee dit apparaat wordt ingelogd. Heb je nog geen account, dan maken we het aan."
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Your email address"
+msgstr "Je e-mailadres"
+
+#: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
+msgid "Send link"
+msgstr "Link versturen"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "1 credit"
+msgstr "1 credit"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "{input} in, {output} out"
+msgstr "{input} in, {output} uit"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "1 request"
+msgstr "1 verzoek"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "{n} requests"
+msgstr "{n} verzoeken"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "All models"
+msgstr "Alle modellen"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "Search models"
+msgstr "Modellen zoeken"
+
+#: ../../atomic_chat/lib/src/ai_usage.dart
+msgid "Could not load the models."
+msgstr "Kon de modellen niet laden."
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Menu"
+msgstr "Menu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Close sidebar"
+msgstr "Zijbalk sluiten"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Menu sections"
+msgstr "Menuonderdelen"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "hidden"
+msgstr "verborgen"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Search"
+msgstr "Zoeken"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "New"
+msgstr "Nieuw"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../lib/src/user_panel.dart
+msgid "New drive"
+msgstr "Nieuwe drive"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New chat room"
+msgstr "Nieuwe chatroom"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New task"
+msgstr "Nieuwe taak"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "AI voice"
+msgstr "AI-gesprek"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Document"
+msgstr "Document"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Other…"
+msgstr "Anders…"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Profile menu"
+msgstr "Profielmenu"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "View profile"
+msgstr "Profiel bekijken"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "Switch account"
+msgstr "Wissel van account"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "All drives"
+msgstr "Alle drives"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+#: ../lib/src/strings.dart
+msgid "Untitled drive"
+msgstr "Drive zonder naam"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "AI chats"
+msgstr "AI-chats"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Messages"
+msgstr "Berichten"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Show mine"
+msgstr "Mijn wijzigingen tonen"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Show list"
+msgstr "Lijst tonen"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Hide list"
+msgstr "Lijst verbergen"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Show sidebar (⌘B)"
+msgstr "Zijbalk tonen (⌘B)"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Show sidebar (Ctrl+B)"
+msgstr "Zijbalk tonen (Ctrl+B)"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+msgid "Activity"
+msgstr "Activiteit"
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Nothing yet: what you and others change in your drives shows up here."
+msgstr "Nog niets: wat jij en anderen in je drives wijzigen, zie je hier."
+
+#: ../../atomic_chat/lib/src/app_shell.dart
+msgid "Nothing yet: what others change in your drives shows up here. \"Show mine\" adds your own changes."
+msgstr "Nog niets: wat anderen in je drives wijzigen, zie je hier. Met \"Mijn wijzigingen tonen\" komt jouw werk erbij."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "This AI can't see images."
+msgstr "Deze AI kan geen afbeeldingen zien."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "{name} is too large."
+msgstr "{name} is te groot."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Can't read {name}: the AI reads text files and images."
+msgstr "Kan {name} niet lezen: de AI leest tekstbestanden en afbeeldingen."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "{name} is too large (at most 200 KB of text)."
+msgstr "{name} is te groot (hooguit 200 KB tekst)."
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Not available in this app yet"
+msgstr "Nog niet beschikbaar in deze app"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "The included AI reads text only"
+msgstr "De inbegrepen AI leest alleen tekst"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Photo library"
+msgstr "Fotobibliotheek"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Camera"
+msgstr "Camera"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "File"
+msgstr "Bestand"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "From my drive"
+msgstr "Uit mijn drive"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Untitled"
+msgstr "Naamloos"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Recent"
+msgstr "Recent"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Nothing found"
+msgstr "Niets gevonden"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Search your drives"
+msgstr "Zoeken in je drives"
+
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Remove {name}"
+msgstr "{name} verwijderen"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "Loading pictures"
+msgstr "Afbeeldingen laden"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "Catching up on activity"
+msgstr "Activiteit bijwerken"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "Uploading"
+msgstr "Uploaden"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "syncing"
+msgstr "synchroniseert"
+
+#: ../../atomic_chat/lib/src/background_activity.dart
+msgid "sync problem"
+msgstr "synchronisatieprobleem"
+
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "That did not work"
 msgstr "Dat is niet gelukt"
-
-#: ../../atomic_chat/lib/src/blocked_people_screen.dart
-msgid "Blocked people"
-msgstr "Geblokkeerde personen"
 
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 msgid "You have not blocked anyone. Press and hold a message to block who wrote it."
@@ -25,6 +1175,8 @@ msgid "What they write is hidden and they send you no notifications. Only you ca
 msgstr "Wat zij schrijven is verborgen en je krijgt geen meldingen van hen. Alleen jij kunt deze lijst zien."
 
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/conversation_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Unknown member"
 msgstr "Onbekend lid"
@@ -32,6 +1184,127 @@ msgstr "Onbekend lid"
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 msgid "Unblock"
 msgstr "Deblokkeren"
+
+#: ../../atomic_chat/lib/src/chat_bubbles.dart
+#: ../../atomic_chat/lib/src/feedback_dialog.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Send"
+msgstr "Verzenden"
+
+#: ../../atomic_chat/lib/src/chat_bubbles.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Message"
+msgstr "Bericht"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Rename chat"
+msgstr "Chat hernoemen"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Couldn't rename"
+msgstr "Hernoemen is niet gelukt"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Couldn't send"
+msgstr "Versturen is niet gelukt"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Notes"
+msgstr "Notities"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "{n} members"
+msgstr "{n} leden"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Chat room"
+msgstr "Chatroom"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "No messages yet"
+msgstr "Nog geen berichten"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Viewing {title}"
+msgstr "Bekijkt {title}"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "{name} is viewing {title}"
+msgstr "{name} bekijkt {title}"
+
+#: ../../atomic_chat/lib/src/chat_room_screen.dart
+msgid "Join call"
+msgstr "Deelnemen aan gesprek"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Nothing used yet"
+msgstr "Nog niets gebruikt"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not load the usage: {why}"
+msgstr "Het verbruik kon niet worden geladen: {why}"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Jan"
+msgstr "jan"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Feb"
+msgstr "feb"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Mar"
+msgstr "mrt"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Apr"
+msgstr "apr"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "May"
+msgstr "mei"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Jun"
+msgstr "jun"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Jul"
+msgstr "jul"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Aug"
+msgstr "aug"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Sep"
+msgstr "sep"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Oct"
+msgstr "okt"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Nov"
+msgstr "nov"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Dec"
+msgstr "dec"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Today"
+msgstr "Vandaag"
+
+#: ../../atomic_chat/lib/src/chat_window.dart
+msgid "Yesterday"
+msgstr "Gisteren"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Could not add the practice tasks"
@@ -46,12 +1319,65 @@ msgid "Add practice tasks"
 msgstr "Oefentaken toevoegen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Untitled"
-msgstr "Naamloos"
+msgid "No notifications"
+msgstr "Geen meldingen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No favorites yet"
+msgstr "Nog geen favorieten"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Syncing drives…"
+msgstr "Drives synchroniseren…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Loading drives…"
+msgstr "Drives laden…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Untitled chat"
+msgstr "Naamloze chat"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
 msgstr "Markeer als afgerond"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reassign"
+msgstr "Opnieuw toewijzen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Subtasks"
+msgstr "Subtaken"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Reopen"
+msgstr "Heropenen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skip this time"
+msgstr "Deze keer overslaan"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Tomorrow"
+msgstr "Morgen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "1 day later"
+msgstr "1 dag later"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Skipped"
+msgstr "Overgeslagen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Moved to {date}"
+msgstr "Verplaatst naar {date}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Ongedaan maken"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
@@ -64,22 +1390,30 @@ msgid "Start task timer"
 msgstr "Taaktimer starten"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/user_panel.dart
-msgid "Try again"
-msgstr "Opnieuw proberen"
+#: ../../atomic_chat/lib/src/my_tasks.dart
+msgid "Add subtask"
+msgstr "Subtaak toevoegen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No open tasks assigned to you"
 msgstr "Er zijn geen open taken aan jou toegewezen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "No favorites yet"
-msgstr "Nog geen favorieten"
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "No drives yet"
+msgstr "Nog geen drives"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "No messages yet"
-msgstr "Nog geen berichten"
+msgid "Nothing changed yet"
+msgstr "Nog niets gewijzigd"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No activity from others yet"
+msgstr "Nog geen activiteit van anderen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "No chats yet"
+msgstr "Nog geen chats"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Nothing has been shared with you yet."
@@ -93,13 +1427,134 @@ msgstr "Nog geen ontologieën"
 msgid "Discover apps"
 msgstr "Apps ontdekken"
 
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Expand {section}"
+msgstr "{section} uitklappen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Collapse {section}"
+msgstr "{section} inklappen"
+
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Conversation"
+msgstr "Gesprek"
+
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 msgid "Report or block"
 msgstr "Melden of blokkeren"
 
-#: ../../atomic_chat/lib/src/feedback_dialog.dart
-msgid "Send feedback"
-msgstr "Feedback verzenden"
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "Direct message"
+msgstr "Direct bericht"
+
+#: ../../atomic_chat/lib/src/conversation_screen.dart
+msgid "This message can't be opened"
+msgstr "Dit bericht kan niet worden geopend"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "List all drives"
+msgstr "Alle drives tonen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Search drives"
+msgstr "Drives zoeken"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/home_sections.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "Drives"
+msgstr "Drives"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/this_device_card.dart
+#: ../lib/src/user_panel.dart
+msgid "Drive"
+msgstr "Drive"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Open drive {name}"
+msgstr "Drive {name} openen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Switch drive"
+msgstr "Van drive wisselen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Remove from list?"
+msgstr "Uit de lijst halen?"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Remove “{name}” from your drive list? The drive and its contents will stay intact."
+msgstr "“{name}” uit je lijst met drives halen? De drive en alles wat erin staat blijven bestaan."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Remove from list"
+msgstr "Uit de lijst halen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Couldn’t remove “{name}” from the list."
+msgstr "Kon “{name}” niet uit de lijst halen."
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Current drive, {name}"
+msgstr "Huidige drive, {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Switch to {name}"
+msgstr "Wisselen naar {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Removing drive"
+msgstr "Drive weghalen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Actions for {name}"
+msgstr "Acties voor {name}"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Open drive"
+msgstr "Drive openen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Remove from list…"
+msgstr "Uit de lijst halen…"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Clear search"
+msgstr "Zoekopdracht wissen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "No drives match"
+msgstr "Geen drives gevonden"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Collapse"
+msgstr "Inklappen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Expand"
+msgstr "Uitklappen"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Could not move"
+msgstr "Verplaatsen is niet gelukt"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+#: ../lib/src/peer_details_sheet.dart
+#: ../lib/src/user_panel.dart
+msgid "Syncing…"
+msgstr "Synchroniseren…"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Loading…"
+msgstr "Laden…"
+
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Nothing here yet"
+msgstr "Nog niets hier"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
@@ -119,22 +1574,12 @@ msgstr "Je feedback kon niet worden verzonden. Je tekst staat er nog; probeer he
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
-msgid "Send"
-msgstr "Verzenden"
-
-#: ../../atomic_chat/lib/src/feedback_dialog.dart
-#: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Sending"
 msgstr "Verzenden"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Feedback"
 msgstr "Feedback"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
-#: ../lib/src/peer_details_sheet.dart
-msgid "Drives"
-msgstr "Drives"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
 msgid "Notifications"
@@ -145,24 +1590,12 @@ msgid "My tasks"
 msgstr "Mijn taken"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
-msgid "Activity"
-msgstr "Activiteit"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
-msgid "Messages"
-msgstr "Berichten"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
 msgid "Favorites"
 msgstr "Favorieten"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
 msgid "Shared with me"
 msgstr "Met mij gedeeld"
-
-#: ../../atomic_chat/lib/src/home_sections.dart
-msgid "AI chats"
-msgstr "AI-chats"
 
 #: ../../atomic_chat/lib/src/home_sections.dart
 msgid "Ontologies"
@@ -172,27 +1605,116 @@ msgstr "Ontologieën"
 msgid "Apps"
 msgstr "Apps"
 
-#: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Today"
-msgstr "Vandaag"
+#: ../../atomic_chat/lib/src/home_sections_dialog.dart
+msgid "Reset to default"
+msgstr "Standaard herstellen"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Dutch"
+msgstr "Nederlands"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "English"
+msgstr "Engels"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "German"
+msgstr "Duits"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "French"
+msgstr "Frans"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Spanish"
+msgstr "Spaans"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Italian"
+msgstr "Italiaans"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Portuguese"
+msgstr "Portugees"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Turkish"
+msgstr "Turks"
+
+#: ../../atomic_chat/lib/src/hosted_voice.dart
+msgid "Arabic"
+msgstr "Arabisch"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Live meeting"
+msgstr "Live vergadering"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Open"
+msgstr "Openen"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Join"
+msgstr "Deelnemen"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Following"
+msgstr "Je volgt mee"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Following {name}"
+msgstr "Je volgt {name}"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "You are leading the meeting"
+msgstr "Jij leidt de vergadering"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "In a meeting"
+msgstr "In een vergadering"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Stop following"
+msgstr "Stoppen met volgen"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+msgid "Stop leading"
+msgstr "Stoppen met leiden"
+
+#: ../../atomic_chat/lib/src/live_meeting_banner.dart
+#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
+msgid "Leave call"
+msgstr "Gesprek verlaten"
+
+#: ../../atomic_chat/lib/src/markdown_view.dart
+#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
+msgid "Copy code"
+msgstr "Code kopiëren"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
-msgid "Tomorrow"
-msgstr "Morgen"
+msgid "{done} of {total} subtasks done"
+msgstr "{done} van {total} subtaken klaar"
 
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Resume task timer"
 msgstr "Taaktimer hervatten"
 
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+msgid "New document"
+msgstr "Nieuw document"
+
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+msgid "No drive to create it in."
+msgstr "Er is geen drive om het in te maken."
+
+#: ../../atomic_chat/lib/src/new_document_sheet.dart
+msgid "Create"
+msgstr "Maken"
+
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Copy message"
 msgstr "Bericht kopiëren"
-
-#: ../../atomic_chat/lib/src/people_actions.dart
-#: ../lib/src/copyable_error.dart
-#: ../lib/src/remove_device_data.dart
-msgid "Copied"
-msgstr "Gekopieerd"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Report {name}"
@@ -221,16 +1743,6 @@ msgstr "{name} blokkeren?"
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Your direct messages with them leave your lists, what they write in chats is hidden, and you get no notifications about them. They are not told. They can still write where you both have access. You can unblock them on the User page, under Blocked people."
 msgstr "Jullie directe berichten verdwijnen uit je lijsten, wat deze persoon in chats schrijft is verborgen en je krijgt er geen meldingen over. De persoon krijgt hier geen bericht van en kan nog steeds schrijven waar jullie allebei toegang hebben. Deblokkeren kan op de gebruikerspagina, onder Geblokkeerde personen."
-
-#: ../../atomic_chat/lib/src/people_actions.dart
-#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
-#: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/remove_device_data.dart
-#: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Cancel"
-msgstr "Annuleren"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Block"
@@ -289,9 +1801,13 @@ msgstr "Iets anders"
 msgid "Message from a blocked person"
 msgstr "Bericht van een geblokkeerd persoon"
 
-#: ../../atomic_chat/lib/src/people_actions.dart
-msgid "Show"
-msgstr "Tonen"
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Someone"
+msgstr "Iemand"
+
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Follow"
+msgstr "Volgen"
 
 #: ../../atomic_chat/lib/src/report_chat_dialog.dart
 msgid "Report AI chat"
@@ -329,6 +1845,91 @@ msgstr "Chattekst (aan te passen)"
 msgid "{count} earlier messages were omitted to fit the report. The most recent messages are included."
 msgstr "{count} eerdere berichten zijn weggelaten omdat ze niet in de melding passen. De nieuwste berichten staan erin."
 
+#: ../../atomic_chat/lib/src/resource_chrome.dart
+msgid "More"
+msgstr "Meer"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Table"
+msgstr "Tabel"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Folder"
+msgstr "Map"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Meeting"
+msgstr "Vergadering"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Canvas"
+msgstr "Canvas"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Bookmark"
+msgstr "Bladwijzer"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Dashboard"
+msgstr "Dashboard"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Tag"
+msgstr "Tag"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Class"
+msgstr "Klasse"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Property"
+msgstr "Eigenschap"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Ontology"
+msgstr "Ontologie"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Form field"
+msgstr "Formulierveld"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Form"
+msgstr "Formulier"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Article"
+msgstr "Artikel"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "Agent"
+msgstr "Account"
+
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "Not done"
+msgstr "Niet klaar"
+
+#: ../../atomic_chat/lib/src/resource_view.dart
+msgid "Could not open this"
+msgstr "Dit openen is niet gelukt"
+
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "Scroll to newest"
+msgstr "Naar het nieuwste bericht"
+
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "1 new message"
+msgstr "1 nieuw bericht"
+
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "{n} new messages"
+msgstr "{n} nieuwe berichten"
+
+#: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
+msgid "{n} new"
+msgstr "{n} nieuw"
+
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Email for a reply (optional)"
 msgstr "E-mailadres voor een antwoord (optioneel)"
@@ -342,15 +1943,293 @@ msgid "Report copied to clipboard."
 msgstr "Melding naar klembord gekopieerd."
 
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/account/delete_account_dialog.dart
-#: ../lib/src/user_panel.dart
-msgid "Close"
-msgstr "Sluiten"
-
-#: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Copy report"
 msgstr "Melding kopiëren"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Running a script"
+msgstr "Script uitvoeren"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Ran a script"
+msgstr "Script uitgevoerd"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searching your drives"
+msgstr "Zoeken in je drives"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searched your drives"
+msgstr "Gezocht in je drives"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searching your drives for “{query}”"
+msgstr "Zoeken naar “{query}” in je drives"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searched your drives for “{query}”"
+msgstr "Gezocht naar “{query}” in je drives"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Querying your data"
+msgstr "Gegevens opvragen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Queried your data"
+msgstr "Gegevens opgevraagd"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading {name}"
+msgstr "{name} lezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read {name}"
+msgstr "{name} gelezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading {n} resources"
+msgstr "{n} items lezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read {n} resources"
+msgstr "{n} items gelezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading a resource"
+msgstr "Een item lezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read a resource"
+msgstr "Een item gelezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading a file"
+msgstr "Bestand lezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read a file"
+msgstr "Bestand gelezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searching online"
+msgstr "Online zoeken"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searched online"
+msgstr "Online gezocht"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading a web page"
+msgstr "Webpagina lezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read a web page"
+msgstr "Webpagina gelezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Editing a resource"
+msgstr "Een item bewerken"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Edited a resource"
+msgstr "Een item bewerkt"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Reading schema"
+msgstr "Schema lezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Searching schemas"
+msgstr "Schema's zoeken"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Saving schema"
+msgstr "Schema opslaan"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "a resource"
+msgstr "een item"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Creating {name}"
+msgstr "{name} maken"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Created {name}"
+msgstr "{name} gemaakt"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Creating table"
+msgstr "Tabel maken"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Created table"
+msgstr "Tabel gemaakt"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Creating table {name}"
+msgstr "Tabel {name} maken"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Created table {name}"
+msgstr "Tabel {name} gemaakt"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Loading skill"
+msgstr "Skill laden"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Loading skill: {name}"
+msgstr "Skill laden: {name}"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Deleting a resource"
+msgstr "Een item verwijderen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Deleted a resource"
+msgstr "Een item verwijderd"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Toggling favorite"
+msgstr "Favoriet wijzigen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Opening a resource"
+msgstr "Een item openen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Opening share settings"
+msgstr "Deelinstellingen openen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Opening history"
+msgstr "Geschiedenis openen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Using tool {name}"
+msgstr "Tool {name} gebruiken"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Used tool {name}"
+msgstr "Tool {name} gebruikt"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Failed"
+msgstr "Mislukt"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "No results"
+msgstr "Geen resultaten"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "1 result"
+msgstr "1 resultaat"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "{n} results"
+msgstr "{n} resultaten"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Read 1 resource"
+msgstr "1 item gelezen"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "running"
+msgstr "bezig"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "failed"
+msgstr "mislukt"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "done"
+msgstr "klaar"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Tool: {name}"
+msgstr "Tool: {name}"
+
+#: ../../atomic_chat/lib/src/tool_step.dart
+msgid "Thinking"
+msgstr "Nadenken"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Auto-detect"
+msgstr "Automatisch herkennen"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Suggested"
+msgstr "Voorgesteld"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "All languages"
+msgstr "Alle talen"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "System default"
+msgstr "Systeemstandaard"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Voice input"
+msgstr "Spraakinvoer"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Your OpenRouter key"
+msgstr "Je OpenRouter-sleutel"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "atomic.place account"
+msgstr "atomic.place-account"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Checking…"
+msgstr "Controleren…"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Checking your account…"
+msgstr "Je account wordt gecontroleerd…"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Gemini, any language, billed to your key"
+msgstr "Gemini, elke taal, op rekening van je sleutel"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Whisper, any language, uses credits"
+msgstr "Whisper, elke taal, kost credits"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Not available"
+msgstr "Niet beschikbaar"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+#: ../lib/src/this_device_card.dart
+msgid "This device"
+msgstr "Dit apparaat"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Apple speech recognition, free, live words"
+msgstr "Spraakherkenning van Apple, gratis, woorden meteen in beeld"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Google speech recognition, free, live words"
+msgstr "Spraakherkenning van Google, gratis, woorden meteen in beeld"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Language"
+msgstr "Taal"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Auto-detect, Whisper recognises it by itself"
+msgstr "Automatisch, Whisper herkent de taal zelf"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "Search language"
+msgstr "Taal zoeken"
+
+#: ../../atomic_chat/lib/src/voice_settings.dart
+msgid "No languages available."
+msgstr "Geen talen beschikbaar."
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"
@@ -364,15 +2243,6 @@ msgstr "Gesprek verkleinen"
 msgid "Full screen"
 msgstr "Volledig scherm"
 
-#: ../../atomic_embed/lib/src/meeting_call_overlay.dart
-msgid "Leave call"
-msgstr "Gesprek verlaten"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-#: ../lib/src/user_panel.dart
-msgid "Account"
-msgstr "Account"
-
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You are signed out."
 msgstr "Je bent uitgelogd."
@@ -382,20 +2252,8 @@ msgid "Could not open the browser."
 msgstr "Kon de browser niet openen."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "and"
-msgstr "en"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Untitled drive"
-msgstr "Drive zonder naam"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "You are signed in."
 msgstr "Je bent ingelogd."
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Added to your account: {names}."
-msgstr "Toegevoegd aan je account: {names}."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Your drive is not on this device yet. Connect to a server or add a device to get it."
@@ -454,16 +2312,102 @@ msgid "Type this code on your other device, or scan it, to sync without a server
 msgstr "Typ deze code op je andere apparaat, of scan hem, om zonder server te synchroniseren."
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
-msgid "Copy code"
-msgstr "Code kopiëren"
-
-#: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Code from another device"
 msgstr "Code van een ander apparaat"
 
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 msgid "Add device"
 msgstr "Apparaat toevoegen"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off on this device"
+msgstr "Uit op dit apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up this drive from this device"
+msgstr "Back-up van deze drive maken vanaf dit apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Back up now"
+msgstr "Nu een back-up maken"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Send files only on wifi"
+msgstr "Bestanden alleen via wifi versturen"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Other changes also use mobile data."
+msgstr "Andere wijzigingen gaan ook via mobiele data."
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Last backup: {ago}"
+msgstr "Laatste back-up: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Switched off on another device"
+msgstr "Uitgezet op een ander apparaat"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off"
+msgstr "Uit"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Paused: sign in to your account again"
+msgstr "Gepauzeerd: log opnieuw in op je account"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Off: the linked account belongs to someone else"
+msgstr "Uit: het gekoppelde account is van iemand anders"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Checking the backup…"
+msgstr "Back-up controleren…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backing up…"
+msgstr "Back-up maken…"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up"
+msgstr "Back-up gemaakt"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Backed up: {ago}"
+msgstr "Back-up gemaakt: {ago}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Changes from another device are missing: {reason}"
+msgstr "Wijzigingen van een ander apparaat ontbreken: {reason}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files waiting for wifi: {n}"
+msgstr "Bestanden die op wifi wachten: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Files too large to back up: {n}"
+msgstr "Bestanden te groot voor de back-up: {n}"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Your backup is full"
+msgstr "Je back-up is vol"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "This drive is too large for Cloud Vault"
+msgstr "Deze drive is te groot voor Cloud Vault"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault is paused for this account"
+msgstr "Cloud Vault is gepauzeerd voor dit account"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+#: ../lib/src/error_texts.dart
+msgid "The backup failed"
+msgstr "De back-up is mislukt"
+
+#: ../../atomic_sync_flutter/lib/src/vault_backup_rows.dart
+msgid "Not backed up: {reason}"
+msgstr "Geen back-up gemaakt: {reason}"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This account is already being deleted. You do not have to do anything."
@@ -490,14 +2434,6 @@ msgid "The email could not be sent. Try again later."
 msgstr "De e-mail kon niet worden verzonden. Probeer het later opnieuw."
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Check your email"
-msgstr "Bekijk je e-mail"
-
-#: ../lib/src/account/delete_account_dialog.dart
-msgid "Delete account"
-msgstr "Account verwijderen"
-
-#: ../lib/src/account/delete_account_dialog.dart
 msgid "We sent a link to {address}. It works for one hour. Open it and confirm there. Until then nothing is deleted."
 msgstr "We hebben een link gestuurd naar {address}. Die werkt een uur. Open de link en bevestig daar. Tot dan wordt er niets verwijderd."
 
@@ -510,8 +2446,8 @@ msgid "Your account, linked devices, passkeys, recovery backup and unused AI cre
 msgstr "Je account, gekoppelde apparaten, passkeys, herstelback-up en ongebruikte AI-credits"
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
-msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
+msgid "Your drives on Cloud Server that only you can open"
+msgstr "Je drives op Cloud Server die alleen jij kunt openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Your Cloud Vault backups"
@@ -528,6 +2464,10 @@ msgstr "Betaalde abonnementen stoppen."
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This stays"
 msgstr "Dit blijft"
+
+#: ../lib/src/account/delete_account_dialog.dart
+msgid "Drives on Cloud Server that others can open too"
+msgstr "Drives op Cloud Server die anderen ook kunnen openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "Messages and comments you wrote in other people's drives"
@@ -550,10 +2490,6 @@ msgid "Open {provider}"
 msgstr "{provider} openen"
 
 #: ../lib/src/account/delete_account_dialog.dart
-msgid "Remove this device's data"
-msgstr "Gegevens van dit apparaat verwijderen"
-
-#: ../lib/src/account/delete_account_dialog.dart
 msgid "Sending…"
 msgstr "Verzenden…"
 
@@ -567,18 +2503,13 @@ msgstr "Deze code is verlopen. Begin opnieuw."
 
 #: ../lib/src/account/link_dialog.dart
 msgid "This is not a whole secret key. Copy it again and paste it here."
-msgstr "Dit is geen hele geheime sleutel. Kopieer hem opnieuw en plak hem hier."
+msgstr "Dit is geen hele secret. Kopieer hem opnieuw en plak hem hier."
 
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/account/secret_sign_in.dart
 #: ../lib/src/user_panel.dart
 msgid "Secret key"
-msgstr "Geheime sleutel"
-
-#: ../lib/src/account/link_dialog.dart
-#: ../lib/src/account/secret_sign_in.dart
-msgid "Sign in"
-msgstr "Inloggen"
+msgstr "Secret"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Too many attempts. Wait a minute, then try again."
@@ -587,7 +2518,7 @@ msgstr "Te veel pogingen. Wacht een minuut en probeer het opnieuw."
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Sign in with a secret key"
-msgstr "Inloggen met een geheime sleutel"
+msgstr "Inloggen met een secret"
 
 #: ../lib/src/account/link_dialog.dart
 msgid "Connect to {host}"
@@ -617,6 +2548,10 @@ msgstr "Wachten op goedkeuring…"
 msgid "Open in your browser"
 msgstr "Open in je browser"
 
+#: ../lib/src/account_row.dart
+msgid "Switch to this account"
+msgstr "Wissel naar dit account"
+
 #: ../lib/src/atomic_spinner.dart
 #: ../lib/src/user_panel.dart
 msgid "Loading"
@@ -629,11 +2564,6 @@ msgstr "Minder tonen"
 #: ../lib/src/copyable_error.dart
 msgid "Show more"
 msgstr "Meer tonen"
-
-#: ../lib/src/copyable_error.dart
-#: ../lib/src/error_snack.dart
-msgid "Copy"
-msgstr "Kopiëren"
 
 #: ../lib/src/device_stats.dart
 msgid "{count} resource"
@@ -661,6 +2591,464 @@ msgstr "{n} uur geleden"
 #: ../lib/src/peer_details_sheet.dart
 msgid "{n}d ago"
 msgstr "{n} d geleden"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "another device"
+msgstr "een ander apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "trying again"
+msgstr "probeert opnieuw"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "last synced {when}"
+msgstr "laatst gesynchroniseerd {when}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name}"
+msgstr "Synchroniseren met {name}"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} of {total} items received"
+msgstr "{n} van {total} items ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "1 item received"
+msgstr "1 item ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} items received"
+msgstr "{n} items ontvangen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Up to date"
+msgstr "Bijgewerkt"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Can't reach {name}"
+msgstr "Kan {name} niet bereiken"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Syncing with {name} did not finish"
+msgstr "Synchroniseren met {name} is niet afgerond"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Another device has changes that are not on this device"
+msgstr "Een ander apparaat heeft wijzigingen die niet op dit apparaat staan"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{name} has changes that are not on this device"
+msgstr "{name} heeft wijzigingen die niet op dit apparaat staan"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "connect to it to get them"
+msgstr "maak er verbinding mee om ze op te halen"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has this drive"
+msgstr "Wacht op een apparaat dat deze drive heeft"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Other drives"
+msgstr "Andere drives"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "1 more drive not on this device yet"
+msgstr "1 andere drive staat nog niet op dit apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+#: ../lib/src/user_panel.dart
+msgid "{n} more drives not on this device yet"
+msgstr "{n} andere drives staan nog niet op dit apparaat"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "Waiting for a device that has these drives"
+msgstr "Wacht op een apparaat dat deze drives heeft"
+
+#: ../lib/src/drive_sync_status.dart
+msgid "{n} more drives up to date"
+msgstr "Nog {n} drives bijgewerkt"
+
+#: ../lib/src/error_texts.dart
+msgid "{host} does not answer."
+msgstr "{host} geeft geen antwoord."
+
+#: ../lib/src/error_texts.dart
+msgid "Sign in again to continue"
+msgstr "Log opnieuw in om door te gaan"
+
+#: ../lib/src/error_texts.dart
+msgid "Sign in first"
+msgstr "Log eerst in"
+
+#: ../lib/src/error_texts.dart
+msgid "This sign-in link has expired or was already used"
+msgstr "Deze inloglink is verlopen of al gebruikt"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not send the email"
+msgstr "Kon de e-mail niet versturen"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not start the sign-up"
+msgstr "Kon het aanmelden niet starten"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not create the account"
+msgstr "Kon het account niet maken"
+
+#: ../lib/src/error_texts.dart
+msgid "The account provider took too long to answer"
+msgstr "De accountaanbieder deed te lang over een antwoord"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not reach the account provider"
+msgstr "Kon de accountaanbieder niet bereiken"
+
+#: ../lib/src/error_texts.dart
+msgid "Too many attempts. Try again shortly"
+msgstr "Te veel pogingen. Probeer het zo opnieuw"
+
+#: ../lib/src/error_texts.dart
+msgid "Account request failed"
+msgstr "Accountverzoek mislukt"
+
+#: ../lib/src/error_texts.dart
+msgid "Invalid account response"
+msgstr "Ongeldig antwoord van het account"
+
+#: ../lib/src/error_texts.dart
+msgid "This account has no backup yet."
+msgstr "Dit account heeft nog geen back-up."
+
+#: ../lib/src/error_texts.dart
+msgid "This account has an older backup the app cannot open."
+msgstr "Dit account heeft een oudere back-up die de app niet kan openen."
+
+#: ../lib/src/error_texts.dart
+msgid "Account backup belongs to another account"
+msgstr "De back-up van het account hoort bij een ander account"
+
+#: ../lib/src/error_texts.dart
+msgid "Sign in again in the browser to unlock this device"
+msgstr "Log opnieuw in via de browser om dit apparaat te ontgrendelen"
+
+#: ../lib/src/error_texts.dart
+msgid "Your account could not unlock this backup"
+msgstr "Je account kon deze back-up niet ontgrendelen"
+
+#: ../lib/src/error_texts.dart
+msgid "Included AI is unavailable"
+msgstr "De inbegrepen AI is niet beschikbaar"
+
+#: ../lib/src/error_texts.dart
+msgid "Included AI failed"
+msgstr "De inbegrepen AI gaf een fout"
+
+#: ../lib/src/error_texts.dart
+msgid "The identity from the browser could not be opened"
+msgstr "De identiteit uit de browser kon niet worden geopend"
+
+#: ../lib/src/error_texts.dart
+msgid "The identity from the browser is incomplete"
+msgstr "De identiteit uit de browser is niet compleet"
+
+#: ../lib/src/error_texts.dart
+msgid "The identity from the browser does not match"
+msgstr "De identiteit uit de browser klopt niet"
+
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault request failed"
+msgstr "Verzoek aan Cloud Vault mislukt"
+
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault is not available on this account"
+msgstr "Cloud Vault is niet beschikbaar voor dit account"
+
+#: ../lib/src/error_texts.dart
+msgid "The stored vault key is malformed"
+msgstr "De opgeslagen sleutel van de back-up is beschadigd"
+
+#: ../lib/src/error_texts.dart
+msgid "The vault key was not stored"
+msgstr "De sleutel van de back-up is niet opgeslagen"
+
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault gave no place for a part of this backup"
+msgstr "Cloud Vault gaf geen plek voor een deel van deze back-up"
+
+#: ../lib/src/error_texts.dart
+msgid "Cloud Vault answered with an invalid address"
+msgstr "Cloud Vault gaf een ongeldig adres terug"
+
+#: ../lib/src/error_texts.dart
+msgid "This part of the backup does not fit its place"
+msgstr "Dit deel van de back-up past niet op zijn plek"
+
+#: ../lib/src/error_texts.dart
+msgid "Uploading the backup took too long"
+msgstr "Het uploaden van de back-up duurde te lang"
+
+#: ../lib/src/error_texts.dart
+msgid "Uploading the backup failed"
+msgstr "Het uploaden van de back-up is mislukt"
+
+#: ../lib/src/error_texts.dart
+msgid "Downloading the backup took too long"
+msgstr "Het downloaden van de back-up duurde te lang"
+
+#: ../lib/src/error_texts.dart
+msgid "Downloading the backup failed"
+msgstr "Het downloaden van de back-up is mislukt"
+
+#: ../lib/src/error_texts.dart
+msgid "atomic.place limits how often an account is checked. It allows it again within an hour"
+msgstr "atomic.place beperkt hoe vaak een account wordt gecontroleerd. Binnen een uur kan het weer"
+
+#: ../lib/src/error_texts.dart
+msgid "The account could not be checked"
+msgstr "Het account kon niet worden gecontroleerd"
+
+#: ../lib/src/error_texts.dart
+msgid "This account belongs to another identity"
+msgstr "Dit account hoort bij een andere identiteit"
+
+#: ../lib/src/error_texts.dart
+msgid "The backup of this drive was switched off elsewhere"
+msgstr "De back-up van deze drive is ergens anders uitgezet"
+
+#: ../lib/src/error_texts.dart
+msgid "This account cannot back this drive up"
+msgstr "Dit account kan geen back-up van deze drive maken"
+
+#: ../lib/src/error_texts.dart
+msgid "The backup of this drive belongs to another identity"
+msgstr "De back-up van deze drive hoort bij een andere identiteit"
+
+#: ../lib/src/error_texts.dart
+msgid "A part of the backup of another device could not be read"
+msgstr "Een deel van de back-up van een ander apparaat kon niet worden gelezen"
+
+#: ../lib/src/error_texts.dart
+msgid "The key of this backup is missing from the account"
+msgstr "De sleutel van deze back-up ontbreekt in het account"
+
+#: ../lib/src/error_texts.dart
+msgid "The key of this backup was just replaced"
+msgstr "De sleutel van deze back-up is net vervangen"
+
+#: ../lib/src/error_texts.dart
+msgid "There is nothing in this backup yet"
+msgstr "Er zit nog niets in deze back-up"
+
+#: ../lib/src/error_texts.dart
+msgid "This drive is larger than Cloud Vault takes"
+msgstr "Deze drive is groter dan Cloud Vault aankan"
+
+#: ../lib/src/error_texts.dart
+msgid "Another device is backing up at the same time"
+msgstr "Een ander apparaat maakt tegelijk een back-up"
+
+#: ../lib/src/error_texts.dart
+msgid "This account has no backup of this drive"
+msgstr "Dit account heeft geen back-up van deze drive"
+
+#: ../lib/src/error_texts.dart
+msgid "The backup of this drive could not be read"
+msgstr "De back-up van deze drive kon niet worden gelezen"
+
+#: ../lib/src/error_texts.dart
+msgid "Someone else signed in in the meantime"
+msgstr "Iemand anders heeft intussen ingelogd"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not start pairing"
+msgstr "Koppelen kon niet starten"
+
+#: ../lib/src/error_texts.dart
+msgid "Could not open the drive of that code"
+msgstr "Kon de drive van die code niet openen"
+
+#: ../lib/src/error_texts.dart
+msgid "This is not an Atomic pairing code"
+msgstr "Dit is geen koppelcode van Atomic"
+
+#: ../lib/src/error_texts.dart
+msgid "That is not an invite link. Paste the whole link you were sent."
+msgstr "Dat is geen uitnodigingslink. Plak de hele link die je hebt gekregen."
+
+#: ../lib/src/error_texts.dart
+msgid "This account is not kept on this device."
+msgstr "Dit account is niet bewaard op dit apparaat."
+
+#: ../lib/src/error_texts.dart
+msgid "Sign in with an account, or with the secret key of a device."
+msgstr "Log in met een account, of met de secret van een apparaat."
+
+#: ../lib/src/error_texts.dart
+msgid "A browser keeps no other accounts."
+msgstr "Een browser bewaart geen andere accounts."
+
+#: ../lib/src/error_texts.dart
+msgid "Signed out."
+msgstr "Uitgelogd."
+
+#: ../lib/src/error_texts.dart
+msgid "A name is needed."
+msgstr "Er is een naam nodig."
+
+#: ../lib/src/error_texts.dart
+msgid "Connect to a server to invite someone from a browser."
+msgstr "Maak verbinding met een server om iemand vanuit een browser uit te nodigen."
+
+#: ../lib/src/error_texts.dart
+msgid "A browser cannot sync with a device directly. Use the app for that."
+msgstr "Een browser kan niet rechtstreeks met een apparaat synchroniseren. Gebruik daarvoor de app."
+
+#: ../lib/src/error_texts.dart
+msgid "This device has no identity yet"
+msgstr "Dit apparaat heeft nog geen identiteit"
+
+#: ../lib/src/error_texts.dart
+msgid "Another account is signed in now"
+msgstr "Er is nu een ander account ingelogd"
+
+#: ../lib/src/error_texts.dart
+msgid "This account is no longer on this device"
+msgstr "Dit account staat niet meer op dit apparaat"
+
+#: ../lib/src/error_texts.dart
+msgid "This is not a secret key"
+msgstr "Dit is geen secret"
+
+#: ../lib/src/error_texts.dart
+msgid "Sign out of this account to remove it"
+msgstr "Log uit bij dit account om het te verwijderen"
+
+#: ../lib/src/error_texts.dart
+msgid "Secure storage holds other accounts"
+msgstr "De beveiligde opslag bevat andere accounts"
+
+#: ../lib/src/error_texts.dart
+msgid "The portal could not identify the account for this link"
+msgstr "Het portaal kon niet zien bij welk account deze link hoort"
+
+#: ../lib/src/error_texts.dart
+msgid "Another drive was opened in the meantime."
+msgstr "Er is intussen een andere drive geopend."
+
+#: ../lib/src/error_texts.dart
+msgid "This drive is not on a server, so you can only share the whole drive with a link. Open the drive and share it from there."
+msgstr "Deze drive staat niet op een server, dus je kunt met een link alleen de hele drive delen. Open de drive en deel hem daar."
+
+#: ../lib/src/error_texts.dart
+msgid "A link to a drive that is not on a server cannot have a limit."
+msgstr "Een link naar een drive die niet op een server staat, kan geen limiet hebben."
+
+#: ../lib/src/error_texts.dart
+msgid "This app does not know that server."
+msgstr "Deze app kent die server niet."
+
+#: ../lib/src/error_texts.dart
+msgid "The server did not answer in time."
+msgstr "De server gaf niet op tijd antwoord."
+
+#: ../lib/src/error_texts.dart
+msgid "The server does not have the drive."
+msgstr "De server heeft de drive niet."
+
+#: ../lib/src/error_texts.dart
+msgid "Choose an image (JPEG, PNG, GIF or WebP)"
+msgstr "Kies een afbeelding (JPEG, PNG, GIF of WebP)"
+
+#: ../lib/src/error_texts.dart
+msgid "That picture is larger than 16 MB"
+msgstr "Die afbeelding is groter dan 16 MB"
+
+#: ../lib/src/error_texts.dart
+msgid "Feedback is not set up in this build"
+msgstr "Feedback is niet ingesteld in deze versie"
+
+#: ../lib/src/error_texts.dart
+msgid "Couldn’t access the Keychain"
+msgstr "Geen toegang tot de sleutelhanger"
+
+#: ../lib/src/error_texts.dart
+msgid "Couldn’t access secure storage"
+msgstr "Geen toegang tot de beveiligde opslag"
+
+#: ../lib/src/error_texts.dart
+msgid "Couldn’t reach your devices"
+msgstr "Kon je apparaten niet bereiken"
+
+#: ../lib/src/error_texts.dart
+msgid "No other device answered. Open the app on a device that has your drive and keep it on the same network."
+msgstr "Geen ander apparaat gaf antwoord. Open de app op een apparaat waar je drive op staat en houd het op hetzelfde netwerk."
+
+#: ../lib/src/error_texts.dart
+msgid "Could not look for your devices. Check your internet connection and try again."
+msgstr "Zoeken naar je apparaten is niet gelukt. Controleer je internetverbinding en probeer het opnieuw."
+
+#: ../lib/src/error_texts.dart
+msgid "Could not reach your other devices."
+msgstr "Kon je andere apparaten niet bereiken."
+
+#: ../lib/src/error_texts.dart
+msgid "Something went wrong while syncing. Try again in a moment."
+msgstr "Er ging iets mis bij het synchroniseren. Probeer het zo opnieuw."
+
+#: ../lib/src/error_texts.dart
+msgid "Couldn’t connect. Check your internet connection and try again."
+msgstr "Verbinden is niet gelukt. Controleer je internetverbinding en probeer het opnieuw."
+
+#: ../lib/src/error_texts.dart
+msgid "Sync timed out after 25s. Keep both devices open on Wi-Fi and try again."
+msgstr "Synchroniseren is na 25 seconden gestopt. Houd beide apparaten open op wifi en probeer het opnieuw."
+
+#: ../lib/src/error_texts.dart
+msgid "Link your atomic.place account to use this."
+msgstr "Koppel je atomic.place-account om dit te gebruiken."
+
+#: ../lib/src/error_texts.dart
+msgid "Your account does not include AI."
+msgstr "Bij je account zit geen AI."
+
+#: ../lib/src/error_texts.dart
+msgid "Turn on AI in a chat first."
+msgstr "Zet eerst AI aan in een chat."
+
+#: ../lib/src/error_texts.dart
+msgid "Could not reach your account."
+msgstr "Kon je account niet bereiken."
+
+#: ../lib/src/error_texts.dart
+msgid "Voice is not on for your account."
+msgstr "Spraak staat niet aan voor je account."
+
+#: ../lib/src/error_texts.dart
+msgid "No credits left."
+msgstr "Geen credits meer."
+
+#: ../lib/src/error_texts.dart
+msgid "No credits left for voice input."
+msgstr "Geen credits meer voor spraakinvoer."
+
+#: ../lib/src/error_texts.dart
+msgid "No internet connection for voice input."
+msgstr "Geen internetverbinding voor spraakinvoer."
+
+#: ../lib/src/error_texts.dart
+msgid "The account could not transcribe that. Try again."
+msgstr "Het account kon dat niet uitschrijven. Probeer het opnieuw."
+
+#: ../lib/src/error_texts.dart
+msgid "Voice input failed."
+msgstr "Spraakinvoer is mislukt."
+
+#: ../lib/src/error_texts.dart
+msgid "The welcome drive came back without a document to open"
+msgstr "De welkomstdrive kwam terug zonder document om te openen"
 
 #: ../lib/src/hold_fan.dart
 msgid "More options"
@@ -705,10 +3093,6 @@ msgid "Signed in as"
 msgstr "Ingelogd als"
 
 #: ../lib/src/peer_details_sheet.dart
-msgid "Agent"
-msgstr "Account"
-
-#: ../lib/src/peer_details_sheet.dart
 #: ../lib/src/server_settings_section.dart
 #: ../lib/src/this_device_card.dart
 msgid "Device ID"
@@ -729,11 +3113,6 @@ msgid "Not yet"
 msgstr "Nog niet"
 
 #: ../lib/src/peer_details_sheet.dart
-#: ../lib/src/user_panel.dart
-msgid "Syncing…"
-msgstr "Synchroniseren…"
-
-#: ../lib/src/peer_details_sheet.dart
 msgid "Sync now"
 msgstr "Nu synchroniseren"
 
@@ -752,7 +3131,7 @@ msgstr "Onbekend account"
 #: ../lib/src/remove_device_data.dart
 #: ../lib/src/user_panel.dart
 msgid "Could not copy the secret key"
-msgstr "Kon de geheime sleutel niet kopiëren"
+msgstr "Kon de secret niet kopiëren"
 
 #: ../lib/src/remove_device_data.dart
 msgid "Not everything could be removed. Try again."
@@ -772,32 +3151,32 @@ msgstr "Dit kan niet ongedaan worden gemaakt."
 
 #: ../lib/src/remove_device_data.dart
 msgid "This removes your identity, its secret key and all drives, messages and settings from this device. What is on a server, in Cloud Vault or on your other devices stays there."
-msgstr "Dit verwijdert je identiteit, de geheime sleutel ervan en alle drives, berichten en instellingen van dit apparaat. Wat op een server, in Cloud Vault of op je andere apparaten staat, blijft daar."
+msgstr "Dit verwijdert je identiteit, de secret ervan en alle drives, berichten en instellingen van dit apparaat. Wat op een server, in Cloud Vault of op je andere apparaten staat, blijft daar."
 
 #: ../lib/src/remove_device_data.dart
 msgid "The list of other accounts used on this device could not be read. If there are any, their secret keys are removed too, and they are not in the copy."
-msgstr "De lijst met andere accounts op dit apparaat kon niet worden gelezen. Als die er zijn, worden hun geheime sleutels ook verwijderd, en ze zitten niet in de kopie."
+msgstr "De lijst met andere accounts op dit apparaat kon niet worden gelezen. Als die er zijn, worden hun secrets ook verwijderd, en ze zitten niet in de kopie."
 
 #: ../lib/src/remove_device_data.dart
 msgid "It also removes 1 other account that was used on this device, with its secret key."
-msgstr "Ook 1 ander account dat op dit apparaat is gebruikt wordt verwijderd, met de geheime sleutel ervan."
+msgstr "Ook 1 ander account dat op dit apparaat is gebruikt wordt verwijderd, met de secret ervan."
 
 #: ../lib/src/remove_device_data.dart
 msgid "It also removes {count} other accounts that were used on this device, with their secret keys."
-msgstr "Ook {count} andere accounts die op dit apparaat zijn gebruikt worden verwijderd, met hun geheime sleutels."
+msgstr "Ook {count} andere accounts die op dit apparaat zijn gebruikt worden verwijderd, met hun secrets."
 
 #: ../lib/src/remove_device_data.dart
 msgid "Without a backup, another device or a saved secret key, your data is gone for good. Nobody can bring it back. If you also delete your account, its backups go too."
-msgstr "Zonder back-up, ander apparaat of bewaarde geheime sleutel ben je je gegevens voorgoed kwijt. Niemand kan ze terughalen. Verwijder je ook je account, dan verdwijnen de back-ups daarvan ook."
+msgstr "Zonder back-up, ander apparaat of bewaarde secret ben je je gegevens voorgoed kwijt. Niemand kan ze terughalen. Verwijder je ook je account, dan verdwijnen de back-ups daarvan ook."
 
 #: ../lib/src/remove_device_data.dart
 msgid "Copy all secret keys"
-msgstr "Alle geheime sleutels kopiëren"
+msgstr "Alle secrets kopiëren"
 
 #: ../lib/src/remove_device_data.dart
 #: ../lib/src/user_panel.dart
 msgid "Copy secret key"
-msgstr "Geheime sleutel kopiëren"
+msgstr "Secret kopiëren"
 
 #: ../lib/src/remove_device_data.dart
 msgid "Removing…"
@@ -807,13 +3186,17 @@ msgstr "Verwijderen…"
 msgid "Remove everything"
 msgstr "Alles verwijderen"
 
-#: ../lib/src/remove_device_data.dart
-msgid "Continue"
-msgstr "Doorgaan"
-
 #: ../lib/src/server_settings_section.dart
 msgid "Connecting did not finish: {why}"
 msgstr "Het verbinden is niet afgerond: {why}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switching to {provider} did not work. {server} stays in use. {why}"
+msgstr "Overstappen naar {provider} is niet gelukt. {server} blijft in gebruik. {why}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switching to {provider} did not work. {why}"
+msgstr "Overstappen naar {provider} is niet gelukt. {why}"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Already up to date"
@@ -839,21 +3222,122 @@ msgid "Copy ID"
 msgstr "ID kopiëren"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Devices"
-msgstr "Apparaten"
+msgid "Server for {drive}"
+msgstr "Server voor {drive}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "this drive"
+msgstr "deze drive"
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive has no server yet. Every drive has its own."
+msgstr "Deze drive heeft nog geen server. Elke drive heeft zijn eigen server."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Changes to this drive go to the server in use. Every drive has its own."
+msgstr "Wijzigingen in deze drive gaan naar de server die in gebruik is. Elke drive heeft zijn eigen server."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switching copies this drive to the new server."
+msgstr "Als je overstapt, wordt deze drive naar de nieuwe server gekopieerd."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connect by address"
+msgstr "Verbinden met een adres"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your devices"
+msgstr "Jouw apparaten"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Paired with this device, for all your drives."
+msgstr "Gekoppeld met dit apparaat, voor al je drives."
 
 #: ../lib/src/server_settings_section.dart
 msgid "No other devices yet. Pair one below."
 msgstr "Nog geen andere apparaten. Koppel er hieronder een."
 
 #: ../lib/src/server_settings_section.dart
-msgid "No other devices yet. Pair one below, or add an always-on device by address."
-msgstr "Nog geen andere apparaten. Koppel er hieronder een, of voeg een apparaat dat altijd aan staat toe met zijn adres."
-
-#: ../lib/src/server_settings_section.dart
 #: ../lib/src/this_device_card.dart
 msgid "Connected now"
 msgstr "Nu verbonden"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Pair with QR code"
+msgstr "Koppelen met QR-code"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Recommended"
+msgstr "Aanbevolen"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Checking whether this drive is on {provider}"
+msgstr "Kijken of deze drive op {provider} staat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Moving this drive to {provider}. Keep the app open."
+msgstr "Deze drive gaat naar {provider}. Houd de app open."
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive will sync with {provider}. The copy on {server} stays there."
+msgstr "Deze drive synchroniseert dan met {provider}. De kopie op {server} blijft daar staan."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Your other drives on {server} sync again when you open them."
+msgstr "Je andere drives op {server} synchroniseren weer als je ze opent."
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive will sync with {provider}."
+msgstr "Deze drive synchroniseert dan met {provider}."
+
+#: ../lib/src/server_settings_section.dart
+msgid "This drive is not on {provider} yet. That needs Cloud Server."
+msgstr "Deze drive staat nog niet op {provider}. Daarvoor heb je Cloud Server nodig."
+
+#: ../lib/src/server_settings_section.dart
+msgid "Switch to {provider}"
+msgstr "Overstappen naar {provider}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Set up on {provider}"
+msgstr "Instellen op {provider}"
+
+#: ../lib/src/server_settings_section.dart
+#: ../lib/src/user_panel.dart
+msgid "Remove"
+msgstr "Verwijderen"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Paired"
+msgstr "Gekoppeld"
+
+#: ../lib/src/server_settings_section.dart
+msgid "last synced {ago}"
+msgstr "laatst gesynchroniseerd {ago}"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to 1 device"
+msgstr "Verbonden met 1 apparaat"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Connected to {count} devices"
+msgstr "Verbonden met {count} apparaten"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Getting ready to look for devices…"
+msgstr "Zoeken naar apparaten wordt voorbereid…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Looking for devices…"
+msgstr "Zoeken naar apparaten…"
+
+#: ../lib/src/server_settings_section.dart
+msgid "No other device found yet"
+msgstr "Nog geen ander apparaat gevonden"
+
+#: ../lib/src/server_settings_section.dart
+msgid "Can't look for devices"
+msgstr "Zoeken naar apparaten lukt niet"
 
 #: ../lib/src/server_settings_section.dart
 msgid "trying again in"
@@ -868,12 +3352,12 @@ msgid "In use"
 msgstr "In gebruik"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Paired"
-msgstr "Gekoppeld"
+msgid "Self-hosted"
+msgstr "Zelf gehost"
 
 #: ../lib/src/server_settings_section.dart
-msgid "last synced {ago}"
-msgstr "laatst gesynchroniseerd {ago}"
+msgid "Not connected"
+msgstr "Niet verbonden"
 
 #: ../lib/src/server_settings_section.dart
 msgid "Sync drive here"
@@ -884,17 +3368,8 @@ msgid "Switch to this"
 msgstr "Hierop overschakelen"
 
 #: ../lib/src/server_settings_section.dart
-#: ../lib/src/user_panel.dart
-msgid "Remove"
-msgstr "Verwijderen"
-
-#: ../lib/src/server_settings_section.dart
 msgid "Not reachable"
 msgstr "Niet bereikbaar"
-
-#: ../lib/src/server_settings_section.dart
-msgid "{n} resources"
-msgstr "{n} items"
 
 #: ../lib/src/server_settings_section.dart
 msgid "files {files} · edits {edits}"
@@ -925,14 +3400,6 @@ msgid "Data size unknown"
 msgstr "Hoeveel gegevens is onbekend"
 
 #: ../lib/src/server_settings_section.dart
-msgid "Pair with QR code"
-msgstr "Koppelen met QR-code"
-
-#: ../lib/src/server_settings_section.dart
-msgid "Connect by address"
-msgstr "Verbinden met een adres"
-
-#: ../lib/src/server_settings_section.dart
 msgid "Add"
 msgstr "Toevoegen"
 
@@ -944,9 +3411,9 @@ msgstr "Ik"
 msgid "Me's Drive"
 msgstr "Mijn drive"
 
-#: ../lib/src/this_device_card.dart
-msgid "This device"
-msgstr "Dit apparaat"
+#: ../lib/src/strings.dart
+msgid "My drive"
+msgstr "Mijn drive"
 
 #: ../lib/src/this_device_card.dart
 msgid "Device name, only on this device. Tap to rename."
@@ -993,10 +3460,6 @@ msgid "None"
 msgstr "Geen"
 
 #: ../lib/src/this_device_card.dart
-msgid "Storage"
-msgstr "Opslag"
-
-#: ../lib/src/this_device_card.dart
 msgid "{size} files"
 msgstr "{size} aan bestanden"
 
@@ -1017,17 +3480,12 @@ msgid "On disk"
 msgstr "Op schijf"
 
 #: ../lib/src/this_device_card.dart
-#: ../lib/src/user_panel.dart
-msgid "Drive"
-msgstr "Drive"
-
-#: ../lib/src/this_device_card.dart
 msgid "Storage of {name}"
 msgstr "Opslag van {name}"
 
 #: ../lib/src/user_panel.dart
-msgid "Save"
-msgstr "Opslaan"
+msgid "Could not read the accounts on this device"
+msgstr "De accounts op dit apparaat zijn niet te lezen"
 
 #: ../lib/src/user_panel.dart
 msgid "Device name"
@@ -1054,14 +3512,6 @@ msgid "Could not save the name"
 msgstr "Kon de naam niet opslaan"
 
 #: ../lib/src/user_panel.dart
-msgid "New drive"
-msgstr "Nieuwe drive"
-
-#: ../lib/src/user_panel.dart
-msgid "Name"
-msgstr "Naam"
-
-#: ../lib/src/user_panel.dart
 msgid "Could not create the drive"
 msgstr "Kon de drive niet maken"
 
@@ -1071,7 +3521,7 @@ msgstr "Kon niet wisselen van drive"
 
 #: ../lib/src/user_panel.dart
 msgid "Could not show the secret key"
-msgstr "Kon de geheime sleutel niet tonen"
+msgstr "Kon de secret niet tonen"
 
 #: ../lib/src/user_panel.dart
 msgid "Sign out?"
@@ -1079,11 +3529,11 @@ msgstr "Uitloggen?"
 
 #: ../lib/src/user_panel.dart
 msgid "Your data stays on this device, but you'll need your secret key to sign back in."
-msgstr "Je gegevens blijven op dit apparaat, maar om weer in te loggen heb je je geheime sleutel nodig."
+msgstr "Je gegevens blijven op dit apparaat, maar om weer in te loggen heb je je secret nodig."
 
 #: ../lib/src/user_panel.dart
 msgid "Keep this account on this device to switch back to it later. Anyone who can open this app can then do that too. If you remove it, only your secret key opens your data again, so save a copy of the key first."
-msgstr "Bewaar dit account op dit apparaat om er later naar terug te wisselen. Iedereen die deze app kan openen, kan dat dan ook. Als je het verwijdert, open je je gegevens alleen nog met je geheime sleutel. Bewaar dus eerst een kopie van de sleutel."
+msgstr "Bewaar dit account op dit apparaat om er later naar terug te wisselen. Iedereen die deze app kan openen, kan dat dan ook. Als je het verwijdert, open je je gegevens alleen nog met je secret. Bewaar dus eerst een kopie van je secret."
 
 #: ../lib/src/user_panel.dart
 msgid "Sign out"
@@ -1102,10 +3552,6 @@ msgid "Could not sign out"
 msgstr "Kon niet uitloggen"
 
 #: ../lib/src/user_panel.dart
-msgid "Could not switch account"
-msgstr "Wisselen van account is niet gelukt"
-
-#: ../lib/src/user_panel.dart
 msgid "New account"
 msgstr "Nieuw account"
 
@@ -1119,15 +3565,15 @@ msgstr "{name} van dit apparaat verwijderen?"
 
 #: ../lib/src/user_panel.dart
 msgid "This removes the secret key of this account from this device. Without a copy of the key nobody can open its data here any more, so save the key first."
-msgstr "Dit verwijdert de geheime sleutel van dit account van dit apparaat. Zonder kopie van de sleutel kan niemand de gegevens hier nog openen. Bewaar dus eerst de sleutel."
+msgstr "Dit verwijdert de secret van dit account van dit apparaat. Zonder kopie van je secret kan niemand de gegevens hier nog openen. Bewaar dus eerst je secret."
+
+#: ../lib/src/user_panel.dart
+msgid "The data itself stays on this device."
+msgstr "De gegevens zelf blijven op dit apparaat staan."
 
 #: ../lib/src/user_panel.dart
 msgid "Could not remove the account"
 msgstr "Het account kon niet worden verwijderd"
-
-#: ../lib/src/user_panel.dart
-msgid "Switch to this account"
-msgstr "Wissel naar dit account"
 
 #: ../lib/src/user_panel.dart
 msgid "Remove from this device"
@@ -1186,10 +3632,6 @@ msgid "Copy invite link"
 msgstr "Uitnodigingslink kopiëren"
 
 #: ../lib/src/user_panel.dart
-msgid "You"
-msgstr "Jij"
-
-#: ../lib/src/user_panel.dart
 msgid "Agent ID"
 msgstr "Account-ID"
 
@@ -1207,11 +3649,11 @@ msgstr "Inloggen met een ander account"
 
 #: ../lib/src/user_panel.dart
 msgid "Show secret key"
-msgstr "Geheime sleutel tonen"
+msgstr "Secret tonen"
 
 #: ../lib/src/user_panel.dart
 msgid "Hide secret key"
-msgstr "Geheime sleutel verbergen"
+msgstr "Secret verbergen"
 
 #: ../lib/src/user_panel.dart
 msgid "Sign in with {provider}"
@@ -1237,17 +3679,17 @@ msgstr "Kon de drives niet laden"
 msgid "Invite someone"
 msgstr "Iemand uitnodigen"
 
-#: ../lib/src/user_panel.dart
-msgid "1 more drive not on this device yet"
-msgstr "1 andere drive staat nog niet op dit apparaat"
+#~ msgid "Included AI"
+#~ msgstr "Inbegrepen AI"
 
-#: ../lib/src/user_panel.dart
-msgid "{n} more drives not on this device yet"
-msgstr "{n} andere drives staan nog niet op dit apparaat"
+#~ msgid "Devices"
+#~ msgstr "Apparaten"
 
-#: ../lib/src/user_panel.dart
-msgid "User"
-msgstr "Gebruiker"
+#~ msgid "No other devices yet. Pair one below, or add an always-on device by address."
+#~ msgstr "Nog geen andere apparaten. Koppel er hieronder een, of voeg een apparaat dat altijd aan staat toe met zijn adres."
+
+#~ msgid "Your drives on Cloud Server, also the ones you share: the others lose them too"
+#~ msgstr "Je drives op Cloud Server, ook de gedeelde: de anderen raken ze ook kwijt"
 
 #~ msgid "Could not connect: {why}"
 #~ msgstr "Kon geen verbinding maken: {why}"

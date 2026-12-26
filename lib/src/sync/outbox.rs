@@ -52,8 +52,27 @@ pub fn backoff_ms(failures: u32) -> i64 {
     (BACKOFF_BASE_MS << shift).min(BACKOFF_MAX_MS)
 }
 
+/// How long to wait for `at`, within the bounds of a backoff.
+fn delay_until(at: i64) -> std::time::Duration {
+    let delay = at
+        .saturating_sub(crate::utils::now())
+        .clamp(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
+    std::time::Duration::from_millis(delay as u64)
+}
+
 /// Marks a recorded server the app found by itself ([`Outbox::may_serve`]).
 const FOUND: &str = "found:";
+
+/// The name `origin` goes by now. One server answers under its old name as
+/// well; a drive recorded there is on the same machine. Twin of
+/// `publicNodeOrigin` in the data-browser's `discoverHomeServer.ts`. This exact
+/// name only: other `atomicserver.eu` hosts may have no new one.
+pub fn public_node_origin(origin: &str) -> &str {
+    match origin {
+        "https://node1.atomicserver.eu" => "https://node1.atomic.place",
+        _ => origin,
+    }
+}
 
 /// One dirty subject.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,10 +307,11 @@ impl Outbox {
             return Ok(None);
         };
         let value = String::from_utf8(value).map_err(|_| "Invalid outbox server")?;
-        Ok(Some(match value.strip_prefix(FOUND) {
-            Some(origin) => (origin.to_string(), false),
-            None => (value, true),
-        }))
+        let (origin, chosen) = match value.strip_prefix(FOUND) {
+            Some(origin) => (origin, false),
+            None => (value.as_str(), true),
+        };
+        Ok(Some((public_node_origin(origin).to_string(), chosen)))
     }
 
     /// The server this account's edits to `drive` go to, also while offline.
@@ -310,6 +330,7 @@ impl Outbox {
     /// on the connected server) fills in a missing one or corrects an earlier
     /// find, and never replaces a chosen one.
     pub fn may_serve(db: &Db, drive: &str, origin: &str, chosen: bool) -> AtomicResult<bool> {
+        let origin = public_node_origin(origin);
         Ok(chosen
             || Self::route(db, drive)?
                 .is_none_or(|(current, was_chosen)| current == origin || !was_chosen))
@@ -324,6 +345,7 @@ impl Outbox {
         origin: &str,
         chosen: bool,
     ) -> AtomicResult<bool> {
+        let origin = public_node_origin(origin);
         let key = Self::route_prefix(db)? + &pure(drive);
         let guard = db.subject_locks.lock(&key).await;
         if !Self::may_serve(db, drive, origin, chosen)? {
@@ -367,10 +389,12 @@ impl Outbox {
     /// The drives of this account whose server is `origin`.
     pub fn drives_on(db: &Db, origin: &str) -> AtomicResult<BTreeSet<String>> {
         let prefix = Self::route_prefix(db)?;
+        let origin = public_node_origin(origin);
         let mut drives = BTreeSet::new();
         for row in db.kv.scan_prefix(Tree::PluginMeta, prefix.as_bytes()) {
             let (key, value) = row?;
-            if value.strip_prefix(FOUND.as_bytes()).unwrap_or(&value) == origin.as_bytes() {
+            let server = String::from_utf8_lossy(&value);
+            if public_node_origin(server.strip_prefix(FOUND).unwrap_or(&server)) == origin {
                 drives.insert(String::from_utf8_lossy(&key[prefix.len()..]).into_owned());
             }
         }
@@ -429,6 +453,7 @@ impl Outbox {
     /// server in use is `origin`. `None` when everything can be sent as soon
     /// as there is a connection.
     pub async fn undelivered(db: &Db, origin: Option<&str>) -> AtomicResult<Option<String>> {
+        let origin = origin.map(public_node_origin);
         let mut reasons: BTreeMap<String, usize> = BTreeMap::new();
         for (entry, drive, server) in Self::routed_entries(db).await? {
             let reason = match (drive, server, origin) {
@@ -465,6 +490,7 @@ impl Outbox {
         drives: impl IntoIterator<Item = impl AsRef<str>>,
         origin: Option<&str>,
     ) -> AtomicResult<Option<std::time::Duration>> {
+        let origin = origin.map(public_node_origin);
         let drives: HashSet<String> = drives.into_iter().map(|d| pure(d.as_ref())).collect();
         let mut next: Option<i64> = None;
         for (entry, drive, server) in Self::routed_entries(db).await? {
@@ -475,12 +501,29 @@ impl Outbox {
                 next = Some(next.map_or(at, |old| old.min(at)));
             }
         }
-        Ok(next.map(|at| {
-            let delay = at
-                .saturating_sub(crate::utils::now())
-                .clamp(BACKOFF_BASE_MS, BACKOFF_MAX_MS);
-            std::time::Duration::from_millis(delay as u64)
-        }))
+        Ok(next.map(delay_until))
+    }
+
+    /// [`Self::retry_delay`] for every entry that `transport` permits, in
+    /// whichever drive: what [`Self::drain_drives`] would send over it. An
+    /// entry it does not permit starts no timer.
+    pub async fn retry_delay_over<T: CommitTransport>(
+        db: &Db,
+        transport: &mut T,
+    ) -> AtomicResult<Option<std::time::Duration>> {
+        let mut next: Option<i64> = None;
+        for (entry, drive, server) in Self::routed_entries(db).await? {
+            let (Some(at), Some(drive)) = (entry.ready_at(), drive) else {
+                continue;
+            };
+            if server.as_deref() == transport.server_origin()
+                && next.is_none_or(|old| at < old)
+                && transport.permits(db, &drive, &entry).await
+            {
+                next = Some(at);
+            }
+        }
+        Ok(next.map(delay_until))
     }
 
     /// Deliver the queued writes of `drives` for every signer on this device,
@@ -764,7 +807,7 @@ impl Outbox {
         // Capture the dirty entry and snapshot under the same lock as
         // apply_commit. Release it for the network round trip.
         loop {
-            if Self::drive_server(&self.db, drive)?.as_deref() != transport.server_origin() {
+            if Self::drive_server(&self.db, drive)?.as_deref() != server_of(transport) {
                 return Ok(SubjectOutcome::Sent(sent));
             }
             let (json, exported) = if let Some(json) = &entry.envelope_json {
@@ -780,7 +823,7 @@ impl Outbox {
             let result = transport.post_commit(&json).await;
             guard = self.db.subject_locks.lock(&subject).await;
             // A transfer can complete while a previous recipient is replying.
-            if Self::drive_server(&self.db, drive)?.as_deref() != transport.server_origin() {
+            if Self::drive_server(&self.db, drive)?.as_deref() != server_of(transport) {
                 return Ok(SubjectOutcome::Sent(sent));
             }
             if result.is_ok() {
@@ -888,6 +931,10 @@ impl Outbox {
         self.put(&entry)?;
         Ok(SubjectOutcome::Deferred)
     }
+}
+
+fn server_of(transport: &impl CommitTransport) -> Option<&str> {
+    transport.server_origin().map(public_node_origin)
 }
 
 enum SubjectOutcome {
@@ -1751,6 +1798,93 @@ mod tests {
         Outbox::forget_server(&db, b).unwrap();
         assert_eq!(server(&db), None);
         assert!(confirm(a, false).await);
+    }
+
+    /// A phone recorded this server under its old name, as chosen. Its new name
+    /// is the same server: nothing moves, and the edits go out.
+    #[tokio::test]
+    async fn the_old_name_of_a_server_is_the_same_server() {
+        let db = Db::init_temp("outbox_old_name").await.unwrap();
+        let (_, drive) = db.setup("Alice").await.unwrap();
+        let old = "https://node1.atomicserver.eu";
+        let new = "https://node1.atomic.place";
+        let key = Outbox::route_prefix(&db).unwrap() + &pure(&drive);
+        let store = |value: &str| {
+            db.kv
+                .insert(Tree::PluginMeta, key.as_bytes(), value.as_bytes())
+                .unwrap()
+        };
+        let here = BTreeSet::from([pure(&drive)]);
+
+        for stored in [old.to_string(), format!("{FOUND}{old}")] {
+            store(&stored);
+            assert_eq!(
+                Outbox::drive_server(&db, &drive).unwrap().as_deref(),
+                Some(new)
+            );
+            for origin in [old, new] {
+                assert!(Outbox::may_serve(&db, &drive, origin, false).unwrap());
+                assert_eq!(Outbox::drives_on(&db, origin).unwrap(), here);
+                assert_eq!(Outbox::undelivered(&db, Some(origin)).await.unwrap(), None);
+            }
+        }
+
+        // Sends over either name, as the drain compares the two.
+        let queue = Outbox::new(db.clone());
+        for connected in [old, new] {
+            store(old);
+            let edit = OutboxEntry {
+                subject: "did:ad:edit".into(),
+                drive: Some(pure(&drive)),
+                enqueued_at: 0,
+                generation: 1,
+                base_version: None,
+                envelope_json: Some("{}".into()),
+                destroy: true,
+                failures: 0,
+                last_attempt_at: None,
+                last_error: None,
+                blocked: false,
+            };
+            queue.put(&edit).unwrap();
+            let mut server = At(connected, Recording::default());
+            Outbox::drain_drives(&db, &mut server, [&drive])
+                .await
+                .unwrap();
+            assert!(!server.1 .0.is_empty(), "over {connected}");
+            assert!(!queue.has_pending(&edit.subject));
+        }
+
+        // Connecting by the new name is no new choice, and keeps the old one.
+        store(old);
+        assert!(Outbox::confirm_server(&db, &drive, new, false)
+            .await
+            .unwrap());
+        assert_eq!(
+            db.kv
+                .get(Tree::PluginMeta, key.as_bytes())
+                .unwrap()
+                .unwrap(),
+            new.as_bytes()
+        );
+        let other = "https://other.test";
+        assert!(!Outbox::may_serve(&db, &drive, other, false).unwrap());
+
+        // Removing it by either name forgets it.
+        for origin in [old, new] {
+            store(old);
+            Outbox::forget_server(&db, origin).unwrap();
+            assert_eq!(Outbox::drive_server(&db, &drive).unwrap(), None);
+        }
+
+        // Only this name.
+        for untouched in [
+            "https://node2.atomicserver.eu",
+            "http://node1.atomicserver.eu",
+            "https://atomicserver.eu",
+        ] {
+            assert_eq!(public_node_origin(untouched), untouched);
+        }
     }
 
     #[tokio::test]

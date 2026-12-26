@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_chat/src/sidebar_metrics.dart' show SidebarMetrics;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -524,7 +525,8 @@ void main() {
       expect(find.text('Work'), findsOneWidget);
     });
 
-    testWidgets('with every panel off a row opens the Home sections dialog',
+    testWidgets(
+        'with every panel off a row opens the Menu sections dialog',
         (tester) async {
       SharedPreferences.setMockInitialValues({
         homeHiddenKey: [for (final s in HomeSection.values) s.name]
@@ -534,7 +536,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('home-sections-row')));
       await tester.pumpAndSettle();
-      expect(find.text('Home sections'), findsWidgets);
+      expect(find.text('Menu sections'), findsWidgets);
       await tester.tap(find.byType(Checkbox).first);
       await tester.pumpAndSettle();
     });
@@ -611,7 +613,7 @@ void main() {
       expect(find.text('A chat'), findsOneWidget);
     });
 
-    group('holding a heading opens the Home sections dialog', () {
+    group('holding a heading opens the Menu sections dialog', () {
       setUp(() => SharedPreferences.setMockInitialValues({}));
 
       Future<void> pumpHome(WidgetTester tester) async {
@@ -651,7 +653,7 @@ void main() {
       testWidgets('it lists every section with a checkbox', (tester) async {
         await pumpHome(tester);
         await hold(tester, 'AI chats');
-        expect(find.text('Home sections'), findsOneWidget);
+        expect(find.text('Menu sections'), findsOneWidget);
         for (final s in HomeSection.values) {
           expect(
               find.descendant(
@@ -1105,11 +1107,12 @@ void main() {
       // The Activity filter is the full page's, not the section's.
       expect(find.byType(ShowMineChip), findsNothing);
       expect(find.widgetWithText(FilterChip, 'Show mine'), findsNothing);
-      // The Show all row is a 48 dp row at the rows' 16 dp inset.
+      // The Show all row is a 48 dp row in line with the rows' titles.
       final row = find.byKey(const ValueKey('section-show-all-chats'));
       await tester.ensureVisible(row);
       expect(tester.getSize(row).height, 48);
-      expect(tester.getTopLeft(find.text('Show all (6)')).dx, 16);
+      expect(tester.getTopLeft(find.text('Show all (6)')).dx,
+          SidebarMetrics.touch.titleX(1));
     });
 
     testWidgets('a deleted entry is not tappable, a changed one opens',
@@ -2755,12 +2758,13 @@ void main() {
       expect(find.byTooltip('Settings'), findsNothing);
     });
 
-    testWidgets('there is no Back button anywhere', (tester) async {
+    testWidgets('an opened page has a Back button, the home has none',
+        (tester) async {
       await pumpHome(tester);
       expect(find.byTooltip('Back'), findsNothing);
       await tester.tap(find.text('A doc'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Back'), findsNothing);
+      expect(find.byTooltip('Back'), findsOneWidget);
     });
   });
 
@@ -2806,7 +2810,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Today'), findsOneWidget);
       expect(find.text('Earlier'), findsOneWidget);
-      expect(find.byIcon(Icons.auto_awesome), findsNWidgets(5));
+      expect(find.byIcon(ClassIcons.aiChat), findsNWidgets(5));
     });
   });
 
@@ -3004,7 +3008,7 @@ void main() {
           reason: 'no half-way layout: $seen');
     });
 
-    testWidgets('Home goes back to the home screen from any page',
+    testWidgets('Menu goes back to the home screen from any page',
         (tester) async {
       await tester.pumpWidget(
           shellApp(ChatsScreen(drive: 'did:ad:drive', api: FakeApi())));
@@ -3012,10 +3016,10 @@ void main() {
       await tapNewChat(tester);
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsOneWidget);
-      // Home sits first in the row.
-      expect(tester.getCenter(find.byTooltip('Home')).dx,
+      // Menu sits first in the row.
+      expect(tester.getCenter(find.byTooltip('Menu')).dx,
           lessThan(tester.getCenter(find.byTooltip('Search')).dx));
-      await tester.tap(find.byTooltip('Home'));
+      await tester.tap(find.byTooltip('Menu'));
       await tester.pumpAndSettle();
       expect(find.byType(ChatScreen), findsNothing);
       expect(find.byType(ChatsScreen), findsOneWidget);
