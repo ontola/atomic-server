@@ -244,6 +244,7 @@ it('does not hold writes in a page that is hidden or leaving', async () => {
     expect.any(Function),
   );
   expect(stopped.mock.calls.map(([type]) => type)).toEqual([
+    'beforeunload',
     'pagehide',
     'pageshow',
   ]);
@@ -615,4 +616,311 @@ it('degrades without a local database when no leader answers for followerOnly', 
   expect(follower.initError).toBeDefined();
   expect(request).not.toHaveBeenCalled();
   expect(workers).toHaveLength(0);
+});
+
+/** A page of its own, so a test can send it to the back/forward cache. */
+async function openPage(opts?: { followerOnly?: boolean }) {
+  const win = new EventTarget();
+  vi.stubGlobal('addEventListener', win.addEventListener.bind(win));
+  vi.stubGlobal('removeEventListener', win.removeEventListener.bind(win));
+  const tab = new ClientDbWorker('wasm-url', 'worker-url', opts);
+  clients.push(tab);
+  const init = tab.init('https://example.com');
+  // `init` is called synchronously, so the listeners are on this page alone.
+  vi.stubGlobal('addEventListener', undefined);
+
+  const go = (
+    type: 'beforeunload' | 'pagehide' | 'pageshow',
+    persisted = true,
+  ) => win.dispatchEvent(Object.assign(new Event(type), { persisted }));
+
+  return { tab, init, go };
+}
+
+async function openedPage(opts?: { followerOnly?: boolean }) {
+  const page = await openPage(opts);
+  await vi.advanceTimersByTimeAsync(100);
+  await page.init;
+
+  return page;
+}
+
+/** The answer to a call, with the time the worker takes to give it. */
+async function answerTo<T>(call: Promise<T>): Promise<T> {
+  const settled = call.then(
+    value => () => value,
+    error => () => {
+      throw error;
+    },
+  );
+  await vi.advanceTimersByTimeAsync(10);
+
+  return (await settled)();
+}
+
+const typesOf = (worker: TestWorker) =>
+  worker.messages.map(message => message.type);
+
+it('gives the database up after the queued writes when the page is cached', async () => {
+  const { tab, go } = await openedPage();
+  const worker = workers[0];
+  worker.heldType = 'putLoroSnapshot';
+  const first = tab.putLoroSnapshot('a', new Uint8Array([1]));
+  await vi.advanceTimersByTimeAsync(0);
+  const second = tab.putLoroSnapshot('b', new Uint8Array([1]));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(typesOf(worker)).toEqual(['init', 'putLoroSnapshot']);
+
+  go('pagehide');
+  // Synchronously: the page is frozen right after the handler. The worker is
+  // not killed, or it would lose what it has not flushed.
+  expect(typesOf(worker)).toEqual([
+    'init',
+    'putLoroSnapshot',
+    'putLoroSnapshot',
+    'release',
+  ]);
+  expect(worker.terminated).toBe(false);
+
+  // The writes were stored, so their answers still count.
+  for (const { id } of worker.messages.slice(1, 3))
+    worker.onmessage?.({ data: { id, type: 'result' } });
+  await expect(Promise.all([first, second])).resolves.toBeDefined();
+  await vi.advanceTimersByTimeAsync(10);
+  expect(worker.terminated).toBe(true);
+});
+
+it('ends a worker that has nothing left to write at once', async () => {
+  // It may be frozen before it reads another message, still holding the file.
+  const { tab, go } = await openedPage();
+  const worker = workers[0];
+  const answer = (index: number, clean: boolean) =>
+    worker.onmessage?.({
+      data: { id: worker.messages[index].id, type: 'ok', clean },
+    });
+
+  worker.heldType = 'putResource';
+  const write = tab.putResource('{}');
+  await vi.advanceTimersByTimeAsync(0);
+  answer(1, false);
+  await write;
+
+  // Leaving is announced while the page still runs: that flushes the write.
+  worker.heldType = 'flush';
+  go('beforeunload');
+  expect(typesOf(worker)).toEqual(['init', 'putResource', 'flush']);
+  answer(2, true);
+  // Nothing to flush now.
+  go('beforeunload');
+  go('pagehide');
+  expect(typesOf(worker)).toEqual(['init', 'putResource', 'flush']);
+  expect(worker.terminated).toBe(true);
+
+  go('pageshow');
+  await vi.advanceTimersByTimeAsync(100);
+  await answerTo(tab.getResource('did:ad:a'));
+  expect(workers).toHaveLength(2);
+
+  // The periodic flush counts too, but not for a write sent after it.
+  workers[1].heldType = 'putResource';
+  workers[1].onmessage?.({ data: { type: 'flushed' } });
+  void tab.putResource('{}').catch(() => undefined);
+  go('pagehide');
+  expect(workers[1].terminated).toBe(false);
+  expect(typesOf(workers[1]).at(-1)).toBe('release');
+});
+
+it('keeps the database when the page is not cached', async () => {
+  const { go } = await openedPage();
+  go('pagehide', false);
+  await vi.advanceTimersByTimeAsync(10);
+  expect(typesOf(workers[0])).toEqual(['init']);
+  expect(workers[0].terminated).toBe(false);
+});
+
+it('lets the next page lead while the cached page stays frozen', async () => {
+  const { go } = await openedPage();
+  const request = vi.spyOn(navigator.locks, 'request');
+  // Frozen before the worker could answer.
+  workers[0].heldType = 'release';
+  go('pagehide');
+  const next = await openTab();
+  expect(next.initError).toBeUndefined();
+  expect(next.isFollower).toBe(false);
+  await answerTo(next.flush());
+  expect(workers).toHaveLength(2);
+  // Granted at once, not stolen.
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('opens the database again on return, for calls made meanwhile too', async () => {
+  const { tab, go } = await openedPage();
+  go('pagehide');
+  expect(tab.openState).toBe('pending');
+  const write = tab.putLoroSnapshot('a', new Uint8Array([1]));
+  const read = tab.getResourceWithSnapshot('did:ad:a');
+  await vi.advanceTimersByTimeAsync(50);
+  expect(workers).toHaveLength(1);
+
+  go('pageshow');
+  await vi.advanceTimersByTimeAsync(100);
+  await expect(write).resolves.toBeUndefined();
+  await expect(read).resolves.toEqual({ jsonAd: null, snapshot: null });
+  expect(tab.openState).toBe('open');
+  expect(typesOf(workers[1])).toEqual([
+    'init',
+    'putLoroSnapshot',
+    'getResourceWithSnapshot',
+  ]);
+});
+
+it('settles a call in flight at pagehide when the old worker never answers', async () => {
+  const { tab, go } = await openedPage();
+  workers[0].heldType = 'putLoroSnapshot';
+  const lost = tab
+    .putLoroSnapshot('a', new Uint8Array([1]))
+    .catch((e: Error) => e);
+  await vi.advanceTimersByTimeAsync(0);
+  const { id } = workers[0].messages[1];
+  workers[0].heldType = 'release';
+  go('pagehide');
+  go('pageshow');
+  await vi.advanceTimersByTimeAsync(100);
+
+  // The reopened database does not wait for it.
+  workers[1].heldType = 'getResource';
+  let answer: unknown;
+  void tab.getResource('did:ad:b').then(
+    value => (answer = value),
+    () => undefined,
+  );
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(await lost).toMatchObject({ name: 'RequestCancelledError' });
+  expect(workers[0].terminated).toBe(true);
+  expect(workers[1].terminated).toBe(false);
+
+  // A late answer, or a crash, of the old worker does not touch the new one.
+  workers[0].onmessage?.({ data: { id, type: 'result', data: 'old' } });
+  workers[0].onerror?.({ message: 'RuntimeError: unreachable executed' });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(answer).toBeUndefined();
+  expect(workers[1].terminated).toBe(false);
+  expect(workers).toHaveLength(2);
+});
+
+it('drops a worker that is still opening, and opens a new one on return', async () => {
+  heldNewWorkers = 'init';
+  const { tab, init, go } = await openPage();
+  await vi.advanceTimersByTimeAsync(10);
+  const read = tab.getResource('did:ad:a');
+  go('pagehide');
+  expect(workers[0].terminated).toBe(true);
+
+  heldNewWorkers = undefined;
+  // The election of the first open times out while the page is away.
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(workers).toHaveLength(1);
+  go('pageshow');
+  await vi.advanceTimersByTimeAsync(100);
+  await init;
+  await expect(read).resolves.toBeNull();
+  expect(tab.initError).toBeUndefined();
+  expect(tab.openState).toBe('open');
+  expect(workers).toHaveLength(2);
+});
+
+it('survives leaving and returning in quick succession', async () => {
+  const { tab, go } = await openedPage();
+  for (const type of ['pagehide', 'pageshow', 'pagehide', 'pageshow'] as const)
+    go(type);
+  const read = tab.getResource('did:ad:a');
+  await vi.advanceTimersByTimeAsync(10_000);
+  await expect(read).resolves.toBeNull();
+  expect(tab.openState).toBe('open');
+  expect(workers.filter(worker => !worker.terminated)).toHaveLength(1);
+});
+
+it('leaves a database destroyed while the page was cached closed', async () => {
+  const { tab, go } = await openedPage();
+  go('pagehide');
+  const read = tab.getResource('did:ad:a').catch((e: Error) => e);
+  tab.destroy();
+  go('pageshow');
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(await read).toMatchObject({ message: 'ClientDb worker destroyed' });
+  expect(workers).toHaveLength(1);
+});
+
+it('follows whichever tab leads when a cached follower returns', async () => {
+  const leader = await openTab();
+  const { tab, go } = await openedPage();
+  expect(tab.isFollower).toBe(true);
+  go('pagehide');
+  const heir = await openTab();
+  leader.destroy();
+  await vi.advanceTimersByTimeAsync(100);
+  // The frozen follower was in front in the queue for the lock.
+  expect(heir.isFollower).toBe(false);
+
+  go('pageshow');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(tab.isFollower).toBe(true);
+  await answerTo(tab.getResource('did:ad:a'));
+  expect(typesOf(workers[1])).toEqual(['init', 'getResource']);
+
+  // And it still takes over when that one closes.
+  heir.destroy();
+  await vi.advanceTimersByTimeAsync(100);
+  expect(tab.isFollower).toBe(false);
+  await answerTo(tab.flush());
+});
+
+it('settles what a cached follower had asked its leader', async () => {
+  await openTab();
+  const { tab, go } = await openedPage();
+  const read = tab.getResource('did:ad:a');
+  const write = tab.putResource('{}').catch((e: Error) => e);
+  await vi.advanceTimersByTimeAsync(0);
+  // The answers find nobody listening, and nothing reaches a cached page.
+  go('pagehide');
+  expect(channels.size).toBe(1);
+  await vi.advanceTimersByTimeAsync(10);
+  go('pageshow');
+  await vi.advanceTimersByTimeAsync(100);
+  await expect(read).resolves.toBeNull();
+  // It may have been stored; only the caller knows if repeating it is safe.
+  expect(await write).toMatchObject({ name: 'RequestCancelledError' });
+});
+
+it('returns as a follower when another tab took the database over', async () => {
+  const { tab, go } = await openedPage();
+  const other = await openTab();
+  go('pagehide');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(other.isFollower).toBe(false);
+  go('pageshow');
+  await vi.advanceTimersByTimeAsync(100);
+  expect(tab.isFollower).toBe(true);
+  await answerTo(tab.flush());
+  expect(workers).toHaveLength(2);
+});
+
+it('names the open file, not blocked storage, when WebKit reports the conflict', async () => {
+  heldNewWorkers = 'init';
+  const { tab, init } = await openPage();
+  await vi.advanceTimersByTimeAsync(1);
+  const worker = workers[0];
+  worker.onmessage?.({
+    data: {
+      id: worker.messages[0].id,
+      type: 'error',
+      message:
+        'OPFS unavailable [ATOMIC_DB_STORAGE_BLOCKED]: Failed to open OPFS backend: JsValue("the database file is open elsewhere: InvalidStateError")',
+    },
+  });
+  await vi.advanceTimersByTimeAsync(1);
+  expect(tab.initError?.message).toContain('still using the local database');
+  tab.destroy();
+  await vi.advanceTimersByTimeAsync(20_000);
+  await init;
 });

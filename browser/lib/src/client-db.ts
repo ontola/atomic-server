@@ -107,15 +107,21 @@ export function hasOpfs(): boolean {
 function asInitError(e: unknown): Error {
   const message = e instanceof Error ? e.message : String(e);
 
-  // Firefox's word for "another sync access handle has this file open":
-  // another tab of this site, or its worker, still holds the database. Left
-  // raw it reached people as "OPFS unavailable: … JsValue(NoModificationAllowedError …)".
-  if (message.includes('NoModificationAllowedError')) {
+  // "Another sync access handle has this file open", in Firefox's words and in
+  // WebKit's: another tab of this site, or a page or worker of it that has not
+  // ended, still holds the database. `InvalidStateError` can mean other things
+  // too; the WASM side adds the marker for this one alone. Left raw it reached
+  // people as "OPFS unavailable: … JsValue(NoModificationAllowedError …)".
+  if (
+    message.includes('NoModificationAllowedError') ||
+    (isStorageBlockedDbError(e) && message.includes('InvalidStateError'))
+  ) {
     return new Error(
       'Local caching and offline support are off in this tab: another tab ' +
-        'of this site is using the local database. Close the other tabs and ' +
-        'reload this one to turn them back on. The app still works ' +
-        'meanwhile, reading directly from the server.',
+        'or an earlier page of this site is still using the local database. ' +
+        'Close the other tabs and reload this one to turn them back on; if ' +
+        'that does not help, restart the browser or the app. The app still ' +
+        'works meanwhile, reading directly from the server.',
     );
   }
 
@@ -313,6 +319,9 @@ type PendingRequest = {
   onLeaderChanged?: () => void;
   /** The worker is restarting or the queue ahead of this read advanced. */
   onQueueProgress?: (restarting?: boolean) => void;
+  /** The worker of this tab that answers this call; unset for a call to
+   *  another tab. */
+  worker?: Worker;
   /** Set for calls to this tab's own worker, for timing telemetry. */
   type?: string;
   sentAt?: number;
@@ -413,6 +422,12 @@ const LEADER_LIVENESS_CHECK_MS = 1_000;
 // is generous; a slow worker does not delay the answer, only a dead tab does.
 const LEADER_PROBE_WAIT_MS = 1_000;
 
+// How long a worker that was closing when the page went into the back/forward
+// cache gets to finish after the page came back. It usually finished long
+// before; one that did not was frozen with the page and carries on now. Also
+// the time a new worker keeps retrying to open the file (`OpfsBackend::open`).
+const RELEASE_WAIT_MS = 5_000;
+
 // The same wait, for the case where nothing was stolen because we already own
 // the lock and our own leader init is simply still running. Nothing is
 // contended there, so the message this cap produces has to say so: see the
@@ -477,11 +492,19 @@ type BroadcastMessage =
       error: string;
     };
 
+function leaderChangedError(): RequestCancelledError {
+  return new RequestCancelledError(
+    'ClientDb leader changed; please retry the operation.',
+  );
+}
+
 export class ClientDbWorker {
   private worker: Worker | null = null;
   /** Set while a worker that trapped is being replaced; see `onWorkerTrap`. */
   private respawning: Promise<void> | null = null;
   private workerRestarts = 0;
+  /** What the worker last said about its writes: all of them are on disk. */
+  private workerIsClean = false;
   /** The panic message the current worker's WASM reported before trapping. */
   private workerPanic: string | undefined;
   private bc: BroadcastChannel | null = null;
@@ -504,6 +527,17 @@ export class ClientDbWorker {
   private ownBootIsSlow = false;
   private openWaiters = new Set<(open: boolean) => void>();
   private openStateListeners = new Set<(open: boolean) => void>();
+
+  /** The page is in the back/forward cache, or on its way there, and gave the
+   *  database up; see `leaveDatabase`. */
+  private away = false;
+  /** Counts those departures. Everything that opens the database across an
+   *  await compares it, so an open from before one cannot act after it. */
+  private visit = 0;
+  /** Settles the `initPromise` made on leaving, when the page is back. */
+  private onReturned: ((opened: Promise<void>) => void) | null = null;
+  /** Workers told to close that have not answered yet. */
+  private closingWorkers = new Set<Worker>();
 
   /** Set by `destroy()`. An in-flight `doInit` (the election waits span
    *  seconds) checks this after every await so a superseded instance goes
@@ -534,10 +568,10 @@ export class ClientDbWorker {
   private leaderLockAbort: AbortController | null = null;
   /** Resolved when we become leader (own the DB locally). */
   private onBecameLeader!: () => void;
-  private leadershipGained: Promise<void>;
+  private leadershipGained!: Promise<void>;
   /** Resolved when we observe an announce from another leader tab. */
   private onObservedLeader!: () => void;
-  private leaderObserved: Promise<void>;
+  private leaderObserved!: Promise<void>;
 
   /** Our own worker is still opening after reads have fallen back. */
   get isOpeningInBackground(): boolean {
@@ -555,6 +589,10 @@ export class ClientDbWorker {
     const dbName = this.opts.dbName ?? DEFAULT_DB_NAME;
     this.leaderLockName = `${LEADER_LOCK_PREFIX}:${dbName}`;
     this.rpcChannelName = `${RPC_CHANNEL_PREFIX}:${dbName}`;
+    this.resetElection();
+  }
+
+  private resetElection(): void {
     this.leadershipGained = new Promise<void>(r => {
       this.onBecameLeader = r;
     });
@@ -632,6 +670,14 @@ export class ClientDbWorker {
       return;
     }
 
+    await this.openDatabase(baseUrl);
+  }
+
+  /** Become the leader or find one. Run once by `init`, and again each time
+   *  the page comes back from the back/forward cache. */
+  private async openDatabase(baseUrl: string | undefined): Promise<void> {
+    const visit = this.visit;
+
     this.bc = new BroadcastChannel(this.rpcChannelName);
     this.bc.onmessage = (event: MessageEvent<BroadcastMessage>) =>
       this.handleBroadcast(event.data);
@@ -665,6 +711,10 @@ export class ClientDbWorker {
       ),
     ]);
     endElection({ winner });
+
+    // The page left meanwhile: this open ended there. Whoever waits for it
+    // waits for the one that follows when the page is back.
+    if (this.visit !== visit) return this.initPromise ?? undefined;
 
     if (winner === 'timeout') {
       // This instance may have been superseded while the election timer ran
@@ -708,7 +758,7 @@ export class ClientDbWorker {
 
           while (Date.now() < deadline) {
             await new Promise(resolve => setTimeout(resolve, 250));
-            if (this._initError || this.destroyed)
+            if (this._initError || this.destroyed || this.visit !== visit)
               return 'open-failed' as const;
           }
 
@@ -717,6 +767,7 @@ export class ClientDbWorker {
       ]);
 
       if (this.destroyed) return;
+      if (this.visit !== visit) return this.initPromise ?? undefined;
 
       if (stolen === 'open-failed') {
         // The steal took the lock but leader init failed — `_initError`
@@ -791,6 +842,7 @@ export class ClientDbWorker {
    * announces later recovers it (see `leader-announce`).
    */
   private async followLeader(): Promise<void> {
+    const visit = this.visit;
     this.bc?.postMessage({ type: 'leader-ping' } satisfies BroadcastMessage);
 
     const winner = await Promise.race([
@@ -801,6 +853,7 @@ export class ClientDbWorker {
     ]);
 
     if (this.destroyed) return;
+    if (this.visit !== visit) return this.initPromise ?? undefined;
 
     if (winner === 'timeout') {
       this.role = 'failed';
@@ -834,6 +887,8 @@ export class ClientDbWorker {
   private requestLeaderLock(baseUrl: string | undefined, steal: boolean): void {
     if (this.opts.followerOnly) return;
 
+    const visit = this.visit;
+
     // `steal` and `signal` are mutually exclusive in the Web Locks spec, so
     // the abort path only applies to the normal queued request (the
     // Chromium-only steal recovery doesn't need it).
@@ -848,9 +903,15 @@ export class ClientDbWorker {
 
     void navigator.locks
       .request(this.leaderLockName, opts, async () => {
+        // Granted just as the page left. Holding it would block the next page.
+        if (this.visit !== visit) return;
+
         try {
           await this.becomeLeader(baseUrl);
         } catch (e) {
+          // The page left while this was opening; its state is of a later open.
+          if (this.visit !== visit) return;
+
           this._initError = asInitError(e);
           this.worker?.terminate();
           this.worker = null;
@@ -882,6 +943,8 @@ export class ClientDbWorker {
         });
       })
       .catch(e => {
+        if (this.visit !== visit) return;
+
         if (e instanceof DOMException && e.name === 'AbortError') {
           // Another tab stole the lock we were holding as leader. It stole it
           // to open the database itself, and the lock alone does not let it:
@@ -918,7 +981,8 @@ export class ClientDbWorker {
     console.warn(
       '[ClientDb] another tab took over the local database; this tab now uses it through that tab',
     );
-    this.worker?.terminate();
+    const worker = this.worker;
+    worker?.terminate();
     this.worker = null;
     this.releaseLeaderHold = null;
     this.role = 'follower';
@@ -928,17 +992,136 @@ export class ClientDbWorker {
 
     // Calls our own worker was answering died with it. Only the caller knows
     // whether repeating one is safe.
-    for (const [id, pending] of this.pending) {
-      if (pending.onLeaderChanged) continue;
-      this.pending.delete(id);
-      pending.reject(
-        new RequestCancelledError(
-          'ClientDb leader changed; please retry the operation.',
-        ),
-      );
-    }
+    if (worker) this.failCallsOf(worker, leaderChangedError());
 
     this.requestLeaderLock(baseUrl, false);
+  }
+
+  private failCallsOf(worker: Worker, error: Error): void {
+    for (const [id, pending] of this.pending) {
+      if (pending.worker !== worker) continue;
+      this.pending.delete(id);
+      pending.reject(error);
+    }
+  }
+
+  /**
+   * The page goes into the back/forward cache. In WebKit the browser then
+   * frees the leader lock, but the frozen worker keeps the database file: the
+   * next page got the lock and could not open the file until the app
+   * restarted. So the database is given up here, by a leader and a follower
+   * alike, and opened again in `returnToDatabase`. Calls made meanwhile wait
+   * for that through `initPromise`.
+   *
+   * Nothing after this handler can count on the page running. The lock is
+   * therefore released now, before the worker is done: a next page that opens
+   * the file too early retries for a few seconds, while a lock held by a
+   * frozen page would have to be stolen.
+   *
+   * The worker freezes along with the page, possibly before it gets to a
+   * message sent here. Ending it does not depend on that, so that is what
+   * happens whenever it has nothing left to write; `flushBeforeLeaving` makes
+   * that the usual case.
+   */
+  private leaveDatabase(): void {
+    // Without a channel there never was a database to open.
+    if (!this.bc || this.away || this.destroyed) return;
+
+    this.flushPendingPuts();
+
+    const worker = this.worker;
+    // While it is still opening the file it holds no writes of this page: they
+    // wait for the open.
+    const mayHoldWrites =
+      this.role === 'leader' &&
+      !this.respawning &&
+      !(worker && this.workerIsIdle(worker));
+
+    if (worker && mayHoldWrites) {
+      // Behind everything the worker still has to do. Its answers to calls in
+      // flight still count: a write it stored is stored.
+      const closed = this.sendToWorker({ type: 'release' });
+
+      for (const pending of this.pending.values()) {
+        // Time spent in the cache is not time a call took.
+        if (pending.worker === worker) pending.sentAt = undefined;
+      }
+
+      this.closingWorkers.add(worker);
+      const end = () => this.endWorker(worker, leaderChangedError());
+      closed.then(end, end);
+    }
+
+    // Chrome drops a cached page that is sent a message, and any page of this
+    // site sends one when it opens the database. Calls that waited for another
+    // tab's answer are repeated or rejected when a leader announces itself.
+    this.bc.close();
+    this.bc = null;
+    this.observedLeader = undefined;
+
+    this.visit++;
+    this.away = true;
+    this.worker = null;
+    this.respawning = null;
+    this.role = 'initializing';
+    this.ready = false;
+    this.openIsSlow = false;
+    this.ownBootIsSlow = false;
+    this._initError = undefined;
+    this.initPromise = new Promise<void>(resolve => {
+      this.onReturned = resolve;
+    });
+    this.resetElection();
+
+    if (worker && !mayHoldWrites) this.endWorker(worker, leaderChangedError());
+
+    this.releaseLeaderHold?.();
+    this.releaseLeaderHold = null;
+    this.leaderLockAbort?.abort();
+    this.leaderLockAbort = null;
+  }
+
+  private workerIsIdle(worker: Worker): boolean {
+    return (
+      this.workerIsClean &&
+      ![...this.pending.values()].some(pending => pending.worker === worker)
+    );
+  }
+
+  /** The page may be about to leave. Have the worker write what it holds while
+   *  both still run; see `leaveDatabase`. */
+  private flushBeforeLeaving(): void {
+    this.flushPendingPuts();
+
+    if (this.role !== 'leader' || !this.worker) return;
+    if (!this.workerIsIdle(this.worker)) void this.flush().catch(() => {});
+  }
+
+  /** The page is back: open the database again, or follow the tab that has it. */
+  private returnToDatabase(): void {
+    if (!this.away || this.destroyed) return;
+
+    this.away = false;
+    this.limitClosingWorkers();
+    this.onReturned?.(this.openDatabase(this.baseUrl));
+    this.onReturned = null;
+  }
+
+  /** A worker that never answers its `release` (killed while the page was
+   *  frozen, say) must not leave its calls waiting, nor keep the file. */
+  private limitClosingWorkers(): void {
+    for (const worker of this.closingWorkers) {
+      setTimeout(
+        () => this.endWorker(worker, leaderChangedError()),
+        RELEASE_WAIT_MS,
+      );
+    }
+  }
+
+  private endWorker(worker: Worker, error: Error): void {
+    this.closingWorkers.delete(worker);
+    worker.terminate();
+    this.failCallsOf(worker, error);
   }
 
   /**
@@ -966,16 +1149,15 @@ export class ClientDbWorker {
       `ClientDb worker crashed: ${reason}${panic ? ` (${panic})` : ''}`,
     );
 
-    for (const [id, pending] of this.pending) {
-      if (pending.onLeaderChanged) continue;
-      this.pending.delete(id);
-      pending.reject(error);
-    }
+    this.failCallsOf(trapped, error);
 
     // Still opening: the rejected `init` takes the ordinary failure path.
     if (this.role !== 'leader' || this.destroyed) return;
 
+    const visit = this.visit;
+
     const giveUp = (e: unknown) => {
+      if (this.visit !== visit) return;
       this.respawning = null;
       if (this.destroyed) return;
       this._initError = asInitError(e);
@@ -994,7 +1176,7 @@ export class ClientDbWorker {
 
     console.warn('[ClientDb] the local database worker crashed; restarting it');
     this.respawning = this.becomeLeader(baseUrl).then(() => {
-      this.respawning = null;
+      if (this.visit === visit) this.respawning = null;
     }, giveUp);
   }
 
@@ -1008,12 +1190,14 @@ export class ClientDbWorker {
   private async becomeLeader(baseUrl?: string): Promise<void> {
     if (this.worker) return;
     const endSpawn = perfSpan('clientdb.workerSpawn');
-    this.worker = new Worker(this.workerUrl, { type: 'module' });
+    const worker = new Worker(this.workerUrl, { type: 'module' });
+    this.worker = worker;
+    this.workerIsClean = false;
     endSpawn();
 
     this.workerPanic = undefined;
 
-    this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       if ((event.data as { type: string }).type === 'wasm-panic') {
         // Sent by the worker's panic hook just before its WASM traps. The
         // trap itself says only `unreachable executed`.
@@ -1036,6 +1220,12 @@ export class ClientDbWorker {
         return;
       }
 
+      if (this.worker === worker) {
+        this.workerIsClean =
+          (event.data as { type: string }).type === 'flushed' ||
+          event.data.clean === true;
+      }
+
       const { id, type, ...rest } = event.data;
       const pending = this.pending.get(String(id));
       if (!pending) return;
@@ -1047,7 +1237,7 @@ export class ClientDbWorker {
       // than ten seconds. Later or unknown replies prove nothing about a
       // lost read, so they cannot keep its watchdog alive.
       for (const [queuedId, queued] of this.pending) {
-        if (Number(queuedId) > Number(id) && !queued.onLeaderChanged)
+        if (Number(queuedId) > Number(id) && queued.worker === worker)
           queued.onQueueProgress?.();
       }
 
@@ -1058,16 +1248,20 @@ export class ClientDbWorker {
       }
     };
 
-    this.worker.onerror = (event: ErrorEvent) => {
+    worker.onerror = (event: ErrorEvent) => {
       console.error('[ClientDb Worker Error]', event.message);
 
       if (/RuntimeError/.test(event.message ?? '')) {
-        this.onWorkerTrap(event.message, baseUrl);
+        if (this.worker === worker) this.onWorkerTrap(event.message, baseUrl);
+        // It trapped while closing; there is nothing to restart.
+        else this.endWorker(worker, leaderChangedError());
       }
     };
 
     const endWorkerInit = perfSpan('clientdb.workerInit');
     const wasmModule = await this.opts.wasmModule?.catch(() => undefined);
+    // Given up meanwhile; `init` must not reach the worker that replaced it.
+    if (this.worker !== worker) throw leaderChangedError();
     const timings = (await this.sendToWorker({
       type: 'init',
       wasmUrl: this.wasmUrl,
@@ -1083,6 +1277,7 @@ export class ClientDbWorker {
       unhostedDrives: readStoredUnhostedDrives(),
     })) as ClientDbInitTimings | undefined;
     endWorkerInit(timings);
+    if (this.worker !== worker) throw leaderChangedError();
 
     // Fold the worker-side WASM/OPFS boot (otherwise invisible to the
     // main-thread trace) into `__atomicPerf` as discrete marks.
@@ -1343,9 +1538,24 @@ export class ClientDbWorker {
   }
 
   private onPageChange = (event: Event): void => {
+    if (event.type === 'beforeunload') {
+      this.flushBeforeLeaving();
+
+      return;
+    }
+
     if (event.type !== 'visibilitychange')
       this.pageLeft = event.type === 'pagehide';
     if (this.pageMayGo()) this.flushPendingPuts();
+
+    if (event.type === 'pageshow') {
+      this.returnToDatabase();
+    } else if (
+      event.type === 'pagehide' &&
+      (event as PageTransitionEvent).persisted
+    ) {
+      this.leaveDatabase();
+    }
   };
 
   /** Neither exists in Node, and a worker has no document. */
@@ -1353,6 +1563,7 @@ export class ClientDbWorker {
     const method = watch ? 'addEventListener' : 'removeEventListener';
     if (typeof document !== 'undefined')
       document[method]?.('visibilitychange', this.onPageChange);
+    globalThis[method]?.('beforeunload', this.onPageChange);
     globalThis[method]?.('pagehide', this.onPageChange);
     globalThis[method]?.('pageshow', this.onPageChange);
   }
@@ -2006,6 +2217,7 @@ export class ClientDbWorker {
     this.leaderLockAbort = null;
     this.bc?.close();
     this.worker?.terminate();
+    this.limitClosingWorkers();
     this.bc = null;
     this.worker = null;
     this.ready = false;
@@ -2018,6 +2230,9 @@ export class ClientDbWorker {
     }
 
     this.pending.clear();
+    // Calls waiting for the page to come back find the instance destroyed.
+    this.onReturned?.(Promise.resolve());
+    this.onReturned = null;
   }
 
   /* ---------------------------- Internal send ----------------------------- */
@@ -2032,8 +2247,16 @@ export class ClientDbWorker {
     // (leadership election + leader announce takes a few ticks). Wait for
     // init rather than rejecting — the caller already started init, we just
     // need to let it finish.
-    if (this.role === 'initializing' && this.initPromise) {
-      await this.initPromise;
+    // Again when the page left and came back during that wait.
+    let waitedFor: Promise<void> | undefined;
+
+    while (
+      this.role === 'initializing' &&
+      this.initPromise &&
+      this.initPromise !== waitedFor
+    ) {
+      waitedFor = this.initPromise;
+      await waitedFor;
     }
 
     if (this.destroyed) {
@@ -2068,8 +2291,10 @@ export class ClientDbWorker {
     // init itself can run now. Start read watchdogs once the worker is ready.
     if (this.respawning && msg.type !== 'init') {
       onProgress?.(true);
+      const visit = this.visit;
 
       return this.respawning.then(() => {
+        if (this.visit !== visit) throw leaderChangedError();
         if (this._initError) throw this._initError;
         onProgress?.();
 
@@ -2081,6 +2306,7 @@ export class ClientDbWorker {
       return Promise.reject(new Error('ClientDb worker not initialized'));
     }
 
+    const worker = this.worker;
     const id = String(this.nextId++);
 
     // A worker that died without an `error` event (the browser killed it under
@@ -2112,6 +2338,7 @@ export class ClientDbWorker {
       watch();
 
       this.pending.set(id, {
+        worker,
         type: typeof msg.type === 'string' ? msg.type : undefined,
         sentAt: performance.now(),
         onQueueProgress:
@@ -2130,7 +2357,7 @@ export class ClientDbWorker {
           reject(e);
         },
       });
-      this.worker!.postMessage({ ...msg, id } as unknown as WorkerRequest);
+      worker.postMessage({ ...msg, id } as unknown as WorkerRequest);
     });
   }
 

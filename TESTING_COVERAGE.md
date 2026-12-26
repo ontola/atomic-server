@@ -2176,6 +2176,14 @@ whose schema is unavailable.
   saves against browser OPFS and checks acceptance after reconnecting.
   `client-db.test.ts` covers online saves when Web Locks are unavailable.
   The interrupted-save scenarios do not exercise leader handoff.
+- Back/forward cache (2026-12-26): `client-db-handoff.test.ts` sends a page into
+  the cache (`pagehide` with `persisted`) and back, as leader, as follower and
+  while still opening: queued writes go out first, the next page leads, calls in
+  flight settle, and a destroyed database stays closed.
+  `client-db.worker.test.ts` checks the order of flush, close and end.
+  `wasm/tests/panic.rs` checks which `InvalidStateError` counts as a file in use.
+  Not covered: WebKit itself, where the bug was; a one-off Chromium script went
+  through a real cache restore with a plain and an encrypted file.
 - Slow database startup: `client-db.test.ts`, `outbox-client-db.test.ts`, and
   `local-outbox-database.test.ts` distinguish the short read fallback from write
   readiness. Parked-worker regressions cover 20/40-second opening, no send or
