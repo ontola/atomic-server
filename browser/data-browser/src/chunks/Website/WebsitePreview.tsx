@@ -1,30 +1,24 @@
 import { Button } from '@tomic/ui/components/Button';
 import { useWebsitePreviewHtml } from './useWebsitePreviewHtml';
-import { useEffect, useRef } from 'react';
-import searchViewUrl from './runtime/search-view.html?url';
-import { hostSnapshot } from './runtime/snapshotHost';
 import type { WebsiteArtifact } from './renderWebsite';
 
-/** Trusted generated page shell, with null-origin plugin views hosted by FrameBridge. */
+/** Shows a generated page. No scripts run inside it: the app only reads and changes its DOM. */
 export function WebsitePreview({
   artifact,
   pagePath,
   onNavigate,
-  frozen = false,
 }: {
   artifact: WebsiteArtifact;
-  frozen?: boolean;
   pagePath: string;
   onNavigate(path: string): void;
 }) {
-  const cleanups = useRef<(() => void)[]>([]);
-  useEffect(() => () => cleanups.current.forEach(close => close()), []);
   const html = (
     artifact.files[`${pagePath.slice(1)}index.html`] ??
     artifact.files['index.html']
   ).replace('<script src="website-runtime.js" defer></script>', '');
 
   const previewHtml = useWebsitePreviewHtml(html, artifact);
+  const searchNote = 'Search works on the published site.';
 
   if (previewHtml.error)
     return (
@@ -39,11 +33,9 @@ export function WebsitePreview({
   return (
     <iframe
       title='Website preview'
-      sandbox={frozen ? 'allow-same-origin' : 'allow-same-origin allow-scripts'}
+      sandbox='allow-same-origin'
       srcDoc={previewHtml.html}
       onLoad={event => {
-        cleanups.current.forEach(close => close());
-        cleanups.current = [];
         const doc = event.currentTarget.contentDocument;
         if (!doc) return;
         doc.addEventListener('click', click => {
@@ -57,18 +49,11 @@ export function WebsitePreview({
           if (page) onNavigate(page.path);
         });
 
-        if (frozen) return;
-
-        for (const frame of doc.querySelectorAll<HTMLIFrameElement>(
-          'iframe[data-snapshot]',
-        )) {
-          const snapshot = doc.getElementById(frame.dataset.snapshot!);
-          if (!snapshot) continue;
-          const bridge = hostSnapshot(frame, JSON.parse(snapshot.textContent!));
-          cleanups.current.push(() => bridge.close());
-          const url = new URL(searchViewUrl, window.location.href);
-          url.searchParams.set('host', 'top');
-          frame.src = url.href;
+        for (const view of doc.querySelectorAll('.snapshot-view')) {
+          const note = doc.createElement('p');
+          note.textContent = searchNote;
+          note.style.opacity = '0.7';
+          view.replaceWith(note);
         }
       }}
     />

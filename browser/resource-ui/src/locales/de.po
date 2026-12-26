@@ -18803,3 +18803,7 @@ msgstr "Der Code hat sich geändert, nachdem dies eingeschaltet wurde. Deshalb l
 #: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
 msgid "Approve current code"
 msgstr "Aktuellen Code genehmigen"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "Die Suche funktioniert auf der veröffentlichten Website."

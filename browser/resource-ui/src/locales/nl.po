@@ -18806,3 +18806,7 @@ msgstr "De code is veranderd nadat dit is aangezet. Daarom draait het niet meer 
 #: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
 msgid "Approve current code"
 msgstr "Huidige code goedkeuren"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "Zoeken werkt op de gepubliceerde site."

@@ -18800,3 +18800,7 @@ msgstr "Le code a changé après l'activation, donc rien ne s'exécute plus tout
 #: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
 msgid "Approve current code"
 msgstr "Approuver le code actuel"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "La recherche fonctionne sur le site publié."

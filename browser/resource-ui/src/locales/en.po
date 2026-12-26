@@ -18806,3 +18806,7 @@ msgstr "The code changed after this was turned on, so it no longer runs by itsel
 #: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
 msgid "Approve current code"
 msgstr "Approve current code"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "Search works on the published site."

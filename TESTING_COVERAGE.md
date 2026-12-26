@@ -537,11 +537,13 @@ TLS/DNS, load testing and full-suite/CI validation remain outside these checks.
 Website composition and snapshot views: the focused website/FrameBridge set has
 16 passing tests, including invalid layout references and a host that refuses
 non-snapshot operations and foreign frames. `website.spec.ts` exercises a two-page
-Assistant-authored document/table site, real FrameBridge search, no-results state,
+Assistant-authored document/table site, the table with a note instead of search,
 navigation, source inline edits and frozen release persistence (2 passed, 19.2s).
 `website-export.spec.ts` takes WEBSITE_EXPORT_URL pointing at the actual extracted
 archive; navigation, search and mobile width pass with non-site requests blocked
 and Atomic stopped (1 passed, 807ms). It skips without that explicit fixture.
+`WebsitePreview.test.tsx` checks the preview's sandbox and that note. Search itself
+is only covered on the exported site.
 The model is scripted. Third-party plugin loading, production build and public
 SaaS activation are not covered. Runtime assets regenerate via build/dev/start.
 

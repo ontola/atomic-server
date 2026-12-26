@@ -18786,3 +18786,7 @@ msgstr "Kode berubah setelah ini diaktifkan, jadi tidak lagi berjalan sendiri. P
 #: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
 msgid "Approve current code"
 msgstr "Setujui kode saat ini"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "Pencarian berfungsi di situs yang sudah diterbitkan."

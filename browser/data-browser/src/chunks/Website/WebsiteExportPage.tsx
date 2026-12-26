@@ -87,7 +87,6 @@ export function WebsiteExportPage({
             artifact={artifact}
             pagePath={pagePath}
             onNavigate={setPagePath}
-            frozen
           />
         </>
       ) : error ? (
