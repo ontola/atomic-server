@@ -7,6 +7,20 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- **AI voice** in the Flutter app is a live voice call: you and the assistant can talk at the same time, you can interrupt it, and it works on your data with the same tools and rights as in the chat. What was said stays in the chat. When something takes longer, it says what it is doing. The call goes on with the screen off (not yet in the Google Play version: there the screen stays on, and leaving the app ends the call), and it says beforehand what it costs and where your voice goes; once you have called, choosing AI voice starts the call at once. It needs an account with live voice, or your own OpenRouter key; without that the chat says so, and you type or dictate your message. The old voice chat, which took turns and read the answers aloud, is gone.
+
+- Watch app: **Next week** puts a task without a date off to 7 days from today. It used to be the coming Monday, so on a Saturday it was only two days away. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
+
+- Notifications no longer show a long id such as `atomic:agent:...`, also the ones you already have. Someone without a name is now "Someone" and a page without a name "an item". In the Flutter app, the line above Notifications on the Home is easier to see.
+
+- The sidebar and the Sync settings always agree on whether you are signed in to your account, and signing in no longer asks for the secret this app is already open with. See the [browser changelog](browser/CHANGELOG.md).
+- Signing out asks first when your account has no backup of your secret. See the [browser changelog](browser/CHANGELOG.md).
+- After you sign in, the sync button and the Sync settings show how many drives are still being fetched, and which ones failed. See the [browser changelog](browser/CHANGELOG.md).
+
+- Connected AI agents (MCP): an agent can use an app it made, with `app try`: press, type, wait, open it again, and read what the app shows and what it saved.
+
+- Apps read only their own data unless you allow more. See the [browser changelog](browser/CHANGELOG.md).
+
 - Flutter app: signing in with your email also works with the 6-digit code in the email. Type or paste it on the sign-in screen, for example when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app on a Mac: the local database keeps working after the app loads another page. It stayed off until you restarted the app. See the [browser changelog](browser/CHANGELOG.md).
@@ -31,6 +45,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Desktop app: the assistant can read and change single resources in drives on your computer, without turning on the local database. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. See the [browser changelog](browser/CHANGELOG.md).
+
 - Flutter app: the first task in a new drive shows up much sooner, and is no longer lost when you close the app right after typing it.
 - Desktop and Flutter apps: signing in on a device keeps the history of your profile, and right after Get started your profile is no longer refused once before it is saved.
 - Flutter app: an app such as Atomic Education opens again on a phone that holds only part of its drive. It said "This app has no entry point". What is missing is now looked up on the server of the drive, and when that fails, the page says why and has a **Retry** button.

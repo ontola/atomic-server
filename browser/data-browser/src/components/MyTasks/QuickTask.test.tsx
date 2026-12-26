@@ -18,7 +18,7 @@ import { QuickTask } from './QuickTask';
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   vi.useFakeTimers({ toFake: ['Date'] });
-  // A Sunday, so Tomorrow and Next week are the same day.
+  // A Sunday, so tomorrow is in another week.
   vi.setSystemTime(new Date(2026, 11, 27, 21));
 });
 
@@ -105,10 +105,10 @@ it('remembers a relative date per agent until it is removed', async () => {
   expect(open().picker().textContent).toBe('');
 });
 
-it('recalculates the next Monday after waking up in a new week', async () => {
+it('recalculates Next week after waking up on another day', async () => {
   const { choose, submit } = open();
   choose('Next week');
-  expect(await submit()).toEqual(['Follow up', { due: '2026-12-28' }]);
+  expect(await submit()).toEqual(['Follow up', { due: '2027-01-03' }]);
   vi.setSystemTime(new Date(2026, 11, 28, 8));
   fireEvent.focus(window);
   expect(await submit()).toEqual(['Follow up', { due: '2027-01-04' }]);

@@ -19,6 +19,11 @@ import { Column, Row } from '@tomic/ui/components/Row';
 import { PanelPage, PanelList, PanelEmpty } from '../PanelPage/PanelPage';
 import { usePanelSearch, type PanelSearch } from '../PanelPage/usePanelSearch';
 import { Panel } from '../SideBar/usePanelList';
+import { SideBarButton } from '../SideBar/SideBarItem';
+import {
+  SideBarMenuRowIcon,
+  SideBarMenuRowLabel,
+} from '../SideBar/SideBarMenuItem';
 import { useStableSubjects } from '../../hooks/useStableSubjects';
 import { useInbox } from '../../hooks/useInbox';
 import {
@@ -32,6 +37,7 @@ import {
   type NotificationGroup,
 } from '../../helpers/notifications/inbox';
 import { actorName } from '../../helpers/notifications/actorName';
+import { itemName, withoutIds } from '../../helpers/notifications/withoutIds';
 import { paths } from '../../routes/paths';
 import type { ResourcePageProps } from '../../views/ResourcePage';
 import { ContainerNarrow } from '../Containers';
@@ -164,8 +170,10 @@ function Notification({
   const store = useStore();
   const openTarget = useOpenNotification();
   const latest = group.items[0];
-  const [body] = useString(latest, core.properties.description);
-  const title = useHeadline(group);
+  const [storedBody] = useString(latest, core.properties.description);
+  const names = useActorNames(group);
+  const title = useHeadline(group, names);
+  const body = storedBody && withoutIds(storedBody, names, 'Someone');
   const timestamp = occurredAt(latest);
   const date = new Date(timestamp);
   const time = timestamp > 0 && Number.isFinite(date.getTime()) && (
@@ -229,36 +237,68 @@ function Notification({
     );
   }
 
+  if (onPanelOpen) {
+    return (
+      <PanelItem
+        type='button'
+        onClick={open}
+        title={title}
+        data-unread={group.unread || undefined}
+      >
+        <SideBarMenuRowIcon>{avatar}</SideBarMenuRowIcon>
+        <SideBarMenuRowLabel>{title}</SideBarMenuRowLabel>
+        {group.unread && <Dot role='img' aria-label='Unread' />}
+      </PanelItem>
+    );
+  }
+
   return (
-    <Item
-      type='button'
-      onClick={open}
-      data-panel={onPanelOpen ? '' : undefined}
-      title={onPanelOpen ? title : undefined}
-      data-unread={group.unread || undefined}
-    >
+    <Item type='button' onClick={open} data-unread={group.unread || undefined}>
       {avatar}
       <Text>
         <Title>{title}</Title>
-        {!onPanelOpen && body && <Body>{body}</Body>}
+        {body && <Body>{body}</Body>}
       </Text>
-      {!onPanelOpen && time}
+      {time}
       {group.unread && <Dot role='img' aria-label='Unread' />}
     </Item>
   );
 }
 
-function useHeadline(group: NotificationGroup) {
-  const [stored] = useString(group.items[0], core.properties.name);
-  const [firstTitle] = useTitle(useResource(group.actors[0]));
-  const [secondTitle] = useTitle(useResource(group.actors[1]));
-  const target = useResource(group.about);
-  const [on] = useTitle(target);
-  if (!group.actors[0] || !group.about || target.loading || target.error || !on)
-    return stored;
+/** The two most recent actors, with their names where known. */
+function useActorNames({
+  actors,
+}: NotificationGroup): [string, string | undefined][] {
+  const first = useResource(actors[0]);
+  const second = useResource(actors[1]);
+  const [firstTitle] = useTitle(first);
+  const [secondTitle] = useTitle(second);
+  const names = [
+    first.loading ? undefined : actorName(firstTitle, actors[0]),
+    second.loading ? undefined : actorName(secondTitle, actors[1]),
+  ];
 
-  const first = actorName(firstTitle, group.actors[0]) ?? 'Someone';
-  const second = actorName(secondTitle, group.actors[1]) ?? 'Someone';
+  return actors.slice(0, 2).map((actor, i) => [actor, names[i]]);
+}
+
+function useHeadline(
+  group: NotificationGroup,
+  names: [string, string | undefined][],
+) {
+  const [storedName] = useString(group.items[0], core.properties.name);
+  const stored =
+    storedName &&
+    withoutIds(storedName, names, 'Someone', /* @wc-include */ 'an item');
+  const target = useResource(group.about);
+  const [targetTitle] = useTitle(target);
+
+  if (!group.actors[0] || !group.about || target.loading || target.error) {
+    return stored;
+  }
+
+  const on = itemName(targetTitle, group.about) ?? /* @wc-include */ 'an item';
+  const first = names[0]?.[1] ?? 'Someone';
+  const second = names[1]?.[1] ?? 'Someone';
   const others = group.actors.length - 1;
   let who = first;
 
@@ -282,6 +322,13 @@ function useHeadline(group: NotificationGroup) {
 
 const Heading = styled.h1`
   overflow-wrap: anywhere;
+`;
+
+/** A sidebar row like any other; unread shows as the dot and darker text. */
+const PanelItem = styled(SideBarButton)`
+  &[data-unread] {
+    color: ${p => p.theme.colors.text};
+  }
 `;
 
 const Item = styled.button`
@@ -311,23 +358,6 @@ const Item = styled.button`
     background: ${p => p.theme.colors.bg1};
   }
 
-  &[data-panel] {
-    grid-template-columns: auto minmax(0, 1fr) 0.5rem;
-    align-items: center;
-    gap: 0.5rem;
-    padding: 0.35rem 0.5rem;
-    font-size: 0.875rem;
-    background: transparent;
-
-    &:not([data-unread]) {
-      color: ${p => p.theme.colors.textLight};
-    }
-
-    @media (pointer: coarse) {
-      min-height: 2.75rem;
-    }
-  }
-
   &:hover,
   &:focus-visible {
     background: ${p => p.theme.colors.bg2};
@@ -348,10 +378,6 @@ const Title = styled.span`
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
-
-  button[data-panel] & {
-    -webkit-line-clamp: 2;
-  }
 
   button:not([data-unread]) & {
     font-weight: 400;
@@ -374,6 +400,7 @@ const Dot = styled.span`
   grid-column: -2;
   grid-row: 1;
   align-self: center;
+  flex-shrink: 0;
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 50%;

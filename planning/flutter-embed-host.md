@@ -88,14 +88,14 @@ Each step ships on its own and has a test that fails without it.
   `DocumentV2` needs only class, name and parent, as the web's basic "New"
   handler makes it; the editor writes the Loro content on first edit), then
   the web renderer. Other opens the embed's `/app/new?parentSubject=<drive>`.
-  AI voice is `ChatScreen(voiceMode: true)`, a turn-by-turn loop (listen →
-  send → speak → listen) on the existing speech engines; `/ai/live` stays out.
+  AI voice is `ChatScreen(voiceMode: true)`, now a live call (see
+  `live-conversations.md`).
   The bar shows the current page and never opens one twice (`ShellPage`
   route names, `ShellController.open`). Tests: `hold_fan_test.dart`,
   `bottom_bar_test.dart`, `host::create`, the bridge's
   `a_document_created_here_…`. Since changed: a tap on New lists the
   choices (`tapOpensMenu`), a hold drags to one, and there is no fan layout
-  any more. Not yet seen on a phone (haptics, the list under a real thumb, TTS completion before listening again).
+  any more. Not yet seen on a phone (haptics, the list under a real thumb).
 - [x] **1. Commit transport and flush.** Store option `commitTransport`,
   `canCommit` for write-side checks, `atomicEmbed.flush()` and the Dart handshake
   before leaving a page. A keystroke now travels: loro-prosemirror commits the

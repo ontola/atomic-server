@@ -14,13 +14,13 @@ import android.os.Process
 import android.os.SystemClock
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
-import com.eyedeadevelopment.fluttertts.FlutterTtsPlugin
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "app.atomicdata.app/deeplink"
     private val NETWORK_CHANNEL = "app.atomicdata.app/network"
     private var dartListening = false
+    private var liveAudio: LiveAudio? = null
     private var initialLink: String? = null
     private var channel: MethodChannel? = null
     private var networkChannel: MethodChannel? = null
@@ -75,7 +75,7 @@ class MainActivity: FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        holdBackTts(flutterEngine)
+        liveAudio = LiveAudio(this, flutterEngine.dartExecutor.binaryMessenger)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.atomicdata.app/startup")
             .setMethodCallHandler { call, result ->
                 if (call.method == "coldStart") result.success(coldStart) else result.notImplemented()
@@ -101,24 +101,6 @@ class MainActivity: FlutterActivity() {
         }
         // Check if launched from a deep link
         handleIntent(intent)
-    }
-
-    /**
-     * flutter_tts creates a TextToSpeech when the engine attaches and reads
-     * every voice on the main thread (about a second of each start), for a
-     * feature only voice mode uses. It is taken out again here and added when
-     * Dart asks for it just before the first utterance (PluginSpeechOutput).
-     */
-    private fun holdBackTts(flutterEngine: FlutterEngine) {
-        flutterEngine.plugins.remove(FlutterTtsPlugin::class.java)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "atomic_chat/tts")
-            .setMethodCallHandler { call, result ->
-                if (call.method != "ensure") return@setMethodCallHandler result.notImplemented()
-                if (!flutterEngine.plugins.has(FlutterTtsPlugin::class.java)) {
-                    flutterEngine.plugins.add(FlutterTtsPlugin())
-                }
-                result.success(null)
-            }
     }
 
     /**
@@ -189,6 +171,12 @@ class MainActivity: FlutterActivity() {
 
     private fun notifyNetworkChanged() {
         runOnUiThread { networkChannel?.invokeMethod("changed", null) }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        liveAudio?.dispose()
+        liveAudio = null
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onNewIntent(intent: Intent) {

@@ -63,7 +63,7 @@ export function orderAgentOptions(
 }
 
 /**
- * Agent-valued list properties that get an "Assign me" action. Rights (`read`,
+ * Agent-valued list properties that get an "Assign to me" action. Rights (`read`,
  * `write`) are Agent lists too, but are changed in the Share dialog: one click
  * should never grant yourself access.
  */

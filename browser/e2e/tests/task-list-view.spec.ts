@@ -317,8 +317,7 @@ test.describe('Task list', () => {
       list.getByText('No open tasks', { exact: true }),
     ).toBeVisible();
     const input = await openTaskInput(list);
-    const today = await browserDay(page);
-    const monday = await browserDay(page, 8 - (today.todayWeekday || 7));
+    const nextWeek = await browserDay(page, 7);
     await pickTaskSchedule(list, 'next-week');
     await input.fill('Team deadline');
     await input.press('Enter');
@@ -326,7 +325,7 @@ test.describe('Task list', () => {
       .getByTestId('my-tasks-later')
       .getByTestId('issue-row')
       .filter({ hasText: 'Team deadline' });
-    await expect(deadline).toContainText(`Due ${monday.short}`);
+    await expect(deadline).toContainText(`Due ${nextWeek.short}`);
     await expect(list).not.toContainText('Personal reminder');
     await page.getByRole('tab', { name: 'Board' }).click();
     await expect(page.getByTestId('kanban-board')).toContainText(

@@ -4,14 +4,17 @@ import { Dialog } from '../Dialog';
 import { Button } from '../Button';
 
 /**
- * Asked before a guest signs out: their key exists only on this device, so
- * signing out deletes the only copy of the identity and everything in it.
+ * Asked before someone signs out while no backup of their key was found: for
+ * a guest signing out deletes the only copy of the identity and everything in
+ * it. With an account the person may have saved the secret themselves.
  */
 export function GuestSignOutConfirm({
+  hasAccount = false,
   onSaveFirst,
   onConfirm,
   onCancel,
 }: {
+  hasAccount?: boolean;
   onSaveFirst: () => void;
   onConfirm: () => void;
   onCancel: () => void;
@@ -23,8 +26,9 @@ export function GuestSignOutConfirm({
       </Dialog.Title>
       <Dialog.Content>
         <p data-testid='guest-sign-out-warning'>
-          Your key exists only on this device. If you sign out without saving
-          it, you lose access to this identity and its drives for good.
+          {hasAccount
+            ? 'This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good.'
+            : 'Your key exists only on this device. If you sign out without saving it, you lose access to this identity and its drives for good.'}
         </p>
       </Dialog.Content>
       <Actions>
@@ -34,7 +38,9 @@ export function GuestSignOutConfirm({
         <Button subtle alert onClick={onConfirm} data-test='sign-out-anyway'>
           Sign out anyway
         </Button>
-        <Button onClick={onSaveFirst}>Save my work first</Button>
+        <Button onClick={onSaveFirst}>
+          {hasAccount ? 'Back up my secret first' : 'Save my work first'}
+        </Button>
       </Actions>
     </>
   );

@@ -259,7 +259,7 @@ A tool call takes the same path as `POST /host/call`: the connection's issued ag
 
 ## From a frame (TypeScript)
 
-A drive app's frame calls an export through its store, with the signed-in person's rights. The host sends the signed `POST /host/call` for it, and for now only runs exports whose `effect` is `read`; a `write`, `external` or `interactive` export is `forbidden` from a frame until the host can ask the person to approve it. (`store.call(op, args)` is the transport under every store method, as before.)
+A drive app's frame calls an export through its store, with the signed-in person's rights. An export can answer with anything in the drive, so the person is first asked to let the app read the whole drive; without that the call is `forbidden`. The host sends the signed `POST /host/call` for it, and for now only runs exports whose `effect` is `read`; a `write`, `external` or `interactive` export is `forbidden` from a frame until the host can ask the person to approve it. (`store.call(op, args)` is the transport under every store method, as before.)
 
 ```ts
 import { store, HostError } from '@tomic/plugin';

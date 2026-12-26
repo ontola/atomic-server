@@ -1,0 +1,247 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Editor, Extension } from '@tiptap/react';
+import { LoroDoc, UndoManager } from 'loro-crdt';
+import {
+  LoroSyncPlugin,
+  LoroUndoPlugin,
+  redo,
+  undo,
+  type LoroDocType,
+} from 'loro-prosemirror';
+import { AtomicError, core, dataBrowser, ErrorType } from '@tomic/react';
+import { getDocumentCollaborationExtensions } from '@tomic/resource-ui/chunks/RTE/documentCollaborationExtensions';
+import {
+  assignedItems,
+  findDocTaskItem,
+  DocTaskGoneError,
+  followDocItem,
+} from '../../../helpers/tasks/docTask';
+import { UNDO_MERGE_MS } from '../documentUndoSession';
+import { unassignDocItem } from './assignment';
+import { DocTasks } from './docTasksExtension';
+import { DocTaskHandlersRef, type DocTaskHandlers } from './handlers';
+
+// The app aliases Loro to its web build; these tests use Node WASM.
+vi.mock('loro-crdt', () => import('loro-crdt/nodejs'));
+
+// jsdom has no layout; ProseMirror asks text ranges where to scroll.
+Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+Range.prototype.getBoundingClientRect = () => new DOMRect();
+
+const TASK = 'did:ad:t1';
+const { trashedFrom } = dataBrowser.properties;
+let editor: Editor | undefined;
+
+afterEach(() => {
+  editor?.destroy();
+  editor = undefined;
+});
+
+const tick = () => new Promise(resolve => setTimeout(resolve, 20));
+
+/** One task, moved by a store that only knows the Trash. */
+function fakeStore({
+  destroyed = false,
+  mayTrash = true,
+  driveError = undefined as Error | undefined,
+} = {}) {
+  const values = new Map<string, unknown>();
+  const task = {
+    get: (prop: string) => values.get(prop),
+    set: async (prop: string, value: unknown) => void values.set(prop, value),
+    destroy: vi.fn(async () => undefined),
+  };
+  const store = {
+    getAgent: () => ({ subject: 'did:ad:agent:me' }),
+    driveOfSubject: () => 'did:ad:drive',
+    isDestroyed: () => destroyed,
+    getResource: async (subject: string) =>
+      subject === TASK
+        ? task
+        : {
+            error: driveError,
+            canWrite: async () => [mayTrash && !driveError],
+          },
+    trash: vi.fn(async () => void values.set(trashedFrom, 'did:ad:doc')),
+    restore: vi.fn(async () => void values.delete(trashedFrom)),
+  };
+
+  return { store: store as never, spies: store, task, values };
+}
+
+describe('undo of a removed assignment', () => {
+  async function open() {
+    const doc = new LoroDoc() as unknown as LoroDocType;
+    const undoManager = new UndoManager(doc, { mergeInterval: UNDO_MERGE_MS });
+    const assignmentMoved = vi.fn();
+    const handlers = Object.assign(new DocTaskHandlersRef(), {
+      current: { assignmentMoved, opens: () => false } as never as
+        | DocTaskHandlers
+        | undefined,
+    });
+    editor = new Editor({
+      element: document.body.appendChild(document.createElement('div')),
+      extensions: [
+        ...getDocumentCollaborationExtensions({} as never),
+        DocTasks.configure({ handlers }),
+        Extension.create({
+          name: 'loroSync',
+          addProseMirrorPlugins: () => [
+            LoroSyncPlugin({ doc }),
+            LoroUndoPlugin({ doc, undoManager }),
+          ],
+        }),
+      ],
+    });
+    await tick();
+    editor.commands.setContent({
+      type: 'doc',
+      content: [
+        {
+          type: 'taskList',
+          content: [
+            {
+              type: 'taskItem',
+              attrs: { checked: false, itemId: 'i1', task: TASK },
+              content: [
+                {
+                  type: 'paragraph',
+                  content: [{ type: 'text', text: 'Call the plumber' }],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+
+    const run = async (command: typeof undo) => {
+      command(editor!.state, editor!.view.dispatch.bind(editor!.view));
+      await tick();
+    };
+
+    return { editor, assignmentMoved, run };
+  }
+
+  it('brings back only the assignment, and redo takes it away again', async () => {
+    const { editor: e, assignmentMoved, run } = await open();
+    const { store } = fakeStore();
+    // Typed right before: it must not go with the assignment.
+    e.commands.insertContentAt(
+      findDocTaskItem(e.state.doc, TASK)!.pos + 2,
+      'X',
+    );
+    await unassignDocItem(e, store, TASK);
+    expect(assignedItems(e.state.doc).size).toBe(0);
+    expect(assignmentMoved).not.toHaveBeenCalled();
+
+    await run(undo);
+    expect([...assignedItems(e.state.doc).keys()]).toEqual([TASK]);
+    expect(e.getText()).toContain('XCall the plumber');
+    expect(assignmentMoved.mock.calls).toEqual([
+      [TASK, true, 'XCall the plumber'],
+    ]);
+
+    await run(redo);
+    expect(assignedItems(e.state.doc).size).toBe(0);
+    expect(assignmentMoved).toHaveBeenLastCalledWith(
+      TASK,
+      false,
+      'XCall the plumber',
+    );
+  });
+
+  it('keeps the task when the whole line leaves, and follows it once moved', async () => {
+    const { editor: e, assignmentMoved, run } = await open();
+    const { store } = fakeStore();
+    e.commands.insertContentAt(e.state.doc.content.size, {
+      type: 'paragraph',
+      content: [{ type: 'text', text: 'Below' }],
+    });
+    const pause = () => new Promise(r => setTimeout(r, UNDO_MERGE_MS + 100));
+
+    await pause();
+    const { pos, node } = findDocTaskItem(e.state.doc, TASK)!;
+    e.commands.setTextSelection({ from: pos + 1, to: pos + node.nodeSize - 1 });
+    // Cut, then pasted on the empty line.
+    const html = `<ul data-type="taskList"><li data-type="taskItem" data-task="${TASK}"><p>Call the plumber</p></li></ul>`;
+    e.view.someProp('handleDOMEvents', handlers =>
+      handlers.cut?.(e.view, new Event('cut') as ClipboardEvent),
+    );
+    // Its whole list: the item was the only one.
+    e.commands.deleteRange({ from: pos - 1, to: pos + node.nodeSize + 1 });
+    expect(assignedItems(e.state.doc).size).toBe(0);
+    await pause();
+    e.commands.setTextSelection(1);
+    e.view.pasteHTML(html, new Event('paste') as ClipboardEvent);
+    expect([...assignedItems(e.state.doc).keys()]).toEqual([TASK]);
+    expect(findDocTaskItem(e.state.doc, TASK)!.node.attrs.itemId).toBeTruthy();
+    await tick();
+
+    // Undo the paste, undo the cut, redo the cut, redo the paste.
+    for (const command of [undo, undo, redo, redo]) await run(command);
+    expect([...assignedItems(e.state.doc).keys()]).toEqual([TASK]);
+    expect(
+      assignmentMoved.mock.calls.filter(([, present]) => !present),
+    ).toEqual([]);
+
+    // The moved item still follows undo and redo of its assignment.
+    await unassignDocItem(e, store, TASK);
+    await run(undo);
+    await run(redo);
+    expect(assignmentMoved).toHaveBeenLastCalledWith(
+      TASK,
+      false,
+      'Call the plumber',
+    );
+  });
+});
+
+describe('the task of a removed assignment', () => {
+  it('goes to the Trash under the words of its item, and comes back', async () => {
+    const { store, spies, values } = fakeStore();
+    // Undo before the first move is done.
+    await Promise.all([
+      followDocItem(store, TASK, false, 'Call the plumber'),
+      followDocItem(store, TASK, true),
+    ]);
+
+    expect(values.get(core.properties.name)).toBe('Call the plumber');
+    expect(spies.trash).toHaveBeenCalledOnce();
+    expect(spies.restore).toHaveBeenCalledOnce();
+    expect(values.has(trashedFrom)).toBe(false);
+  });
+
+  it('is deleted for someone who has no Trash to put it in', async () => {
+    const { store, spies, task } = fakeStore({ mayTrash: false });
+    await followDocItem(store, TASK, false);
+
+    expect(spies.trash).not.toHaveBeenCalled();
+    expect(task.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('is kept when the drive could not be read', async () => {
+    const driveError = new Error('offline');
+    const { store, spies, task } = fakeStore({ driveError });
+    await expect(followDocItem(store, TASK, false)).rejects.toThrow('offline');
+
+    expect(spies.trash).not.toHaveBeenCalled();
+    expect(task.destroy).not.toHaveBeenCalled();
+  });
+
+  it('is deleted for someone who may not even read the drive', async () => {
+    const driveError = new AtomicError('no', ErrorType.Unauthorized);
+    const { store, task } = fakeStore({ driveError });
+    await followDocItem(store, TASK, false);
+
+    expect(task.destroy).toHaveBeenCalledOnce();
+  });
+
+  it('says so when it is gone for good', async () => {
+    const { store } = fakeStore({ destroyed: true });
+    await expect(followDocItem(store, TASK, true)).rejects.toThrow(
+      DocTaskGoneError,
+    );
+  });
+});
