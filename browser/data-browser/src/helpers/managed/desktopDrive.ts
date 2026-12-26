@@ -289,11 +289,14 @@ function desktopRouter(store: Store) {
     const chosen = serverURLStorage.chosenOverEmbeddedNode();
 
     // The store is on the chosen server, except while a drive that was made
-    // on another one is open.
+    // on another one is open. An edit that waits for an earlier server still
+    // belongs there: choosing another one does not move it.
     if (chosen)
       return (
         savedDriveServers()[key] ??
-        (store.getServerUrl() === chosen ? undefined : chosen)
+        (store.getServerUrl() === chosen
+          ? undefined
+          : (store.outbox.queuedServer(key) ?? chosen))
       );
 
     if (!isPrivate(key)) return remembered;
@@ -304,7 +307,11 @@ function desktopRouter(store: Store) {
         ? placement(placements.servers, key)
         : undefined;
 
-    return (personal ? host(personal, api) : shared.get(key)?.origin) ?? home();
+    return (
+      (personal ? host(personal, api) : shared.get(key)?.origin) ??
+      store.outbox.queuedServer(key) ??
+      home()
+    );
   }
 
   /** Empty when signed out. Rejects when the account could not be read. */
