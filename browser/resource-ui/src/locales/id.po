@@ -19154,3 +19154,11 @@ msgstr "Kami mengirim tautan yang berfungsi satu kali, dalam 24 jam, dan kode un
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
 msgstr "sebuah item"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good."
+msgstr "Aplikasi ini tidak menemukan cadangan secret Anda di akun Anda. Keluar hanya jika Anda sudah menyimpan secret itu sendiri. Tanpa secret itu, Anda kehilangan akses ke identitas ini dan drive-nya untuk selamanya."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Back up my secret first"
+msgstr "Cadangkan secret saya dulu"

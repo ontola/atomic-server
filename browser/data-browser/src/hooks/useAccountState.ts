@@ -37,11 +37,16 @@ export type AccountState = {
   /** The address to show, never an `acct_` id. */
   address?: string;
   /**
-   * This identity is saved to an account, as far as this device knows. True
-   * without a session too, so it only answers "would signing out lose the
-   * key?" and "is there something left to register?".
+   * There is an account here: a session, or one this device remembers for this
+   * identity. Answers "is there something left to register?", never "is the
+   * key safe?" (see `isIdentityBackedUp`).
    */
   linked: boolean;
+  /**
+   * The account took this very identity over. A session alone does not show
+   * that: the account can be about to, or belong to another identity.
+   */
+  adopted: boolean;
 } & (
   | { status: 'signed-in'; account: ManagedAccount }
   | { status: 'checking' | 'needs-sign-in' | 'unreachable' | 'none' }
@@ -150,7 +155,7 @@ function describe(now: Known, agentSubject?: string): AccountState {
     bound ? now.boundEmail : undefined,
   );
   const linked = !!account || bound || now.deviceLinked;
-  const shared = { linked, ...(address && { address }) };
+  const shared = { linked, adopted: bound, ...(address && { address }) };
 
   if (account) return { ...shared, status: 'signed-in', account };
   if (now.signingIn) return { ...shared, status: 'checking' };

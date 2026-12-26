@@ -19168,3 +19168,11 @@ msgstr "Nous envoyons un lien qui fonctionne une seule fois, dans les 24 heures,
 #: ../data-browser/src/components/Notifications/NotificationList.tsx
 msgid "an item"
 msgstr "un élément"
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "This app cannot find a backup of your secret in your account. Only sign out if you saved your secret yourself. Without it, you lose access to this identity and its drives for good."
+msgstr "Cette application ne trouve aucune sauvegarde de votre secret dans votre compte. Ne vous déconnectez que si vous avez enregistré votre secret vous-même. Sans lui, vous perdez définitivement l’accès à cette identité et à ses drives."
+
+#: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
+msgid "Back up my secret first"
+msgstr "Sauvegarder d’abord mon secret"

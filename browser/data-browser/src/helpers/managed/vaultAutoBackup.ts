@@ -72,7 +72,13 @@ import {
 } from '../driveTransfers';
 import { fetchPrivateDriveSubject } from '../privateDrive';
 import { sameDrive } from '../driveSubjects';
-import { asError, core, server, type Agent } from '@tomic/react';
+import {
+  asError,
+  core,
+  DATABASE_HELD_ERROR_NAME,
+  server,
+  type Agent,
+} from '@tomic/react';
 
 /**
  * Cloud Vault without a button.
@@ -1219,7 +1225,8 @@ export async function restoreFromVault(
           error: asError(error),
           retry: () => retryRestore(store, driveSubject, deps),
         });
-        if (isDatabaseBlocked()) retryOnceUnblocked(store, driveSubject, deps);
+        if (isDatabaseBlocked() || isDatabaseHeld(error))
+          retryOnceUnblocked(store, driveSubject, deps);
       }
     }
 
@@ -1240,6 +1247,9 @@ export async function restoreFromVault(
   }
 }
 
+const isDatabaseHeld = (error: unknown) =>
+  error instanceof Error && error.name === DATABASE_HELD_ERROR_NAME;
+
 /** Another tab kept the database: nobody has to ask again once it is free. */
 function retryOnceUnblocked(
   store: Store,
@@ -1247,20 +1257,33 @@ function retryOnceUnblocked(
   deps: VaultAutoBackupDeps,
 ): void {
   const agent = store.getAgent();
-  const stop = onDatabaseBlockedChanged(() => {
+  let done = false;
+
+  const settle = async () => {
+    let held = false;
+    const local = await store.getLocalResource(driveSubject).catch(error => {
+      held = isDatabaseHeld(error);
+
+      return undefined;
+    });
+    // Still held: the state changes once it is free.
+    if (done || held || isDatabaseBlocked()) return;
+    done = true;
     stop();
+    if (store.getAgent() !== agent) return;
 
-    void (async () => {
-      const local = await store
-        .getLocalResource(driveSubject)
-        .catch(() => undefined);
-      if (store.getAgent() !== agent) return;
+    // It was here all along, only out of reach.
+    if (local) clearDriveTransferFailure(agent?.subject, driveSubject);
+    else await retryRestore(store, driveSubject, deps);
+  };
 
-      // It was here all along, only out of reach.
-      if (local) clearDriveTransferFailure(agent?.subject, driveSubject);
-      else await retryRestore(store, driveSubject, deps);
-    })();
+  const stop = onDatabaseBlockedChanged(() => {
+    if (!isDatabaseBlocked()) void settle();
   });
+
+  // The call fails before the database counts as blocked, and it never does
+  // when taking it over from the other tab works. Then this read succeeds.
+  if (!isDatabaseBlocked()) void settle();
 }
 
 /** "Try again" for a restore that failed, with what would have come after it. */

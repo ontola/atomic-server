@@ -22,10 +22,7 @@ import { useSignOut } from '../../hooks/useSignOut';
 import { clearHeartbeat } from '../../helpers/deviceLock';
 import toast from 'react-hot-toast';
 import { lockAllAccounts } from '@helpers/accountSwitch';
-import { Dialog, useDialog } from '../Dialog';
-import { useAccountState } from '../../hooks/useAccountState';
-import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
-import { GuestSignOutConfirm } from './GuestSignOutConfirm';
+import { useSignOutGuard } from '../../hooks/useSignOutGuard';
 import { SettingsSection } from './SettingsSection';
 import { useSettingsSearch } from './SettingsSearch';
 import { settingsKeywords } from './settingsKeywords';
@@ -65,10 +62,7 @@ export function AccountSettings() {
   const navigate = useNavigateWithTransition();
   const leavingAccount = useRef(false);
   const signOut = useSignOut();
-  const { linked } = useAccountState();
-  const [confirmProps, showConfirm, closeConfirm, confirmOpen] = useDialog();
-  // The options of the sign-out the guest was asked to confirm.
-  const [pendingSignOut, setPendingSignOut] = useState<{ forget?: boolean }>();
+  const { guard, checking, dialog } = useSignOutGuard();
   const { section } = useSettingsSearch();
 
   const { privateDrive, loading: privateDriveLoading } = usePrivateDrive();
@@ -116,10 +110,7 @@ export function AccountSettings() {
    * machines.
    */
   function requestSignOut(options: { forget?: boolean } = {}) {
-    // A guest's key lives only here; signing out would delete it for good.
-    if (linked) return void handleSignOut(options);
-    setPendingSignOut(options);
-    showConfirm();
+    void guard(() => handleSignOut(options), options);
   }
 
   async function handleSignOut({ forget = false } = {}) {
@@ -208,6 +199,7 @@ export function AccountSettings() {
             <Button
               subtle
               title='Sign out of this device.'
+              disabled={checking}
               onClick={() => requestSignOut()}
               data-test='sign-out'
             >
@@ -217,21 +209,7 @@ export function AccountSettings() {
           <AccountSwitcher />
         </Column>
       </SettingsSection>
-      <Dialog {...confirmProps} width='30rem'>
-        {confirmOpen && (
-          <GuestSignOutConfirm
-            onCancel={closeConfirm}
-            onSaveFirst={() => {
-              closeConfirm();
-              openSaveWorkDialog();
-            }}
-            onConfirm={() => {
-              closeConfirm();
-              void handleSignOut(pendingSignOut);
-            }}
-          />
-        )}
-      </Dialog>
+      {dialog}
       <SettingsSection
         label='Security'
         id='account'
@@ -281,6 +259,7 @@ export function AccountSettings() {
               <Button
                 subtle
                 title='Sign out and remove this device’s copy of your encrypted backup'
+                disabled={checking}
                 onClick={() => requestSignOut({ forget: true })}
                 data-test='sign-out-forget'
               >

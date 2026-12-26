@@ -49,11 +49,11 @@ export function SaveWorkContent({
   const store = useStore();
   const connectDeviceProps = useConnectDeviceProps();
   const account = useAccountState();
-  const { linked, address } = account;
+  const { adopted, address } = account;
   // To sign in is to have a session. An account this device merely knows is
-  // not that, and is why someone is here.
-  const landed =
-    account.status === 'signed-in' || (intent === 'save' && linked);
+  // not that, and is why someone is here. To save is more than a session: the
+  // account has this identity.
+  const landed = intent === 'save' ? adopted : account.status === 'signed-in';
   const [signedIn, setSignedIn] = useState(false);
   // Bumped by Try again; each value is one wait for the account to adopt us.
   const [attempt, setAttempt] = useState(0);

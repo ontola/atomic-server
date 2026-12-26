@@ -3,6 +3,7 @@ import toast from 'react-hot-toast';
 import {
   Agent,
   AtomicError,
+  DATABASE_HELD_ERROR_NAME,
   ErrorType,
   JSCryptoProvider,
   Store,
@@ -1966,6 +1967,41 @@ describe('restoreListedDrives', () => {
         expect(getDriveTransfers(agent).failed).toEqual([]),
       );
       expect(deps.restoreDrive).toHaveBeenCalledTimes(restores);
+    },
+  );
+
+  it.each([
+    ['taking it over works at once', false],
+    ['it is only reported blocked later', true],
+  ])(
+    'tries again by itself when the database call failed and %s',
+    async (_, reported) => {
+      const store = await homeListing(['did:ad:home', DRIVE]);
+      const held = Object.assign(new Error('timed out'), {
+        name: DATABASE_HELD_ERROR_NAME,
+      });
+      const read = vi.spyOn(store, 'getLocalResource').mockRejectedValue(held);
+      const agent = store.getAgent()!.subject!;
+      const deps = fakeDeps();
+      vi.mocked(deps.restoreDrive).mockImplementationOnce(async () => {
+        if (!reported) read.mockRejectedValue(new Error('Missing'));
+        throw held;
+      });
+
+      await restoreListedDrives(store, 'did:ad:home', deps);
+
+      if (reported) {
+        await Promise.resolve();
+        expect(getDriveTransfers(agent).failed).toHaveLength(1);
+        setDatabaseBlocked(true);
+        read.mockRejectedValue(new Error('Missing'));
+        setDatabaseBlocked(false);
+      }
+
+      await vi.waitFor(() =>
+        expect(getDriveTransfers(agent).failed).toEqual([]),
+      );
+      expect(deps.restoreDrive).toHaveBeenCalledTimes(2);
     },
   );
 
