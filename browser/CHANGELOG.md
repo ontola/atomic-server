@@ -18,6 +18,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - An app the assistant made can save a choice from a fixed list again when the assistant wrote that choice in short form (`#…`) in the code. Before, every save gave an error. Such an app is repaired the next time the assistant changes it.
 - When an app saves something and one of the values is refused, nothing is saved. Before, in a drive without a server, half a row could stay behind.
 - When something goes wrong in an app, the bar above it says so in plain words. The technical text is under **Details**, and **Fix it** still sends all of it to the assistant.
+- A message or question from an app that is too long is cut off with "…". Before, it was not shown at all, which could hide what went wrong.
 - The assistant fixes an app with small edits instead of writing all its code again, which is much faster with a local model.
 - Columns, options and tags can have a name without letters or numbers, such as "½-½", "👍" or "状态". Before, making one failed with "Not a valid slug".
 - When the assistant asks for a table with a mistake in it, such as an unknown column, nothing is made. Before, the row type stayed behind. It can also change the view of a table you never opened.
