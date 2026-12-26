@@ -83,9 +83,10 @@ const _maxPills = 5;
 /// created with the first message.
 ///
 /// In [voiceMode] the chat is a live voice call ([LiveCall]). It goes on with
-/// the screen off; leaving the screen, or covering it with another page, ends
-/// it. Where no call can be had (the AI offers none, see [HostedAi.live], or
-/// the host has no audio for it) the chat says why, and is typed.
+/// the screen off, if the host can do that; leaving the screen, or covering it
+/// with another page, ends it. Where no call can be had (the AI offers none,
+/// see [HostedAi.live], or the host has no audio for it) the chat says why, and
+/// is typed.
 class ChatScreen extends StatefulWidget {
   final AssistantApi api;
   final String? subject;

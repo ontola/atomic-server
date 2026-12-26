@@ -23,6 +23,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
 import android.util.Log
+import io.flutter.embedding.android.FlutterActivity
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
@@ -39,10 +40,13 @@ import java.util.ArrayDeque
  * writing each have a thread of their own. Results and events go to Dart on
  * the main thread.
  */
-class LiveAudio(context: Context, messenger: BinaryMessenger) :
+class LiveAudio(activity: FlutterActivity, messenger: BinaryMessenger) :
     MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
 
-    private val context = context.applicationContext
+    private val context = activity.applicationContext
+
+    /** Null when the build has [LiveCallService]. */
+    private val inFront = LiveCallInFront.ifNeeded(activity)
     private val main = Handler(Looper.getMainLooper())
     private val controlThread = HandlerThread("live-audio").apply { start() }
     private val control = Handler(controlThread.looper)
@@ -98,16 +102,17 @@ class LiveAudio(context: Context, messenger: BinaryMessenger) :
                 if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) !=
                     PackageManager.PERMISSION_GRANTED
                 ) return result.error("denied", null, null)
+                val onEnd = { why: String -> emit(mapOf("event" to why)) }
                 try {
-                    LiveCallService.start(
+                    if (inFront != null) inFront.start(onEnd) else LiveCallService.start(
                         context,
                         title = call.argument("title") ?: "",
                         body = call.argument("body") ?: "",
                         end = call.argument("end") ?: "",
-                        onEnd = { why -> emit(mapOf("event" to why)) },
+                        onEnd = onEnd,
                     )
                 } catch (e: Exception) {
-                    Log.w(TAG, "foreground service refused", e)
+                    Log.w(TAG, "the call may not start now", e)
                     return result.error("failed", null, null)
                 }
                 val number = ++starts
@@ -145,7 +150,10 @@ class LiveAudio(context: Context, messenger: BinaryMessenger) :
     private fun release(number: Int? = null) {
         call?.stop()
         call = null
-        if (number != null) main.post { if (number == starts) LiveCallService.stop(context) }
+        if (number != null) main.post {
+            if (number != starts) return@post
+            if (inFront != null) inFront.stop() else LiveCallService.stop(context)
+        }
     }
 
     private fun emit(event: Any) {

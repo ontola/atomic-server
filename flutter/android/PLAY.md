@@ -77,7 +77,21 @@ https://play.google.com/console/u/1/developers/6245351578543299123/app/497379261
 The app has a foreground service of type microphone (`LiveCallService`): it
 keeps a voice call with the assistant going with the screen off. Play Console
 asks for a declaration of it (App content, Foreground service permissions) with
-a short video, before a bundle with it can be released. The Data safety form
-has to name the audio. During a call it goes to OpenAI: with an account through
-atomic.place, straight from there to OpenAI; with the person's own key through
-OpenRouter.
+a short video, before a bundle with it can be released.
+
+Until Google has approved that, a store build (`-Patomic.storeRelease=true`)
+leaves the service and its permission out
+(`app/src/store/AndroidManifest.xml`). A call then keeps the screen on, and ends
+when the person leaves the app or turns the screen off (`LiveCallInFront.kt`).
+Other builds have the service.
+
+- **A bundle for the declaration:** add `-Patomic.liveCallService=true` to the
+  workflow's `flutter build appbundle` command, and upload the bundle by hand.
+- **After approval, delete:** `app/src/store/`, the `if` in `sourceSets` in
+  `app/build.gradle`, `LiveCallInFront.kt` with its uses (`inFront`) in
+  `LiveAudio.kt`, and this part of PLAY.md. Then the changelog can say that a
+  call goes on with the screen off in the Play version too.
+
+The Data safety form has to name the audio. During a call it goes to OpenAI:
+with an account through atomic.place, straight from there to OpenAI; with the
+person's own key through OpenRouter.

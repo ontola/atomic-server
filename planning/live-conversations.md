@@ -27,7 +27,8 @@ at the same time, and hands the work to the chat ("client delegation").
 - **Ending.** Hang up, leaving the chat, another page over it, a phone call or
   a lost connection end the call; it never reconnects by itself. Screen off or
   another app in front does not (Android: a foreground service with a Hang up
-  button). Work under way finishes and is saved.
+  button; the Google Play build has none until Google approves it, and ends the
+  call, see `flutter/android/PLAY.md`). Work under way finishes and is saved.
 
 - [x] Protocol, chat and call bar, with tests on a fake socket and
   fake audio.
