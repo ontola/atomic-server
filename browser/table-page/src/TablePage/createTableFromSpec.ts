@@ -88,8 +88,9 @@ export interface TableColumnSpec {
   /** For `select` columns: the tag options, e.g. ['Todo', 'Doing', 'Done']. */
   options?: TableOptionSpec[];
   /**
-   * For `select` columns: a row may have several of the options. By default it
-   * has one, and picking another replaces it.
+   * For `select` and `relation` columns: a row may have several of the options,
+   * or link to several resources. By default it has one, and picking another
+   * replaces it.
    */
   multiple?: boolean;
   /** For `number` and `decimal` columns: the lowest value a cell takes. */
@@ -284,6 +285,21 @@ const DATATYPE_BY_TYPE: Record<Exclude<TableColumnType, 'select'>, Datatype> = {
   file: Datatype.ATOMIC_URL,
 };
 
+/** A relation to several resources holds a list of them, as a select does. */
+const datatypeOf = ({ type, multiple }: TableColumnSpec): Datatype =>
+  type === 'select' || (type === 'relation' && multiple)
+    ? Datatype.RESOURCEARRAY
+    : DATATYPE_BY_TYPE[type];
+
+/** Throws for a column that is asked to hold several values and cannot. */
+export function refuseMultiple(columns: TableColumnSpec[]): void {
+  for (const { name, type, multiple } of columns)
+    if (multiple && type !== 'select' && type !== 'relation')
+      throw new Error(
+        `Column "${name}" (${type}) can't hold several values. Only a select or a relation column can: use one of those, or a table of its own with a row per value.`,
+      );
+}
+
 /** Every way a spec may name an option (name or key, any casing) → its Tag. */
 function optionRefs(
   column: TableColumnSpec,
@@ -375,7 +391,7 @@ export async function createColumnOnClass(
 ): Promise<{
   subject: string;
   tags?: Record<string, string>;
-  /** Set when each cell holds a list of subjects (a shared relation). */
+  /** Set when each cell holds a list of subjects (a relation to several). */
   list?: boolean;
 }> {
   // The assistant names the target class by the short ref a tool result gave
@@ -494,11 +510,12 @@ export async function createColumnOnClass(
     });
   }
 
+  const datatype = datatypeOf(column);
   const subject = await createPropertyOnClass(store, tableClass, {
     deferAttach,
     name: column.name,
     shortname: column.key,
-    datatype: DATATYPE_BY_TYPE[column.type],
+    datatype,
     constraint: rangeConstraint(column),
     // A money or measurement column renders with two decimals rather than as a
     // bare float. The same shape the number property form writes, so its own
@@ -524,7 +541,10 @@ export async function createColumnOnClass(
     description: column.description,
   });
 
-  return { subject };
+  return {
+    subject,
+    ...(datatype === Datatype.RESOURCEARRAY ? { list: true } : {}),
+  };
 }
 
 /**
@@ -556,7 +576,7 @@ export function specRowDefaults(
 
       defaults[property] = [tag];
     } else {
-      defaults[property] = column.default;
+      defaults[property] = column.multiple ? [column.default] : column.default;
     }
   }
 
@@ -585,6 +605,7 @@ const unknownColumn = (
  * translating its views and rows with stand-ins for the subjects.
  */
 function checkSpec(spec: TableSpec): void {
+  refuseMultiple(spec.columns);
   const columns: Record<string, string> = {};
   const tags: Record<string, Record<string, string>> = {};
 
@@ -648,7 +669,9 @@ function checkCell(
   }
 
   try {
-    validateDatatype(cell, DATATYPE_BY_TYPE[column.type]);
+    // A list may be given as its only value.
+    const value = column.multiple ? [cell].flat() : cell;
+    validateDatatype(value, datatypeOf(column));
   } catch (e) {
     throw new Error(
       `Column "${column.name}" (${column.type}) can't hold ${JSON.stringify(cell)}: ${(e as Error).message}`,

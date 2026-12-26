@@ -15,7 +15,7 @@ vi.mock('@tomic/resource-ui/components/Tag/tagColours', () => ({
   tagColours: ['blue', 'red', 'green'],
 }));
 
-const { createColumnOnClass, createRowClass } =
+const { buildTableFromSpec, createColumnOnClass, createRowClass } =
   await import('./createTableFromSpec.js');
 const { tableTemplates } = await import('./tableTemplates.js');
 
@@ -74,6 +74,7 @@ function freshDrive() {
 
     return {
       subject,
+      props: {},
       get: (prop: string) => record.props.get(prop),
       getPropVals: () => Object.fromEntries(record.props),
       set: async (prop: string, value: JSONValue) => {
@@ -96,6 +97,7 @@ function freshDrive() {
 
   const store = {
     getServerUrl: () => 'https://localhost',
+    getAgent: () => undefined,
     getResource: async (subject: string) => make(subject),
     getResourceLoading: (subject: string) => make(subject),
     newResource: async (opts: {
@@ -226,6 +228,54 @@ describe('shared template vocabularies', () => {
       maximum: 5,
     });
   });
+});
+
+it('makes a relation column that holds several rows', async () => {
+  const { store } = freshDrive();
+  await store.newResource({ subject: 'drive:plain' });
+  const { tableSubject, classSubject, columns, rowSubjects } =
+    await buildTableFromSpec(
+      store,
+      {
+        name: 'Uitgaven',
+        columns: [
+          {
+            name: 'Voor wie',
+            type: 'relation',
+            multiple: true,
+            targetClass: 'atomic:person',
+          },
+          { name: 'Betaald door', type: 'relation' },
+        ],
+        rows: [
+          { name: 'Pizza', 'Voor wie': ['atomic:ana', 'atomic:bram'] },
+          { name: 'Taxi', 'Voor wie': 'atomic:ana' },
+        ],
+      },
+      {
+        parent: 'drive:plain',
+        driveSubject: 'drive:plain',
+        addToOntology: async () => undefined,
+      },
+    );
+  expect(tableSubject).toBeTruthy();
+
+  const datatypes = await Promise.all(
+    Object.values(columns).map(async subject =>
+      (await store.getResource(subject)).get(core.properties.datatype),
+    ),
+  );
+  expect(datatypes).toEqual([Datatype.RESOURCEARRAY, Datatype.ATOMIC_URL]);
+  // The picker of the cell searches only these.
+  expect(
+    constraintsOf(await store.getResource(classSubject))[columns['Voor wie']],
+  ).toEqual({ class: 'atomic:person' });
+
+  const rows = await Promise.all(rowSubjects.map(s => store.getResource(s)));
+  expect(rows.map(row => row.get(columns['Voor wie']))).toEqual([
+    ['atomic:ana', 'atomic:bram'],
+    ['atomic:ana'],
+  ]);
 });
 
 it('makes columns and options whose names have no letters or numbers', async () => {
