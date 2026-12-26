@@ -4,7 +4,11 @@ export interface Case {
   messages: string[];
 }
 
-/** Typed the way a person would: what they want, not how to build it. */
+/**
+ * Typed the way a person would: what they want, not how to build it. Between
+ * them they need the things that go wrong: more tables, a column with fixed
+ * choices that is saved and read back (`rekening`), a canvas, a timer.
+ */
 export const CASES: Case[] = [
   {
     id: 'tafels',
@@ -28,7 +32,7 @@ export const CASES: Case[] = [
   {
     id: 'rekening',
     messages: [
-      'Maak een app om kosten te delen met vrienden. We vullen in wie wat betaald heeft en dan zie je wie wat aan wie moet betalen.',
+      'Maak een app om kosten te delen met vrienden. We vullen in wie wat betaald heeft en of het voor eten, vervoer, verblijf of iets anders was. Dan zie je wie wat aan wie moet betalen. Ik wil ook alleen de uitgaven van één soort kunnen bekijken.',
       'Soms doet niet iedereen mee. Laat me per uitgave kiezen voor wie die is.',
     ],
   },

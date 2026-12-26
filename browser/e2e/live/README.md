@@ -16,21 +16,31 @@ starts a server and a browser of its own. After that nothing has to be built
 again: add `--skip-build`, unless the code changed. Each case gets a new drive
 that no server hosts.
 
-| Variable  | Default                  |                                                |
-| --------- | ------------------------ | ---------------------------------------------- |
-| `MODEL`   | none, required           | `fake` tries this suite itself, without Ollama |
-| `CASES`   | all of `cases.ts`        | some of them: `CASES=tafels,schaken`           |
-| `MINUTES` | `10`                     | for each message, so twice with a follow-up    |
-| `THINK`   | off                      | `1` lets the model think                       |
-| `OUT`     | `.e2e-runs/live-<time>`  | where the results go                           |
-| `OLLAMA`  | `http://127.0.0.1:11434` |                                                |
+| Variable        | Default                  |                                                |
+| --------------- | ------------------------ | ---------------------------------------------- |
+| `MODEL`         | none, required           | `fake` tries this suite itself, without Ollama |
+| `CASES`         | all of `cases.ts`        | some of them: `CASES=tafels,schaken`           |
+| `MINUTES`       | `10`                     | for each message, so twice with a follow-up    |
+| `TOTAL_MINUTES` | no limit                 | for the whole run, see below                   |
+| `STOP_FILE`     | none                     | no case starts while this file is there        |
+| `CHROME`        | downloads Chromium       | path of an installed Chrome or Chromium to use |
+| `THINK`         | off                      | `1` lets the model think                       |
+| `OUT`           | `.e2e-runs/live-<time>`  | where the results go                           |
+| `OLLAMA`        | `http://127.0.0.1:11434` |                                                |
+
+`TOTAL_MINUTES` counts from the command on, so building is part of it. After
+that no case starts and a running one is cut off. What it made is still opened
+and written down, which takes a minute or so. To stop earlier, `touch` the
+`STOP_FILE`: the case that is running goes on to its end.
 
 `ATOMIC_E2E_CARGO_PROFILE=dev` builds the server faster when a debug build of it
 is already there.
 
 The run ends with `summary.md` for all cases, short enough to paste. It is
-written after each case. A folder per case has `log.jsonl`, every request and
-answer (`turn-*`), screenshots, `drive.txt` and the code of the app (`app-*.js`).
+written after each case. It also says which commit this was, whether the model
+could think, and which cases were skipped and why. A folder per case has
+`log.jsonl`, every request and answer (`turn-*`), screenshots, `drive.txt` and
+the code of the app (`app-*.js`).
 
 A case ends when the model is done, breaks off or runs out of time, when the
 page crashes, or when a prompt is longer than the context of the model: Ollama

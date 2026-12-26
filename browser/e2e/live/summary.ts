@@ -24,6 +24,8 @@ export interface CaseResult {
   apps: AppFound[];
   /** What went wrong with the suite itself. */
   trouble?: string;
+  /** Why it was not started, if so. */
+  skipped?: string;
 }
 
 /** A person has to be able to paste the whole of it. */
@@ -160,14 +162,19 @@ interface Result {
 }
 
 export function summaryOf(title: string, cases: CaseResult[]): string {
-  const head = `# ${title}`;
+  const skipped = cases.filter(each => each.skipped);
+  const ran = cases.filter(each => !each.skipped);
+  const head = [
+    `# ${title}`,
+    ...skipped.map(each => `Skipped ${each.id}: ${each.skipped}.`),
+  ].join('\n\n');
   const room = Math.floor(
-    (MOST_CHARS - head.length) / Math.max(1, cases.length) - 2,
+    (MOST_CHARS - head.length) / Math.max(1, ran.length) - 2,
   );
 
   return `${[
     head,
-    ...cases.map(each => {
+    ...ran.map(each => {
       const text = caseLines(each).join('\n');
 
       return text.length > room ? `${text.slice(0, room - 1)}…` : text;

@@ -1,6 +1,6 @@
 // A real model builds apps with the assistant. Not a test of the app: it shows
 // how far a model gets, so that a change can be compared. See README.md.
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { test, expect } from '../tests/fixtures';
@@ -22,8 +22,22 @@ const {
   OUT = '/tmp/live-ai',
   OLLAMA = 'http://127.0.0.1:11434',
   THINK,
+  COMMIT,
+  STOP_FILE,
 } = process.env;
 const MINUTES = Number(process.env.MINUTES || 10);
+const TOTAL_MINUTES = Number(process.env.TOTAL_MINUTES || Infinity);
+/** Counted from the command, so building is part of it. */
+const DEADLINE =
+  Number(process.env.STARTED || Date.now()) + TOTAL_MINUTES * 60_000;
+
+const whyNotStart = () =>
+  STOP_FILE && existsSync(STOP_FILE)
+    ? 'the stop file was there'
+    : Date.now() >= DEADLINE
+      ? `the ${TOTAL_MINUTES} minutes were over`
+      : undefined;
+
 const wanted = process.env.CASES?.split(',').map(id => id.trim());
 const chosen = CASES.filter(({ id }) => !wanted || wanted.includes(id));
 const unknown = wanted?.filter(id => !CASES.some(each => each.id === id)) ?? [];
@@ -50,6 +64,9 @@ for (const [n, { id, messages }] of chosen.entries())
 
     const folder = join(OUT, id);
     mkdirSync(folder, { recursive: true });
+    const skipped = whyNotStart();
+    if (skipped) save({ id, answers: [], apps: [], skipped });
+    test.skip(!!skipped, skipped);
     const start = Date.now();
 
     const log = (value: object) =>
@@ -92,7 +109,9 @@ for (const [n, { id, messages }] of chosen.entries())
 
         try {
           await sendChatMessage(page, message);
-          answer.outcome = await untilItEnds(began + MINUTES * 60_000);
+          answer.outcome = await untilItEnds(
+            Math.min(began + MINUTES * 60_000, DEADLINE),
+          );
         } finally {
           answer.minutes = (Date.now() - began) / 60_000;
           answer.turns = proxy.turns.slice(turns);
@@ -145,23 +164,38 @@ for (const [n, { id, messages }] of chosen.entries())
             return turns.at(-1)!.problem ? 'broke off' : 'finished';
         }
 
-        return 'out of time';
+        return Date.now() >= DEADLINE
+          ? 'cut off, the whole run was out of time'
+          : 'out of time';
       }
     } catch (error) {
       result.trouble = String(error);
       throw error;
     } finally {
-      writeFileSync(join(folder, 'result.json'), JSON.stringify(result));
-      writeSummary(
-        OUT,
-        `${MODEL}, ${MINUTES} min per message${THINK === '1' ? ', thinking' : ''}, ${new Date().toISOString().slice(0, 10)}`,
-        chosen.map(each => each.id),
-      );
+      save(result);
       proxy.stop();
       proxy.close();
       fake?.close();
     }
   });
+
+function save(result: CaseResult) {
+  writeFileSync(join(OUT, result.id, 'result.json'), JSON.stringify(result));
+  writeSummary(
+    OUT,
+    [
+      MODEL,
+      `thinking ${THINK === '1' ? 'on' : 'off'}`,
+      `${MINUTES} min per message`,
+      ...(Number.isFinite(TOTAL_MINUTES)
+        ? [`${TOTAL_MINUTES} min in all`]
+        : []),
+      COMMIT ?? 'unknown commit',
+      new Date().toISOString().slice(0, 10),
+    ].join(', '),
+    chosen.map(each => each.id),
+  );
+}
 
 /** A drive no server hosts, as with a free account, for this case alone. */
 async function newDrive(page: Page): Promise<string> {
@@ -291,7 +325,7 @@ async function openApp(page: Page, app: AppInDrive): Promise<AppFound> {
       .innerText({ timeout: 10_000 });
     const error = main.getByRole('alert').filter({ hasText: 'hit an error' });
     const opens = (await error.isVisible())
-      ? `error: ${(await error.innerText()).replace(/^This app hit an error\.\s*/, '')}`
+      ? `error: ${await error.locator('pre').textContent()}`
       : 'opens without an error';
 
     return {

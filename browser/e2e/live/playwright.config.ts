@@ -11,6 +11,16 @@ const config: PlaywrightTestConfig = {
   fullyParallel: false,
   retries: 0,
   use: { ...base.use, trace: 'off', screenshot: 'off' },
+  projects: base.projects?.map(project => ({
+    ...project,
+    use: {
+      ...project.use,
+      launchOptions: {
+        ...project.use?.launchOptions,
+        executablePath: process.env.CHROME || undefined,
+      },
+    },
+  })),
 };
 
 export default config;
