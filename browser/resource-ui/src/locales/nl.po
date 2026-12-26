@@ -1781,6 +1781,7 @@ msgstr "Waarde bewerken"
 #: ../data-browser/src/helpers/managed/cloudSync.ts
 #: ../data-browser/src/routes/AuthorizeMcpRoute.tsx
 #: ../data-browser/src/routes/ConnectAgentRoute.tsx
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 #: ../data-browser/src/views/getting-started/chrome.tsx
@@ -9305,6 +9306,7 @@ msgstr "Je account kon deze back-up niet ontgrendelen."
 msgid "That sign-in expired. Pick an option to start again."
 msgstr "Die aanmelding is verlopen. Kies een optie om opnieuw te beginnen."
 
+#: ../data-browser/src/helpers/managed/accountProviders.ts
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
 msgid "Could not reach your account. Check your connection and try again."
 msgstr "Kan je account niet bereiken. Controleer je verbinding en probeer het opnieuw."
@@ -18798,3 +18800,35 @@ msgstr "De pagina staat niet op dit apparaat en ook niet op de server. Misschien
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "De pagina staat niet op dit apparaat en de drive is niet verbonden met een server. Misschien is de pagina verwijderd, of moet een ander apparaat die nog synchroniseren."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Code uit de e-mail"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Bezig met inloggen"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "We hebben een e-mail gestuurd naar <0/>. Open de link erin of vul hier de code in. De code werkt 10 minuten."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Sending"
+msgstr "Bezig met versturen"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Stuur een nieuwe e-mail"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Die code klopt niet. Kijk in de e-mail en probeer het opnieuw."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Deze code werkt niet meer. Vraag een nieuwe e-mail aan."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "Inloggen met de code is niet gelukt. Probeer het opnieuw."

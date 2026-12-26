@@ -3,17 +3,22 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { Agent } from '@tomic/lib';
 import {
   BotCheckRequiredError,
+  EmailCodeSpentError,
   emailSignInUrl,
   sendAccountEmailLink,
+  signInWithEmailCode,
 } from './accountProviders';
 import { managedFetch } from './api';
+import { noteManagedSessionChanged } from './session';
 
+vi.mock('./session', () => ({ noteManagedSessionChanged: vi.fn() }));
 vi.mock('./api', () => ({ managedFetch: vi.fn(), hasManagedApi: () => true }));
 
 let agent: Agent;
 
 beforeEach(async () => {
   vi.mocked(managedFetch).mockReset();
+  vi.mocked(noteManagedSessionChanged).mockReset();
   const keys = await Agent.generateKeyPair();
   agent = Agent.fromSecret(
     Agent.buildSecret(keys.privateKey, `did:ad:agent:${keys.publicKey}`),
@@ -42,10 +47,13 @@ function service(challengeOk: boolean) {
 it('sends only the email without an identity', async () => {
   const signups = service(true);
 
-  expect(await sendAccountEmailLink(' a@example.com ')).toBe(
-    'https://portal.example/l',
-  );
-  expect(signups).toEqual([{ email: 'a@example.com', web_app: true }]);
+  expect(await sendAccountEmailLink(' a@example.com ')).toEqual({
+    magicLink: 'https://portal.example/l',
+    codeRequest: null,
+  });
+  expect(signups).toEqual([
+    { email: 'a@example.com', web_app: true, code: true },
+  ]);
 });
 
 it('sends the identity’s proof with the email', async () => {
@@ -71,7 +79,9 @@ it('registers with the email alone when the challenge fails', async () => {
   const signups = service(false);
   await sendAccountEmailLink('a@example.com', agent);
 
-  expect(signups).toEqual([{ email: 'a@example.com', web_app: true }]);
+  expect(signups).toEqual([
+    { email: 'a@example.com', web_app: true, code: true },
+  ]);
 });
 
 it('tells a missing bot check from any other refusal, in the service’s words', async () => {
@@ -91,6 +101,58 @@ it('tells a missing bot check from any other refusal, in the service’s words',
     expect(other).not.toBeInstanceOf(BotCheckRequiredError);
     expect(other.message).toBe('Wait a minute.');
   }
+});
+
+it('keeps what makes the code in the email usable here', async () => {
+  vi.mocked(managedFetch).mockResolvedValueOnce(
+    Response.json({ code_request: 'CR', code: '123456' }),
+  );
+
+  expect(await sendAccountEmailLink('a@example.com')).toEqual({
+    magicLink: null,
+    codeRequest: 'CR',
+  });
+});
+
+it('signs in with the code and says the session changed', async () => {
+  vi.mocked(managedFetch).mockResolvedValueOnce(Response.json({}));
+  await signInWithEmailCode('CR', '123456');
+
+  const [path, init] = vi.mocked(managedFetch).mock.calls[0];
+  expect(path).toBe('/login/code');
+  expect(init?.method).toBe('POST');
+  expect(JSON.parse(String(init?.body))).toEqual({
+    code_request: 'CR',
+    code: '123456',
+  });
+  expect(noteManagedSessionChanged).toHaveBeenCalledOnce();
+});
+
+it('tells a code that is no use anymore from a wrong one', async () => {
+  const refuse = (status: number, body: unknown) =>
+    vi
+      .mocked(managedFetch)
+      .mockResolvedValueOnce(Response.json(body, { status }));
+  const attempt = () => signInWithEmailCode('CR', '111111').catch(e => e);
+
+  refuse(401, { error: 'Wrong code.' });
+  const wrong = await attempt();
+  expect(wrong.message).toBe('Wrong code.');
+  expect(wrong).not.toBeInstanceOf(EmailCodeSpentError);
+
+  refuse(410, { error: 'Too many tries.' });
+  const spent = await attempt();
+  expect(spent.message).toBe('Too many tries.');
+  expect(spent).toBeInstanceOf(EmailCodeSpentError);
+
+  // Without a text of the service's, and without the service.
+  refuse(500, null);
+  expect((await attempt()).message).toBe(
+    'Could not sign in with the code. Try again.',
+  );
+  vi.mocked(managedFetch).mockRejectedValueOnce(new TypeError('Load failed'));
+  expect((await attempt()).message).toContain('Check your connection');
+  expect(noteManagedSessionChanged).not.toHaveBeenCalled();
 });
 
 it('opens the portal page that mails the address by itself', () => {

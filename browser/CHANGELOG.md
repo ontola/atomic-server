@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
+
 ## [v0.42.5] - 2026-12-26
 
 - Searching on the "Create something new" page works again in an app built on macOS or Windows. The page broke with "Element type is invalid" there.
