@@ -10240,7 +10240,7 @@ msgstr "Dikonfirmasi setelah memeriksa penyedia:{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Jalankan"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "Eksekusi latar belakang terakhir gagal: {0}"
@@ -18664,6 +18664,22 @@ msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan servernya tid
 msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
 msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Perangkat lain masih harus menyinkronkannya."
 
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "Kode berubah lagi. Periksa sekali lagi."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "Saya sudah memeriksa kode baru"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Eksekusi dengan kode sebelumnya sedang menunggu tindakan integrasi. Eksekusi itu tidak dapat dilanjutkan dengan kode baru. Tinggalkan dulu eksekusi itu di riwayat tindakan integrasi."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Eksekusi dengan kode sebelumnya sedang menunggu tindakan integrasi. Eksekusi itu tidak dapat dilanjutkan dengan kode baru. Buang dulu eksekusi itu."
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
 msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan akun ini tidak dapat membacanya. Minta pemiliknya membagikannya kepada Anda."

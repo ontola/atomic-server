@@ -10,6 +10,7 @@ use atomic_lib::db::trees::Tree;
 use atomic_lib::{Db, Storelike};
 
 use crate::appstate::AppState;
+use crate::errors::{AtomicServerError, AtomicServerResult};
 pub use crate::plugins::app_schema::{drive_terms, DriveTerms};
 use crate::plugins::apply::ApplyOptions;
 use crate::plugins::js_runtime;
@@ -115,6 +116,20 @@ pub async fn run_due(appstate: &AppState) -> usize {
                     }
                     Ok(None) => {}
                 }
+            }
+        }
+        if refusal_is_over(
+            Code::current(&appstate.store, "schedule", &key.drive, &key.plugin),
+            schedule.last_error.as_ref(),
+            schedule.auto_apply.as_ref(),
+            schedule.run_as.as_ref(),
+        )
+        .await
+        {
+            schedule.last_error = None;
+            if let Err(e) = appstate.store.set_plugin_schedule(&key, &schedule) {
+                tracing::warn!(plugin = %key.plugin, "could not save schedule: {e}");
+                continue;
             }
         }
         // Advanced before the run, not after: a plugin that hangs or panics
@@ -403,7 +418,7 @@ pub(crate) async fn prepare_run(
         .or_else(|| auto_apply.map(|g| &g.agent))
         .ok_or_else(|| format!("reactivate this {what} to authorize its reads"))?
         .clone();
-    let running = code_hash(&agent, Some(&source), &schemas);
+    let running = code_hash(Some(&agent), Some(&source), &schemas);
     match approved_code(&appstate.store, what, drive, plugin)? {
         // Turned on before approvals were kept: what runs first is approved.
         None => set_approved_code(&appstate.store, what, drive, plugin, &running)?,
@@ -429,9 +444,10 @@ pub(crate) async fn prepare_run(
     })
 }
 
-/// Identifies what an unattended run executes, and whom it reads as.
+/// Identifies what an unattended run executes, and whom it reads as (no agent:
+/// the code alone).
 fn code_hash(
-    agent: &str,
+    agent: Option<&str>,
     source: Option<&str>,
     schemas: &std::collections::BTreeMap<String, String>,
 ) -> String {
@@ -477,20 +493,113 @@ fn set_approved_code(
         .map_err(|e| e.to_string())
 }
 
-/// Records that `agent` turned a schedule or trigger (`what`) on with the code
-/// and schemas the plugin has now. Later runs execute only that. Call it before
-/// storing the schedule or trigger itself.
-pub(crate) async fn approve_code(
-    store: &Db,
-    what: &str,
-    drive: &str,
-    plugin: &str,
-    agent: &str,
-) -> Result<(), String> {
-    let source = plugin_source(store, drive, plugin).await;
-    let schemas = plugin_schema_bindings(store, drive, plugin).await?;
-    let hash = code_hash(agent, source.as_deref(), &schemas);
-    set_approved_code(store, what, drive, plugin, &hash)
+/// The code and schemas of one schedule or trigger (`what`), read once, to
+/// compare with what a person approved for it.
+pub(crate) struct Code<'a> {
+    store: &'a Db,
+    what: &'static str,
+    drive: &'a str,
+    plugin: &'a str,
+    source: Option<String>,
+    /// Bindings that cannot be read can still be shown as changed. A run stops
+    /// on them by itself.
+    schemas: Result<std::collections::BTreeMap<String, String>, String>,
+}
+
+impl<'a> Code<'a> {
+    /// What the plugin holds now.
+    pub(crate) async fn current(
+        store: &'a Db,
+        what: &'static str,
+        drive: &'a str,
+        plugin: &'a str,
+    ) -> Self {
+        Self {
+            store,
+            what,
+            drive,
+            plugin,
+            source: plugin_source(store, drive, plugin).await,
+            schemas: plugin_schema_bindings(store, drive, plugin).await,
+        }
+    }
+
+    /// The same, holding the reviewed code that `grant` pins.
+    pub(crate) fn reviewed(self, grant: &AutoApplyGrant) -> Result<Self, String> {
+        let id = grant.release.as_ref().ok_or("the grant has no release")?;
+        let release = self
+            .store
+            .get_plugin_release(id)
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            source: release.source,
+            schemas: Ok(release.schemas),
+            ..self
+        })
+    }
+
+    fn hash_for(&self, agent: Option<&str>) -> String {
+        let source = self.source.as_deref();
+        match &self.schemas {
+            Ok(schemas) => code_hash(agent, source, schemas),
+            Err(e) => code_hash(agent, source, &[("invalid".into(), e.clone())].into()),
+        }
+    }
+
+    /// Identifies this code, whoever it runs as.
+    pub(crate) fn hash(&self) -> String {
+        self.hash_for(None)
+    }
+
+    /// Refuses when a person approves (`seen`) other code than this.
+    pub(crate) fn expect(&self, seen: Option<&str>) -> AtomicServerResult<()> {
+        if seen.is_some_and(|seen| seen != self.hash()) {
+            return Err(AtomicServerError::bad_request(
+                "The code changed again. Look at the current code before you approve it.",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Whether this is not the code that was approved to run as `run_as`.
+    /// Without an approval nothing changed: the first run records one.
+    pub(crate) fn changed(&self, run_as: Option<&String>) -> Result<bool, String> {
+        Ok(
+            approved_code(self.store, self.what, self.drive, self.plugin)?
+                .is_some_and(|approved| approved != self.hash_for(run_as.map(String::as_str))),
+        )
+    }
+
+    /// Records that `agent` approved this code. Later runs execute only that,
+    /// as `agent`. Call it before storing the schedule or trigger itself.
+    pub(crate) fn approve(&self, agent: &str) -> Result<(), String> {
+        let hash = self.hash_for(Some(agent));
+        set_approved_code(self.store, self.what, self.drive, self.plugin, &hash)
+    }
+
+    /// `agent` changed the settings: code that is still approved then runs as
+    /// `agent`. False for other code, which keeps waiting as it was.
+    pub(crate) fn hand_over(&self, run_as: Option<&String>, agent: &str) -> Result<bool, String> {
+        if self.changed(run_as)? {
+            return Ok(false);
+        }
+        if approved_code(self.store, self.what, self.drive, self.plugin)?.is_some() {
+            self.approve(agent)?;
+        }
+        Ok(true)
+    }
+}
+
+/// Whether `last_error` is a refusal that no longer holds: the plugin has its
+/// approved code again. Under auto-apply the approved release runs.
+pub(crate) async fn refusal_is_over(
+    code: impl std::future::Future<Output = Code<'_>>,
+    last_error: Option<&String>,
+    auto_apply: Option<&AutoApplyGrant>,
+    run_as: Option<&String>,
+) -> bool {
+    last_error.is_some_and(|e| e == CODE_CHANGED)
+        && (auto_apply.is_some() || code.await.changed(run_as) == Ok(false))
 }
 
 async fn run_one(
@@ -920,6 +1029,21 @@ mod tests {
         );
         let error = schedule.last_error.unwrap();
         assert!(error.contains("turn it on again"), "{error}");
+
+        // Approving the new code does not drop the run: a new one would not
+        // know which action was already carried out.
+        let code = Code::current(store, "schedule", &key.drive, &key.plugin).await;
+        code.approve(schedule.run_as.as_ref().unwrap()).unwrap();
+        run_due(&f.appstate).await;
+        let schedule = store.get_plugin_schedule(&key).unwrap().unwrap();
+        assert_eq!(
+            super::super::actions::waits(schedule.pending_verdict.as_deref().unwrap())
+                .unwrap()
+                .len(),
+            1
+        );
+        let error = schedule.last_error.unwrap();
+        assert!(error.contains("review before continuing"), "{error}");
     }
 
     #[actix_rt::test]

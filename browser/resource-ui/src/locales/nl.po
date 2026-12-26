@@ -10243,7 +10243,7 @@ msgstr "Bevestigd na controle bij de provider:{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Uitvoeren"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "De laatste achtergronduitvoering is mislukt: {0}"
@@ -18684,6 +18684,22 @@ msgstr "Een deel van deze app staat niet op dit apparaat en de server is niet be
 msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
 msgstr "Een deel van deze app staat niet op dit apparaat en de drive is niet verbonden met een server. Een ander apparaat moet dit deel nog synchroniseren."
 
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "De code is opnieuw veranderd. Bekijk die nog een keer."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "Ik heb de nieuwe code bekeken"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Een uitvoering met de eerdere code wacht op een integratieactie. Die kan niet verder met de nieuwe code. Breek die uitvoering eerst af in de actiegeschiedenis van de integratie."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Een uitvoering met de eerdere code wacht op een integratieactie. Die kan niet verder met de nieuwe code. Verwerp die uitvoering eerst."
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
 msgstr "Een deel van deze app staat niet op dit apparaat en dit account kan het niet lezen. Vraag de eigenaar om het met je te delen."

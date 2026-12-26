@@ -21,7 +21,9 @@ use tokio::sync::Mutex;
 
 use crate::appstate::AppState;
 use crate::plugins::js_runtime;
-use crate::plugins::scheduler::{apply_recorded, prepare_run, PreparedRun, INTERRUPTED};
+use crate::plugins::scheduler::{
+    apply_recorded, prepare_run, refusal_is_over, Code, PreparedRun, INTERRUPTED,
+};
 
 /// How many times one plugin may be triggered inside [`RATE_WINDOW_MS`].
 ///
@@ -192,6 +194,22 @@ async fn deliver(
             return 0;
         }
         Ok(None) => {}
+    }
+    if refusal_is_over(
+        Code::current(&appstate.store, "trigger", &key.drive, &key.plugin),
+        trigger.last_error.as_ref(),
+        trigger.auto_apply.as_ref(),
+        trigger.run_as.as_ref(),
+    )
+    .await
+    {
+        let mut stored = trigger.clone();
+        stored.last_error = None;
+        if let Err(e) = appstate.store.set_plugin_trigger(key, &stored) {
+            tracing::warn!(plugin = %key.plugin, "could not save trigger: {e}");
+        }
+        // The next round runs it.
+        return 0;
     }
     let mut resuming_action = false;
     if let Some(waits) = event.verdict.as_deref().and_then(super::actions::waits) {

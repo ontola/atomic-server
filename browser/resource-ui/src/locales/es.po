@@ -10237,7 +10237,7 @@ msgstr "Confirmado tras comprobar el proveedor:{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Ejecutar"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "La última ejecución en segundo plano ha fallado: {0}"
@@ -18678,6 +18678,22 @@ msgstr "Una parte de esta aplicación no está guardada en este dispositivo y no
 msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
 msgstr "Una parte de esta aplicación no está guardada en este dispositivo y su unidad no tiene un servidor al que preguntar. Otro dispositivo aún tiene que sincronizarla."
 
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "El código ha vuelto a cambiar. Revísalo de nuevo."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "He revisado el código nuevo"
+
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Una ejecución con el código anterior está esperando una acción de integración. No puede continuar con el código nuevo. Primero abandona esa ejecución en el historial de acciones de la integración."
+
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Una ejecución con el código anterior está esperando una acción de integración. No puede continuar con el código nuevo. Primero descarta esa ejecución."
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
 msgstr "Una parte de esta aplicación no está guardada en este dispositivo y esta cuenta no puede leerla. Pide a su propietario que la comparta contigo."

@@ -108,7 +108,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - My tasks: the first task in a drive is saved before the rest of its new table is made, so closing the app right after typing no longer loses it.
 - In the native app, an app that is not complete on the device opens again: its missing parts are asked of the drive's server. When they can't be found, the page says why instead of "This app has no entry point", and has a **Retry** button.
 
-- Plugins: when the code changed after you turned on a schedule or trigger, the plugin page says so and has one button to approve the current code.
+- Plugins: when the code changed after you turned on a schedule or trigger, the plugin page says so right away and has one button to approve the current code. It also says when the code changes again before you approve it, and when a waiting run has to be discarded first.
 - The website preview no longer runs scripts. A table with search shows all its rows and a note that search works on the published site. Published and downloaded websites stay the same.
 
 ## [v0.42.5] - 2026-12-26
