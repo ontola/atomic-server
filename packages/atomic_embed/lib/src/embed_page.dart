@@ -322,7 +322,6 @@ class WebViewEmbedPage implements WarmPage, TypingPage {
     try {
       final state = await _keyboard.invokeMethod<String>(
           'show', platform.webViewIdentifier);
-      debugPrint('[embed] keyboard: $state');
       return state == 'up';
     } on MissingPluginException {
       // A tap in the field still opens it.

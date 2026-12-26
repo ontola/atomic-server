@@ -446,9 +446,9 @@ class _ResourceViewState extends State<ResourceView>
   /// The page claimed horizontal drags ([PageSwipe] leaves them alone).
   bool _horizontal = false;
 
-  /// Asks for the keyboard until it is up, for two seconds at most. A page
-  /// that closes meanwhile (the New task page this one replaces) can take
-  /// the focus along, so one time is not enough.
+  /// Asks for the keyboard until it is up, for two seconds at most. One time
+  /// is not enough: the page first has to hear that it got the focus and say
+  /// that it has a text field.
   Future<void> _raiseKeyboard() async {
     for (var i = 0; i < 20; i++) {
       final page = _page;
