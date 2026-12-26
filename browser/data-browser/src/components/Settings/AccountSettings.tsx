@@ -23,7 +23,7 @@ import { clearHeartbeat } from '../../helpers/deviceLock';
 import toast from 'react-hot-toast';
 import { lockAllAccounts } from '@helpers/accountSwitch';
 import { Dialog, useDialog } from '../Dialog';
-import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
+import { useAccountState } from '../../hooks/useAccountState';
 import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
 import { GuestSignOutConfirm } from './GuestSignOutConfirm';
 import { SettingsSection } from './SettingsSection';
@@ -65,7 +65,7 @@ export function AccountSettings() {
   const navigate = useNavigateWithTransition();
   const leavingAccount = useRef(false);
   const signOut = useSignOut();
-  const linked = useIsLinkedToAccount();
+  const { linked } = useAccountState();
   const [confirmProps, showConfirm, closeConfirm, confirmOpen] = useDialog();
   // The options of the sign-out the guest was asked to confirm.
   const [pendingSignOut, setPendingSignOut] = useState<{ forget?: boolean }>();

@@ -18,7 +18,7 @@ import {
   useDialog,
 } from '@tomic/resource-ui/components/Dialog/index';
 import { Button } from '@tomic/ui/components/Button';
-import { Spinner } from '../Spinner';
+import { SyncingIcon } from '../SideBar/syncStatus';
 import { runPairing } from '../../helpers/pairing';
 
 /**
@@ -323,7 +323,7 @@ function Step({
   return (
     <StepRow $status={status}>
       <StepIcon>
-        {status === 'active' && <Spinner size='1.1rem' inheritColor />}
+        {status === 'active' && <SyncingIcon />}
         {status === 'done' && <FaCheck aria-hidden />}
         {status === 'failed' && <FaCircleExclamation aria-hidden />}
         {status === 'pending' && <PendingDot aria-hidden />}

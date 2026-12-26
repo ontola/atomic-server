@@ -17,6 +17,7 @@ vi.mock('../../helpers/tauri', () => ({ isRunningInTauri: () => false }));
 vi.mock('../SaveWork/saveWorkDialogState', () => ({
   openSaveWorkDialog: state.openSaveWorkDialog,
 }));
+import type { AccountState } from '../../hooks/useAccountState';
 import { SyncProviderAccount } from './SyncProviderAccount';
 
 const PORTAL = 'https://portal.example';
@@ -26,13 +27,13 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-async function show(email: string | null = null) {
+async function show(account: AccountState = { status: 'none', linked: false }) {
   await act(async () => {
     render(
       <ThemeProvider theme={buildTheme(false, '#336699', false)}>
         <SyncProviderAccount
           portalUrl={PORTAL}
-          email={email}
+          account={account}
           emailRecoveryOn={false}
         />
       </ThemeProvider>,
@@ -52,7 +53,12 @@ it('opens the regular sign-in dialog, not a form inside the card', async () => {
 });
 
 it('opens account management when signed in', async () => {
-  await show('test@example.org');
+  await show({
+    status: 'signed-in',
+    linked: true,
+    address: 'test@example.org',
+    account: { email: 'test@example.org' },
+  });
   expect(screen.getByTestId('provider-account').textContent).toBe(
     'test@example.org',
   );
@@ -64,3 +70,30 @@ it('opens account management when signed in', async () => {
   expect(state.openExternal).toHaveBeenCalledWith(`${PORTAL}/dashboard`);
   expect(screen.queryByRole('button', { name: 'Sign in →' })).toBeNull();
 });
+
+it('says that a known account needs signing in again, never that it is signed in', async () => {
+  await show({
+    status: 'needs-sign-in',
+    linked: true,
+    address: 'ann@example.com',
+  });
+  expect(screen.getByTestId('provider-account').textContent).toBe(
+    'ann@example.com · Not signed in',
+  );
+  expect(screen.queryByTestId('provider-portal-link')).toBeNull();
+  await act(async () => {
+    screen.getByRole('button', { name: 'Sign in again →' }).click();
+  });
+  expect(state.openSaveWorkDialog).toHaveBeenCalledWith('sign-in');
+});
+
+it.each(['checking', 'unreachable'] as const)(
+  'claims nothing about being signed in or out while %s',
+  async status => {
+    await show({ status, linked: true, address: 'ann@example.com' });
+    const text = screen.getByTestId('provider-account').textContent;
+    expect(text).not.toContain('Not signed in');
+    expect(text).toMatch(status === 'checking' ? /Checking/ : /not be reached/);
+    expect(screen.queryByRole('button')).toBeNull();
+  },
+);

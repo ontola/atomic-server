@@ -70,6 +70,7 @@ export async function syncPeer(
   { automatic = false }: { automatic?: boolean } = {},
 ) {
   const finish = startDriveTransfer(agent?.subject, drive);
+  let ok = false;
 
   try {
     // Absolute origin: a bare path hits `tauri.localhost`, not the embedded
@@ -102,6 +103,7 @@ export async function syncPeer(
       typeof data.peerName === 'string' && data.peerName.trim()
         ? data.peerName.trim()
         : undefined;
+    ok = true;
 
     return {
       count: Number(data.count) || 0,
@@ -109,7 +111,7 @@ export async function syncPeer(
       peerName,
     };
   } finally {
-    finish();
+    finish(ok);
   }
 }
 
