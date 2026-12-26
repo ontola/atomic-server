@@ -717,6 +717,12 @@ pub fn run() {
     .plugin(tauri_plugin_process::init())
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_opener::init())
+    // Frames get no handles of the shell.
+    .plugin(
+      tauri::plugin::Builder::<tauri::Wry>::new("frame-handles")
+        .js_init_script_on_all_frames(include_str!("frame_handles.js"))
+        .build(),
+    )
     // Only the Rust side draws dialogs (the MCP server confirmation). The
     // capability file grants the webview no `dialog:*` permission on purpose.
     .plugin(tauri_plugin_dialog::init())

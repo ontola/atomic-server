@@ -1,6 +1,8 @@
 import type { Browser, Page } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
+import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import { test, expect } from './fixtures';
 import { collectionCatalogUrl } from '../scripts/view-catalog.mjs';
 import { sendChatMessage } from './ai-mock';
@@ -22,6 +24,13 @@ import {
   testFilePath,
   waitForSynced,
 } from './test-utils';
+
+const FRAME_HANDLES = join(__dirname, '../../../desktop/src/frame_handles.js');
+
+interface Handles {
+  webkit: { messageHandlers: unknown };
+  chrome: { webview: unknown };
+}
 
 const BIRD =
   'https://atomicdata.dev/01k10mtpp8fkkmsd6tkm9qrqyw/defaultontology/class/bird';
@@ -141,6 +150,11 @@ test.describe('frames in the desktop app', () => {
     await waitForSynced(page);
 
     const desktop = await openDesktop(browser, await getDevDriveSecret(page));
+    // The handles a WebView has in every frame, and what the shell runs there.
+    await desktop.page.addInitScript(`
+      window.webkit = new (class { get messageHandlers() { return { ipc: {} }; } })();
+      window.chrome = Object.assign(window.chrome ?? {}, { webview: {} });
+      ${readFileSync(FRAME_HANDLES, 'utf8')}`);
     await desktop.open(app);
     const frame = desktop.page.frameLocator('iframe[title="App"]');
     await frame
@@ -148,6 +162,17 @@ test.describe('frames in the desktop app', () => {
       .click({ timeout: 45_000 });
     await expect(frame.getByRole('listitem')).toHaveCount(1);
     await desktop.expectOwnFrame('iframe[title="App"]');
+
+    const handles = () => [
+      typeof (window as never as Handles).webkit.messageHandlers,
+      typeof (window as never as Handles).chrome.webview,
+    ];
+
+    expect(await frame.locator('body').evaluate(handles)).toEqual([
+      'undefined',
+      'undefined',
+    ]);
+    expect(await desktop.page.evaluate(handles)).toEqual(['object', 'object']);
   });
 
   test('a collection view, a packaged view and a plugin view open', async ({
