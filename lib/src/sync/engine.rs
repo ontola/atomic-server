@@ -3022,6 +3022,7 @@ pub async fn import_sync_push(
         })?;
     drop(_subject_guards);
     store.finish_replicated_resources(post_commit).await;
+    let _ = super::ws_apply::forget_found(store, &push.drive);
 
     // Envelopes ride with the entries they sign. Only a subject imported
     // above may receive one (same admission as its entry), and each is

@@ -6,6 +6,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 
+use super::first_transfer;
 use super::outbox::{public_node_origin, Outbox};
 use crate::{db::Db, errors::AtomicResult, Storelike};
 
@@ -252,6 +253,7 @@ pub async fn apply_state_updates_skipped(
 ///   this store does not hold.
 /// - Something new is stored when its drive is recorded for this server, or is
 ///   not held here and recorded nowhere.
+/// - What was found on this server ([`note_found`]) can be refreshed from it.
 ///
 /// An item left out does not fail the rest.
 pub async fn apply_server_updates(
@@ -260,6 +262,60 @@ pub async fn apply_server_updates(
     origin: &str,
 ) -> AtomicResult<Vec<usize>> {
     apply_batch(store, items, false, Some(&HostedBy::new(store, origin))).await
+}
+
+/// [`apply_server_updates`] for a `SYNC_PUSH`. When someone moved a resource
+/// from a drive on another server to one that this server hosts, neither server
+/// alone can say so. The commit that moved it can: it travels with the push,
+/// signed by its author, and is applied like any signed commit, with the
+/// author's rights in both drives as they are known here. After that the
+/// resource is in a drive of this server, which can then update it.
+///
+/// A server keeps the newest commit of a resource by default. Once it was
+/// edited after the move, only a server that keeps them all can still show it.
+#[cfg(feature = "ws")]
+pub(crate) async fn apply_server_push(
+    store: &Db,
+    items: &[(String, Vec<u8>)],
+    envelopes: &[(String, String)],
+    origin: &str,
+) -> AtomicResult<Vec<usize>> {
+    let skipped = apply_server_updates(store, items, origin).await?;
+    let server = HostedBy::new(store, origin);
+    let mut moved = false;
+    for &i in &skipped {
+        let (subject, state) = &items[i];
+        for (_, json) in envelopes.iter().filter(|(about, _)| about == subject) {
+            match server.apply_signed_move(subject, state, json).await {
+                Ok(applied) => moved |= applied,
+                Err(e) => tracing::warn!(%subject, "Skipping a signed move: {e}"),
+            }
+        }
+    }
+    if !moved {
+        return Ok(skipped);
+    }
+    let again: Vec<_> = skipped.iter().map(|&i| items[i].clone()).collect();
+    let left = apply_server_updates(store, &again, origin).await?;
+    Ok(left.into_iter().map(|i| skipped[i]).collect())
+}
+
+/// The drive on this server that an update it sent moves `subject` to, for a
+/// resource that is stored here in another drive.
+#[cfg(feature = "ws")]
+pub(crate) async fn moved_to(
+    store: &Db,
+    subject: &str,
+    state_bytes: &[u8],
+    origin: &str,
+) -> Option<String> {
+    let update = resolve_update(store, subject, state_bytes).await?;
+    let to = stored_drive(store, &update.resource).await;
+    let key = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
+    (store.has_stored_resource(&key)
+        && to != update.drive_subject
+        && HostedBy::new(store, origin).hosts(&to) == Some(true))
+    .then_some(to)
 }
 
 /// [`apply_destroy`] for a `DESTROY` of the server at `origin`, only for a
@@ -279,7 +335,45 @@ pub async fn apply_server_destroy(store: &Db, subject: &str, origin: &str) -> At
 
 /// Whether the server at `origin` hosts `drive` for the agent of `store`.
 pub fn is_hosted_by(store: &Db, drive: &str, origin: &str) -> bool {
-    HostedBy::new(store, origin).hosts(drive) == Some(true)
+    HostedBy::new(store, origin).is_recorded_for(drive) == Some(true)
+}
+
+fn found_prefix(drive: &str) -> String {
+    format!("found-on:{}\0", crate::Subject::from(drive).pure_id())
+}
+
+fn found_key(store: &Db, drive: &str) -> AtomicResult<String> {
+    let agent = store.get_default_agent()?.subject.pure_id();
+    Ok(found_prefix(drive) + &agent)
+}
+
+/// Something in `drive`, which is not kept here, was found on `origin`. That
+/// server may refresh it. Only [`HostedBy`] reads this: it says nothing about
+/// where edits go ([`Outbox::drive_server`]), and ends when a server is
+/// recorded or the drive itself arrives. The first find stays.
+pub fn note_found(store: &Db, drive: &str, origin: &str) -> AtomicResult<()> {
+    let key = found_key(store, drive)?;
+    let tree = crate::db::trees::Tree::PluginMeta;
+    if Outbox::drive_server(store, drive)?.is_some()
+        || store.kv.contains_key(tree, key.as_bytes())?
+    {
+        return Ok(());
+    }
+    let origin = public_node_origin(origin);
+    store.kv.insert(tree, key.as_bytes(), origin.as_bytes())
+}
+
+/// `drive` arrived in another way, or got a server: end [`note_found`].
+pub(crate) fn forget_found(store: &Db, drive: &str) -> AtomicResult<()> {
+    let tree = crate::db::trees::Tree::PluginMeta;
+    let notes: Vec<_> = store
+        .kv
+        .scan_prefix(tree, found_prefix(drive).as_bytes())
+        .collect::<AtomicResult<_>>()?;
+    for (key, _) in notes {
+        store.kv.remove(tree, &key)?;
+    }
+    Ok(())
 }
 
 /// The drives of one server, for [`apply_server_updates`].
@@ -294,9 +388,30 @@ impl<'a> HostedBy<'a> {
         Self { store, origin }
     }
 
-    /// `None` for a drive that is not held here and has no recorded server.
-    /// Without a record, a web address names its own server.
+    /// `None` for a drive that is not held here and has no recorded server. One
+    /// that something was found of counts as this server's as long as no more
+    /// than its root is here.
     fn hosts(&self, drive: &str) -> Option<bool> {
+        self.is_recorded_for(drive).or_else(|| {
+            let held = self.store.has_stored_resource(&drive.into());
+            let root_only = first_transfer::is_unfinished(self.store, drive)
+                && !first_transfer::is_cut_off(self.store, drive);
+            if (!held || root_only) && self.found(drive) {
+                return Some(true);
+            }
+            held.then_some(false)
+        })
+    }
+
+    fn found(&self, drive: &str) -> bool {
+        let tree = crate::db::trees::Tree::PluginMeta;
+        found_key(self.store, drive)
+            .and_then(|key| self.store.kv.get(tree, key.as_bytes()))
+            .is_ok_and(|origin| origin.as_deref() == Some(self.origin.as_bytes()))
+    }
+
+    /// `None` without a record, where a web address names its own server.
+    fn is_recorded_for(&self, drive: &str) -> Option<bool> {
         match Outbox::drive_server(self.store, drive) {
             Ok(Some(server)) => return Some(server == self.origin),
             Ok(None) => {}
@@ -308,7 +423,44 @@ impl<'a> HostedBy<'a> {
                 return Some(true);
             }
         }
-        self.store.has_stored_resource(&subject).then_some(false)
+        None
+    }
+
+    /// Apply the signed commit `json` when it brings the stored `subject` to a
+    /// drive of this server. `state` is what came with it.
+    #[cfg(feature = "ws")]
+    async fn apply_signed_move(
+        &self,
+        subject: &str,
+        state: &[u8],
+        json: &str,
+    ) -> AtomicResult<bool> {
+        use super::engine::{ingest_commit, CommitIngestOpts};
+        let key = crate::Subject::from_raw(subject, self.store.get_base_domain().as_deref());
+        if !self.store.has_stored_resource(&key) {
+            return Ok(false);
+        }
+        let stored = self.store.get_resource(&key).await?;
+        let history = stored.build_state_doc()?;
+        history.import_update(state)?;
+        let json = crate::envelopes::whole(json, &history).ok_or("incomplete commit")?;
+        let commit = crate::commit::Commit::from_json_ad(&json)?;
+        if commit.subject.pure_id() != key.pure_id() || commit.destroy == Some(true) {
+            return Ok(false);
+        }
+        // Only what the commit itself holds, not the rest of `state`.
+        let applied = commit.apply_changes(stored).await?;
+        let to = stored_drive(self.store, &applied.resource_new).await;
+        if self.hosts(&to) != Some(true) {
+            return Ok(false);
+        }
+        // A commit that builds on changes this store lacks is refused.
+        let opts = CommitIngestOpts {
+            validate_loro_causality: true,
+            ..CommitIngestOpts::peer()
+        };
+        import_scope(None, ingest_commit(self.store, &json, &opts)).await?;
+        Ok(true)
     }
 
     /// Whether the stored `subject`, which is in `drive`, takes updates.
@@ -539,6 +691,11 @@ pub struct ResolvedUpdate {
 }
 
 impl ResolvedUpdate {
+    /// What the resource would become.
+    pub fn resource(&self) -> &crate::Resource {
+        &self.resource
+    }
+
     /// [`super::engine::check_pushed_identity`] for an update of `subject`.
     #[cfg(feature = "iroh")]
     pub(crate) async fn check_identity(&self, store: &Db, subject: &str) -> AtomicResult<()> {

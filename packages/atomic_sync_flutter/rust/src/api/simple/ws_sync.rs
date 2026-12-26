@@ -524,10 +524,13 @@ impl SyncSession {
         if bytes.is_empty() {
             return Err("Drive not found on server".into());
         }
-        if !store.has_stored_resource(&subject) {
-            ws_apply::apply_state_update(store, drive, &bytes).await.map_err(err)?;
-        }
-        let root = store.get_resource_shallow(&subject).map_err(err)?;
+        // One that is not here yet is stored once this server is recorded.
+        let root = if store.has_stored_resource(&subject) {
+            store.get_resource_shallow(&subject).map_err(err)?
+        } else {
+            let update = ws_apply::resolve_update(store, drive, &bytes).await;
+            update.ok_or("The server's answer cannot be read")?.resource().clone_shallow()
+        };
         let state = [(drive.to_owned(), bytes)];
         if !answers_for(&root, &state[0].1) {
             return Err(format!("{origin} has something else under {drive}"));
@@ -538,17 +541,20 @@ impl SyncSession {
         };
         let current = Outbox::drive_server(&account, &owner).map_err(err)?;
         let moves = current.as_deref().is_some_and(|host| host != origin);
-        // Once the server is recorded, for a copy that was here already.
-        let refresh = || ws_apply::apply_server_updates(&account, &state, origin);
+        let refresh = || async {
+            ws_apply::apply_server_updates(&account, &state, origin).await.map_err(err)?;
+            if !store.has_stored_resource(&subject) {
+                return Err(format!("{drive} belongs to a drive that is kept elsewhere"));
+            }
+            Ok(())
+        };
         if owner != drive {
             if current.is_some() && !moves {
-                refresh().await.map_err(err)?;
-                return Ok(());
+                return refresh().await;
             }
             if store.has_resource_locally(&owner) {
                 Box::pin(Self::confirm_drive(store, client, link, denied, &owner, chosen)).await?;
-                refresh().await.map_err(err)?;
-                return Ok(());
+                return refresh().await;
             }
         }
         let is_drive = owner == drive && root.has_class(atomic_lib::urls::DRIVE);
@@ -559,7 +565,7 @@ impl SyncSession {
         {
             return Err(elsewhere(&owner));
         }
-        refresh().await.map_err(err)?;
+        refresh().await?;
         if moves {
             let mut link = link.lock().unwrap();
             link.moved.insert(owner);
@@ -676,8 +682,8 @@ impl SyncSession {
     }
 
     /// Store `states`, and what they sit in, up to the drive. This server is
-    /// noted as a found one ([`Outbox::may_serve`]) for the drives that are new
-    /// here, so that a later search can refresh what came of them.
+    /// noted for the drives that are new here ([`ws_apply::note_found`]), so
+    /// that a later search can refresh what came of them.
     async fn store_hits(
         client: &WsClient,
         store: &atomic_lib::Db,
@@ -708,11 +714,7 @@ impl SyncSession {
                 let Some(drive) = ws_apply::resolve_destroy_drive(store, subject).await else {
                     continue;
                 };
-                if Outbox::drive_server(store, &drive).map_err(err)?.is_none() {
-                    Outbox::confirm_server(store, &drive, client.origin(), false)
-                        .await
-                        .map_err(err)?;
-                }
+                ws_apply::note_found(store, &drive, client.origin()).map_err(err)?;
             }
             for (subject, _) in &states {
                 let Ok(resource) = store.get_resource_shallow(&subject.as_str().into()) else {

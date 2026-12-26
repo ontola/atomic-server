@@ -662,6 +662,16 @@ fn expand_reference(mut fields: Fields, doc: &crate::loro::AtomicLoroDoc) -> Opt
     serde_json::to_string(&fields).ok()
 }
 
+/// The commit JSON-AD of an envelope that travelled with a push. `doc` holds
+/// the history that came with it, for one that arrived as a reference.
+#[cfg(feature = "ws")]
+pub(crate) fn whole(json: &str, doc: &crate::loro::AtomicLoroDoc) -> Option<String> {
+    match reference_fields(json) {
+        Some(fields) => expand_reference(fields, doc),
+        None => Some(json.to_owned()),
+    }
+}
+
 /// The reference for an envelope, when expanding it from `doc` gives back
 /// `json` byte for byte, and does so from any doc with the same history (see
 /// [`crate::loro::AtomicLoroDoc::span_has_merge`]). Anything else is `None`
