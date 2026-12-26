@@ -1,13 +1,11 @@
 // @wc-ignore-file
 import type { FrameSession } from '@helpers/extensions/FrameBridge';
 import { core } from '@tomic/lib';
-import { CHECK_NO_DATA_MESSAGE, newCheckHost } from './checkBridge';
+import { CHECK_NO_DATA_MESSAGE } from './checkBridge';
 import type { CheckedApp } from './checkBridge';
-import type { CheckHost } from './checkAnswers.js';
-import type { HostRequest } from './hostStore';
 import {
+  CheckedFrame,
   OPEN_MS,
-  PRESS_MS,
   brief,
   explained,
   isCertain,
@@ -80,8 +78,7 @@ const DISMISSED = ['menu', 'pickResource', 'pickFile', 'form'];
  * same frame, the same store that is gone afterwards, and as little to see for
  * the person. Opening the app again gives it a new frame on that same store.
  */
-export class AppTry {
-  private host: CheckHost;
+export class AppTry extends CheckedFrame {
   private session: FrameSession | undefined;
   /** The frame that counts: an older one may still have something to say. */
   private frame: FrameCheck | undefined;
@@ -89,12 +86,12 @@ export class AppTry {
   private opened: ((problem?: TryProblem) => void) | undefined;
   private answered: ((stepped: Stepped | undefined) => void) | undefined;
   /** What happened during the step that is being taken. */
-  private threw: string[] = [];
+  private threwNow: string[] = [];
   private asides: string[] = [];
   /** What it told the person outside its own screen, such as in a toast. */
   private told: string[] = [];
   private couldNotTell = new Set<string>();
-  private failed = false;
+  private isWrong = false;
 
   public constructor(
     private known: CheckedApp,
@@ -102,10 +99,7 @@ export class AppTry {
     /** Puts the app in a new frame that talks to this. */
     private show: (frame: FrameCheck) => void,
   ) {
-    this.host = newCheckHost(known, subject =>
-      // After the answer to the write that did it.
-      setTimeout(() => this.session?.post({ __atomicChanged: subject })),
-    );
+    super(known);
   }
 
   public async run(): Promise<TryReport> {
@@ -133,7 +127,7 @@ export class AppTry {
         break;
       }
 
-      this.threw = [];
+      this.threwNow = [];
       this.asides = [];
       const say = (text: string) =>
         done.push(`${i + 1}. ${nameOf(step)}: ${text}`);
@@ -147,7 +141,7 @@ export class AppTry {
           say('could not tell, as the check cannot read a canvas');
           this.couldNotTell.add('What is drawn on a canvas.');
         } else {
-          this.failed = true;
+          this.isWrong = true;
           say(
             looks++ < MOST_LOOKS
               ? `NOT there. The app shows: ${brief(now?.text, NOTE_CHARS) || 'no text'}`
@@ -166,7 +160,7 @@ export class AppTry {
 
         if (again) {
           say(`the app does not open again: ${again.message}`);
-          if (again.certain) this.failed = true;
+          if (again.certain) this.isWrong = true;
           else this.couldNotTell.add('Why it did not open again.');
           done.push(...leftOut(steps.length - i - 1));
           last = undefined;
@@ -180,7 +174,7 @@ export class AppTry {
         say(
           `not done, ${went?.problem ?? 'the app did not answer for 8 seconds'}`,
         );
-        if (went && !went.unsure) this.failed = true;
+        if (went && !went.unsure) this.isWrong = true;
         else this.couldNotTell.add('A step this check could not do.');
         this.sayWhatHappened(done);
         done.push(...leftOut(steps.length - i - 1));
@@ -203,7 +197,7 @@ export class AppTry {
   }
 
   private report(steps: string[], last: Stepped | undefined): TryReport {
-    const tried = this.failed
+    const tried = this.isWrong
       ? 'failed'
       : this.couldNotTell.size > 0
         ? 'unknown'
@@ -253,7 +247,7 @@ export class AppTry {
       const frame: FrameCheck = {
         opening: ++this.openings,
         failed: (message, stack) => {
-          if (this.frame === frame) this.failedToOpen(message, stack);
+          if (this.frame === frame) this.failed(message, stack);
         },
         handle: (data, session) => {
           if (this.frame === frame) this.handle(data, session);
@@ -264,7 +258,7 @@ export class AppTry {
     });
   }
 
-  private failedToOpen(message: string, stack?: string) {
+  public failed(message: string, stack?: string) {
     const verdict = verdictOfFailure(message, stack, this.host.limited());
     this.opened?.({
       message: verdict.verdict === 'renders' ? message : verdict.message,
@@ -312,85 +306,47 @@ export class AppTry {
   }
 
   private sayWhatHappened(done: string[]) {
-    const happened = [...new Set([...this.threw, ...this.asides])].slice(0, 3);
+    const happened = [...new Set([...this.threwNow, ...this.asides])].slice(
+      0,
+      3,
+    );
     for (const each of happened) done.push(`   ${each}`);
   }
 
-  private handle(data: Record<string, unknown>, session: FrameSession): void {
-    switch (data.type) {
-      case '__atomic_plugin_error': {
-        const message = String(data.message ?? 'Something went wrong.');
-        if (this.opened)
-          this.failedToOpen(
-            message,
-            typeof data.stack === 'string' ? data.stack : undefined,
-          );
-        else this.throws(message, data.stack);
-
-        return;
-      }
-
-      case '__atomic_plugin_console':
-        if (!String(data.message).includes(CHECK_NO_DATA_MESSAGE))
-          this.asides.push(
-            `the app logged: ${brief(explained(String(data.message)), NOTE_CHARS)}`,
-          );
-
-        return;
-
-      case '__atomic_plugin_rendered':
-        this.session = session;
-        this.opened?.();
-
-        return;
-
-      case '__atomic_check_wait':
-        setTimeout(
-          () => session.post({ type: '__atomic_check_waited' }),
-          PRESS_MS,
-        );
-
-        return;
-
-      case '__atomic_check_stepped':
-        this.answered?.(data as unknown as Stepped);
-
-        return;
-
-      case '__atomic_check_told':
-        this.tells(data.text);
-
-        return;
-
-      case '__atomic_check_dismissed':
-        this.dismisses(String(data.what));
-
-        return;
-    }
-
-    if (data.__atomic !== true) return;
-    if (data.op === 'toast') this.tells(data.text);
-    if (DISMISSED.includes(String(data.op)))
+  protected hears(data: Record<string, unknown>): void {
+    if (data.type === '__atomic_check_stepped')
+      this.answered?.(data as unknown as Stepped);
+    if (data.type === '__atomic_check_dismissed')
+      this.dismisses(String(data.what));
+    if (data.__atomic === true && DISMISSED.includes(String(data.op)))
       this.dismisses(`store.ui.${data.op}()`);
-    session.post(this.host.answer(data as unknown as HostRequest));
   }
 
-  private throws(message: string, stack: unknown) {
-    const where = /\(?(app:\d+:\d+)/.exec(String(stack ?? ''))?.[1];
+  protected rendered(_children: number, session: FrameSession): void {
+    this.session = session;
+    this.opened?.();
+  }
+
+  protected threw(message: string, stack?: string): void {
+    if (this.opened) return this.failed(message, stack);
+
+    const where = /\(?(app:\d+:\d+)/.exec(stack ?? '')?.[1];
     const said = `the app THREW: ${brief(explained(message), NOTE_CHARS)}${where ? ` (${where})` : ''}`;
 
     if (isCertain(message, this.host.limited())) {
-      this.failed = true;
-      this.threw.push(said);
+      this.isWrong = true;
+      this.threwNow.push(said);
     } else {
-      this.threw.push(`${said}. Maybe only in this check.`);
+      this.threwNow.push(`${said}. Maybe only in this check.`);
       this.couldNotTell.add('An error that may come from the check itself.');
     }
   }
 
-  private tells(text: unknown) {
-    this.told.push(String(text));
-    this.asides.push(`the app told the person: ${brief(text, NOTE_CHARS)}`);
+  protected says(how: 'logged' | 'told the person', text: string): void {
+    if (how === 'told the person') this.told.push(text);
+    else if (text.includes(CHECK_NO_DATA_MESSAGE)) return;
+
+    this.asides.push(`the app ${how}: ${brief(explained(text), NOTE_CHARS)}`);
   }
 
   private dismisses(what: string) {

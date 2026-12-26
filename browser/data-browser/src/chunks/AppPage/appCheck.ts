@@ -59,6 +59,67 @@ export interface FrameCheck {
   handle(data: Record<string, unknown>, session: FrameSession): void;
 }
 
+/**
+ * What an app that is checked says and asks, whoever uses it: `AppCheck`
+ * presses its buttons, `AppTry` takes the steps of a model. Nothing the frame
+ * says goes anywhere else.
+ */
+export abstract class CheckedFrame implements FrameCheck {
+  protected host: CheckHost;
+  /** Of its last request: a change is told in the wire format of those. */
+  private requests: FrameSession | undefined;
+
+  protected constructor(known: CheckedApp) {
+    this.host = newCheckHost(known, subject =>
+      // After the answer to the write that did it.
+      setTimeout(() => this.requests?.post({ __atomicChanged: subject })),
+    );
+  }
+
+  public abstract failed(message: string, stack?: string): void;
+  protected abstract rendered(children: number, session: FrameSession): void;
+  protected abstract threw(message: string, stack?: string): void;
+  protected abstract says(
+    how: 'logged' | 'told the person',
+    text: string,
+  ): void;
+  /** Anything else it says, and all it asks. */
+  protected abstract hears(data: Record<string, unknown>): void;
+
+  public handle(data: Record<string, unknown>, session: FrameSession): void {
+    switch (data.type) {
+      case '__atomic_plugin_error':
+        return this.threw(
+          String(data.message ?? 'Something went wrong.'),
+          typeof data.stack === 'string' ? data.stack : undefined,
+        );
+
+      case '__atomic_plugin_console':
+        return this.says('logged', String(data.message));
+
+      case '__atomic_check_told':
+        return this.says('told the person', String(data.text));
+
+      case '__atomic_plugin_rendered':
+        return this.rendered(Number(data.children) || 0, session);
+
+      case '__atomic_check_wait':
+        setTimeout(
+          () => session.post({ type: '__atomic_check_waited' }),
+          PRESS_MS,
+        );
+
+        return;
+    }
+
+    this.hears(data);
+    if (data.__atomic !== true) return;
+    this.requests = session;
+    if (data.op === 'toast') this.says('told the person', String(data.text));
+    session.post(this.host.answer(data as unknown as HostRequest));
+  }
+}
+
 /** How using it went. */
 interface AppUse {
   /** Its visible text, once open. */
@@ -77,13 +138,8 @@ interface AppUse {
   style?: string;
 }
 
-/**
- * One check of one app: hears everything its frame says, answers what it asks
- * and comes to a verdict. Nothing the frame says goes anywhere else.
- */
-export class AppCheck implements FrameCheck {
-  private host: CheckHost;
-  private session: FrameSession | undefined;
+/** One check of one app, which comes to a verdict. */
+export class AppCheck extends CheckedFrame {
   private timer: ReturnType<typeof setTimeout>;
   private children: number | undefined;
   private pressing: string | undefined;
@@ -102,10 +158,7 @@ export class AppCheck implements FrameCheck {
     known: CheckedApp,
     private settle: (verdict: AppVerdict) => void,
   ) {
-    this.host = newCheckHost(known, subject =>
-      // After the answer to the write that did it.
-      setTimeout(() => this.session?.post({ __atomicChanged: subject })),
-    );
+    super(known);
     this.timer = setTimeout(
       () =>
         this.finish({
@@ -121,41 +174,10 @@ export class AppCheck implements FrameCheck {
     this.finish(verdictOfFailure(message, stack, this.host.limited()));
   }
 
-  public handle(data: Record<string, unknown>, session: FrameSession): void {
+  protected hears(data: Record<string, unknown>): void {
     switch (data.type) {
-      case '__atomic_plugin_error':
-        this.error(
-          String(data.message ?? 'Something went wrong.'),
-          typeof data.stack === 'string' ? data.stack : undefined,
-        );
-
-        return;
-
-      case '__atomic_plugin_console':
-        this.says('logged', data.message);
-
-        return;
-
-      case '__atomic_check_told':
-        this.says('told the person', data.text);
-
-        return;
-
-      case '__atomic_plugin_rendered':
-        this.opened(Number(data.children) || 0, session);
-
-        return;
-
       case '__atomic_check_shows':
         this.use.shows = brief(data.text, SHOWS_CHARS);
-
-        return;
-
-      case '__atomic_check_wait':
-        setTimeout(
-          () => session.post({ type: '__atomic_check_waited' }),
-          PRESS_MS,
-        );
 
         return;
 
@@ -171,18 +193,10 @@ export class AppCheck implements FrameCheck {
         this.use.disabled = labels(data.disabled);
         if (data.style) this.use.style = String(data.style);
         this.finishUse();
-
-        return;
     }
-
-    if (data.__atomic !== true) return;
-    this.session = session;
-
-    if (data.op === 'toast') this.says('told the person', data.text);
-    session.post(this.host.answer(data as unknown as HostRequest));
   }
 
-  private opened(children: number, session: FrameSession): void {
+  protected rendered(children: number, session: FrameSession): void {
     if (this.children !== undefined) return;
     this.children = children;
     clearTimeout(this.timer);
@@ -192,7 +206,7 @@ export class AppCheck implements FrameCheck {
     else session.post({ type: '__atomic_check_use' });
   }
 
-  private error(message: string, stack?: string): void {
+  protected threw(message: string, stack?: string): void {
     if (this.children === undefined) {
       this.failed(message, stack);
 
@@ -205,8 +219,8 @@ export class AppCheck implements FrameCheck {
     else keep(this.use.unsure, said);
   }
 
-  private says(how: string, message: unknown): void {
-    const text = String(message ?? '').trim();
+  protected says(how: string, message: string): void {
+    const text = message.trim();
     if (text && !text.includes(CHECK_NO_DATA_MESSAGE))
       keep(this.use.said, this.where(how, text));
   }

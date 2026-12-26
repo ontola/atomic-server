@@ -1,5 +1,6 @@
 // @wc-ignore-file
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { viewSession } from '@helpers/extensions/viewSession';
 import type { FrameCheck } from './appCheck';
 import { AppTry, savedIn, type TryStep } from './appTry';
 
@@ -35,11 +36,14 @@ function trying(
     say({ type: '__atomic_plugin_rendered', children: 1 }),
 ) {
   const frames: FrameCheck[] = [];
+  /** All that the host said, as the frame gets it. */
+  const heard: Record<string, unknown>[] = [];
   const run = new AppTry(known, steps, frame => {
     frames.push(frame);
 
     const session = {
       post: (message: { type?: string; step?: TryStep }) => {
+        heard.push(message);
         if (message.type !== '__atomic_check_step') return;
         const answer = app(message.step!, say);
         if (answer)
@@ -54,11 +58,18 @@ function trying(
       },
     };
 
-    const say = (data: object) => frame.handle(data as never, session as never);
+    // As the frame of an app does it (`AppFrame`).
+    const say = (data: object) =>
+      frame.handle(
+        data as never,
+        ('__atomic' in data
+          ? viewSession(session as never, 1)
+          : session) as never,
+      );
     open(say, frames.length);
   }).run();
 
-  return { run, frames };
+  return { run, frames, heard };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -140,6 +151,37 @@ describe('AppTry', () => {
       '   the app told the person: Opgeslagen!',
       '2. see "Opgeslagen": there, in a message to the person',
     ]);
+  });
+
+  it('tells an app that subscribed of a change, also after opening again', async () => {
+    const { run, heard } = trying(
+      [{ press: 'Bewaar' }, { reopen: true }, { press: 'Bewaar' }, { wait: 1 }],
+      (step, say) => {
+        if (step.press)
+          say({ __atomic: true, id: 2, op: 'create', parent: 'atomic:games' });
+
+        return {};
+      },
+      say => {
+        say({
+          __atomic: true,
+          id: 1,
+          op: 'subscribe',
+          subject: 'atomic:games',
+        });
+        say({ type: '__atomic_plugin_rendered', children: 1 });
+      },
+    );
+    await run;
+    await vi.runAllTimersAsync();
+
+    expect(heard.filter(({ subject }) => subject === 'atomic:games')).toEqual(
+      Array(2).fill({
+        type: 'atomic.view.change',
+        version: 1,
+        subject: 'atomic:games',
+      }),
+    );
   });
 
   it('stops at what cannot be done, and says what the app threw', async () => {
