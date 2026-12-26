@@ -201,7 +201,7 @@ echo "$id"`,
     const again = await reloaded.getResource(subject);
     expect(again.get(core.properties.name)).toBe(await nameOnServer());
     expect(reloaded.outbox.getEntry(subject)).toBeUndefined();
-    reloaded.disconnect();
+    reloaded.disconnect(false);
 
     await edits[0].undo();
     expect(folder.get(core.properties.name)).toBe('Budget');
@@ -595,6 +595,6 @@ create --class folder name=Made | jq -r '.["@id"]'`,
         second.get(core.properties.name) === 'Closed'
       );
     });
-    page.disconnect();
+    page.disconnect(false);
   }, 60_000);
 });
