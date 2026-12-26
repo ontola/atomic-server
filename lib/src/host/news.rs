@@ -295,6 +295,9 @@ impl News {
 struct Recorded {
     subject: String,
     read: bool,
+    at: i64,
+    /// Its mark in the row of the Inbox.
+    mark: u64,
 }
 
 /// One pass over the store.
@@ -358,11 +361,21 @@ impl<'a> Look<'a> {
         }
         self.inbox = notifications::list_notifications(self.store, usize::MAX).await?;
         for n in &self.inbox {
+            let event = event_id(n);
             let recorded = Recorded {
                 subject: n["subject"].as_str().unwrap_or_default().to_string(),
                 read: n["read"] == true,
+                at: n["occurred_at"].as_i64().unwrap_or(0),
+                mark: hash(&event),
             };
-            self.recorded.insert(event_id(n), recorded);
+            // A task by its subject: the newest time it was assigned.
+            let key = match given_task(n) {
+                Some(task) => id(&task),
+                None => event,
+            };
+            if self.recorded.get(&key).is_none_or(|r| r.at < recorded.at) {
+                self.recorded.insert(key, recorded);
+            }
         }
         // The tasks first: a comment that was assigned is told as the task.
         self.tasks().await?;
@@ -511,6 +524,7 @@ impl<'a> Look<'a> {
             return Ok(());
         }
 
+        let (_, inbox_told) = read_row(self.store, &self.seen.row("n")).unwrap_or_default();
         // Open, with the title and the page a tap shows, as My tasks has them.
         let open = tasks::my_tasks(self.store, &self.me, self.clock).await?;
         for row in open {
@@ -521,9 +535,9 @@ impl<'a> Look<'a> {
             if !row["onboarding"].is_null() {
                 continue;
             }
-            let (who, at) = assigned_by(self.store, self.profiles, task, &self.me).await;
+            let (who, given) = assigned_by(self.store, self.profiles, task, &self.me).await;
             // In whole seconds, rounded down.
-            let at = at.unwrap_or(self.clock.now);
+            let at = given.unwrap_or(self.clock.now);
             let who = who.unwrap_or_default();
             if at + 1000 <= self.since || self.is_me(&who) || self.blocked.contains(&who) {
                 continue;
@@ -531,9 +545,16 @@ impl<'a> Look<'a> {
             // A comment's task is about the entry; the notifier names that.
             let about = text(task, urls::ABOUT);
             let source = if about.contains('#') { &about } else { subject };
-            let Ok(inbox) = self.recorded(source) else {
+            // One of an earlier time it was assigned says nothing about now.
+            let recorded = self
+                .recorded
+                .get(&source_id(source))
+                .filter(|r| r.at + 1000 > given.unwrap_or(0));
+            // Read, or told before the task itself was here.
+            if recorded.is_some_and(|r| r.read || inbox_told.contains(&r.mark)) {
                 continue;
-            };
+            }
+            let inbox = recorded.map(|r| r.subject.clone());
             let item = json!({
                 "id": id(subject),
                 "kind": "task",
@@ -811,11 +832,7 @@ impl<'a> Look<'a> {
             let field = |name: &str| n[name].as_str().unwrap_or_default().to_string();
             let kind = field("kind");
             let is_task = kind == "assigned";
-            let source = match field("source") {
-                // Without a source: a row of a table that was assigned.
-                s if s == field("subject") && is_task => field("about"),
-                s => s,
-            };
+            let source = given_task(&n).unwrap_or_else(|| field("source"));
             // The same event, found above now or before. One that this device
             // gets later is marked here.
             let (row, mark) = match source.split_once('#') {
@@ -883,14 +900,34 @@ fn assigned_title(title: &str) -> String {
     shown(name.unwrap_or(title))
 }
 
+/// Whether the source of a Notification names nothing: there is none, or it is
+/// the `<about>#<kind>-<time>` that [`crate::notify`] makes up.
+fn has_no_source(n: &Json) -> bool {
+    let field = |name: &str| n[name].as_str().unwrap_or_default();
+    let source = field("source");
+    source == field("subject")
+        || source
+            .strip_prefix(field("about"))
+            .and_then(|rest| rest.strip_prefix('#')?.strip_prefix(field("kind")))
+            .and_then(|rest| rest.strip_prefix('-'))
+            .is_some_and(|time| time.parse::<i64>().is_ok())
+}
+
+/// The task that `n` says was assigned; `None` for one in a comment or a
+/// document, which has a source of its own.
+fn given_task(n: &Json) -> Option<String> {
+    (n["kind"] == "assigned" && has_no_source(n))
+        .then(|| n["about"].as_str().unwrap_or_default().to_string())
+}
+
 /// The event a Notification is about. One without a source is updated in place
 /// for the next event of its kind, so its time is part of it.
 fn event_id(n: &Json) -> String {
-    let source = n["source"].as_str().unwrap_or_default();
-    if source == n["subject"] {
-        format!("{}@{}", id(source), n["occurred_at"])
+    let source = source_id(n["source"].as_str().unwrap_or_default());
+    if has_no_source(n) {
+        format!("{source}@{}", n["occurred_at"])
     } else {
-        source_id(source)
+        source
     }
 }
 
@@ -1446,24 +1483,14 @@ mod tests {
         assert_eq!(p.look().await, Vec::<Json>::new());
     }
 
-    #[tokio::test]
-    async fn a_task_known_from_the_inbox_only_is_told_by_its_name() {
-        let p = Phone::new().await;
-        let inbox = notifications::tests::inbox(&p.d).await;
-        // Its Notification arrived before the task.
-        let task = "did:ad:elsewhere";
+    /// Records the Notification that the server makes of a task: its source is
+    /// made up, see `crate::notify`.
+    async fn record_assigned(p: &Phone, inbox: &str, task: &str, at: i64, read: bool) -> String {
+        let source = format!("{task}#assigned-{at}");
         let alice = p.alice();
-        let n = notifications::tests::record(
-            &p.d,
-            &inbox,
-            "assigned",
-            task,
-            task,
-            &alice,
-            now(),
-            false,
-        )
-        .await;
+        let n =
+            notifications::tests::record(&p.d, inbox, "assigned", &source, task, &alice, at, read)
+                .await;
         let mut n = p.d.store.get_resource(&n.into()).await.unwrap();
         for (property, text) in [
             (urls::NAME, "Assigned to you: Buy milk"),
@@ -1473,10 +1500,46 @@ mod tests {
                 .unwrap();
         }
         n.save_locally(&p.d.store).await.unwrap();
+        n.get_subject().to_string()
+    }
+
+    #[tokio::test]
+    async fn a_task_known_from_the_inbox_only_is_told_by_its_name() {
+        let p = Phone::new().await;
+        let inbox = notifications::tests::inbox(&p.d).await;
+        // Its Notification arrived before the task.
+        record_assigned(&p, &inbox, "did:ad:elsewhere", now(), false).await;
         let items = p.look().await;
         assert_eq!(items.len(), 1, "{items:?}");
         assert_eq!(items[0]["kind"], "task");
         assert_eq!(items[0]["text"], "Buy milk");
+        assert_eq!(items[0]["id"], id("did:ad:elsewhere"));
+        assert_eq!(p.look().await, Vec::<Json>::new());
+    }
+
+    #[tokio::test]
+    async fn a_task_and_its_notification_are_one_item() {
+        let p = Phone::new().await;
+        let inbox = notifications::tests::inbox(&p.d).await;
+        let me = p.me.clone();
+        // Both here.
+        let task = p.task_by(&p.other, "Buy milk", &[&me]).await;
+        let n = record_assigned(&p, &inbox, &task, now(), false).await;
+        let items = p.look().await;
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert_eq!(items[0]["inbox"], n.as_str());
+        assert_eq!(p.look().await, Vec::<Json>::new());
+
+        // The Notification later than the task.
+        let task = p.task_by(&p.other, "Later", &[&me]).await;
+        assert_eq!(p.look().await.len(), 1);
+        record_assigned(&p, &inbox, &task, now(), false).await;
+        assert_eq!(p.look().await, Vec::<Json>::new());
+
+        // Read on another device.
+        let task = p.task_by(&p.other, "Read", &[&me]).await;
+        record_assigned(&p, &inbox, &task, now(), true).await;
+        assert_eq!(p.look().await, Vec::<Json>::new());
     }
 
     #[tokio::test]

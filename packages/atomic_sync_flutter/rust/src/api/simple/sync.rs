@@ -705,7 +705,7 @@ pub(crate) async fn follow_listed_drives(home: String) {
     let store = handle.db.as_ref();
     let mut caught_up = std::collections::HashSet::new();
     catch_up_held_drives(handle, &home, &mut caught_up).await;
-    publish_encryption_keys(handle).await;
+    publish_encryption_keys(store).await;
     let mut wanted = match drives_to_fetch(store, &home).await {
         Ok(drives) => drives,
         Err(e) => {
@@ -762,19 +762,10 @@ pub(crate) async fn follow_listed_drives(home: String) {
     catch_up_held_drives(handle, &home, &mut caught_up).await;
 }
 
-/// Lets others send this person direct messages. Only with a server, whose copy
-/// says whether another device did this already.
-async fn publish_encryption_keys(handle: &crate::api::resources::AtomicStore) {
-    if state::connected_server().is_none() {
-        return;
-    }
-    let published = atomic_lib::host::own_profile::publish_encryption_keys(
-        &handle.node(),
-        handle.pusher().as_ref(),
-        &handle.profiles,
-    )
-    .await;
-    match published {
+/// Lets others send this person direct messages.
+async fn publish_encryption_keys(store: &Db) {
+    let Some(origin) = state::connected_server() else { return };
+    match atomic_lib::host::own_profile::publish_encryption_keys(store, &origin).await {
         Ok(true) => tracing::info!("[profile] published the encryption keys"),
         Ok(false) => {}
         Err(e) => tracing::warn!("[profile] cannot publish the encryption keys: {e}"),

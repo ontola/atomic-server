@@ -351,16 +351,15 @@ pub async fn set_own_profile(
     Ok(())
 }
 
-/// Publishes the agent's `encryptionKey` and `hybridEncryptionKey` on its own
-/// resource, unless they are there: without them nobody can send this person a
-/// direct message. They follow from the agent's key, so every device and the
-/// web app publish the same ones. Returns whether it published them.
-pub async fn publish_encryption_keys(
-    node: &AtomicNode,
-    pusher: &dyn LocalWritePusher,
-    profiles: &AgentProfiles,
-) -> AtomicResult<bool> {
-    let store = node.db();
+/// Publishes the agent's `encryptionKey` and `hybridEncryptionKey` at the
+/// server `origin`, unless it has them: without them nobody there can send
+/// this person a direct message. They follow from the agent's key, so every
+/// device and the web app publish the same ones. Returns whether it did.
+///
+/// Sent straight to that server and with nothing else of the profile. A
+/// profile edit goes through the outbox, to the server of the private drive,
+/// and most private drives have none.
+pub async fn publish_encryption_keys(store: &Db, origin: &str) -> AtomicResult<bool> {
     let agent = store.get_default_agent()?;
     let proof = super::conversations::vault_proof(&agent)?;
     let keys = [
@@ -373,29 +372,25 @@ pub async fn publish_encryption_keys(
             conversation::hybrid_public_key(&proof),
         ),
     ];
-    let mut resource = store.get_resource(&agent.subject).await?;
-    if keys
-        .iter()
-        .all(|(p, key)| resource.get(p).is_ok_and(|v| v.to_string() == *key))
-    {
-        return Ok(false);
-    }
-    // This device may not hold what another one published.
-    let on_server: Map<String, Json> = profiles
-        .get(agent.subject.as_str())
-        .await
-        .and_then(|ad| serde_json::from_str(&ad).ok())
-        .unwrap_or_default();
+    let origin = origin.trim_end_matches('/');
+    let url = format!("{origin}/{}", agent.subject);
+    let body = crate::client::fetch_body(&url, crate::parse::JSON_AD_MIME, Some(&agent)).await?;
+    let on_server: Map<String, Json> = serde_json::from_str(&body)
+        .map_err(|e| format!("The profile at {origin} is not JSON-AD: {e}"))?;
     if keys
         .iter()
         .all(|(p, key)| on_server.get(*p).and_then(Json::as_str) == Some(key))
     {
         return Ok(false);
     }
+    // Only these two properties: they merge into what the server has.
+    let mut builder = crate::commit::CommitBuilder::new(agent.subject.clone());
     for (property, key) in keys {
-        resource.set_unsafe(property.into(), Value::String(key))?;
+        builder.set(property.into(), Value::String(key));
     }
-    super::save_and_push(node, pusher, &mut resource).await?;
+    let blank = Resource::new(agent.subject.to_string());
+    let commit = builder.sign(&agent, store, &blank).await?;
+    crate::client::post_commit_to(origin, &commit, store).await?;
     Ok(true)
 }
 
@@ -435,51 +430,6 @@ mod tests {
         assert!(set_own_profile(&d.node, &NoPush, "  ", "", None)
             .await
             .is_err());
-    }
-
-    /// A server that has this profile, and nothing else.
-    struct Server(String);
-
-    #[async_trait::async_trait]
-    impl crate::host::AgentProfileFetcher for Server {
-        async fn fetch_agent_resource(&self, _: &str) -> Option<String> {
-            Some(self.0.clone())
-        }
-    }
-
-    #[tokio::test]
-    async fn the_encryption_keys_are_published_once_beside_the_profile() {
-        let d = Device::new().await;
-        let agent = d.store.get_default_agent().unwrap();
-        set_own_profile(&d.node, &NoPush, "Pelican", "", None)
-            .await
-            .unwrap();
-        let proof = crate::host::conversations::vault_proof(&agent).unwrap();
-        let keys = json!({
-            "@id": agent.subject.to_string(),
-            urls::ENCRYPTION_KEY: conversation::encryption_public_key(&proof),
-            urls::HYBRID_ENCRYPTION_KEY: conversation::hybrid_public_key(&proof),
-        });
-
-        // Another device did it.
-        let known = AgentProfiles::new(Arc::new(Server(keys.to_string())));
-        assert!(!publish_encryption_keys(&d.node, &NoPush, &known)
-            .await
-            .unwrap());
-
-        let none = AgentProfiles::none();
-        assert!(publish_encryption_keys(&d.node, &NoPush, &none)
-            .await
-            .unwrap());
-        assert!(!publish_encryption_keys(&d.node, &NoPush, &none)
-            .await
-            .unwrap());
-        let me = d.store.get_resource(&agent.subject).await.unwrap();
-        for p in [urls::ENCRYPTION_KEY, urls::HYBRID_ENCRYPTION_KEY] {
-            assert_eq!(me.get(p).unwrap().to_string(), keys[p].as_str().unwrap());
-        }
-        assert_eq!(me.get(urls::NAME).unwrap().to_string(), "Pelican");
-        assert!(d.node.outbox().has_pending(agent.subject.as_str()));
     }
 
     #[tokio::test]
