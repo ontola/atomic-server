@@ -41,6 +41,9 @@ describe('parseViewQuery', () => {
     expect(() => parseViewQuery({ property: parent, pageSize: 101 })).toThrow(
       'pageSize',
     );
+    expect(() => parseViewQuery({ property: parent, pageSize: 500 })).toThrow(
+      'store.getRows gives every row',
+    );
     expect(() => parseViewQuery({ property: parent, page: -1 })).toThrow(
       'page',
     );

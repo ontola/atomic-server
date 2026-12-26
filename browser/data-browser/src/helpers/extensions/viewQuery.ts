@@ -70,7 +70,9 @@ export function parseViewQuery(args: Record<string, unknown>): ViewQuery {
     (pageSize as number) < 1 ||
     (pageSize as number) > MAX_PAGE_SIZE
   )
-    throw new Error(`pageSize must be from 1 to ${MAX_PAGE_SIZE}`);
+    throw new Error(
+      `pageSize must be from 1 to ${MAX_PAGE_SIZE}. Without page and pageSize a query gives all, at most ${ALL_MEMBERS_CAP}; in an app store.getRows gives every row of a table`,
+    );
 
   return {
     property,
