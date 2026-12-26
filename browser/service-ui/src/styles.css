@@ -158,7 +158,8 @@
   background: var(--service-input-bg, var(--color-bg-1, #fff));
   color: var(--service-text, var(--color-text, #111));
 }
-.atomic-signin-email input:focus {
+/* Strong enough to win from the dark theme's border below. */
+.atomic-signin .atomic-signin-email input:not(:disabled):focus {
   outline: none;
   border-color: var(--service-accent, var(--color-main, #204ce4));
 }
@@ -211,7 +212,9 @@
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.3em;
 }
-.atomic-signin-email.atomic-signin-code input[aria-invalid='true'] {
+.atomic-signin
+  .atomic-signin-email.atomic-signin-code
+  input[aria-invalid='true'] {
   border-color: var(--signin-danger, #b3261e);
 }
 .atomic-signin-error {
