@@ -7,6 +7,11 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop app: things you deleted stay in the Trash when the copy on your computer and the one on the server are merged. They came back when each copy had made its own Trash. Things that came back this way go into the Trash again the next time you open the drive.
+- Desktop app: Messages shows your conversations from every server that keeps your drives, whatever drive is open. See the [browser changelog](browser/CHANGELOG.md).
+- Desktop app: a notification about something in another drive opens it, also when that drive is on another server than the open one. See the [browser changelog](browser/CHANGELOG.md).
+- Messages says so when your conversations could not be loaded, instead of "No messages yet.". See the [browser changelog](browser/CHANGELOG.md).
+- My tasks no longer brings back a task from a folder in the Trash. See the [browser changelog](browser/CHANGELOG.md).
 - Desktop app on a Mac: the local database keeps working after the app loads another page. It stayed off until you restarted the app. See the [browser changelog](browser/CHANGELOG.md).
 - Desktop app, when you chose another server than the one in the app: you can keep editing while that server cannot be reached. Your changes are sent once it is back. See the [browser changelog](browser/CHANGELOG.md).
 - With several tabs open, a tab that takes over the local database from one that hangs no longer fails with "ClientDb leader changed". See the [browser changelog](browser/CHANGELOG.md).

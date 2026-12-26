@@ -1,5 +1,10 @@
 import * as React from 'react';
-import { isTransportError, isUnauthorized, useStore } from '@tomic/react';
+import {
+  isTransportError,
+  isUnauthorized,
+  useStore,
+  type Store,
+} from '@tomic/react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useSettings } from '../helpers/AppSettings';
 import { ResourcePageProps } from './ResourcePage';
@@ -21,10 +26,26 @@ import {
   isDidMissingLocally,
   isDriveNotOnThisDevice,
 } from '../helpers/isDriveNotOnThisDevice';
-import { watchMissingDesktopPage } from '../helpers/managed/desktopDrive';
+import {
+  desktopServers,
+  watchMissingDesktopPage,
+} from '../helpers/managed/desktopDrive';
+import { prepareNotificationTarget } from '../helpers/notifications/notificationTarget';
 import { sameDrive } from '../helpers/driveSubjects';
 
 import type { JSX } from 'react';
+
+/** In the desktop app the server that refused need not be the one in use, which
+ * would answer that the page does not exist. */
+async function retryAccess(store: Store, subject: string) {
+  if (
+    desktopServers(store) &&
+    (await prepareNotificationTarget(store, subject)) !== 'missing'
+  )
+    return;
+
+  await store.fetchResourceFromServer(subject).catch(() => undefined);
+}
 
 /**
  * A View for Resource Errors. Not to be confused with the CrashPage, which is
@@ -115,11 +136,7 @@ function ErrorPage({
             </PillButton>
             <PillButton
               subtle
-              onClick={() =>
-                void store
-                  .fetchResourceFromServer(resource.subject)
-                  .catch(() => undefined)
-              }
+              onClick={() => void retryAccess(store, resource.subject)}
             >
               Retry
             </PillButton>
