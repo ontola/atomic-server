@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { styled } from 'styled-components';
 import { useResource, useStore, useTitle } from '@tomic/react';
-import { canonicalizeScheme } from '@tomic/lib';
 import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
 import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import { SimpleErrorBlock } from '@tomic/resource-ui/components/ErrorLook';
@@ -11,9 +10,7 @@ import { LoaderInline } from '@tomic/ui/components/Loader';
 import { Column } from '@tomic/ui/components/Row';
 import { useStoredPluginGrants } from '@views/PluginView/useStoredPluginGrants';
 import { revokeAppTable, tablesOfApp } from './appTableAccess';
-
-const isSame = (a: string, b: string) =>
-  canonicalizeScheme(a) === canonicalizeScheme(b);
+import { sameSubject } from './tableQuestions';
 
 /** What the person lets an app read and change outside its own data, to take it
  *  back. */
@@ -65,28 +62,46 @@ function AppAccess({
   /** From the rights on the tables, so it shows what is really allowed. */
   const [tables, setTables] = useState<string[]>();
   const [failure, setFailure] = useState<string>();
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let live = true;
-    tablesOfApp(store, { drive, app })
-      .catch((e: Error) => {
-        if (live) setFailure(e.message);
-
-        return [];
-      })
-      .then(found => {
+    tablesOfApp(store, { drive, app }).then(
+      found => {
         if (live) setTables(found);
-      });
+      },
+      (e: Error) => {
+        if (live) setFailure(e.message);
+      },
+    );
 
     return () => {
       live = false;
     };
-  }, [store, drive, app]);
+  }, [store, drive, app, attempt]);
+
+  // Without the tables there is no whole list to show, or to take back from.
+  if (!tables && failure)
+    return (
+      <Column gap='0.5rem'>
+        <Text>Could not load what this app can change.</Text>
+        <SimpleErrorBlock>{failure}</SimpleErrorBlock>
+        <Retry
+          subtle
+          onClick={() => {
+            setFailure(undefined);
+            setAttempt(n => n + 1);
+          }}
+        >
+          Try again
+        </Retry>
+      </Column>
+    );
 
   if (!tables) return <LoaderInline />;
 
   const isChanged = (subject: string) =>
-    tables.some(table => isSame(table, subject));
+    tables.some(table => sameSubject(table, subject));
   const readOnly = allowed.filter(subject => !isChanged(subject));
 
   /** All of it: an app that may change a table may read it. */
@@ -96,11 +111,11 @@ function AppAccess({
     try {
       if (isChanged(subject))
         await revokeAppTable(store, { drive, app, table: subject });
-      setTables(all => all?.filter(each => !isSame(each, subject)));
-      if (allowed.some(each => isSame(each, subject)))
+      setTables(all => all?.filter(each => !sameSubject(each, subject)));
+      if (allowed.some(each => sameSubject(each, subject)))
         setGrants({
           ...grants,
-          allowed: allowed.filter(each => !isSame(each, subject)),
+          allowed: allowed.filter(each => !sameSubject(each, subject)),
         });
     } catch (e) {
       setFailure((e as Error).message);
@@ -184,6 +199,10 @@ function Place({
 
 const Text = styled.p`
   margin: 0;
+`;
+
+const Retry = styled(Button)`
+  align-self: flex-start;
 `;
 
 const List = styled.ul`

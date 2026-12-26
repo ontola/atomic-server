@@ -644,8 +644,14 @@ EOF"
         "{said}"
     );
     assert!(said.contains("(line 5)"), "{said}");
-    // An app that keeps JSON in a column never wrote "Example 1" there.
-    for fine in ["root.append(row.title);", "JSON.parse(row.title);"] {
+    // An app that keeps JSON or a date in a column never wrote "Example 1" there.
+    for fine in [
+        "root.append(row.title);",
+        "JSON.parse(row.title);",
+        "new Date(row.title).toISOString();",
+        "new Intl.DateTimeFormat().format(new Date(row.title));",
+        "if (row.title) throw new Error('This value is not allowed');",
+    ] {
         let verdict = check(fine).await;
         assert_eq!(verdict["verdict"], "ok", "{verdict}");
         assert!(verdict["withRows"].is_null(), "{verdict}");

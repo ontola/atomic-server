@@ -31,7 +31,9 @@ function fixture() {
     set: vi.fn(),
     save: vi.fn(),
   });
-  const rows = new Map([page, 'outside', 'plugin'].map(id => [id, record(id)]));
+  const rows = new Map(
+    [page, 'outside', 'plugin', 'app'].map(id => [id, record(id)]),
+  );
   const store = {
     getResource: vi.fn(async (id: string) => rows.get(id)),
     getResourceAncestry: async () => [],
@@ -50,7 +52,7 @@ function fixture() {
     },
     store: store as never,
     iFrame: frame as never,
-    pluginResource: { get: () => 'plugin-agent' } as never,
+    pluginResource: { subject: 'app', get: () => 'plugin-agent' } as never,
     navigate,
     pickFile: async () => undefined,
     pickResource: async () => undefined,
@@ -108,6 +110,34 @@ it('retains permitted edits, refuses outside writes and refuses editing plugin c
       '*',
     ),
   );
+  f.adapter.stopServer();
+});
+
+it("leaves an app's own rights and origin to the person", async () => {
+  const f = fixture();
+  f.permission.mockResolvedValue(true);
+
+  for (const commit of [
+    { set: { [core.properties.write]: ['someone'] } },
+    { set: { [server.properties.grants]: 'more' } },
+    { remove: [core.properties.read] },
+    { destroy: true },
+  ]) {
+    f.target.postMessage.mockClear();
+    f.send('commit', { commit: { subject: 'app', ...commit } });
+    await vi.waitFor(() =>
+      expect(f.target.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'App cannot edit app resources' }),
+        '*',
+      ),
+    );
+  }
+
+  expect(f.rows.get('app')!.save).not.toHaveBeenCalled();
+  f.send('commit', {
+    commit: { subject: 'app', set: { [core.properties.name]: 'Mine' } },
+  });
+  await vi.waitFor(() => expect(f.rows.get('app')!.save).toHaveBeenCalled());
   f.adapter.stopServer();
 });
 

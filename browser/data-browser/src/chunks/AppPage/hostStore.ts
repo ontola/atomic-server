@@ -1,7 +1,9 @@
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import {
   canViewAccess,
+  INSTALLED,
   namesAgent,
+  RIGHTS,
   type ViewPolicy,
 } from '@helpers/extensions/viewPolicy';
 import {
@@ -30,6 +32,7 @@ import {
 import {
   datatypeMistake,
   OUTSIDE_APP_MESSAGE,
+  ownRightsMistake,
   propertyMistake,
   selectMistake,
 } from './checkAnswers.js';
@@ -39,8 +42,12 @@ import { appAgentOf, refuseInactive } from './appAgent';
 import { appDelivered, giveMissingAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
-import { tableAgentOf } from './appTableAccess';
-import { catalogProperty, type TableQuestions } from './tableQuestions';
+import { isOnDevice, tableAgentOf } from './appTableAccess';
+import {
+  catalogProperty,
+  sameSubject,
+  type TableQuestions,
+} from './tableQuestions';
 import { withCreatedBy } from '@helpers/extensions/createdBy';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import {
@@ -56,12 +63,7 @@ import {
   type AtomicValue,
   type PlannedChange,
 } from '@tomic/react';
-import {
-  appTableKey,
-  canonicalizeScheme,
-  readSchema,
-  schemaValue,
-} from '@tomic/lib';
+import { appTableKey, readSchema, schemaValue } from '@tomic/lib';
 import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
 
 /**
@@ -237,9 +239,6 @@ function notThePerson(store: Store, agent: unknown): string | undefined {
     ? agent
     : undefined;
 }
-
-const isOnDevice = (store: Store, drive: string) =>
-  !store.noServer && store.isUnhostedDrive(drive);
 
 /** What the app may read of this page's store. */
 export const appReads = (
@@ -926,7 +925,7 @@ async function writeAsApp(
   request: NativeAppWrite,
 ): Promise<{ subject: string }> {
   refuseNoProperty(request.propVals);
-  await refuseOtherOrigin(store, drive, app, request);
+  await refuseAppItself(store, drive, app, request);
 
   // No server: the device's host holds the app's key and signs the write.
   if (store.noServer) {
@@ -945,23 +944,35 @@ async function writeAsApp(
   return await sendAppWrite(store, drive, app, request);
 }
 
-/** Where an app came from decides what it may ask for (`questionAbout`), so it
- *  cannot say of itself that it did not come from a catalog. */
-async function refuseOtherOrigin(
+/**
+ * What only the person changes on the app itself: who may read and write it,
+ * where it is, and the catalog entry it came from, which decides what it may
+ * ask for (`questionAbout`). The same rule as `refuse_app_itself` in
+ * `atomic_lib::app_rights`.
+ */
+async function refuseAppItself(
   store: Store,
   drive: string,
   app: string,
-  { subject, propVals, properties = [] }: NativeAppWrite,
+  { subject, propVals = {}, properties = [] }: NativeAppWrite,
 ): Promise<void> {
-  if (
-    !subject ||
-    canonicalizeScheme(subject) !== canonicalizeScheme(app) ||
-    Object.keys(propVals ?? {}).length + properties.length === 0
-  )
-    return;
-  const origin = await catalogProperty(store, drive, app);
+  if (!sameSubject(subject, app)) return;
+  const resource = await store.getResource(app);
+  // A view that sends the same value back changes nothing.
+  const changed = [
+    ...properties,
+    ...Object.keys(propVals).filter(
+      property =>
+        JSON.stringify(propVals[property]) !==
+        JSON.stringify(resource.get(property)),
+    ),
+  ];
+  if (changed.length === 0) return;
+  const right = changed.find(property => RIGHTS.includes(property));
+  if (right) throw new Error(ownRightsMistake(right));
 
-  if (origin && (properties.includes(origin) || origin in (propVals ?? {})))
+  const origin = await catalogProperty(store, drive, app);
+  if (origin && changed.includes(origin))
     throw new Error('An app may not change what is installed.');
 }
 
@@ -1116,21 +1127,6 @@ function optionalText(value: unknown, name: string): Record<string, string> {
   return value === '' ? {} : { [name]: value };
 }
 
-const RIGHTS: string[] = [
-  core.properties.write,
-  core.properties.read,
-  core.properties.parent,
-];
-
-/** What a person approved when they installed an app. */
-const INSTALLED: string[] = [
-  server.properties.pluginAgent,
-  server.properties.release,
-  server.properties.releaseId,
-  server.properties.grants,
-  server.properties.installationStatus,
-];
-
 /** As the server's `PROTECTED_CLASSES`: changed by people, not by their apps. */
 const PROTECTED: string[] = [
   server.classes.installation,
@@ -1187,6 +1183,8 @@ async function refuseRightsOnDevice(
     throw new Error('An app may not change what is installed.');
   }
 
+  await refuseAppClass(store, drive, app, request, changed);
+
   if (target && (await isGrantedTable(store, target, drive, app)))
     throw new Error(TABLE_ITSELF);
 
@@ -1202,6 +1200,29 @@ async function refuseRightsOnDevice(
   if (!own) {
     throw new Error(`An app may not change ${rights[0]} outside its own data`);
   }
+}
+
+/** An app makes another one only in its own data, and stays an app itself. */
+async function refuseAppClass(
+  store: Store,
+  drive: string,
+  app: string,
+  { op, parent, subject, isA, propVals }: NativeAppWrite,
+  changed: string[],
+): Promise<void> {
+  const { isA: classes } = core.properties;
+  if (!isA?.length && !changed.includes(classes)) return;
+  const appClass = (await readSchema(store, drive)).classes?.app;
+  if (!appClass) return;
+  const isApp = [isA, propVals?.[classes]]
+    .flat()
+    .some(each => sameSubject(each, appClass));
+  const place = op === 'create' ? parent : subject;
+
+  if (op !== 'create' && sameSubject(subject, app)) {
+    if (!isApp) throw new Error('An app may not change what is installed.');
+  } else if (isApp && !(await isWithinApp(store, place!, app)))
+    throw new Error('An app may only make another app in its own data');
 }
 
 const TABLE_ITSELF =

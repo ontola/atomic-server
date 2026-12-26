@@ -13,6 +13,7 @@ const [APP, OWN, PLANTS, PLANT, ROW, NOTE] = [
   'note',
 ].map(each => `https://x.dev/${each}`);
 const DAYS = 'https://x.dev/days';
+const SUM = 'https://x.dev/sum';
 
 const all: Record<string, Record<string, unknown>> = {
   [PLANTS]: {
@@ -41,6 +42,7 @@ const store = {
 
     return resource;
   },
+  getProperty: async (subject: string) => ({ isDynamic: subject === SUM }),
 } as unknown as Store;
 
 const place = (ask: Parameters<typeof formPlace>[1]) =>
@@ -85,6 +87,17 @@ it('puts a new row where the app says, and names a table that is not its own', a
     table: 'Planten',
   });
   expect(await place(ask)).toMatchObject({ parent: APP });
+});
+
+it('does not begin with a value that the form has no field for', async () => {
+  const ask = { classSubject: PLANT, parent: OWN };
+  // No column, but the form shows what it begins with.
+  expect(
+    await place({ ...ask, propVals: { 'https://x.dev/extra': 'x' } }),
+  ).toMatchObject({ values: { 'https://x.dev/extra': 'x' } });
+  await expect(place({ ...ask, propVals: { [SUM]: 3 } })).rejects.toThrow(
+    `propVals cannot have ${SUM}`,
+  );
 });
 
 it('starts a change with the columns of the row, and nothing else of it', async () => {

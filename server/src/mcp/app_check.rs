@@ -34,14 +34,6 @@ const FORM: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/check-form.
 pub async fn check(source: String, mut page: Value, left: i64) -> Value {
     /// For a second run, in milliseconds: the script may have more to do.
     const ENOUGH: i64 = 4000;
-    /// What an app may read as JSON, a date or a number, which an example is not.
-    const ABOUT_EXAMPLE: [&str; 5] = [
-        "JSON",
-        "nexpected token",
-        "SyntaxError",
-        "nvalid time",
-        "nvalid date",
-    ];
 
     // Nobody is there to fill in a form: an example of each field is saved.
     page["client"] = json!(format!(
@@ -61,8 +53,7 @@ pub async fn check(source: String, mut page: Value, left: i64) -> Value {
         page["filled"] = json!(true);
         let filled = verdict_of(run(source, page, left).await);
         let message = filled["message"].as_str().unwrap_or_default();
-        if filled["verdict"] == "broken" && !ABOUT_EXAMPLE.iter().any(|each| message.contains(each))
-        {
+        if filled["verdict"] == "broken" && filled["aboutExample"] != true {
             let at = filled["line"]
                 .as_u64()
                 .map_or_else(String::new, |line| format!(" (line {line})"));

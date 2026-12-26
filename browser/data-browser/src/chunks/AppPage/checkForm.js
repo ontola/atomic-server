@@ -24,7 +24,7 @@ export function checkForm({ send, fillsIn }) {
       return save(args, Object.fromEntries(values)).catch(() => null);
     }
 
-    return new Promise((resolve, reject) => {
+    return new Promise(resolve => {
       const box = document.createElement('div');
       box.className = 'atomic-ui';
       box.dataset.checkForm = '';
@@ -42,8 +42,11 @@ export function checkForm({ send, fillsIn }) {
 
       const cancel = buttonOf('Cancel', 'button');
       cancel.onclick = () => close(null);
+      const refusal = document.createElement('p');
+      refusal.setAttribute('role', 'alert');
       form.append(
         ...inputs.map(({ label }) => label),
+        refusal,
         cancel,
         buttonOf('Save', 'submit'),
       );
@@ -52,9 +55,9 @@ export function checkForm({ send, fillsIn }) {
         event.preventDefault();
         event.stopPropagation();
         const values = inputs.map(({ property, read }) => [property, read()]);
+        // As the host's form: it stays open and says why.
         save(args, Object.fromEntries(values)).then(close, error => {
-          box.remove();
-          reject(error);
+          refusal.textContent = error.message;
         });
       };
 

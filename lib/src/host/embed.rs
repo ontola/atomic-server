@@ -1932,6 +1932,48 @@ mod tests {
             .is_empty());
     }
 
+    #[tokio::test]
+    async fn an_apps_own_rights_and_place_are_the_persons() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let person = d.store.get_default_agent().unwrap().subject.to_string();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+
+        for (property, value) in [
+            (urls::WRITE, json!([person])),
+            (urls::READ, json!([person])),
+        ] {
+            for request in [
+                json!({"op": "save", "subject": app.subject, "propVals": {property: value}}),
+                json!({"op": "remove", "subject": app.subject, "properties": [property]}),
+            ] {
+                let err = write(request).await.unwrap_err();
+                assert!(err.contains("only the person does"), "{err}");
+            }
+        }
+        write(json!({"op": "remove", "subject": app.subject, "properties": [urls::PARENT]}))
+            .await
+            .unwrap_err();
+        write(json!({"op": "save", "subject": app.subject, "propVals": {urls::NAME: "Renamed"}}))
+            .await
+            .unwrap();
+
+        let now = d
+            .store
+            .get_resource(&app.subject.as_str().into())
+            .await
+            .unwrap();
+        assert_eq!(now.get(urls::NAME).unwrap().to_string(), "Renamed");
+        assert!(now
+            .get(urls::WRITE)
+            .unwrap()
+            .to_string()
+            .contains(&app.agent.subject.to_string()));
+        assert!(now.get(urls::READ).is_err());
+    }
+
     /// The same rule as the server's `StoreApplyHost`: a table outside the
     /// app that a person granted the app's agent takes the app's data, never
     /// changes to its `write`, `read` or `parent`, and no rows moved into it.

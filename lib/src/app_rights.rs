@@ -12,6 +12,9 @@
 //! class, deleting it) and its views stay the person's, except the view that is
 //! the app's own tab there ([`refuse_table_itself`]).
 //!
+//! On the app itself, what says who may do what, where it lives and which
+//! catalog entry it came from is the person's too ([`refuse_app_itself`]).
+//!
 //! Every path that writes as an app follows this one rule: the server's
 //! `StoreApplyHost` (`/app-write`, `apply`, triggers, schedules, sync) and the
 //! device's `host::app_write`. Each says what its app's own data is
@@ -101,6 +104,41 @@ pub async fn refuse_rights_outside_own_data<'a>(
             "An app may not change {property} outside its own data"
         ))
     }
+}
+
+/// The shortname of the property that names the catalog entry an app was
+/// installed from. Each drive has its own property for it (`catalog-app.ts`).
+const CATALOG_ID: &str = "app-catalog-id";
+
+/// Refuses a change to `write`, `read`, `parent` or the catalog entry (among
+/// `touched`) of `app` itself: those are changed only by the person. What the
+/// app has under it stays its own.
+pub async fn refuse_app_itself<'a>(
+    store: &impl Storelike,
+    app: &str,
+    resource: &Resource,
+    touched: impl Iterator<Item = &'a str> + Send,
+) -> Result<(), String> {
+    if resource.get_subject().pure_id() != pure(app) {
+        return Ok(());
+    }
+    for property in touched {
+        if RIGHTS_PROPERTIES.contains(&property) {
+            return Err(format!(
+                "An app may not change its own {property}: only the person does"
+            ));
+        }
+        let is_origin = match store.get_resource(&property.into()).await {
+            Ok(term) => term
+                .get(urls::SHORTNAME)
+                .is_ok_and(|name| name.to_string() == CATALOG_ID),
+            Err(_) => false,
+        };
+        if is_origin {
+            return Err("An app may not change what is installed.".into());
+        }
+    }
+    Ok(())
 }
 
 const VIEW: &str = "https://atomicdata.dev/classes/View";

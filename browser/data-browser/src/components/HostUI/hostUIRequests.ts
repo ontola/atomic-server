@@ -8,7 +8,8 @@
  * that could open anywhere on the page could pass itself off as the host's own.
  */
 
-import { Client, core } from '@tomic/react';
+import { Client } from '@tomic/react';
+import { formMistake } from '@chunks/AppPage/checkAnswers.js';
 import type { ViewKeyEvent } from '@tomic/plugin';
 
 const MAX_LABEL = 80;
@@ -166,14 +167,6 @@ export interface FormAsk {
   propVals: Record<string, string | number | boolean | string[]>;
 }
 
-/** Who may see or change it, and where it is: not for a form to set. */
-const NOT_IN_A_FORM: string[] = [
-  core.properties.parent,
-  core.properties.isA,
-  core.properties.read,
-  core.properties.write,
-];
-
 /**
  * A form for a new resource of `class`, or to change `subject`. Initial values
  * are plain scalars or lists of subjects, keyed by property subject: enough to
@@ -210,8 +203,9 @@ export function parseForm(args: Args): FormAsk {
       if (value === undefined) continue;
       parseSubject({ subject: property });
 
-      if (NOT_IN_A_FORM.includes(property))
-        throw new Error(`propVals cannot have ${property}`);
+      // The person signs what is in the form, so it has a field for all of it.
+      const mistake = formMistake(property);
+      if (mistake) throw new Error(mistake);
 
       if (
         !(

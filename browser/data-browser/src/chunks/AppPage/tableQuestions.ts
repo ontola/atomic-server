@@ -6,10 +6,11 @@ import {
   type NativeAppWrite,
   type Store,
 } from '@tomic/react';
-import { canonicalizeScheme, readSchema, schemaValue } from '@tomic/lib';
+import { canonicalIdentifier, readSchema, schemaValue } from '@tomic/lib';
 import { HostError } from '@tomic/plugin';
 import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
-import { grantAppTable } from './appTableAccess';
+import { MAX_REFUSALS } from './appReads';
+import { grantAppTable, isOnDevice, tableAgentOf } from './appTableAccess';
 import { changesSeen } from './changesSeen';
 import { birthCertificate, isBy, readChain } from './ownApp';
 
@@ -32,10 +33,11 @@ export interface TableQuestion {
   answer: (allowed: boolean) => void;
 }
 
-const same = (a: unknown, b: unknown) =>
+/** Whether two values name one resource, however each is written. */
+export const sameSubject = (a: unknown, b: unknown): boolean =>
   typeof a === 'string' &&
   typeof b === 'string' &&
-  canonicalizeScheme(a) === canonicalizeScheme(b);
+  canonicalIdentifier(a) === canonicalIdentifier(b);
 
 /** Where a write lands: the parent of a new resource, or the resource. */
 export const placeOf = (request: NativeAppWrite): string | undefined =>
@@ -62,7 +64,7 @@ export async function tableOfRow(
 
   return !table.error &&
     table.hasClasses(dataBrowser.classes.table) &&
-    [isA].flat().some(each => same(each, rowClass))
+    [isA].flat().some(each => sameSubject(each, rowClass))
     ? table.subject
     : undefined;
 }
@@ -97,7 +99,7 @@ export async function catalogProperty(
 /**
  * Who made the app: the signed-in person (or the assistant, which signs as
  * them), someone else, or neither: it came from a catalog, or it was made by
- * another app, which may not get this far by making one.
+ * another app. In a drive no server hosts a person's app also has an identity.
  */
 async function makerOf(
   store: Store,
@@ -115,7 +117,8 @@ async function makerOf(
         each.hasClasses(server.classes.installation) ||
         (appClass && each.hasClasses(appClass)),
     ) ||
-    (await catalogProperty(store, drive, app))
+    (await catalogProperty(store, drive, app)) ||
+    (isOnDevice(store, drive) && !(await tableAgentOf(store, { drive, app })))
   )
     return 'not a person';
 
@@ -135,9 +138,9 @@ export async function questionAbout(
   table: string,
 ): Promise<TableQuestion['kind'] | undefined> {
   const person = store.getAgent()?.subject;
-  if (!person || !same(await findOwningDrive(store, table), drive))
+  if (!person || !sameSubject(await findOwningDrive(store, table), drive))
     return undefined;
-  if (!same(await findOwningDrive(store, app), drive)) return undefined;
+  if (!sameSubject(await findOwningDrive(store, app), drive)) return undefined;
 
   const maker = await makerOf(store, { drive, app });
   if (maker === 'not a person') return undefined;
@@ -148,9 +151,6 @@ export async function questionAbout(
 
   return maker === 'person' ? 'ask' : 'not-maker';
 }
-
-/** A person who refused this often is not asked again until the app reopens. */
-const MAX_REFUSALS = 3;
 
 /**
  * The questions of one opening of an app: may it change this table?
@@ -208,7 +208,7 @@ export class TableQuestions {
       // A no to changing it was a no to reading it as well.
       if (this.answers.get(subject)) return false;
       const isChanged = changesSeen(this.ref.app).some(
-        each => same(each, subject) || same(each, root),
+        each => sameSubject(each, subject) || sameSubject(each, root),
       );
 
       if (

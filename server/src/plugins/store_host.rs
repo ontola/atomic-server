@@ -95,6 +95,14 @@ impl StoreApplyHost {
         e.to_string()
     }
 
+    /// The refusal that follows is one of rights.
+    fn refuse_write(&self) {
+        self.refusal_code.store(
+            atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
     /// A selected installation must still have a key at effect time. Only an
     /// explicitly legacy host may use the default signer.
     fn app_agent(&self) -> Result<Option<atomic_lib::agents::Agent>, String> {
@@ -189,12 +197,7 @@ impl StoreApplyHost {
     ) -> Result<(), String> {
         atomic_lib::app_rights::refuse_rights_outside_own_data(self, place, touched, new_parent)
             .await
-            .inspect_err(|_| {
-                self.refusal_code.store(
-                    atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
-                    std::sync::atomic::Ordering::Relaxed,
-                )
-            })?;
+            .inspect_err(|_| self.refuse_write())?;
         match new_parent {
             Some(parent) => self.may_write(parent).await,
             None => Ok(()),
@@ -221,12 +224,22 @@ impl StoreApplyHost {
             agent.subject.as_str(),
         )
         .await
-        .inspect_err(|_| {
-            self.refusal_code.store(
-                atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
-                std::sync::atomic::Ordering::Relaxed,
-            )
-        })
+        .inspect_err(|_| self.refuse_write())
+    }
+
+    /// The shared rule for the app itself (`atomic_lib::app_rights`): only the
+    /// person changes its rights, its place and where it came from.
+    async fn refuse_app_itself<'a>(
+        &self,
+        resource: &Resource,
+        touched: impl Iterator<Item = &'a str> + Send,
+    ) -> Result<(), String> {
+        let Some(key) = &self.signing_as else {
+            return Ok(());
+        };
+        atomic_lib::app_rights::refuse_app_itself(&self.store, &key.app, resource, touched)
+            .await
+            .inspect_err(|_| self.refuse_write())
     }
 
     /// Replaces the rich-text body of `subject` with `markdown`, under the
@@ -463,6 +476,11 @@ impl ApplyHost for StoreApplyHost {
             moved,
         )
         .await?;
+        self.refuse_app_itself(
+            &resource,
+            changed_properties(prop_vals.keys().map(String::as_str), moved.is_some()),
+        )
+        .await?;
 
         for (property, value) in prop_vals {
             let value = self
@@ -490,6 +508,8 @@ impl ApplyHost for StoreApplyHost {
             .get_resource(&subject.into())
             .await
             .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        self.refuse_app_itself(&resource, properties.iter().map(String::as_str))
+            .await?;
 
         for property in properties {
             resource

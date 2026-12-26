@@ -133,6 +133,13 @@ const BOOK: View = async ({ root, store }: any) => {
   await store.ui.list({ root });
 };
 
+// Each app gets a clock on top of the one that is there (`checkClock.js`), and
+// here they all share a window.
+const { setTimeout: later, clearTimeout: notLater } = window;
+const { setInterval: often, clearInterval: notOften } = window;
+const realDate = window.Date;
+const realNow = performance.now;
+
 beforeEach(() => {
   // jsdom lays nothing out, has no innerText and no clock to skip.
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(
@@ -149,6 +156,14 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  Object.assign(window, {
+    setTimeout: later,
+    clearTimeout: notLater,
+    setInterval: often,
+    clearInterval: notOften,
+    Date: realDate,
+  });
+  performance.now = realNow;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -444,11 +459,6 @@ it.each<[string, (store: any, root: HTMLElement) => Promise<unknown>, string]>([
     'store.getRows: `table` is undefined',
   ],
   [
-    'a search in a class',
-    store => store.search('x', { isA: undefined }),
-    'store.search: `isA` is undefined',
-  ],
-  [
     'a list of some rows',
     (store, root) =>
       store.ui.list({ root, propVals: { 'atomic:of': undefined } }),
@@ -465,6 +475,98 @@ it.each<[string, (store: any, root: HTMLElement) => Promise<unknown>, string]>([
 
   expect(report.tried).not.toBe('ok');
   expect(JSON.stringify(verdict)).toContain(JSON.stringify(says).slice(1, -1));
+});
+
+it('searches everything when no class is named', async () => {
+  const report = await tryApp(
+    async ({ root, store }: any) => {
+      const made = await store.newResource({
+        parent: RECIPES.table,
+        isA: [RECIPES.rowClass],
+        propVals: { [name]: 'Pea soup' },
+      });
+      const found = await store.search('pea', { isA: undefined });
+      root.append(`${JSON.stringify(found).includes(made.subject)}`);
+    },
+    [{ see: 'true' }],
+  );
+
+  expect(report.tried).toBe('ok');
+});
+
+/** An app with a button that opens a form for a new item. */
+const formView =
+  (ask: (made: any) => object): View =>
+  async ({ root, store }: any) => {
+    const recipe = await store.newResource({
+      parent: RECIPES.table,
+      isA: [RECIPES.rowClass],
+      propVals: { [name]: 'Pea soup' },
+    });
+    const button = document.createElement('button');
+    button.textContent = 'New';
+    button.onclick = () =>
+      store.ui
+        .form({ class: ITEMS.rowClass, parent: ITEMS.table, ...ask(recipe) })
+        .catch((e: Error) => root.append(e.message));
+    root.append(button);
+  };
+
+it('keeps what a form begins with, also when it is no column or links anywhere', async () => {
+  const of = known();
+  // No class to link to: the options are not known here.
+  of.resources[ITEMS.rowClass][constraints] = {};
+  of.resources['atomic:extra'] = column('Extra', urls.datatypes.string);
+  const report = await tryApp(
+    formView(recipe => ({
+      propVals: { 'atomic:of': recipe.subject, 'atomic:extra': 'by hand' },
+    })),
+    [
+      { press: 'New' },
+      { see: 'Extra' },
+      { type: 'Peas', into: 'Name' },
+      { press: 'Save' },
+    ],
+    of,
+  );
+
+  expect(report.steps.join('\n')).not.toContain('NOT');
+  const saved = JSON.stringify(report.saved);
+  expect(saved).toContain('Pea soup');
+  expect(saved).toContain('by hand');
+});
+
+it.each([
+  core.properties.write,
+  core.properties.localId,
+  'https://atomicdata.dev/properties/drive',
+  'https://atomicdata.dev/properties/subresources',
+  'atomic:sum',
+])('refuses %s in a form, as the host does', async property => {
+  const report = await tryApp(
+    formView(() => ({ propVals: { [property]: 'x' } })),
+    [{ press: 'New' }, { see: `propVals cannot have ${property}` }],
+  );
+
+  expect(report.tried).toBe('ok');
+});
+
+it('refuses a change of its own rights, as the host does', async () => {
+  const report = await tryApp(
+    async ({ root, store }: any) => {
+      const app = await store.getResource('atomic:app');
+
+      try {
+        await app.set(core.properties.write, []);
+        await app.save();
+      } catch (e) {
+        root.append((e as Error).message);
+      }
+    },
+    [{ see: 'only the person does' }],
+  );
+
+  expect(report.tried).toBe('ok');
 });
 
 it('still finds every row with a property when no value is named', async () => {

@@ -3,6 +3,16 @@ import type { HostReply, HostRequest } from './hostStore';
 export const CHECK_NO_DATA_MESSAGE: string;
 export const OUTSIDE_APP_MESSAGE: string;
 
+/** Where a resource is, what it is and who may reach it. */
+export const PLACE_AND_RIGHTS: readonly string[];
+
+export function ownRightsMistake(property: string): string;
+export function formMistake(
+  property: string,
+  isComputed?: boolean,
+): string | undefined;
+export function isAboutExample(message: string): boolean;
+
 /** All a checked app can see. See `readCheckedApp`. */
 export interface CheckedApp {
   app: string;

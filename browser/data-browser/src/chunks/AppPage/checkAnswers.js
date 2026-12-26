@@ -18,6 +18,35 @@ const PROPERTIES = 'https://atomicdata.dev/properties/';
 const PARENT = `${PROPERTIES}parent`;
 const IS_A = `${PROPERTIES}isA`;
 const RIGHTS = [PARENT, `${PROPERTIES}read`, `${PROPERTIES}write`];
+
+/** Where a resource is, what it is and who may reach it: not values that an app
+ *  gives to what it makes. */
+export const PLACE_AND_RIGHTS = [
+  IS_A,
+  ...RIGHTS,
+  `${PROPERTIES}append`,
+  `${PROPERTIES}drive`,
+];
+
+/** What a form has no field for (`NON_ESSENTIAL_PROPS`). */
+const NOT_IN_A_FORM = [
+  ...PLACE_AND_RIGHTS,
+  ...['localId', 'lastCommit', 'subresources', 'genesis'].map(
+    name => PROPERTIES + name,
+  ),
+];
+
+/** Why a form cannot begin with a value for `property`, or undefined when it
+ *  can. A computed column has no field either. Both hosts of an app say this. */
+export const formMistake = (property, isComputed) =>
+  isComputed || NOT_IN_A_FORM.includes(property)
+    ? `propVals cannot have ${property}`
+    : undefined;
+
+/** Both hosts of an app say this. */
+export const ownRightsMistake = property =>
+  `An app may not change its own ${property}: only the person does`;
+
 const CREATED_AT = `${PROPERTIES}createdAt`;
 const CONSTRAINTS = `${PROPERTIES}constraints`;
 const DATATYPES = 'https://atomicdata.dev/datatypes/';
@@ -101,6 +130,13 @@ export function propertyMistake(property) {
     ? undefined
     : `"${property}" is not a property. A value is set by the subject of its property; store.getColumns(rowClass) has those by the name of the column.`;
 }
+
+/** Whether an app stopped on a text that it wants to be JSON, a date or a
+ *  number: a made-up value may be one it never writes. Both checks use this. */
+export const isAboutExample = message =>
+  /JSON|Unexpected token|SyntaxError|Invalid (time|date)|Date value is NaN|not allowed/i.test(
+    message,
+  );
 
 const MAX_PREFERENCE = 16_384;
 
@@ -417,6 +453,10 @@ export function checkHost(known, { validate, changed } = {}) {
 
   function change(subject, propVals, remove = []) {
     refuseOutside(subject, propVals);
+    const right =
+      subject === app &&
+      RIGHTS.find(each => each in (propVals ?? {}) || remove.includes(each));
+    if (right) invalid(ownRightsMistake(right));
     edit(subject, propVals, remove);
   }
 
@@ -446,7 +486,17 @@ export function checkHost(known, { validate, changed } = {}) {
     const table = subject ? row[PARENT] : (parent ?? app);
     const rowClass =
       classSubject ?? find(table)[`${PROPERTIES}classtype`] ?? row[IS_A]?.[0];
-    const fields = fieldsOf(rowClass, row);
+
+    for (const property of Object.keys(subject ? {} : propVals)) {
+      if (propVals[property] === undefined) continue;
+      const mistake = formMistake(
+        property,
+        resources.get(property)?.[`${PROPERTIES}isDynamic`],
+      );
+      if (mistake) throw new Error(mistake);
+    }
+
+    const fields = fieldsOf(rowClass, row, subject ? {} : propVals);
 
     if (check === 'fields')
       return {
@@ -479,15 +529,18 @@ export function checkHost(known, { validate, changed } = {}) {
     return added;
   }
 
-  /** The fields of the host's form, by the labels it gives them. */
-  function fieldsOf(rowClass, row) {
+  /** The fields of the host's form, by the labels it gives them: the columns,
+   *  and what else it begins with. */
+  function fieldsOf(rowClass, row, begin) {
     const {
       [`${PROPERTIES}requires`]: required = [],
       [`${PROPERTIES}recommends`]: more = [],
       [CONSTRAINTS]: limits = {},
     } = find(rowClass);
 
-    return [...new Set([...required, ...more])].flatMap(property => {
+    const others = Object.keys(values(begin));
+
+    return [...new Set([...required, ...more, ...others])].flatMap(property => {
       const definition =
         resources.get(property) ??
         (BUILT_IN[property] && {
@@ -519,14 +572,7 @@ export function checkHost(known, { validate, changed } = {}) {
             !select.single &&
             limits[property]?.maxItems !== 1,
           options: isLink
-            ? select.options.length > 0
-              ? select.options.map(({ subject, name }) => ({
-                  value: subject,
-                  label: name,
-                }))
-              : [...resources]
-                  .filter(([, props]) => props[IS_A]?.includes(linked))
-                  .map(([value]) => ({ value, label: read(value).title }))
+            ? optionsOf(select, linked, row[property])
             : undefined,
           value: row[property],
           example: resources.has(property)
@@ -537,6 +583,22 @@ export function checkHost(known, { validate, changed } = {}) {
         },
       ];
     });
+  }
+
+  /** What a field with links offers: the options of a select or the rows it can
+   *  link to, and always what it has. */
+  function optionsOf(select, linked, value) {
+    const offered =
+      select.options.length > 0
+        ? select.options.map(({ subject }) => subject)
+        : [...resources]
+            .filter(([, props]) => props[IS_A]?.includes(linked))
+            .map(([subject]) => subject);
+
+    return [...new Set([...offered, ...[value ?? []].flat()])].map(subject => ({
+      value: subject,
+      label: resources.has(subject) ? read(subject).title : subject,
+    }));
   }
 
   function destroy(subject) {

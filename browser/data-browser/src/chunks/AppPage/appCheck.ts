@@ -4,7 +4,11 @@ import { isEvalRefusal, NO_EVAL } from '@helpers/evalRefusal';
 import { CHECK_NO_DATA_MESSAGE, newCheckHost } from './checkBridge';
 import type { CheckedApp } from './checkBridge';
 import { brief } from './appTrySteps.js';
-import type { CheckHost, SeenRows } from './checkAnswers.js';
+import {
+  isAboutExample,
+  type CheckHost,
+  type SeenRows,
+} from './checkAnswers.js';
 import type { HostRequest } from './hostStore';
 import CHECK_CLOCK_SOURCE from './checkClock.js?raw';
 import CHECK_FORM_SOURCE from './checkForm.js?raw';
@@ -333,12 +337,6 @@ export async function checkEmptyAndFilled(
     changes,
   };
 }
-
-/** Text that the app wants to be JSON, a date or a number. */
-const isAboutExample = (message: string) =>
-  /JSON|Unexpected token|SyntaxError|Invalid (time|date)|not allowed/i.test(
-    message,
-  );
 
 /** What an app that did not open means: broken, unless the check is to blame. */
 export function verdictOfFailure(

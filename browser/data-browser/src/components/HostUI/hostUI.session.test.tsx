@@ -14,7 +14,7 @@ import { viewSession } from '../../helpers/extensions/viewSession';
 
 const effects = vi.hoisted(() => ({ fetch: vi.fn(), download: vi.fn() }));
 vi.mock('@tomic/react', async importOriginal => ({
-  core: (await importOriginal<typeof import('@tomic/react')>()).core,
+  ...(await importOriginal<typeof import('@tomic/react')>()),
   useStore: () => ({}),
 }));
 vi.mock('@components/LocaleContext', () => ({

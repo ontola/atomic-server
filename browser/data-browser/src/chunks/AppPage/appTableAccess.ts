@@ -2,20 +2,27 @@ import {
   appIdentityOf,
   core,
   dataBrowser,
+  isNotFound,
+  isUnauthorized,
   reissueAppKey,
   server,
   type Store,
 } from '@tomic/react';
+import { saveValues } from '@tomic/resource-ui/helpers/saveValues';
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import { canViewAccess, namesAgent } from '@helpers/extensions/viewPolicy';
 import { runViewQuery } from '@helpers/extensions/viewQuery';
-import { appAgentOf } from './appAgent';
+import { appAgentOf, NoAppAgentError } from './appAgent';
 import { giveMissingAppKey } from './missingAppKey';
 
 interface AppRef {
   drive: string;
   app: string;
 }
+
+/** Whether the person signs what an app writes: no node holds its key. */
+export const isOnDevice = (store: Store, drive: string): boolean =>
+  !store.noServer && store.isUnhostedDrive(drive);
 
 /**
  * The agent that stands for an app in the rights of a table. In a drive no
@@ -27,8 +34,7 @@ export async function tableAgentOf(
   ref: AppRef & { evenInactive?: boolean },
 ): Promise<string | undefined> {
   const onDevice =
-    !store.noServer &&
-    store.isUnhostedDrive(ref.drive) &&
+    isOnDevice(store, ref.drive) &&
     !(await store.getResource(ref.app)).hasClasses(server.classes.installation);
 
   return onDevice ? appIdentityOf(store, ref) : appAgentOf(store, ref);
@@ -48,12 +54,22 @@ async function ensureTableAgent(store: Store, ref: AppRef): Promise<string> {
   return agent;
 }
 
+/** The agent to take rights back from: of a paused app too, and when the server
+ *  has no agent for it, the one the app was made with. */
+const agentWithRights = (store: Store, ref: AppRef) =>
+  tableAgentOf(store, { ...ref, evenInactive: true }).catch(e => {
+    if (e instanceof NoAppAgentError) return appIdentityOf(store, ref);
+    throw e;
+  });
+
+const isGone = (error: Error) => isNotFound(error) || isUnauthorized(error);
+
 /** The tables outside the app that a person lets it change. */
 export async function tablesOfApp(
   store: Store,
   ref: AppRef,
 ): Promise<string[]> {
-  const agent = await tableAgentOf(store, { ...ref, evenInactive: true });
+  const agent = await agentWithRights(store, ref);
   if (!agent) return [];
 
   const found = await runViewQuery(
@@ -71,9 +87,11 @@ export async function tablesOfApp(
 
   // The query can be behind: the rights on the table are what counts.
   for (const subject of found) {
-    const resource = await store.getResource(subject).catch(() => undefined);
+    const resource = await store.getResource(subject);
+    // Deleted, or shared with this person no more. Anything else is no answer.
+    if (resource.error && !isGone(resource.error)) throw resource.error;
     if (
-      resource?.hasClasses(dataBrowser.classes.table) &&
+      resource.hasClasses(dataBrowser.classes.table) &&
       namesAgent(resource.get(core.properties.write), agent)
     )
       tables.push(subject);
@@ -119,8 +137,12 @@ export async function grantAppTable(
 
   if (namesAgent(table.get(core.properties.write), agent)) return;
 
-  table.push(core.properties.write, [agent], true);
-  await table.save();
+  await saveValues(store, table, {
+    [core.properties.write]: [
+      ...table.getSubjects(core.properties.write),
+      agent,
+    ],
+  });
 }
 
 /**
@@ -140,14 +162,16 @@ export async function revokeAppTable(
 
   if (!Array.isArray(writers)) return;
 
-  const agent = await tableAgentOf(store, { ...options, evenInactive: true });
-  if (!agent) return;
+  const agent = await agentWithRights(store, options);
+  if (!agent)
+    throw new Error(
+      'Atomic cannot tell which agent this app uses, so its access was not taken back. Remove it from the sharing settings of the table.',
+    );
   const kept = writers.filter(
     writer => !(typeof writer === 'string' && sameAgentKey(writer, agent)),
   );
 
   if (kept.length === writers.length) return;
 
-  await table.set(core.properties.write, kept);
-  await table.save();
+  await saveValues(store, table, { [core.properties.write]: kept });
 }

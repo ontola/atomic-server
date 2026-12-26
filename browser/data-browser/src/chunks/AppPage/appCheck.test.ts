@@ -300,10 +300,16 @@ describe('an app with rows', () => {
   });
 
   it('is not blamed for a made-up value, nor opened twice for nothing', async () => {
-    const { verdict } = await run(
+    // `isAboutExample` in `checkAnswers.js`, which the server uses too.
+    for (const message of [
       'Unexpected token \'E\', "Example 1" is not valid JSON',
-    );
-    expect(verdict).not.toHaveProperty('withRows');
+      'Invalid time value',
+      'date value is not finite in DateTimeFormat.format(): Date value is NaN',
+      '"Example 1" is not allowed',
+    ])
+      expect((await run(message)).verdict, message).not.toHaveProperty(
+        'withRows',
+      );
     expect((await run('x', false)).shown).toBe(1);
   });
 });

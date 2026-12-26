@@ -2189,6 +2189,8 @@ globalThis.__check = (function () {
   const NO_DATA =
     'The app loaded, then asked while opening for something the check does not have: data, a file or another service. So it could not tell whether the app works beyond that point. No error was found in the code that ran before it.';
   let noData = NO_DATA;
+  /** The rule of both hosts for a value that was made up (`checkAnswers.js`). */
+  let isAboutExample;
   let source = '';
   let sourceLines = [];
 
@@ -2257,15 +2259,18 @@ globalThis.__check = (function () {
     if (host?.limited() && phase !== 'parse' && !/^ReferenceError/.test(message))
       return could('The app asked for something the check does not have, so that may be why it stopped.');
 
-    return { verdict: 'broken', message, ...at };
+    const aboutExample = !!spec.filled && isAboutExample(message);
+
+    return { verdict: 'broken', message, ...(aboutExample ? { aboutExample } : {}), ...at };
   }
 
   return {
     root,
     fire,
     /** Before the app's module: forgets what loading the store client touched. */
-    begin(text, noDataMessage) {
+    begin(text, noDataMessage, aboutExample) {
       source = text;
+      isAboutExample = aboutExample;
       sourceLines = text.split('\n');
       noData = noDataMessage;
       // The driver has one that finds nothing without a layout.

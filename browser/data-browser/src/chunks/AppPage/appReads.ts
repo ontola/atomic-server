@@ -181,7 +181,7 @@ export class AppReads {
 }
 
 /** A person who refused this often is not asked again until the app reopens. */
-const MAX_REFUSALS = 3;
+export const MAX_REFUSALS = 3;
 
 /**
  * The answers of a person in one open app. Each question is asked once, also

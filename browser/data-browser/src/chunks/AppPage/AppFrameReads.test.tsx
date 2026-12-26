@@ -15,6 +15,7 @@ import { DialogGlobalContextProvider } from '@tomic/ui/components/Dialog/DialogG
 import { buildTheme } from '../../styling';
 import { AppFrame } from './AppFrame';
 import { AppAccessDialog } from './AppAccessDialog';
+import * as access from './appTableAccess';
 
 type Handle = (message: unknown, session: FrameSession) => void;
 const bridge = vi.hoisted(() => ({ handle: undefined as Handle | undefined }));
@@ -84,6 +85,8 @@ beforeEach(() => {
     'fetch',
     vi.fn(async () => new Response('{}')),
   );
+  // Asks the server for the agent of the app.
+  vi.spyOn(access, 'tablesOfApp').mockResolvedValue([]);
   localStorage.clear();
   posted.length = 0;
   watched.clear();
@@ -186,4 +189,25 @@ it('tells of changes until the person takes the permission back', async () => {
   // The next request asks again, since taking it back was not a refusal.
   await request(2, 'get', NOTE);
   await waitFor(() => expect(text()).toContain('wants to read “Diary 3”'));
+});
+
+it('takes nothing away while it cannot tell which tables an app changes', async () => {
+  const view = await open();
+  await request(1, 'get', NOTE);
+  await press('Allow');
+  const tables = vi
+    .spyOn(access, 'tablesOfApp')
+    .mockRejectedValueOnce(new Error('No connection'))
+    .mockResolvedValue([]);
+  view.rerender(page(<AppAccessDialog app={APP} onClosed={() => {}} />));
+  await waitFor(() =>
+    expect(text()).toContain('Could not load what this app can change.'),
+  );
+  expect(text()).toContain('No connection');
+  expect(text()).not.toContain('Remove access');
+
+  await press('Try again');
+  await waitFor(() => expect(text()).toContain('Remove access'));
+  expect(text()).not.toContain('Could not load');
+  expect(tables).toHaveBeenCalledTimes(2);
 });

@@ -1,5 +1,6 @@
 // @wc-ignore-file
 import { core, type JSONValue, type Store } from '@tomic/react';
+import { formMistake } from '@chunks/AppPage/checkAnswers.js';
 import { tableOfRow } from '@chunks/AppPage/tableQuestions';
 import type { FormAsk } from './hostUIRequests';
 
@@ -65,6 +66,13 @@ export async function formPlace(
     throw new Error(
       'A form is for a resource where this view may write, or a row of a table. Leave parent out to use its default.',
     );
+
+  // The rest of what has no field was refused with the ask (`parseForm`).
+  for (const property of Object.keys(ask.propVals)) {
+    const { isDynamic } = await store.getProperty(property);
+    const mistake = formMistake(property, isDynamic);
+    if (mistake) throw new Error(mistake);
+  }
 
   return {
     classSubject,

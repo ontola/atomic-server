@@ -28,18 +28,31 @@ owner decided: it may, after one question per table, and it can be taken back.
   apart. An app that only reads is only asked about for reading.
   `useAppAccess.tsx` puts all questions of one app in one line.
 - **`write` includes reading**, for the server and for `AppReads.allows`. In an
-  unhosted drive the agent in `write` is the one of `appIdentityOf`, which an
-  app cannot change.
+  unhosted drive the agent in `write` is the one of `appIdentityOf`, found
+  through the app's own `read` and `write`.
+- **An app's own `read`, `write`, `parent` and catalog entry are changed only by
+  the person**, wherever the app runs. `refuse_app_itself`
+  (`lib/src/app_rights.rs`) says so for the server, background runs included,
+  and for the device host; `refuseAppItself` (`hostStore.ts`) for the host page,
+  and `changesInstalled` (`legacyViewAdapter.ts`) for packaged views. The same
+  value sent back is no change. The rest of the app, such as its name, is its
+  own.
 - **Refusals name no table.** An app that may not read a table also does not
   hear its title from a refused write.
 - **Forms and lists.** `store.ui.form` first asks to read the row (or the table,
   for a new one), before anything tells whether it exists or what it is. The app
-  only gets the subject back. `store.ui.list` uses the ordinary reads.
+  only gets the subject back. `store.ui.list` uses the ordinary reads. A value
+  the app fills in always has a field, also when it is no column; one that has
+  none (`formMistake` in `checkAnswers.js`) is refused, in a check too.
 - **Taking back**: the menu of the app, "What it can read and change". One list:
   the tables whose `write` names the app, so it includes those with a tab, and
   what the person let it read on this device. Taking back ends both. Writes
   are refused from then on. The next one asks again, unless this opening of the
-  app already did.
+  app already did. When the tables cannot be loaded the list says so, with a
+  retry, and offers nothing to take back. When it is not known which agent the
+  app uses, taking back says so too.
+- **A refused save changes nothing here either** (`saveValues.ts`): the old
+  rights are put back, so a second try is a real one.
 
 ## What a yes allows
 
@@ -63,6 +76,10 @@ closed.
 
 Who made an app is read from its birth certificate, not from a value that can be
 edited. An app from a catalog can still be a tab on a table.
+
+In an unhosted drive an app also has an agent in "App identities", which it gets
+when a person or the assistant makes it (`makerOf`). An app makes another one
+only in its own data.
 
 A connected agent (MCP) signs as itself, so an app it made counts as made by
 someone else.

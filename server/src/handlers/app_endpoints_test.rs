@@ -858,6 +858,83 @@ async fn a_grant_does_not_reach_rights_or_parent() {
     assert!(table_now.get(urls::READ).is_err(), "rights unchanged");
 }
 
+/// An app writes its own resource, but its read and write lists, its place and
+/// where it was installed from are changed only by the person. The shared host
+/// decides, so `/app-write`, a background run and a verdict all follow it.
+#[actix_rt::test]
+async fn an_apps_own_rights_and_origin_are_the_persons() {
+    use crate::plugins::{apply::ApplyHost, store_host::StoreApplyHost};
+    use serde_json::json;
+    use std::collections::HashMap;
+    let (fixture, app) = app_fixture("app_write_itself").await;
+    let db = &fixture.appstate.store;
+    let origin = genesis(
+        db,
+        vec![
+            (
+                urls::PARENT,
+                Value::AtomicUrl(fixture.drive.as_str().into()),
+            ),
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::PROPERTY.into()]),
+            ),
+            (urls::SHORTNAME, Value::Slug("app-catalog-id".into())),
+            (urls::DATATYPE_PROP, Value::AtomicUrl(urls::STRING.into())),
+            (urls::DESCRIPTION, Value::Markdown("The entry".into())),
+        ],
+    )
+    .await;
+    let mut resource = db.get_resource(&app.as_str().into()).await.unwrap();
+    resource
+        .set_unsafe(origin.clone(), Value::String("pets".into()))
+        .unwrap();
+    resource.save(db).await.unwrap();
+    let before = resource.get(urls::WRITE).unwrap().to_string();
+
+    let person = db.get_default_agent().unwrap().subject;
+    let mut host = StoreApplyHost::for_installation(
+        db,
+        &fixture.drive,
+        &app,
+        atomic_lib::agents::ForAgent::AgentSubject(person.clone()),
+    )
+    .await
+    .unwrap();
+    let person = person.to_string();
+    // Another way to write the same subject is the same app.
+    for subject in [app.clone(), format!("{app}?from=x")] {
+        for (property, value) in [
+            (urls::WRITE, json!([person])),
+            (urls::READ, json!([person])),
+            (urls::PARENT, json!(fixture.plugin)),
+            (origin.as_str(), json!("other")),
+        ] {
+            host.set(&subject, HashMap::from([(property.to_string(), value)]))
+                .await
+                .unwrap_err();
+            host.remove(&subject, vec![property.to_string()])
+                .await
+                .unwrap_err();
+        }
+    }
+    host.set(
+        &app,
+        HashMap::from([
+            (urls::NAME.to_string(), json!("Renamed")),
+            // Sent back as it is.
+            (urls::PARENT.to_string(), json!(fixture.drive)),
+        ]),
+    )
+    .await
+    .unwrap();
+
+    let now = db.get_resource(&app.as_str().into()).await.unwrap();
+    assert_eq!(now.get(urls::NAME).unwrap().to_string(), "Renamed");
+    assert_eq!(now.get(urls::WRITE).unwrap().to_string(), before);
+    assert_eq!(now.get(&origin).unwrap().to_string(), "pets");
+}
+
 /// What a person allows when an app asks to change their table: its rows, not
 /// the table itself or its views. And nothing any more once it is taken back.
 #[actix_rt::test]

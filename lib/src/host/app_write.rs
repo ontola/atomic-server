@@ -19,8 +19,9 @@
 //! Both are checked per subject (the parent for a create). The server also
 //! bounds an Installation by its `writeScope`; an app made on this device has
 //! none, so only the two rights apply here. Outside its own data (the app's
-//! subtree) the app changes data only, never `write`, `read` or `parent`: the
-//! rule every app write path shares (`crate::app_rights`).
+//! subtree) the app changes data only, never `write`, `read` or `parent`, and
+//! those of the app itself only the person changes: the rule every app write
+//! path shares (`crate::app_rights`).
 //!
 //! Only DID resources are written: an app on the phone lives in a DID drive,
 //! and saving a URL subject would post the commit to the server it names.
@@ -28,8 +29,8 @@
 use crate::{
     agents::{Agent, ForAgent},
     app_rights::{
-        changed_properties, moved_to, refuse_rights_outside_own_data, refuse_table_itself, within,
-        AppOwnData,
+        changed_properties, moved_to, refuse_app_itself, refuse_rights_outside_own_data,
+        refuse_table_itself, within, AppOwnData,
     },
     commit::CommitResponse,
     db::app_agent::AppAgentKey,
@@ -267,6 +268,20 @@ impl Writer<'_> {
             .map(|p| p.to_string())
             .unwrap_or_default();
         self.may_set(subject, &current, &request.prop_vals).await?;
+        let moved = moved_to(
+            request.prop_vals.iter().map(|(k, v)| (k.as_str(), v)),
+            &current,
+        );
+        refuse_app_itself(
+            self.store,
+            self.root,
+            &resource,
+            changed_properties(
+                request.prop_vals.iter().map(|(k, _)| k.as_str()),
+                moved.is_some(),
+            ),
+        )
+        .await?;
 
         for (property, value) in &request.prop_vals {
             let value = self
@@ -286,6 +301,13 @@ impl Writer<'_> {
         self.may_edit(&resource, subject).await?;
         self.may_change(subject, request.properties.iter().map(String::as_str), None)
             .await?;
+        refuse_app_itself(
+            self.store,
+            self.root,
+            &resource,
+            request.properties.iter().map(String::as_str),
+        )
+        .await?;
 
         for property in &request.properties {
             resource.remove_propval(property).map_err(err)?;

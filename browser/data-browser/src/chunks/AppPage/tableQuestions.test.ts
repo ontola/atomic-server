@@ -413,6 +413,46 @@ describe.each([
     expect(asked).toEqual([]);
   });
 
+  it("never changes an app's own rights, place or origin", async () => {
+    const store = storeOf(unhosted);
+    records[APP]['did:ad:p-catalog'] = 'pets';
+    const before = structuredClone(records[APP]);
+    const { ask } = opened(store);
+
+    for (const [property, value] of [
+      [p.write, [AGENT, ME]],
+      [p.read, []],
+      [p.parent, 'did:ad:garden'],
+      ['did:ad:p-catalog', 'x'],
+    ] as const)
+      for (const subject of [APP, `${APP}?from=x`])
+        for (const [op, extra] of [
+          ['save', { subject, propVals: { [property]: value } }],
+          ['save', { subject, propVals: {}, remove: [property] }],
+          [
+            'apply',
+            { intents: [{ op: 'set', subject, set: { [property]: value } }] },
+          ],
+        ] as const)
+          await expect(ask(op, extra), JSON.stringify(extra)).rejects.toThrow(
+            /only the person does|what is installed|outside its own data|only write its own data/,
+          );
+
+    expect(records[APP]).toEqual(before);
+    // `save` sends the values before what it takes away: here there are none.
+    expect(sent.filter(each => each.op !== 'save')).toEqual([]);
+    expect(sent.flatMap(each => Object.keys(each.propVals ?? {}))).toEqual([]);
+    sent.length = 0;
+
+    // The rest is its own, also when its rights come along unchanged.
+    await ask('save', {
+      subject: APP,
+      propVals: { [p.name]: 'Gieter', [p.write]: [AGENT] },
+    });
+    if (unhosted) expect(records[APP][p.name]).toBe('Gieter');
+    else expect(sent).toHaveLength(1);
+  });
+
   it('is not asked for a table of another drive', async () => {
     records['did:ad:elsewhere'] = {
       [p.isA]: [server.classes.drive],
@@ -449,11 +489,55 @@ describe('a yes in a drive no server hosts', () => {
     expect(records['did:ad:board'][DAYS]).toBe(1);
   });
 
+  it('is not asked by an app that has no agent of its own', async () => {
+    records['did:ad:inner'] = {
+      [p.parent]: TABLE,
+      [p.isA]: ['did:ad:c-app'],
+    };
+    const store = storeOf(true);
+    const asked: TableQuestion[] = [];
+    const questions = new TableQuestions(
+      store,
+      { drive: DRIVE, app: 'did:ad:inner' },
+      question => question && asked.push(question),
+      async () => true,
+    );
+    await expect(
+      handleRequest(
+        store,
+        'did:ad:inner',
+        DRIVE,
+        { __atomic: true, id: 1, op: 'save', ...water } as HostRequest,
+        undefined,
+        undefined,
+        appChanges(store, DRIVE, 'did:ad:inner', questions),
+        undefined,
+        undefined,
+        undefined,
+        questions,
+      ),
+    ).rejects.toThrow();
+    expect(asked).toEqual([]);
+  });
+
+  it('lets an app make another one in its own data only', async () => {
+    const { ask } = opened(storeOf(true));
+    await ask('save', water);
+    const isA = ['did:ad:c-app'];
+    await expect(ask('create', { parent: TABLE, isA })).rejects.toThrow(
+      'another app in its own data',
+    );
+    await expect(
+      ask('save', { subject: ROW, propVals: { [p.isA]: isA } }),
+    ).rejects.toThrow();
+    await ask('create', { parent: APP, isA });
+  });
+
   it('goes to the agent the app was made with, never to a person', async () => {
     const store = storeOf(true);
     expect(await tableAgentOf(store, { drive: DRIVE, app: APP })).toBe(AGENT);
 
-    // An app may write its own rights, and so name anyone there.
+    // A person can be named in the rights of an app as well.
     records[APP][p.write] = [AGENT, ME];
     expect(await tableAgentOf(store, { drive: DRIVE, app: APP })).toBe(AGENT);
     await expect(

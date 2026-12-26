@@ -188,7 +188,7 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.replaceAppRoute({note})` | Updates the `note` launch parameter on the current app page. Pass `null` to remove it. |
 | `store.ui.pickResource({ isA?, title? })` | The chosen subject, or `null`. |
 | `store.ui.pickFile({ accept? })` | A file's subject, or `null`. The person can upload one; `accept` lists MIME types. |
-| `store.ui.form({ class, parent?, propVals? })` | Atomic's own form for a new resource of `class`: a field for each of its columns, saved by the person. The new subject, or `null`. `propVals` fills fields in. `parent` is somewhere this view may write, or a table with rows of that class, which the form then names. In a drive app it is by default the app's table with such rows. |
+| `store.ui.form({ class, parent?, propVals? })` | Atomic's own form for a new resource of `class`: a field for each of its columns, saved by the person. The new subject, or `null`. `propVals` fills fields in, and a value that is no column gets a field too; a property without a field (rights, place, `localId`, a calculated column) is refused. `parent` is somewhere this view may write, or a table with rows of that class, which the form then names. In a drive app it is by default the app's table with such rows. |
 | `store.ui.form({ subject })` | The same form to change a resource: one this view may write, or a row of a table. Its subject, or `null` when cancelled, which leaves it as it was. |
 | `store.ui.environment()` | `{ locale, placement }` |
 

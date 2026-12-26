@@ -469,7 +469,7 @@ function makeResource(subject, propVals, title = subject) {
 const DATATYPES = 'https://atomicdata.dev/datatypes/';
 
 async function tableOf(rowClass) {
-  const data = await store.getData();
+  const data = await send('data', {});
 
   return [data, ...Object.values(data?.tables ?? {})].find(
     each => each?.table && each.rowClass === rowClass,
@@ -990,7 +990,6 @@ export const store = {
   /** Full-text search: subjects, optionally of class `isA` (one or a list) or
    *  under `parents`. */
   async search(text, options = {}) {
-    refuseUndefined('store.search', options, ['isA', 'parents']);
     const { isA, parents, limit } = options;
 
     return send('search', { text, isA, parents, limit });

@@ -125,6 +125,9 @@ export async function refuseInactive(
   }
 }
 
+/** The one that was asked has no agent for the app: an answer, no failure. */
+export class NoAppAgentError extends Error {}
+
 /**
  * The agent an app acts as (`atomic:agent:…` or the older `did:ad:agent:…`),
  * as the node that holds its key reports it. Integration-proxy connections
@@ -176,7 +179,7 @@ export async function appAgentOf(
   }
 
   if (typeof info?.agent !== 'string' || !info.agent) {
-    throw new Error(
+    throw new NoAppAgentError(
       'This app has no identity of its own yet, so it cannot be given an integration connection.',
     );
   }
