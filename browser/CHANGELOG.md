@@ -9,6 +9,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Websites are ordinary HTML and CSS pages. The Assistant writes them in any design, and they show your tables, documents and pictures as they are now, also in a drive without a server. It checks its work: links and columns that do not exist, things in the Trash, rows that could not be read, pictures without a description, pages too wide for a phone. Existing websites keep their pages and show the same content; the search box above a table is gone. What is already published stays as it is until you publish again.
 - A website fills the page, with one bar above it. You go to another page by clicking in the site. **Edit** lets you change texts, prices and documents where they are, also in Safari and on a phone. While an agent is still building you see the site grow, and a mistake in it is one line with **Fix with AI**. The page picker, **AI edit** and **Add content** are gone; **Design with AI** is in the More menu.
 - Websites: **Publish** puts your website online in one click and then shows its link, to copy, open or scan, and what of your drive is on it. It first asks when something new on it comes from another drive, or when someone else, such as an AI agent, made or changed the website. **Online** shows that link again, and **Update** appears when you changed something. In a drive without a server, or on a server that cannot publish websites, **Publish** explains what is needed. **Versions** shows dates instead of numbers. **Prepare release**, **Show release** and **View site** are gone; **Download website** downloads what you see now.
+- You are asked before an app makes Atomic contact another server, once for each server. The same goes for a plugin that is still being written, by you or by the assistant: you are asked before it runs or gets a schedule. What you allowed is under "What it can read" in the menu, where you can take it back.
+- The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
+
+## [v0.42.6] - 2026-12-26
+
 - **Sync & devices** has much less text. A drive that is not on Cloud Server gets one clear offer on the page, with what it adds and the price. Each device says only whether it is connected and when it last synced. The line at the top is gone, unless the drive has no backup. Node IDs moved to **Developer**.
 - My tasks: the "This week" tab is now called **Time spent**. It lists every interval you timed, per day, and you can go back to earlier weeks. Press the time of an interval to change its start, end or duration, or to delete it. The totals per project and per task are still there. Works in every drive, also without a server.
 - Deleting your newest interval no longer makes the whole time report look empty.
@@ -49,7 +54,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - A drive that is being restored from Cloud Vault in one tab is no longer cut off after ten seconds by another open tab of the app. `@tomic/lib`: `ClientDbWorker` has `isBlocked` and the option `onBlockedChange`, and `DATABASE_HELD_ERROR_NAME` names the error.
 
 - Apps read only their own data unless you allow more. An app on a tab also reads the table of that tab. When it needs something else, you are asked first, about one table or page and everything in it. What you allowed is under "What it can read" in the menu of the app, where you can take it back.
-- You are asked before an app makes Atomic contact another server, once for each server. The same goes for a plugin that is still being written, by you or by the assistant: you are asked before it runs or gets a schedule. What you allowed is under "What it can read" in the menu, where you can take it back.
 - For app authors: `store.query` and `store.search` leave out what the app may not read, a refused read has the code `forbidden`, and `store.callExport` first asks the person to let the app read the drive. See the docs on custom views.
 
 - Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
@@ -66,7 +70,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Plugin views and drive apps can tell who created a resource: the resources they read (`getResource`, `getMany`) now have `createdBy`, taken from the genesis signature, also when the resource has no such property. (#3273)
 - A link in a Markdown text to another resource, such as `[Plan](atomic:…)` or `[Plan](did:ad:…)`, opens that resource in the app. The editor now lets you make such a link and keeps it when you edit the text; before, it refused those schemes, and a shown link led nowhere. (#3275)
 
-- Opening a website on a server that cannot publish websites, such as the desktop app's own, or in a drive that no server hosts, no longer shows two red errors. The page says why publishing is not possible there. Editing and previewing keep working.
+- Opening a website on a server that cannot publish websites, such as the desktop app's own, or in a drive that no server hosts, no longer shows two red errors. The page says next to **Publish site** that publishing is not possible there. Editing and previewing keep working.
 
 - When the assistant tries an app about a table you already have, that table has a few made-up rows ("Example 1"), so the assistant finds a button that does not work before you do. It never sees your own rows that way. It is also told of values the app changed but did not save, and to remove test rows it put in your tables.
 - In an app, a `<form>` now works: its `submit` handler runs when you press the button or Enter. `store.search` takes a list of classes as `isA`, as well as one.
@@ -112,10 +116,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When this browser and your account have a different identity, **Use the account identity** opens it at once if this browser keeps that account, instead of asking you to sign in.
 - My tasks: the first task in a drive is saved before the rest of its new table is made, so closing the app right after typing no longer loses it.
 - In the native app, an app that is not complete on the device opens again: its missing parts are asked of the drive's server. When they can't be found, the page says why instead of "This app has no entry point", and has a **Retry** button.
-- The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
-
-- Plugins: when the code changed after you turned on a schedule or trigger, the plugin page says so right away and has one button to approve the current code. It also says when the code changes again before you approve it, and when a waiting run has to be discarded first.
-- The website preview no longer runs scripts. A table with search shows all its rows and a note that search works on the published site. Published and downloaded websites stay the same.
 
 ## [v0.42.5] - 2026-12-26
 
