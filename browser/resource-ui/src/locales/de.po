@@ -18783,3 +18783,7 @@ msgstr "Sie konnte nicht geöffnet werden."
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "What you just did may not have worked."
 msgstr "Was du gerade getan hast, hat vielleicht nicht funktioniert."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Das Modell wurde mittendrin gestoppt, weil die Antwort zu lang wurde."

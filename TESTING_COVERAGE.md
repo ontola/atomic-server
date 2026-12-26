@@ -3047,7 +3047,8 @@ Ollama in the AI settings is enough to chat with it, with an included atomic.pla
 AI present: no localhost request before the click, an installed chat model picked,
 no notice in the chat, the choice kept after a reload, and the offer to switch to
 atomic.place when Ollama does not answer. It also lets Ollama break a reply off
-twice, and goes on from there. Ollama itself is mocked (`ollama-mock.ts`).
+twice, and goes on from there. The same for an answer that reached the limit of one
+answer, which is not asked again by itself. Ollama itself is mocked (`ollama-mock.ts`).
 `ClientOnlyTransport.test.ts` runs replies on a fake Ollama stream: a step broken
 off once, twice, and after a tool call. `trimToContext.test.ts` runs a reply of 120
 steps and checks its size, its call and result pairs, and what is never left out.

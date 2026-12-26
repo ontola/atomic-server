@@ -5,6 +5,7 @@ import {
   isToolUIPart,
   type ToolUIPart,
   type DynamicToolUIPart,
+  type ModelMessage,
 } from 'ai';
 import { ai, type JSONValue } from '@tomic/react';
 import type { AtomicUIMessage } from './types';
@@ -159,11 +160,40 @@ function textFileToTextPart(part: {
   };
 }
 
+type Parts = AtomicUIMessage['parts'];
+
+/** Leaves out a step that is only thinking: it was broken off before anything
+ *  came of it, and can be very long. */
+function withoutLooseThinking(parts: Parts): Parts {
+  const steps: Parts[] = [[]];
+
+  for (const part of parts) {
+    if (part.type === 'step-start') steps.push([]);
+    steps.at(-1)!.push(part);
+  }
+
+  return steps
+    .filter(step =>
+      step.some(
+        part =>
+          part.type !== 'step-start' &&
+          part.type !== 'reasoning' &&
+          !(part.type === 'text' && !part.text.trim()),
+      ),
+    )
+    .flat();
+}
+
+const CUT_OFF_NOTE =
+  'Your last answer was cut off, because it got too long. Go on from there. Think less, and take one small step at a time.';
+
 /** Only repairs the outgoing model history; never replays tools or rewrites saved history. */
-export function modelMessagesWithToolRecovery(messages: AtomicUIMessage[]) {
+export async function modelMessagesWithToolRecovery(
+  messages: AtomicUIMessage[],
+): Promise<ModelMessage[]> {
   const annotated = messages.map(message => ({
     ...message,
-    parts: message.parts.map(part => {
+    parts: withoutLooseThinking(message.parts).map(part => {
       const asText = textFileToTextPart(part);
 
       if (asText) return asText;
@@ -182,7 +212,11 @@ export function modelMessagesWithToolRecovery(messages: AtomicUIMessage[]) {
     }),
   }));
 
-  return convertToModelMessages(annotated);
+  const history = await convertToModelMessages(annotated);
+
+  return messages.at(-1)?.metadata?.finishReason === 'length'
+    ? [...history, { role: 'user', content: CUT_OFF_NOTE }]
+    : history;
 }
 
 export function toolPartValues(part: ToolUIPart | DynamicToolUIPart): {

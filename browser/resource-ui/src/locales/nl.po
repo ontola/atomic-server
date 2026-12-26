@@ -18786,3 +18786,7 @@ msgstr "De app kon niet openen."
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 msgid "What you just did may not have worked."
 msgstr "Wat je net deed, is misschien niet gelukt."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Het model is halverwege gestopt, omdat het antwoord te lang werd."

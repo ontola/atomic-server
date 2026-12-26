@@ -31,6 +31,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - An app that writes the name of an option in a select column is told what to write instead, with the options to choose from. The assistant uses that to fix its app; before, the error only said "Not an array". It also sees more of what an app shows when it tries it, and when that text was cut off.
 - When Ollama breaks off a reply because it can't read what the model wrote, that step is tried once more by itself. If it fails again, the chat says why and **Try again** goes on from there. Before, the reply just stopped, as if it was finished.
 - The page stays quick while the assistant writes or thinks for long. Before, it got slower with every word, until it froze.
+- An answer of a local model stops when it gets very long (24,576 tokens, thinking included, or the `num_predict` of the model), as a model can keep thinking in circles. The chat says so, and **Try again** goes on from there.
 - A long reply of the assistant, such as one that builds an app in many steps, stays within what the model can remember. Old steps are sent in short form once it fills up. Before, a local model could forget the start of the conversation, or use more and more memory. What you see in the chat stays complete.
 - Desktop: scripts the assistant writes to use several tools in one step (`run_code`) should now run in the app too: its security policy refused the way they were started.
 - When such a script calls a tool the wrong way, the assistant is told which tool and how to call it.

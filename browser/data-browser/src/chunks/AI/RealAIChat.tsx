@@ -544,6 +544,8 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
     messages: _messages,
   }) => {
     work.end();
+    // It reached the most a model may write in one answer.
+    const cutOff = message.metadata?.finishReason === 'length';
 
     if (isError) {
       message.metadata = {
@@ -552,14 +554,17 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       };
     } else if (
       message.role === 'assistant' &&
-      !message.parts.some(
-        part => part.type === 'text' && part.text.trim().length > 0,
-      )
+      (cutOff ||
+        !message.parts.some(
+          part => part.type === 'text' && part.text.trim().length > 0,
+        ))
     ) {
       // The model stopped after thinking or calling tools without writing a
-      // reply. Without this the chat just ends, which reads as "nothing
-      // happened".
-      const reason = 'The model finished without writing an answer.';
+      // reply, or halfway. Without this the chat just ends, which reads as
+      // "nothing happened".
+      const reason = cutOff
+        ? 'The model was stopped halfway, because its answer got too long.'
+        : 'The model finished without writing an answer.';
       const tools = message.parts
         .filter(
           part => part.type.startsWith('tool-') || part.type === 'dynamic-tool',
@@ -585,13 +590,15 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
       message.metadata = { ...message.metadata, error: reason };
       setRequestError(reason);
       setRequestDetail(detail);
-      reportUserFacingFailure(
-        /* @wc-ignore */ 'AI finished without an answer',
-        {
-          detail,
-          provider: activeModel.provider,
-        },
-      );
+
+      if (!cutOff)
+        reportUserFacingFailure(
+          /* @wc-ignore */ 'AI finished without an answer',
+          {
+            detail,
+            provider: activeModel.provider,
+          },
+        );
     } else {
       message.metadata = { ...message.metadata, error: undefined };
       setRequestError(undefined);
@@ -1163,7 +1170,9 @@ const RealAIChatInner: React.FC<React.PropsWithChildren<RealAIChatProps>> = ({
             {requestError && (
               <ProviderNotice role='alert'>
                 <span>
-                  {`No answer from ${activeProviderName}: ${requestError}`}
+                  {messages.at(-1)?.metadata?.finishReason === 'length'
+                    ? requestError
+                    : `No answer from ${activeProviderName}: ${requestError}`}
                 </span>
                 {requestDetail && (
                   <details>

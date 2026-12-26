@@ -147,6 +147,18 @@ describe('Ollama in a chat', () => {
     ]);
   });
 
+  it('does not repeat by itself what took long', async () => {
+    const now = vi.spyOn(Date, 'now');
+    let minutes = 0;
+    now.mockImplementation(() => (minutes += 4) * 60_000);
+    const { bodies, errors } = await reply([
+      [says({ thinking: 'Round and round' }), BROKEN],
+    ]).finally(() => now.mockRestore());
+
+    expect(bodies).toHaveLength(1);
+    expect(errors).toEqual([expect.stringContaining('stopped halfway')]);
+  });
+
   it('never repeats a step that called a tool, but goes on from there', async () => {
     const execute = vi.fn(async () => 'made');
     const { bodies, text, errors } = await reply(

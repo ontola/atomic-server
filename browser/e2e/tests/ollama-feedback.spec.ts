@@ -253,3 +253,41 @@ test('a reply that Ollama breaks off says so, and can go on', async ({
     model.close();
   }
 });
+
+test('an answer that gets too long is cut off, says so, and can go on', async ({
+  page,
+}) => {
+  const circles = 'So that is 22 steps, and I have 20. Wait.\n\n'.repeat(3000);
+  const model = await fakeOllama([
+    () => ({
+      thinking: circles,
+      parts: { chars: 40, everyMs: 0 },
+      doneReason: 'length',
+    }),
+    () => ({ text: 'The table is there.' }),
+  ]);
+
+  try {
+    await useModel(page, model.url);
+    await page.reload();
+    await sendChatMessage(page, 'Make me a table');
+    await model.next();
+    const alert = page
+      .getByRole('alert')
+      .filter({ hasText: 'The model was stopped halfway' });
+    await expect(alert).toBeVisible({ timeout: 60_000 });
+    await expect(alert).not.toContainText('No answer from');
+    expect(model.requests).toHaveLength(1);
+    expect(model.requests[0].options).toMatchObject({ num_predict: 24_576 });
+
+    await alert.getByRole('button', { name: 'Try again' }).click();
+    await model.next();
+    await expect(page.getByText('The table is there.')).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    const sent = JSON.stringify(model.requests[1].messages);
+    expect(sent).toContain('Your last answer was cut off');
+    expect(sent).not.toContain('that is 22 steps');
+  } finally {
+    model.close();
+  }
+});

@@ -16,7 +16,29 @@ type OllamaShowResponse = {
  */
 export const MAX_OLLAMA_CONTEXT = 65_536;
 
-const contextLengths = new Map<string, Promise<number>>();
+/**
+ * The most a model writes in one answer, its thinking included. Ollama has no
+ * limit of its own, and a small model can think in circles for as long as it
+ * is let. Room for a big app (15k tokens of code) and the thinking before it.
+ */
+export const MAX_OLLAMA_ANSWER = 24_576;
+
+/** What broke off within this time did not reach that limit. */
+const QUICK_MS = 3 * 60_000;
+
+interface Limits {
+  num_ctx: number;
+  num_predict: number;
+}
+
+const knownLimits = new Map<string, Promise<Limits>>();
+
+/** The limit in the Modelfile, else ours. There, -1 is no limit. */
+export function answerLengthFromShow(data: OllamaShowResponse): number {
+  const own = data.parameters?.match(/^\s*num_predict\s+(\d+)/m);
+
+  return own ? parseInt(own[1], 10) : MAX_OLLAMA_ANSWER;
+}
 
 /** What we run a model with: what its Modelfile says, else the model's own
  *  maximum up to {@link MAX_OLLAMA_CONTEXT}. */
@@ -33,11 +55,11 @@ export function contextLengthFromShow(data: OllamaShowResponse): number {
   return Math.min(most ?? MAX_OLLAMA_CONTEXT, MAX_OLLAMA_CONTEXT);
 }
 
-/** The one number for a model: sent with every request, shown to the person
- *  and used to decide when to compact. Asked once per model. */
-function ollamaContextLength(url: string, modelId: string): Promise<number> {
+/** The limits of a model: sent with every request. The context is also shown to
+ *  the person and used to decide when to compact. Asked once per model. */
+function ollamaLimits(url: string, modelId: string): Promise<Limits> {
   const key = `${url}:${modelId}`;
-  const known = contextLengths.get(key);
+  const known = knownLimits.get(key);
 
   if (known) return known;
 
@@ -49,16 +71,21 @@ function ollamaContextLength(url: string, modelId: string): Promise<number> {
     .then(async response => {
       if (!response.ok) throw new Error(`${response.status} from ${url}`);
 
-      return contextLengthFromShow(await response.json());
+      const data: OllamaShowResponse = await response.json();
+
+      return {
+        num_ctx: contextLengthFromShow(data),
+        num_predict: answerLengthFromShow(data),
+      };
     })
     .catch(() => {
       // Ask again next time.
-      contextLengths.delete(key);
+      knownLimits.delete(key);
 
-      return MAX_OLLAMA_CONTEXT;
+      return { num_ctx: MAX_OLLAMA_CONTEXT, num_predict: MAX_OLLAMA_ANSWER };
     });
 
-  contextLengths.set(key, asked);
+  knownLimits.set(key, asked);
 
   return asked;
 }
@@ -109,7 +136,9 @@ function fetchHearing(onError: (error: string) => void): typeof fetch {
  *
  * Ollama breaks a step off when it can't read the tool call the model wrote.
  * That step is asked for once more, unless it called a tool already: then the
- * reply goes on from there by itself. A second time is an error.
+ * reply goes on from there by itself. A second time is an error, and so is the
+ * first after a long wait: it may have been cut off for its length, and would
+ * be again.
  */
 export function ollamaModel(url: string, modelId: string) {
   let error: string | undefined;
@@ -126,8 +155,16 @@ export function ollamaModel(url: string, modelId: string) {
       specificationVersion: 'v3',
       wrapStream: async ({ doStream }) => {
         error = undefined;
+        const began = Date.now();
         const { stream, ...rest } = await doStream();
         let called = false;
+
+        const failure = () => ({
+          type: 'error' as const,
+          error: new Error(
+            `Ollama could not read what the model wrote, or stopped halfway (${error}).`,
+          ),
+        });
 
         return {
           ...rest,
@@ -142,6 +179,13 @@ export function ollamaModel(url: string, modelId: string) {
                   return;
                 }
 
+                if (Date.now() - began > QUICK_MS) {
+                  controller.enqueue(failure());
+                  controller.enqueue(part);
+
+                  return;
+                }
+
                 error = undefined;
                 const reader = (await doStream()).stream.getReader();
 
@@ -151,12 +195,7 @@ export function ollamaModel(url: string, modelId: string) {
                   called ||= value.type === 'tool-call';
 
                   if (value.type === 'finish' && error && !called)
-                    controller.enqueue({
-                      type: 'error',
-                      error: new Error(
-                        `Ollama could not read what the model wrote, or stopped halfway (${error}).`,
-                      ),
-                    });
+                    controller.enqueue(failure());
 
                   // The step has begun already.
                   if (value.type !== 'stream-start') controller.enqueue(value);
@@ -177,7 +216,7 @@ export function ollamaModel(url: string, modelId: string) {
               ...own,
               options: {
                 ...(own?.options as object | undefined),
-                num_ctx: await ollamaContextLength(url, modelId),
+                ...(await ollamaLimits(url, modelId)),
               },
             },
           },
@@ -197,8 +236,8 @@ export function useOllamaModelContextLength(
   useEffect(() => {
     if (!key || !url || !modelId) return;
     let live = true;
-    void ollamaContextLength(url, modelId).then(length => {
-      if (live) setFound({ key, length });
+    void ollamaLimits(url, modelId).then(({ num_ctx }) => {
+      if (live) setFound({ key, length: num_ctx });
     });
 
     return () => {

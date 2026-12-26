@@ -2,7 +2,9 @@
 import { generateText } from 'ai';
 import { afterEach, expect, it, vi } from 'vitest';
 import {
+  answerLengthFromShow,
   contextLengthFromShow,
+  MAX_OLLAMA_ANSWER,
   MAX_OLLAMA_CONTEXT,
   ollamaModel,
 } from './useOllamaModelContext';
@@ -23,6 +25,16 @@ it('takes the Modelfile’s own context, else the model’s up to our maximum', 
     contextLengthFromShow({ model_info: { 'phi.context_length': 16_384 } }),
   ).toBe(16_384);
   expect(contextLengthFromShow({})).toBe(MAX_OLLAMA_CONTEXT);
+});
+
+it('takes the Modelfile’s own limit of an answer, else ours', () => {
+  expect(
+    answerLengthFromShow({ parameters: 'num_ctx 8192\nnum_predict    4096' }),
+  ).toBe(4096);
+  expect(answerLengthFromShow({ parameters: 'num_predict -1' })).toBe(
+    MAX_OLLAMA_ANSWER,
+  );
+  expect(answerLengthFromShow({})).toBe(MAX_OLLAMA_ANSWER);
 });
 
 it('sends that context with every call, and asks for it once', async () => {
@@ -58,7 +70,10 @@ it('sends that context with every call, and asks for it once', async () => {
   ]);
   expect(asked[1].body).toMatchObject({
     model: 'qwen3',
-    options: { num_ctx: 32_768 },
+    options: { num_ctx: 32_768, num_predict: MAX_OLLAMA_ANSWER },
   });
-  expect(asked[2].body.options).toEqual({ num_ctx: 32_768 });
+  expect(asked[2].body.options).toEqual({
+    num_ctx: 32_768,
+    num_predict: MAX_OLLAMA_ANSWER,
+  });
 });

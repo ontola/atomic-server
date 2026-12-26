@@ -9,6 +9,12 @@ type Message = { role: string; content: string };
 export type Reply = {
   calls?: Call[];
   text?: string;
+  /** What it thinks before that. */
+  thinking?: string;
+  /** Sends the text and the thinking in parts, as a real model does. */
+  parts?: { chars: number; everyMs: number };
+  /** Why it ended, when not because it was done. */
+  doneReason?: string;
   /** Breaks the answer off with this error. */
   error?: string;
   /** How long the model says the prompt was. */
@@ -21,8 +27,10 @@ export type Reply = {
  * checked. `answers` get what the tools answered so far.
  */
 export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
-  const requests: { options?: { num_ctx?: number }; messages: Message[] }[] =
-    [];
+  const requests: {
+    options?: { num_ctx?: number; num_predict?: number };
+    messages: Message[];
+  }[] = [];
   const waiting: (() => void)[] = [];
   const server: Server = createServer(async (request, response) => {
     response.setHeader('Access-Control-Allow-Origin', '*');
@@ -54,6 +62,9 @@ export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
     const {
       calls = [],
       text = '',
+      thinking = '',
+      parts,
+      doneReason,
       error,
       promptTokens,
     } = answers[step]?.(results) ?? {};
@@ -65,10 +76,25 @@ export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
           ...value,
         })}\n`,
       );
+
+    for (const [key, all] of Object.entries({ thinking, content: text })) {
+      if (!parts || !all) continue;
+
+      for (let at = 0; at < all.length; at += parts.chars) {
+        if (response.destroyed) return;
+        const part = all.slice(at, at + parts.chars);
+        line({
+          message: { role: 'assistant', content: '', [key]: part },
+          done: false,
+        });
+        await new Promise(resolve => setTimeout(resolve, parts.everyMs));
+      }
+    }
+
     line({
       message: {
         role: 'assistant',
-        content: text,
+        ...(parts ? { content: '' } : { content: text, thinking }),
         tool_calls: calls.map(call => ({ function: call })),
       },
       done: false,
@@ -79,7 +105,7 @@ export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
     line({
       message: { role: 'assistant', content: '' },
       done: true,
-      done_reason: 'stop',
+      done_reason: doneReason ?? 'stop',
       prompt_eval_count: promptTokens ?? 10,
       eval_count: 5,
     });
