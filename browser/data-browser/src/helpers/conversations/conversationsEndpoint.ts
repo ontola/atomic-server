@@ -5,9 +5,10 @@ import {
   isAgentSubject,
   isNotFound,
   withinTime,
+  type Resource,
   type Store,
 } from '@tomic/react';
-import { desktopServers } from '../managed/desktopDrive';
+import { desktopServers, type DesktopServers } from '../managed/desktopDrive';
 
 const CONVERSATIONS_PATH = '/conversations';
 
@@ -140,10 +141,13 @@ export async function readMemberOf(
     // drive is open, but it does not become the place for conversations.
     const trusted =
       others.known.includes(origin) || (await others.account).includes(origin);
-    const reads = trusted ? readAt(store, origin, found) : undefined;
-    // Only now, so that the first read of a row goes to the right server.
-    if (origin !== connected) onFound?.(subjectsOf(lists));
-    await reads;
+
+    const show = () => {
+      if (origin !== connected) onFound?.(subjectsOf(lists));
+    };
+
+    if (trusted && others) await readAt(store, others, origin, found, show);
+    else show();
   };
 
   const askAll = (origins: string[]) => Promise.all(origins.map(ask));
@@ -189,39 +193,21 @@ async function askServer(
 }
 
 /** A conversation is a drive of its own, on the server that listed it. Reads
- *  and messages go there from now on, whatever drive is open. */
+ *  and messages go there from now on, whatever drive is open. `onPlaced` runs
+ *  once that is settled, so that the first read of a row goes there too. */
 async function readAt(
   store: Store,
+  servers: DesktopServers,
   origin: string,
   found: string[],
+  onPlaced: () => void,
 ): Promise<void> {
   const agent = store.getAgent();
-  const here = found.filter(subject => {
-    if (store.isUnhostedDrive(subject)) return false;
-    const known = store.getKnownDriveServer(subject);
-    if (known) return known === origin;
-    const held = store.resources.get(store.normalizeSubject(subject));
+  const connected = origin === store.getServerUrl();
+  const here: Resource[] = [];
 
-    // A server can't claim another drive of this person by listing it.
-    if (
-      held?.isReady() &&
-      !held.hasClasses(conversations.classes.conversation)
-    ) {
-      return false;
-    }
-
-    store.setDriveServer(subject, origin);
-
-    return true;
-  });
-
-  const read = async (subject: string, conversation: string) => {
-    const resource = await store.getResource(subject);
-    if (!resource.error || origin === store.getServerUrl()) return resource;
-
-    // The connected server was asked before this one was known. On its own, so
-    // it can't join that read, and an error stays as it is without a flicker.
-    const answer = await withinTime(
+  const fromOrigin = (subject: string, conversation: string) =>
+    withinTime(
       store.fetchResourceFromServer(subject, {
         drive: conversation,
         trustedServer: origin,
@@ -230,37 +216,79 @@ async function readAt(
       }),
       SERVER_DEADLINE_MS,
     );
+
+  const read = async (subject: string, conversation: string) => {
+    const resource = await store.getResource(subject);
+    if (!resource.error || connected) return resource;
+
+    // The connected server was asked before this one was known. On its own, so
+    // it can't join that read, and an error stays as it is without a flicker.
+    const answer = await fromOrigin(subject, conversation);
     if (answer.error || store.getAgent() !== agent) return resource;
     store.applyIncoming({ subject, resource: answer, source: 'http-fetch' });
 
     return answer;
   };
 
+  const place = async (subject: string) => {
+    if (store.isUnhostedDrive(subject)) return;
+    if ((servers.hostOf(subject) ?? origin) !== origin) return;
+
+    if (store.getKnownDriveServer(subject)) {
+      here.push(await read(subject, subject));
+
+      return;
+    }
+
+    const held = store.resources.get(store.normalizeSubject(subject));
+    const isConversation = (resource: Resource) =>
+      resource.hasClasses(conversations.classes.conversation);
+    // Another drive of this person is not a conversation.
+    if (held?.isReady() && !held.error && !isConversation(held)) return;
+    const root = connected
+      ? await store.getResource(subject)
+      : await fromOrigin(subject, subject);
+    if (root.error || !isConversation(root)) return;
+    if (store.getAgent() !== agent) return;
+    if (!(await servers.place(subject, origin))) return;
+
+    if (!connected && (!held?.isReady() || held.error))
+      store.applyIncoming({ subject, resource: root, source: 'http-fetch' });
+    here.push(root);
+  };
+
   const me = canonicalIdentifier(agent?.subject ?? '');
-  const queue = [...here];
+
+  // Their names are the title of the conversation.
+  const readMembers = async (conversation: Resource) => {
+    const members = conversation.get(core.properties.read);
+    if (!Array.isArray(members)) return;
+
+    for (const member of members) {
+      if (
+        typeof member === 'string' &&
+        isAgentSubject(member) &&
+        canonicalIdentifier(member) !== me
+      ) {
+        await read(member, conversation.subject);
+      }
+    }
+  };
+
+  await inParallel(found, place);
+  if (store.getAgent() !== agent) return;
+  onPlaced();
+  await inParallel(here, readMembers);
+}
+
+/** A failure is left to the row, which says that it did not load. The next
+ *  refresh tries again. */
+async function inParallel<T>(items: T[], run: (item: T) => Promise<void>) {
+  const queue = [...items];
 
   const work = async () => {
     for (let next = queue.shift(); next; next = queue.shift()) {
-      const conversation = next;
-
-      try {
-        const resource = await read(conversation, conversation);
-        const members = resource.get(core.properties.read);
-        if (!Array.isArray(members)) continue;
-
-        // Their names are the title of the conversation.
-        for (const member of members) {
-          if (
-            typeof member === 'string' &&
-            isAgentSubject(member) &&
-            canonicalIdentifier(member) !== me
-          ) {
-            await read(member, conversation);
-          }
-        }
-      } catch {
-        // Its row says that it did not load. The next refresh tries again.
-      }
+      await run(next).catch(() => undefined);
     }
   };
 

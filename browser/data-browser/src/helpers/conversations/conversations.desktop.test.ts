@@ -195,8 +195,10 @@ it('finds conversations on the host of the account while a local drive is open',
   expect(listRequests().map(({ url }) => url.origin)).toEqual([LOCAL, HOST]);
   expect(requests.every(({ signed }) => signed)).toBe(true);
 
-  // The row and its title come from the server that has the conversation.
-  expect(reads(chat)).toEqual([HOST]);
+  // The row and its title come from the server that has the conversation, once
+  // it is clear that this device does not.
+  expect(reads(chat)).toEqual([HOST, LOCAL]);
+  expect(store.getKnownDriveServer(chat)).toBe(HOST);
   expect((await store.getResource(chat)).error).toBeUndefined();
   expect((await store.getResource(alice)).title).toBe('Alice');
   expect(store.getServerUrl()).toBe(LOCAL);
@@ -363,5 +365,27 @@ it('never asks a host that only a resource names, nor lets a server claim a driv
     'https://node2.example',
     HOST,
   ]);
+  expect(store.getKnownDriveServer('atomic:garden')).toBeUndefined();
+});
+
+it('leaves a conversation that is on this device alone', async () => {
+  listed[HOST] = [chat];
+  nodes[HOST][chat] = conversation(chat, 'Old copy');
+  nodes[LOCAL][chat] = conversation(chat, 'Here');
+  expect(await fetchMemberOf(store)).toEqual([chat]);
+  expect(store.getKnownDriveServer(chat)).toBeUndefined();
+  expect((await store.getResource(chat)).title).toBe('Here');
+});
+
+it('keeps only conversations on the server that lists them', async () => {
+  // Not loaded yet, so only its server can say what it is.
+  listed[HOST] = [chat, 'atomic:garden'];
+  nodes[HOST][chat] = conversation(chat);
+  nodes[HOST]['atomic:garden'] = {
+    '@id': 'atomic:garden',
+    [core.properties.isA]: [server.classes.drive],
+  };
+  await fetchMemberOf(store);
+  expect(store.getKnownDriveServer(chat)).toBe(HOST);
   expect(store.getKnownDriveServer('atomic:garden')).toBeUndefined();
 });

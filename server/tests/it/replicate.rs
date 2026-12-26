@@ -556,3 +556,38 @@ async fn merging_keeps_what_is_in_the_trash_there() {
         }
     }
 }
+
+/// Someone who may only read a drive with two Trash folders gets both as they
+/// are: the host would refuse the move that joins them.
+#[tokio::test]
+async fn merging_as_a_reader_leaves_the_trash_alone() {
+    use atomic_lib::trash;
+
+    let (port, host) = start_server_with_store("replicate_merge_reader", &[]);
+    wait_for_server(port).await;
+    let (_, drive) = host.setup("Alice").await.unwrap();
+    let item = host
+        .create_resource(urls::FOLDER, &drive, "Trashed", None)
+        .await
+        .unwrap();
+    assert!(trash::trash(&host, &item, &drive).await.unwrap());
+    let old = trash::peek_trash_folder(&host, &drive).unwrap();
+    let new = host
+        .create_resource(urls::FOLDER, &drive, trash::TRASH_FOLDER_NAME, None)
+        .await
+        .unwrap();
+    set(&host, &drive, urls::TRASH_FOLDER, &new).await;
+
+    let copy = Db::init_temp("replicate_merge_reader_copy").await.unwrap();
+    let reader = copy.create_agent(Some("Reader")).await.unwrap();
+    let mut root = host.get_resource(&drive.as_str().into()).await.unwrap();
+    root.push(urls::READ, reader.subject.to_string().into(), true)
+        .unwrap();
+    root.save(&host).await.unwrap();
+
+    merge_drive_with_host(&copy, &drive, &format!("ws://localhost:{port}/ws"), reader)
+        .await
+        .expect("a reader can merge");
+    let folder = copy.get_resource(&old.as_str().into()).await.unwrap();
+    assert_eq!(folder.get(urls::PARENT).unwrap().to_string(), drive);
+}

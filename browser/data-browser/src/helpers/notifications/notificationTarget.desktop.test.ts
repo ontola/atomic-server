@@ -192,7 +192,7 @@ it('opens an item of another drive from the server that has it, with its parents
   expect(page.result.current.item.error).toBeUndefined();
   expect(page.result.current.parent.title).toBe(folder);
   expect(asked(folder)).toEqual([HOST]);
-  expect(asked(team)).toEqual([HOST]);
+  expect(asked(team)).toEqual([LOCAL, HOST]);
 
   // And the messages in it.
   requests.length = 0;
@@ -244,7 +244,7 @@ it('does not wait for a server that hangs once another has the item', async () =
   void prepareNotificationTarget(store, room).then(r => {
     result = r;
   });
-  await vi.advanceTimersByTimeAsync(2_000);
+  await vi.advanceTimersByTimeAsync(3_000);
   expect(result).toBe('open');
   expect((await store.getResource(room)).title).toBe(room);
 
@@ -276,6 +276,14 @@ it('goes by where the account keeps the drive, not by the first copy', async () 
   expect(await prepareNotificationTarget(store, room)).toBe('open');
   expect(store.getKnownDriveServer(team)).toBe(placed);
   expect(asked(folder)).toEqual([placed]);
+});
+
+it('does not move a drive that is on this device to a server with an old copy', async () => {
+  // This device has the drive, and that other server an item that it lacks.
+  nodes[LOCAL][team] = root(team);
+  expect(await prepareNotificationTarget(store, room)).toBe('open');
+  expect((await store.getResource(room)).title).toBe(room);
+  expect(store.getKnownDriveServer(team)).toBeUndefined();
 });
 
 it('never sends what is in an unhosted drive', async () => {

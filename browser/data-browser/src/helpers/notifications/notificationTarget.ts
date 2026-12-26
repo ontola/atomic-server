@@ -22,6 +22,7 @@ const latest = new WeakMap<Store, symbol>();
 /** After this the other servers are asked too: the one in use may be down. */
 const HEAD_START_MS = 1_500;
 const SEARCH_MS = 5_000;
+const PLACE_MS = 1_000;
 const PARENTS_MS = 2_000;
 
 interface Answer {
@@ -190,9 +191,8 @@ function isHolder(
   if (store.isUnhostedDrive(drive)) return false;
   // The server in use answers for the open drive.
   if (sameDrive(drive, store.getDrive())) return false;
-  const known = store.getKnownDriveServer(drive) ?? servers.hostOf(drive);
 
-  return !known || known === origin;
+  return (servers.hostOf(drive) ?? origin) === origin;
 }
 
 /** Put the item in the store with what the page reads next: its drive, its
@@ -208,15 +208,11 @@ async function openFrom(
   const drive = resource.error ? undefined : stampedDrive(resource);
   const elsewhere = origin !== store.getServerUrl();
 
-  if (
-    elsewhere &&
-    drive &&
-    !store.getKnownDriveServer(drive) &&
-    // A drive that is here already, and that nothing places on this server,
-    // can be another one of this person. The item opens all the same.
-    (servers.hostOf(drive) === origin || !hasContent(cachedCopy(store, drive)))
-  )
-    store.setDriveServer(drive, origin);
+  // A drive that belongs elsewhere stays there. The item opens all the same.
+  if (elsewhere && drive) {
+    await withDeadline(servers.place(drive, origin), PLACE_MS, undefined);
+    if (!current()) return;
+  }
 
   store.applyIncoming({ subject: target, resource, source: 'http-fetch' });
   if (!elsewhere || !drive) return;

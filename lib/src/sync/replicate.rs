@@ -115,6 +115,15 @@ pub async fn merge_drive_with_host(
     exchange_drive(store, drive, host_ws_url, &rights, auth, true).await
 }
 
+async fn may_write(store: &Db, drive: &str, agent: &ForAgent) -> bool {
+    match store.get_resource(&drive.into()).await {
+        Ok(root) => crate::hierarchy::check_write(store, &root, agent)
+            .await
+            .is_ok(),
+        Err(_) => false,
+    }
+}
+
 /// Only send items of the drive itself: `export_as` may read more than that.
 async fn only_of_drive(store: &Db, drive: &str, mut asked: Vec<String>) -> Vec<String> {
     let of_drive = engine::collect_drive_subjects(store, &drive.into()).await;
@@ -166,8 +175,8 @@ async fn exchange_drive(
     .await?;
 
     // Only after round 1 do we know which Trash the drive points at. Round 2
-    // sends the move to the host.
-    let folded = if take {
+    // sends the move to the host, which only takes it from someone who may edit.
+    let folded = if take && may_write(store, drive, export_as).await {
         crate::trash::fold_duplicate_trash_folders(store, drive)
             .await
             .unwrap_or_else(|e| {

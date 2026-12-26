@@ -33,7 +33,7 @@ export function MessagesPanel({
       initialHeight={200}
       data-testid='messages-panel'
     >
-      {/* The reason, and Retry, are on the Messages page. */}
+      {/* Why, and Retry, are on the Messages page. */}
       {conversations.length === 0 && (
         <PanelNotice>
           {notice ? notice.issues[0].summary : 'No messages yet.'}
