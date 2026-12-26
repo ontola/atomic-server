@@ -14,6 +14,8 @@ pub(super) struct ServerReplica {
     /// The catch-ups the server has not finished answering. Dropped with the
     /// connection, which is then what ended them.
     runs: Mutex<HashMap<String, drive_sync::Run>>,
+    /// Edits of resources that a running catch-up still has to bring.
+    early: Mutex<Vec<(String, Vec<u8>)>>,
 }
 
 impl WsClient {
@@ -106,6 +108,18 @@ impl ServerReplica {
     }
 
     async fn apply(&self, store: &Db, origin: &str, msg: WsMessage) -> AtomicResult<()> {
+        self.apply_one(store, origin, msg).await?;
+        if !self.runs().is_empty() {
+            return Ok(());
+        }
+        let early = std::mem::take(&mut *self.early.lock().unwrap_or_else(|e| e.into_inner()));
+        if !early.is_empty() {
+            ws_apply::apply_server_updates(store, &early, origin).await?;
+        }
+        Ok(())
+    }
+
+    async fn apply_one(&self, store: &Db, origin: &str, msg: WsMessage) -> AtomicResult<()> {
         match msg {
             WsMessage::DriveSchema { schema } => {
                 store.cache_property_schema(&schema.properties)?;
@@ -115,9 +129,20 @@ impl ServerReplica {
                 request_id: 0,
                 subject,
                 loro_bytes,
+                is_snapshot,
                 ..
             } => {
-                ws_apply::apply_server_updates(store, &[(subject, loro_bytes)], origin).await?;
+                let update = [(subject, loro_bytes)];
+                let skipped = ws_apply::apply_server_updates(store, &update, origin).await?;
+                let [(subject, _)] = &update;
+                if !skipped.is_empty()
+                    && !is_snapshot
+                    && !store.has_stored_resource(&subject.as_str().into())
+                    && !self.runs().is_empty()
+                {
+                    let mut early = self.early.lock().unwrap_or_else(|e| e.into_inner());
+                    early.extend(update);
+                }
             }
             WsMessage::SyncPush {
                 drive,
@@ -444,6 +469,38 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(name_of(&db, page).await, expected);
+        }
+    }
+
+    /// An edit can overtake the first copy of its resource, which a catch-up
+    /// is still bringing.
+    #[tokio::test]
+    async fn an_edit_that_overtakes_the_catch_up_is_kept() {
+        let Drives {
+            db, here, local, ..
+        } = drives("ws_early_edit").await;
+        for (drive, expected) in [(&here, "second"), (&local, "not here")] {
+            let replica = ServerReplica::default();
+            let page = format!("atomic:page-{expected}").replace(' ', "-");
+            let (_, base) = changed(&db, &page, &[named("first"), link(urls::PARENT, drive)]);
+            let doc = crate::loro::AtomicLoroDoc::from_snapshot(&base).unwrap();
+            let before = doc.oplog_vv();
+            doc.set_property(urls::NAME, &named("second").1).unwrap();
+            doc.commit();
+            let edit = WsMessage::Update {
+                request_id: 0,
+                subject: page.clone(),
+                loro_bytes: doc.export_updates_since(&before),
+                commit_id: None,
+                is_snapshot: false,
+                is_push: true,
+            };
+
+            replica.started(&db, &here, HERE);
+            replica.apply(&db, HERE, edit).await.unwrap();
+            let first = push(&here, vec![(page.clone(), base)]);
+            replica.apply(&db, HERE, first).await.unwrap();
+            assert_eq!(name_of(&db, &page).await, expected);
         }
     }
 
