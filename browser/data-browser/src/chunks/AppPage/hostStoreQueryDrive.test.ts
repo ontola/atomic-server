@@ -43,7 +43,7 @@ beforeEach(() => {
 });
 
 it("searches the app's own drive on the app's page", async () => {
-  await handleRequest(store, APP, APP_DRIVE, query);
+  await handleRequest(store, APP, APP_DRIVE, { ...query, value: APP });
   expect(searchedDrive()).toBe(APP_DRIVE);
 });
 

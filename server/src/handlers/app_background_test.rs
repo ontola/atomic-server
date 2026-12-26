@@ -25,7 +25,8 @@ export function view() {}
 async function act(ctx, step) {
   switch (step.op) {
     case 'create':
-      return (await ctx.store.newResource({ parent: step.parent ?? ctx.target, propVals: { [NAME]: 'made in the background' } })).subject;
+      return (await ctx.store.newResource({ parent: step.parent ?? ctx.target, propVals: { [NAME]: 'made in the background' } }))['@id'];
+    case 'query': return ctx.store.query({ property: NAME, value: step.value });
     case 'save': {
       const resource = await ctx.store.getResource(step.subject);
       for (const [property, value] of Object.entries(step.propVals)) resource.set(property, value);
@@ -821,11 +822,24 @@ async fn a_run_keeps_to_data_and_to_the_write_scope() {
             { "op": "create" },
             { "op": "save", "subject": table, "propVals": { urls::DESCRIPTION: "more data" } },
             { "op": "create", "parent": table },
+            { "op": "query" },
         ]),
     )
     .await;
-    assert!(done[0].is_string(), "{done:?}");
-    for step in &done[1..] {
+    assert!(
+        done[0].as_str().unwrap().starts_with("did:ad:")
+            || done[0].as_str().unwrap().starts_with("atomic:"),
+        "{done:?}"
+    );
+    // It would find everything that has a name.
+    assert!(
+        done[3]["message"]
+            .as_str()
+            .unwrap()
+            .contains("`value` is undefined"),
+        "{done:?}"
+    );
+    for step in &done[1..3] {
         let message = step["message"].as_str().unwrap_or_default();
         assert!(message.contains("outside its write scope"), "{done:?}");
     }

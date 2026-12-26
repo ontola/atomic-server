@@ -31,6 +31,7 @@ import { FormValidationContextProvider } from './formValidation/FormValidationCo
 import { useOnline } from '../../hooks/useOnline.js';
 import {
   RESOURCE_FORM_CONTEXT_VALUE,
+  SIMPLE_FORM_CONTEXT_VALUE,
   ResourceFormContext,
 } from './ResourceFormContext.js';
 import { useNavigateWithTransition } from '../../ResourceUIHost.js';
@@ -67,6 +68,10 @@ export interface ResourceFormProps {
   onSave?: () => void;
   onCancel?: () => void;
   onValidationChange?: (valid: boolean) => void;
+  /** Only the columns of the class, for the row of a table. */
+  simple?: boolean;
+  /** Enter was pressed. Instead of saving, which goes to the resource after. */
+  onSubmit?: (e: React.SyntheticEvent) => void;
 }
 
 const nonEssentialProps: string[] = [
@@ -89,6 +94,8 @@ export function ResourceForm({
   onSave,
   onCancel,
   onValidationChange,
+  simple,
+  onSubmit,
 }: ResourceFormProps): JSX.Element {
   const isOnline = useOnline();
   const { constructOpenURL } = useResourceNavigation();
@@ -237,9 +244,11 @@ export function ResourceForm({
   }
 
   return (
-    <ResourceFormContext.Provider value={RESOURCE_FORM_CONTEXT_VALUE}>
+    <ResourceFormContext.Provider
+      value={simple ? SIMPLE_FORM_CONTEXT_VALUE : RESOURCE_FORM_CONTEXT_VALUE}
+    >
       <FormValidationContextProvider onValidationChange={handleValidate}>
-        <form about={resource.subject} onSubmit={save}>
+        <form about={resource.subject} onSubmit={onSubmit ?? save}>
           <Column>
             {classSubject && klass.error && (
               <ErrMessage>
@@ -286,43 +295,52 @@ export function ResourceForm({
               );
             })}
           </Column>
-          <Gutter />
-          <Button
-            title={'show / hide advanced form fields'}
-            clean
-            onClick={() => setShowAdvanced(!showAdvanced)}
-          >
-            <Row as='strong' gap='0.4rem' center>
-              {showAdvanced ? <FaCaretDown /> : <FaCaretRight />}
-              <span>Advanced</span>
-            </Row>
-          </Button>
-          <StyledCollapse open={showAdvanced}>
-            <Column>
-              <Field
-                label='Add another property...'
-                helper='In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource.'
+          {simple ? (
+            // Without one, Enter does nothing in a form with more fields.
+            <button type='submit' hidden />
+          ) : (
+            <>
+              <Gutter />
+              <Button
+                title={'show / hide advanced form fields'}
+                clean
+                onClick={() => setShowAdvanced(!showAdvanced)}
               >
-                <div>
-                  <ResourceSelector
-                    value={undefined}
-                    setSubject={set => {
-                      handleAddProp(set);
-                    }}
-                    isA={core.classes.property}
-                  />
-                </div>
-                {newPropErr && <ErrMessage>{newPropErr.message}</ErrMessage>}
-              </Field>
-              {nonEssentialProps.map(prop => (
-                <ResourceField
-                  key={prop}
-                  propertyURL={prop}
-                  resource={resource}
-                />
-              ))}
-            </Column>
-          </StyledCollapse>
+                <Row as='strong' gap='0.4rem' center>
+                  {showAdvanced ? <FaCaretDown /> : <FaCaretRight />}
+                  <span>Advanced</span>
+                </Row>
+              </Button>
+              <StyledCollapse open={showAdvanced}>
+                <Column>
+                  <Field
+                    label='Add another property...'
+                    helper='In Atomic Data, any Resource could have any single Property. Use this field to add new property-value combinations to your resource.'
+                  >
+                    <div>
+                      <ResourceSelector
+                        value={undefined}
+                        setSubject={set => {
+                          handleAddProp(set);
+                        }}
+                        isA={core.classes.property}
+                      />
+                    </div>
+                    {newPropErr && (
+                      <ErrMessage>{newPropErr.message}</ErrMessage>
+                    )}
+                  </Field>
+                  {nonEssentialProps.map(prop => (
+                    <ResourceField
+                      key={prop}
+                      propertyURL={prop}
+                      resource={resource}
+                    />
+                  ))}
+                </Column>
+              </StyledCollapse>
+            </>
+          )}
           {variant !== ResourceFormVariant.Dialog && (
             <>
               <Row justify='flex-end' center wrapItems>

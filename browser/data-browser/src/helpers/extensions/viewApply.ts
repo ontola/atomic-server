@@ -31,8 +31,12 @@ const UNDO_DEPTH = 20;
 export interface ViewApplyHost {
   /** Writes as this view: the person for a packaged view, the app's key for an app. */
   writes: ApplyHost;
-  /** Throws when this view may not write `subject` (asking the person first, where the host does). */
-  authorize: (subject: string) => Promise<void>;
+  /**
+   * Throws when this view may not write `subject` (asking the person first,
+   * where the host does). `changes`: what it wants to do there, with new
+   * resources under it; left out when it puts an earlier change back.
+   */
+  authorize: (subject: string, changes?: PlannedChange[]) => Promise<void>;
 }
 
 export interface ViewApplyResult {
@@ -149,18 +153,20 @@ export class ViewChanges {
     const planned = new Set(
       plan.changes.filter(c => c.op === 'create').map(c => c.subject),
     );
-    const targets = new Set<string>();
+    const targets = new Map<string, PlannedChange[]>();
 
     for (const change of plan.changes) {
       const target = change.op === 'create' ? change.parent! : change.subject;
 
       // Something this change creates is the view's own to write.
-      if (!planned.has(target)) targets.add(target);
+      if (!planned.has(target))
+        targets.set(target, [...(targets.get(target) ?? []), change]);
     }
 
     // One at a time: a host may ask the person, and two prompts at once
     // would answer each other.
-    for (const target of targets) await this.host.authorize(target);
+    for (const [target, changes] of targets)
+      await this.host.authorize(target, changes);
   }
 
   private async revert(

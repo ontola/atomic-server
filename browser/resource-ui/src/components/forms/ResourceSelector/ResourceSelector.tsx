@@ -18,7 +18,10 @@ import {
 } from '../formValidation/useValidation.js';
 import { ClassSelectorDialog } from '../../ClassSelectorDialog.js';
 import {
+  CollectionBuilder,
   core,
+  dataBrowser,
+  type Store,
   unknownSubject,
   useCanWrite,
   useResource,
@@ -94,7 +97,8 @@ export const ResourceSelector = memo(function ResourceSelector({
   autoFocus,
 }: ResourceSelectorProps): JSX.Element {
   const store = useStore();
-  const { inResourceForm } = useContext(ResourceFormContext);
+  const { inResourceForm, simple } = useContext(ResourceFormContext);
+  const [newParent, setNewParent] = useState<string>();
   const [pickedSubject, setPickedSubject] = useState<string | undefined>();
   const [newResourceClass, setNewResourceClass] = useState<string | undefined>(
     isA,
@@ -146,9 +150,11 @@ export const ResourceSelector = memo(function ResourceSelector({
 
       setTitleProp(foundTitleProp);
       setNewResourceClass(classType);
+      // A new one belongs with the others, not under the row that links to it.
+      if (simple) setNewParent(await tableOfClass(store, classType));
       showDialog();
     };
-  }, [hideCreateOption, showDialog, isA, store]);
+  }, [hideCreateOption, showDialog, isA, store, simple]);
 
   const handleSaveClick = (subject: string) => {
     setPickedSubject(subject);
@@ -197,7 +203,7 @@ export const ResourceSelector = memo(function ResourceSelector({
         onClose={handleBlur}
         onResourceError={handleResourceError}
       >
-        {inResourceForm && shouldShowEditForm && (
+        {inResourceForm && !simple && shouldShowEditForm && (
           <SearchBoxButton
             onClick={() => setEditing(true)}
             title='Edit resource'
@@ -216,7 +222,8 @@ export const ResourceSelector = memo(function ResourceSelector({
         <Dialog {...dialogProps} width='50rem'>
           {isDialogOpen && (
             <NewFormDialog
-              parent={parent || drive}
+              parent={newParent || parent || drive}
+              simple={simple}
               classSubject={newResourceClass}
               onCancel={() => closeDialog(false)}
               initialProps={
@@ -249,6 +256,22 @@ export const ResourceSelector = memo(function ResourceSelector({
     </Wrapper>
   );
 });
+
+/** The first table whose rows are of this class. */
+async function tableOfClass(
+  store: Store,
+  rowClass: string,
+): Promise<string | undefined> {
+  const tables = await new CollectionBuilder(store)
+    .setProperty(core.properties.classtype)
+    .setValue(rowClass)
+    .setFilters([
+      { property: core.properties.isA, value: dataBrowser.classes.table },
+    ])
+    .buildAndFetch();
+
+  for await (const table of tables) return table;
+}
 
 // We need Wrapper to be able to target this component.
 const StyledSearchBox = styled(SearchBox)``;

@@ -4,6 +4,26 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
+- When a try fails and the app saved nothing at all, the assistant hears that. When the same step fails three times in a row, it hears to look somewhere else.
+- In a long chat the assistant no longer puts notes about its own shortened history in the code of your app.
+- The assistant's instructions are almost a third shorter, and the same from one message to the next. A model on your own computer starts to answer sooner, and has more room for your chat.
+- In your own agents you can write `{{date}}` in the instructions for the current day. Unlike `{{timestamp}}` it does not make a model on your own computer read all its instructions again with every message.
+- For app authors: a resource has its subject as `resource['@id']` too. It was `undefined`, so an app that compared rows by it took every row for the same one. `store.query`, `store.search`, `store.getRows` and `store.ui.list` refuse a value that is `undefined`, instead of finding everything.
+- When the assistant tries an app that shows a list and there was never more than one row in it, it hears once to try with two. An app that shows the wrong details from the second row on looked fine.
+- For app authors: `store.getData()` gives the `columns` of each table, and `tables` also for an app with one table of its own.
+
+- An app can show the rows of its table with one call, `store.ui.list({ root })`: a list with buttons to add, edit and delete, in light and dark, on a phone too. Apps the assistant makes start from it, so what you can add you can also correct.
+- `store.ui.form` edits a row that is there (`{ subject }`), as well as making a new one. The form shows only the columns of the table, by the names you gave them, with the options of a select column in sight.
+- An app without a style of its own looks like Atomic instead of like a bare web page. An app with one looks as it did, and can ask for the same look with the class `atomic-ui`.
+- When the assistant tries an app, it can fill in Atomic's form too. When the app works, it hears once what it did not see the app do, such as changing or deleting a row, and to tell you only what it saw.
+- `store.search` in an app with several classes gives results of each of them, also when one of them has many.
+
+- An app you made, yourself or with the assistant, can change a table you already have. Atomic asks you once per table whether the app may add, change and delete rows in it. An app that reads the table as well asks for both at once. This works in drives without a server too.
+- An app that is a tab on a table can change the rows of that table, but no longer the table itself or its other views.
+- Apps read only their own data unless you allow more. An app on a tab also reads the table of that tab. When it needs something else, you are asked first, about one table or page and everything in it. What you let an app read and change is in one list under **What it can read and change** in the menu of the app, where you can take it back.
+- For app authors: `store.query` and `store.search` leave out what the app may not read, a refused read has the code `forbidden`, and `store.callExport` first asks the person to let the app read the drive. See the docs on custom views.
+
 - Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
 
 - The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.

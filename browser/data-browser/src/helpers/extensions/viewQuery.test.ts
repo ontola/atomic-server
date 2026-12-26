@@ -96,5 +96,20 @@ describe('parseViewSearch', () => {
         parseViewSearch({ text: 'tea', isA: Object.keys(byClass) }),
       ),
     ).toEqual(['atomic:1', 'atomic:2', 'atomic:3']);
+
+    // One class does not take all the room.
+    expect(
+      await runViewSearch(
+        { search } as never,
+        parseViewSearch({ text: 'tea', isA: Object.keys(byClass), limit: 2 }),
+      ),
+    ).toEqual(['atomic:1', 'atomic:2']);
+    byClass['https://x.dev/b'] = ['atomic:3'];
+    expect(
+      await runViewSearch(
+        { search } as never,
+        parseViewSearch({ text: 'tea', isA: Object.keys(byClass), limit: 2 }),
+      ),
+    ).toEqual(['atomic:1', 'atomic:3']);
   });
 });

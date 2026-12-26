@@ -28,7 +28,8 @@
 use crate::{
     agents::{Agent, ForAgent},
     app_rights::{
-        changed_properties, moved_to, refuse_rights_outside_own_data, within, AppOwnData,
+        changed_properties, moved_to, refuse_rights_outside_own_data, refuse_table_itself, within,
+        AppOwnData,
     },
     commit::CommitResponse,
     db::app_agent::AppAgentKey,
@@ -179,6 +180,19 @@ impl Writer<'_> {
         Ok(())
     }
 
+    /// `may_write` for a change to an existing resource, or its deletion.
+    async fn may_edit(&self, resource: &Resource, subject: &str) -> Result<(), String> {
+        self.may_write(subject).await?;
+        refuse_table_itself(
+            self,
+            self.store,
+            resource,
+            self.root,
+            self.app.subject.as_str(),
+        )
+        .await
+    }
+
     async fn value_for(&self, property: &str, value: Json) -> Result<Value, String> {
         let full = self
             .store
@@ -247,7 +261,7 @@ impl Writer<'_> {
 
     async fn save(&self, request: &Request<'_>, subject: &str) -> Result<CommitResponse, String> {
         let mut resource = self.load(subject).await?;
-        self.may_write(subject).await?;
+        self.may_edit(&resource, subject).await?;
         let current = resource
             .get(urls::PARENT)
             .map(|p| p.to_string())
@@ -269,7 +283,7 @@ impl Writer<'_> {
 
     async fn remove(&self, request: &Request<'_>, subject: &str) -> Result<CommitResponse, String> {
         let mut resource = self.load(subject).await?;
-        self.may_write(subject).await?;
+        self.may_edit(&resource, subject).await?;
         self.may_change(subject, request.properties.iter().map(String::as_str), None)
             .await?;
 
@@ -285,7 +299,7 @@ impl Writer<'_> {
 
     async fn destroy(&self, subject: &str) -> Result<CommitResponse, String> {
         let mut resource = self.load(subject).await?;
-        self.may_write(subject).await?;
+        self.may_edit(&resource, subject).await?;
 
         resource
             .destroy_as(&self.app, self.store)

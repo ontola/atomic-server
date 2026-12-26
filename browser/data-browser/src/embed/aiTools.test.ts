@@ -217,18 +217,18 @@ describe('the denylist', () => {
 describe('fillAgentPrompt', () => {
   it('fills the placeholders as the web chat does and appends the skills', async () => {
     const prompt = await fillAgentPrompt(
-      '{{timestamp}}|{{drive}}|{{custom-classes}}|{{drive-structure}}',
+      '{{date}}|{{timestamp}}|{{drive}}|{{custom-classes}}|{{drive-structure}}',
       {
         drive: 'did:ad:d',
         driveTree: async () => '- Home (#a)',
         customClasses: async () => [],
-        now: new Date('2026-01-02T03:04:05Z'),
+        now: new Date('2026-01-02T12:04:05Z'),
         skills: 'SKILLS',
       },
     );
 
     expect(prompt).toBe(
-      '2026-01-02T03:04:05.000Z|did:ad:d|No custom classes found on the current drive.|- Home (#a)\n\nSKILLS',
+      'Friday 2026-01-02|2026-01-02T12:04:05.000Z|did:ad:d|No custom classes found on the current drive.|- Home (#a)\n\nSKILLS',
     );
   });
 });

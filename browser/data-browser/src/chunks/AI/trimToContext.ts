@@ -1,4 +1,5 @@
 // @wc-ignore-file
+import { leftOut, type ShortenedInput } from './shortenedHistory';
 import { MAX_OLLAMA_CONTEXT } from './useOllamaModelContext';
 import {
   asSchema,
@@ -32,7 +33,7 @@ const SHORT_NEWEST = { most: 6000, keep: 4000 };
 const PICTURE_CHARS = 4500;
 
 /** What is left of an old step that may have made something. */
-const SHORTEST = { most: 60, keep: 40 };
+const SHORTEST = { most: 140, keep: 40 };
 
 /** Tools that make things: their results hold the subjects of what they made. */
 const MAKES = /^(create|add|ensure|import|setup)_/;
@@ -199,7 +200,7 @@ function trimStep(
       if (part.type === 'reasoning' && how !== 'newest') return [];
       if (part.type !== 'tool-call') return [part];
 
-      return [{ ...part, input: shortValues(part.input, limit, part) }];
+      return [{ ...part, input: shortInput(part.input, limit, part) }];
     });
 
     return content.length > 0 ? [{ ...message, content }] : [];
@@ -238,6 +239,28 @@ function shortOutput(output: ToolOutput, limit: Limit, tool: Tool): ToolOutput {
   }
 }
 
+/** Shortens long inputs. What is left is not of the kind that the tool takes
+ *  (`ShortenedInput`), so that it can't be taken for the real thing. */
+function shortInput(input: unknown, limit: Limit, tool: Tool): unknown {
+  if (typeof input !== 'object' || input === null) return input;
+
+  return Object.fromEntries(
+    Object.entries(input).map(([key, own]) => {
+      const text = typeof own === 'string' ? own : (JSON.stringify(own) ?? '');
+      if (text.length <= limit.most) return [key, own];
+
+      return [
+        key,
+        {
+          shortened_history: text.slice(0, limit.keep),
+          characters_left_out: text.length - limit.keep,
+          ...(limit === SHORTEST ? {} : { read_it_again: howToRead(tool) }),
+        } satisfies ShortenedInput,
+      ];
+    }),
+  );
+}
+
 /** Shortens long values. The keys and the short values stay: the subject of
  *  the app that was changed, how it ran. */
 function shortValues(value: unknown, limit: Limit, tool: Tool): unknown {
@@ -260,21 +283,19 @@ function shortValues(value: unknown, limit: Limit, tool: Tool): unknown {
   );
 }
 
-function shortText(
-  text: string,
-  { most, keep }: Limit,
-  { toolName }: Tool,
-): string {
+function shortText(text: string, { most, keep }: Limit, tool: Tool): string {
   if (text.length <= most) return text;
 
-  const again =
-    toolName === 'update_app'
-      ? 'read the current source with sh, as update_app says'
-      : SCRIPTS.test(toolName)
-        ? 'it ran; run it again only to read'
-        : `call ${toolName} again if you need it`;
+  return `${text.slice(0, keep)} ${leftOut(text.length - keep, howToRead(tool))}`;
+}
 
-  return `${text.slice(0, keep)} [… ${text.length - keep} characters left out to save room: ${again}]`;
+function howToRead({ toolName }: Tool): string {
+  if (toolName === 'update_app')
+    return 'read the current source with sh, as update_app says';
+
+  return SCRIPTS.test(toolName)
+    ? 'it ran; run it again only to read'
+    : `call ${toolName} again if you need it`;
 }
 
 function sizeOf(messages: ModelMessage[]): number {

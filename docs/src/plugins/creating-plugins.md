@@ -192,7 +192,7 @@ Declaring `table`, `tables` or both is allowed.
 - Set up resumes. Running it again, or after a release adds a key to `tables`, creates only the tables that are missing. To have Set up run for a new table on existing installations, list `tables` in the manifest's `config.required`. Keep an existing table under `table`: moving it into `tables` creates a new, empty table.
 
 A drive app shown as a view of one of these tables finds the others through `await store.getData()`, which returns `{ table, rowClass, tables }`, with `tables` keyed the same way.
-For every other table, `getData()` returns `{ table, rowClass }` as before.
+On every other table of the person there are no `tables`. An app with one table of its own finds that one in `tables` too, by a key made from its name. Next to each `rowClass` stand its `columns`, as `getColumns` gives them.
 When the app is a tab of a table (a saved View whose `view-kind` is the app's subject), `getData()` also returns `view`, that View's subject.
 To let two tabs of the same app on one table show different things, keep each tab's settings in the app's own data, keyed by that `view` subject. The View itself lives under the table, outside what the app may write.
 

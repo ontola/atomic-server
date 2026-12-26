@@ -13,7 +13,9 @@ import { styled } from 'styled-components';
 import { useStore, type Store } from '@tomic/react';
 import type { AppVerdict, FrameCheck } from './appCheck';
 import type { TryReport, TryStep } from './appTry';
+import { useLocale } from '@components/LocaleContext';
 import type { CheckedApp } from './checkBridge';
+import { saveChangesSeen } from './changesSeen';
 
 // The sandboxed app host is only needed while a check runs, so it loads then.
 const AppFrame = lazy(() =>
@@ -64,6 +66,7 @@ export function AppVerifierProvider({
   children,
 }: PropsWithChildren): React.JSX.Element {
   const store = useStore();
+  const { locale } = useLocale();
   const [running, setRunning] = useState<{
     app: string;
     drive: string;
@@ -84,7 +87,9 @@ export function AppVerifierProvider({
     ): Promise<T> => {
       const turn = queue.current.then(async () => {
         try {
-          return await use(await readKnown(store, app, drive), check =>
+          const known = await readKnown(store, app, drive);
+
+          return await use({ ...known, locale }, check =>
             setRunning({ app, drive, check, frame: ++frames.current }),
           );
         } finally {
@@ -95,21 +100,19 @@ export function AppVerifierProvider({
 
       return turn;
     },
-    [store],
+    [store, locale],
   );
 
   const verifyApp = useCallback(
     async (app: string, drive: string) => {
-      const { AppCheck } = await import('./appCheck');
+      const { checkEmptyAndFilled } = await import('./appCheck');
 
-      return inTurn(
-        app,
-        drive,
-        (known, show) =>
-          new Promise<AppVerdict>(resolve =>
-            show(new AppCheck(known, resolve)),
-          ),
-      );
+      return inTurn(app, drive, async (known, show) => {
+        const { verdict, changes } = await checkEmptyAndFilled(known, show);
+        saveChangesSeen(app, changes, { fresh: true });
+
+        return verdict;
+      });
     },
     [inTurn],
   );
@@ -123,9 +126,13 @@ export function AppVerifierProvider({
     ) => {
       const { AppTry } = await import('./appTry');
 
-      return inTurn(app, drive, (known, show) =>
-        new AppTry(known, steps, show).run(signal),
-      );
+      return inTurn(app, drive, async (known, show) => {
+        const taker = new AppTry(known, steps, show);
+        const report = await taker.run(signal);
+        saveChangesSeen(app, taker.changes(), { fresh: false });
+
+        return report;
+      });
     },
     [inTurn],
   );

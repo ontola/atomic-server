@@ -7,6 +7,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Apps read only their own data unless you allow more. See the [browser changelog](browser/CHANGELOG.md).
+- Connected AI agents (MCP): the instructions for apps are shorter, and start from ready-made parts: a list of rows with add, edit and delete (`store.ui.list`), Atomic's own form for a new or existing row (`store.ui.form`), and a look for plain HTML. See the [browser changelog](browser/CHANGELOG.md).
+
+- An app that may change a table outside its own data can change the rows of that table, but no longer the table itself or its other views. The browser asks the person once whether an app they made may change a table; see the [browser changelog](browser/CHANGELOG.md).
+- Connected AI agents (MCP): an agent can use an app it made, with `app try`: press, type, wait, open it again, and read what the app shows and what it saved. The ready-made parts work there too: a list with add, edit and delete, and the form for a row. A try that went well also says what was not seen, such as changing a row, or two rows at once in a list. A resource in an app has its subject as `resource['@id']` too.
+
 - Flutter app: signing in with your email also works with the 6-digit code in the email. Type or paste it on the sign-in screen, for example when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app on a Mac: the local database keeps working after the app loads another page. It stayed off until you restarted the app. See the [browser changelog](browser/CHANGELOG.md).

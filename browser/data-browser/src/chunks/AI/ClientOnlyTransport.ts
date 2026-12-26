@@ -14,6 +14,9 @@ import {
 } from './toolHistory';
 import { batchDeltas } from './batchDeltas';
 import { usageMetadata } from './usageMetadata';
+import { leanSchemas } from './briefSchema';
+import { promptDate } from './promptDate';
+import { refuseShortened } from './shortenedHistory';
 import { trimToContext, type Trimmed } from './trimToContext';
 import { AIProvider } from '@components/AI/aiContstants';
 import {
@@ -58,12 +61,15 @@ export interface ClientOnlyTransportOptions {
  */
 export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
   private trimmed: Trimmed = new Map();
+  private tools: ToolSet;
 
   public constructor(
     private options: ClientOnlyTransportOptions,
     private idGenerator: () => string,
     private _prepareSystemPrompt: (systemPrompt: string) => Promise<string>,
-  ) {}
+  ) {
+    this.tools = toolsFor(options);
+  }
 
   public set prepareSystemPrompt(
     func: (systemPrompt: string) => Promise<string>,
@@ -72,6 +78,11 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
   }
 
   public setOptions(options: ClientOnlyTransportOptions) {
+    if (
+      options.tools !== this.options.tools ||
+      options.model.provider !== this.options.model.provider
+    )
+      this.tools = toolsFor(options);
     this.options = options;
   }
 
@@ -92,7 +103,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
           : hostedVoiceModel(),
       messages: await modelMessagesWithToolRecovery(prepared),
       system,
-      tools: this.options.tools,
+      tools: this.tools,
       prepareStep: await this.keepWithinContext(system),
       abortSignal,
       maxRetries: 0,
@@ -131,7 +142,7 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
           : messages,
       model: this.getModel(this.options.model, { think: true }),
       system,
-      tools: this.options.tools,
+      tools: this.tools,
       abortSignal,
       stopWhen: stepCountIs(maxSteps),
       // Included AI stops after a few steps. A run that spent them all on tool
@@ -169,14 +180,14 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
   private async keepWithinContext(
     system: string,
   ): Promise<PrepareStepFunction | undefined> {
-    const { contextLength, model, ollamaURL, tools } = this.options;
+    const { contextLength, model, ollamaURL } = this.options;
     const limits =
       model.provider === AIProvider.Ollama && ollamaURL
         ? await ollamaLimits(ollamaURL, model.id)
         : contextLength && { context: contextLength };
 
     return limits
-      ? trimToContext(limits, { system, tools }, this.trimmed)
+      ? trimToContext(limits, { system, tools: this.tools }, this.trimmed)
       : undefined;
   }
 
@@ -245,6 +256,13 @@ export class ClientOnlyTransport implements ChatTransport<AtomicUIMessage> {
   }
 }
 
+/** The tools as the model gets them. */
+function toolsFor({ tools, model }: ClientOnlyTransportOptions): ToolSet {
+  const safe = refuseShortened(tools);
+
+  return model.provider === AIProvider.Ollama ? leanSchemas(safe) : safe;
+}
+
 /** Returns messages starting from the last summary message (inclusive), or all messages if none. */
 function trimToLastSummary(messages: AtomicUIMessage[]): AtomicUIMessage[] {
   const lastSummaryIndex = messages.findLastIndex(
@@ -299,6 +317,11 @@ export const useClientOnlyTransport = (options: ClientOnlyTransportOptions) => {
           : customClasses.join('\n'),
       );
     }
+
+    modifiedSystemPrompt = modifiedSystemPrompt.replaceAll(
+      '{{date}}',
+      promptDate(new Date()),
+    );
 
     if (systemPrompt.includes('{{timestamp}}')) {
       modifiedSystemPrompt = modifiedSystemPrompt.replaceAll(

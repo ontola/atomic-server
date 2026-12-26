@@ -1,13 +1,92 @@
-import { core, type Store } from '@tomic/react';
+import {
+  appIdentityOf,
+  core,
+  dataBrowser,
+  reissueAppKey,
+  server,
+  type Store,
+} from '@tomic/react';
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import { canViewAccess, namesAgent } from '@helpers/extensions/viewPolicy';
+import { runViewQuery } from '@helpers/extensions/viewQuery';
 import { appAgentOf } from './appAgent';
+import { giveMissingAppKey } from './missingAppKey';
+
+interface AppRef {
+  drive: string;
+  app: string;
+}
+
+/**
+ * The agent that stands for an app in the rights of a table. In a drive no
+ * server hosts nobody holds a drive app's key, and the person signs its writes;
+ * there it is the agent the app was given when it was made.
+ */
+export async function tableAgentOf(
+  store: Store,
+  ref: AppRef & { evenInactive?: boolean },
+): Promise<string | undefined> {
+  const onDevice =
+    !store.noServer &&
+    store.isUnhostedDrive(ref.drive) &&
+    !(await store.getResource(ref.app)).hasClasses(server.classes.installation);
+
+  return onDevice ? appIdentityOf(store, ref) : appAgentOf(store, ref);
+}
+
+/** The same, and gives the app an agent when it has none yet. */
+async function ensureTableAgent(store: Store, ref: AppRef): Promise<string> {
+  const found = await tableAgentOf(store, ref).catch(async e => {
+    // Made before a server hosted the drive.
+    if (!(await giveMissingAppKey(store, ref).catch(() => false))) throw e;
+
+    return appAgentOf(store, ref);
+  });
+  const agent = found ?? (await reissueAppKey(store, ref))?.agent;
+  if (!agent) throw new Error('This app has no identity of its own yet.');
+
+  return agent;
+}
+
+/** The tables outside the app that a person lets it change. */
+export async function tablesOfApp(
+  store: Store,
+  ref: AppRef,
+): Promise<string[]> {
+  const agent = await tableAgentOf(store, { ...ref, evenInactive: true });
+  if (!agent) return [];
+
+  const found = await runViewQuery(
+    store,
+    {
+      property: core.properties.write,
+      value: agent,
+      filters: [],
+      sortDesc: false,
+      pageSize: 100,
+    },
+    ref.drive,
+  );
+  const tables: string[] = [];
+
+  // The query can be behind: the rights on the table are what counts.
+  for (const subject of found) {
+    const resource = await store.getResource(subject).catch(() => undefined);
+    if (
+      resource?.hasClasses(dataBrowser.classes.table) &&
+      namesAgent(resource.get(core.properties.write), agent)
+    )
+      tables.push(subject);
+  }
+
+  return tables;
+}
 
 /**
  * Lets an app write a table outside its own subtree, by naming the app's agent
- * in the table's `write` rights. Done when a person adds the app as a tab on
- * that table: choosing the app as a way of working with the table's rows is
- * the consent. Rights inherit, so the app may then write the table's rows,
+ * in the table's `write` rights. Done when a person says yes to the app's
+ * question (`tableQuestions.ts`), or adds the app as a tab on that table:
+ * choosing the app as a way of working with the table's rows is the consent. Rights inherit, so the app may then write the table's rows,
  * and the ordinary rights walk (on the server, and in `isWithinApp` here)
  * decides that, not a list kept beside it.
  *
@@ -36,7 +115,7 @@ export async function grantAppTable(
   )
     return;
 
-  const agent = await appAgentOf(store, options);
+  const agent = await ensureTableAgent(store, options);
 
   if (namesAgent(table.get(core.properties.write), agent)) return;
 
@@ -46,7 +125,8 @@ export async function grantAppTable(
 
 /**
  * Takes back what `grantAppTable` gave: the app's agent leaves the table's
- * `write` rights. Done when the last tab of that app is removed from the table.
+ * `write` rights. Done when the person takes it back in the app's menu, or when
+ * the last tab of that app is removed from the table.
  */
 export async function revokeAppTable(
   store: Store,
@@ -60,7 +140,8 @@ export async function revokeAppTable(
 
   if (!Array.isArray(writers)) return;
 
-  const agent = await appAgentOf(store, { ...options, evenInactive: true });
+  const agent = await tableAgentOf(store, { ...options, evenInactive: true });
+  if (!agent) return;
   const kept = writers.filter(
     writer => !(typeof writer === 'string' && sameAgentKey(writer, agent)),
   );

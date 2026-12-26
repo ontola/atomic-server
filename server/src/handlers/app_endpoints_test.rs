@@ -858,6 +858,101 @@ async fn a_grant_does_not_reach_rights_or_parent() {
     assert!(table_now.get(urls::READ).is_err(), "rights unchanged");
 }
 
+/// What a person allows when an app asks to change their table: its rows, not
+/// the table itself or its views. And nothing any more once it is taken back.
+#[actix_rt::test]
+async fn a_grant_on_a_table_is_for_its_rows() {
+    let (fixture, app) = app_fixture("app_write_granted_rows").await;
+    let store = &fixture.appstate.store;
+    let table = granted_table(&fixture, &app).await;
+    let typed = |class: &str| Value::ResourceArray(vec![class.to_string().into()]);
+    let mut resource = store.get_resource(&table.as_str().into()).await.unwrap();
+    resource
+        .set_unsafe(urls::IS_A.into(), typed(urls::TABLE))
+        .unwrap();
+    resource
+        .set_unsafe(
+            urls::CLASSTYPE_PROP.into(),
+            Value::AtomicUrl(urls::CLASS.into()),
+        )
+        .unwrap();
+    resource.save(store).await.unwrap();
+    let view = genesis(
+        store,
+        vec![
+            (urls::PARENT, Value::AtomicUrl(table.as_str().into())),
+            (urls::IS_A, typed("https://atomicdata.dev/classes/View")),
+            (urls::NAME, Value::String("Board".into())),
+            (
+                "https://atomicdata.dev/properties/view-kind",
+                Value::String("board".into()),
+            ),
+        ],
+    )
+    .await;
+    let service = test::init_service(
+        App::new()
+            .app_data(Data::new(fixture.appstate.clone()))
+            .configure(crate::routes::config_routes),
+    )
+    .await;
+    let write = |request: serde_json::Value| {
+        let service = &service;
+        let fixture = &fixture;
+        let mut body = request;
+        body["drive"] = fixture.drive.as_str().into();
+        body["app"] = app.as_str().into();
+        async move {
+            let response = test::call_service(
+                service,
+                signed("/app-write", &fixture.appstate)
+                    .method(actix_web::http::Method::POST)
+                    .insert_header(("Content-Type", "application/json"))
+                    .set_payload(body.to_string())
+                    .to_request(),
+            )
+            .await;
+            let status = response.status().as_u16();
+            (status, body_of(response))
+        }
+    };
+    let rename = |subject: &str| {
+        serde_json::json!({
+            "op": "save", "subject": subject, "propVals": { urls::NAME: "Renamed" },
+        })
+    };
+
+    let (status, made) =
+        write(serde_json::json!({ "op": "create", "parent": table, "propVals": {} })).await;
+    assert_eq!(status, 200, "{made}");
+    let made: serde_json::Value = serde_json::from_str(&made).unwrap();
+    let row = made["subject"].as_str().unwrap().to_string();
+    let (status, body) = write(rename(&row)).await;
+    assert_eq!(status, 200, "{body}");
+
+    for request in [
+        rename(&table),
+        serde_json::json!({ "op": "remove", "subject": table, "properties": [urls::NAME] }),
+        serde_json::json!({ "op": "destroy", "subject": table }),
+        serde_json::json!({ "op": "setMarkdown", "subject": table, "markdown": "Gone" }),
+        rename(&view),
+        serde_json::json!({ "op": "destroy", "subject": view }),
+    ] {
+        let (status, body) = write(request.clone()).await;
+        assert_eq!(status, 400, "{request}: {body}");
+        assert!(body.contains("not the table itself"), "{body}");
+    }
+
+    let mut resource = store.get_resource(&table.as_str().into()).await.unwrap();
+    resource.remove_propval(urls::WRITE).unwrap();
+    resource.save(store).await.unwrap();
+    let new_row = serde_json::json!({ "op": "create", "parent": table, "propVals": {} });
+    for request in [new_row, rename(&table)] {
+        let (status, body) = write(request.clone()).await;
+        assert_ne!(status, 200, "{request}: {body}");
+    }
+}
+
 #[actix_rt::test]
 async fn a_deleted_app_cannot_use_its_grant() {
     let (fixture, app) = app_fixture("app_write_granted_deleted").await;

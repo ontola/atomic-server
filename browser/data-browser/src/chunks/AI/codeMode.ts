@@ -242,7 +242,7 @@ export function withCodeMode(tools: ToolSet): ToolSet {
   return {
     ...tools,
     [RUN_CODE]: tool({
-      description: `Run a short async JavaScript function body that calls the other tools and post-processes their results, in one step. Inside it, \`tools.<name>({ ... })\` returns a Promise of that tool's normal result (same arguments as the tool itself); an error thrown by a tool rejects the promise. Use Promise.all for independent calls. \`return\` a JSON-serialisable value: that is the result you get back; console.log output is returned as \`logs\`. There is no network, DOM or store access, calls are capped at ${MAX_TOOL_CALLS}, the result at ${MAX_RESULT_CHARS / 1000} KB, and the run at ${TIMEOUT_MS / 1000}s. Available tools: ${names.join(', ')}.`,
+      description: `Run the body of an async JavaScript function that calls the other tools, all but this one: \`await tools.<name>({ ... })\` takes the same arguments and gives the same result as the tool, and throws when that fails. Use Promise.all for independent calls. What it returns (JSON) is your result; console.log comes back as \`logs\`. No network, DOM or store, at most ${MAX_TOOL_CALLS} calls, ${TIMEOUT_MS / 1000}s and a result of ${MAX_RESULT_CHARS / 1000} KB.`,
       inputSchema: z.object({
         code: z
           .string()

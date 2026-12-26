@@ -1,6 +1,7 @@
 // @wc-ignore-file
 import { tool } from 'ai';
 import { z } from 'zod';
+import { brief } from '@chunks/AI/briefSchema';
 import type { Store } from '@tomic/lib';
 import {
   createWebsite,
@@ -72,11 +73,19 @@ export function websiteTools(store: Store, drive: string) {
     }),
     update_website: tool({
       description:
-        'Replace an existing website draft configuration after describe_website. Keep existing page/content references unless the user requested changes. Edit document text and table fields at their sources. Can change colors, typography, CSS layout, routes, selected content, page.sections ordering/column spans/custom classes, page.media gallery images and table.search. Build distinctive compositions with page-layout, span-full, span-half, span-third and section className selectors. Checks the full static export before saving. Does not replace any frozen release or publish publicly. CSS classes: brand, intro, eyebrow, cards, card; semantic header/nav/main/article/section/footer elements. Do not claim browser/visual verification from this tool: it checks export validity only.',
-      inputSchema: z.object({
-        website: z.string(),
-        config: websiteConfigSchema,
-      }),
+        'Replace the draft configuration of a website, after describe_website. Keep existing page/content references unless the user requested changes. Edit document text and table fields at their sources. Build distinctive compositions with page-layout, span-full, span-half, span-third and section className selectors. Checks the full static export before saving. Does not replace any frozen release or publish publicly. CSS classes: brand, intro, eyebrow, cards, card; semantic header/nav/main/article/section/footer elements. Do not claim browser/visual verification from this tool: it checks export validity only.',
+      inputSchema: brief(
+        z.object({
+          website: z.string(),
+          config: websiteConfigSchema,
+        }),
+        {
+          sameAs: {
+            config:
+              'The whole configuration, as describe_website gives it. Its fields are those of create_website.',
+          },
+        },
+      ),
       execute: async ({ website, config }) => {
         try {
           const resource = await store.getResource(expandSubject(website));

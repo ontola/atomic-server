@@ -194,10 +194,6 @@ msgid "System Prompt"
 msgstr "System Prompt"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
-msgid "The system prompt that defines how the agent behaves. You can use the following placeholders: {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
-msgstr "The system prompt that defines how the agent behaves. You can use the following placeholders: {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
-
-#: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "Atomic Data Access"
 msgstr "Atomic Data Access"
 
@@ -2107,6 +2103,8 @@ msgstr "Write Request"
 msgid "Deny"
 msgstr "Deny"
 
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Allow"
@@ -2243,6 +2241,8 @@ msgstr "New Property"
 #: ../table-page/src/TablePage/PropertyForm/PropertyForm.tsx
 #: src/components/forms/FilePicker/FilePicker.tsx
 #: src/components/forms/InputLocalizedText.tsx
+#: src/components/forms/InputOptions.tsx
+#: src/components/forms/InputOptions.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
@@ -2564,10 +2564,12 @@ msgstr "This resource has <0/> children"
 #. 0: label
 #. 0: label
 #. 0: title
+#. 0: edited.title
 #. 0: property.shortname
 #: ../table-page/src/TablePage/EditorCells/JSONCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MarkdownCell.tsx
 #: src/components/forms/EditFormDialog.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Edit {0}"
 msgstr "Edit {0}"
@@ -7595,6 +7597,7 @@ msgstr "The selected model is not in the zero-retention list. Choose another mod
 msgid "<0/> Copy link"
 msgstr "<0/> Copy link"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -7890,6 +7893,9 @@ msgstr "{0} more through {1} <0/>"
 msgid "Show"
 msgstr "Show"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Remove access"
 msgstr "Remove access"
@@ -10558,7 +10564,9 @@ msgid "Showing the largest {0} groups"
 msgstr "Showing the largest {0} groups"
 
 #. 0: rowName.toLowerCase()
+#. 0: klass.title
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 msgid "New {0}"
 msgstr "New {0}"
 
@@ -17508,10 +17516,6 @@ msgstr "Looking for your servers…"
 msgid "From the drive “{0}”"
 msgstr "From the drive “{0}”"
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
 msgstr "Organize data in rows, boards and other views."
@@ -18539,10 +18543,6 @@ msgstr "Open “{0}” again?"
 msgid "The code of this app changed since you last opened it."
 msgstr "The code of this app changed since you last opened it."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18827,6 +18827,130 @@ msgstr "It is not on this device, and the server does not have it either. It may
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can't change {1}"
+msgstr "{0} can't change {1}"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} change {1}?"
+msgstr "Let {0} change {1}?"
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Don't allow"
+msgstr "Don't allow"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
+msgstr "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
+msgstr "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then add, change and delete rows in {1} ({2})."
+msgstr "{0} can then add, change and delete rows in {1} ({2})."
+
+#. 0: appTitle; 1: place.table
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Asked by {0}, for the table {1}"
+msgstr "Asked by {0}, for the table {1}"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Only open it if you trust who changed it."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Someone else may have made this app."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Only open it if you trust who made it."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "“{0}” wants to read the whole drive “{1}”, with everything in it."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "“{0}” wants to read “{1}” and everything in it."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "The app can then read what you choose, and everything in it."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "What “{0}” can read and change"
+msgstr "What “{0}” can read and change"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Only its own data. When it needs anything else of yours, you are asked first."
+msgstr "Only its own data. When it needs anything else of yours, you are asked first."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Besides its own data:"
+msgstr "Besides its own data:"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Everything that you can read"
+msgstr "Everything that you can read"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, and add, change and delete rows"
+msgstr "Can read it, and add, change and delete rows"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, on this device"
+msgstr "Can read it, on this device"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} read and change {1}?"
+msgstr "Let {0} read and change {1}?"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then read everything in {1} ({2}), and also add, change and delete rows in it."
+msgstr "{0} can then read everything in {1} ({2}), and also add, change and delete rows in it."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "It can't change the columns of the table or who has access. You can take this back in the menu of the app, under “What it can read and change”."
+msgstr "It can't change the columns of the table or who has access. You can take this back in the menu of the app, under “What it can read and change”."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read and change"
+msgstr "What it can read and change"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read and change"
+msgstr "See and take back what you let this app read and change"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
+msgstr "You can take this back later: choose “What it can read and change” in the menu of the app."
+
+#: ../data-browser/src/chunks/AI/AgentConfig.tsx
+msgid "The system prompt that defines how the agent behaves. You can use the following placeholders: {{date}} - the current day, {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
+msgstr "The system prompt that defines how the agent behaves. You can use the following placeholders: {{date}} - the current day, {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."

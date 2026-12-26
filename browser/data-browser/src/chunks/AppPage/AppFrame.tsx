@@ -16,6 +16,7 @@ import {
 } from '@helpers/extensions/FrameBridge';
 import {
   appChanges,
+  appReads,
   handleRequest,
   isHostRequest,
   isWithinApp,
@@ -45,12 +46,14 @@ import {
 } from '@helpers/proxyConnections';
 import { NO_SERVER_APP_MESSAGE } from './noServer';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
+import { APP_LOOK } from './appLook';
 import { appFrameSources } from './appFrameDocument';
 import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
 import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
 import { ConnectDialog } from './ConnectDialog';
+import type { TableQuestions } from './tableQuestions';
 import { OpenAppGate } from './OpenAppGate';
 import { AppBuilding } from './AppBuilding';
 import { useAppBuilding } from './useAppBuilding';
@@ -60,6 +63,8 @@ import {
 } from './BackgroundDialog';
 import { checkClient, type FrameCheck } from './appCheck';
 import { appErrorReporter } from './appErrorReporter';
+import { useAppAccess } from './useAppAccess';
+import { isReadableById, type AppPlace, type ReadConsent } from './appReads';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
 import {
@@ -234,6 +239,7 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
       key={`${code.hash} ${code.src}`}
       app={app}
       drive={drive}
+      place={props.table ?? props.resource}
       account={actor?.subject ?? ''}
       code={code}
       onExpired={reload}
@@ -336,8 +342,18 @@ function AppFrameSession({
   /** Set while the frame is asked whether somebody is typing in it. */
   const startOverRef = useRef<(() => void) | undefined>(undefined);
   const stylesheet = useCreateThemeVars();
+  // What it asks for outside its own data.
+  const {
+    consent,
+    questions,
+    allow,
+    dialog: accessDialog,
+  } = useAppAccess({ app, drive, table, pageOf }, appTitle);
   const hostUI = useHostUI({
     writeRoot: app,
+    onPicked: allow,
+    requireRead: subject =>
+      appReads(store, { app, drive, table, pageOf }, consent).read(subject),
     mayWriteUnder: async subject => {
       await refuseInactive(store, { drive, app });
 
@@ -411,7 +427,7 @@ function AppFrameSession({
     const frame = frameRef.current;
     if (!frame) return;
     // Per frame: `undo` reverts what this frame applied, nothing older.
-    const changes = appChanges(store, drive, app);
+    const changes = appChanges(store, drive, app, questions);
     // What goes wrong from here on, for the app's author. A check is not
     // somebody using the app, and without a server there is nobody to tell.
     const errors =
@@ -611,14 +627,47 @@ function AppFrameSession({
         return;
       }
 
+      const place: AppPlace = { app, drive, table, pageOf };
+      // The frame gives up on a request after a while, but not on a person.
+      const asking: ReadConsent = {
+        ...consent,
+        ask: root => {
+          originalSession.post({
+            type: 'atomic.view.waiting',
+            version: 1,
+            id: data.id,
+          });
+
+          return consent.ask(root);
+        },
+      };
+
       if (data.op === 'subscribe' && typeof data.subject === 'string') {
         const subject = data.subject;
-        session.watch(subject, () =>
-          store.subscribe(subject, () =>
-            session.post({ __atomicChanged: subject }),
-          ),
-        );
-        session.post({ id: data.id, result: true });
+
+        // A change says that something is there, so the app must be allowed to
+        // read it, and still be when the change comes.
+        const changed = async () => {
+          const resource = await store.getResource(subject);
+          if (
+            isReadableById(resource) ||
+            (await appReads(store, place, consent).allows(subject))
+          )
+            session.post({ __atomicChanged: subject });
+          else session.unwatch(subject);
+        };
+
+        appReads(store, place, asking)
+          .read(subject)
+          .then(
+            () => {
+              session.watch(subject, () =>
+                store.subscribe(subject, () => void changed().catch(() => {})),
+              );
+              session.post({ id: data.id, result: true });
+            },
+            (e: Error) => session.post(failure(data.id, e)),
+          );
 
         return;
       }
@@ -638,6 +687,8 @@ function AppFrameSession({
         data,
         session.post,
         changes,
+        asking,
+        questions,
         view,
         pageOf,
       );
@@ -683,10 +734,15 @@ function AppFrameSession({
     forwardKey,
     check,
     frameOwner,
+    consent,
+    questions,
   ]);
 
   useEffect(() => {
-    bridgeRef.current?.setStyle(`${resetCss}\n${stylesheet}`, colorScheme);
+    bridgeRef.current?.setStyle(
+      `${resetCss}\n${stylesheet}\n${APP_LOOK}`,
+      colorScheme,
+    );
   }, [stylesheet, colorScheme, src, srcDoc]);
 
   /** Answers `ask`, unless a newer ask took its place and answered it. */
@@ -817,6 +873,7 @@ function AppFrameSession({
         </Bar>
       )}
       {hostUI.element}
+      {accessDialog}
       {connectAsk && (
         <ConnectDialog
           app={appTitle}
@@ -904,6 +961,8 @@ async function answer(
   request: Parameters<typeof handleRequest>[3],
   post: (reply: HostReply) => void,
   changes: ViewChanges,
+  consent: ReadConsent,
+  questions: TableQuestions,
   view?: string,
   resource?: string,
 ): Promise<void> {
@@ -920,16 +979,20 @@ async function answer(
         changes,
         view,
         resource,
+        consent,
+        questions,
       ),
     });
   } catch (e) {
-    post({
-      id: request.id,
-      error: (e as Error).message,
-      ...(e instanceof HostError ? { code: e.code } : {}),
-    });
+    post(failure(request.id, e as Error));
   }
 }
+
+const failure = (id: number | string, e: Error): HostReply => ({
+  id,
+  error: e.message,
+  ...(e instanceof HostError ? { code: e.code } : {}),
+});
 
 /** The configured proxy, managed with the signed-in user's key. */
 function proxyConnections(store: ReturnType<typeof useStore>) {

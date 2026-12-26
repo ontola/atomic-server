@@ -5,6 +5,7 @@ import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import { ConfirmationDialog } from '@tomic/resource-ui/components/ConfirmationDialog';
 import { SearchBox } from '@tomic/resource-ui/components/forms/SearchBox/index';
 import { NewFormDialog } from '@tomic/resource-ui/components/forms/NewForm/NewFormDialog';
+import type { FormPlace } from './formPlace';
 import type { FormAsk, PickResourceAsk } from './hostUIRequests';
 
 export function AppDestinationDialog({
@@ -70,11 +71,14 @@ function useOpenDialog(onClosed: () => void) {
 export function PickResourceDialog({
   appTitle,
   ask,
+  allowsReading,
   onPicked,
   onClosed,
 }: {
   appTitle: string;
   ask: PickResourceAsk;
+  /** Choosing it also lets the app read it from then on. */
+  allowsReading: boolean;
   onPicked: (subject: string) => void;
   onClosed: () => void;
 }): JSX.Element {
@@ -96,6 +100,9 @@ export function PickResourceDialog({
             isA={ask.isA}
           />
         </Padded>
+        {allowsReading && (
+          <p>The app can then read what you choose, and everything in it.</p>
+        )}
       </Dialog.Content>
       <Dialog.Actions>
         <Button subtle onClick={() => close(false)}>
@@ -117,20 +124,20 @@ export function PickResourceDialog({
 }
 
 /**
- * Atomic's own form for a new resource of a class, for an app. Saved by the
- * person, as their own edit, which is why its parent must be under the app:
- * the person sees the fields, not where the resource will go.
+ * Atomic's own form for a resource of a class, for an app: a new one, or one
+ * that is there. Saved by the person, as their own edit. When that is not under
+ * the app, it says in which table.
  */
 export function AppFormDialog({
   appTitle,
   ask,
-  parent,
+  place,
   onSaved,
   onClosed,
 }: {
   appTitle: string;
   ask: FormAsk;
-  parent: string;
+  place: FormPlace;
   onSaved: (subject: string) => void;
   onClosed: () => void;
 }): JSX.Element {
@@ -140,11 +147,21 @@ export function AppFormDialog({
     <Dialog {...dialogProps} width='50rem'>
       {dialogProps.show && (
         <>
-          <FormAskedBy>Asked by {appTitle}</FormAskedBy>
+          <FormAskedBy>
+            {place.table ? (
+              <>
+                Asked by {appTitle}, for the table {place.table}
+              </>
+            ) : (
+              <>Asked by {appTitle}</>
+            )}
+          </FormAskedBy>
           <NewFormDialog
-            classSubject={ask.classSubject}
-            parent={parent}
-            initialProps={ask.propVals}
+            simple
+            classSubject={place.classSubject}
+            parent={place.parent}
+            edits={ask.subject}
+            initialProps={place.values}
             onSaveClick={subject => {
               onSaved(subject);
               close(true);

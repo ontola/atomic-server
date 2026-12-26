@@ -26,6 +26,7 @@
 import { asSchema } from 'ai';
 import type { AiReview } from './aiReview';
 import { withDeadline } from '@tomic/react';
+import { promptDate } from '../chunks/AI/promptDate';
 
 /** What the page needs of an AI SDK tool. */
 export interface EmbedAiTool {
@@ -339,7 +340,9 @@ export async function fillAgentPrompt(
     );
   }
 
-  prompt = prompt.replaceAll('{{timestamp}}', values.now.toISOString());
+  prompt = prompt
+    .replaceAll('{{date}}', promptDate(values.now))
+    .replaceAll('{{timestamp}}', values.now.toISOString());
 
   return values.skills ? `${prompt}\n\n${values.skills}` : prompt;
 }

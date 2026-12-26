@@ -176,7 +176,12 @@ it('describes a table its code names, and reads no row of it', async () => {
   code.current = '';
 
   expect(known.outside).toEqual([
-    { table: 'atomic:salaries', rowClass: 'atomic:salary', writable: false },
+    {
+      table: 'atomic:salaries',
+      rowClass: 'atomic:salary',
+      writable: false,
+      asks: false,
+    },
   ]);
   expect(known.resources['atomic:salaries']).toEqual({
     [p.name]: 'Salarissen',

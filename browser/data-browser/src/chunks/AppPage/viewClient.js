@@ -97,6 +97,13 @@ const isTyping = () =>
   });
 
 function receive(message) {
+  // The host asks the person something first, who may take their time.
+  if (message?.type === 'atomic.view.waiting') {
+    clearTimeout(pending.get(message.id)?.timer);
+
+    return;
+  }
+
   if (message?.type !== 'atomic.view.response' || message.version !== 1) return;
 
   if (!message || message.id === undefined) return;
@@ -136,6 +143,13 @@ const ASKS_THE_PERSON = new Set([
   'download',
   'proxyConnect',
   'execution',
+  // The first one to a table of the person asks whether the app may.
+  'create',
+  'save',
+  'destroy',
+  'apply',
+  'undo',
+  'setMarkdown',
 ]);
 
 /** A MouseEvent or `{ x, y }`, as a point in this frame. */
@@ -326,6 +340,28 @@ function refuseUnknown(propVals) {
   }
 }
 
+/**
+ * A query for `undefined` finds every row that has the property, and what an
+ * app does next may be to delete those. Refused here, as the host may never
+ * hear of it: a message in JSON leaves an undefined value out.
+ */
+function refuseUndefined(call, given, keys = ['property', 'value']) {
+  // Anything else is for the host to refuse.
+  if (typeof given !== 'object' || given === null) return;
+
+  for (const key of keys)
+    if (key in given && given[key] === undefined) {
+      const of =
+        key === 'value' && given.property
+          ? ` (of "${columnNames.get(given.property) ?? given.property}")`
+          : '';
+
+      throw new Error(
+        `${call}: \`${key}\`${of} is undefined, which would match everything. The subject of a resource is its \`.subject\`; tables and columns are in store.getData().`,
+      );
+    }
+}
+
 /** Mistakes in reading that were logged. An app may read a column that is not
  *  always there, so those are no error. */
 const logged = new Set();
@@ -334,6 +370,11 @@ const logged = new Set();
  *  it (`checkClient` in `appCheck.ts`). */
 // oxlint-disable-next-line no-unassigned-vars
 let onStaged;
+
+/** Shows a form in this frame instead of the host's. Only in a check, which
+ *  sets it too: nobody is there to fill in the host's. */
+// oxlint-disable-next-line no-unassigned-vars
+let drawForm;
 
 /**
  * A resource, buffered locally.
@@ -352,7 +393,7 @@ function makeResource(subject, propVals, title = subject) {
   const removed = new Set();
   let destroyed = false;
 
-  return {
+  const resource = {
     subject,
     title,
     get props() {
@@ -419,6 +460,412 @@ function makeResource(subject, propVals, title = subject) {
       destroyed = true;
     },
   };
+
+  // Its name in JSON-AD, which models use too. Without it every row is as
+  // `undefined` as the next: the same one, to an app that compares them.
+  return Object.defineProperty(resource, '@id', { value: subject });
+}
+
+const DATATYPES = 'https://atomicdata.dev/datatypes/';
+
+async function tableOf(rowClass) {
+  const data = await store.getData();
+
+  return [data, ...Object.values(data?.tables ?? {})].find(
+    each => each?.table && each.rowClass === rowClass,
+  )?.table;
+}
+
+/** The property of each column of a class (`store.getColumns`). */
+async function columnsOf(cls) {
+  const columns = {};
+  /** Undefined when two columns could be meant. */
+  const others = new Map();
+
+  for (const list of ['requires', 'recommends']) {
+    const properties = await store.getMany(cls.get(`${PROPERTIES}${list}`));
+
+    for (const property of properties) {
+      if (property.error) continue;
+      const { subject } = property;
+      const key = String(property.get(`${PROPERTIES}shortname`));
+      const name = property.get(`${PROPERTIES}name`) ?? key;
+      columns[key] = subject;
+      columnNames.set(subject, name);
+
+      for (const other of new Set([
+        name,
+        name.toLowerCase(),
+        key.replaceAll('-', '_'),
+        key.replace(/-(.)/g, (_, letter) => letter.toUpperCase()),
+      ]))
+        others.set(other, others.has(other) ? undefined : subject);
+    }
+  }
+
+  for (const [name, value] of others)
+    if (value && !Object.hasOwn(columns, name))
+      Object.defineProperty(columns, name, {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: false,
+      });
+
+  return columns;
+}
+
+/** A table as `getData()` gives it, with its columns. */
+async function withColumns(each) {
+  const { rowClass } = each;
+  if (!rowClass) return { ...each, columns: {} };
+
+  try {
+    // Nobody asked for these yet, so not finding them says nothing (a check
+    // would hold back its verdict).
+    const { subject, props, title } = await send('get', {
+      subject: rowClass,
+      unasked: true,
+    });
+
+    return {
+      ...each,
+      columns: await columnsOf(makeResource(subject, props, title)),
+    };
+  } catch {
+    return Object.defineProperty({ ...each }, 'columns', {
+      enumerable: true,
+      get() {
+        // Now it does: this answers as `getColumns` does.
+        store.getColumns(rowClass).catch(() => undefined);
+
+        return {};
+      },
+    });
+  }
+}
+
+/** What the list says, in the languages of the host. `$` is a row, or what a
+ *  row is called. */
+const LIST_TEXTS = {
+  en: ['Add $', 'Edit $', 'Delete $', 'Nothing here yet.', 'Yes', 'No'],
+  nl: ['$ toevoegen', '$ wijzigen', '$ verwijderen', 'Nog niets.', 'Ja', 'Nee'],
+  de: [
+    '$ hinzufügen',
+    '$ bearbeiten',
+    '$ löschen',
+    'Noch nichts.',
+    'Ja',
+    'Nein',
+  ],
+  es: ['Añadir $', 'Editar $', 'Eliminar $', 'Nada todavía.', 'Sí', 'No'],
+  fr: [
+    'Ajouter $',
+    'Modifier $',
+    'Supprimer $',
+    'Rien pour le moment.',
+    'Oui',
+    'Non',
+  ],
+  id: ['Tambah $', 'Ubah $', 'Hapus $', 'Belum ada apa-apa.', 'Ya', 'Tidak'],
+};
+const PENCIL = 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z';
+const BIN = 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5';
+
+/** The list that is in an element now: a new one there takes its place. */
+const lists = new WeakMap();
+
+function element(tag, className, ...children) {
+  const made = document.createElement(tag);
+  if (className) made.className = className;
+  made.append(...children);
+
+  return made;
+}
+
+/**
+ * The rows of a table, with buttons to add, edit and delete one through the
+ * host's form, that keeps itself up to date.
+ *
+ * `root` is where it goes. All else can be left out: `table` and `rowClass`
+ * (the app's own table), `propVals` (only the rows that have these values,
+ * which a new one gets too), `filter(row)`, `sort(a, b)`, `render(row)` for an
+ * element or text in the place of the row's name and values, `title`, `add:
+ * false` for rows that the app makes itself, and `onChange(rows)` after each
+ * time it was drawn. Resolves to `{ refresh }`, once it is drawn.
+ */
+async function showRows({
+  root,
+  table,
+  rowClass,
+  propVals = {},
+  filter = () => true,
+  sort,
+  render,
+  title,
+  add = true,
+  onChange,
+} = {}) {
+  if (!(root instanceof Element))
+    throw new Error('store.ui.list needs `root`, the element to draw it in.');
+  refuseUnknown(propVals);
+  for (const [property, value] of Object.entries(propVals))
+    refuseUndefined('store.ui.list', { property, value });
+  if (!table) ({ table, rowClass } = await store.getData());
+  const shownTable = await store.getResource(table);
+  rowClass ??= shownTable.get(`${PROPERTIES}classtype`);
+  const [{ title: rowName }, { locale }] = await Promise.all([
+    store.getResource(rowClass),
+    store.ui.environment(),
+  ]);
+  const columns = await shownColumns(rowClass, Object.keys(propVals));
+  const links = columns.filter(({ type }) =>
+    /^(atomicURL|resourceArray)$/.test(type),
+  );
+  const nameOf = row => (row.title === row.subject ? rowName : row.title);
+  const texts = LIST_TEXTS[locale?.slice(0, 2)] ?? LIST_TEXTS.en;
+  const firstDate = columns.find(({ type }) => /^(date|timestamp)$/.test(type));
+
+  /** The English label goes along for who tries the app (`checkDriver.js`). */
+  const label = (button, text, name) => {
+    button.type = 'button';
+    button.dataset.label = LIST_TEXTS.en[text].replace('$', name);
+
+    return texts[text].replace('$', name);
+  };
+
+  const box = element('section', 'atomic-ui atomic-list');
+  const head = element('header');
+  const rows = element('ul');
+  const empty = element('p', '', texts[3]);
+  const heading = title ?? shownTable.title;
+  if (heading) head.append(element('h2', '', heading));
+
+  if (add) {
+    const button = element('button', 'atomic-button');
+    button.textContent = label(button, 0, rowName);
+
+    button.onclick = async () => {
+      if (await store.ui.form({ class: rowClass, parent: table, propVals }))
+        await refresh();
+    };
+
+    head.append(button);
+  }
+
+  if (head.childNodes.length > 0) box.append(head);
+  box.append(rows, empty);
+
+  const iconButton = (text, row, path, onclick) => {
+    const button = element('button', 'atomic-list-icon');
+    const name = label(button, text, nameOf(row));
+    button.setAttribute('aria-label', name);
+    button.title = name;
+    button.innerHTML = `<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+    button.onclick = onclick;
+
+    return button;
+  };
+
+  const drawRow = async row => {
+    const content = render
+      ? await render(row)
+      : await nameAndValues(row, columns, locale, texts);
+    const item = element(
+      'li',
+      '',
+      element('div', 'atomic-list-row', ...[content ?? []].flat()),
+      iconButton(1, row, PENCIL, async () => {
+        if (await store.ui.form({ subject: row.subject })) await refresh();
+      }),
+      iconButton(2, row, BIN, async () => {
+        const sure = await store.ui.confirm({
+          title: `${texts[2].replace('$', nameOf(row))}?`,
+          danger: true,
+        });
+        if (!sure) return;
+        await row.destroy();
+        await refresh();
+      }),
+    );
+    item.dataset.atomicSubject = row.subject;
+
+    return item;
+  };
+
+  const inOrder =
+    sort ??
+    (firstDate
+      ? (a, b) =>
+          compare(b.get(firstDate.subject), a.get(firstDate.subject)) ||
+          compare(a.title, b.title)
+      : (a, b) => compare(a.title, b.title));
+  const wanted = Object.entries(propVals);
+
+  const draw = async () => {
+    const shown = (await store.getRows({ table, rowClass }))
+      .filter(row =>
+        wanted.every(([property, value]) => holds(row.get(property), value)),
+      )
+      .filter(filter)
+      .sort(inOrder);
+    const items = await Promise.all(shown.map(drawRow));
+    const focused = rows.contains(document.activeElement)
+      ? document.activeElement.getAttribute('aria-label')
+      : null;
+    rows.replaceChildren(...items);
+    empty.hidden = items.length > 0;
+    if (focused !== null)
+      [...rows.querySelectorAll('[aria-label]')]
+        .find(each => each.getAttribute('aria-label') === focused)
+        ?.focus();
+    follow([
+      ...new Set([
+        table,
+        ...shown.map(row => row.subject),
+        // Their names are in the list too.
+        ...shown.flatMap(row =>
+          links.flatMap(({ subject }) => row.get(subject) ?? []),
+        ),
+      ]),
+    ]);
+    await onChange?.(shown);
+  };
+
+  let drawing;
+  let again = false;
+
+  /** One at a time, and once more for what changed meanwhile. */
+  const refresh = () => {
+    if (drawing) again = true;
+    else
+      drawing = (async () => {
+        try {
+          do {
+            again = false;
+            await draw();
+          } while (again);
+        } finally {
+          drawing = undefined;
+        }
+      })();
+
+    return drawing;
+  };
+
+  const followed = new Map();
+
+  /** Hears of changes made elsewhere: to the table, and to each shown row. */
+  const follow = subjects => {
+    for (const [subject, stop] of followed)
+      if (!subjects.includes(subject)) {
+        stop();
+        followed.delete(subject);
+      }
+
+    for (const subject of subjects)
+      if (!followed.has(subject)) followed.set(subject, onChanged(subject));
+  };
+
+  const onChanged = subject =>
+    store.subscribe(subject, () => {
+      // The app went to another screen.
+      if (box.isConnected) void refresh();
+      else follow([]);
+    });
+
+  lists.get(root)?.remove();
+  lists.set(root, box);
+  root.append(box);
+  await refresh();
+
+  return { refresh };
+}
+
+const compare = (a, b) => {
+  if (a === b) return 0;
+  if (a === undefined) return 1;
+  if (b === undefined) return -1;
+
+  return typeof a === 'string'
+    ? a.localeCompare(b, undefined, { numeric: true })
+    : a - b;
+};
+
+/** Whether a row has a value, or each of a list of them. */
+const holds = (own, value) =>
+  [value].flat().every(each => [own ?? []].flat().includes(each));
+
+/** The columns of a row but for its name, and those that are the same in each
+ *  row of the list. */
+async function shownColumns(rowClass, without) {
+  const properties = await store.getMany(
+    Object.values(await store.getColumns(rowClass)),
+  );
+
+  return properties
+    .filter(
+      each =>
+        !each.error &&
+        each.subject !== `${PROPERTIES}name` &&
+        !without.includes(each.subject),
+    )
+    .map(each => ({
+      subject: each.subject,
+      name: columnNames.get(each.subject),
+      type: String(each.get(`${PROPERTIES}datatype`)).replace(DATATYPES, ''),
+    }));
+}
+
+async function nameAndValues(row, columns, locale, texts) {
+  const values = element('dl', 'atomic-list-values');
+
+  for (const { subject, name, type } of columns) {
+    const text = await textOf(row.get(subject), type, locale, texts);
+    if (text !== '')
+      values.append(
+        element(
+          'div',
+          '',
+          element('dt', '', `${name}: `),
+          element('dd', '', text),
+        ),
+      );
+  }
+
+  return [
+    // A row without a name has its values.
+    ...(row.title === row.subject && values.childNodes.length > 0
+      ? []
+      : [element('strong', '', row.title === row.subject ? '…' : row.title)]),
+    ...(values.childNodes.length > 0 ? [values] : []),
+  ];
+}
+
+/** A value as a person reads it. */
+async function textOf(value, type, locale, texts) {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value === 'boolean') return texts[value ? 4 : 5];
+  if (typeof value === 'number' && type !== 'timestamp')
+    return value.toLocaleString(locale);
+
+  if (type === 'timestamp' || type === 'date')
+    return new Date(value).toLocaleString(locale, {
+      dateStyle: 'medium',
+      // A day is the same one everywhere.
+      ...(type === 'date' ? { timeZone: 'UTC' } : { timeStyle: 'short' }),
+    });
+
+  if (type === 'atomicURL' || type === 'resourceArray') {
+    const linked = await store.getMany([value].flat());
+
+    return linked
+      .map(each => each.title ?? '')
+      .filter(Boolean)
+      .join(', ');
+  }
+
+  return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
 export const store = {
@@ -496,8 +943,29 @@ export const store = {
    * On a table tab, `view` is the saved View that tab is, so two tabs of the
    * same app can keep different settings.
    */
+  /**
+   * The table of this app, `{ table, rowClass, columns, tables }`: `columns`
+   * as `getColumns` gives them, and in `tables` the same for each of its
+   * tables, by name. An app that found no `columns` here once broke as soon as
+   * there was a row to show.
+   */
   async getData() {
-    return send('data', {});
+    const data = await send('data', {});
+    if (!data?.table) return data;
+
+    const [own, tables] = await Promise.all([
+      withColumns(data),
+      Promise.all(
+        Object.entries(data.tables ?? {}).map(async ([key, each]) => [
+          key,
+          await withColumns(each),
+        ]),
+      ),
+    ]);
+
+    if (data.tables) own.tables = Object.fromEntries(tables);
+
+    return own;
   },
 
   async getResource(subject) {
@@ -513,12 +981,18 @@ export const store = {
    * to 100).
    */
   async query(args) {
+    for (const each of [args, ...[args?.filters ?? []].flat()])
+      refuseUndefined('store.query', each);
+
     return send('query', { ...args });
   },
 
   /** Full-text search: subjects, optionally of class `isA` (one or a list) or
    *  under `parents`. */
-  async search(text, { isA, parents, limit } = {}) {
+  async search(text, options = {}) {
+    refuseUndefined('store.search', options, ['isA', 'parents']);
+    const { isA, parents, limit } = options;
+
     return send('search', { text, isA, parents, limit });
   },
 
@@ -564,46 +1038,13 @@ export const store = {
    * except on a host from before that, so check that a key is there.
    */
   async getColumns(rowClass) {
-    const cls = await store.getResource(rowClass);
-    const columns = {};
-    /** Undefined when two columns could be meant. */
-    const others = new Map();
-
-    for (const list of ['requires', 'recommends']) {
-      const properties = await store.getMany(cls.get(`${PROPERTIES}${list}`));
-
-      for (const property of properties) {
-        if (property.error) continue;
-        const { subject } = property;
-        const key = String(property.get(`${PROPERTIES}shortname`));
-        const name = property.get(`${PROPERTIES}name`) ?? key;
-        columns[key] = subject;
-        columnNames.set(subject, name);
-
-        for (const other of new Set([
-          name,
-          name.toLowerCase(),
-          key.replaceAll('-', '_'),
-          key.replace(/-(.)/g, (_, letter) => letter.toUpperCase()),
-        ]))
-          others.set(other, others.has(other) ? undefined : subject);
-      }
-    }
-
-    for (const [name, value] of others)
-      if (value && !Object.hasOwn(columns, name))
-        Object.defineProperty(columns, name, {
-          value,
-          writable: true,
-          configurable: true,
-          enumerable: false,
-        });
-
-    return columns;
+    return columnsOf(await store.getResource(rowClass));
   },
 
   /** Every row of a table, given as `getData()` names it, without its views. */
-  async getRows({ table, rowClass }) {
+  async getRows(of) {
+    refuseUndefined('store.getRows', of, ['table', 'rowClass']);
+    const { table, rowClass } = of;
     const rows = [];
 
     // In pages: a query without one stops at 500.
@@ -821,14 +1262,26 @@ export const store = {
     },
 
     /**
-     * Atomic's own form for a new resource of `class`, with its editors and
-     * validation, prefilled from `propVals`. The person saves it, under
-     * `parent` (default: this app; it must be under this app). Resolves to the
-     * new subject, or null when cancelled.
+     * Atomic's own form for a row: a field for each column, with its editors
+     * and validation. For a new one of `class`, prefilled from `propVals`, or
+     * to change `subject`. The person saves it. A new one goes under `parent`,
+     * by default the table of this app that has such rows. Resolves to the
+     * subject, or null when cancelled.
      */
-    async form({ class: classSubject, parent, propVals } = {}) {
-      return send('form', { class: classSubject, parent, propVals });
+    async form({ subject, class: classSubject, parent, propVals } = {}) {
+      const args = subject
+        ? { subject }
+        : {
+            class: classSubject,
+            parent: parent ?? (await tableOf(classSubject)),
+            propVals,
+          };
+
+      return drawForm ? drawForm(args) : send('form', args);
     },
+
+    /** The rows of a table, with add, edit and delete. See `showRows` above. */
+    list: options => showRows(options),
 
     /** `{ locale, placement }`: the person's language, and 'page' or 'tab'. */
     async environment() {

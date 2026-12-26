@@ -298,7 +298,9 @@ export * from './agent-grants.js';
 export * from './issue-access-agent.js';
 export {
   addAppTable,
+  appTableKey,
   appBuildingSince,
+  appIdentityOf,
   setAppBuilding,
   appSourceOf,
   readSchema,

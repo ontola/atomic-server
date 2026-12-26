@@ -194,10 +194,6 @@ msgid "System Prompt"
 msgstr "Prompt sistem"
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
-msgid "The system prompt that defines how the agent behaves. You can use the following placeholders: {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
-msgstr "Prompt sistem yang menentukan perilaku agen. Anda dapat menggunakan placeholder berikut: {{timestamp}} - tanggal dan waktu saat ini, {{drive}} - subjek drive saat ini, {{drive-structure}} - hierarki sumber daya pada drive, {{custom-classes}} - daftar kelas yang ditentukan pada drive saat ini."
-
-#: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "Atomic Data Access"
 msgstr "Akses Atomic Data"
 
@@ -2107,6 +2103,8 @@ msgstr "Permintaan tulis"
 msgid "Deny"
 msgstr "Tolak"
 
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Allow"
@@ -2242,6 +2240,8 @@ msgstr "Properti baru"
 #: ../table-page/src/TablePage/PropertyForm/PropertyForm.tsx
 #: src/components/forms/FilePicker/FilePicker.tsx
 #: src/components/forms/InputLocalizedText.tsx
+#: src/components/forms/InputOptions.tsx
+#: src/components/forms/InputOptions.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
@@ -2563,10 +2563,12 @@ msgstr "Sumber daya ini memiliki <0/> turunan"
 #. 0: label
 #. 0: label
 #. 0: title
+#. 0: edited.title
 #. 0: property.shortname
 #: ../table-page/src/TablePage/EditorCells/JSONCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MarkdownCell.tsx
 #: src/components/forms/EditFormDialog.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Edit {0}"
 msgstr "Sunting {0}"
@@ -7593,6 +7595,7 @@ msgstr "Model yang dipilih tidak ada dalam daftar tanpa retensi. Pilih model lai
 msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -7888,6 +7891,9 @@ msgstr "{0} lainnya melalui {1} <0/>"
 msgid "Show"
 msgstr "Tampilkan"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Remove access"
 msgstr "Hapus akses"
@@ -10555,7 +10561,9 @@ msgid "Showing the largest {0} groups"
 msgstr "Menampilkan {0} kelompok terbesar"
 
 #. 0: rowName.toLowerCase()
+#. 0: klass.title
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 msgid "New {0}"
 msgstr "{0} baru"
 
@@ -17495,10 +17503,6 @@ msgstr "Mencari server Anda…"
 msgid "From the drive “{0}”"
 msgstr "Dari drive “{0}”"
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Aplikasi ini mungkin dibuat oleh orang lain. Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai pembuatnya."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
 msgstr "Atur data dalam baris, papan, dan tampilan lain."
@@ -18520,10 +18524,6 @@ msgstr "Buka “{0}” lagi?"
 msgid "The code of this app changed since you last opened it."
 msgstr "Kode aplikasi ini berubah sejak terakhir kali Anda membukanya."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai orang yang mengubahnya."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18807,6 +18807,130 @@ msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah d
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can't change {1}"
+msgstr "{0} tidak dapat mengubah {1}"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} change {1}?"
+msgstr "Izinkan {0} mengubah {1}?"
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Don't allow"
+msgstr "Jangan izinkan"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
+msgstr "{0} ingin mengubah baris di {1} ({2}), tetapi Anda sendiri tidak dapat mengedit tabel itu. Minta akses kepada orang yang bisa."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
+msgstr "{0} ingin mengubah baris di {1} ({2}). Orang lain membuat aplikasi ini, jadi hanya orang itu yang dapat mengizinkannya. Minta dia membuka aplikasi dan melakukan ini satu kali."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then add, change and delete rows in {1} ({2})."
+msgstr "{0} kemudian dapat menambah, mengubah, dan menghapus baris di {1} ({2})."
+
+#. 0: appTitle; 1: place.table
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Asked by {0}, for the table {1}"
+msgstr "Diminta oleh {0}, untuk tabel {1}"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Buka hanya jika Anda memercayai orang yang mengubahnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Aplikasi ini mungkin dibuat oleh orang lain."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Buka hanya jika Anda memercayai pembuatnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri, “{0}” beserta semua isinya, dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "“{0}” ingin membaca seluruh drive “{1}”, beserta semua isinya."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "“{0}” ingin membaca “{1}” beserta semua isinya."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Setelah itu, aplikasi dapat membaca yang Anda pilih beserta semua isinya."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "What “{0}” can read and change"
+msgstr "Yang dapat dibaca dan diubah “{0}”"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Only its own data. When it needs anything else of yours, you are asked first."
+msgstr "Hanya datanya sendiri. Jika memerlukan hal lain milik Anda, Anda ditanya lebih dulu."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Besides its own data:"
+msgstr "Selain datanya sendiri:"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Everything that you can read"
+msgstr "Semua yang dapat Anda baca"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, and add, change and delete rows"
+msgstr "Dapat membaca, serta menambah, mengubah, dan menghapus baris"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, on this device"
+msgstr "Dapat membaca, di perangkat ini"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} read and change {1}?"
+msgstr "Izinkan {0} membaca dan mengubah {1}?"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then read everything in {1} ({2}), and also add, change and delete rows in it."
+msgstr "{0} kemudian dapat membaca semua isi {1} ({2}), dan juga menambah, mengubah, serta menghapus baris di dalamnya."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "It can't change the columns of the table or who has access. You can take this back in the menu of the app, under “What it can read and change”."
+msgstr "Aplikasi tidak dapat mengubah kolom tabel atau siapa yang memiliki akses. Anda dapat mencabutnya di menu aplikasi, di “Yang dapat dibaca dan diubah”."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read and change"
+msgstr "Yang dapat dibaca dan diubah"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read and change"
+msgstr "Lihat dan cabut apa yang boleh dibaca dan diubah aplikasi ini"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
+msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca dan diubah” di menu aplikasi."
+
+#: ../data-browser/src/chunks/AI/AgentConfig.tsx
+msgid "The system prompt that defines how the agent behaves. You can use the following placeholders: {{date}} - the current day, {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
+msgstr "Prompt sistem yang menentukan perilaku agen. Anda dapat menggunakan placeholder berikut: {{date}} - hari ini, {{timestamp}} - tanggal dan waktu saat ini, {{drive}} - subjek drive saat ini, {{drive-structure}} - hierarki sumber daya pada drive, {{custom-classes}} - daftar kelas yang ditentukan pada drive saat ini."
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."

@@ -2009,6 +2009,66 @@ mod tests {
             .contains(&outsider));
     }
 
+    /// A grant on a table is for its rows: the app may not rename, retype or
+    /// delete the table, nor touch a view of it other than its own tab.
+    #[tokio::test]
+    async fn an_app_granted_a_table_changes_its_rows_not_the_table_or_its_views() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let kind = "https://atomicdata.dev/properties/view-kind";
+        let view = "https://atomicdata.dev/classes/View";
+        let make = |class: &'static str, parent: String, name, extra: Vec<_>| {
+            let store = d.store.clone();
+            async move {
+                store
+                    .create_resource(class, &parent, name, Some(extra))
+                    .await
+                    .unwrap()
+            }
+        };
+        let row_class = crate::Value::AtomicUrl(urls::FOLDER.into());
+        let table = make(
+            urls::TABLE,
+            d.drive.clone(),
+            "A table",
+            vec![(urls::CLASSTYPE_PROP, row_class)],
+        )
+        .await;
+        let theirs = make(view, table.clone(), "Board", vec![]).await;
+        let own_tab = make(
+            view,
+            table.clone(),
+            "The app",
+            vec![(kind, crate::Value::String(app.subject.clone()))],
+        )
+        .await;
+        let row = make(urls::FOLDER, table.clone(), "Row", vec![]).await;
+        crate::invite_token::grant_rights(&app.agent.subject.to_string(), &table, true, &d.store)
+            .await
+            .unwrap();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+        let rename =
+            |s: &str| json!({ "op": "save", "subject": s, "propVals": { urls::NAME: "Renamed" } });
+
+        write(rename(&row)).await.unwrap();
+        write(rename(&own_tab)).await.unwrap();
+        for request in [
+            rename(&table),
+            json!({ "op": "remove", "subject": table, "properties": [urls::NAME] }),
+            json!({ "op": "destroy", "subject": table }),
+            rename(&theirs),
+            json!({ "op": "destroy", "subject": theirs }),
+        ] {
+            let err = write(request).await.unwrap_err();
+            assert!(err.contains("not the table itself"), "{err}");
+        }
+        write(json!({ "op": "destroy", "subject": row }))
+            .await
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn an_app_write_without_a_key_on_this_device_is_an_error() {
         let d = Device::new().await;

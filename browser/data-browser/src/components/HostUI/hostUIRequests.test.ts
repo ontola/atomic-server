@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { core } from '@tomic/react';
 import {
   parseConfirm,
   parseForm,
@@ -123,17 +124,39 @@ describe('pickers and forms', () => {
     ).toThrow('at most 20');
   });
 
-  it('prefills a form only with scalars keyed by property subjects', () => {
+  it('prefills a form only with plain values keyed by property subjects', () => {
     expect(
       parseForm({
         class: 'https://x.dev/C',
-        propVals: { 'https://x.dev/name': 'Ada', 'https://x.dev/n': 3 },
+        propVals: {
+          'https://x.dev/name': 'Ada',
+          'https://x.dev/n': 3,
+          'https://x.dev/tags': ['https://x.dev/tag'],
+          'https://x.dev/none': undefined,
+        },
       }),
     ).toEqual({
       classSubject: 'https://x.dev/C',
       parent: undefined,
-      propVals: { 'https://x.dev/name': 'Ada', 'https://x.dev/n': 3 },
+      propVals: {
+        'https://x.dev/name': 'Ada',
+        'https://x.dev/n': 3,
+        'https://x.dev/tags': ['https://x.dev/tag'],
+      },
     });
+    // What it is changed to is for the person to say.
+    expect(
+      parseForm({
+        subject: 'https://x.dev/row',
+        propVals: { 'https://x.dev/name': 'Ada' },
+      }),
+    ).toEqual({ subject: 'https://x.dev/row', propVals: {} });
+    expect(() =>
+      parseForm({
+        class: 'https://x.dev/C',
+        propVals: { [core.properties.write]: ['https://x.dev/agent'] },
+      }),
+    ).toThrow('cannot have');
     expect(() => parseForm({})).toThrow();
     expect(() =>
       parseForm({ class: 'https://x.dev/C', propVals: { name: 'Ada' } }),
@@ -143,7 +166,7 @@ describe('pickers and forms', () => {
         class: 'https://x.dev/C',
         propVals: { 'https://x.dev/tags': ['a'] },
       }),
-    ).toThrow('string, number or boolean');
+    ).toThrow('list of subjects');
   });
 });
 

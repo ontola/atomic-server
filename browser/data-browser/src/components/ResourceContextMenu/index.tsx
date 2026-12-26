@@ -22,6 +22,7 @@ import {
   FaChevronDown,
   FaChevronUp,
   FaEllipsisVertical,
+  FaEye,
   FaFlag,
   FaWpforms,
 } from 'react-icons/fa6';
@@ -36,7 +37,8 @@ import { useAppMenuItems } from '../../actions/appMenuItems';
 import { useActionContext } from '../../actions/useActionContext';
 import { runAction } from '../../actions/runAction';
 import type { ActionDefinition } from '../../actions/types';
-import { usePluginClass } from '@chunks/PluginRuns/useDriveClass';
+import { hasReadGrants } from '@views/PluginView/grantIdentity';
+import { useAppClass, usePluginClass } from '@chunks/PluginRuns/useDriveClass';
 import type { ResourceMenuOptions } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { useCustomContextItemsContext } from '@tomic/resource-ui/components/ResourceContextMenu/CustomContextItemsContext';
 import { MoveResourceDialog } from '../MoveResourceDialog';
@@ -63,6 +65,11 @@ const RunPluginDialog = lazy(() =>
     default: m.RunPluginDialog,
   })),
 );
+const AppAccessDialog = lazy(() =>
+  import('@chunks/AppPage/AppAccessDialog').then(m => ({
+    default: m.AppAccessDialog,
+  })),
+);
 const ReportAIChatDialog = lazy(() => import('@chunks/AI/ReportAIChatDialog'));
 
 export {
@@ -83,6 +90,7 @@ const PRIMARY_IDS: string[] = [
   'edit',
   'history',
   'share',
+  'appAccess',
   'assign',
   'markDone',
   'copyLink',
@@ -126,6 +134,7 @@ export const ContextMenuOptions = {
   Assign: 'assign',
   AssignMe: 'assignMe',
   MarkDone: 'markDone',
+  AppAccess: 'appAccess',
 } as const;
 
 export type ContextMenuOptionsUnion =
@@ -196,11 +205,13 @@ export function ResourceContextMenu({
   const [moveOpen, setMoveOpen] = useState<boolean>();
   const [pluginRunOpen, setPluginRunOpen] = useState<boolean>();
   const [reportChatOpen, setReportChatOpen] = useState<boolean>();
+  const [appAccessOpen, setAppAccessOpen] = useState(false);
   const openMoveDialog = useCallback(() => setMoveOpen(true), []);
   const openPluginRun = useCallback(() => setPluginRunOpen(true), []);
   const [openDrive] = useDrive();
   const currentDrive = drive ?? openDrive;
   const pluginClass = usePluginClass(currentDrive);
+  const appClass = useAppClass(currentDrive);
   const openEmojiPicker = useCallback(() => setEmojiPickerOpen(true), []);
   const openCoverPicker = useCallback(() => setCoverPickerOpen(true), []);
   const ctx = useActionContext(subject, {
@@ -366,6 +377,21 @@ export function ResourceContextMenu({
       label: 'Create form from this table',
       icon: <FaWpforms />,
       onClick: () => setShowCreateTableForm(true),
+    });
+  }
+
+  // An installed package has no such class, and can only have been let to read.
+  if (
+    menuOpen &&
+    ((appClass && resourceClasses.includes(appClass)) ||
+      hasReadGrants(ctx.store.getAgent()?.subject ?? '', subject))
+  ) {
+    items.push({
+      id: ContextMenuOptions.AppAccess,
+      label: 'What it can read and change',
+      helper: 'See and take back what you let this app read and change',
+      icon: <FaEye />,
+      onClick: () => setAppAccessOpen(true),
     });
   }
 
@@ -584,6 +610,14 @@ export function ResourceContextMenu({
             drive={ctx.drive}
             show={pluginRunOpen}
             onShowChange={setPluginRunOpen}
+          />
+        </Suspense>
+      )}
+      {appAccessOpen && (
+        <Suspense fallback={null}>
+          <AppAccessDialog
+            app={subject}
+            onClosed={() => setAppAccessOpen(false)}
           />
         </Suspense>
       )}
