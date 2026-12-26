@@ -9,17 +9,26 @@ const state = vi.hoisted(() => ({
     open?: PromiseWithResolvers<boolean>;
     initError: Error | undefined;
     isOpeningInBackground: boolean;
+    opts: {
+      onLeaderTimeout: (error: Error) => void;
+      onBlockedChange: (blocked: boolean) => void;
+    };
   }[],
 }));
 vi.mock('@tomic/lib', () => ({
   StoreEvents: { AgentChanged: 'agent' },
+  DATABASE_HELD_ERROR_NAME: 'DatabaseHeldError',
   perfSpan: () => () => {},
   ClientDbWorker: class {
     ready = Promise.withResolvers<void>();
     initError: Error | undefined;
     isOpeningInBackground = false;
     open?: PromiseWithResolvers<boolean>;
-    constructor() {
+    constructor(
+      _wasm: string,
+      _worker: string,
+      readonly opts: (typeof state.workers)[number]['opts'],
+    ) {
       state.workers.push(this);
     }
     init() {
@@ -230,6 +239,48 @@ it.each(['open', 'failure', 'late-failure'] as const)(
     }
   },
 );
+
+it('keeps a database held by another tab as a state, not a toast', async () => {
+  vi.stubGlobal('Worker', class {});
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  let agent: { subject: string } | undefined;
+  let changed: (next?: { subject: string }) => void = () => {};
+  const store = {
+    expectClientDb() {},
+    getAgent: () => agent,
+    on: (_event: string, listener: typeof changed) => {
+      changed = listener;
+
+      return () => {};
+    },
+    getServerUrl: () => 'http://localhost',
+    resources: new Map(),
+    setClientDb: vi.fn(),
+    notifyError: vi.fn(),
+  };
+  const { initClientDb } = await import('./initClientDb');
+  const { isDatabaseBlocked } = await import('./databaseBlocked');
+  initClientDb(store as unknown as Store, { bundledSubjects: [] });
+  await vi.waitFor(() => expect(state.workers).toHaveLength(1));
+  const [first] = state.workers;
+  first.initError = Object.assign(new Error('held'), {
+    name: 'DatabaseHeldError',
+  });
+  first.opts.onBlockedChange(true);
+  first.opts.onLeaderTimeout(first.initError);
+  first.ready.resolve();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(isDatabaseBlocked()).toBe(true);
+  expect(store.notifyError).not.toHaveBeenCalled();
+
+  // Another identity has another database, and the old one is no longer heard.
+  agent = { subject: 'atomic:agent:b' };
+  changed(agent);
+  await vi.waitFor(() => expect(state.workers).toHaveLength(2));
+  expect(isDatabaseBlocked()).toBe(false);
+  first.opts.onBlockedChange(true);
+  expect(isDatabaseBlocked()).toBe(false);
+});
 
 it('does not seed again because the page brought another resource along', async () => {
   vi.stubGlobal('Worker', class {});

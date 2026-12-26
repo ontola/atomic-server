@@ -74,7 +74,7 @@ import {
   getSyncIcon,
   getSyncLabel,
   hasSyncWarning,
-  useSyncStatus,
+  useSyncActivity,
 } from './syncStatus';
 
 // Non standard event type so we have to type it ourselfs for now.
@@ -103,7 +103,10 @@ export function AccountMenu({
 }: AccountMenuProps): JSX.Element {
   const [agent] = useCurrentAgent();
   const navigate = useNavigateWithTransition();
-  const syncStatus = useSyncStatus();
+  const syncActivity = useSyncActivity();
+  const syncLabel = getSyncLabel(syncActivity);
+  const syncTitle =
+    syncActivity.state === 'busy' ? syncLabel : `Sync: ${syncLabel}`;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const feedback = useFeedbackDialog({ triggerRef });
   const [install, showInstallButton] = useInstallPrompt();
@@ -169,7 +172,7 @@ export function AccountMenu({
 
   // A warning icon leads to the banner that explains it.
   const goToSync = () => {
-    if (hasSyncWarning(syncStatus)) {
+    if (hasSyncWarning(syncActivity)) {
       void navigate({ to: `${paths.sync}#sync-problem` });
       onItemClick();
     } else {
@@ -269,12 +272,12 @@ export function AccountMenu({
         <DropdownMenu Trigger={MoreTrigger} items={items} searchable={false} />
         <AccountIconButton
           color='textLight'
-          title={`Sync: ${getSyncLabel(syncStatus)}`}
-          aria-label='Sync'
+          title={syncTitle}
+          aria-label={syncTitle}
           data-testid='sidebar-sync-button'
           onClick={goToSync}
         >
-          {getSyncIcon(syncStatus)}
+          {getSyncIcon(syncActivity)}
         </AccountIconButton>
         <AccountIconButton
           color='textLight'

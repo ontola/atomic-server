@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- After you sign in, the sync button and the Sync settings show how many drives are still being fetched, and which ones failed. See the [browser changelog](browser/CHANGELOG.md).
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.
 
 - Tables made in a shared drive keep their columns and options on other people's devices. Tables that were made without them get them at the next sync, once both devices have this version. Restoring a drive from Cloud Vault brings them back too.

@@ -17,16 +17,21 @@ import { useVaultBackup, type UseVaultBackup } from './useVaultBackup';
 async function asTransfer<T>(
   store: Store,
   drive: string | null,
-  run: () => Promise<T>,
-): Promise<T> {
+  run: () => Promise<T | null>,
+): Promise<T | null> {
   const finish = drive
     ? startDriveTransfer(store.getAgent()?.subject, drive)
     : undefined;
 
+  let outcome: T | null = null;
+
   try {
-    return await run();
+    outcome = await run();
+
+    return outcome;
   } finally {
-    finish?.();
+    // `null` is a failure, which the screen that started it shows.
+    finish?.(outcome !== null);
   }
 }
 

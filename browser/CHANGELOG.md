@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- You can see that your drives are still being fetched after you sign in. The sync button at the bottom of the sidebar spins as long as anything syncs, also for drives that come from Cloud Vault, and it opens the Sync settings. There you see how many drives are done, which one is under way, and which ones failed and why, with **Try again**. The lines "Syncing…" in the sidebar, the drive menu and on the drive page lead there too.
+- When another tab of the app keeps your data from being read, the app says so and what to do about it. The sidebar used to say "404 Not found.". Your data comes back by itself once that tab is closed.
+- A drive that is being restored from Cloud Vault in one tab is no longer cut off after ten seconds by another open tab of the app. `@tomic/lib`: `ClientDbWorker` has `isBlocked` and the option `onBlockedChange`, and `DATABASE_HELD_ERROR_NAME` names the error.
 - Searching on the "Create something new" page works again in an app built on macOS or Windows. The page broke with "Element type is invalid" there.
 - Texts load again after a page showed a text with a `$` in it. From then on, every text opened later failed with "Cannot use 'in' operator to search for 'children' in undefined".
 - **Get started** opens your account when this browser is already signed in to it. It used to make a new, empty drive under your email address, without your own drives. When the account service gives no answer, the app leaves your account as it is.

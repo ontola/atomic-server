@@ -95,6 +95,7 @@ import {
   type ServiceTone,
 } from '../../components/Cloud/ServiceRow';
 import { CloudServerDetails } from '../../components/Cloud/CloudServerDetails';
+import { SyncActivity } from './SyncActivity';
 import { SyncProblemBanner } from '../../components/SyncProblemBanner';
 import {
   describeChangesElsewhere,
@@ -2295,6 +2296,7 @@ export function SyncSettings({ requestedDrive }: { requestedDrive?: string }) {
 
   return (
     <>
+      <SyncActivity />
       {providerCard}
       <Lead>{summaryLine()}</Lead>
       {syncProblem && (

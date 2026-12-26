@@ -111,7 +111,7 @@ function asInitError(e: unknown): Error {
   // another tab of this site, or its worker, still holds the database. Left
   // raw it reached people as "OPFS unavailable: … JsValue(NoModificationAllowedError …)".
   if (message.includes('NoModificationAllowedError')) {
-    return new Error(
+    return databaseHeldError(
       'Local caching and offline support are off in this tab: another tab ' +
         'of this site is using the local database. Close the other tabs and ' +
         'reload this one to turn them back on. The app still works ' +
@@ -248,7 +248,16 @@ export interface ClientDbOptions {
   /** Called when a request to the leader times out, so the person sees
    *  that the local database stopped answering. */
   onLeaderTimeout?: (error: Error) => void;
+  /** Called when {@link ClientDbWorker.isBlocked} changes. */
+  onBlockedChange?: (blocked: boolean) => void;
 }
+
+/** `name` of the errors that mean another tab of this site holds the local
+ *  database, which {@link ClientDbWorker.isBlocked} reports as a state. */
+export const DATABASE_HELD_ERROR_NAME = 'DatabaseHeldError';
+
+const databaseHeldError = (message: string): Error =>
+  Object.assign(new Error(message), { name: DATABASE_HELD_ERROR_NAME });
 
 type Vectors = Record<string, Record<string, number>>;
 
@@ -341,6 +350,20 @@ const POINT_READ_TYPES = new Set([
   'getResourceWithSnapshot',
   'getLoroSnapshot',
 ]);
+
+/**
+ * One of these can keep the worker busy for minutes: a phone reading in a whole
+ * drive from Cloud Vault. The tab that owns the worker knows when it is at one,
+ * and tells whoever waits behind it. Without that they took a busy database for
+ * a dead one: another tab stole it after ten seconds, which ended the import.
+ */
+const LONG_RPC_TYPES = new Set([
+  'vaultImport',
+  'vaultExport',
+  'importAllResources',
+]);
+/** After this long even one of those counts as hung. */
+const LONG_RPC_LIMIT_MS = 10 * 60_000;
 
 /** Operations whose result remains valid when repeated by a new DB owner. */
 const REPEATABLE_RPC_TYPES = new Set([
@@ -490,6 +513,7 @@ export class ClientDbWorker {
   private nextId = 1;
   private pending = new Map<string, PendingRequest>();
   private observedLeader: string | undefined;
+  private blocked = false;
   private workerUrl: string;
   private wasmUrl: string;
   private opts: ClientDbOptions;
@@ -546,6 +570,18 @@ export class ClientDbWorker {
 
   get initError(): Error | undefined {
     return this._initError;
+  }
+
+  /** Another tab holds the database and does not answer for it. Over as soon
+   *  as the database answers, through that tab or in this one. */
+  get isBlocked(): boolean {
+    return this.blocked;
+  }
+
+  private setBlocked(blocked: boolean): void {
+    if (this.blocked === blocked || this.destroyed) return;
+    this.blocked = blocked;
+    this.opts.onBlockedChange?.(blocked);
   }
 
   constructor(wasmUrl: string, workerUrl?: string, opts?: ClientDbOptions) {
@@ -723,6 +759,7 @@ export class ClientDbWorker {
         // carries the real cause (usually the OPFS handle still held by a
         // live background tab). Surface that instead of a generic message.
         this.role = 'failed';
+        this.noteIfHeld(this._initError);
         this.settleOpenWaiters(false);
         console.warn('[ClientDb]', this._initError?.message);
 
@@ -741,7 +778,7 @@ export class ClientDbWorker {
         this._initError = stealing
           ? // Either the engine ignored `steal` (the request queued behind the
             // ghost) or the steal callback hasn't run.
-            new Error(
+            databaseHeldError(
               'ClientDb is running without its local cache: another tab — or ' +
                 'a leftover worker — on this site holds the local database, ' +
                 'and reclaiming the lock did not succeed. The app works ' +
@@ -760,6 +797,7 @@ export class ClientDbWorker {
                 'meanwhile (reading from the server directly), and starts ' +
                 'using the cache as soon as the database is open.',
             );
+        this.noteIfHeld(this._initError);
         // A slow worker we own is pending, not a storage failure.
         if (stealing) console.warn('[ClientDb]', this._initError.message);
         else console.info('[ClientDb]', this._initError.message);
@@ -859,6 +897,7 @@ export class ClientDbWorker {
             this.role = 'failed';
             this.openIsSlow = false;
             this.ready = false;
+            this.noteIfHeld(this._initError);
           }
 
           this.settleOpenWaiters(false);
@@ -905,6 +944,10 @@ export class ClientDbWorker {
           this._initError = asInitError(e);
         }
       });
+  }
+
+  private noteIfHeld(error: Error | undefined): void {
+    if (error?.name === DATABASE_HELD_ERROR_NAME) this.setBlocked(true);
   }
 
   /**
@@ -1099,6 +1142,7 @@ export class ClientDbWorker {
     this._initError = undefined;
     this.ready = true;
     this.openIsSlow = false;
+    this.setBlocked(false);
     this.settleOpenWaiters(true);
     this.onBecameLeader();
     this.observedLeader = this.tabId;
@@ -1141,6 +1185,7 @@ export class ClientDbWorker {
             this._initError = undefined;
             this.ready = true;
             this.openIsSlow = false;
+            this.setBlocked(false);
             this.settleOpenWaiters(true);
           }
 
@@ -1204,6 +1249,7 @@ export class ClientDbWorker {
 
       case 'rpc-res':
         if (msg.toTab !== this.tabId) return;
+        if (msg.ok) this.setBlocked(false);
 
         {
           const pending = this.pending.get(msg.id);
@@ -2096,17 +2142,27 @@ export class ClientDbWorker {
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
 
+      const giveUp = () => {
+        if (limit === undefined || !this.pending.delete(id)) return;
+        reject(
+          new Error(
+            `ClientDb worker made no progress toward ${msg.type} for ${limit / 1000}s — the local database is not responding.`,
+          ),
+        );
+      };
+
+      // Looks halfway, so whoever waits in another tab hears of a long job
+      // before its own deadline, which started a moment earlier.
       const watch = () => {
         clearTimeout(timer);
-        if (limit === undefined) return;
         timer = setTimeout(() => {
-          if (!this.pending.delete(id)) return;
-          reject(
-            new Error(
-              `ClientDb worker made no progress toward ${msg.type} for ${limit / 1000}s — the local database is not responding.`,
-            ),
-          );
-        }, limit);
+          if (this.isAtLongJob(id)) {
+            watch();
+            onProgress?.();
+          } else if (limit !== undefined) {
+            timer = setTimeout(giveUp, POINT_READ_TIMEOUT_MS / 2);
+          }
+        }, POINT_READ_TIMEOUT_MS / 2);
       };
 
       watch();
@@ -2132,6 +2188,21 @@ export class ClientDbWorker {
       });
       this.worker!.postMessage({ ...msg, id } as unknown as WorkerRequest);
     });
+  }
+
+  /** Whether request `id`, or one the worker got before it, is a long job. */
+  private isAtLongJob(id: string): boolean {
+    for (const [other, { type, sentAt }] of this.pending) {
+      if (
+        Number(other) <= Number(id) &&
+        type !== undefined &&
+        LONG_RPC_TYPES.has(type) &&
+        performance.now() - (sentAt ?? 0) < LONG_RPC_LIMIT_MS
+      )
+        return true;
+    }
+
+    return false;
   }
 
   // A queued follower can win the lock while a ping or RPC is in flight.
@@ -2190,10 +2261,11 @@ export class ClientDbWorker {
     }
 
     const id = String(this.nextId++);
-    let timeoutMs =
+    const limit =
       typeof msg.type === 'string' && POINT_READ_TYPES.has(msg.type)
         ? POINT_READ_TIMEOUT_MS
         : 30_000;
+    let timeoutMs = limit;
 
     return new Promise((resolve, reject) => {
       // If the leader tab dies between sending the request and the
@@ -2210,7 +2282,7 @@ export class ClientDbWorker {
 
         if (this.pending.has(id)) {
           this.pending.delete(id);
-          const error = new Error(
+          const error = databaseHeldError(
             `ClientDb sendToLeader timed out after ${timeoutMs / 1000}s — leader tab may have closed.`,
           );
 
@@ -2221,6 +2293,7 @@ export class ClientDbWorker {
             this.requestLeaderLock(this.baseUrl, true);
           }
 
+          this.setBlocked(true);
           this.opts.onLeaderTimeout?.(error);
 
           reject(error);
@@ -2230,17 +2303,15 @@ export class ClientDbWorker {
       let timer = setTimeout(onTimeout, timeoutMs);
 
       this.pending.set(id, {
-        onQueueProgress: POINT_READ_TYPES.has(String(msg.type))
-          ? restarting => {
-              // Allow the normal boot window while the leader reopens OPFS.
-              // Its next progress message starts a fresh read deadline.
-              timeoutMs = restarting
-                ? OWN_BOOT_SETTLE_WAIT_MS
-                : POINT_READ_TIMEOUT_MS;
-              clearTimeout(timer);
-              timer = setTimeout(onTimeout, timeoutMs);
-            }
-          : undefined,
+        onQueueProgress: restarting => {
+          // Allow the normal boot window while the leader reopens OPFS.
+          // Its next progress message starts a fresh deadline.
+          timeoutMs = restarting
+            ? Math.max(limit, OWN_BOOT_SETTLE_WAIT_MS)
+            : limit;
+          clearTimeout(timer);
+          timer = setTimeout(onTimeout, timeoutMs);
+        },
         onLeaderChanged: () => {
           this.pending.delete(id);
           clearTimeout(timer);

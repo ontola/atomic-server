@@ -1186,7 +1186,6 @@ msgstr "Document"
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
@@ -1207,10 +1206,6 @@ msgstr "Wijzigingen konden niet worden gesynchroniseerd"
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Changes pending"
 msgstr "Wijzigingen in wachtrij"
-
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
-msgid "Syncing..."
-msgstr "Synchroniseren..."
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Left"
@@ -3725,6 +3720,7 @@ msgstr "{0}% gebruikt"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Syncing…"
 msgstr "Synchroniseren…"
 
@@ -3777,6 +3773,7 @@ msgstr "Apparaat koppelen"
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
@@ -9540,7 +9537,7 @@ msgstr "Waarde instellen"
 msgid "Set {0} values"
 msgstr "{0} waarden instellen"
 
-#. 0: getSyncLabel(syncStatus)
+#. 0: syncLabel
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Sync: {0}"
 msgstr "Synchronisatie: {0}"
@@ -10166,6 +10163,7 @@ msgstr "Kan Cloud Server niet starten."
 msgid "{0} · Email recovery on"
 msgstr "{0} · Herstel via e-mail aan"
 
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Trying again…"
@@ -13617,6 +13615,7 @@ msgstr "De cloudserver voor deze drive op atomic.place meldt een status die deze
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "Dit tabblad liep tegen een fout aan en kan geen wijzigingen meer opslaan. Laad de pagina opnieuw om verder te gaan."
 
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "Reload"
 msgstr "Opnieuw laden"
@@ -18798,3 +18797,69 @@ msgstr "De pagina staat niet op dit apparaat en ook niet op de server. Misschien
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "De pagina staat niet op dit apparaat en de drive is niet verbonden met een server. Misschien is de pagina verwijderd, of moet een ander apparaat die nog synchroniseren."
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Another tab blocks your data"
+msgstr "Een ander tabblad blokkeert je gegevens"
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+msgid "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
+msgstr "Deze app is ook open in een ander tabblad of venster van deze browser. Dat tabblad reageert niet, dus je drives kunnen hier niet worden getoond of gesynchroniseerd. Sluit de andere tabbladen van deze app en laad daarna deze pagina opnieuw."
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Open the sync settings"
+msgstr "Open de synchronisatie-instellingen"
+
+#. 0: done; 1: total
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} of {1} drives done"
+msgstr "{0} van {1} drives klaar"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Syncing 1 drive"
+msgstr "1 drive synchroniseren"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Sync progress"
+msgstr "Voortgang van de synchronisatie"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} is downloaded and is being stored on this device."
+msgstr "{0} is gedownload en wordt op dit apparaat opgeslagen."
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Now syncing: {0}"
+msgstr "Nu bezig met: {0}"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} could not be restored"
+msgstr "{0} kon niet worden hersteld"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Your other drives could not be looked up"
+msgstr "Je andere drives konden niet worden opgezocht"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "The storage of this browser did not answer. Close other tabs of this app, then try again."
+msgstr "De opslag van deze browser reageerde niet. Sluit andere tabbladen van deze app en probeer het opnieuw."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Cloud Vault could not be reached. Check your internet connection, then try again."
+msgstr "Cloud Vault was niet bereikbaar. Controleer je internetverbinding en probeer het opnieuw."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Something went wrong while it was being restored. Your backup is still in Cloud Vault."
+msgstr "Er ging iets mis bij het herstellen. Je back-up staat nog in Cloud Vault."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Not all drives could be restored"
+msgstr "Niet alle drives konden worden hersteld"
+
+#. 0: done; 1: total
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Syncing, {0} of {1} drives done"
+msgstr "Synchroniseren, {0} van {1} drives klaar"

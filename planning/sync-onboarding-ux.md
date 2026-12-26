@@ -653,6 +653,14 @@ WebSocket sync per drive, desktop pairing and manual sync, and Cloud Vault
 restores. Background reconnects inside the native daemon have no webview
 event. Ordinary saves and avatar loads do not start a drive spinner.
 
+On the web and desktop one hook, `useSyncActivity`
+(`components/SideBar/syncStatus.tsx`), combines the store's status, the
+transfers in `helpers/driveTransfers.ts` and a local database that another tab
+holds. The sync button in the sidebar is the one spinner. The other places show
+a line of text that links to the Sync settings, where the counts, the progress
+and the failures with “Try again” are. The Flutter app does not have this
+summary yet.
+
 ### Background sync on the phone (2026-12-03)
 
 The Flutter app registers one periodic task (`flutter/lib/atomic/background_sync.dart`,

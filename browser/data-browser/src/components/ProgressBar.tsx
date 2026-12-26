@@ -1,12 +1,19 @@
-import { styled } from 'styled-components';
+import { styled, keyframes } from 'styled-components';
 
 interface ProgressBarProps {
-  value: number;
+  /** 0 to 100. Without it the bar only shows that something is going on. */
+  value?: number;
+  label?: string;
 }
 
-export const ProgressBar: React.FC<ProgressBarProps> = ({ value }) => {
-  return <Progress value={value} max='100' />;
+export const ProgressBar: React.FC<ProgressBarProps> = ({ value, label }) => {
+  return <Progress value={value} max='100' aria-label={label} />;
 };
+
+const slide = keyframes`
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+`;
 
 const Progress = styled.progress`
   --progress-bg: ${p => p.theme.colors.bg2};
@@ -38,5 +45,27 @@ const Progress = styled.progress`
 
   &[value]::-webkit-progress-value {
     background-color: var(--progress-fg);
+  }
+
+  &:not([value]) {
+    background-image: linear-gradient(
+      90deg,
+      transparent 25%,
+      var(--progress-fg) 50%,
+      transparent 75%
+    );
+    background-size: 200% 100%;
+    animation: ${slide} 1.6s linear infinite;
+
+    @media (prefers-reduced-motion: reduce) {
+      animation: none;
+      background-position: 50% 0;
+    }
+  }
+  &:not([value])::-webkit-progress-bar {
+    background: transparent;
+  }
+  &:not([value])::-moz-progress-bar {
+    background: transparent;
   }
 `;

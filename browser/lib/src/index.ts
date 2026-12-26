@@ -144,6 +144,7 @@ export { spanSince, undoSpan, type Span } from './undo-span.js';
 export * from './CryptoProvider.js';
 export {
   ClientDbWorker,
+  DATABASE_HELD_ERROR_NAME,
   STORAGE_BLOCKED_ERROR_NAME,
   hasOpfs,
 } from './client-db.js';

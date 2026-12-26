@@ -1186,7 +1186,6 @@ msgstr "Dokumen"
 
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
-#: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
@@ -1207,10 +1206,6 @@ msgstr "Perubahan tidak dapat disinkronkan"
 #: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Changes pending"
 msgstr "Perubahan tertunda"
-
-#: ../data-browser/src/components/SideBar/syncStatus.tsx
-msgid "Syncing..."
-msgstr "Menyinkronkan..."
 
 #: src/chunks/RTE/ImagePicker.tsx
 msgid "Left"
@@ -3723,6 +3718,7 @@ msgstr "{0}% terpakai"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Syncing…"
 msgstr "Menyinkronkan…"
 
@@ -3775,6 +3771,7 @@ msgstr "Memasangkan perangkat"
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
 #: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreAction.tsx
@@ -9537,7 +9534,7 @@ msgstr "Atur nilai"
 msgid "Set {0} values"
 msgstr "Atur {0} nilai"
 
-#. 0: getSyncLabel(syncStatus)
+#. 0: syncLabel
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 msgid "Sync: {0}"
 msgstr "Sinkronisasi: {0}"
@@ -10163,6 +10160,7 @@ msgstr "Tidak dapat memulai Cloud Server."
 msgid "{0} · Email recovery on"
 msgstr "{0} · Pemulihan melalui email aktif"
 
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
 msgid "Trying again…"
@@ -13606,6 +13604,7 @@ msgstr "Server cloud untuk drive ini di atomic.place melaporkan status yang tida
 msgid "This tab ran into an error and can no longer save changes. Reload the page to continue."
 msgstr "Tab ini mengalami kesalahan dan tidak dapat lagi menyimpan perubahan. Muat ulang halaman untuk melanjutkan."
 
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
 #: ../data-browser/src/helpers/loroCrash.tsx
 msgid "Reload"
 msgstr "Muat ulang"
@@ -18778,3 +18777,69 @@ msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah d
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Another tab blocks your data"
+msgstr "Tab lain memblokir data Anda"
+
+#: ../data-browser/src/components/DatabaseBlockedNotice.tsx
+msgid "This app is also open in another tab or window of this browser. That tab does not answer, so your drives cannot be shown or synced here. Close the other tabs of this app, then reload this page."
+msgstr "Aplikasi ini juga terbuka di tab atau jendela lain di browser ini. Tab itu tidak merespons, sehingga drive Anda tidak dapat ditampilkan atau disinkronkan di sini. Tutup tab lain dari aplikasi ini, lalu muat ulang halaman ini."
+
+#: ../data-browser/src/components/Drives/DriveLoading.tsx
+msgid "Open the sync settings"
+msgstr "Buka pengaturan sinkronisasi"
+
+#. 0: done; 1: total
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} of {1} drives done"
+msgstr "{0} dari {1} drive selesai"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Syncing 1 drive"
+msgstr "Menyinkronkan 1 drive"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Sync progress"
+msgstr "Kemajuan sinkronisasi"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} is downloaded and is being stored on this device."
+msgstr "{0} telah diunduh dan sedang disimpan di perangkat ini."
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Now syncing: {0}"
+msgstr "Sedang disinkronkan: {0}"
+
+#. 0: name
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "{0} could not be restored"
+msgstr "{0} tidak dapat dipulihkan"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Your other drives could not be looked up"
+msgstr "Drive Anda yang lain tidak dapat dicari"
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "The storage of this browser did not answer. Close other tabs of this app, then try again."
+msgstr "Penyimpanan browser ini tidak merespons. Tutup tab lain dari aplikasi ini, lalu coba lagi."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Cloud Vault could not be reached. Check your internet connection, then try again."
+msgstr "Cloud Vault tidak dapat dijangkau. Periksa koneksi internet Anda, lalu coba lagi."
+
+#: ../data-browser/src/components/Settings/SyncActivity.tsx
+msgid "Something went wrong while it was being restored. Your backup is still in Cloud Vault."
+msgstr "Terjadi kesalahan saat pemulihan. Cadangan Anda masih ada di Cloud Vault."
+
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Not all drives could be restored"
+msgstr "Tidak semua drive dapat dipulihkan"
+
+#. 0: done; 1: total
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
+msgid "Syncing, {0} of {1} drives done"
+msgstr "Menyinkronkan, {0} dari {1} drive selesai"

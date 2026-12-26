@@ -30,6 +30,27 @@ vi.mock('@tomic/react', async importOriginal => ({
   useArray: () => [[], vi.fn()],
   useStore: () => store,
 }));
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    to,
+    children,
+    onClick,
+  }: {
+    to: string;
+    children: React.ReactNode;
+    onClick?: () => void;
+  }) => (
+    <a
+      href={to}
+      onClick={e => {
+        e.preventDefault();
+        onClick?.();
+      }}
+    >
+      {children}
+    </a>
+  ),
+}));
 vi.mock('../../helpers/AppSettings', () => ({
   useSettings: () => ({
     drive,
@@ -146,7 +167,13 @@ it('keeps the picker usable while drives load, sync and settle', async () => {
     finish = startDriveTransfer('me', drive);
   });
   expect(screen.getByRole('status').textContent).toBe('Syncing drives…');
-  fireEvent.click(screen.getByText('Notes'));
+  // Leads to the Sync settings, and does not stay open over them.
+  const link = screen.getByRole('link', { name: 'Syncing drives…' });
+  expect(link.getAttribute('href')).toContain('section=sync');
+  fireEvent.click(link);
+  expect(screen.queryByRole('status')).toBeNull();
+  fireEvent.click(screen.getByTitle('Switch Drive'));
+  fireEvent.click(await screen.findByText('Notes'));
   expect(select).toHaveBeenCalledWith(drive);
   act(finish);
 });
