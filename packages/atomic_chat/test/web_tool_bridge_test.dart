@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -515,13 +516,19 @@ void main() {
       late _FakePage page;
       Uri? loaded;
       WebViewToolBridge.pageFactory = (url, onMessage) async {
+        expect(loaded, isNull, reason: 'one page');
+        // The drive has its ontology before the page reads it.
+        expect(api.calls, [('ensureDefaultOntology', '["did:ad:drive"]')]);
+        api.calls.clear();
         loaded = url;
         return page = _FakePage(onMessage);
       };
       addTearDown(() => WebViewToolBridge.pageFactory = null);
       final bridge =
           WebViewToolBridge(api: api, drive: () async => 'did:ad:drive');
-      final prompt = await bridge.systemPrompt();
+      // Together, as an answer asks for them.
+      final (prompt, _) =
+          await (bridge.systemPrompt(), bridge.listTools()).wait;
       expect(prompt, 'prompt of the page');
       expect(loaded!.queryParameters, {'ai': '1', 'drive': 'did:ad:drive'});
       // The page reads the store while it runs a tool: answered by the API.

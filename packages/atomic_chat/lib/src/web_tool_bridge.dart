@@ -140,15 +140,33 @@ class AiCallChannel {
   }) async {
     final id = ++_next;
     final done = _pending[id] = Completer<String>();
+    final awake = _keepAwake();
     try {
       await _ready.timeout(timeout);
       await runScript('window.atomicEmbed.aiCall($id,${jsonEncode(method)},'
           '${jsonEncode(args)})');
       return await done.future.timeout(timeout);
     } finally {
+      awake?.cancel();
       _pending.remove(id);
     }
   }
+
+  /// macOS suspends a web view that is in no window: `create_table` stopped at
+  /// the first timer it waited for and never went on. Any script wakes the
+  /// page for a second or so.
+  ///
+  /// Measured on macOS 27.3: a timer of 100 ms did not run for 8 s, and
+  /// `create_table` (3.2 s) was not done after 40 s. With a script every
+  /// 100, 500, 1000 or 3000 ms it was, as with `WKPreferences`'
+  /// `inactiveSchedulingPolicy` on `none` or `throttle`. That is the setting
+  /// for this, but webview_flutter does not have it, and a plugin cannot reach
+  /// the web view on macOS (flutter/flutter#186911). An iPhone simulator
+  /// (iOS 27.2) only slowed the timers down to one a second, awake or not.
+  Timer? _keepAwake() => defaultTargetPlatform == TargetPlatform.macOS
+      ? Timer.periodic(const Duration(milliseconds: 500),
+          (_) => unawaited(runScript('void 0').catchError((Object _) {})))
+      : null;
 
   /// Hands a message of the page's channel over; true when it was an answer
   /// of this channel.
