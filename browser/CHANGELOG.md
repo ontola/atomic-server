@@ -4,6 +4,10 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- When the assistant tries an app about a table you already have, that table has a few made-up rows ("Example 1"), so the assistant finds a button that does not work before you do. It never sees your own rows that way. It is also told of values the app changed but did not save, and to remove test rows it put in your tables.
+- In an app, a `<form>` now works: its `submit` handler runs when you press the button or Enter. `store.search` takes a list of classes as `isA`, as well as one.
+- When an app saves a value that a column does not take, such as a number in a date column, the error says what the column takes and what it was given.
+
 - When the assistant tries an app, an app that shows new rows as soon as they are saved no longer counts as broken, and a message such as "Oma saved" no longer counts as proof that Oma is still there after opening the app again. A button that appears a moment later is found. A try takes two minutes at most, and **Stop** in the chat stops it.
 - A model in Ollama keeps enough room for its answer in a long chat. When a model cannot even read the assistant's instructions, such as one with a context of 8k or 16k, the chat says so. Before, it answered without having seen them.
 - In a long reply, the assistant still knows which scripts it ran, so it does not add the same rows twice.
