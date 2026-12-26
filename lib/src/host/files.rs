@@ -6,7 +6,9 @@
 //! shows and opens it; the server asks for the blob on the next sync.
 
 use super::{create, LocalWritePusher};
-use crate::{errors::AtomicResult, runtime::AtomicNode, urls, Db, Storelike, Value};
+use crate::{
+    commit::CommitBuilder, errors::AtomicResult, runtime::AtomicNode, urls, Db, Storelike, Value,
+};
 
 /// The largest file [`upload_file`] takes and [`file_blob`] hands out.
 pub const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
@@ -24,6 +26,22 @@ pub async fn upload_file(
     mimetype: &str,
     bytes: &[u8],
 ) -> AtomicResult<String> {
+    let store = node.db();
+    let agent = store.get_default_agent()?;
+    let builder = file_builder(store, parent, origin, filename, mimetype, bytes).await?;
+    create::create_and_push(node, pusher, &agent, builder).await
+}
+
+/// The first half of [`upload_file`]: keeps `bytes` as a blob and prepares the
+/// `File` for them. The caller may add to it before creating it.
+pub(super) async fn file_builder(
+    store: &Db,
+    parent: &str,
+    origin: Option<&str>,
+    filename: &str,
+    mimetype: &str,
+    bytes: &[u8],
+) -> AtomicResult<CommitBuilder> {
     if parent.trim().is_empty() {
         return Err("No parent to keep the file under".into());
     }
@@ -45,8 +63,6 @@ pub async fn upload_file(
         "" => "file",
         f => f,
     };
-    let store = node.db();
-    let agent = store.get_default_agent()?;
     let hash = blake3::hash(bytes);
     let hex = hash.to_hex().to_string();
     store.put_blob(hash.as_bytes(), bytes).await?;
@@ -71,7 +87,7 @@ pub async fn upload_file(
         urls::DOWNLOAD_URL.into(),
         Value::String(format!("{origin}/download/files/{hex}")),
     );
-    create::create_and_push(node, pusher, &agent, builder).await
+    Ok(builder)
 }
 
 /// The bytes of a File resource's blob when this store holds both the File

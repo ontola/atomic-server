@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Flutter app: when you choose a profile picture, or add photos to an AI chat, you now get the photo picker of your phone. On Android it also shows your Google Photos. For a profile picture you can still choose a file instead.
+- Flutter app: a new profile picture no longer shows up between the pages of your drive. It is still kept there, so it syncs and is backed up. A picture you already had goes out of the list the next time you save your profile. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
 - Android app: you can choose images and files in documents, covers and forms. The button did nothing before.
 
 ## [v0.42.5] - 2026-12-26
