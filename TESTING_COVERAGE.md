@@ -359,7 +359,7 @@ quality remains unverified without the SaaS OpenRouter key.
 
 Live voice calls (Flutter): `packages/atomic_chat/test/live_call_test.dart` runs a
 whole call on a fake socket and fake audio (start frame, transcript to messages,
-delegation, a correction during work, failure, interruption, mute, every refusal
+delegation, progress during long work, a correction during work, failure, interruption, mute, every refusal
 and error code, end with and without confirmation, audio let go on every exit) and
 the real `WebSocket` client against a local server. `live_chat_test.dart` covers the
 chat screen: the cost line, the chat's own answer with its tools, leaving, a page

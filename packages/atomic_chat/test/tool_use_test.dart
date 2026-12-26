@@ -159,6 +159,52 @@ void main() {
           ['sh']);
     });
 
+    test("Gemini's signatures go back with its tool calls, others do not",
+        () async {
+      Map<String, dynamic> thought(String format, String data) => {
+            'choices': [
+              {
+                'delta': {
+                  'reasoning_details': [
+                    {
+                      'type': 'reasoning.encrypted',
+                      'format': format,
+                      'id': 'c1',
+                      'data': data,
+                    }
+                  ]
+                }
+              }
+            ]
+          };
+      final fake = _Fake([
+        () => Stream.fromIterable([
+              thought('google-gemini-v1', 'a'),
+              _call(0, id: 'c1', name: 'sh', args: '{"script":"ls"}'),
+              thought('google-gemini-v1', 'b'),
+            ]),
+        () => Stream.fromIterable([
+              thought('anthropic-claude-v1', 'c'),
+              _call(0, id: 'c2', name: 'sh', args: '{"script":"ls"}'),
+            ]),
+        () => Stream.fromIterable([_text('Done.')]),
+      ]);
+      await fake.ai().run(
+        [
+          ChatEntry.text((id: 'u', role: 'user', text: 'Go', createdAt: 0))
+        ],
+        tools: assistantTools(_Api(fake.ai())),
+      ).drain<void>();
+      final asked = [
+        for (final m in fake.requests.last)
+          if (m['role'] == 'assistant') m
+      ];
+      expect([
+        for (final d in asked[0]['reasoning_details'] as List) d['data']
+      ], ['a', 'b']);
+      expect(asked[1], isNot(contains('reasoning_details')));
+    });
+
     test('an unknown tool and a failing tool are failures the model hears of',
         () async {
       final fake = _Fake([

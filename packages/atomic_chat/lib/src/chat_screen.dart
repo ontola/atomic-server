@@ -1169,9 +1169,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   /// The answer to what was asked aloud: the same as to a typed message.
   Future<LiveAnswer> _answerSpoken(
-          List<ChatEntry> history, VoidCallback beforeSave) =>
+          List<ChatEntry> history,
+          VoidCallback beforeSave,
+          void Function(String step) onStep) =>
       _answer(history.lastWhere((m) => m.role == 'user'), history,
-          saveQuestion: false, beforeSave: beforeSave);
+          saveQuestion: false, beforeSave: beforeSave, onStep: onStep);
 
   /// Long-press on the mic: the AI settings, where the voice engine and its
   /// language are.
@@ -1766,13 +1768,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// [saveQuestion]; Regenerate and Try again ask the one already there.
   ///
   /// With [beforeSave] it was asked in a live call: the model is told so, and
-  /// [beforeSave] runs just before the answer is saved. Returns the outcome,
+  /// [beforeSave] runs just before the answer is saved, and [onStep] with the
+  /// words of each tool step, or '' when text comes. Returns the outcome,
   /// which only a call reads: that of this answer, also when a message that
   /// was [_queued] is sent after it.
   Future<LiveAnswer> _answer(ChatEntry userMessage, List<ChatEntry> asked,
       {required bool saveQuestion,
       bool steered = false,
-      VoidCallback? beforeSave}) async {
+      VoidCallback? beforeSave,
+      void Function(String step)? onStep}) async {
     final spokenTurn = beforeSave != null;
     final ai = _ai;
     if (ai == null) return const LiveAnswer(error: 'There is no AI.');
@@ -1859,6 +1863,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           switch (event) {
             case AiTextDelta(:final text):
               closing.write(text);
+              onStep?.call('');
               if (parts.isNotEmpty && parts.last is TextPart) {
                 parts.last = TextPart((parts.last as TextPart).text + text);
               } else {
@@ -1874,6 +1879,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               closing.clear();
               parts.add(part);
               _showNow(parts);
+              onStep
+                  ?.call(widget.toolLook?.call(part)?.label ?? toolLabel(part));
             case AiToolFinished(:final part):
               final at = parts.indexWhere(
                   (p) => p is ToolPart && p.toolCallId == part.toolCallId);

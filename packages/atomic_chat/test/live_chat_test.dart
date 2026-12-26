@@ -581,10 +581,13 @@ void main() {
     expect(find.text('Wanneer is mijn reis?'), findsOneWidget);
     await _pass(tester, 1000);
     expect(r.api.scripts, ['search Lisbon']);
-    expect([
-      for (final m in r.requests.first)
-        if (m['role'] == 'system') '${m['content']}'
-    ], contains(contains('live voice call')));
+    expect(
+        [
+          for (final m in r.requests.first)
+            if (m['role'] == 'system') '${m['content']}'
+        ],
+        contains(allOf(contains('live voice call'),
+            contains('as few rounds as you can'))));
     expect('${r.requests.first.last['content']}',
         contains('Wanneer is mijn reis?'));
     expect(r.socket.of('session.commentary.append').single['content'],
@@ -682,6 +685,43 @@ void main() {
     expect(r.requests, hasLength(1));
     expect([for (final (role, _) in r.api.added) role],
         ['user', 'assistant', 'user']);
+  });
+
+  testWidgets('the steps of a long answer are told to the voice',
+      (tester) async {
+    final first = StreamController<Map<String, dynamic>>();
+    final second = StreamController<Map<String, dynamic>>();
+    final r = _Rig(steps: [
+      () => first.stream,
+      () => second.stream,
+      () => Stream.fromIterable([_text('Reis')]),
+    ]);
+    await _call(tester, r);
+    r.socket.heard('Wanneer is mijn reis?', 0, 1200);
+    r.socket.delegate('d1');
+    // The screen's call goes by the real time: the person is silent by then.
+    final after = LiveCall.progressAfter;
+    addTearDown(() => LiveCall.progressAfter = after);
+    LiveCall.progressAfter = Duration.zero;
+    await _pass(tester, 1000);
+    await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 1600)));
+    List<Object?> said() => [
+          for (final e in r.socket.of('session.commentary.append')) e['content']
+        ];
+    first.add(_text('Even kijken.'));
+    first.add(_sh('search Lisbon'));
+    await _pass(tester, 100);
+    expect(said(), isEmpty, reason: 'text is not a step');
+    await first.close();
+    await _pass(tester, 100);
+    expect(said(), ['Progress, not the outcome: Look']);
+    second.add(_text('In mei.'));
+    await second.close();
+    await _pass(tester, 100);
+    expect(said().skip(1), ['In mei.']);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 11000);
   });
 
   testWidgets('a failed answer is told to the voice', (tester) async {

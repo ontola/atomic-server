@@ -78,9 +78,10 @@ class LiveCall extends ChangeNotifier {
   final void Function(ChatEntry entry) save;
 
   /// Answers the person's latest words in `history`. `beforeSave` is called
-  /// just before the answer goes in the chat. Never throws.
-  final Future<LiveAnswer> Function(
-      List<ChatEntry> history, void Function() beforeSave) answer;
+  /// just before the answer goes in the chat, `onStep` with each step it
+  /// takes, in a few words, and with '' once it writes. Never throws.
+  final Future<LiveAnswer> Function(List<ChatEntry> history,
+      void Function() beforeSave, void Function(String step) onStep) answer;
 
   final LiveAudioNotice notice;
 
@@ -94,6 +95,10 @@ class LiveCall extends ChangeNotifier {
 
   /// How long the server gets to confirm the end of the session.
   static const closeTimeout = Duration(seconds: 10);
+
+  /// Work that takes longer than this is reported on, and how often at most.
+  static Duration progressAfter = const Duration(seconds: 5);
+  static const progressEvery = Duration(seconds: 7);
 
   /// The speech model's voice.
   static const voiceName = 'marin';
@@ -135,12 +140,22 @@ class LiveCall extends ChangeNotifier {
   bool _working = false, _answering = false;
   Future<void> _worked = Future.value();
 
-  /// Transcript pieces of the person, to see when they stop coming.
+  /// The step to tell of (see [_tellStep]), of which delegation, and from
+  /// when on it may be told.
+  String _step = '', _delegation = '';
+  DateTime _tellFrom = DateTime(0);
+
+  /// Transcript pieces of the person, to see when they stop coming; when the
+  /// last came, and where on the session's timeline it ended.
   int _heard = 0;
+  DateTime _heardAt = DateTime(0);
+  int _heardEnd = 0;
   int _events = 0;
 
-  /// Perf: the last result was handed over at this time.
-  int? _resultAt;
+  /// Perf: when the session began, the last delegation came, the last result
+  /// was handed over, and the last sound ends.
+  int _startedMs = 0;
+  int? _delegatedAt, _resultAt, _soundEnd;
   bool _firstSound = true;
 
   /// Null while the call is on.
@@ -315,10 +330,19 @@ class LiveCall extends ChangeNotifier {
       _firstSound = false;
       _lap('first sound');
     }
+    final ms = _clock.elapsedMilliseconds;
+    if (_delegatedAt case final at?) {
+      _delegatedAt = null;
+      _lap('first sound ${ms - at}ms after a delegation');
+    }
     if (_resultAt case final at?) {
       _resultAt = null;
-      _lap('first sound ${_clock.elapsedMilliseconds - at}ms after a result');
+      _lap('first sound ${ms - at}ms after a result');
     }
+    if (_soundEnd case final at? when ms - at >= 1000) {
+      _lap('sound after ${ms - at}ms without');
+    }
+    _soundEnd = ms + until.difference(now).inMilliseconds;
     final spoke = _voiced;
     _voicedUntil = until;
     _lastVoice = now;
@@ -373,6 +397,7 @@ class LiveCall extends ChangeNotifier {
   void _silence() {
     audio.flush();
     _playedAt = _voicedUntil = null;
+    _soundEnd = _clock.elapsedMilliseconds;
     _drain?.cancel();
     _drain = null;
     level.value = 0;
@@ -408,9 +433,12 @@ class LiveCall extends ChangeNotifier {
         if (_started) return;
         _started = true;
         _startedAt = _now();
+        _startedMs = _clock.elapsedMilliseconds;
         _startLimit?.cancel();
         _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-          if (!_answering) _saveTurns(_transcript.takeSettled(_now()));
+          _answering
+              ? _tellStep()
+              : _saveTurns(_transcript.takeSettled(_now()));
           _changed();
         });
         _lap('session started');
@@ -426,8 +454,11 @@ class LiveCall extends ChangeNotifier {
           _play(pcm);
         }
       case 'session.input_transcript.delta':
+        final end = (event['end_ms'] as num?)?.toInt() ?? 0;
         _heard++;
-        _onSpokenOver((event['end_ms'] as num?)?.toInt() ?? 0);
+        _heardAt = _now();
+        if (end > _heardEnd) _heardEnd = end;
+        _onSpokenOver(end);
         _onTranscript('user', event);
       case 'session.output_transcript.delta':
         _onTranscript('assistant', event);
@@ -435,6 +466,7 @@ class LiveCall extends ChangeNotifier {
         final id = (event['delegation'] as Map?)?['id'];
         if (id is String && _seen.add(id)) {
           _lap('delegation');
+          _delegatedAt = _clock.elapsedMilliseconds;
           _waiting.add(id);
           if (!_working) _worked = _work();
         }
@@ -523,6 +555,37 @@ class LiveCall extends ChangeNotifier {
     });
   }
 
+  void _onStep(String step) {
+    _step = step;
+    _tellStep();
+  }
+
+  /// Has the voice model say what is being done when the work takes long,
+  /// so that the person is not left in silence. Not while someone speaks (the
+  /// clock tries again), and not when a newer request makes it out of date:
+  /// that would also take away the voice model's own "one moment" for it.
+  void _tellStep() {
+    final now = _now();
+    if (!_answering ||
+        _step.isEmpty ||
+        _waiting.isNotEmpty ||
+        _voiced ||
+        now.isBefore(_tellFrom) ||
+        now.difference(_heardAt) < const Duration(milliseconds: 1500)) {
+      return;
+    }
+    final step = spokenText(_step, maxTokens: 40);
+    _step = '';
+    if (step.isEmpty) return;
+    _tellFrom = now.add(progressEvery);
+    _append('commentary', _delegation, '$progressPrefix $step');
+    // Refused, it is not said again.
+    _sent.clear();
+    // The chat shows the step itself: what is said of it is no message.
+    _transcript.answered();
+    _lap('progress sent');
+  }
+
   Future<void> _work() async {
     _working = true;
     _changed();
@@ -543,19 +606,26 @@ class LiveCall extends ChangeNotifier {
             'The request could not be made out. Ask the person to repeat it.');
         continue;
       }
-      _answering = true;
       final at = _clock.elapsedMilliseconds;
+      _lap('the person stopped speaking ${at - _startedMs - _heardEnd}ms ago');
+      _answering = true;
+      _step = '';
+      _delegation = id;
+      _tellFrom = _now().add(progressAfter);
       LiveAnswer result;
       try {
         result = await answer(voiceHistory(history()),
-            () => _saveTurns(_transcript.takeBeforeUser()));
+            () => _saveTurns(_transcript.takeBeforeUser()), _onStep);
       } catch (e) {
         result = LiveAnswer(error: '${e.runtimeType}');
       }
       _answering = false;
       _lap('work took ${_clock.elapsedMilliseconds - at}ms');
       final spoken = spokenText(result.text);
+      if (_waiting.isEmpty) _delegatedAt = null;
       if (result.stopped) _waiting.clear();
+      // Nor is what comes next about a step any more.
+      _transcript.answered(false);
       if (result.error != null) {
         _append(
             'commentary',

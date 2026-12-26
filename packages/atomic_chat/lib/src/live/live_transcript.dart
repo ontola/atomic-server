@@ -99,10 +99,11 @@ class LiveTranscript {
   }
 
   /// An answer with its own message in the chat was handed to the voice
-  /// model: what it says next is that answer again, in other words.
-  void answered() {
+  /// model: what it says next is that answer again, in other words. With
+  /// false: what it says next is new.
+  void answered([bool inChat = true]) {
     turns.where((t) => t.role == 'assistant').lastOrNull?._closed = true;
-    _readOutNext = true;
+    _readOutNext = inChat;
     _sinceAnswer.clear();
   }
 

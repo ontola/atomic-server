@@ -1,6 +1,10 @@
 import '../chat_parts.dart';
 import 'live_transcript.dart' show roughTokens;
 
+/// How a progress update to the voice model begins; [liveInstructions] tells
+/// what it is.
+const progressPrefix = 'Progress, not the outcome:';
+
 /// What the voice model is told: who it is, how to talk, and when to have the
 /// work done ("delegate"). The headings are the ones OpenAI recommends for
 /// GPT-Live. [language] is the device's language tag, a hint only.
@@ -32,6 +36,7 @@ Do not delegate when:
 - You cannot tell what they want without a brief clarification.
 
 Delegate to the backend before giving an answer that depends on backend work.
+When you delegate, say in a few words what you will do, then wait quietly. During longer work you get updates that begin with "$progressPrefix". Say what is being done now in one short phrase, without announcing that it is an update, and do not repeat what you already said. An update is never the result and is not a reason to delegate again.
 Do not guess the result while waiting, and do not say something is done before the backend says so. If the backend reports a failure, say so plainly.
 The backend's answer is on the person's screen in full. Say its outcome in a sentence or two; do not recite lists unless asked.
 You cannot delete or send things yourself, and you never confirm on the person's behalf.''';
@@ -47,6 +52,10 @@ const voiceTurnPrompt =
     'Markdown, links or ids. Put anything more (lists, links, details) after '
     'a blank line: it is shown, not read aloud.\n'
     '- Answer in the language the person speaks.\n'
+    '- They wait in silence and every round of tool calls takes seconds, so '
+    'take as few rounds as you can: do related reads and their follow-ups in '
+    'one `sh` script, call tools that do not depend on each other together, '
+    'and answer as soon as you know enough.\n'
     '- Before you delete or overwrite something, or send, share or publish '
     'something other people will see, ask first and do nothing yet, naming '
     'exactly what it is about. Only a clear yes in the latest message is a '

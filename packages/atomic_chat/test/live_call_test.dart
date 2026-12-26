@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:atomic_chat/src/live/live_prompt.dart';
 import 'package:atomic_chat/src/live/live_transcript.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_live.dart';
@@ -25,7 +26,8 @@ class _Rig {
       audio: audio,
       history: () => chat,
       save: chat.add,
-      answer: (history, beforeSave) async {
+      answer: (history, beforeSave, onStep) async {
+        step = onStep;
         asked.add([for (final m in history) '${m.role}: ${m.text}']);
         final gate = Completer<LiveAnswer>();
         gates.add(gate);
@@ -54,7 +56,11 @@ class _Rig {
   final chat = <ChatEntry>[];
   final asked = <List<String>>[];
   final gates = <Completer<LiveAnswer>>[];
+  late void Function(String step) step;
   int connects = 0;
+
+  List<Object?> get said =>
+      [for (final e in socket.of('session.commentary.append')) e['content']];
   late final LiveCall call;
 
   List<String> get lines => [for (final m in chat) '${m.role}: ${m.text}'];
@@ -233,6 +239,134 @@ void main() {
     expect(said['content'], contains('Do not claim'));
     expect(said['content'], isNot(contains('Ik ga')));
     await r.over();
+  });
+
+  group('long work', () {
+    testWidgets('is told of now and then, and never after its result',
+        (tester) async {
+      final r = _Rig(tester);
+      await r.begin();
+      r.socket.heard('Wat staat er open?', 0, 900);
+      r.socket.delegate('d1');
+      await r.pass(600);
+      r.step('Finding [open tasks](did:ad:x)');
+      await r.pass(3000);
+      expect(r.said, isEmpty, reason: 'it may be done any moment');
+      await r.pass(3000);
+      expect(r.said, ['$progressPrefix Finding open tasks']);
+      expect(r.socket.of('session.commentary.append').single['delegation_id'],
+          'd1');
+      // Hearing it is not a message: the chat shows the step.
+      r.socket.spoke('Ik zoek je open taken.', 7000, 8000);
+      r.step('Reading a resource');
+      r.step('Searching online');
+      await r.pass(4000);
+      expect(r.said, hasLength(1));
+      await r.pass(4000);
+      expect(r.said.skip(1), ['$progressPrefix Searching online']);
+      // The same step is not told twice.
+      await r.pass(9000);
+      expect(r.said, hasLength(2));
+      // Told of at the last moment, a step gives way to the answer.
+      r.socket.sound(500);
+      await r.pass(100);
+      r.step('Reading a file');
+      r.step('');
+      await r.pass(2000);
+      r.step('Reading a file');
+      r.gates.single.complete(const LiveAnswer(text: 'Drie taken.'));
+      await r.pass(100);
+      expect(r.said.last, 'Drie taken.');
+      final count = r.said.length;
+      r.step('Too late');
+      await r.pass(9000);
+      expect(r.said, hasLength(count));
+      await r.over();
+      expect(r.lines, ['user: Wat staat er open?', 'assistant: Drie taken.']);
+    });
+
+    testWidgets('is not told of while someone speaks or a correction waits',
+        (tester) async {
+      final r = _Rig(tester);
+      await r.begin();
+      r.socket.heard('Zoek de factuur', 0, 900);
+      r.socket.delegate('d1');
+      await r.pass(5000);
+      r.socket.sound(2000);
+      await r.pass(700);
+      r.step('Searching');
+      expect(r.said, isEmpty, reason: 'the assistant is heard');
+      await r.pass(1000);
+      r.socket.heard('Nee, de offerte', 7000, 7900);
+      await r.pass(1000);
+      expect(r.said, isEmpty, reason: 'the person is heard');
+      r.socket.delegate('d2');
+      await r.pass(5000);
+      expect(r.said, isEmpty, reason: 'it is out of date');
+      r.gates[0].complete(const LiveAnswer(text: 'Factuur 12.'));
+      await r.pass(700);
+      r.gates[1].complete(const LiveAnswer(text: 'Offerte 7.'));
+      await r.pass(700);
+      expect(r.said, ['Offerte 7.']);
+      await r.over();
+    });
+
+    testWidgets('that fails after a report is still told in the chat',
+        (tester) async {
+      final r = _Rig(tester);
+      await r.begin();
+      r.socket.heard('Doe iets', 0, 900);
+      r.socket.delegate('d1');
+      await r.pass(6000);
+      r.step('Searching');
+      expect(r.said, hasLength(1));
+      // Refused, it is not sent again.
+      r.socket.error('invalid_value', '${r.socket.sent.last['event_id']}');
+      await r.pass(100);
+      expect(r.said, hasLength(1));
+      r.gates.single.complete(const LiveAnswer(error: 'Timed out.'));
+      await r.pass(100);
+      r.socket.spoke('Dat is niet gelukt.', 9000, 9900);
+      await r.pass(100);
+      await r.over();
+      expect(r.lines.last, 'assistant: Dat is niet gelukt.');
+    });
+  });
+
+  testWidgets('the log has the times of a turn, and no words', (tester) async {
+    final log = <String>[];
+    final print = debugPrint;
+    debugPrint = (line, {wrapWidth}) => log.add('$line');
+    try {
+      final r = _Rig(tester);
+      await r.begin();
+      r.socket.heard('Geheim woord', 0, 900);
+      r.socket.delegate('d1');
+      await r.pass(6000);
+      r.socket.sound(100);
+      await r.pass(200);
+      r.step('Geheime stap');
+      r.gates.single.complete(const LiveAnswer(text: 'Geheim antwoord'));
+      await r.pass(100);
+      r.socket.sound(100);
+      await r.pass(100);
+      await r.over();
+    } finally {
+      debugPrint = print;
+    }
+    for (final what in [
+      r'the person stopped speaking -?\d+ms ago',
+      r'first sound \d+ms after a delegation',
+      r'progress sent',
+      r'first sound \d+ms after a result',
+    ]) {
+      expect(log.where(RegExp(what).hasMatch), hasLength(1), reason: what);
+    }
+    expect('$log', isNot(contains(RegExp('geheim', caseSensitive: false))));
+  });
+
+  test('the voice model knows what a progress update is', () {
+    expect(liveInstructions('nl-NL'), contains('"$progressPrefix"'));
   });
 
   testWidgets('Stop in the chat ends what waits too', (tester) async {
