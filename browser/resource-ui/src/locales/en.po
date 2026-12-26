@@ -3011,14 +3011,14 @@ msgstr "Failed to save changes"
 msgid "Review Edits"
 msgstr "Review Edits"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "edit"
 msgstr[1] "edits"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "Review {0} {1}"
 
@@ -12701,6 +12701,7 @@ msgid "The model finished without writing an answer."
 msgstr "The model finished without writing an answer."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Details"
@@ -18775,6 +18776,30 @@ msgstr "Create in another drive, now {0}"
 msgid "Create in another drive"
 msgstr "Create in another drive"
 
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "This app was just changed. Reload to open it."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama could not read what the model wrote, or stopped halfway ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Trying out the app"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "It could not open."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "What you just did may not have worked."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "The model was stopped halfway, because its answer got too long."
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "You need the secret of that identity, or a device that has it."

@@ -8,6 +8,12 @@ import {
   type ProxyHost,
 } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
+import {
+  datatypeMistake,
+  OUTSIDE_APP_MESSAGE,
+  propertyMistake,
+  selectMistake,
+} from './checkAnswers.js';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { appDelivered, giveMissingAppKey } from './missingAppKey';
@@ -15,11 +21,15 @@ import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import {
+  checkResourceConstraints,
   core,
   destinationTablesFor,
   errorMessageFromResponse,
+  getEffectiveConstraint,
   signRequest,
   StoreEvents,
+  validateDatatype,
+  type AtomicValue,
 } from '@tomic/react';
 import { readSchema, schemaValue } from '@tomic/lib';
 import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
@@ -225,12 +235,17 @@ export async function handleRequest(
   await refuseInactive(store, { drive, app });
 
   switch (request.op) {
-    case 'apply':
+    case 'apply': {
       if (!changes) throw new Error('This host cannot apply changes.');
+      // The frame sends them, so they can be anything.
+      const { intents } = request as unknown as { intents: AppIntent[] };
+      if (Array.isArray(intents))
+        intents.forEach(intent => refuseNoProperty(intent?.set));
 
-      return await changes.apply(
-        (request as unknown as { intents?: unknown }).intents,
-      );
+      return await changes
+        .apply(intents)
+        .catch(e => explainRefusal(store, e, intents));
+    }
 
     case 'undo':
       if (!changes) throw new Error('This host cannot undo changes.');
@@ -430,7 +445,9 @@ export async function handleRequest(
         parent,
         isA: request.isA ?? [],
         propVals: request.propVals ?? {},
-      });
+      }).catch(e =>
+        explainRefusal(store, e, [{ isA: request.isA, set: request.propVals }]),
+      );
 
       if (!store.noServer) await refresh(store, subject, {});
       const created = await store.getResource(subject);
@@ -455,7 +472,9 @@ export async function handleRequest(
         op: 'save',
         subject,
         propVals: request.propVals ?? {},
-      });
+      }).catch(e =>
+        explainRefusal(store, e, [{ subject, set: request.propVals }]),
+      );
 
       if (removed.length) {
         await writeAsApp(store, drive, app, {
@@ -571,6 +590,80 @@ export async function handleRequest(
   }
 }
 
+/** What {@link explainRefusal} reads of a write. */
+interface AppIntent {
+  subject?: string;
+  isA?: string[];
+  set?: Record<string, unknown>;
+}
+
+/**
+ * Throws `refusal`, or something more useful when a write put a value in a
+ * column that does not take it: what to write there instead. Looked into only
+ * after a refusal, so a write that is right costs nothing extra.
+ */
+async function explainRefusal(
+  store: Store,
+  refusal: unknown,
+  writes: AppIntent[],
+): Promise<never> {
+  // The frame sends them, so they can be anything.
+  for (const write of Array.isArray(writes) ? writes : [])
+    for (const [property, value] of Object.entries(write?.set ?? {})) {
+      const message = await selectColumn(store, property, write)
+        .then(
+          async column =>
+            selectMistake(column, value) ??
+            (await valueMistake(store, property, value)),
+        )
+        .catch(() => undefined);
+      if (message) throw new Error(message);
+    }
+
+  throw refusal;
+}
+
+/** What to write in a column that is not a select, if `value` does not fit. */
+async function valueMistake(store: Store, property: string, value: unknown) {
+  const { datatype } = await store.getProperty(property);
+
+  try {
+    validateDatatype(value as AtomicValue, datatype);
+  } catch {
+    const name = (await store.getResource(property)).title;
+
+    return datatypeMistake({ name, datatype }, value);
+  }
+}
+
+async function selectColumn(store: Store, property: string, row: AppIntent) {
+  const isA = [
+    row.isA ??
+      (await store.getResource(row.subject!)).getSubjects(core.properties.isA),
+  ].flat();
+  const [column] = await Promise.all(
+    [property, ...isA].map(subject => store.getResource(subject)),
+  );
+  const { enum: options = [], maxItems } = getEffectiveConstraint(
+    store,
+    isA,
+    property,
+  );
+
+  return {
+    name: column.title,
+    single: maxItems === 1,
+    options: await Promise.all(
+      options
+        .filter(option => typeof option === 'string')
+        .map(async subject => ({
+          subject,
+          name: (await store.getResource(subject)).title,
+        })),
+    ),
+  };
+}
+
 /** One resource, as this person's store has it. What `get` answers. */
 async function readForApp(store: Store, subject: string) {
   const resource = await store.getResource(subject);
@@ -629,6 +722,14 @@ export function appChanges(
   });
 }
 
+/** The store itself keeps a value under any text, also under "undefined". */
+function refuseNoProperty(propVals: object = {}): void {
+  for (const property of Object.keys(propVals)) {
+    const mistake = propertyMistake(property);
+    if (mistake) throw new Error(mistake);
+  }
+}
+
 /**
  * Asks the server to perform a write as the app (or, in a page with no
  * server, the device's host, which holds the app's key).
@@ -649,6 +750,8 @@ async function writeAsApp(
   app: string,
   request: NativeAppWrite,
 ): Promise<{ subject: string }> {
+  refuseNoProperty(request.propVals);
+
   // No server: the device's host holds the app's key and signs the write.
   if (store.noServer) {
     return await noServerHost(store).appWrite(drive, app, request);
@@ -901,22 +1004,90 @@ async function refuseRightsOnDevice(
   }
 }
 
+/**
+ * Refuses values of another type than their property has, all of them before
+ * anything is written, as a server does. `Resource.set` checks one at a time,
+ * which left the ones before the wrong one behind: a row with only half of it.
+ */
+async function refuseInvalid(
+  store: Store,
+  propVals: NativeAppWrite['propVals'] = {},
+): Promise<void> {
+  for (const [property, value] of Object.entries(propVals)) {
+    if (value === undefined) continue;
+    // One that cannot be loaded is not checked by `set` either.
+    const found = await store.getProperty(property).catch(() => undefined);
+    if (!found) continue;
+
+    try {
+      validateDatatype(value as AtomicValue, found.datatype);
+    } catch (e) {
+      throw new Error(
+        `Error validating ${found.shortname} with value ${JSON.stringify(value)}: ${(e as Error).message}`,
+      );
+    }
+  }
+}
+
+/**
+ * Refuses values that a class of the row does not allow, such as an option its
+ * column does not have. `save` checks this too, but by then the values are in
+ * the store, which keeps them: the row was there after a reload.
+ */
+async function refuseBreakingClass(
+  store: Store,
+  { subject, isA, propVals = {} }: NativeAppWrite,
+): Promise<void> {
+  const row = subject ? await store.getResource(subject) : undefined;
+
+  const get = (property: string): unknown =>
+    property in propVals
+      ? propVals[property]
+      : property === core.properties.isA && isA
+        ? isA
+        : row?.get(property);
+  const classes = [get(core.properties.isA) ?? []].flat() as string[];
+  const known = new Map(
+    await Promise.all(
+      classes.map(
+        async each =>
+          [each, await store.getResource(each).catch(() => undefined)] as const,
+      ),
+    ),
+  );
+
+  checkResourceConstraints(
+    { subject: subject ?? '', getClasses: () => classes, get },
+    each => known.get(each) ?? store.resources.get(each),
+  );
+}
+
 /** `writeAsApp` for an unhosted drive: the store saves it into the device's database. */
 async function writeOnDevice(
   store: Store,
   request: NativeAppWrite,
 ): Promise<{ subject: string }> {
+  await refuseInvalid(store, request.propVals);
+  if (request.op === 'create' || request.op === 'save')
+    await refuseBreakingClass(store, request);
+
   if (request.op === 'create') {
     const resource = await store.newResource({
       parent: request.parent,
       isA: request.isA,
     });
 
-    for (const [property, value] of Object.entries(request.propVals ?? {})) {
-      await resource.set(property, value as never);
-    }
+    try {
+      for (const [property, value] of Object.entries(request.propVals ?? {})) {
+        await resource.set(property, value as never);
+      }
 
-    await resource.save();
+      await resource.save();
+    } catch (e) {
+      // The app hears that there is no row, so there must be none.
+      store.removeResource(resource.subject);
+      throw e;
+    }
 
     return { subject: resource.subject };
   }
@@ -1052,9 +1223,7 @@ async function refuseOutsideApp(
 ): Promise<void> {
   if (await isWithinApp(store, subject, app, drive)) return;
 
-  throw new Error(
-    'This app may only write its own data. Writing here needs rights its key does not have.',
-  );
+  throw new Error(OUTSIDE_APP_MESSAGE);
 }
 
 function required(value: string | undefined, name: string): string {

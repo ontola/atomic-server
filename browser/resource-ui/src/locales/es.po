@@ -3011,14 +3011,14 @@ msgstr "Error al guardar los cambios"
 msgid "Review Edits"
 msgstr "Revisar Ediciones"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "edición"
 msgstr[1] "ediciones"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "Revisar {0} {1}"
 
@@ -12695,6 +12695,7 @@ msgid "The model finished without writing an answer."
 msgstr "El modelo terminó sin escribir una respuesta."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detalles"
@@ -18769,6 +18770,30 @@ msgstr "Crear en otra unidad, ahora {0}"
 msgid "Create in another drive"
 msgstr "Crear en otra unidad"
 
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "Esta aplicación se acaba de cambiar. Recarga la página para abrirla."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama no pudo leer lo que escribió el modelo o se detuvo a medias ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Probando la app"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "No se pudo abrir."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "Puede que lo que acabas de hacer no haya funcionado."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "El modelo se detuvo a mitad de camino porque su respuesta era demasiado larga."
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "Necesitas el secreto de esa identidad o un dispositivo que la tenga."

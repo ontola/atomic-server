@@ -67,6 +67,15 @@ visit limits and removal. `launcher-bridge.spec.ts` checks both palettes
 with a local chat title against a date hit. `search.spec.ts` checks that
 opening a folder twice breaks a title tie across page loads.
 
+Frames in the desktop app. `desktop-frames.spec.ts` serves the built app from an
+origin that is no server, with the CSP of `desktop/tauri.conf.json`, and opens an
+app, a packaged view, a collection view and a server plugin's view of a hosted
+drive. `frameSource.test.ts`, `OpenAppGate.test.tsx` and `appFrameDocument.test.ts`
+cover which frame is chosen, the code it gets and the policy itself. The same spec
+runs a script of the assistant (`run_code`) under that CSP; `codeMode.test.ts`
+covers the rest of `run_code` in Node, without the frame. Not covered:
+the WebView of the desktop app (WebKit on macOS and Linux).
+
 Desktop refresh. `desktopDrive.test.ts` covers a local miss followed by
 host discovery, a confirmed 404 and leaving the page or switching drives.
 `taskTimer.test.ts` checks private time log queries from a team drive.
@@ -3049,7 +3058,12 @@ across browsers remain outside the injected-failure test.
 Ollama in the AI settings is enough to chat with it, with an included atomic.place
 AI present: no localhost request before the click, an installed chat model picked,
 no notice in the chat, the choice kept after a reload, and the offer to switch to
-atomic.place when Ollama does not answer. Ollama itself is mocked.
+atomic.place when Ollama does not answer. It also lets Ollama break a reply off
+twice, and goes on from there. The same for an answer that reached the limit of one
+answer, which is not asked again by itself. An edit that waits for a review leaves the input and its buttons free, on a desktop and a phone. Ollama itself is mocked (`ollama-mock.ts`).
+`ClientOnlyTransport.test.ts` runs replies on a fake Ollama stream: a step broken
+off once, twice, and after a tool call. `trimToContext.test.ts` runs a reply of 120
+steps and checks its size, its call and result pairs, and what is never left out: the question, the last step and that a script ran. `ClientOnlyTransport.test.ts` also checks the room for an answer, and the message for a model whose context is too small.
 `resolveChatModel.test.ts` covers which model is used for every combination of
 stored choice and configured providers; `ProviderPicker.test.tsx` runs the picker
 on the real settings context. The existing Vite-only Wuchale/React
@@ -3725,6 +3739,10 @@ Not covered: `ad-generate ontologies` end-to-end against a live server (no CLI t
 `server/src/mcp/app_tests.rs` runs the commands as scripts of a connection: `app create` against `lib/tests/fixtures/app-create.json` (written by `browser/lib/src/plugin-app.test.ts` from `createApp`, so the two cannot drift apart), `--fields`, a source out, changed and in again, 180 KB at once and 400 KB in parts, the verdicts of `app check` (syntax, no `view`, own mistakes with their line, a missing browser API, an endless loop, no way to the store or the network), the rights (read-only connection, a drive shared for reading or adding only, every way to name another agent, the shape `grants_only` lets through, the key never in the output) and errors from `POST /app-errors` to `app errors`, refused for who may only read the app. `browser/data-browser/src/chunks/AppPage/appErrorReporter.test.ts` covers collecting and sending; `lib/src/db/app_errors.rs` the bounds.
 
 Not covered in CI: the whole way in a browser (connect, create, open in the frame, click something that throws, read it back). It was run by hand with Playwright when this was built. The Dagger change for the shared files is untested outside CI.
+
+## Agent shell in the desktop app
+
+`a_script_for_the_page_*` in `lib/src/host/shell.rs`: only as the node's own agent, the commits come back and are announced once and queued nowhere, the refusals, and nothing outside the drives the page names. `nodeShell.test.ts` (data-browser) checks the page side with a fake `invoke`, `desktopDrive.test.ts` which drives count as shown from this computer. `browser/lib/tests/shell.integration.test.ts` runs a page without a local database against a real server that already has the script's commits: shown, not sent again, undone. Not covered: the Tauri command `run_script` itself (CI only compiles the desktop app for a release) and the whole route in the app's WebView.
 
 ## Agent shell and the `sh` MCP tool (Rust)
 
@@ -4729,6 +4747,12 @@ Cloud Vault from Flutter (December 2026, `planning/flutter-vault-backup.md`): `l
 
 Cloud Vault in the Flutter app: `packages/atomic_sync_flutter/rust/src/api/vault.rs` reconciles two stores that both have the drive, with an edit, a new resource and a deletion on one side and an unsent edit on the other. `packages/atomic_sync_flutter/test/vault_backup_test.dart` covers the service, `vault_backup_rows_test.dart` its settings rows, and `flutter/test/atomic/vault_backup_host_test.dart` when the app starts and stops it and when files may go. Not covered: a real portal, a real phone, and the native side of `isMetered`.
 
-Building an app with the assistant: `chatWork.test.ts` covers when the person is taken along (not after they navigated, not with following off), which app a new table goes under and the `building-since` renewals of a reply; `placeTable.test.ts` a table under the app, under a given parent, and a repeated request for the same table; `useAppBuilding.test.tsx` the change from building to ready and to stopped. `app-building.spec.ts` runs a scripted Ollama against a drive without a server: create the app and a second table at once, the loading screen, broken code, working code, the full-page chat that moves to the sidebar, and a reply that is stopped. A real model is not tested.
+Building an app with the assistant: `chatWork.test.ts` covers when the person is taken along (not after they navigated, not with following off), which app a new table goes under and the `building-since` renewals of a reply; `placeTable.test.ts` a table under the app, under a given parent, and a repeated request for the same table; `useAppBuilding.test.tsx` the change from building to ready and to stopped. `app-building.spec.ts` runs a scripted Ollama against a drive without a server: create the app and a second table at once, the loading screen, broken code, working code, the full-page chat that moves to the sidebar, a reply that is stopped, and a new version that opens by itself unless somebody is typing in the app (`viewClient.test.js` covers what counts as typing). A real model is not tested.
 
-The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit); `appCheck.test.ts` which errors count against the app. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does).
+Trying out an app (`try_app`): `appTry.test.ts` covers the order of steps, what counts as failed or as unknown, waiting for a text, opening again on the same store, telling a `subscribe` of a change, the time limit, Stop, and the saved rows by name; `checkDriver.test.ts` finding buttons and fields by label, typing, keys, handlers in the HTML that never run, and what cannot be done, also a moment later. `useAtomicTools.tryApp.test.tsx` covers the count of failed tries of the same code. In a real frame, `app-building.spec.ts` saves in two tables and opens again, finds an app that forgets, drags with pointer capture, with drag and drop, and over a canvas, and answers a question of chance against the clock. `checkClock.test.ts` covers the numbers that are the same in every try and the time that can be skipped. `appFrameDocument.test.ts` checks that the client loads before the app. `noServerApp.test.tsx` checks that an app may go full screen on the web and not in the desktop app; going full screen itself is not tested. Not covered: touch events, Safari and Firefox.
+
+`browser/e2e/live/` lets a real model in Ollama build apps (`pnpm test-live-ai`) and is no test: it never runs in `test-e2e` or CI. `MODEL=fake` tries the suite itself, also the case that starts from a table that is there.
+
+What the assistant's table and dashboard tools refuse before anything is made: `tableSpecErrors.test.ts` and `createDashboardFromSpec.test.ts`. A relation column to several rows: `sharedVocabulary.test.ts`.
+
+The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused and the names `getColumns` knows a column by; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit), naming those that stayed hidden or disabled, and styles for classes that no element has (once in a real frame, in `app-building.spec.ts`); `appCheck.test.ts` which errors count against the app. `useAtomicTools.appSource.test.tsx` covers the short refs a model copies into its code (`source`, both sides of `edits`), `sourceEdits.test.ts` what must stay as it is. `hostStoreSelect.test.ts` covers what an app hears that writes text in a select column, for real, that a refused write leaves no row or half a change, and that nothing is stored under a name that is no property, with a server and without; `checkBridge.test.ts` does so in the check. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, a select option included, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does). Rows of a table outside the app are made up: `checkBridge.test.ts` covers a value per datatype and the refusal to write there, `readCheckedApp.test.ts` that only a table named in the code is described and that no row of it is read. `viewClientForms.test.ts` covers `submit` in a form, and `app-building.spec.ts` both in a real frame. Not covered: such a table on a drive with a server.

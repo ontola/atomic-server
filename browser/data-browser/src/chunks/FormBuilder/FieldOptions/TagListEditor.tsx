@@ -28,7 +28,7 @@ import {
   IconButton,
   IconButtonVariant,
 } from '@tomic/ui/components/IconButton/IconButton';
-import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
+import { shortnameOf } from '@tomic/resource-ui/helpers/stringToSlug';
 import { randomItem } from '@tomic/resource-ui/helpers/randomItem';
 import { useDraftString } from '@tomic/resource-ui/helpers/useDraftString';
 import { tagColours } from '@tomic/resource-ui/components/Tag/tagColours';
@@ -180,7 +180,7 @@ export async function createOptionTag(
     propVals: {
       // `shortname` is the slug the Tag class requires; `name` keeps the label
       // verbatim. `useTitle` prefers `name`, so tags render as written.
-      [core.properties.shortname]: stringToSlug(label),
+      [core.properties.shortname]: shortnameOf(label),
       [core.properties.name]: label,
       [dataBrowser.properties.color]: randomItem(tagColours),
     },
@@ -216,7 +216,7 @@ function OptionLabelInput({
   const commit = useCallback(
     (value: string) => {
       setName(value);
-      setShortname(stringToSlug(value));
+      setShortname(shortnameOf(value));
     },
     [setName, setShortname],
   );

@@ -8,7 +8,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { buildTableFromSpec, type TableSpec } from './createTableFromSpec.js';
-import { defaultViewName, resolveView } from './tableOps.js';
+import { addTableColumns, defaultViewName, resolveView } from './tableOps.js';
 
 const { tableViews, tableDefaultView, viewKind } = dataBrowser.properties;
 
@@ -101,6 +101,21 @@ describe('a table spec with a mistake in it', () => {
     expect(destroyed.includes(dataBrowser.classes.table)).toBe(gone);
     if (onTable) expect(onTable).toHaveBeenCalledOnce();
     if (onTable) expect(destroyed).toEqual([]);
+  });
+
+  it('says which columns can hold several values', async () => {
+    const columns = [{ name: 'Gasten', type: 'text', multiple: true }] as const;
+    const message =
+      'Column "Gasten" (text) can\'t hold several values. Only a select or a relation column can: use one of those, or a table of its own';
+
+    expect(await failure({ columns: [...columns] })).toContain(message);
+    await expect(
+      addTableColumns({} as Store, {
+        table: {} as Resource,
+        tableClass: {} as Resource,
+        columns: [...columns],
+      }),
+    ).rejects.toThrow(message);
   });
 
   it('finds no mistake in one without', async () => {

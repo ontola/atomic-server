@@ -9,6 +9,8 @@ const renders = {
   left: 0,
   unsure: [],
   said: [],
+  hidden: [],
+  disabled: [],
 };
 
 /**
@@ -29,7 +31,7 @@ describe('appCheckReport', () => {
     expect(report.ran).toBe('ok');
     expect(report.shows).toBe('Schaak Opslaan');
     expect(report.checked).toContain('pressing 2 buttons once threw nothing');
-    expect(report.checked).toContain('for you to judge');
+    expect(report.checked).toContain('with try_app');
     expect(report.mustFix).toBeUndefined();
   });
 
@@ -39,6 +41,45 @@ describe('appCheckReport', () => {
     expect(report.ran).toBe('ok');
     expect(report.couldNotTell).toContain('Pressing "Kaart"');
     expect(report.mustFix).toBeUndefined();
+  });
+
+  it('says that rows were made up, and what was not saved, as notes', () => {
+    const report = appCheckReport({
+      ...renders,
+      madeUp: ['Mijn planten'],
+      unsaved: ['"Basis" of "Soep"'],
+    });
+
+    expect(report.ran).toBe('ok');
+    expect(report.madeUp).toContain('rows of "Mijn planten" are made up');
+    expect(report.notSaved).toContain('not saved: "Basis" of "Soep"');
+    expect(report.mustFix).toBeUndefined();
+    expect(
+      appCheckReport({ verdict: 'broken', message: 'x', madeUp: ['P'] }).madeUp,
+    ).toBeTruthy();
+  });
+
+  it('passes on why the app may look bare, as a note', () => {
+    const report = appCheckReport({ ...renders, style: 'No class is set.' });
+
+    expect(report.ran).toBe('ok');
+    expect(report.style).toBe('No class is set.');
+    expect(report.mustFix).toBeUndefined();
+  });
+
+  it('names buttons that could not be pressed, as a note', () => {
+    const report = appCheckReport({
+      ...renders,
+      hidden: ['"Bewaar partij"'],
+      disabled: ['"Opslaan"', '"Terug"'],
+    });
+
+    expect(report.ran).toBe('ok');
+    expect(report.mustFix).toBeUndefined();
+    expect(report.notPressed).toMatch(
+      /^Never shown: "Bewaar partij"\. Always disabled: "Opslaan", "Terug"\. That may be right: use try_app/,
+    );
+    expect(appCheckReport(renders).notPressed).toBeUndefined();
   });
 
   it('says which button broke, and asks for a small fix', () => {
