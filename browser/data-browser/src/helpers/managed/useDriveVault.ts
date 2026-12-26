@@ -1,6 +1,6 @@
 import { driveDisplayMetadata } from './driveDisplayMetadata';
 import { useCallback, useEffect, useState } from 'react';
-import { useStore, type Store } from '@tomic/react';
+import { pageDatabaseOf, useStore, type Store } from '@tomic/react';
 import {
   embeddedNodeHasDrive,
   keepUnhostedRestoreLocal,
@@ -93,7 +93,7 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
     // has the ClientDb; the desktop and Android apps have the embedded node and
     // deliberately no ClientDb, since a second copy of the same drive is the
     // thing that arrangement exists to avoid. Both reach the same Rust.
-    db: isRunningInTauri() ? nodeVault : (store.getClientDb() ?? null),
+    db: isRunningInTauri() ? nodeVault : (pageDatabaseOf(store) ?? null),
     keys,
     driveSubject,
     agentSubject: agent?.subject ?? null,

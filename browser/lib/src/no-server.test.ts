@@ -5,7 +5,6 @@ import {
   NativeCryptoProvider,
   type NativeChannel,
 } from './client-db.native.js';
-import type { ClientDbWorker } from './client-db.js';
 import { isNotFound, NOT_IN_HOST_STORE_MESSAGE } from './error.js';
 import { createApp } from './plugin-app.js';
 import { core } from './ontologies/core.js';
@@ -74,7 +73,7 @@ async function embeddedPage(opts: { noServer: boolean; agent?: Agent }) {
     agent: opts.agent ?? new Agent(new NativeCryptoProvider(channel), AGENT),
     commitTransport: db.commitTransport,
   });
-  store.setClientDb(db as unknown as ClientDbWorker);
+  store.setClientDb(db);
   await db.waitForInit();
   const fetch = vi.fn(async () => {
     throw new Error('test: no network in the embed');
@@ -244,7 +243,7 @@ describe('a document read before Loro has loaded', () => {
       agent: new Agent(new NativeCryptoProvider(channel), AGENT),
       commitTransport: db.commitTransport,
     });
-    store.setClientDb(db as unknown as ClientDbWorker);
+    store.setClientDb(db);
     await db.waitForInit();
 
     // The page's lazy `loro-crdt` import has not landed yet.

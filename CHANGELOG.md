@@ -7,6 +7,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: when you choose a profile picture, or add photos to an AI chat, you now get the photo picker of your phone. On Android it also shows your Google Photos. For a profile picture you can still choose a file instead.
+- Flutter app: on your profile you can now tap the round picture itself to add or change your photo. Before, only the button below it worked.
+- Flutter app: a new profile picture no longer shows up between the pages of your drive. It is still kept there, so it syncs and is backed up. A picture you already had goes out of the list the next time you save your profile. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
+- Android app: you can choose images and files in documents, covers and forms. The button did nothing before.
+- Flutter app: uploading an image or file in a document, as a cover or in a form works again. Every upload failed with "blake3Hash is not a function". The file also syncs to your other devices without a link to a server that does not exist.
+
 ## [v0.42.5] - 2026-12-26
 
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.

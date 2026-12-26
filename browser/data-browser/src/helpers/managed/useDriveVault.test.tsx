@@ -25,7 +25,10 @@ const store = {
   getServerUrl: () => 'https://node1.example',
 };
 
-vi.mock('@tomic/react', () => ({ useStore: () => store }));
+vi.mock('@tomic/react', () => ({
+  useStore: () => store,
+  pageDatabaseOf: () => undefined,
+}));
 const vaultInputs = vi.hoisted(() => ({
   last: undefined as
     | { driveReadable?: (d: string) => Promise<boolean> }

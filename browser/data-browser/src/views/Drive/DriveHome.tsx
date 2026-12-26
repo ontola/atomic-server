@@ -321,7 +321,7 @@ export function ActivityFeed({
         continue;
       }
 
-      // AI chats, agent notes and installed plugins are reached elsewhere.
+      // AI chats, agent notes, profile pictures and installed plugins are reached elsewhere.
       if (
         packages.has(canonicalizeScheme(subject)) ||
         isHiddenFromChildLists(
