@@ -1490,7 +1490,12 @@ async fn an_unsigned_removal_stays_on_the_device_that_made_it() {
         .await
         .unwrap();
 
-    sync_b_from_a(&pair).await;
+    // Every time: there is nothing to exchange, and that is no failure.
+    for _ in 0..2 {
+        let outcome = sync_b_from_a_outcome(&pair).await;
+        assert!(outcome.in_sync, "A does not name the page");
+        assert_eq!((outcome.count, outcome.pushed), (0, 0));
+    }
     assert!(pair.db_b.has_resource_locally(&page));
     assert!(!crate::sync::tombstones::is_tombstoned(&pair.db_b, &page));
 }
@@ -1516,7 +1521,19 @@ async fn what_a_device_still_holds_is_not_called_deleted() {
 
     let theirs = [&held, &gone].map(|s| (s.clone(), vec![0, 1])).into();
     let agent = crate::agents::ForAgent::AgentSubject(agent.subject);
-    let frames = engine::handle_sync_vv(&drive, "", &["1".into()], &theirs, &db, &agent).await;
+    let wire = engine::WireScheme::CANONICAL.with_unsigned_removals();
+    let frames = engine::handle_sync_vv_filtered(
+        &drive,
+        "",
+        &["1".into()],
+        &theirs,
+        None,
+        &db,
+        &agent,
+        wire,
+        false,
+    )
+    .await;
     let diff = protocol::decode_sync_diff(&frames[0][1..]).unwrap();
     assert_eq!(diff.remove, [gone]);
 }

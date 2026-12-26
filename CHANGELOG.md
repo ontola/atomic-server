@@ -7,11 +7,31 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search in the web and desktop app puts matching drives near the top, and choosing one switches to it. See the [browser changelog](browser/CHANGELOG.md).
+- My tasks names the drive before the project, also in the search of the Flutter app: "Work · Project tasks · 1/2 · Today". A long drive name is cut off, so the project stays in view.
+- Long task lists open faster, in My tasks and in the task list of a table: the first 50 tasks show at once and the rest follow as you scroll.
+- Flutter app: My tasks shows all your open tasks, also when more than 1,000 tasks were ever assigned to you. Done ones counted too, so an open one could be missing. `atomic_lib`: `host::tasks::MY_TASKS_LIMIT` is gone.
+- Desktop app: things you deleted stay in the Trash when the copy on your computer and the one on the server are merged. They came back when each copy had made its own Trash. Things that came back this way go into the Trash again the next time you open the drive.
+- Desktop app: a drive on your computer no longer opens as an old copy from a server that does not host it any more. Newer items seemed gone. See the [browser changelog](browser/CHANGELOG.md).
+- Desktop app: Messages shows your conversations from every server that keeps your drives, whatever drive is open. See the [browser changelog](browser/CHANGELOG.md).
+- Desktop app: a notification about something in another drive opens it, also when that drive is on another server than the open one. See the [browser changelog](browser/CHANGELOG.md).
+- Messages says so when your conversations could not be loaded, instead of "No messages yet.". See the [browser changelog](browser/CHANGELOG.md).
+- My tasks no longer brings back a task from a folder in the Trash. See the [browser changelog](browser/CHANGELOG.md).
+- Flutter app on iPhone: a debug build is a separate app, "atomic.place (debug)", next to the store version, as on Android.
+- Flutter app: the list of the + button has New task. It opens My tasks with the form for a new task.
+- Flutter app: the keyboard always comes up with search and goes away when you leave it. From the second search on it closed again right after it came up.
+- Flutter app: with the list of the + button open on the home screen, Android's Back closes the list instead of leaving the app.
+- Flutter app: with the phone held sideways, a text field you tap no longer ends up behind the keyboard, and holding the + button no longer picks the row that opens under your finger.
+- Flutter app: when you choose a profile picture, or add photos to an AI chat, you now get the photo picker of your phone. On Android it also shows your Google Photos. For a profile picture you can still choose a file instead.
+- Flutter app: on your profile you can now tap the round picture itself to add or change your photo. Before, only the button below it worked.
+- Flutter app: a new profile picture no longer shows up between the pages of your drive. It is still kept there, so it syncs and is backed up. A picture you already had goes out of the list the next time you save your profile. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
+- Android app: you can choose images and files in documents, covers and forms. The button did nothing before.
+- Flutter app: uploading an image or file in a document, as a cover or in a form works again. Every upload failed with "blake3Hash is not a function". The file also syncs to your other devices without a link to a server that does not exist.
 - **AI voice** in the Flutter app is a live voice call: you and the assistant can talk at the same time, you can interrupt it, and it works on your data with the same tools and rights as in the chat. What was said stays in the chat. When something takes longer, it says what it is doing. The call goes on with the screen off (not yet in the Google Play version: there the screen stays on, and leaving the app ends the call), and it says beforehand what it costs and where your voice goes; once you have called, choosing AI voice starts the call at once. It needs an account with live voice, or your own OpenRouter key; without that the chat says so, and you type or dictate your message. The old voice chat, which took turns and read the answers aloud, is gone.
 
 - Watch app: **Next week** puts a task without a date off to 7 days from today. It used to be the coming Monday, so on a Saturday it was only two days away. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
 
-- Notifications no longer show a long id such as `atomic:agent:...`, also the ones you already have. Someone without a name is now "Someone" and a page without a name "an item". In the Flutter app, the line above Notifications on the Home is easier to see.
+- Notifications no longer show a long id such as `atomic:agent:...`, also the ones you already have. Someone without a name is now "Someone" and a page without a name "an item". In the Flutter app, the line above Notifications on the Home is easier to see, and My tasks there says "Could not load all tasks" instead of a technical error.
 
 - The sidebar and the Sync settings always agree on whether you are signed in to your account, and signing in no longer asks for the secret this app is already open with. See the [browser changelog](browser/CHANGELOG.md).
 - Signing out asks first when your account has no backup of your secret. See the [browser changelog](browser/CHANGELOG.md).
@@ -50,6 +70,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: the first task in a new drive shows up much sooner, and is no longer lost when you close the app right after typing it.
 - Desktop and Flutter apps: signing in on a device keeps the history of your profile, and right after Get started your profile is no longer refused once before it is saved.
 - Flutter app: an app such as Atomic Education opens again on a phone that holds only part of its drive. It said "This app has no entry point". What is missing is now looked up on the server of the drive, and when that fails, the page says why and has a **Retry** button.
+- Sync between devices: a device no longer tells your other devices to remove something when nobody signed the deletion, for example old chat messages it packed together. Devices with version 0.42.3 or older removed their own copy because of it.
+- Sync between devices: when another device does not have a drive, or does not share it with you, the app waits longer each time before it asks that device again (from 30 seconds up to 15 minutes). It asked every 25 seconds. Syncing yourself still asks right away, and so does coming back to the mobile app.
 
 - Plugins: a schedule or trigger runs the code you approved when you turned it on. When the code or schemas change, it waits until you approve them on the plugin page. Existing schedules and triggers keep working: the code of their first run after this update counts as approved.
 - Plugins: a draft reads only its own drive and what is public. An installed app runs only the version that is installed, and requests to outside services need a release that the plugin uses.

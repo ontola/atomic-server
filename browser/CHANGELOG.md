@@ -10,14 +10,30 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 - Websites: **Publish** puts your website online in one click and then shows its link, to copy, open or scan. **Online** shows that link again, and **Update** appears when you changed something. In a drive without a server, or on a server that cannot publish websites, **Publish** explains what is needed. **Versions** shows dates instead of numbers. **Prepare release**, **Show release** and **View site** are gone; **Download website** downloads what you see now.
 
+- Searching (⌘K, or the search window of the desktop app) puts your other drives near the top when their name matches, and choosing one switches to that drive. Before, it only opened the drive's page and you stayed in the drive you were in. Drives that are not loaded on this device are found by name too.
+- My tasks names the drive before the project under each task. On a phone a long drive name is cut off, so the project stays in view.
+- Long task lists open faster, in My tasks and in the task list of a table: the first 50 tasks show at once and the rest follow as you scroll.
+- Desktop app: a drive that is on this computer opens from this computer, unless your account or the list of shared drives says that a server hosts it. The app could open an old copy instead, on a server that once had the drive, and go back to that copy after every restart. What you made since was then missing.
+- Desktop app: Messages shows your conversations from every server that keeps your drives, whatever drive is open. It only asked the server of the open drive, so with a drive on your own computer open the list could be empty. You can also read and answer those conversations without opening another drive first. A server that is down does not hide what the others have.
+- Desktop app: a notification about something in another drive than the open one opens it, also when that drive is on another server. It said that the page could not be found. Chats and comments there show their messages.
+- Messages keeps the conversations of a server that cannot be reached for a moment. When none could be loaded, it says so and offers a retry, instead of "No messages yet.".
+- My tasks no longer brings back a task that is deeper inside the Trash, such as in a deleted folder, when that task changes.
+- A profile picture that somebody chose in the native app no longer shows up in the sidebar, on the drive page and between the files you can pick. When you upload an image for a document, cover, form or canvas, your device now only offers images.
+- Uploading an image or file works again in the pages of the native app.
+- A dialog stays open when you close the file chooser of your device without picking a file. The whole dialog used to close.
+- The form for an image in a document fits on a phone. The caption, the alt text and part of the text flow fell off the screen.
+- Pictures and files that were added on a phone without a server now load from your own server when they are not on this device. Some of them made the page crash or stayed empty. An image in a table cell also shows in a drive without a server.
+- `@tomic/lib`: `store.getClientDb()` returns a `StoreDatabase`. Methods that only the database in the browser has, such as `exportCsv` and `vaultExport`, are optional on it. `pageDatabaseOf(store)` gives you the full `ClientDbWorker`. `resolveDownloadUrl` turns the `downloadURL` of a File into an address you can load.
+- Comments you open right after following a link stay open. The panel could close by itself a second later, with the reply you were typing.
 - **Assign to me** is now also next to the Assignees of an opened task, and above its comments when only someone else is assigned. One click adds you. The button in the property table has the same name; it was called "Assign me".
 - **Next week** as a due date is 7 days from today. It used to be the coming Monday, so on a Saturday it was only two days away. If you use Next week as the default for new tasks, that changes too.
 - Enter picks the highlighted option of the `/` and `@` menus on a checklist item in a document. It started a new item instead. Typing `/as` now lists Assign before Task List, and the menu has **Assign to me**.
 - An assigned checklist item in a document has a button that opens the task itself, with its due date, assignees and details. The task page links back to the item.
 - Cmd/Ctrl+Z brings back an assignment you removed from a checklist item, with the same people, due date and done state. The removed task is kept in the Trash instead of deleted.
+- My tasks also shows tasks this device still has to send to the server. Right after a page load it could say there were none.
 - The people in the Assign window have a focus outline that is no longer cut off, and it only shows when you use the keyboard.
 
-- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known.
+- Notifications in the sidebar look like the other rows there: one line, with the same height and colors. They say "Someone" or "an item" instead of a long id such as `atomic:agent:...` when a name is not known. My tasks in the sidebar no longer shows the large box about drives that could not be loaded; that box is on the My tasks page.
 
 - Whether you are signed in to your account now reads the same everywhere: in the sidebar, your profile, the settings and Sync & devices. An account this device knows but is not signed in to says **Sign in again**. When the account service cannot be reached, the app says that instead of "Not signed in".
 - **Sign in** first tries the secret this app is already open with, so there is often nothing to fill in. When no account recognises that secret, the app says so and offers the other ways to sign in, without asking for the same secret again. A secret that could not be checked no longer gets the message that it belongs to no account.

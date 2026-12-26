@@ -152,10 +152,12 @@ export {
   NativeClientDb,
   NativeCryptoProvider,
   nativeHostOf,
+  pageDatabaseOf,
   type NativeAppAgent,
   type NativeAppWrite,
   type NativeChannel,
   type NativeLookup,
+  type StoreDatabase,
 } from './client-db.native.js';
 export {
   getIndexMigration,

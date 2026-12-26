@@ -115,6 +115,18 @@ pub async fn merge_drive_with_host(
     exchange_drive(store, drive, host_ws_url, &rights, auth, true).await
 }
 
+/// Whether the drive itself lets `agent` edit it. A node's own agent may do
+/// everything on that node, which says nothing about the host.
+async fn may_write(store: &Db, drive: &str, agent: &ForAgent) -> bool {
+    let store = store.with_own_agent(None);
+    match store.get_resource(&drive.into()).await {
+        Ok(root) => crate::hierarchy::check_write(&store, &root, agent)
+            .await
+            .is_ok(),
+        Err(_) => false,
+    }
+}
+
 /// Only send items of the drive itself: `export_as` may read more than that.
 async fn only_of_drive(store: &Db, drive: &str, mut asked: Vec<String>) -> Vec<String> {
     let of_drive = engine::collect_drive_subjects(store, &drive.into()).await;
@@ -165,7 +177,20 @@ async fn exchange_drive(
     )
     .await?;
 
-    if sent == 0 && (outcome.in_sync || take) {
+    // Only after round 1 do we know which Trash the drive points at. Round 2
+    // sends the move to the host, which only takes it from someone who may edit.
+    let folded = if take && may_write(store, drive, export_as).await {
+        crate::trash::fold_duplicate_trash_folders(store, drive)
+            .await
+            .unwrap_or_else(|e| {
+                tracing::warn!("Could not join the Trash folders of {drive}: {e}");
+                0
+            })
+    } else {
+        0
+    };
+
+    if sent == 0 && folded == 0 && (outcome.in_sync || take) {
         // We sent nothing that a second probe could verify.
         return Ok(outcome);
     }

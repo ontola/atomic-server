@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
   core,
+  dataBrowser,
   taskSchema,
   unknownSubject,
   useArray,
@@ -17,6 +18,10 @@ import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 import { Chip, DueDateChip, Remove } from '../../../components/DueDateChip';
 import { openAssignDialog } from '../../../components/Assign/assignDialogState';
 import { dueDateKey } from '../../../helpers/tasks/myTasks';
+import {
+  followDocItem,
+  isRestoringDocTask,
+} from '../../../helpers/tasks/docTask';
 import { setDueDate } from '../../../helpers/tasks/commentTask';
 import { onboardingTaskId } from '../../../helpers/tasks/onboardingBoard';
 import { useTaskLink } from '../../../components/MyTasks/useTaskLink';
@@ -67,6 +72,18 @@ export function DocTaskChip({
     seen.current = checked;
     setDocTaskChecked(editor, task, checked);
   }, [ready, checked, editor, task]);
+
+  const inTrash = !!resource.get(dataBrowser.properties.trashedFrom);
+
+  useEffect(() => {
+    // The page was left between undo and the task's way back. A task that is
+    // in the Trash for another reason stays there.
+    if (!ready || !canWrite || !inTrash || !isRestoringDocTask(task)) return;
+
+    followDocItem(store, task, true).catch(error =>
+      store.notifyError(error as Error),
+    );
+  }, [ready, canWrite, inTrash, store, task]);
 
   // Not "Nobody" while the task is still being read.
   if (!ready) return null;

@@ -5,6 +5,7 @@ import {
   blobHashHex,
   blobSubjectFromDownloadUrl,
   isBlobSubject,
+  resolveDownloadUrl,
   type Store,
 } from '@tomic/lib';
 import { optimizeWebsiteImage } from './optimizeWebsiteImage';
@@ -16,7 +17,7 @@ const BLOB = 'https://atomicdata.dev/properties/blob';
 async function readBytes(
   store: Store,
   blob: unknown,
-  url: unknown,
+  downloadUrl: unknown,
 ): Promise<Uint8Array> {
   const hash =
     typeof blob === 'string' && isBlobSubject(blob)
@@ -30,7 +31,9 @@ async function readBytes(
     return local;
   }
 
-  if (typeof url !== 'string' || !/^https?:\/\//.test(url))
+  const url =
+    typeof downloadUrl === 'string' && resolveDownloadUrl(store, downloadUrl);
+  if (!url || !/^https?:\/\//.test(url))
     throw new Error(
       'Selected image bytes are unavailable. Reconnect and try again.',
     );

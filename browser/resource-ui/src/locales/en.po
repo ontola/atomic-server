@@ -19154,3 +19154,19 @@ msgstr "With a Cloud Server your website stays online, also when your laptop is 
 #: ../data-browser/src/chunks/Website/starterWebsite.ts
 msgid "Click Edit to change this text."
 msgstr "Click Edit to change this text."
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "Could not load all tasks"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "Couldn’t load your messages"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "Couldn’t read them from the server. Check your connection and try again."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Switch to this drive"

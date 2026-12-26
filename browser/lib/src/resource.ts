@@ -4707,7 +4707,7 @@ export class Resource<C extends OptionalClass = any> {
       console.info(
         '[persistToClientDb] waiting for the local database to finish opening',
       );
-      await opening.whenOpen(LOCAL_COPY_OPEN_WAIT_MS);
+      await opening.whenOpen?.(LOCAL_COPY_OPEN_WAIT_MS);
     }
 
     if (this.store.getAgent()?.subject !== identity) {

@@ -19,6 +19,10 @@ instead of merging it, so a change to the main window (title, size, resizing)
 has to go in both files. Tauri rejects unknown keys in its config, so this note
 cannot live next to the array.
 
+The same goes for a test build with its own `--config` file: name it with
+`productName` and leave `windows` out. An override that only sets a title drops
+the overlay title bar, and macOS then shows a second header above the app's own.
+
 Desktop release for Atomic-Server.
 [Tauri] takes care of native installers, app icons, system tray icons, menu items, self-update ([issue](https://github.com/ontola/atomic-server/issues/158)) and more.
 

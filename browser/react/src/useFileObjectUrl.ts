@@ -5,6 +5,7 @@ import {
   allowedLocalNetworkOrigins,
   localNetworkSafeUrl,
   onLocalNetworkChange,
+  resolveDownloadUrl,
   server,
   type Resource,
 } from '@tomic/lib';
@@ -118,7 +119,10 @@ export function useBlobObjectUrl(
     allowedLocalNetworkOrigins,
     allowedLocalNetworkOrigins,
   );
-  const fallbackUrl = localNetworkSafeUrl(networkUrl, store.getServerUrl?.());
+  const fallbackUrl = localNetworkSafeUrl(
+    networkUrl && resolveDownloadUrl(store, networkUrl),
+    store.getServerUrl?.(),
+  );
   const clientDb = store.getClientDb?.();
   // The same bytes with a different type are a different object URL.
   const cacheKey = blobDid ? `${blobDid}|${mimetype ?? ''}` : undefined;

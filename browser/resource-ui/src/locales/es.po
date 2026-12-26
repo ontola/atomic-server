@@ -19148,3 +19148,19 @@ msgstr "Con un servidor en la nube, tu sitio web sigue en línea aunque tu port�
 #: ../data-browser/src/chunks/Website/starterWebsite.ts
 msgid "Click Edit to change this text."
 msgstr "Haz clic en Editar para cambiar este texto."
+#: ../data-browser/src/components/SideBar/TasksPanel.tsx
+msgid "Could not load all tasks"
+msgstr "No se pudieron cargar todas las tareas"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t load your messages"
+msgstr "No se pudieron cargar tus mensajes"
+
+#: ../data-browser/src/helpers/conversations/useConversations.ts
+msgid "Couldn’t read them from the server. Check your connection and try again."
+msgstr "No se pudieron leer del servidor. Comprueba tu conexión e inténtalo de nuevo."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Cambiar a esta unidad"

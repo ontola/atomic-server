@@ -27,6 +27,7 @@ import {
   type TaskScope,
 } from '../../hooks/useMyTasks';
 import { isAssignedTo } from '../../helpers/tasks/myTasks';
+import { loadedAncestors } from '../../helpers/tasks/loadedAncestors';
 import { parentTask, sharedClass } from '../../helpers/tasks/subtasks';
 import { onboardingTaskId } from '../../helpers/tasks/onboardingBoard';
 import { useTaskSearch } from './useTaskSearch';
@@ -289,13 +290,21 @@ function useParents(
       for (const [subject, parent, drive] of children) {
         const child = store.resources.get(store.normalizeSubject(subject));
         if (!parent || !child) continue;
-        read(parent, drive ?? undefined);
+
+        // Any of them can go to the Trash, with everything in it.
+        for (const { subject: above } of loadedAncestors(
+          store,
+          child,
+          drive ?? undefined,
+        ))
+          read(above, drive ?? undefined);
+
         const row = sharedClass(store, child);
         if (row) read(row);
         const task = parentTask(store, child);
         const gone =
           store.isDestroyed(parent) ||
-          store.isTrashed(parent, drive ?? undefined);
+          store.isTrashed(parent, drive ?? undefined, { deep: true });
         if (task || gone) next.set(subject, { task, gone });
       }
 

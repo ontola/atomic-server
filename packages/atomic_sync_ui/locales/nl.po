@@ -7,6 +7,17 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../../flutter/lib/assistant/photo_picker.dart
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Photo library"
+msgstr "Fotobibliotheek"
+
+#: ../../../flutter/lib/assistant/photo_picker.dart
+#: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "File"
+msgstr "Bestand"
+
 #: ../../../flutter/lib/atomic/atomic_client.dart
 msgid "Received {received}, sent {sent}"
 msgstr "{received} ontvangen, {sent} verstuurd"
@@ -382,18 +393,18 @@ msgid "Close the app"
 msgstr "App sluiten"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-#: ../../atomic_chat/lib/src/presence_facepile.dart
-msgid "Profile"
-msgstr "Profiel"
-
-#: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Foto wijzigen"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Add photo"
 msgstr "Foto toevoegen"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Profile"
+msgstr "Profiel"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Remove photo"
@@ -1006,6 +1017,10 @@ msgid "New chat room"
 msgstr "Nieuwe chatroom"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New task"
+msgstr "Nieuwe taak"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "AI voice"
 msgstr "AI-gesprek"
 
@@ -1112,17 +1127,8 @@ msgid "The included AI reads text only"
 msgstr "De inbegrepen AI leest alleen tekst"
 
 #: ../../atomic_chat/lib/src/attachments.dart
-msgid "Photo library"
-msgstr "Fotobibliotheek"
-
-#: ../../atomic_chat/lib/src/attachments.dart
 msgid "Camera"
 msgstr "Camera"
-
-#: ../../atomic_chat/lib/src/attachments.dart
-#: ../../atomic_chat/lib/src/resource_row.dart
-msgid "File"
-msgstr "Bestand"
 
 #: ../../atomic_chat/lib/src/attachments.dart
 msgid "From my drive"
@@ -1467,6 +1473,10 @@ msgstr "Subtaak toevoegen"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No open tasks assigned to you"
 msgstr "Er zijn geen open taken aan jou toegewezen"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not load all tasks"
+msgstr "Niet alle taken konden worden geladen"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart

@@ -16,10 +16,12 @@ import 'package:atomic_chat/atomic_chat.dart'
         ChatsScreen,
         ToastController,
         ToastHost,
-        defaultAttachmentPicker;
+        defaultAttachmentPicker,
+        defaultPageFilePicker;
 import 'languages.dart';
 import 'assistant/atomic_assistant_api.dart';
 import 'assistant/file_attachment_picker.dart';
+import 'assistant/photo_picker.dart';
 import 'atomic/account_store.dart';
 import 'atomic/accounts.dart';
 import 'atomic/bridge_peer_link_backend.dart';
@@ -89,6 +91,7 @@ void main() async {
     openDb: _openDb,
     startApp: () {
       defaultAttachmentPicker = const FileSelectorAttachmentPicker();
+      defaultPageFilePicker = pickFilesForPage;
       PeerSyncHost.instance.backend = const BridgePeerLinkBackend();
       _runAtomicApp();
     },
