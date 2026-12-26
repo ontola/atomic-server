@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- A link in a text to another resource, such as `[Plan](atomic:…)`, opens that resource. The editor now lets you make such a link and keeps it when you edit the text; before, it refused `atomic:` and `did:ad:` links, and shown they led nowhere. (#3275)
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.
 
 - Tables made in a shared drive keep their columns and options on other people's devices. Tables that were made without them get them at the next sync, once both devices have this version. Restoring a drive from Cloud Vault brings them back too.
