@@ -3553,6 +3553,16 @@ through their real entry points. Packaged installation uses the bundled fixture
 and real server; its unrelated SaaS `/api/me` probe is explicitly stubbed to the
 supported 204 no-account response.
 
+What a drive app may read: `appReads.test.ts` runs each read of the host store
+(get, getMany, file, Markdown, query, search, data) on something in another drive,
+hosted and not, with a person who refuses, allows and takes it back, and checks
+that an app cannot widen its reach by its own table setting, links or agent, that
+one question covers a table, and that a person who refuses is left alone.
+`AppFrameReads.test.tsx` has the dialog in an open frame, two questions in a row and
+a subscription that ends when the permission does. `app-read-access.spec.ts` does it with a real
+app in the browser. Not covered: a permission taken back in another tab, and an
+app whose Installation names an agent in a drive without a server.
+
 `viewPolicy.test.ts` covers host-selected scopes, inherited public/agent grants,
 deep packaged ancestry, bounded app writes, cycles and unavailable ancestors.
 `viewSession.test.ts` checks canonical resource/error replies. The actual packaged

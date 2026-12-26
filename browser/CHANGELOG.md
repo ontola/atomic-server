@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Apps read only their own data unless you allow more. An app on a tab also reads the table of that tab. When it needs something else, you are asked first, about one table or page and everything in it. What you allowed is under "What it can read" in the menu of the app, where you can take it back.
+- For app authors: `store.query` and `store.search` leave out what the app may not read, a refused read has the code `forbidden`, and `store.callExport` first asks the person to let the app read the drive. See the docs on custom views.
+
 - Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
 
 - The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.
@@ -46,6 +49,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - `@tomic/lib`: `setShellRunner` lets an app without a local database run `runShell` scripts on its server.
 
 - Desktop: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. The same goes for a web app that is connected to a server on another address. In such a frame a view shows images and fonts it has in its code or gets from the app, not ones it links to on the server.
+
 - The assistant tries out an app it made the way you would use it: it presses buttons, fills in fields, types keys, drags, looks for a text and opens the app again to see whether what it saved is still there. It also sees which rows were saved. It can let time pass at once, for an app with a timer, and an app that asks random questions asks the same ones in every try, so it can answer them. Before, it only knew that no button gave an error. As with the check, nothing of this touches your data.
 - An app the assistant made can save a choice from a fixed list again when the assistant wrote that choice in short form (`#…`) in the code. Before, every save gave an error. Such an app is repaired the next time the assistant changes it.
 - When an app saves something and one of the values is refused, nothing is saved. Before, in a drive without a server, half a row could stay behind.
