@@ -7,6 +7,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Search in the web and desktop app puts matching drives near the top, and choosing one switches to it. See the [browser changelog](browser/CHANGELOG.md).
+
 ## [v0.42.5] - 2026-12-26
 
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.

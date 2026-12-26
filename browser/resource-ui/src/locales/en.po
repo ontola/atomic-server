@@ -18798,3 +18798,8 @@ msgstr "It is not on this device, and the server does not have it either. It may
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Switch to this drive"

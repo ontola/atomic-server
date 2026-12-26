@@ -18792,3 +18792,8 @@ msgstr "Elle n’est ni sur cet appareil ni sur le serveur. Elle a peut-être é
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Elle n’est pas sur cet appareil et son lecteur n’a pas de serveur à interroger. Elle a peut-être été supprimée, ou un autre appareil doit encore la synchroniser."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Basculer vers ce lecteur"

@@ -18778,3 +18778,8 @@ msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah d
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Beralih ke drive ini"

@@ -13,7 +13,20 @@ export function searchableTitle(resource?: { subject: string; title: string }) {
   return title === resource?.subject ? undefined : title;
 }
 
+const PARTIAL_MATCH = 6;
 const BODY_MATCH = 7;
+
+/**
+ * Switching drives is a common reason to search, so another drive comes above
+ * every other resource that matches as well or partly. Only an exact title
+ * beats a drive whose name starts with the query. A match inside a word or in
+ * the body says too little about the drive to move it up.
+ */
+function boostedRank(rank: number) {
+  if (rank === 0) return -1;
+
+  return rank < PARTIAL_MATCH ? rank / 10 : rank;
+}
 
 export function searchTerms(query: string) {
   const search = textFilter(query);
@@ -43,7 +56,7 @@ export function searchTerms(query: string) {
     if (title.startsWith(search.term)) return 4;
     if (!search.matchesText(title)) return BODY_MATCH;
 
-    return wordPrefixes(searchTokens(title)) ? 5 : 6;
+    return wordPrefixes(searchTokens(title)) ? 5 : PARTIAL_MATCH;
   }
 
   function matchesTitle(value: string) {
@@ -58,6 +71,7 @@ export function searchTerms(query: string) {
 /**
  * Rank what the indexes found together. Repeated opens break ties within
  * a title tier. Preserve the index order for body and message matches.
+ * `isBoosted` names the drives that Enter would switch to.
  */
 export function rankSearchHits(
   query: string,
@@ -65,6 +79,7 @@ export function rankSearchHits(
   titleOf: (subject: string) => string | undefined,
   limit = Infinity,
   opens?: ReadonlyMap<string, number>,
+  isBoosted?: (subject: string) => boolean,
 ) {
   const search = searchTerms(query);
   const matchedTitles = new Map<string, string>();
@@ -73,7 +88,8 @@ export function rankSearchHits(
   const listed = subjects
     .map(subject => {
       const title = titleOf(subject) ?? '';
-      const rank = search.titleRank(title);
+      const titleRank = search.titleRank(title);
+      const rank = isBoosted?.(subject) ? boostedRank(titleRank) : titleRank;
       const visits =
         rank === BODY_MATCH
           ? 0
