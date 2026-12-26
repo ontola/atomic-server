@@ -8,7 +8,7 @@ import {
   type ProxyHost,
 } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
-import { selectMistake } from './checkAnswers.js';
+import { propertyMistake, selectMistake } from './checkAnswers.js';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { appDelivered, giveMissingAppKey } from './missingAppKey';
@@ -229,18 +229,17 @@ export async function handleRequest(
   await refuseInactive(store, { drive, app });
 
   switch (request.op) {
-    case 'apply':
+    case 'apply': {
       if (!changes) throw new Error('This host cannot apply changes.');
+      // The frame sends them, so they can be anything.
+      const { intents } = request as unknown as { intents: AppIntent[] };
+      if (Array.isArray(intents))
+        intents.forEach(intent => refuseNoProperty(intent?.set));
 
       return await changes
-        .apply((request as unknown as { intents?: unknown }).intents)
-        .catch(e =>
-          explainRefusal(
-            store,
-            e,
-            (request as unknown as { intents: AppIntent[] }).intents,
-          ),
-        );
+        .apply(intents)
+        .catch(e => explainRefusal(store, e, intents));
+    }
 
     case 'undo':
       if (!changes) throw new Error('This host cannot undo changes.');
@@ -700,6 +699,14 @@ export function appChanges(
   });
 }
 
+/** The store itself keeps a value under any text, also under "undefined". */
+function refuseNoProperty(propVals: object = {}): void {
+  for (const property of Object.keys(propVals)) {
+    const mistake = propertyMistake(property);
+    if (mistake) throw new Error(mistake);
+  }
+}
+
 /**
  * Asks the server to perform a write as the app (or, in a page with no
  * server, the device's host, which holds the app's key).
@@ -720,6 +727,8 @@ async function writeAsApp(
   app: string,
   request: NativeAppWrite,
 ): Promise<{ subject: string }> {
+  refuseNoProperty(request.propVals);
+
   // No server: the device's host holds the app's key and signs the write.
   if (store.noServer) {
     return await noServerHost(store).appWrite(drive, app, request);

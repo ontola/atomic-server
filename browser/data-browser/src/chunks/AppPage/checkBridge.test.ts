@@ -33,10 +33,12 @@ const known = (): CheckedApp => ({
     },
     'atomic:notation': {
       [shortname]: 'notatie',
+      [name]: 'Notatie',
       [datatype]: urls.datatypes.string,
     },
     'atomic:number': {
-      [shortname]: 'nummer',
+      [shortname]: 'zet-nummer',
+      [name]: 'Zet nummer',
       [datatype]: urls.datatypes.integer,
     },
     'atomic:result': {
@@ -109,7 +111,7 @@ describe('the store an app has while it is checked', () => {
     expect(moves).toEqual(MOVES);
     expect(await store.getColumns(moves.rowClass)).toEqual({
       notatie: 'atomic:notation',
-      nummer: 'atomic:number',
+      'zet-nummer': 'atomic:number',
       resultaat: 'atomic:result',
     });
     expect(await store.getRows(moves)).toEqual([]);
@@ -171,6 +173,54 @@ describe('the store an app has while it is checked', () => {
     await found.destroy();
     expect(await store.getRows(MOVES)).toEqual([]);
     await expect(store.getResource(row.subject)).rejects.toThrow('deleted');
+  });
+
+  it('knows a column by the name create_app gave it too', async () => {
+    const columns = await store.getColumns(MOVES.rowClass);
+
+    expect(columns.Notatie).toBe('atomic:notation');
+    expect(columns['Zet nummer']).toBe('atomic:number');
+    expect(columns.zet_nummer).toBe('atomic:number');
+    expect(columns.zetNummer).toBe('atomic:number');
+    // An app that goes over them gets each column once, by its shortname.
+    const keys = ['notatie', 'zet-nummer', 'resultaat'];
+    expect(Object.keys(columns)).toEqual(keys);
+    const looped = [];
+    for (const key in columns) looped.push(key);
+    expect(looped).toEqual(keys);
+    expect(JSON.parse(JSON.stringify(columns))).toEqual({ ...columns });
+    // An app may ask whether a column is there.
+    expect(columns.Tijd).toBeUndefined();
+  });
+
+  it('names the columns there are when a value is set by one there is not', async () => {
+    const columns = await store.getColumns(MOVES.rowClass);
+    const message =
+      '"undefined" is not a property: set a value by the subject of its column. store.getColumns gave: Notatie, Zet nummer, Resultaat.';
+
+    await expect(
+      store.newResource({
+        parent: MOVES.table,
+        isA: [MOVES.rowClass],
+        propVals: { [columns.Tijd]: 5 },
+      }),
+    ).rejects.toThrow(message);
+    const row = await store.newResource({
+      parent: MOVES.table,
+      isA: [MOVES.rowClass],
+    });
+    expect(() => row.set(columns.Tijd, 5)).toThrow(message);
+    await expect(
+      store.apply([
+        { op: 'set', subject: row.subject, set: { [columns.Tijd]: 5 } },
+      ]),
+    ).rejects.toThrow(message);
+
+    // Reading keeps answering, but no longer without a word.
+    const log = vi.spyOn(console, 'error').mockReturnValue(undefined);
+    expect(row.get(columns.Tijd)).toBeUndefined();
+    row.get(columns.Tijd);
+    expect(log.mock.calls).toEqual([[message.replace('set', 'read')]]);
   });
 
   it('refuses a column by its name, and a value of another type', async () => {

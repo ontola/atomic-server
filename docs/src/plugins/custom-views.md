@@ -274,9 +274,9 @@ for (const row of rows) if (!row.error) render(row.get(NAME));
 
 #### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
 
-What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
+What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. The name a column shows works as well, as in `column['Hourly rate']`, but only the shortnames are listed by `Object.keys` and `for...in`. A name that no column has gives `undefined`, so you can test for a column. Setting a value by it is refused, with an error that names the columns there are, and reading a value by it logs the same. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
 
-A select column holds an array with the subjects of the chosen options, not their names. The options are in the `enum` of the column, in the `constraints` of the row class.
+A relation column that holds several resources has an array of subjects. A select column holds an array with the subjects of the chosen options, not their names. The options are in the `enum` of the column, in the `constraints` of the row class.
 
 ```js
 const { table, rowClass } = await store.getData();

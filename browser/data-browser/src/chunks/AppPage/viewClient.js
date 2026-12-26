@@ -230,6 +230,32 @@ function send(op, payload) {
   });
 }
 
+/** The names of all columns the app asked for. */
+const columnNames = new Set();
+
+/**
+ * What to say when a value is asked or set by something that is not the
+ * subject of a property, or undefined. It is mostly `undefined`: a column
+ * looked up by a name it does not have.
+ */
+function notAProperty(property, verb) {
+  if (/^(https?:\/\/|atomic:|did:|internal:|\/)/.test(property)) return;
+  const names = [...columnNames].join(', ');
+
+  return `"${property}" is not a property: ${verb} a value by the subject of its column. ${names ? `store.getColumns gave: ${names}.` : 'store.getColumns(rowClass) has those by name.'}`;
+}
+
+function refuseUnknown(propVals) {
+  for (const property of Object.keys(propVals ?? {})) {
+    const mistake = notAProperty(property, 'set');
+    if (mistake) throw new Error(mistake);
+  }
+}
+
+/** Mistakes in reading that were logged. An app may read a column that is not
+ *  always there, so those are no error. */
+const logged = new Set();
+
 /**
  * A resource, buffered locally.
  *
@@ -254,9 +280,17 @@ function makeResource(subject, propVals, title = subject) {
       return { ...props };
     },
     get(property) {
+      const mistake = notAProperty(property, 'read');
+
+      if (mistake && !logged.has(mistake)) {
+        logged.add(mistake);
+        console.error(mistake);
+      }
+
       return props[property];
     },
     set(property, value) {
+      refuseUnknown({ [property]: value });
       props[property] = value;
       changed.add(property);
       removed.delete(property);
@@ -443,20 +477,46 @@ export const store = {
   /**
    * The columns of a table by their key (the property's shortname), as
    * property subjects: `row.get((await store.getColumns(rowClass)).rate)`.
+   * The name a column shows works too (`columns['Hourly rate']`), but is not
+   * listed: going over the columns gives each of them once.
    * Those an app declares in its catalog entry (`app-schema`) are among them,
    * except on a host from before that, so check that a key is there.
    */
   async getColumns(rowClass) {
     const cls = await store.getResource(rowClass);
     const columns = {};
+    /** Undefined when two columns could be meant. */
+    const others = new Map();
 
     for (const list of ['requires', 'recommends']) {
       const properties = await store.getMany(cls.get(`${PROPERTIES}${list}`));
 
-      for (const property of properties)
-        if (!property.error)
-          columns[property.get(`${PROPERTIES}shortname`)] = property.subject;
+      for (const property of properties) {
+        if (property.error) continue;
+        const { subject } = property;
+        const key = String(property.get(`${PROPERTIES}shortname`));
+        const name = property.get(`${PROPERTIES}name`) ?? key;
+        columns[key] = subject;
+        columnNames.add(name);
+
+        for (const other of new Set([
+          name,
+          name.toLowerCase(),
+          key.replaceAll('-', '_'),
+          key.replace(/-(.)/g, (_, letter) => letter.toUpperCase()),
+        ]))
+          others.set(other, others.has(other) ? undefined : subject);
+      }
     }
+
+    for (const [name, value] of others)
+      if (value && !Object.hasOwn(columns, name))
+        Object.defineProperty(columns, name, {
+          value,
+          writable: true,
+          configurable: true,
+          enumerable: false,
+        });
 
     return columns;
   },
@@ -487,6 +547,7 @@ export const store = {
    * a view may always write.
    */
   async newResource({ parent, isA = [], propVals = {} } = {}) {
+    refuseUnknown(propVals);
     const result = await send('create', { parent, isA, propVals });
 
     return makeResource(result.subject, result.props, result.title);
@@ -501,6 +562,9 @@ export const store = {
    * ones before it. Resolves to `{ subjects }`, the new subjects by `localId`.
    */
   async apply(intents) {
+    for (const intent of Array.isArray(intents) ? intents : [])
+      refuseUnknown(intent?.set);
+
     return send('apply', { intents });
   },
 

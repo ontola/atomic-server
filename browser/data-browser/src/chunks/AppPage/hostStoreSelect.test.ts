@@ -21,10 +21,10 @@ const DRAW = 'https://example.com/tag/draw';
 const ROW = 'https://example.com/row';
 
 /** A table of games with a select column, in a drive no server hosts. */
-function games() {
+function games(unhosted = true) {
   const store = new Store({ connect: false });
-  vi.spyOn(store, 'isUnhostedDrive').mockReturnValue(true);
-  vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(true);
+  vi.spyOn(store, 'isUnhostedDrive').mockReturnValue(unhosted);
+  vi.spyOn(store, 'isUnhostedSubject').mockReturnValue(unhosted);
 
   const add = (subject: string, values: Record<string, JSONValue>) => {
     const resource = new Resource(subject);
@@ -120,3 +120,29 @@ it('leaves the reason of any other refusal alone', async () => {
   const { save } = games();
   await expect(save({ [NOTE]: 'x' })).rejects.toThrow('Not an array');
 });
+
+it.each([true, false])(
+  'stores nothing under a name that is no property (without a server: %s)',
+  async unhosted => {
+    const fetched = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValue(new Error('offline'));
+    const { ask, save, row, rows } = games(unhosted);
+    const propVals = { [name]: 'Oma', undefined: 5 };
+    const message =
+      '"undefined" is not a property. A value is set by the subject of its property';
+
+    await expect(save(propVals)).rejects.toThrow(message);
+    await expect(ask('create', { isA: [GAME], propVals })).rejects.toThrow(
+      message,
+    );
+    await expect(
+      ask('apply', { intents: [{ op: 'set', subject: ROW, set: propVals }] }),
+    ).rejects.toThrow(message);
+
+    expect(row.get(name)).toBeUndefined();
+    expect(rows()).toEqual([]);
+    expect(fetched.mock.calls.join()).not.toContain('/app-write');
+    fetched.mockRestore();
+  },
+);

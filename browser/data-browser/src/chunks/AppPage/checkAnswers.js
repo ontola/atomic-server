@@ -54,6 +54,17 @@ export function selectMistake({ name, options, single }, value) {
   return `"${name}" is a select column: write an array with the subject of ${single ? 'one option' : 'each option'}, ["<subject>"], not ${JSON.stringify(value)}. Its options: ${listed.join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
 }
 
+/**
+ * Why nothing can be stored under `property`, or undefined when it can: it is
+ * not the subject of one. Mostly the text "undefined", from a column looked up
+ * by a name it does not have. Both hosts of an app say this.
+ */
+export function propertyMistake(property) {
+  return isSubject(property)
+    ? undefined
+    : `"${property}" is not a property. A value is set by the subject of its property; store.getColumns(rowClass) has those by the name of the column.`;
+}
+
 const isSubject = value =>
   typeof value === 'string' &&
   /^(https?:\/\/|atomic:|did:|internal:|\/)/.test(value);
@@ -158,10 +169,8 @@ export function checkHost(known, { validate, changed } = {}) {
 
     for (const [property, value] of Object.entries(given)) {
       if (value === undefined) continue;
-      if (!isSubject(property))
-        invalid(
-          `"${property}" is not a property. A value is set by the subject of its property; store.getColumns(rowClass) has those by shortname.`,
-        );
+      const mistake = propertyMistake(property);
+      if (mistake) invalid(mistake);
       const definition = resources.get(property);
       if (!definition && !property.startsWith('https://atomicdata.dev/'))
         refuse();
