@@ -33,9 +33,12 @@ impl WsClient {
         Ok(())
     }
 
-    /// Apply an inbound message to the local replica of this server.
+    /// Apply an inbound message to the local replica of this server, as the
+    /// agent of `store`: pass a [`Db::with_own_agent`] of the account that this
+    /// connection signed in with. Which drives the server hosts is recorded
+    /// per account ([`ws_apply::apply_server_updates`]).
     pub async fn apply_replica_message(&self, store: &Db, msg: WsMessage) -> AtomicResult<()> {
-        self.replica.apply(store, msg).await
+        self.replica.apply(store, self.origin(), msg).await
     }
 }
 
@@ -75,8 +78,12 @@ impl ServerReplica {
         }
     }
 
-    /// The server, which holds `drive`, sent all it has of it.
-    fn arrived(store: &Db, drive: &str) {
+    /// The server sent all it has of `drive`. That completes the drive when it
+    /// is the one that hosts it.
+    fn arrived(store: &Db, origin: &str, drive: &str) {
+        if !ws_apply::is_hosted_by(store, drive, origin) {
+            return;
+        }
         if let Err(e) = first_transfer::completed(store, drive, "", true) {
             tracing::warn!("[ws_sync] {drive}: {e}");
         }
@@ -98,37 +105,39 @@ impl ServerReplica {
             .take(&key)
     }
 
-    async fn apply(&self, store: &Db, msg: WsMessage) -> AtomicResult<()> {
+    async fn apply(&self, store: &Db, origin: &str, msg: WsMessage) -> AtomicResult<()> {
         match msg {
             WsMessage::DriveSchema { schema } => {
                 store.cache_property_schema(&schema.properties)?;
             }
+            // With a request id it answers a GET, and is for whoever asked.
             WsMessage::Update {
+                request_id: 0,
                 subject,
                 loro_bytes,
                 ..
             } => {
-                ws_apply::apply_state_update(store, &subject, &loro_bytes).await?;
+                ws_apply::apply_server_updates(store, &[(subject, loro_bytes)], origin).await?;
             }
             WsMessage::SyncPush {
                 drive,
                 entries,
                 last,
             } => {
-                ws_apply::apply_state_updates(store, &entries, false).await?;
+                let skipped = ws_apply::apply_server_updates(store, &entries, origin).await?;
                 // The server has a private drive of its own, not just what this
                 // device put there.
                 if let Ok(home) = store.private_drive_subject() {
-                    if entries
-                        .iter()
-                        .any(|(s, _)| Subject::from(s.as_str()).pure_id() == home)
-                    {
+                    if entries.iter().enumerate().any(|(i, (s, _))| {
+                        Subject::from(s.as_str()).pure_id() == home && !skipped.contains(&i)
+                    }) {
                         store.mark_private_drive_synced(&home)?;
                     }
                 }
+                // Counts what was sent, as `expecting` does.
                 self.progress(store, &drive, entries.len(), last);
                 if last {
-                    Self::arrived(store, &drive);
+                    Self::arrived(store, origin, &drive);
                 }
             }
             WsMessage::SyncDiff {
@@ -151,16 +160,16 @@ impl ServerReplica {
                 if push.is_empty()
                     && !first_transfer::sender_lacks_drive(is_drive, &pull, &push, &pull_from)
                 {
-                    Self::arrived(store, &drive);
+                    Self::arrived(store, origin, &drive);
                 }
             }
             WsMessage::SyncOk { drive } => {
                 self.take(store, &drive);
                 self.progress(store, &drive, 0, true);
-                Self::arrived(store, &drive);
+                Self::arrived(store, origin, &drive);
             }
             WsMessage::Destroy { subject } => {
-                ws_apply::apply_destroy(store, &subject).await?;
+                ws_apply::apply_server_destroy(store, &subject, origin).await?;
             }
             WsMessage::PresenceUpdate { subject, update } => {
                 let agent = store
@@ -188,10 +197,373 @@ impl ServerReplica {
 mod tests {
     use super::*;
     use crate::{
-        sync::{outbox, tombstones},
-        urls,
+        sync::{
+            outbox::{self, Outbox},
+            tombstones,
+        },
+        urls, Value,
     };
     use std::collections::HashMap;
+
+    const HERE: &str = "https://here.example";
+    const ELSEWHERE: &str = "https://elsewhere.example";
+
+    async fn record(db: &Db, drive: &str, origin: &str) {
+        assert!(Outbox::confirm_server(db, drive, origin, true)
+            .await
+            .unwrap());
+    }
+
+    /// What another copy of `subject` sends after setting `values`.
+    fn changed(db: &Db, subject: &str, values: &[(&str, Value)]) -> (String, Vec<u8>) {
+        let doc = match db.get_loro_snapshot_bytes(&Subject::from(subject).pure_id()) {
+            Some(bytes) => crate::loro::AtomicLoroDoc::from_snapshot(&bytes).unwrap(),
+            None => Default::default(),
+        };
+        for (property, value) in values {
+            doc.set_property(property, value).unwrap();
+        }
+        doc.commit();
+        (subject.to_owned(), doc.export_snapshot())
+    }
+
+    fn named(name: &str) -> (&'static str, Value) {
+        (urls::NAME, Value::String(name.into()))
+    }
+
+    fn link(property: &'static str, to: &str) -> (&'static str, Value) {
+        (property, Value::AtomicUrl(to.into()))
+    }
+
+    fn drive_class() -> (&'static str, Value) {
+        (
+            urls::IS_A,
+            Value::ResourceArray(vec![urls::DRIVE.to_string().into()]),
+        )
+    }
+
+    fn live((subject, loro_bytes): (String, Vec<u8>)) -> WsMessage {
+        WsMessage::Update {
+            request_id: 0,
+            subject,
+            loro_bytes,
+            commit_id: None,
+            is_snapshot: true,
+            is_push: true,
+        }
+    }
+
+    fn push(drive: &str, entries: Vec<(String, Vec<u8>)>) -> WsMessage {
+        WsMessage::SyncPush {
+            drive: drive.into(),
+            entries,
+            last: true,
+        }
+    }
+
+    async fn name_of(db: &Db, subject: &str) -> String {
+        match db.get_resource(&subject.into()).await {
+            Ok(resource) => resource.get(urls::NAME).unwrap().to_string(),
+            Err(_) => "not here".into(),
+        }
+    }
+
+    /// A store with the private drive on this server, one drive on another
+    /// server and one without a server, each with a page.
+    struct Drives {
+        db: Db,
+        here: String,
+        elsewhere: String,
+        local: String,
+        pages: [String; 3],
+    }
+
+    async fn drives(name: &str) -> Drives {
+        let db = Db::init_temp(name).await.unwrap();
+        let (_, here) = db.setup("Alice").await.unwrap();
+        let elsewhere = db.create_drive("Elsewhere").await.unwrap();
+        let local = db.create_drive("Local").await.unwrap();
+        record(&db, &here, HERE).await;
+        record(&db, &elsewhere, ELSEWHERE).await;
+        let mut pages = Vec::new();
+        for drive in [&here, &elsewhere, &local] {
+            let page = db.create_resource(urls::FOLDER, drive, "before", None);
+            pages.push(page.await.unwrap());
+        }
+        Drives {
+            db,
+            here,
+            elsewhere,
+            local,
+            pages: pages.try_into().unwrap(),
+        }
+    }
+
+    #[tokio::test]
+    async fn updates_are_applied_only_to_the_drives_the_server_hosts() {
+        let Drives {
+            db,
+            here,
+            elsewhere,
+            local,
+            pages,
+        } = drives("ws_hosted_drives").await;
+        let replica = ServerReplica::default();
+        let [mine, theirs, kept] = &pages;
+
+        for subject in [&here, &elsewhere, &local, mine, theirs, kept] {
+            let update = live(changed(&db, subject, &[named("live")]));
+            replica.apply(&db, HERE, update).await.unwrap();
+        }
+        assert_eq!(name_of(&db, &here).await, "live");
+        assert_eq!(name_of(&db, mine).await, "live");
+        for subject in [&elsewhere, &local, theirs, kept] {
+            assert_ne!(name_of(&db, subject).await, "live", "{subject}");
+        }
+
+        // One batch: what does not belong here is left out, the rest lands.
+        let new = "atomic:new-page";
+        let entries = vec![
+            changed(&db, kept, &[named("batch")]),
+            changed(&db, new, &[named("batch"), link(urls::PARENT, &here)]),
+            changed(&db, theirs, &[named("batch")]),
+            changed(&db, mine, &[named("batch")]),
+        ];
+        let msg = push(&here, entries);
+        replica.apply(&db, HERE, msg).await.unwrap();
+        assert_eq!(name_of(&db, new).await, "batch");
+        assert_eq!(name_of(&db, mine).await, "batch");
+        assert_eq!(name_of(&db, theirs).await, "before");
+        assert_eq!(name_of(&db, kept).await, "before");
+
+        for subject in [mine, theirs, kept] {
+            let subject = subject.clone();
+            let msg = WsMessage::Destroy { subject };
+            replica.apply(&db, HERE, msg).await.unwrap();
+        }
+        assert!(!db.has_resource_locally(mine));
+        assert!(db.has_resource_locally(theirs));
+        assert!(db.has_resource_locally(kept));
+
+        // The drive goes to this server, and away from it.
+        record(&db, &elsewhere, HERE).await;
+        record(&db, &here, ELSEWHERE).await;
+        for subject in [theirs.as_str(), new] {
+            let update = live(changed(&db, subject, &[named("switched")]));
+            replica.apply(&db, HERE, update).await.unwrap();
+        }
+        assert_eq!(name_of(&db, theirs).await, "switched");
+        assert_eq!(name_of(&db, new).await, "batch");
+    }
+
+    #[tokio::test]
+    async fn a_new_resource_goes_by_the_drive_it_ends_up_in() {
+        let Drives {
+            db,
+            here,
+            elsewhere,
+            local,
+            pages,
+        } = drives("ws_new_resources").await;
+        let new =
+            |id: &str, values: &[(&str, Value)]| changed(&db, &format!("atomic:{id}"), values);
+        let entries = vec![
+            // A drive that is not known here, its page before its root.
+            new("far-page", &[named("x"), link(urls::PARENT, "atomic:far")]),
+            new("far", &[named("x"), drive_class()]),
+            // A shared page of a drive that this account cannot read.
+            new(
+                "shared",
+                &[named("x"), link(urls::DRIVE_PROP, "atomic:unseen")],
+            ),
+            new("under-page", &[named("x"), link(urls::PARENT, &pages[0])]),
+            // In a drive without a server, by a parent later in the batch.
+            new(
+                "local-leaf",
+                &[named("x"), link(urls::PARENT, "atomic:local-mid")],
+            ),
+            new("local-mid", &[named("x"), link(urls::PARENT, &pages[2])]),
+            new("local-stamp", &[named("x"), link(urls::DRIVE_PROP, &local)]),
+            new(
+                "elsewhere-child",
+                &[named("x"), link(urls::PARENT, &elsewhere)],
+            ),
+        ];
+        let replica = ServerReplica::default();
+        replica
+            .apply(&db, HERE, push(&here, entries))
+            .await
+            .unwrap();
+        for id in ["far-page", "far", "shared", "under-page"] {
+            assert_eq!(name_of(&db, &format!("atomic:{id}")).await, "x", "{id}");
+        }
+        for id in ["local-leaf", "local-mid", "local-stamp", "elsewhere-child"] {
+            assert!(!db.has_resource_locally(&format!("atomic:{id}")), "{id}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_page_moves_only_between_drives_of_the_server() {
+        let Drives {
+            db, local, pages, ..
+        } = drives("ws_move").await;
+        let page = &pages[0];
+        let replica = ServerReplica::default();
+        let moved = live(changed(&db, page, &[link(urls::PARENT, &local)]));
+        replica.apply(&db, HERE, moved.clone()).await.unwrap();
+        let parent = |db: Db, page: String| async move {
+            let page = db.get_resource(&page.into()).await.unwrap();
+            page.get(urls::PARENT).unwrap().to_string()
+        };
+        assert_ne!(parent(db.clone(), page.clone()).await, local);
+        record(&db, &local, HERE).await;
+        replica.apply(&db, HERE, moved).await.unwrap();
+        assert_eq!(parent(db.clone(), page.clone()).await, local);
+    }
+
+    /// A delta that waits for its base is kept for hosted drives only.
+    #[tokio::test]
+    async fn a_waiting_delta_follows_the_same_rule() {
+        let Drives { db, pages, .. } = drives("ws_waiting").await;
+        let replica = ServerReplica::default();
+        for (page, expected) in [(&pages[0], "second"), (&pages[2], "before")] {
+            let bytes = db.get_loro_snapshot_bytes(page).unwrap();
+            let doc = crate::loro::AtomicLoroDoc::from_snapshot(&bytes).unwrap();
+            let edit = |property: &str, text: &str| {
+                let before = doc.oplog_vv();
+                doc.set_property(property, &Value::String(text.into()))
+                    .unwrap();
+                doc.commit();
+                doc.export_updates_since(&before)
+            };
+            let base = edit(urls::DESCRIPTION, "first");
+            let delta = edit(urls::NAME, "second");
+            let msg = live((page.clone(), delta));
+            replica.apply(&db, HERE, msg).await.unwrap();
+            ws_apply::apply_state_update(&db, page, &base)
+                .await
+                .unwrap();
+            assert_eq!(name_of(&db, page).await, expected);
+        }
+    }
+
+    /// The document names a drive that is not here; the server is recorded for
+    /// that one, while a folder above the document is filed under another.
+    #[tokio::test]
+    async fn a_shared_document_goes_by_the_drive_it_names() {
+        let db = Db::init_temp("ws_shared_doc").await.unwrap();
+        db.setup("Guest").await.unwrap();
+        let folder = [named("Folder"), link(urls::DRIVE_PROP, "atomic:other")];
+        let folder = changed(&db, "atomic:folder", &folder);
+        let doc = [
+            named("Doc"),
+            link(urls::PARENT, "atomic:folder"),
+            link(urls::DRIVE_PROP, "atomic:unseen"),
+        ];
+        let doc = changed(&db, "atomic:doc", &doc);
+        ws_apply::apply_state_updates(&db, &[folder, doc], false)
+            .await
+            .unwrap();
+        let replica = ServerReplica::default();
+        let update = live(changed(&db, "atomic:doc", &[named("Edited")]));
+        replica.apply(&db, HERE, update.clone()).await.unwrap();
+        assert_eq!(name_of(&db, "atomic:doc").await, "Doc");
+        // Nor does the document follow a parent from another server.
+        record(&db, "atomic:unseen", ELSEWHERE).await;
+        let child = [
+            named("Doc"),
+            link(urls::PARENT, "atomic:missing"),
+            link(urls::DRIVE_PROP, "atomic:unseen"),
+        ];
+        let child = changed(&db, "atomic:child", &child);
+        ws_apply::apply_state_updates(&db, &[child], false)
+            .await
+            .unwrap();
+        let missing = live(changed(&db, "atomic:missing", &[named("x"), drive_class()]));
+        replica.apply(&db, HERE, missing.clone()).await.unwrap();
+        assert!(!db.has_resource_locally("atomic:missing"));
+        replica.apply(&db, ELSEWHERE, missing).await.unwrap();
+        assert!(db.has_resource_locally("atomic:missing"));
+
+        record(&db, "atomic:unseen", HERE).await;
+        replica.apply(&db, HERE, update).await.unwrap();
+        assert_eq!(name_of(&db, "atomic:doc").await, "Edited");
+    }
+
+    /// Every account records its own servers. A connection goes by the account
+    /// that it signed in with, also when another one is in use by now.
+    #[tokio::test]
+    async fn the_account_of_the_connection_decides() {
+        let Drives { db, pages, .. } = drives("ws_accounts").await;
+        let connection = db.with_own_agent(Some(db.get_default_agent().unwrap()));
+        let bob = db.create_agent(Some("Bob")).await.unwrap();
+        db.set_default_agent(bob);
+        let replica = ServerReplica::default();
+        let update = live(changed(&db, &pages[0], &[named("after")]));
+        replica.apply(&db, HERE, update.clone()).await.unwrap();
+        assert_eq!(name_of(&db, &pages[0]).await, "before");
+        replica.apply(&connection, HERE, update).await.unwrap();
+        assert_eq!(name_of(&db, &pages[0]).await, "after");
+    }
+
+    /// The home and a first transfer are complete when the server that hosts
+    /// the drive sent it, not when another one says so.
+    #[tokio::test]
+    async fn only_the_host_completes_a_drive() {
+        let maker = Db::init_temp("ws_home_maker").await.unwrap();
+        let (agent, home) = maker.setup("Alice").await.unwrap();
+        let db = Db::init_temp("ws_home").await.unwrap();
+        db.set_default_agent(agent);
+        assert_eq!(db.ensure_private_drive().await.unwrap(), home);
+        assert!(!db.holds_private_drive(&home));
+        first_transfer::started(&db, &home).unwrap();
+        let replica = ServerReplica::default();
+        let root = changed(&db, &home, &[named("Home")]);
+        for (server, complete) in [(ELSEWHERE, false), (HERE, true)] {
+            record(&db, &home, server).await;
+            let msg = push(&home, vec![root.clone()]);
+            replica.apply(&db, HERE, msg).await.unwrap();
+            assert_eq!(db.holds_private_drive(&home), complete);
+            assert_eq!(!first_transfer::is_unfinished(&db, &home), complete);
+        }
+    }
+
+    /// Without a record, a web address names its own server.
+    #[tokio::test]
+    async fn a_web_address_is_hosted_at_its_own_server() {
+        let db = Db::init_temp("ws_web_address").await.unwrap();
+        db.setup("Alice").await.unwrap();
+        let replica = ServerReplica::default();
+        for (origin, expected) in [(HERE, "after"), (ELSEWHERE, "before")] {
+            // No parent: what is under the drive's address belongs to it.
+            let page = format!("{origin}/drive/page");
+            let before = changed(&db, &page, &[named("before")]);
+            ws_apply::apply_state_updates(&db, &[before], false)
+                .await
+                .unwrap();
+            let update = live(changed(&db, &page, &[named("after")]));
+            replica.apply(&db, HERE, update).await.unwrap();
+            assert_eq!(name_of(&db, &page).await, expected);
+        }
+    }
+
+    /// The answer to a GET is stored by whoever asked.
+    #[tokio::test]
+    async fn an_answer_to_a_request_is_not_applied_as_an_update() {
+        let Drives { db, pages, .. } = drives("ws_answer").await;
+        let (subject, loro_bytes) = changed(&db, &pages[0], &[named("answer")]);
+        let answer = WsMessage::Update {
+            request_id: 7,
+            subject,
+            loro_bytes,
+            commit_id: None,
+            is_snapshot: true,
+            is_push: false,
+        };
+        let replica = ServerReplica::default();
+        replica.apply(&db, HERE, answer).await.unwrap();
+        assert_eq!(name_of(&db, &pages[0]).await, "before");
+    }
 
     async fn destroy(db: &Db, subject: &str) -> String {
         db.get_resource(&subject.into())
@@ -238,10 +610,10 @@ mod tests {
             &child,
             Some(&envelope),
         );
-        replica.apply(&db, msg.clone()).await.unwrap();
+        replica.apply(&db, HERE, msg.clone()).await.unwrap();
         assert!(db.has_resource_locally(&child), "unsolicited diff");
         replica.expect(&db, &drive);
-        replica.apply(&db, msg).await.unwrap();
+        replica.apply(&db, HERE, msg).await.unwrap();
         assert!(!db.has_resource_locally(&child));
         assert!(tombstones::destroy_envelope(&db, &child).is_some());
         assert_eq!(replica.take(&db, &drive), None);
@@ -253,6 +625,7 @@ mod tests {
         let db = Db::init_temp("ws_half_drive").await.unwrap();
         let (_, drive) = db.setup("Alice").await.unwrap();
         first_transfer::started(&db, &drive).unwrap();
+        record(&db, &drive, HERE).await;
         let replica = ServerReplica::default();
         let answer = |pull_from: HashMap<String, HashMap<String, i32>>| WsMessage::SyncDiff {
             drive: drive.clone(),
@@ -262,10 +635,13 @@ mod tests {
             remove_commits: HashMap::new(),
             pull_from,
         };
-        replica.apply(&db, answer(HashMap::new())).await.unwrap();
+        replica
+            .apply(&db, HERE, answer(HashMap::new()))
+            .await
+            .unwrap();
         assert!(first_transfer::is_unfinished(&db, &drive));
         let has_some = HashMap::from([(drive.clone(), HashMap::from([("1".to_string(), 3)]))]);
-        replica.apply(&db, answer(has_some)).await.unwrap();
+        replica.apply(&db, HERE, answer(has_some)).await.unwrap();
         assert!(!first_transfer::is_unfinished(&db, &drive));
     }
 
@@ -293,7 +669,7 @@ mod tests {
             (drive.as_str(), diff(&drive, &parent, Some("bad"))),
         ] {
             replica.expect(&db, requested);
-            replica.apply(&db, msg).await.unwrap();
+            replica.apply(&db, HERE, msg).await.unwrap();
             assert!(db.has_resource_locally(&parent));
             assert!(db.has_resource_locally(&child));
         }
@@ -301,13 +677,13 @@ mod tests {
         outbox::raw::write(&db, other, &[(child.clone(), b"queued".to_vec())], &[]).unwrap();
         let msg = diff(&drive, &parent, Some(&envelope));
         replica.expect(&db, &drive);
-        replica.apply(&db, msg.clone()).await.unwrap();
+        replica.apply(&db, HERE, msg.clone()).await.unwrap();
         assert!(db.has_resource_locally(&parent));
         assert!(db.has_resource_locally(&child));
         assert!(!tombstones::is_tombstoned(&db, &parent));
         outbox::raw::write(&db, other, &[], std::slice::from_ref(&child)).unwrap();
         replica.expect(&db, &drive);
-        replica.apply(&db, msg).await.unwrap();
+        replica.apply(&db, HERE, msg).await.unwrap();
         assert!(tombstones::is_tombstoned(&db, &parent));
         assert!(tombstones::is_tombstoned(&db, &child));
     }
@@ -319,6 +695,7 @@ mod tests {
         ServerReplica::default()
             .apply(
                 &store,
+                HERE,
                 WsMessage::PresenceUpdate {
                     subject: "did:ad:drive".into(),
                     update: vec![1, 2, 3],

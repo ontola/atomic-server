@@ -1199,7 +1199,7 @@ async fn apply_peer_commit(store: &Db, commit_json: &str) -> crate::errors::Atom
 }
 
 /// Every resource whose `property` is `value`, whoever may read it.
-fn reference_query(property: &str, value: crate::Subject) -> crate::storelike::Query {
+pub(super) fn reference_query(property: &str, value: crate::Subject) -> crate::storelike::Query {
     crate::storelike::Query {
         property: Some(property.into()),
         value: Some(crate::Value::AtomicUrl(value)),
