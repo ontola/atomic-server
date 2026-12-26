@@ -103,6 +103,21 @@ const QUIZ = `export async function view({ root }) {
   draw();
   root.append(line, field, button);
 }`;
+/** Two buttons made in HTML, of which only the second does something. */
+const INLINE = `export async function view({ root }) {
+  root.innerHTML = '<button onclick="addGuest()">Gast</button><button>Tafel</button><p></p>';
+  root.querySelectorAll('button')[1].onclick = () => { root.querySelector('p').textContent = 'Tafel erbij'; };
+}`;
+/** Saves an option that its column does not have. */
+const REFUSED = `export async function view({ root, store }) {
+  const games = (await store.getData()).tables['gespeelde-partijen'];
+  const { tegenstander, resultaat } = await store.getColumns(games.rowClass);
+  root.innerHTML = '<button>Opslaan</button><p></p>';
+  root.querySelector('button').onclick = async () => {
+    const said = await store.newResource({ parent: games.table, isA: [games.rowClass], propVals: { [tegenstander]: 'Oma', [resultaat]: [games.table] } }).then(() => 'Bewaard', e => 'Fout: ' + e.message);
+    root.querySelector('p').textContent = said + ' Rijen: ' + (await store.getRows(games)).length;
+  };
+}`;
 const appIn = (results: string[]) =>
   /"app":\s*"([^"]+)"/.exec(results.find(r => r.includes('"app":'))!)![1];
 const update =
@@ -427,6 +442,80 @@ test.describe('an app the assistant builds', () => {
       const names = await namesIn(page, app);
       expect(names).toContain('Zetten');
       expect(rows[names.indexOf('Zetten')]).toEqual([]);
+    } finally {
+      model.close();
+    }
+  });
+
+  test('hears that a handler in the HTML never runs, and keeps no row that was refused', async ({
+    page,
+    browserDiagnostics,
+  }) => {
+    browserDiagnostics.expect(
+      'error',
+      /inline event handler/,
+      'the browser refuses the onclick in the HTML of the first version',
+      10,
+      undefined,
+      { optional: true },
+    );
+    const model = await fakeOllama([
+      () => ({ calls: CREATE }),
+      results => ({
+        calls: [
+          ...update(INLINE)(results).calls!,
+          {
+            name: 'try_app',
+            arguments: {
+              app: appIn(results),
+              steps: [{ press: 'Gast' }, { press: 'Tafel', see: 'erbij' }],
+            },
+          },
+        ],
+      }),
+      update(REFUSED),
+      () => ({ text: 'Klaar.' }),
+    ]);
+
+    try {
+      await useModel(page, model.url);
+      await openUnhostedDrive(page);
+      await sendChatMessage(page, 'Maak een schaak-app');
+      await model.next();
+      await expect(building(page)).toBeVisible({ timeout: 20_000 });
+      await model.next();
+      await expect
+        .poll(() => model.requests.length, { timeout: 40_000 })
+        .toBe(3);
+      const [checked, tried] = model.requests[2].messages
+        .slice(-2)
+        .map(m => JSON.parse(m.content));
+      const never = expect.stringContaining(
+        'onclick="addGuest()" in HTML never runs',
+      );
+      expect(checked).toMatchObject({ ran: 'failed', error: never });
+      expect(tried).toMatchObject({
+        tried: 'failed',
+        steps: [
+          never,
+          '1. press "Gast": done (but its onclick="…" in the HTML never runs)',
+          '2. press "Tafel": done',
+          '3. see "erbij": there',
+        ],
+      });
+
+      await model.next();
+      const frame = page.locator('main').frameLocator('iframe');
+      const save = frame.getByRole('button', { name: 'Opslaan' });
+      await save.click({ timeout: 20_000 });
+      await expect(frame.getByText('Rijen: 0')).toContainText(
+        'Fout: Value for resultaat breaks enum',
+      );
+      await model.next();
+      await expect(page.getByText('Klaar.')).toBeVisible();
+      await page.reload();
+      await save.click({ timeout: 30_000 });
+      await expect(frame.getByText('Rijen: 0')).toContainText('Fout:');
     } finally {
       model.close();
     }

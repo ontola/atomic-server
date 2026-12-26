@@ -122,6 +122,39 @@ describe('AppCheck', () => {
     });
   });
 
+  it('says that a query gives subjects, when they were used as resources', () => {
+    const check = newCheck();
+    check.open();
+    check.press('Laden');
+    check.error('session.get is not a function');
+    check.hear({
+      type: '__atomic_plugin_console',
+      message: 'TypeError: row.save is not a function',
+    });
+    check.done();
+
+    expect(check.verdict()).toMatchObject({
+      verdict: 'broken',
+      message: expect.stringMatching(
+        /session\.get is not a function \(store\.query .*store\.getRows/,
+      ),
+      said: [expect.stringContaining('store.getMany(subjects)')],
+    });
+    expect(verdictOfFailure('win[0].get is not a function')).toMatchObject({
+      message: expect.stringContaining('store.getRows'),
+    });
+  });
+
+  it('blames the app for a handler in the HTML, whatever it asked before', () => {
+    const check = newCheck();
+    check.open();
+    check.hear({ __atomic: true, id: 1, op: 'search', text: 'x' });
+    check.error('onclick="add()" in HTML never runs: an app has no');
+    check.done();
+
+    expect(check.verdict()).toMatchObject({ verdict: 'broken' });
+  });
+
   it('does not count what a browser only allows after a real click', () => {
     const check = newCheck();
     check.open();

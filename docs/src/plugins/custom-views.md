@@ -80,7 +80,7 @@ await page.save();
 | `store.getContext()` | `{ subject, agent? }` | The resource this view shows, and the signed-in agent. |
 | `store.getResource(subject)` | `ViewResource` | Asks the person first when it is outside this view's scope (see below). |
 | `store.newResource({ parent?, isA?, propVals? })` | `ViewResource` | Created and saved. `parent` defaults to the current page (to the app, for a drive app). |
-| `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | A [collection](../schema/collections.md). Needs a `property` or a filter. Without `page`: every member, at most 500. `pageSize` is 1 to 100, `filters` at most 10 `{ property, value }` pairs. |
+| `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | The subjects of a [collection](../schema/collections.md), not resources: `getMany` reads those, and `getRows` gives all rows of a table. Needs a `property` or a filter. Without `page`: every member, at most 500. `pageSize` is 1 to 100, `filters` at most 10 `{ property, value }` pairs. |
 | `store.search(text, { isA?, parents?, limit? })` | `string[]` | Full-text search, `limit` 1 to 50 (default 20). |
 | `store.subscribe(subject, resource => ...)` | unsubscribe function | Called with the fresh resource on every change. |
 
@@ -147,7 +147,7 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.getAppLaunchInfo()` | For an installed app, the canonical host URL and the allowlisted `url`, `title`, `description`, and `note` inputs from this app's current launch. Treat the inputs as untrusted. |
 | `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as a string-to-string map. |
 | `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
-| `store.files.upload(file)` | Uploads a browser `File` under this app's write root. |
+| `store.files.upload(file)` | Uploads a browser `File` under this app's write root and gives its subject. For a file the app makes itself too: `new File([blob], 'drawing.png', { type: 'image/png' })`. |
 | `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
 | `store.files.importFromUrl({ url, parent?, filename?, mimeType? })` | Has the drive's server download a public `https:` URL into a new File. Resolves to `{ subject }`. See [Documents and files from elsewhere](#documents-and-files-from-elsewhere). |
 | `store.documents.getMarkdown(subject)` | The rich-text body of a document as Markdown, or `''` when it has none. |
@@ -307,7 +307,7 @@ When the assistant in the Data Browser writes or changes an app, the app is run 
 
 Nobody has read the code at that point, so the app does not get your data. In the check, `store` knows the app's name, where its tables are, and how their rows are defined: row classes, columns and the options of a select column. There are no rows, and other resources, files and services are refused. What the app creates, changes or deletes stays in the memory of the check. Questions, menus and pickers are answered without showing them.
 
-A `<form>` in an app frame never fires `submit`, as the sandbox does not allow forms. Give its button an `onclick`.
+A `<form>` in an app frame never fires `submit`, as the sandbox does not allow forms. Set the button's `onclick` in your code. Handlers in HTML (`<button onclick="…">`) never run, as the frame allows no inline scripts: use `button.onclick = fn` or `addEventListener`.
 
 `app check` for [connected AI agents](../app/connect-ai-agents.md) runs on the server with the same `store`. It opens the app in a stand-in for a web page and presses no buttons.
 

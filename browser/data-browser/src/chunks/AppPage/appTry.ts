@@ -9,6 +9,7 @@ import {
   OPEN_MS,
   PRESS_MS,
   brief,
+  explained,
   isCertain,
   verdictOfFailure,
   type FrameCheck,
@@ -120,6 +121,7 @@ export class AppTry {
     const done: string[] = [];
     let last = await this.ask({});
     let looks = 0;
+    this.sayWhatHappened(done);
 
     for (const [i, { step, nth }] of steps.entries()) {
       // As the model counts them: typing and Enter in one is one step.
@@ -331,7 +333,7 @@ export class AppTry {
       case '__atomic_plugin_console':
         if (!String(data.message).includes(CHECK_NO_DATA_MESSAGE))
           this.asides.push(
-            `the app logged: ${brief(data.message, NOTE_CHARS)}`,
+            `the app logged: ${brief(explained(String(data.message)), NOTE_CHARS)}`,
           );
 
         return;
@@ -375,7 +377,7 @@ export class AppTry {
 
   private throws(message: string, stack: unknown) {
     const where = /\(?(app:\d+:\d+)/.exec(String(stack ?? ''))?.[1];
-    const said = `the app THREW: ${brief(message, NOTE_CHARS)}${where ? ` (${where})` : ''}`;
+    const said = `the app THREW: ${brief(explained(message), NOTE_CHARS)}${where ? ` (${where})` : ''}`;
 
     if (isCertain(message, this.host.limited())) {
       this.failed = true;

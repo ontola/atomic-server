@@ -63,6 +63,7 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
         post({ type: '__atomic_check_wait' });
       });
     while (isWaiting() && performance.now() < until);
+    reportDead();
   };
 
   /** The best each button got, by label: hidden, disabled or usable. */
@@ -77,6 +78,22 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
       const state = isUsable(element) ? 2 : isShown(element) ? 1 : 0;
       if (label) states.set(label, Math.max(state, states.get(label) ?? 0));
     }
+  }
+
+  /** What the page shell would never report: the browser refuses such a handler
+   *  without an error. Each is named once. */
+  const dead = new Set();
+
+  function reportDead() {
+    for (const element of document.body.querySelectorAll('*'))
+      for (const { name, value } of element.attributes) {
+        if (!/^on[a-z]+$/.test(name) || dead.has(name + value)) continue;
+        dead.add(name + value);
+        post({
+          type: '__atomic_plugin_error',
+          message: `${name}="${clean(value)}" in HTML never runs: an app has no inline handlers. Use element.${name} = fn or element.addEventListener("${name.slice(2)}", fn), for every on… attribute`,
+        });
+      }
   }
 
   const inState = wanted =>
@@ -292,6 +309,8 @@ function stepTaker(settle, wait) {
     // As in a browser: what went away meanwhile is not clicked.
     if (element.isConnected) pointer(element, 'click', at);
     else return 'it went away before the click: redraw on click, not earlier';
+    if (element.hasAttribute('onclick') && !element.onclick)
+      return 'but its onclick="…" in the HTML never runs';
     if (element.matches(FIELDS)) field = { element, name: clean(label) };
 
     return note;

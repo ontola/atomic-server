@@ -146,7 +146,7 @@ describe('AppTry', () => {
     const { run } = trying(
       [{ press: 'Start' }, { press: 'Opslaan' }, { see: 'x' }],
       (step, say) => {
-        if (step.press !== 'Opslaan')
+        if (step.press === 'Start')
           say({
             type: '__atomic_plugin_error',
             message: 'rij is null',
@@ -166,6 +166,26 @@ describe('AppTry', () => {
         '   the app THREW: rij is null (app:9:3)',
         '2. press "Opslaan": not done, there is nothing called "Opslaan"',
         'Stopped here: 1 more not tried.',
+      ],
+    });
+  });
+
+  it('says what went wrong right after opening', async () => {
+    const { run } = trying([{ press: 'Gast' }], (step, say) => {
+      if (!step.press)
+        say({
+          type: '__atomic_plugin_error',
+          message: 'onclick="add()" in HTML never runs: use element.onclick',
+        });
+
+      return {};
+    });
+
+    expect(await run).toMatchObject({
+      tried: 'failed',
+      steps: [
+        '   the app THREW: onclick="add()" in HTML never runs: use element.onclick',
+        '1. press "Gast": done',
       ],
     });
   });

@@ -263,3 +263,33 @@ it('lets time pass, and says when not all of it did', async () => {
   expect((await take({ wait: 60 })).note).toContain('only 20 seconds');
   expect((await take({ wait: 9000 })).note).toContain('only 3600 seconds');
 });
+
+it('reports handlers in the HTML, which never run in an app, once each', async () => {
+  document.body.innerHTML =
+    '<button onclick="addGuest()">Gast</button><button onclick="addGuest()">Nog een</button>';
+  // As in an app, where the browser refuses it.
+  document.querySelector('button')!.onclick = null;
+  const { take, others } = driver();
+
+  expect(await take({ press: 'Gast' })).toMatchObject({
+    note: 'but its onclick="…" in the HTML never runs',
+  });
+  await take({});
+  expect(others).toEqual([
+    {
+      type: '__atomic_plugin_error',
+      message: expect.stringMatching(
+        /^onclick="addGuest\(\)" in HTML never runs.*element\.onclick = fn/,
+      ),
+    },
+  ]);
+});
+
+it('also when nobody pressed them', async () => {
+  document.body.innerHTML = '<select onchange="draw()"></select>';
+
+  expect(await use()).toContainEqual({
+    type: '__atomic_plugin_error',
+    message: expect.stringContaining('onchange="draw()" in HTML never runs'),
+  });
+});

@@ -202,13 +202,13 @@ export class AppCheck implements FrameCheck {
   }
 
   private says(how: string, message: unknown): void {
-    const text = brief(message, MESSAGE_CHARS);
+    const text = String(message ?? '').trim();
     if (text && !text.includes(CHECK_NO_DATA_MESSAGE))
       keep(this.use.said, this.where(how, text));
   }
 
   private where(how: string, message: string): string {
-    return `${this.pressing === undefined ? 'After opening, the app' : `Pressing "${this.pressing}"`} ${how}: ${brief(message, MESSAGE_CHARS)}`;
+    return `${this.pressing === undefined ? 'After opening, the app' : `Pressing "${this.pressing}"`} ${how}: ${brief(explained(message), MESSAGE_CHARS)}`;
   }
 
   private finishUse(): void {
@@ -239,7 +239,8 @@ export function verdictOfFailure(
   stack?: string,
   limited = false,
 ): AppVerdict {
-  if (isCertain(message, limited)) return { verdict: 'broken', message, stack };
+  if (isCertain(message, limited))
+    return { verdict: 'broken', message: explained(message), stack };
 
   return {
     verdict: 'unknown',
@@ -247,6 +248,15 @@ export function verdictOfFailure(
       ? 'The app loaded, then asked while opening for something the check does not have: data, a file or another service. So it could not tell whether the app works beyond that point. No error was found in the code that ran before it.'
       : `The app stopped while opening, but after it asked for something the check does not have, so that may be why. The error: ${message}`,
   };
+}
+
+/** An error with what is probably behind it, when the error itself does not say. */
+export function explained(message: string): string {
+  return /\.(get|set|save|remove|destroy|getClasses|hasClasses) is not a function/.test(
+    message,
+  )
+    ? `${message} (store.query and store.search give subjects, not resources. store.getRows({ table, rowClass }) or store.getMany(subjects) gives resources.)`
+    : message;
 }
 
 /**
@@ -266,7 +276,12 @@ export function isCertain(message: string, limited: boolean): boolean {
   )
     return false;
 
-  return !limited || / is not defined$|^Can't find variable: /.test(message);
+  return (
+    !limited ||
+    / is not defined$|^Can't find variable: |^on[a-z]+=".* never runs: /.test(
+      message,
+    )
+  );
 }
 
 /** A few of them, of a board with a button per square. */
