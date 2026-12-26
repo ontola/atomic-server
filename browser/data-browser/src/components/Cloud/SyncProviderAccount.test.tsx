@@ -27,7 +27,9 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-async function show(account: AccountState = { status: 'none', linked: false }) {
+async function show(
+  account: AccountState = { status: 'none', linked: false, adopted: false },
+) {
   await act(async () => {
     render(
       <ThemeProvider theme={buildTheme(false, '#336699', false)}>
@@ -56,6 +58,7 @@ it('opens account management when signed in', async () => {
   await show({
     status: 'signed-in',
     linked: true,
+    adopted: true,
     address: 'test@example.org',
     account: { email: 'test@example.org' },
   });
@@ -75,6 +78,7 @@ it('says that a known account needs signing in again, never that it is signed in
   await show({
     status: 'needs-sign-in',
     linked: true,
+    adopted: true,
     address: 'ann@example.com',
   });
   expect(screen.getByTestId('provider-account').textContent).toBe(
@@ -90,7 +94,12 @@ it('says that a known account needs signing in again, never that it is signed in
 it.each(['checking', 'unreachable'] as const)(
   'claims nothing about being signed in or out while %s',
   async status => {
-    await show({ status, linked: true, address: 'ann@example.com' });
+    await show({
+      status,
+      linked: true,
+      adopted: true,
+      address: 'ann@example.com',
+    });
     const text = screen.getByTestId('provider-account').textContent;
     expect(text).not.toContain('Not signed in');
     expect(text).toMatch(status === 'checking' ? /Checking/ : /not be reached/);

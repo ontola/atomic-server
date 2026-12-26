@@ -769,6 +769,23 @@ it('says that another tab blocks the database until it answers again', async () 
   expect(onBlockedChange.mock.calls).toEqual([[true], [false]]);
 });
 
+it('no longer says so once another tab has the database open', async () => {
+  await openTab();
+  const follower = await openTab();
+  workers[0].heldType = 'getResource';
+  heldNewWorkers = 'init';
+  void follower.getResource('did:ad:a').catch(() => {});
+  await vi.advanceTimersByTimeAsync(26_000);
+  expect(follower.isBlocked).toBe(true);
+
+  const channel = new BroadcastChannel(
+    (follower as unknown as { rpcChannelName: string }).rpcChannelName,
+  );
+  channel.postMessage({ type: 'leader-announce', tabId: 'another-tab' });
+  await vi.advanceTimersByTimeAsync(10);
+  expect(follower.isBlocked).toBe(false);
+});
+
 /** A page of its own, so a test can send it to the back/forward cache. */
 async function openPage(opts?: ClientDbOptions) {
   const win = new EventTarget();

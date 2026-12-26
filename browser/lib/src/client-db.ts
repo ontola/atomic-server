@@ -1431,6 +1431,7 @@ export class ClientDbWorker {
           if (msg.tabId && msg.tabId !== this.observedLeader) {
             this.observedLeader = msg.tabId;
             this.otherTabOpeningAt = 0;
+            this.setBlocked(false);
             this.settleLeaderTimeout(true);
             this.resumeAfterLeaderChange();
           }

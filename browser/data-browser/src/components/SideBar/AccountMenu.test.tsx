@@ -14,7 +14,7 @@ import { AccountMenu } from './AccountMenu';
 const APP = 'https://app.example.com';
 const store = new Store({ serverUrl: APP, connect: false });
 const agent = { subject: 'me' };
-let account: AccountState = { status: 'none', linked: false };
+let account: AccountState = { status: 'none', linked: false, adopted: false };
 
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
@@ -63,7 +63,7 @@ vi.mock('@tomic/resource-ui/components/Dropdown/index', () => ({
 afterEach(() => {
   cleanup();
   agent.subject = 'me';
-  account = { status: 'none', linked: false };
+  account = { status: 'none', linked: false, adopted: false };
   rememberOriginWithoutNode(undefined);
 });
 
@@ -103,6 +103,7 @@ it('says so when the account of this identity needs signing in again', () => {
   account = {
     status: 'needs-sign-in',
     linked: true,
+    adopted: true,
     address: 'ann@example.com',
   };
   const view = render(menu());
@@ -111,6 +112,7 @@ it('says so when the account of this identity needs signing in again', () => {
   account = {
     status: 'signed-in',
     linked: true,
+    adopted: true,
     address: 'ann@example.com',
     account: { email: 'ann@example.com' },
   };
@@ -118,12 +120,17 @@ it('says so when the account of this identity needs signing in again', () => {
   expect(row().textContent).toBe('ann@example.com');
 
   // No answer is not an answer: nothing about being signed out.
-  account = { status: 'unreachable', linked: true, address: 'ann@example.com' };
+  account = {
+    status: 'unreachable',
+    linked: true,
+    adopted: true,
+    address: 'ann@example.com',
+  };
   view.rerender(menu());
   expect(row().textContent).toBe('ann@example.com');
   expect(row().title).toContain('could not be reached');
 
-  account = { status: 'none', linked: false };
+  account = { status: 'none', linked: false, adopted: false };
   view.rerender(menu());
   expect(row().textContent).toBe('Guest');
 });

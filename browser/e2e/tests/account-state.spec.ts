@@ -92,4 +92,33 @@ test.describe('account state', signInJourney, () => {
     await expect(dialog.getByTestId('another-secret')).toBeVisible();
     await expect(dialog.getByTestId('connect-device')).toBeVisible();
   });
+
+  test('signing out asks first while the account has no backup of this identity', async ({
+    page,
+  }) => {
+    const service = await openWithoutSession(page);
+    service.session = true;
+    await page.route('**/api/recovery-secret', route =>
+      route.fulfill({ status: 204 }),
+    );
+    await page.goto(`${FRONTEND_URL}/app/settings?section=profile`);
+    await expect(row(page)).toHaveAttribute('data-account', 'signed-in');
+    await page.locator('[data-test="sign-out"]').click();
+
+    const warning = page.getByTestId('guest-sign-out-warning');
+    await expect(warning).toContainText('cannot find a backup of your secret');
+    await page.getByRole('button', { name: 'Back up my secret first' }).click();
+    await expect(warning).toBeHidden();
+    await expect(page).toHaveURL(/section=account/);
+    await expect(row(page)).toHaveAttribute('data-account', 'signed-in');
+
+    // Leaving through the account service must not skip the question.
+    await page.goto(`${FRONTEND_URL}/app/sign-out`);
+    await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+    await expect(warning).toBeVisible();
+    await page.locator('[data-test="sign-out-anyway"]').click();
+    await expect
+      .poll(() => page.evaluate(() => !!window.store.getAgent()))
+      .toBe(false);
+  });
 });

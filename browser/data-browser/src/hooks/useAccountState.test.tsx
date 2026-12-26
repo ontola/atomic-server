@@ -56,7 +56,11 @@ afterEach(() => {
 it('knows no account without an account service, and asks nobody', async () => {
   const state = show();
   await settle();
-  expect(state.current).toEqual({ status: 'none', linked: false });
+  expect(state.current).toEqual({
+    status: 'none',
+    linked: false,
+    adopted: false,
+  });
   expect(fetchMock).not.toHaveBeenCalled();
 });
 
@@ -69,6 +73,8 @@ it('follows an account service that becomes known later, for every reader', asyn
   expect(sidebar.current).toMatchObject({
     status: 'signed-in',
     linked: true,
+    // A session alone does not say the account has this identity.
+    adopted: false,
     address: 'ann@example.com',
   });
   expect(sync.current).toEqual(sidebar.current);
@@ -87,6 +93,7 @@ it('never calls a known account without a session signed in', async () => {
   expect(state.current).toEqual({
     status: 'needs-sign-in',
     linked: true,
+    adopted: true,
     address: 'ann@example.com',
   });
 
@@ -101,7 +108,11 @@ it('never calls a known account without a session signed in', async () => {
   await settle();
   expect(state.current.status).toBe('needs-sign-in');
   act(clearManagedAccountBinding);
-  expect(state.current).toEqual({ status: 'none', linked: false });
+  expect(state.current).toEqual({
+    status: 'none',
+    linked: false,
+    adopted: false,
+  });
 });
 
 it('does not read a service that gives no answer as signed out', async () => {
@@ -112,6 +123,7 @@ it('does not read a service that gives no answer as signed out', async () => {
   expect(state.current).toEqual({
     status: 'unreachable',
     linked: true,
+    adopted: true,
     address: 'ann@example.com',
   });
 
@@ -131,14 +143,22 @@ it('does not take the account of another identity for the one in use', async () 
   writeManagedAccountBinding('bob@example.com', 'did:ad:agent:bob');
   const state = show();
   await settle();
-  expect(state.current).toEqual({ status: 'none', linked: false });
+  expect(state.current).toEqual({
+    status: 'none',
+    linked: false,
+    adopted: false,
+  });
 });
 
 it('never shows an acct_ id as the address', async () => {
   writeManagedAccountBinding('acct_1', ME);
   const state = show();
   await settle();
-  expect(state.current).toEqual({ status: 'needs-sign-in', linked: true });
+  expect(state.current).toEqual({
+    status: 'needs-sign-in',
+    linked: true,
+    adopted: true,
+  });
 });
 
 it('knows a linked device, and follows what another tab does', async () => {
@@ -149,5 +169,9 @@ it('knows a linked device, and follows what another tab does', async () => {
     window.dispatchEvent(new StorageEvent('storage', { key: null }));
   });
   await settle();
-  expect(state.current).toEqual({ status: 'needs-sign-in', linked: true });
+  expect(state.current).toEqual({
+    status: 'needs-sign-in',
+    linked: true,
+    adopted: false,
+  });
 });
