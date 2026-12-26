@@ -69,6 +69,7 @@ async function mockAccount(
       drive_subject: home,
       wrappers: [],
     },
+    '/api/agent-link': null,
     '/api/cloud-vault/eligibility': { can_enroll: false },
     '/api/sync-enrollments': enrollments,
   };
@@ -94,7 +95,7 @@ async function mockAccount(
 
     return pathname === '/api/drives/host'
       ? route.fulfill({ status: 204 })
-      : route.fulfill({ json: portal[pathname] ?? [] });
+      : route.fulfill({ json: pathname in portal ? portal[pathname] : [] });
   });
 }
 
@@ -310,7 +311,10 @@ for (const placement of ['enrolled', 'shared', 'shared, disconnected']) {
       await expect(
         main.getByText('Folder only on the Cloud Server').first(),
       ).toBeVisible();
-      expect(reads.root).toBe(1);
+      // Once to open it, and once more before the copy on this device is
+      // merged with the Cloud Server.
+      expect(reads.root).toBeGreaterThan(0);
+      expect(reads.root).toBeLessThanOrEqual(2);
       // The sidebar and drive page can ask for different page sizes.
       expect(reads.children).toBeGreaterThan(0);
       expect(reads.children).toBeLessThanOrEqual(2);

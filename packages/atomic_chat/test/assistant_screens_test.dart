@@ -2738,12 +2738,13 @@ void main() {
       expect(find.byTooltip('Settings'), findsNothing);
     });
 
-    testWidgets('there is no Back button anywhere', (tester) async {
+    testWidgets('an opened page has a Back button, the home has none',
+        (tester) async {
       await pumpHome(tester);
       expect(find.byTooltip('Back'), findsNothing);
       await tester.tap(find.text('A doc'));
       await tester.pumpAndSettle();
-      expect(find.byTooltip('Back'), findsNothing);
+      expect(find.byTooltip('Back'), findsOneWidget);
     });
   });
 

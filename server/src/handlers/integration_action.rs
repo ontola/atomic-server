@@ -3,7 +3,7 @@ use crate::{
     appstate::AppState,
     context::RequestContext,
     errors::AtomicServerResult,
-    plugins::{actions, js_runtime::StoreHost},
+    plugins::{actions, js_runtime::StoreHost, run_places},
 };
 use actix_web::{web, HttpRequest, HttpResponse};
 use serde::Deserialize;
@@ -56,7 +56,11 @@ pub async fn invoke(
 ) -> AtomicServerResult<HttpResponse> {
     let body: Invoke = crate::helpers::parse_json(&raw)?;
     let h = host(&app, &req, &context, &raw, &body.drive, &body.plugin).await?;
-    Ok(HttpResponse::Ok().json(actions::invoke(h, body.call.clone()).await?))
+    // Before the connection is locked, which runs that hold a place wait for.
+    let place = run_places::take_for_request(&body.drive).await?;
+    let result = actions::invoke(h, body.call.clone()).await?;
+    drop(place);
+    Ok(HttpResponse::Ok().json(result))
 }
 pub async fn proposals(
     app: web::Data<AppState>,

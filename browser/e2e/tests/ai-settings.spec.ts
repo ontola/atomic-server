@@ -112,13 +112,13 @@ test('AI configuration lives in Settings and persists agent, skill and MCP edits
   await expect(
     page.getByRole('main').getByRole('tablist', { name: 'Provider' }),
   ).toHaveCount(0);
+  const picker = page.getByRole('radiogroup', { name: 'AI provider' });
+  await expect(picker.getByRole('radio', { name: 'OpenRouter' })).toBeChecked();
   await expect(
-    page.getByText('Default chat model', { exact: true }),
-  ).toBeVisible();
-  await expect(
-    page.getByLabel('OpenRouter API Key', { exact: true }),
+    picker.getByLabel('OpenRouter API key', { exact: true }),
   ).toHaveValue('test-e2e-key');
-  await expect(page.getByLabel('Ollama API Url')).toBeVisible();
+  // Only the chosen provider shows its fields.
+  await expect(picker.getByLabel('Ollama URL')).toHaveCount(0);
   await page
     .getByRole('checkbox', { name: 'No data retention', exact: true })
     .first()
@@ -126,23 +126,12 @@ test('AI configuration lives in Settings and persists agent, skill and MCP edits
   await expect(
     page.getByText('1 Models', { exact: true }).first(),
   ).toBeVisible();
-  await page
-    .getByText('Default chat model', { exact: true })
-    .locator('..')
-    .getByRole('combobox')
-    .fill('Gemini');
+  const modelInput = picker.getByRole('combobox');
+  await modelInput.fill('Gemini');
   await expect(
     page.getByRole('option', { name: 'Gemini Flash', exact: true }),
   ).toHaveCount(0);
-  await page
-    .getByText('Default chat model', { exact: true })
-    .locator('..')
-    .getByRole('combobox')
-    .fill('Alternate');
-  const modelInput = page
-    .getByText('Default chat model', { exact: true })
-    .locator('..')
-    .getByRole('combobox');
+  await modelInput.fill('Alternate');
   const inputWidth = await modelInput.evaluate(
     input => input.parentElement!.getBoundingClientRect().width,
   );
@@ -281,7 +270,7 @@ test('AI configuration lives in Settings and persists agent, skill and MCP edits
     }),
   ).toBeVisible();
   await expect(
-    page.getByLabel('OpenRouter API Key', { exact: true }),
+    picker.getByLabel('OpenRouter API key', { exact: true }),
   ).toHaveCount(0);
   await expect(
     page.getByRole('checkbox', {
@@ -291,9 +280,9 @@ test('AI configuration lives in Settings and persists agent, skill and MCP edits
   ).toHaveCount(0);
   await page.getByPlaceholder('Search settings...').fill('API');
   await expect(
-    page.getByLabel('OpenRouter API Key', { exact: true }),
+    picker.getByLabel('OpenRouter API key', { exact: true }),
   ).toBeVisible();
-  await expect(page.getByLabel('Ollama API Url')).toBeVisible();
+  await expect(picker.getByRole('radio', { name: 'Ollama' })).toBeVisible();
   await expect(
     page.getByRole('checkbox', {
       name: 'Generate AI Chat titles',
@@ -305,32 +294,23 @@ test('AI configuration lives in Settings and persists agent, skill and MCP edits
   ).toHaveCount(0);
   await page.screenshot({ path: '/tmp/atomic-settings-api-search.png' });
   await page.getByPlaceholder('Search settings...').fill('ai');
-  await page
-    .getByText('Default chat model', { exact: true })
-    .scrollIntoViewIfNeeded();
   await expect(page.getByRole('main').getByRole('tablist')).toHaveCount(0);
-  await page
-    .getByRole('combobox', { name: 'Provider', exact: true })
-    .selectOption('ollama');
+  await picker.getByRole('radio', { name: 'Ollama' }).click();
   await expect(
-    page.getByText('Ollama URL is not configured.', { exact: false }),
+    picker.getByText('Ollama has no models installed yet.', { exact: false }),
   ).toBeVisible();
-  await page
-    .getByRole('combobox', { name: 'Provider', exact: true })
-    .selectOption('openrouter');
-  await page
-    .getByRole('combobox', { name: 'Provider', exact: true })
-    .scrollIntoViewIfNeeded();
-  await page.screenshot({ path: '/tmp/atomic-generative-model.png' });
-  await page.getByPlaceholder('Search settings...').fill('');
+  await picker.getByRole('radio', { name: 'OpenRouter' }).click();
   await expect(
-    page.getByRole('combobox', { name: 'Provider', exact: true }),
-  ).toHaveCount(0);
+    picker.getByLabel('OpenRouter API key', { exact: true }),
+  ).toHaveValue('test-e2e-key');
+  await picker.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: '/tmp/atomic-ai-provider.png' });
+  await page.getByPlaceholder('Search settings...').fill('');
+  await expect(picker).toHaveCount(0);
   await page.getByRole('main').getByText('AI', { exact: true }).click();
   const labels = [
+    'AI provider',
     'Generative features',
-    'OpenRouter',
-    'Ollama',
     'Speech-to-text',
     'Agents',
     'Skills',

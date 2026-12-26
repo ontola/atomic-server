@@ -8,12 +8,53 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - **AI voice** in the Flutter app is a live voice call: you and the assistant can talk at the same time, you can interrupt it, and it works on your data with the same tools and rights as in the chat. What was said stays in the chat. The call goes on with the screen off, and it says beforehand what it costs. It needs an account with live voice, or your own OpenRouter key; without that the chat says so, and you type or dictate your message. The old voice chat, which took turns and read the answers aloud, is gone.
+- A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.
+
+- Tables made in a shared drive keep their columns and options on other people's devices. Tables that were made without them get them at the next sync, once both devices have this version. Restoring a drive from Cloud Vault brings them back too.
+- Keep several accounts on one device and switch between them with one tap.
+  - Flutter app: the other accounts are on the User screen and behind "Switch account" when you hold the Profile button. "Add account" replaces "Sign in to another account", which gave the new account access to the drives of the old one. Accounts now stay apart; only the work of a guest without an account still comes along.
+  - Flutter app: search, AI chats and activity show only what the account in use may read.
+  - Desktop app: the local node switches along with the account.
+- Connected AI agents (MCP): `app check` knows all tables of an app, so an app that finds its second table with `(await store.getData()).tables[...]` no longer counts as broken. The app can also save, read back and delete in the check. That stays in memory and never reaches the drive.
+- **Get started** opens your existing account when you are already signed in, and on a phone it starts on the "Start here" document. See the [browser changelog](browser/CHANGELOG.md).
+- Flutter app: a task with a timer opens again when it is in another drive that is not on this phone. My tasks shows its name instead of an id, the sidebar opens it in its own drive, and a page that is not on the device is now looked up on the server of its drive. When it cannot be opened, the page says why.
+
+- Flutter app: almost every screen is now translated into Dutch, German, French, Spanish and Indonesian, error messages included. **Settings** in the profile menu opens the settings instead of your user page. A document that takes a moment to open shows a spinner instead of an empty page.
+- Flutter app: titles and labels wrap instead of being cut off when the phone uses a large font, and the AI settings no longer touch the edge of the screen.
+
+- Flutter app: My tasks on the Home shows the drives you chose on the My tasks page: this drive or all drives. Before, it only showed tasks of the open drive. A task in another drive names that drive. The web and desktop sidebar do the same, see the [browser changelog](browser/CHANGELOG.md).
+
+- Flutter app: every page you open now has a back arrow in the top left, also My tasks, Apps, documents and other resources, and also while a page loads or when it could not be opened.
+
+- The Create page lists Task and AI chat near the top, and lets you pick another drive there. See the [browser changelog](browser/CHANGELOG.md).
+
+- Publication feeds: a public `Feed` with `FeedEntry` children is served at `/sync-feed/{id}` as a snapshot plus a numbered feed with cursors, so other systems can follow published records without Atomic Sync. See the docs under Interoperability.
+
+- Choosing an AI provider takes one click, and an Ollama you set up is used right away. See the [browser changelog](browser/CHANGELOG.md). In the Flutter app, "Included AI" is now called "atomic.place (included)".
+
+- Installing with Nix (`nix run github:ontola/atomic-server`) builds again.
+
+- Sync between devices: a device that has something again after it was deleted no longer passes the old deletion on to your other devices.
+- After a server packs the old messages of a chat, browsers clean up their own copies of those messages again.
+- History keeps who signed a change that was made on top of edits from several devices at once. Another device could refuse that signature; the change itself did arrive.
+
+- Desktop app: after a restart or refresh, a drive that is on a server opens there again. Sometimes you got an older copy from this computer, without your latest work. What you made in that copy is now sent to the server, so it is not lost. See the [browser changelog](browser/CHANGELOG.md).
+
+- Desktop app: AI Chats and other lists show all their items again when they are in a drive on another server than the drive you have open. Many showed "Resource not found" instead. See the [browser changelog](browser/CHANGELOG.md).
+
+- Plugins on a server: a scheduled or triggered run that takes longer than two minutes is stopped with an error, so it no longer keeps other schedules and triggers waiting. New options: `--plugin-memory-mb` for the most memory one run may use, `--plugin-runs-at-once` for how many runs work at the same time (8 by default; scheduled and triggered runs wait their turn, a request that waits too long is asked to try again), and `--disable-plugin-runs` to not run plugins on the server at all. When the server stops during a triggered run, the trigger waits until you turn it on again instead of repeating the run. A plugin that never stops computing now says so, instead of showing internal details of the engine.
+
+- An app that works in one drive can keep only that drive on the device (`keep_only_drives` in `atomic_lib`, `drives.keepOnly` in `atomic_sync_flutter`), instead of copying all your drives with their files. Copies already there are removed from that device only; drives that are in none of your lists stay until you choose to remove them. If such a drive comes back later, its Cloud Vault is read again first, so a backup never reports it as deleted.
+
+## [v0.42.4] - 2026-12-25
+
 - The sign-in link the web app mails you now ends in the web app, instead of on the Drives page of atomic.place. See the [browser changelog](browser/CHANGELOG.md).
 
 - Desktop app: the tray menu has "New Resource…" and "Settings…", which open in the main window on the drive you have open there.
 - Desktop app (macOS, Linux): while the virtual drive is on, the tray menu has "Open Virtual Drive", which opens `~/AtomicDrive` in the file manager. The item goes away when the drive is turned off.
 
 - Connected AI agents (MCP):
+  - `app create` works without a source. The app is in the sidebar at once, and whoever opens it sees that it is still being built, until `app update` gives it code that passes the check.
   - `list_drives` says `canEdit: false` for a drive this server holds a copy of but does not host, with a note that the copy may be out of date and when it last changed. A refused change to such a drive says the same.
   - `sh` has `tasks`, `finish` and `reopen`: the tasks in every shared drive, by person, status or due date, and ticking them off, also repeating ones. `$PERSON` is the person who approved the agent.
   - A row needs no class: `create --parent TABLE` and `create_resource` with a table as parent take the table's row class and default values. Assignees can be given by name.
@@ -30,9 +71,13 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Desktop app: when you move to a new computer and the app's data comes along (Migration Assistant, a copied folder), the new computer becomes a device of its own. The old and the new one were the same device to the others, so pairing and sync between them or with a phone kept failing. Your drives, sign-in, paired devices and unsent changes stay. If both computers are already in use, open the app on one, then restart it on the other. A server keeps its device id when you move its data folder.
 - Desktop app: it is in the list of devices of your atomic.place account again, so your other computers find it after you sign in, without a pairing code. It had stopped adding itself.
+- Android: connections to your other devices follow when the phone switches between wifi and mobile data. When a device can't be reached, the message now also says to check that it has the latest version of the app.
+- Sync between devices: when a device or server refuses a drive, for example because the server does not host it, the app waits before it tries again, first 30 seconds and later up to 15 minutes. It tried every few seconds, which cost battery and filled the log.
+- Sync between devices: a device only deletes something because of another device when someone signed that deletion. Before, one device with a wrong mark could delete items on your other devices. A device also no longer reports something as deleted that it still has.
+- Sync between devices: what you deleted on one device is now passed on when that device connects to one that still has it. Before, that only worked the other way around, and the app said that nothing was synced.
 
 - Installed plugins keep working after a server changes its public name (`ATOMIC_SERVER_URL`). Private plugins installed under the old name stopped loading.
-- The User page of the native app now separates the server of the open drive (**Server for** and its name) from **Your devices**, which are for all your drives. **In use** marks the server of that drive, and a drive without one says so. Opening a drive connects to its own server; before, its changes could keep waiting on the device. atomic.place has its own card on top. When your account hosts the drive there, one button, **Switch to atomic.place**, moves that drive, and copies it there first if it is missing. If that fails, the server you used stays in use. When the drive is not hosted there yet, the card says so. Other servers are marked **Self-hosted**. The old address `node1.atomicserver.eu` is now shown and used as `node1.atomic.place`, also on a phone that had saved the old one.
+- The User page of the native app now separates the server of the open drive (**Server for** and its name) from **Your devices**, which are for all your drives. **In use** marks the server of that drive, and a drive without one says so. Opening a drive connects to its own server; before, its changes could keep waiting on the device. atomic.place has its own card on top. When your account hosts the drive there, one button, **Switch to atomic.place**, moves that drive, and copies it there first if it is missing. If that fails, the server you used stays in use. When the drive is not hosted there yet, the card says so. Other servers are marked **Self-hosted**; **Switch to this** copies the drive there too, so the app no longer goes back to the old server at the next start. The old address `node1.atomicserver.eu` is now shown and used as `node1.atomic.place`, also on a phone that had saved the old one.
 
 - Reading in a drive from Cloud Vault, after the download, is about three times faster. One damaged or unusable entry no longer stops the whole restore.
 - A full backup that lacks something, because a document could not be read or another device's backup was not fetched yet, no longer makes Cloud Vault delete the older history that has it.
@@ -41,6 +86,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Notifications: when you have both the private drive that belongs to your key and an older one, the Inbox in the first is used. In Flutter apps `Inbox.open` opens that one too, and `Inbox.addressElsewhere` tells the app to ask for your address again when it was set in the other drive.
 
 - `atomic_sync_web`: something followed on its own that was deleted, or no longer shared, while the page was offline now leaves the page after reconnecting. It stayed visible before.
+
+- An app in a marketplace can declare the columns of its rows (`app-schema` in its catalog entry). They show up as real columns in the app's table, so you can sort, filter and edit them. See the [browser changelog](browser/CHANGELOG.md) and `docs/src/plugins/publishing-apps.md`.
+
+- Each task in My tasks has a menu with everything you can do with it, and takes less room on a phone. See the [browser changelog](browser/CHANGELOG.md).
 
 ## [v0.42.3] - 2026-12-25
 

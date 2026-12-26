@@ -597,6 +597,7 @@ export interface AddResourcesOpts {
   alias?: string;
 }
 
+const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
 /** Mirrors `SUBDOMAIN` in the server's `lib/src/urls.rs` (not yet part of a
  *  generated ontology). Serves the drive on its own subdomain. */
 const SUBDOMAIN_PROP = 'https://atomicdata.dev/properties/subdomain';
@@ -1782,6 +1783,72 @@ export class Store {
     return typeof drive === 'string' && drive
       ? this.normalizeSubject(drive)
       : this.normalizeSubject(this.driveOf(key));
+  }
+
+  /**
+   * The drive a new child of `parent` belongs to, `undefined` when that cannot
+   * be found out. Goes by the `parent` chain, loading what is not in memory
+   * from the local database or else the server: the drive is signed into the
+   * child's identity, so the id of a folder must never pass for one.
+   */
+  public async driveForChildOf(parent: string): Promise<string | undefined> {
+    const localCopy = (subject: string) =>
+      withDeadline<Resource | undefined>(
+        this.getLocalResource(subject),
+        this.localReadDeadlineMs(),
+        undefined,
+      );
+    const seen = new Set<string>();
+    let current = this.normalizeSubject(parent);
+
+    while (!seen.has(current)) {
+      seen.add(current);
+      let ancestor = this.getResolved(current);
+
+      if (!ancestor?.get(DRIVE_PROP)) {
+        // The server's own root, the parent when none was given.
+        if (this.sameSubject(current, this.serverUrl)) return current;
+        ancestor =
+          (await localCopy(current)) ??
+          (await this.getResource(current).catch(() => undefined));
+
+        if (!ancestor?.isReady()) {
+          return this.unhostedDrives.has(current) ||
+            this.sameSubject(current, this.drive)
+            ? current
+            : undefined;
+        }
+      }
+
+      const stamp = ancestor.get(DRIVE_PROP);
+
+      if (typeof stamp === 'string' && stamp) {
+        const drive = this.normalizeSubject(stamp);
+        if (drive === current) return drive;
+
+        // Older versions stamped a folder here when the parent was not loaded.
+        // Look at what it names when that costs no request.
+        if (!(await localCopy(drive))) return drive;
+        current = drive;
+        continue;
+      }
+
+      if (ancestor.hasClasses(server.classes.drive)) return current;
+      const next = ancestor.get(core.properties.parent);
+
+      if (typeof next !== 'string' || !next) {
+        // The top of its own tree, unless only a part of it was loaded.
+        return ancestor.get(core.properties.incomplete) ? undefined : current;
+      }
+
+      current = this.normalizeSubject(next);
+    }
+
+    return undefined;
+  }
+
+  private sameSubject(subject: string, other: string | undefined): boolean {
+    return !!other && this.normalizeSubject(other) === subject;
   }
 
   /**
@@ -4946,17 +5013,20 @@ export class Store {
 
     const normalizedIsA = Array.isArray(isA) ? isA : [isA];
 
-    const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
     const GENESIS_PROP = 'https://atomicdata.dev/properties/genesis';
 
-    // The immutable `drive` this resource lives in — its parent's drive, or the
-    // parent itself when the parent is a drive root. Resolved from the local
-    // cache (sync, no network). Undefined for a top-level (noParent) resource.
+    // The immutable `drive` this resource lives in. Undefined for a top-level
+    // (noParent) resource, and for one whose parent cannot be loaded: its cert
+    // then names no drive, and `signChanges` stamps the active one.
     const resolvedDrive = noParent
       ? undefined
-      : ((this.resources.get(normalizedParent)?.get(DRIVE_PROP) as
-          | string
-          | undefined) ?? normalizedParent);
+      : await this.driveForChildOf(normalizedParent);
+
+    if (this.getAgent()?.subject !== agentSubject) {
+      throw new RequestCancelledError(
+        'The account changed while a resource was being created.',
+      );
+    }
 
     // Mint the DID up front from a self-verifying genesis certificate (mirrors
     // `lib/src/commit.rs::create_did`): the cert's fields — signer, createdAt,
@@ -5054,7 +5124,7 @@ export class Store {
       // server's rights check consults this stable grant instead of walking a
       // parent that may not be materialized yet (the parent-before-child 401
       // cascade). `validate:false` skips the ontology fetch.
-      await resource.set(DRIVE_PROP, resolvedDrive ?? normalizedParent, false);
+      if (resolvedDrive) await resource.set(DRIVE_PROP, resolvedDrive, false);
     }
 
     if (propVals) {
@@ -6710,6 +6780,10 @@ export class Store {
     }
   }
 
+  /** @internal The query whose rows are being put in the store right now. Its
+   * list is about to show them in order, so they are no news to it. */
+  public queryBeingApplied: string | undefined;
+
   private async _fetchResourceFromServerImpl<
     C extends OptionalClass = UnknownClass,
   >(
@@ -6886,29 +6960,37 @@ export class Store {
         });
 
       const primarySubject = this.normalizeSubject(resource.subject);
-      createdResources.forEach(r => {
-        const nested = this.normalizeSubject(r.subject);
+      const outer = this.queryBeingApplied;
+      this.queryBeingApplied = subject;
 
-        // A nested resource without its Loro history is left out. Stored, or
-        // edited, its document would be rebuilt under a peer id of our own,
-        // unrelated to the server's. Its own read brings the history.
-        if (
-          isAtomicIdentifier(nested) &&
-          !isCommitSubject(nested) &&
-          !r.receivedLoroSnapshot()
-        ) {
-          return;
-        }
+      try {
+        createdResources.forEach(r => {
+          const nested = this.normalizeSubject(r.subject);
 
-        if (nested !== primarySubject) {
-          this.applyIncoming({
-            subject: r.subject,
-            resource: r,
-            source: 'http-fetch',
-            replaceLoroDocsFromRemote: !!opts.forceOverride,
-          });
-        }
-      });
+          // A nested resource without its Loro history is left out. Stored, or
+          // edited, its document would be rebuilt under a peer id of our own,
+          // unrelated to the server's. Its own read brings the history.
+          if (
+            isAtomicIdentifier(nested) &&
+            !isCommitSubject(nested) &&
+            !r.receivedLoroSnapshot()
+          ) {
+            return;
+          }
+
+          if (nested !== primarySubject) {
+            this.applyIncoming({
+              subject: r.subject,
+              resource: r,
+              source: 'http-fetch',
+              replaceLoroDocsFromRemote: !!opts.forceOverride,
+            });
+          }
+        });
+      } finally {
+        this.queryBeingApplied = outer;
+      }
+
       if (opts.transient) return resource as Resource<C>;
     }
 
@@ -10348,8 +10430,7 @@ export class Store {
       await db.putBlob(hashBytes, data);
       ensureCurrent();
 
-      const DRIVE_PROP = 'https://atomicdata.dev/properties/drive';
-      const driveVal = this.driveOfSubject(parent);
+      const driveVal = await this.driveForChildOf(parent);
 
       // Mint the cert-based DID up front (like `newResource`), so the upload
       // carries its real `did:ad:` from creation — no `_new:` placeholder.
@@ -10357,7 +10438,7 @@ export class Store {
       let newSubject: string;
 
       if (useDid) {
-        const minted = await this.mintCertDid(parent, driveVal);
+        const minted = await this.mintCertDid(parent, driveVal ?? '');
         newSubject = minted.did;
         genesisCertB64 = minted.certB64;
       } else {
@@ -10375,7 +10456,7 @@ export class Store {
           genesisCertB64,
           false,
         );
-        await resource.set(DRIVE_PROP, driveVal, false);
+        if (driveVal) await resource.set(DRIVE_PROP, driveVal, false);
       }
 
       // All values are produced from trusted code (hashes, fixed property

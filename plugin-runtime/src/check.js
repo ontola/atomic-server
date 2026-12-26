@@ -1517,42 +1517,33 @@ globalThis.__check = (function () {
 
   // ---- The store: the real client, answered without data ----
 
+  // Of `spec` it knows the app, its tables and their columns: definitions, not
+  // data. What the app writes stays in there. The browser's check uses the same.
+  let host;
+  const hosted = () =>
+    (host ??= g.__checkHost(spec, {
+      changed: subject => tell({ type: 'atomic.view.change', subject }),
+    }));
   const listeners = new Set();
+  const tell = message =>
+    Promise.resolve().then(() => {
+      for (const listener of listeners) listener({ data: { version: 1, ...message } });
+    });
   g.__atomicHostPort = Promise.resolve({
     addEventListener: (_, listener) => listeners.add(listener),
     start() {},
     postMessage: message => {
       if (message?.type !== 'atomic.view.request') return;
       const { id, op, args } = message;
-      const answer = fromSchema(op, args) ?? g.__checkAnswer({ ...args, id, op }, spec);
-      Promise.resolve().then(() => {
-        for (const listener of listeners)
-          listener({ data: { type: 'atomic.view.response', version: 1, ...answer, id } });
-      });
+      tell({ type: 'atomic.view.response', ...hosted().answer({ ...args, id, op }) });
     },
   });
-
-  /**
-   * What the app's own row class and its fields say, when the caller sent them
-   * along: definitions, not data. An app looks up its columns by name first
-   * thing, and refusing that would leave every such app unchecked.
-   */
-  function fromSchema(op, args) {
-    const schema = spec.schema;
-    if (!schema) return undefined;
-    if (op === 'data') return { result: { table: spec.table, rowClass: schema.rowClass } };
-    const known = subject => schema.resources[subject];
-    if (op === 'get' && known(args.subject)) return { result: known(args.subject) };
-    if (op === 'getMany' && Array.isArray(args.subjects) && args.subjects.every(known))
-      return { result: args.subjects.map(known) };
-    return undefined;
-  }
 
   // ---- The verdict ----
 
   // As the browser's own check words it (`verdictOfFailure`).
   const NO_DATA =
-    'The app loaded, then asked for data or tried to write while opening. The check runs without data, so it could not tell whether the app works beyond that point. No error was found in the code that ran before it.';
+    'The app loaded, then asked while opening for something the check does not have: data, a file or another service. So it could not tell whether the app works beyond that point. No error was found in the code that ran before it.';
   let noData = NO_DATA;
   let sourceLines = [];
 
@@ -1617,6 +1608,9 @@ globalThis.__check = (function () {
       return could(
         `The app used something the check does not have (${[...missed].join(', ')}), so this error may not happen in a browser.`,
       );
+    // As `isCertain` in the browser's check: no answer brings back a name.
+    if (host?.limited() && phase !== 'parse' && !/^ReferenceError/.test(message))
+      return could('The app asked for something the check does not have, so that may be why it stopped.');
 
     return { verdict: 'broken', message, ...at };
   }

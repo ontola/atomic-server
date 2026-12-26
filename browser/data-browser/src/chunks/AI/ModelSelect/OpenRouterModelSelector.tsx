@@ -2,7 +2,6 @@ import styled from 'styled-components';
 import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { ComboBox } from '@components/ComboBox';
 import { Column, Row } from '@tomic/ui/components/Row';
-import { useState } from 'react';
 import { useOpenRouterModels } from '../useOpenRouterModels';
 import { AIProvider } from '@components/AI/aiContstants';
 import { type AIModelIdentifier } from '../types';
@@ -13,7 +12,7 @@ import { useAISettings } from '@components/AI/AISettingsContext';
 
 interface OpenRouterModelSelectorProps {
   onSelect: (model: AIModelIdentifier) => void;
-  defaultModel: string;
+  selectedModel: AIModelIdentifier;
   enforceToolSupport?: boolean;
 }
 
@@ -25,11 +24,13 @@ const formatter = new Intl.NumberFormat('en-US', {
 
 export const OpenRouterModelSelector: React.FC<
   OpenRouterModelSelectorProps
-> = ({ onSelect, defaultModel, enforceToolSupport = false }) => {
+> = ({
+  onSelect,
+  selectedModel: { id: selectedId },
+  enforceToolSupport = false,
+}) => {
   const { models, privacyError, privacyLoading } = useOpenRouterModels();
-  const { isProviderAvailable, openRouterZdr, setOpenRouterZdr } =
-    useAISettings();
-  const [selectedId, setSelectedId] = useState<string>(defaultModel);
+  const { openRouterZdr, setOpenRouterZdr } = useAISettings();
   const selectedModel = models.find(m => m.id === selectedId);
 
   const modelList = enforceToolSupport
@@ -59,14 +60,6 @@ export const OpenRouterModelSelector: React.FC<
     searchLabel: model.name.toLowerCase(),
     value: model.id,
   }));
-
-  if (!isProviderAvailable(AIProvider.OpenRouter)) {
-    return (
-      <ModelInfoLayout.Empty>
-        Add an OpenRouter API key in settings
-      </ModelInfoLayout.Empty>
-    );
-  }
 
   return (
     <Column>
@@ -104,14 +97,12 @@ export const OpenRouterModelSelector: React.FC<
         <ComboBox
           selectedItem={selectedId}
           options={options}
-          onSelect={value => {
-            const newVal = {
-              id: value ?? defaultModel,
+          onSelect={value =>
+            onSelect({
+              id: value ?? selectedId,
               provider: AIProvider.OpenRouter,
-            };
-            setSelectedId(newVal.id);
-            onSelect?.(newVal);
-          }}
+            })
+          }
         />
         {showSupportWarning && (
           <SupportWarning center gap='1ch'>

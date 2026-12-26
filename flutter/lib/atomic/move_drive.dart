@@ -3,11 +3,10 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' show sameOrigin;
 import 'atomic_client.dart';
 import 'drive_server.dart';
 import 'node_origin.dart';
-import 'server_info.dart';
 import 'session.dart';
 
-/// Moves the active drive to [url], a server of the hosting provider, and
-/// makes that the server in use. No other drive moves.
+/// Moves the active drive to [url], which the person picked, and makes that the
+/// server in use. No other drive moves.
 ///
 /// A server that has the drive takes it over, and the bridge then compares
 /// the whole drive once. One that lacks it (hosting was just set up) gets all
@@ -17,7 +16,7 @@ import 'session.dart';
 /// `chosen` flag. One exception: once the drive is verified on [url] and the
 /// old server cannot take it back (none, or not reachable), [url] stays, since
 /// that is where the edits now go.
-Future<void> switchToProvider(
+Future<void> moveDriveTo(
   String url, {
   Future<bool> Function(String url)? answers,
   Future<void> Function(String url, {required bool chosen})? open,
@@ -26,11 +25,6 @@ Future<void> switchToProvider(
   String? Function()? activeDrive,
   String? Function(String drive)? driveServer,
 }) {
-  answers ??= (url) async =>
-      (await fetchServerInfo(url).timeout(const Duration(seconds: 10),
-              onTimeout: () => ServerInfo.unknown))
-          .version !=
-      null;
   activeDrive ??= AtomicClient.getActiveDrive;
   final drive = activeDrive();
   bool stillOpen() => activeDrive!() == drive;
@@ -42,7 +36,7 @@ Future<void> switchToProvider(
     final target = publicNodeOrigin(url);
     // Opening a session ends the one that is open. Offline, that one had better
     // stay: it reconnects by itself.
-    if (!await answers!(target)) {
+    if (!await (answers ?? serverAnswers)(target)) {
       throw '${Uri.parse(target).host} does not answer.';
     }
     if (!stillOpen()) throw anotherDriveOpened;

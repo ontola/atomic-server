@@ -1,5 +1,14 @@
 ## Unreleased
 
+* A shell script or a page's call signs as the agent that began it, also when the
+  app switches to another account before it is done.
+* Search, AI chats and the activity feed (`AtomicStore.search`, `listAiChats`,
+  `listActivity`, `listActivityPage`, the embedded page's search) leave out what
+  the signed-in agent may not read: one store file can hold the data of several
+  accounts.
+* `ArchivedAgents` and `sameAgent` are exported.
+* `searchAgain()` and `setForeground(true)` also tell the peer that the network
+  may have changed, which it can't see for itself on Android.
 * `signCalendarFeed` signs the settings of a calendar feed; `CalendarFeed` of
   `atomic_sync` uses it.
 * **Changed:** needs `flutter_secure_storage` 10 or 11. Coming from 9, ship your
@@ -9,6 +18,10 @@
   (`AtomicStore.privateDriveSubject`). **Changed:** a `BridgeResourceApi` of
   your own has to implement `privateDriveSubject`.
 * `node.log`: many small records under a resource, as entries of a log.
+* `node.drives.keepOnly([...])` for an app that works in one drive: other drives
+  are not copied to the device, and copies already there are removed from this
+  device only. **Changed:** a `Drives` of your own has to implement `unlisted`, `dropLocal`, `keepOnly`
+  and `keepAll`.
 * `node.apps`: an app's own messages and datagrams to another device of the
   drive.
 * `node.sharedVault` (experiment): one Cloud Vault for the writers of a drive,

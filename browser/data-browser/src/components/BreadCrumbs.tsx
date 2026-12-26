@@ -39,6 +39,9 @@ export function setCrumbHint(subject: string, hint?: CrumbHint): void {
   }
 }
 
+/** The drive the host app opened `subject` in, as far as it said so. */
+export const hintedDrive = (subject: string) => hints.get(subject)?.parent;
+
 /** Stops a (broken) parent cycle from rendering forever. */
 const MAX_DEPTH = 16;
 
@@ -96,9 +99,11 @@ function Crumbs({
   const resource = useResource(subject, { allowIncomplete: true });
   const [read] = useTitle(resource);
   const [readParent] = useString(resource, core.properties.parent);
-  // Not read yet: what the app said it is.
+  // Not read yet, or not on this device: what the app said it is.
   const hint =
-    resource.loading || resource.new ? hints.get(subject) : undefined;
+    resource.loading || resource.new || resource.error
+      ? hints.get(subject)
+      : undefined;
   const title = hint?.title || read;
   const parent = readParent ?? hint?.parent;
 

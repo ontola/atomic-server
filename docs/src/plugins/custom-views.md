@@ -274,7 +274,7 @@ for (const row of rows) if (!row.error) render(row.get(NAME));
 
 #### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
 
-What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out.
+What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
 
 ```js
 const { table, rowClass } = await store.getData();
@@ -282,6 +282,8 @@ const column = await store.getColumns(rowClass);
 const rows = await store.getRows({ table, rowClass });
 rows.forEach(row => render(row.get(column.amount)));
 ```
+
+An app with more tables of its own finds each of them in `tables`, by a key made from the table's name: `const { table, rowClass } = (await store.getData()).tables['played-games']`.
 
 #### `store.getTheme(): { colorScheme: 'light' | 'dark' }` and `store.onThemeChange(handler)`
 
@@ -296,6 +298,16 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 ```css
 .saved { color: var(--t-color-success); }
 ```
+
+#### The check of an app the assistant makes
+
+When the assistant in the Data Browser writes or changes an app, the app is run once, out of sight, before the assistant hears that it is saved. The app is opened, and its visible buttons are pressed once each (at most twenty). What it throws goes back to the assistant with the name of the button, together with the text the app shows.
+
+Nobody has read the code at that point, so the app does not get your data. In the check, `store` knows the app's name, where its tables are, and how their rows are defined: row classes, columns and the options of a select column. There are no rows, and other resources, files and services are refused. What the app creates, changes or deletes stays in the memory of the check. Questions, menus and pickers are answered without showing them.
+
+A `<form>` in an app frame never fires `submit`, as the sandbox does not allow forms. Give its button an `onclick`.
+
+`app check` for [connected AI agents](../app/connect-ai-agents.md) runs on the server with the same `store`. It opens the app in a stand-in for a web page and presses no buttons.
 
 ## As a table tab
 

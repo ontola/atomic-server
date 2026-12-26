@@ -41,8 +41,10 @@ use crate::errors::AtomicResult;
 use crate::loro::AtomicLoroDoc;
 use crate::resources::Resource;
 use crate::storelike::Storelike;
+use crate::sync::engine::{parents_in_drive, Chain};
 use crate::Subject;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use tokio::sync::OwnedMutexGuard;
 
@@ -140,6 +142,19 @@ pub struct LaneState {
     /// lanes does not count as stored: this device ships it again in its own.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub unsure_lanes: BTreeSet<String>,
+    /// This store let go of data it had read or written here
+    /// ([`super::lane::distrust_lanes`]), so its own lane is read like any
+    /// other, and covered only as far as [`Self::imported_lanes`] says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reread_own: bool,
+    /// How often that happened. A pass or an import that was under way then
+    /// saw data that is gone, and may not record what it did.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub resets: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// How many earlier checkpoints one checkpoint declares it contains
@@ -377,6 +392,19 @@ pub fn commit_lane_state(
     // Likewise held: the parked state adds the checkpoint this pass wrote.
     state.hold_checkpoints(committed.held_checkpoints);
     state.imported_lanes = committed.imported_lanes;
+    // A lane read back up to its head stays read with each segment it adds.
+    if state.reread_own && state.segments_since_checkpoint > 0 {
+        let read = state
+            .imported_lanes
+            .get(device_pubkey)
+            .copied()
+            .unwrap_or(0);
+        if read.checked_add(1) == Some(segment) {
+            state
+                .imported_lanes
+                .insert(device_pubkey.to_string(), segment);
+        }
+    }
     // The parked record adds one thing: the segment (or the checkpoint) this
     // pass stored its own tombstones in. Everything else is what the imports
     // recorded.
@@ -510,12 +538,16 @@ fn record_restore_progress(
     store: &Db,
     drive_pseudonym: &str,
     device_pubkey: &str,
+    resets: u32,
     progress: ImportProgress,
 ) -> AtomicResult<()> {
     use crate::db::trees::Tree;
 
     let _guard = lock_lane_state()?;
     let mut state = read_lane_state(store, drive_pseudonym, device_pubkey);
+    if state.resets != resets {
+        return Err("Data left this device during the import; read the vault again".into());
+    }
     for (lane, segment) in progress.checkpoint {
         let covered = state.imported_lanes.entry(lane).or_default();
         *covered = (*covered).max(segment);
@@ -675,8 +707,8 @@ pub struct RestoreSummary {
     /// the drive (see [`import_vault_batch_into`]).
     pub out_of_scope: usize,
     /// Of [`Self::out_of_scope`], the entries whose drive could not be told:
-    /// a DID resource without a `drive` stamp whose `parent` chain, in this
-    /// store and in the restored data, does not reach a resource that says.
+    /// a DID resource that is not stamped with the drive, and whose `parent`
+    /// chain, in this store and in the restored data, does not reach it.
     pub drive_unknown: usize,
     /// Subjects an object wrote to, as `pure_id()`. A host that keeps its own
     /// copy of a resource in memory (the browser store) has to merge these, or
@@ -725,8 +757,9 @@ impl RestoreScope {
     }
 
     /// Whether `resource` belongs to the drive by what it says itself: its
-    /// subject, its `drive` stamp, or being a drive itself. `None` for a DID
-    /// resource with none of these, whose drive only its `parent` chain can
+    /// subject, its `drive` stamp, or being a drive itself. A stamp that names
+    /// something else can be behind (see [`Self::place_stamped`]). `None` for a
+    /// DID resource with none of these, whose drive only its `parent` chain can
     /// tell (see [`Self::place`]).
     fn by_stamp(&self, resource: &Resource) -> Option<bool> {
         let subject = resource.get_subject();
@@ -754,10 +787,8 @@ impl RestoreScope {
         pending: &BTreeMap<String, PendingEntry>,
         staged: &mut Staged,
     ) -> AtomicResult<Placement> {
-        match self.by_stamp(resource) {
-            Some(true) => return Ok(Placement::Inside),
-            Some(false) => return Ok(Placement::Outside),
-            None => {}
+        if self.by_stamp(resource).is_some() {
+            return Ok(self.place_stamped(store, resource, pending, staged));
         }
         let mut current = resource.clone();
         for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
@@ -780,7 +811,7 @@ impl RestoreScope {
             };
             let next_subject = next.get_subject();
             if next.get_drive().is_some() {
-                return Ok(self.place_stamped(&next));
+                return Ok(self.place_stamped(store, &next, pending, staged));
             }
             if !next_subject.is_did() {
                 return self.place_url(store, next_subject, staged).await;
@@ -793,10 +824,23 @@ impl RestoreScope {
         Ok(Placement::Unknown)
     }
 
-    fn place_stamped(&self, resource: &Resource) -> Placement {
-        match self.by_stamp(resource) {
-            Some(true) => Placement::Inside,
-            _ => Placement::Outside,
+    /// By the stamp when it names the drive, else by the parents, which can be
+    /// in the drive all the same (see [`parents_in_drive`]).
+    fn place_stamped(
+        &self,
+        store: &Db,
+        resource: &Resource,
+        pending: &BTreeMap<String, PendingEntry>,
+        staged: &Staged,
+    ) -> Placement {
+        if self.by_stamp(resource) == Some(true) {
+            return Placement::Inside;
+        }
+        let known = |key: &str| known(key, pending, staged);
+        match parents_in_drive(store, resource, &self.drive_id, known) {
+            Chain::InDrive => Placement::Inside,
+            Chain::Elsewhere => Placement::Outside,
+            Chain::Missing(_) => Placement::Unknown,
         }
     }
 
@@ -821,7 +865,8 @@ impl RestoreScope {
     }
 
     /// Whether a resource this store already has belongs to the drive. Its
-    /// stored `parent` decides, not what the restore would make of it.
+    /// stored `parent` decides, not what the restore would make of it, nor a
+    /// stamp from before a folder above it moved to another drive.
     async fn holds_stored(
         &self,
         store: &Db,
@@ -830,15 +875,19 @@ impl RestoreScope {
     ) -> AtomicResult<bool> {
         let subject = resource.get_subject();
         Ok(match self.by_stamp(resource) {
-            Some(false) => false,
-            None => {
+            Some(false) | None => {
                 self.place(store, resource, &BTreeMap::new(), staged)
                     .await?
                     == Placement::Inside
             }
+            Some(true) if resource.get(crate::urls::DRIVE_PROP).is_ok() => {
+                self.is_drive(subject)
+                    || crate::hierarchy::current_drive(store, resource)
+                        .await
+                        .is_some_and(|drive| self.is_drive(&drive))
+            }
             Some(true) => {
                 subject.is_did()
-                    || resource.get(crate::urls::DRIVE_PROP).is_ok()
                     || self.place_url(store, subject, staged).await? == Placement::Inside
             }
         })
@@ -868,6 +917,21 @@ struct PendingEntry {
     /// The entries read for this subject, in replay order, each with the
     /// index of the object it came from (its credit waits on it).
     entries: Vec<(usize, PackEntry)>,
+}
+
+/// Restored data that is not in the store yet. A held item that names no
+/// parent may still lack history that does, so it does not answer.
+fn known<'a>(
+    key: &str,
+    pending: &'a BTreeMap<String, PendingEntry>,
+    staged: &Staged,
+) -> Option<Cow<'a, Resource>> {
+    pending
+        .get(key)
+        .map(|held| &held.resource)
+        .filter(|held| held.get(crate::urls::PARENT).is_ok())
+        .map(Cow::Borrowed)
+        .or_else(|| staged.resource(key).map(Cow::Owned))
 }
 
 fn pending_key(store: &Db, subject: &Subject) -> String {
@@ -1477,7 +1541,7 @@ pub(crate) async fn export_scoped(
         // Every other lane keeps its full history until its own device
         // publishes a checkpoint.
         let mut coverage = state.imported_lanes.clone();
-        if segment > 1 {
+        if segment > 1 && !state.reread_own {
             coverage.insert(device_pubkey.to_string(), segment - 1);
         }
         let observed = observed_lanes.clone();
@@ -1633,6 +1697,10 @@ pub(crate) async fn export_scoped(
     // this lane's progress official. Getting this wrong matters more now than
     // it did in Phase 1: an advanced cursor whose segment never landed leaves
     // ops that no future delta will ever ship again.
+    let guard = lock_lane_state()?;
+    if read_lane_state(store, drive_pseudonym, device_pubkey).resets != state.resets {
+        return Err("Data left this device during the backup; read the vault again".into());
+    }
     if let Ok(bytes) = serde_json::to_vec(&state) {
         let _ = store.kv.insert(
             crate::db::trees::Tree::PluginMeta,
@@ -1640,6 +1708,7 @@ pub(crate) async fn export_scoped(
             &bytes,
         );
     }
+    drop(guard);
 
     Ok(Some(BackupSummary {
         kind,
@@ -1822,11 +1891,14 @@ pub async fn import_vault_batch_into(
 ///
 /// `guard` is the subject's write lock ([`lock_subject`]). The write replaces
 /// the stored document, so a commit landing after the read would be lost.
+///
+/// `drive` is the drive the entry was admitted to, if the import is held to one.
 async fn apply_entry(
     store: &Db,
     entry: &PackEntry,
     fresh: bool,
     guard: OwnedMutexGuard<()>,
+    drive: Option<&str>,
 ) -> AtomicResult<Merged> {
     let subject = Subject::from_raw(&entry.subject, None);
 
@@ -1855,7 +1927,7 @@ async fn apply_entry(
     // the resource is stored either way, and a tombstone left on a stored
     // resource would ride along in the next checkpoint's deletions, so
     // a restore from that checkpoint would delete it again.
-    write_rows(store, rows, vec![guard], None, Some(&entry.subject)).await?;
+    write_rows(store, rows, vec![guard], drive, Some(&entry.subject)).await?;
     keep_envelopes(store, std::iter::once(entry)).await;
     Ok(merged)
 }
@@ -1906,6 +1978,7 @@ pub async fn merge_into_stored(store: &Db, subject: &str, snapshot: &[u8]) -> At
         },
         false,
         guard,
+        None,
     )
     .await?;
     match merged {
@@ -2213,7 +2286,8 @@ async fn write_admitted(
     let at_once = guard.is_some();
     let (merged, waiting) = match guard {
         Some(guard) => {
-            let merged = apply_entry(store, &entry, admitted == Admit::Fresh, guard).await?;
+            let fresh = admitted == Admit::Fresh;
+            let merged = apply_entry(store, &entry, fresh, guard, staged.drive.as_deref()).await?;
             (merged, (merged != Merged::All).then_some(entry))
         }
         None => staged.merge(store, origin.object, entry).await?,
@@ -2354,6 +2428,7 @@ pub(crate) async fn import_scoped(
     let lane_state = drive_pseudonym
         .map(|(pseudonym, device)| read_lane_state(store, pseudonym, device))
         .unwrap_or_default();
+    let resets = lane_state.resets;
     // A checkpoint older than the newest one this device holds is a catch-up
     // ([`plan_pull`]), not an anchor: what is stored here is newer than it,
     // so it applies late, as if before everything else ([`Origin::late`]).
@@ -2849,7 +2924,7 @@ pub(crate) async fn import_scoped(
             let deletions = ledger.deleted_at.remove(&subject).unwrap_or_default();
             progress.deleted_at.insert(subject, deletions);
         }
-        record_restore_progress(store, pseudonym, device, progress)?;
+        record_restore_progress(store, pseudonym, device, resets, progress)?;
     }
 
     Ok(summary)
@@ -2939,7 +3014,7 @@ pub fn plan_pull(
     let mut plan = PullPlan::default();
     for (lane, head) in &heads {
         let have = state.imported_lanes.get(lane).copied().unwrap_or(0);
-        if lane == device_pubkey || *head <= have {
+        if (lane == device_pubkey && !state.reread_own) || *head <= have {
             continue;
         }
         plan.behind = true;
@@ -3751,6 +3826,7 @@ mod tests {
             &source,
             PSEUDONYM,
             DEVICE,
+            0,
             ImportProgress {
                 checkpoint: BTreeMap::from([(foreign_lane.clone(), 7)]),
                 tombstones: BTreeSet::from([deleted.to_string()]),
@@ -5006,6 +5082,145 @@ mod tests {
         // is unknown. A deletion that came later is not counted.
         assert_eq!(summary.out_of_scope, 3, "{summary:?}");
         assert_eq!(summary.drive_unknown, 1, "{summary:?}");
+    }
+
+    /// Older clients stamped the classes and tags of a table with the ontology
+    /// they were made in instead of the drive (see
+    /// `sync::engine::parents_in_drive`). They come back, whichever pack is
+    /// read first, and are kept up to date and deleted like anything else.
+    #[tokio::test]
+    async fn items_stamped_with_an_item_in_the_drive_are_restored() {
+        let source = Db::init_temp("vault_item_stamp_source").await.unwrap();
+        let (_agent, drive) = source.setup("bob").await.unwrap();
+        let made = crate::sync::engine::stamped_with_ontology(&source, &drive).await;
+        let drive_subject = Subject::from_raw(&drive, None);
+        let holds = |store: &Db, subject: &str| store.get_resource_shallow(&subject.into()).is_ok();
+        let vault = MemoryVaultStore::new();
+        backup(&source, &drive_subject, &key(), &vault, DEVICE)
+            .await
+            .unwrap();
+        let target = Db::init_temp("vault_item_stamp_backup").await.unwrap();
+        let summary = restore_drive(&target, &vault, &drive).await;
+        assert_eq!(summary.out_of_scope, 0, "{summary:?}");
+        for subject in &made {
+            assert!(holds(&target, subject), "{summary:?}");
+        }
+
+        let [ontology, class, tag, moved, moved_tag] = made.each_ref().map(|s| s.as_str());
+        rename(&source, moved, "renamed").await;
+        source.remove_resource(&tag.into()).await.unwrap();
+        backup_delta(&source, &drive_subject, &key(), &vault, DEVICE)
+            .await
+            .unwrap();
+        let summary = restore_drive(&target, &vault, &drive).await;
+        assert_eq!(summary.out_of_scope, 0, "{summary:?}");
+        assert_eq!(name_of(&target, &moved.into()).await, "renamed");
+        assert!(!holds(&target, tag));
+
+        let above: &[&str] = &[&drive, ontology];
+        let below: &[&str] = &[moved_tag, moved, class];
+        for (i, order) in [[above, below], [below, above]].into_iter().enumerate() {
+            let target = Db::init_temp(&format!("vault_item_stamp_{i}"))
+                .await
+                .unwrap();
+            let vault = packs_of(&source, &order);
+            let summary = restore_drive(&target, &vault, &drive).await;
+            assert_eq!(summary.out_of_scope, 0, "{summary:?}");
+            for subject in order.concat() {
+                assert!(holds(&target, subject), "{summary:?}");
+            }
+        }
+    }
+
+    /// A stamp that names another drive, or an item in one, does not keep a
+    /// resource out when its parents are in the drive: a folder above it moved
+    /// there. When its parents lead elsewhere, or it is stamped as a drive of
+    /// its own, it stays out.
+    #[tokio::test]
+    async fn items_stamped_with_another_drive_go_by_their_parents() {
+        let source = Db::init_temp("vault_other_stamp_source").await.unwrap();
+        let (_agent, drive) = source.setup("bob").await.unwrap();
+        let [_, _, _, moved, moved_tag] =
+            crate::sync::engine::stamped_with_ontology(&source, &drive).await;
+        let (_agent, other) = source.setup("alice").await.unwrap();
+        let foreign = source
+            .create_resource(FOLDER, &other, "Elsewhere", None)
+            .await
+            .unwrap();
+        let mut round = 0;
+        for parent in [&drive, &foreign] {
+            let mut class = source.get_resource(&moved.as_str().into()).await.unwrap();
+            let value = crate::Value::AtomicUrl(parent.as_str().into());
+            class.set_unsafe(crate::urls::PARENT.into(), value).unwrap();
+            source
+                .add_resource_opts(&class, false, true, true)
+                .await
+                .unwrap();
+            for (stamp, with_other) in [
+                (&other, false),
+                (&other, true),
+                (&foreign, false),
+                (&foreign, true),
+                (&moved, false),
+            ] {
+                for subject in [&moved, &moved_tag] {
+                    crate::sync::engine::restamp(&source, subject, stamp).await;
+                }
+                let vault = packs_of(&source, &[&[&moved_tag], &[&moved], &[&drive]]);
+                round += 1;
+                let target = Db::init_temp(&format!("vault_other_stamp_{round}"))
+                    .await
+                    .unwrap();
+                if with_other {
+                    restore(&target, &key(), &packs_of(&source, &[&[&other, &foreign]])).await;
+                    assert!(target.get_resource(&foreign.as_str().into()).await.is_ok());
+                }
+                let summary = restore_drive(&target, &vault, &drive).await;
+                // Below one that is left out, nothing says where it is.
+                let (out, unknown) = if stamp == &moved {
+                    (2, 1)
+                } else if parent == &drive {
+                    (0, 0)
+                } else {
+                    (2, 2 - usize::from(with_other))
+                };
+                assert_eq!(summary.out_of_scope, out, "{summary:?}");
+                assert_eq!(summary.drive_unknown, unknown, "{summary:?}");
+                for subject in [&moved, &moved_tag] {
+                    let row = target.get_resource_shallow(&subject.as_str().into());
+                    assert_eq!(row.is_ok(), out == 0);
+                    if let Ok(row) = row {
+                        assert_eq!(row.get_drive().unwrap().to_string(), drive);
+                    }
+                }
+            }
+        }
+    }
+
+    async fn restore_drive(store: &Db, vault: &MemoryVaultStore, drive: &str) -> RestoreSummary {
+        let drive = Subject::from_raw(drive, None);
+        let prefix = drive_prefix(PSEUDONYM);
+        import_vault_batch_into(store, &key(), vault, &prefix, None, Some(&drive))
+            .await
+            .unwrap()
+    }
+
+    /// A vault with one segment for each list of subjects, as `source` has them.
+    fn packs_of(source: &Db, packs: &[&[&str]]) -> MemoryVaultStore {
+        let vault = MemoryVaultStore::new();
+        for (segment, subjects) in (1..).zip(packs) {
+            let entries = subjects.iter().map(|subject| PackEntry {
+                subject: subject.to_string(),
+                update: source.get_loro_snapshot(&(*subject).into()).unwrap(),
+                envelopes: Vec::new(),
+            });
+            let pack = Pack::new(entries.collect(), vec![]).encode().unwrap();
+            let sealed = envelope::seal(&key(), ObjectKind::Pack, &pack).unwrap();
+            vault
+                .put(&segment_key(PSEUDONYM, DEVICE, segment), &sealed)
+                .unwrap();
+        }
+        vault
     }
 
     /// A scoped restore of three lanes, for the tests of a deletion that

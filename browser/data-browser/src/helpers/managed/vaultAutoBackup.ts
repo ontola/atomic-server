@@ -42,7 +42,7 @@ import {
   onManagedLogout,
   onManagedSessionChanged,
 } from './session';
-import { evaluateIdentityReconciliation } from './reconcile';
+import { accountMayBackUp } from './reconcile';
 import {
   incompleteRestoreMessage,
   reportIncompleteRestore,
@@ -264,8 +264,7 @@ async function resumeVaultBackup(
 
 const defaultDeps: VaultAutoBackupDeps = {
   canEnroll: canEnrollVault,
-  identityMatches: async subject =>
-    (await evaluateIdentityReconciliation(subject)).ok,
+  identityMatches: subject => accountMayBackUp(subject),
   hasAccount: async () => (await getManagedAccount()) !== null,
   accountEmail: async fresh =>
     (await getManagedAccount({ fresh }).catch(() => null))?.email ?? null,

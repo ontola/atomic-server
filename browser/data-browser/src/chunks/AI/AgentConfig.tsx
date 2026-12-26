@@ -11,6 +11,7 @@ import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { Input } from '@tomic/ui/components/forms/InputStyles';
 import { SliderInput } from '@components/forms/SliderInput';
 import { useAISettings } from '@components/AI/AISettingsContext';
+import { useAgentSetting } from '@helpers/agentSettings';
 import { AgentConfigItem } from './AgentConfigItem';
 import { ConfigEditorDialog } from './ConfigEditorDialog';
 import atomicAgentPrompt from './system-prompts/atomic-agent.md?raw';
@@ -97,7 +98,7 @@ const mergeDefaultAgentFields = (agent: AIAgent): AIAgent => {
 };
 
 export const useAIAgentConfig = () => {
-  const [storedAgents, setAgents] = useLocalStorage<AIAgent[]>(
+  const [storedAgents, setAgents] = useAgentSetting<AIAgent[]>(
     'atomic.ai.agents',
     defaultAgents,
   );
@@ -434,7 +435,7 @@ const AgentForm = ({ agent, isDefaultAgent, onChange }: AgentFormProps) => {
         </CheckboxLabel>
         {agent.model && (
           <ModelSelect
-            defaultModel={agent.model}
+            model={agent.model}
             onSelect={model => handleChange('model', model)}
             enforceToolSupport={enforceToolSupport}
           />

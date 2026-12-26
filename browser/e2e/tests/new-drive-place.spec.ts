@@ -172,6 +172,10 @@ test.describe('where a new drive lives', () => {
             : route.fulfill({ status: 204 });
         }
 
+        // An account without an identity: no backup and no link.
+        if (path === '/recovery-secret') return route.fulfill({ status: 204 });
+        if (path === '/agent-link') return route.fulfill({ json: null });
+
         return route.fulfill({ json: [] });
       });
       await page.reload();

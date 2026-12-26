@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, HoldFan, AtomicSpinner;
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, HoldFan, AtomicSpinner, tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -116,7 +116,7 @@ class ShowMineChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FilterChip(
         key: const Key('show-mine'),
-        label: const Text('Show mine'),
+        label: Text(tOf(context)('Show mine')),
         selected: value,
         onSelected: onChanged,
         visualDensity: VisualDensity.compact,
@@ -269,6 +269,10 @@ class ShellController extends ChangeNotifier {
   final Future<void> Function(Future<void> Function(Widget page) push)?
       editProfile;
 
+  /// Shows the accounts of this device to switch between, from the menu of the
+  /// Profile button; null when the host app has none.
+  final VoidCallback? switchAccount;
+
   /// The web page kept loaded for the next resource (see
   /// [WarmResourceWebView]); null where there is none.
   WarmResourceWebView? warm;
@@ -339,7 +343,12 @@ class ShellController extends ChangeNotifier {
     }
   }
 
-  ShellController({String drive = '', this.api, this.profile, this.editProfile})
+  ShellController(
+      {String drive = '',
+      this.api,
+      this.profile,
+      this.editProfile,
+      this.switchAccount})
       : drive = ValueNotifier(drive) {
     // The page left was one of the drive before.
     this.drive.addListener(() {
@@ -815,6 +824,9 @@ class AppShell extends StatefulWidget {
   final Future<void> Function(Future<void> Function(Widget page) push)?
       editProfile;
 
+  /// See [ShellController.switchAccount].
+  final VoidCallback? switchAccount;
+
   /// The resource to start with, once the shell is up (the first run's "Start
   /// here" document). On a phone the menu shows, with its row marked, so that
   /// the person has seen where things are; next to the menu it is opened.
@@ -827,6 +839,7 @@ class AppShell extends StatefulWidget {
     required this.home,
     this.profile,
     this.editProfile,
+    this.switchAccount,
     this.warmPool,
     this.landOn,
   });
@@ -840,7 +853,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       drive: widget.drive,
       api: widget.api,
       profile: widget.profile,
-      editProfile: widget.editProfile);
+      editProfile: widget.editProfile,
+      switchAccount: widget.switchAccount);
   late final _TopObserver _observer = _TopObserver(_shell);
   late final MeetingCall _call = MeetingCall(
       call: widget.api.embedCall, server: () => ResourceView.serverFactory());
@@ -1713,7 +1727,7 @@ class _PaneHandleState extends State<_PaneHandle> {
                 shape: const CircleBorder(),
                 child: IconButton(
                   key: const Key('list-toggle'),
-                  tooltip: 'Show list',
+                  tooltip: tOf(context)('Show list'),
                   onPressed: onTap,
                   icon: const Icon(Icons.menu),
                 ),
@@ -1729,10 +1743,10 @@ class _PaneHandleState extends State<_PaneHandle> {
                   onEnter: (_) => setState(() => _hover = true),
                   onExit: (_) => setState(() => _hover = false),
                   child: drag(Tooltip(
-                    message: 'Hide list',
+                    message: tOf(context)('Hide list'),
                     child: Semantics(
                       button: true,
-                      label: 'Hide list',
+                      label: tOf(context)('Hide list'),
                       excludeSemantics: true,
                       child: GestureDetector(
                         key: const Key('list-toggle'),
@@ -1795,7 +1809,7 @@ class _ReopenBar extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
           child: IconButton(
             key: const Key('reopen-sidebar'),
-            tooltip: mac ? 'Show sidebar (\u2318B)' : 'Show sidebar (Ctrl+B)',
+            tooltip: mac ? tOf(context)('Show sidebar (\u2318B)') : tOf(context)('Show sidebar (Ctrl+B)'),
             onPressed: onTap,
             mouseCursor: SystemMouseCursors.click,
             iconSize: 18,
@@ -1855,7 +1869,7 @@ class _NothingOpen extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: Row(children: [
                     Expanded(
-                      child: Text('Activity',
+                      child: Text(tOf(context)('Activity'),
                           style: Theme.of(context)
                               .textTheme
                               .headlineSmall
@@ -1877,11 +1891,10 @@ class _NothingOpen extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                     child: Text(
                         feed.mine
-                            ? 'Nothing yet: what you and others change in '
-                                'your drives shows up here.'
-                            : 'Nothing yet: what others change in your '
-                                'drives shows up here. "Show mine" adds '
-                                'your own changes.',
+                            ? tOf(context)(
+                                'Nothing yet: what you and others change in your drives shows up here.')
+                            : tOf(context)(
+                                'Nothing yet: what others change in your drives shows up here. "Show mine" adds your own changes.'),
                         style: TextStyle(color: c.textSecondary)),
                   )
                 else

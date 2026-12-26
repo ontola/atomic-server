@@ -11,6 +11,7 @@ use crate::{
     plugins::{
         js_runtime,
         release::{self, ListingInput, Published},
+        run_places::WithoutHost,
     },
 };
 use actix_web::{web, HttpResponse};
@@ -67,7 +68,7 @@ async fn from_draft(
     let source = crate::plugins::scheduler::plugin_source(store, &body.drive, &body.plugin)
         .await
         .ok_or_else(|| AtomicServerError::bad_request("Plugin has no source"))?;
-    let manifest = js_runtime::describe_manifest(&source)
+    let manifest = js_runtime::describe_manifest(WithoutHost::Check, &source)
         .await?
         .ok_or_else(|| {
             AtomicServerError::bad_request("Published releases require a versioned manifest")

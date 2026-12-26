@@ -21,6 +21,7 @@ import 'languages.dart';
 import 'assistant/atomic_assistant_api.dart';
 import 'assistant/file_attachment_picker.dart';
 import 'atomic/account_store.dart';
+import 'atomic/accounts.dart';
 import 'atomic/bridge_peer_link_backend.dart';
 import 'atomic/sign_in_link.dart';
 import 'bootstrap.dart';
@@ -29,10 +30,19 @@ import 'screens/device_data_removed_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/store_recovery_screen.dart';
+import 'screens/accounts_sheet.dart';
 import 'screens/sync_screen.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppScrollBehavior, AtomicSystemBars, Perf, withCalmInteraction;
+    show
+        AppScrollBehavior,
+        AtomicSystemBars,
+        Perf,
+        Translate,
+        shownError,
+        tEn,
+        tOf,
+        withCalmInteraction;
 import 'theme.dart';
 import 'atomic/atomic_client.dart';
 import 'atomic/background_sync.dart';
@@ -131,7 +141,7 @@ void _runAtomicApp() {
   // The saved session (secure storage: a few hundred ms the first time),
   // read once for the sign-in screen, which builds next. Not earlier: the
   // read competes with the start-up screen's first frame for the main thread.
-  AtomicSession.preload();
+  AtomicSession.preload(Accounts.instance.finishSwitch);
 }
 
 Future<void> _shareDamagedStore(String path) async {
@@ -158,6 +168,11 @@ class AtomicApp extends StatefulWidget {
 
 class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   final _loginKey = GlobalKey<LoginScreenState>();
+  final _accounts = Accounts.instance;
+  late final StreamSubscription<AccountSwitch?> _accountChanges;
+
+  /// Of the account signed in: another one for each ([AtomicAssistantApi]).
+  var _api = AtomicAssistantApi();
   bool _loggedIn = false;
   late bool _removed = widget.removed;
   final _watch = WatchTasks();
@@ -185,6 +200,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _accounts.busy.addListener(_dropFocus);
+    _accountChanges = _accounts.changes.listen((account) {
+      if (account == null) return _signedOut();
+      _loggedIn ? _signedInAsOther(account) : _onLoggedIn();
+    });
     BackgroundActivity.instance.hostPoller = () {
       final state = AtomicClient.backgroundActivity();
       // The app schedules its first sync before the native task starts.
@@ -250,8 +270,25 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }
   }
 
+  /// No typing while an account is being changed: the keyboard gets past the
+  /// [AbsorbPointer].
+  void _dropFocus() {
+    if (_accounts.busy.value) FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  /// No way back while an account is being changed. This observer comes before
+  /// the navigator's.
+  @override
+  Future<bool> didPopRoute() async => _accounts.busy.value;
+
+  @override
+  bool handleStartBackGesture(PredictiveBackEvent backEvent) =>
+      _accounts.busy.value;
+
   @override
   void dispose() {
+    unawaited(_accountChanges.cancel());
+    _accounts.busy.removeListener(_dropFocus);
     _watch.disconnect();
     unawaited(VaultBackupHost.instance.stop());
     BackgroundActivity.instance.hostPoller = null;
@@ -344,6 +381,12 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     });
   }
 
+  /// In the phone's language, for what is said outside the app's pages.
+  Translate get t {
+    final context = _navKey.currentContext;
+    return context == null ? tEn : tOf(context);
+  }
+
   Future<void> _pendingSignIn = Future<void>.value();
 
   Future<bool> _confirmLinkedAccount(String address) async {
@@ -353,15 +396,17 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     return await showDialog<bool>(
           context: context,
           builder: (ctx) => AlertDialog(
-            title: const Text('Link this account?'),
-            content: Text('Use $address as the linked account on this device?'),
+            title: Text(tOf(ctx)('Link this account?')),
+            content: Text(tOf(ctx)(
+                'Use {address} as the linked account on this device?',
+                {'address': address})),
             actions: [
               TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Cancel')),
+                  child: Text(tOf(ctx)('Cancel'))),
               FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Link account')),
+                  child: Text(tOf(ctx)('Link account'))),
             ],
           ),
         ) ??
@@ -370,24 +415,29 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
 
   Future<void> _redeemSignInLink(String link) async {
     try {
+      // An account that is being added has a session of its own.
+      final adding = LoginScreenState.adding;
       if (await AccountStore.redeemSignInLink(link,
-          confirmAccount: _confirmLinkedAccount)) {
+          confirmAccount: _confirmLinkedAccount, store: adding?.session)) {
+        if (adding != null) return await adding.finishEmailSignIn();
         final login = _loginKey.currentState;
         if (!_loggedIn && login != null) {
           await login.finishEmailSignIn();
           return;
         }
-        _toasts.show('sign-in-link:ok', 'Signed in', icon: Icons.check);
+        _toasts.show('sign-in-link:ok', t('Signed in'), icon: Icons.check);
       }
     } on StateError catch (e) {
-      _toasts.show('sign-in-link:error', e.message, icon: Icons.error_outline);
+      _toasts.show('sign-in-link:error', shownError(t, e.message), icon: Icons.error_outline);
     } catch (_) {
-      _toasts.show('sign-in-link:error', 'Could not sign in with the link',
+      _toasts.show('sign-in-link:error', t('Could not sign in with the link'),
           icon: Icons.error_outline);
     }
   }
 
   void _onLoggedIn() {
+    // The one made at sign-out belongs to no account.
+    if (!_loggedIn) _api = AtomicAssistantApi();
     Perf.once('session restored');
     // Signed in by hand, or past the notice about a damaged store.
     if (widget.storeRecovery != null ||
@@ -439,7 +489,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     if (_syncNotice.failed(inForeground: _inForeground)) {
       _toasts.show(
         _syncToastKey,
-        "Couldn't sync right now. We'll keep trying.",
+        t("Couldn't sync right now. We'll keep trying."),
         icon: Icons.sync,
       );
     }
@@ -497,34 +547,52 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     });
   }
 
-  /// Signed in as another account from the settings: show its drives.
+  /// Signed in as another account of this device: a new shell with its drives,
+  /// and nothing left of the account before.
   int _accountSwitches = 0;
-  void _signedInAsOther() {
-    unawaited(_watch.sync());
+  void _signedInAsOther(AccountSwitch account) {
+    _leaveAccount();
+    if (account.broughtAlong.isNotEmpty) {
+      _toasts.show(
+          'signed-in-as-other', broughtAlongMessage(account.broughtAlong, t),
+          icon: Icons.check);
+    }
+    _watch.connect();
+    _syncRetry?.cancel();
     _syncFailures = 0;
+    _syncNotice.reset();
     _startBackgroundSync();
     unawaited(_restartPeerSync());
     VaultBackupHost.instance.start();
     setState(() => _accountSwitches++);
+    AtomicClient.notifyStoreChanged();
+  }
+
+  /// Closes every screen of the account that was signed in.
+  void _leaveAccount() {
+    _navKey.currentState?.popUntil((route) => route.isFirst);
+    for (final toast in _toasts.toasts.toList()) {
+      _toasts.dismiss(toast.key);
+    }
+    _linkedTask.value = null;
+    _firstRun = null;
+    _api = AtomicAssistantApi();
+    unawaited(_watch.signOut());
   }
 
   void _signedOut() {
-    unawaited(_watch.signOut());
+    _leaveAccount();
     if (BackgroundSync.supported) unawaited(BackgroundSync().cancel());
     unawaited(PeerSyncHost.instance.stop());
     unawaited(VaultBackupHost.instance.stop());
     _syncRetry?.cancel();
     _syncFailures = 0;
     _syncNotice.reset();
-    setState(() {
-      _loggedIn = false;
-      _firstRun = null;
-    });
+    setState(() => _loggedIn = false);
   }
 
   /// The person removed this device's data: nothing of the app is left to show.
   void _deviceDataRemoved() {
-    _navKey.currentState?.popUntil((route) => route.isFirst);
     _removed = true;
     _signedOut();
   }
@@ -554,8 +622,12 @@ supportedLocales: appLocales,
         brightness: isDark ? Brightness.dark : Brightness.light,
         navigationBarColor:
             (isDark ? AppColors.dark : AppColors.light).barSurface,
-        child:
-            ToastHost(controller: _toasts, child: child ?? const SizedBox()),
+        child: ValueListenableBuilder<bool>(
+          valueListenable: _accounts.busy,
+          builder: (_, busy, app) => AbsorbPointer(absorbing: busy, child: app),
+          child:
+              ToastHost(controller: _toasts, child: child ?? const SizedBox()),
+        ),
       ),
       title: 'atomic.place',
       debugShowCheckedModeBanner: false,
@@ -604,7 +676,7 @@ supportedLocales: appLocales,
                   onNoSession: () => unawaited(_watch.signOut()),
                 )
               : AppShell(
-                  api: const AtomicAssistantApi(),
+                  api: _api,
                   drive: AtomicClient.getActiveDrive() ?? '',
                   key: ValueKey('app-$_accountSwitches'),
                   landOn: _firstRun?.landing == null
@@ -614,14 +686,13 @@ supportedLocales: appLocales,
                           title: 'Welcome to Atomic'
                         ),
                   profile: (_) =>
-                      SyncScreen(
-                          onSignedInAsOther: _signedInAsOther,
-                          onDeviceDataRemoved: _deviceDataRemoved),
+                      SyncScreen(onDeviceDataRemoved: _deviceDataRemoved),
                   editProfile: editOwnProfile,
+                  switchAccount: () =>
+                      showAccountsSheet(_navKey.currentContext!),
                   home: ChatsScreen(
-                    api: const AtomicAssistantApi(),
+                    api: _api,
                     drive: AtomicClient.getActiveDrive() ?? '',
-                    onSignOut: _signedOut,
                     openTask: _linkedTask,
                   ),
                 ),

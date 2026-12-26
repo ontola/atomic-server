@@ -46,23 +46,29 @@ impl BrowserPeerSession {
         })
     }
 
-    fn in_drive(&self, resource: &Resource) -> bool {
+    fn in_drive(&self, db: &Db, resource: &Resource) -> bool {
         let drive = crate::identifiers::canonicalize_scheme(&self.drive);
         crate::identifiers::canonicalize_scheme(&resource.get_subject().pure_id()) == drive
             || resource.get(crate::urls::DRIVE_PROP).is_ok_and(|value| {
                 crate::identifiers::canonicalize_scheme(&value.to_string()) == drive
             })
+            || matches!(
+                engine::parents_in_drive(db, resource, &drive, |_| None),
+                engine::Chain::InDrive
+            )
     }
 
     /// The resource [bytes] would make of [subject], checked to stay in this
     /// drive. `None` when this device keeps [subject] in another drive: the
     /// two replicas disagree about it, so it is left out and the rest of the
-    /// drive still syncs.
+    /// drive still syncs. In a push what its drive depends on may be in
+    /// another entry, so there [`engine::import_sync_push`] decides.
     async fn candidate(
         &self,
         db: &Db,
         subject: &str,
         bytes: &[u8],
+        in_push: bool,
     ) -> AtomicResult<Option<Resource>> {
         if subject.contains(['#', '?']) {
             return Err("Noncanonical peer subject".into());
@@ -72,8 +78,9 @@ impl BrowserPeerSession {
             return Err("Noncanonical peer subject".into());
         }
         let subject = parsed.pure_id();
-        if let Ok(existing) = db.get_resource(&subject.as_str().into()).await {
-            if !self.in_drive(&existing) {
+        let existing = db.get_resource(&subject.as_str().into()).await.ok();
+        if let Some(existing) = &existing {
+            if !self.in_drive(db, existing) {
                 tracing::warn!(
                     "[browser_peer] skipping {subject}: kept in another drive than {}",
                     self.drive
@@ -88,7 +95,18 @@ impl BrowserPeerSession {
         doc.import_update(bytes)?;
         let mut resource = Resource::new(subject);
         resource.apply_state_doc(doc)?;
-        if !self.in_drive(&resource) {
+        let left_to_import = in_push
+            && existing.is_none()
+            && matches!(
+                engine::parents_in_drive(
+                    db,
+                    &resource,
+                    &crate::identifiers::canonicalize_scheme(&self.drive),
+                    |_| None
+                ),
+                engine::Chain::Missing(_)
+            );
+        if !left_to_import && !self.in_drive(db, &resource) {
             return Err("Peer frame moves data outside its drive".into());
         }
         Ok(Some(resource))
@@ -101,7 +119,7 @@ impl BrowserPeerSession {
         let Ok(resource) = db.get_resource(&subject.into()).await else {
             return false;
         };
-        self.in_drive(&resource)
+        self.in_drive(db, &resource)
             && crate::hierarchy::check_read(db, &resource, &self.agent)
                 .await
                 .is_ok()
@@ -216,7 +234,7 @@ impl BrowserPeerSession {
                         continue;
                     }
                     let Some(candidate) = self
-                        .candidate(db, &entry.subject, &entry.loro_bytes)
+                        .candidate(db, &entry.subject, &entry.loro_bytes, true)
                         .await?
                     else {
                         skipped.insert(entry.subject.clone());
@@ -261,10 +279,10 @@ impl BrowserPeerSession {
                     }
                 }
                 for subject in &diff.remove {
-                    if !super::tombstones::is_tombstoned(db, subject) {
-                        return Err("Unsigned peer deletion".into());
+                    // Without a signature it deletes nothing here.
+                    if super::tombstones::is_tombstoned(db, subject) {
+                        out.changed.push(subject.clone());
                     }
-                    out.changed.push(subject.clone());
                 }
                 let mut entries = Vec::new();
                 for subject in &diff.pull {
@@ -275,7 +293,7 @@ impl BrowserPeerSession {
                         continue;
                     }
                     let resource = db.get_resource(&subject.as_str().into()).await?;
-                    if !self.in_drive(&resource) {
+                    if !self.in_drive(db, &resource) {
                         tracing::warn!(
                             "[browser_peer] not sending {subject}: kept in another drive than {}",
                             self.drive
@@ -362,7 +380,7 @@ impl BrowserPeerSession {
                     return Err("Spoofed ephemeral identity".into());
                 }
                 let resource = db.get_resource(&message.drive.as_str().into()).await?;
-                if !self.in_drive(&resource) {
+                if !self.in_drive(db, &resource) {
                     return Err("Wrong ephemeral drive".into());
                 }
                 crate::hierarchy::check_read(db, &resource, &self.agent).await?;
@@ -402,7 +420,7 @@ impl BrowserPeerSession {
                 }
             }
             let resource = db.get_resource(&subject.into()).await?;
-            if !self.in_drive(&resource) {
+            if !self.in_drive(db, &resource) {
                 return Err("Wrong deletion drive".into());
             }
         } else {
@@ -411,7 +429,7 @@ impl BrowserPeerSession {
                     .as_str()
                     .ok_or("Missing Loro update")?,
             )?;
-            self.candidate(db, subject, &bytes).await?;
+            self.candidate(db, subject, &bytes, false).await?;
         }
         let is_destroy = value[crate::urls::DESTROY].as_bool() == Some(true);
         match engine::ingest_commit_json(db, json, &engine::CommitIngestOpts::peer()).await {
@@ -513,6 +531,72 @@ mod tests {
             before
         );
         assert!(!session.closed);
+    }
+    /// Items in the drive with another stamp, as older clients made them and as
+    /// moving a folder leaves them, are sent and taken, whatever order they are in and without ending the
+    /// session. One that belongs to another drive is still not.
+    #[tokio::test]
+    async fn exchanges_items_with_another_stamp() {
+        let (source, alice, drive, mut sending) = fixture().await;
+        authenticate(&source, &alice, &mut sending).await;
+        let mut asked = engine::stamped_with_ontology(&source, &drive)
+            .await
+            .to_vec();
+        // And what is in a folder that was moved here from another drive.
+        let other = source.create_drive("Other").await.unwrap();
+        let make = |parent: String| {
+            let source = &source;
+            async move {
+                let class = crate::urls::FOLDER;
+                let made = source.create_resource(class, &parent, "Item", None).await;
+                made.unwrap()
+            }
+        };
+        let moved = make(other).await;
+        asked.extend([moved.clone(), make(moved.clone()).await]);
+        let mut folder = source.get_resource(&moved.into()).await.unwrap();
+        folder
+            .set_unsafe(
+                crate::urls::PARENT.into(),
+                crate::Value::AtomicUrl(drive.as_str().into()),
+            )
+            .unwrap();
+        folder.save_locally(&source).await.unwrap();
+        asked.push(drive.clone());
+        asked.reverse();
+        asked.rotate_left(1);
+        for subject in &asked {
+            assert!(sending.can_send(&source, subject).await, "{subject}");
+        }
+        let none = Default::default();
+        let diff = protocol::encode_sync_diff(&drive, &asked, &[], &[], &none, &Default::default());
+        let sent = sending.handle(&source, &diff).await.unwrap().frames;
+        assert_eq!(sent.len(), 1);
+
+        let sink = Db::init_temp("browser_peer_folder_stamp").await.unwrap();
+        let peer = Some(alice.subject.to_string());
+        let mut session = BrowserPeerSession::new(drive.clone(), peer, "c".repeat(64)).unwrap();
+        authenticate(&sink, &alice, &mut session).await;
+        // Sent again: what is stored now is taken as well.
+        for _ in 0..2 {
+            session.handle(&sink, &sent[0]).await.unwrap();
+        }
+        for subject in asked {
+            assert!(session.can_send(&sink, &subject).await, "{subject}");
+        }
+
+        let stray = "atomic:stray";
+        let doc = AtomicLoroDoc::new();
+        for (property, value) in [
+            (crate::urls::PARENT, "atomic:not-here"),
+            (crate::urls::DRIVE_PROP, "atomic:another-drive"),
+        ] {
+            doc.set_property(property, &crate::Value::AtomicUrl(value.into()))
+                .unwrap();
+        }
+        let push = protocol::encode_sync_push(&drive, &[(stray, &doc.export_snapshot())], true);
+        session.handle(&sink, &push).await.unwrap();
+        assert!(sink.get_resource(&stray.into()).await.is_err());
     }
     #[tokio::test]
     async fn accepts_authenticated_same_drive_snapshot() {
@@ -632,6 +716,28 @@ mod tests {
             .get(Tree::LoroSnapshots, subject.as_bytes())
             .unwrap()
             .is_none());
+        assert!(session.can_send(&db, &drive).await);
+    }
+
+    #[tokio::test]
+    async fn an_unsigned_removal_deletes_nothing_and_keeps_the_session() {
+        let (db, agent, drive, mut session) = fixture().await;
+        authenticate(&db, &agent, &mut session).await;
+        let page = db
+            .create_resource(crate::urls::FOLDER, &drive, "Keep me", None)
+            .await
+            .unwrap();
+        let frame = protocol::encode_sync_diff(
+            &drive,
+            &[],
+            &[],
+            std::slice::from_ref(&page),
+            &Default::default(),
+            &Default::default(),
+        );
+        let output = session.handle(&db, &frame).await.unwrap();
+        assert!(output.changed.is_empty());
+        assert!(db.has_resource_locally(&page));
         assert!(session.can_send(&db, &drive).await);
     }
 

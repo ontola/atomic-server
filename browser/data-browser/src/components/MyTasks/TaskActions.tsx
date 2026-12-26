@@ -23,6 +23,8 @@ interface TaskDueProps {
   canWrite: boolean;
   due?: string;
   repeat?: Frequency;
+  /** The calendar button. */
+  dueRef?: React.Ref<HTMLButtonElement>;
 }
 
 /** How far a task is and when it is due, both of which open to change. */
@@ -35,6 +37,7 @@ export function TaskDue({
   canWrite,
   due,
   repeat,
+  dueRef,
 }: TaskDueProps) {
   return (
     <>
@@ -52,6 +55,7 @@ export function TaskDue({
           today={today}
           due={due}
           repeat={repeat}
+          dueRef={dueRef}
         />
       )}
     </>
@@ -64,10 +68,10 @@ export function TaskActions({
   title,
   done,
   canWrite,
-  canReassign = true,
+  canReassign,
   driveSubject,
 }: Pick<TaskDueProps, 'resource' | 'me' | 'title' | 'done' | 'canWrite'> & {
-  canReassign?: boolean;
+  canReassign: boolean;
   driveSubject?: string;
 }) {
   const { subject } = resource;
@@ -96,13 +100,15 @@ export function TaskDeadline({
   today,
   due,
   repeat,
-}: Pick<TaskDueProps, 'resource' | 'title' | 'today' | 'due' | 'repeat'>) {
+  dueRef,
+}: Omit<TaskDueProps, 'me' | 'done' | 'canWrite'>) {
   const store = useStore();
   const [repeatOn] = useString(resource, taskSchema.properties.repeatOn);
   const { state, progress, again } = useTaskProgress(resource);
 
   return (
     <TaskSchedule
+      triggerRef={dueRef}
       repeat={repeat}
       repeatOn={repeatOn}
       last={state?.plan?.from && progress && { due: progress.due, again }}

@@ -7,23 +7,29 @@ AI chat in atomic.place can see the resources you point it to, uses the model *y
 
 ![An AI chat answering a question about the Tasks table, referenced with @](../assets/app/ai-chat.png)
 
-You can connect two providers:
+You choose who answers:
 
-- **OpenRouter**: a cloud API with many commercial and open models.
+- **atomic.place (included)**: comes with an atomic.place account and uses its AI credits. Nothing to set up.
 - **Ollama**: models running on your own hardware, for privacy and offline use.
+- **OpenRouter**: a cloud API with many commercial and open models, with your own key.
 
 ## Configuring AI
 
-You need to connect a model first: the chat shows *Set up a model* until you do.
+Open the settings page and click a provider under *AI* → *AI provider*.
+That is the whole choice: new chats use it right away.
+Signed in to atomic.place with AI credits? Then the included AI is already selected.
 
-Go to the settings page and find the AI settings.
+**Ollama**: [install Ollama](https://ollama.com/download) and pull a model, for example with `ollama pull llama3.2`.
+Then click *Ollama*. One of your installed models is picked for you, preferably one that can use tools (it needs those to change things in your drive), and you can choose another from the list below it.
+The app looks for Ollama on your own computer (`http://localhost:11434`); change the *Ollama URL* if it runs elsewhere.
+If the app can't reach it, the settings tell you what to change.
 
-**OpenRouter**: press *Login with OpenRouter*, or paste an API key.
+**OpenRouter**: click *OpenRouter*, then press *Login with OpenRouter* or paste an API key.
 You need an OpenRouter account with credits.
+Chats keep using your previous provider until the key is there.
 
-**Ollama**: [install Ollama](https://ollama.ai/download), pull a model with `ollama pull <model-name>` and start it with `ollama serve`.
-Under *AI Providers* choose Ollama and enter its URL (`http://localhost:11434/api` if it runs on your machine).
-Then open an AI chat, click the agent in the chat input, press edit and select the model.
+To use another model in a chat, open *AI Chat options* in the chat input.
+An agent can have a model of its own: edit it under *Agents* in the AI settings.
 
 ## Using it
 

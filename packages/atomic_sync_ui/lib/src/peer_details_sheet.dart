@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 
 import 'paired_device.dart';
+import 'error_texts.dart';
 import 'strings.dart';
 import 'sync_widgets.dart';
 
@@ -45,7 +46,7 @@ class _PeerDetailsSheetState extends State<PeerDetailsSheet> {
     } catch (e) {
       if (mounted) {
         setState(() {
-          _result = '$e';
+          _result = shownError(tOf(context), e);
           _failed = true;
         });
       }

@@ -21,7 +21,9 @@ project-management module.
   resource so an assigned comment stays in its original context. On the
   task's own page the bar omits the duplicate title and description.
   All drives includes the drives in
-  the switcher. Enter adds a task to the active drive in either view.
+  the switcher. The choice (`useTaskScope`, per device) also applies to the
+  panel; without one it is this drive, or all drives in the Welcome drive.
+  Enter adds a task to the active drive in either view.
   Open tasks use an empty circle and completed tasks a green check, as
   in Issues. The accent color marks the selected filter.
 - **Task list** is an optional saved view for tables with the shared Status
@@ -35,6 +37,14 @@ project-management module.
   No date clears them. Today, Tomorrow and Next week (Monday) follow the
   local calendar. Choosing a specific date or using a section's plus
   overrides the setting for one task.
+- **The menu of a row** (`MyTasks/TaskMenu.tsx`): the three dots or a
+  right-click anywhere on a row open the app's one resource menu for the task,
+  led by the timer, Due date…, Reassign and View linked edits. It works on the
+  task's own drive, so Move to Trash uses the Trash there. On a phone it
+  replaces the buttons: only the clock of a running or paused timer stays, and
+  a task without details is one line. A task that stands for a comment or
+  checklist item has no Trash, Move, Share or Edit there: the comment or
+  document would keep showing it as assigned.
 - **Reassign** transfers your place on a writable task in one edit. Use
   the task's drive for the picker, preserve other assignees and leave
   status and due date alone. The regular Assign action adds a person.
@@ -300,8 +310,9 @@ the list of one person.
   then at most three open tasks from `atomic_lib::host::tasks` (`my_tasks`),
   each with a check that marks it done and a play/pause button. Folded, the
   heading keeps the running clock and its pause. The panel stays when nothing
-  is assigned. Its title and "Show all" open the web page `/app/my-tasks`
-  (`scope=all`, as the panel lists every drive), and a task opens in the web
+  is assigned. Its title and "Show all" open the web page `/app/my-tasks`,
+  which tells the home whether to list this drive or all (`taskScope`, kept in
+  the app's preferences), and a task opens in the web
   view with the task passed along, for the task bar; there is no native full
   list or due date label any more. Play without a Task time table opens the
   task's page, whose own Play makes the table.

@@ -25,7 +25,6 @@ import 'package:atomic_chat/atomic_chat.dart'
         BackgroundActivity,
         BackgroundState,
         showFeedbackDialog,
-        timeAgo,
         ToastScope;
 
 import '../assistant/atomic_assistant_api.dart';
@@ -53,15 +52,23 @@ class _BackgroundActivityRow extends StatelessWidget {
   final bool problem;
 
   @override
-  Widget build(BuildContext context) => shared.KeyValueRow(
-        key: const Key('background-activity-row'),
-        label: problem ? 'Sync problem' : 'Background activity',
-        value: text,
-        stacked: true,
-        copy: problem ? text : null,
-        copyLabel: 'Error',
-        icon: problem ? Icons.sync_problem : Icons.sync,
-      );
+  Widget build(BuildContext context) {
+    final t = shared.tOf(context);
+    return shared.KeyValueRow(
+      key: const Key('background-activity-row'),
+      label: problem ? t('Sync problem') : t('Background activity'),
+      value: _shown(t),
+      stacked: true,
+      copy: problem ? text : null,
+      copyLabel: t('Error'),
+      icon: problem ? Icons.sync_problem : Icons.sync,
+    );
+  }
+
+  /// [text] is kept in English (it is compared to see whether it changed).
+  String _shown(shared.Translate t) => [
+        for (final part in text.split(' · ')) shared.shownError(t, part),
+      ].join(' · ');
 }
 
 /// The switch for syncing while the app is closed (Android and iOS).
@@ -92,16 +99,19 @@ class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
   }
 
   @override
-  Widget build(BuildContext context) => shared.KeyValueRow(
-        key: const Key('background-sync-row'),
-        label: 'Sync in the background',
-        subtitle: 'Keeps this device up to date when the app is closed. '
-            'Your phone decides when it runs.',
-        stacked: true,
-        icon: Icons.sync,
-        onTap: () => _set(!_enabled),
-        trailing: Switch(value: _enabled, onChanged: _set),
-      );
+  Widget build(BuildContext context) {
+    final t = shared.tOf(context);
+    return shared.KeyValueRow(
+      key: const Key('background-sync-row'),
+      label: t('Sync in the background'),
+      subtitle: t('Keeps this device up to date when the app is closed. '
+          'Your phone decides when it runs.'),
+      stacked: true,
+      icon: Icons.sync,
+      onTap: () => _set(!_enabled),
+      trailing: Switch(value: _enabled, onChanged: _set),
+    );
+  }
 }
 
 /// In the system browser: it is where the emailed sign-in link will open, and
@@ -109,7 +119,9 @@ class _BackgroundSyncRowState extends State<_BackgroundSyncRow> {
 Future<void> _openInBrowser(BuildContext context, Uri url) async {
   final opened = await launchUrl(url, mode: LaunchMode.externalApplication);
   if (!opened && context.mounted) {
-    shared.showErrorSnack(context, 'Could not open the browser: ${url.host}');
+    final t = shared.tOf(context);
+    shared.showErrorSnack(
+        context, '${t('Could not open the browser')}: ${url.host}');
   }
 }
 
@@ -151,7 +163,7 @@ Future<void> _openPortal(
   }
   if (!context.mounted) return;
   final page = ResourceWebView(
-    api: const AtomicAssistantApi(),
+    api: AtomicAssistantApi(),
     subject: url.toString(),
     url: url.toString(),
     title: url.host,
@@ -210,14 +222,9 @@ class SyncScreen extends StatefulWidget {
   @visibleForTesting
   final Widget Function(ResourceWebView page)? portalPage;
 
-  /// Tells the app that another account was signed in, so it shows that
-  /// account's drives.
-  final VoidCallback? onSignedInAsOther;
-
-  /// Test seam for the sign-in screen the "Sign in to another account" entry
-  /// opens (it gets the callback for the signed-in app).
+  /// Test seam for the sign-in screen "Add account" opens.
   @visibleForTesting
-  final Widget Function(VoidCallback onLoggedIn)? signInPage;
+  final WidgetBuilder? signInPage;
 
   /// Called once this device's identity and data are gone; the app then has
   /// nothing left to show.
@@ -237,7 +244,6 @@ class SyncScreen extends StatefulWidget {
     this.onDeviceDataRemoved,
     this.removeDeviceData,
     this.requestDeletion,
-    this.onSignedInAsOther,
     this.signInPage,
     this.backend,
     this.loadAccount,
@@ -257,6 +263,8 @@ class SyncScreen extends StatefulWidget {
 }
 
 class _SyncScreenState extends State<SyncScreen> {
+  shared.Translate get t => shared.tOf(context);
+
   late final shared.AtomicSettingsBackend _backend =
       widget.backend ?? AppSettingsBackend();
   final _activity = BackgroundActivity.instance;
@@ -335,10 +343,10 @@ class _SyncScreenState extends State<SyncScreen> {
         builder: (_) =>
             widget.profilePage?.call(agent.subject) ??
             openResourceView(
-              api: const AtomicAssistantApi(),
+              api: AtomicAssistantApi(),
               drive: drive,
               subject: agent.subject,
-              title: (agent.name?.isNotEmpty ?? false) ? agent.name! : 'You',
+              title: (agent.name?.isNotEmpty ?? false) ? agent.name! : t('You'),
             ),
       ));
     }
@@ -372,9 +380,9 @@ class _SyncScreenState extends State<SyncScreen> {
   void _openSettings() {
     final drive = _backend.getActiveDrive() ?? '';
     Widget build(BuildContext _) => ResourceView(
-        api: const AtomicAssistantApi(),
+        api: AtomicAssistantApi(),
         drive: drive,
-        title: 'Settings',
+        title: t('Settings'),
         path: '/app/settings');
     openFromList<void>(context, build, subject: '$drive#settings');
   }
@@ -382,41 +390,20 @@ class _SyncScreenState extends State<SyncScreen> {
   /// The web app's storage page for [drive], in the shell's detail pane next
   /// to the list, else pushed with the native app bar.
   void _openStorage(String drive, String name) {
-    final title = 'Storage · $name';
+    final title = '${t('Storage')} · $name';
     Widget build(BuildContext _) =>
         widget.storagePage?.call(drive, title) ??
         ResourceView(
-            api: const AtomicAssistantApi(),
+            api: AtomicAssistantApi(),
             drive: drive,
             title: title,
             path: '/app/storage?drive=${Uri.encodeComponent(drive)}');
     openFromList<void>(context, build, subject: '$drive#storage');
   }
 
-  /// The login screen's sign-in options, on top of this one. It comes back
-  /// with the names of the drives of the account signed in before that came
-  /// along. Resolves true when the panel has to reload.
-  Future<bool> _signInAsOther(BuildContext context) async {
-    final onLoggedIn = widget.onSignedInAsOther ?? () {};
-    // Taken before leaving: showing the app as the other account may rebuild
-    // this screen, and the line still has to be said.
-    final toasts = ToastScope.maybeOf(context);
-    final messenger = ScaffoldMessenger.maybeOf(context);
-    final brought =
-        await Navigator.of(context).push<List<String>>(MaterialPageRoute(
-      builder: (_) =>
-          widget.signInPage?.call(onLoggedIn) ??
-          LoginScreen(switchAccount: true, onLoggedIn: onLoggedIn),
-    ));
-    if (brought != null && brought.isNotEmpty) {
-      final message = broughtAlongMessage(brought);
-      if (toasts != null) {
-        toasts.show('signed-in-as-other', message, icon: Icons.check);
-      } else {
-        messenger?.showSnackBar(SnackBar(content: Text(message)));
-      }
-    }
-    return brought != null;
+  Future<bool> _addAccount(BuildContext context) async {
+    await addAccount(context, signInPage: widget.signInPage);
+    return true;
   }
 
   @override
@@ -428,20 +415,20 @@ class _SyncScreenState extends State<SyncScreen> {
       // The user panel: the page is about you and your devices; the web
       // app's settings are one tap away (and nowhere else in the app).
       appBar: AppTopBar(
-        title: 'User',
+        title: t('User'),
         actions: [
           IconButton(
             key: const ValueKey('sync-feedback'),
-            tooltip: 'Send feedback',
+            tooltip: t('Send feedback'),
             onPressed: () => showFeedbackDialog(context,
-                api: const AtomicAssistantApi(), source: 'user-page'),
+                api: AtomicAssistantApi(), source: 'user-page'),
             icon: const Icon(Icons.feedback_outlined),
           ),
           TextButton.icon(
             key: const ValueKey('sync-open-settings'),
             onPressed: _openSettings,
             icon: const Icon(Icons.settings_outlined, size: 20),
-            label: const Text('Settings'),
+            label: Text(t('Settings')),
           ),
           const SizedBox(width: 8),
         ],
@@ -460,8 +447,9 @@ class _SyncScreenState extends State<SyncScreen> {
                 avatarBuilder: (agent, radius) =>
                     agentAvatar(agent, radius: radius),
                 openProfile: _openProfile,
-                signInAsOther: _signInAsOther,
-                onSignedOut: () => Navigator.of(context).pop(true),
+                addAccount: _addAccount,
+                // The app starts over by itself (`Accounts.changes`).
+                onSignedOut: () {},
                 onCopied: _copied,
                 openHostingProvider: mayLinkToPurchases
                     ? (provider) => _openPortal(context, provider,
@@ -483,14 +471,14 @@ class _SyncScreenState extends State<SyncScreen> {
                         VaultBackupHost.instance.service,
                     deleteAccount: _deleteAccount,
                   ),
-                  shared.SyncSection(title: 'Privacy', children: [
+                  shared.SyncSection(title: t('Privacy'), children: [
                     shared.SyncRow(
                       key: const Key('blocked-people'),
                       icon: Icons.block,
-                      title: shared.tOf(context)('Blocked people'),
+                      title: t('Blocked people'),
                       onTap: () => Navigator.of(context).push(
                           MaterialPageRoute<void>(
-                              builder: (_) => const BlockedPeopleScreen(
+                              builder: (_) => BlockedPeopleScreen(
                                   api: AtomicAssistantApi()))),
                     ),
                     // Also for the identity the app made by itself, without
@@ -500,7 +488,7 @@ class _SyncScreenState extends State<SyncScreen> {
                         key: const Key('remove-device-data'),
                         icon: Icons.phonelink_erase,
                         destructive: true,
-                        title: shared.tOf(context)("Remove this device's data"),
+                        title: t("Remove this device's data"),
                         onTap: _removeDeviceData,
                       ),
                   ]),
@@ -590,6 +578,8 @@ class _AccountSection extends StatefulWidget {
 }
 
 class _AccountSectionState extends State<_AccountSection> {
+  shared.Translate get t => shared.tOf(context);
+
   AccountSummary? _account;
   String? _accountError;
 
@@ -675,8 +665,8 @@ class _AccountSectionState extends State<_AccountSection> {
   Widget get _aiSettingsRow => shared.SyncRow(
         key: const Key('ai-settings-row'),
         icon: Icons.auto_awesome_outlined,
-        title: 'AI settings',
-        subtitle: 'Provider, credits, model and usage',
+        title: t('AI settings'),
+        subtitle: t('Provider, credits, model and usage'),
         onTap: _openAiSettings,
       );
 
@@ -711,7 +701,7 @@ class _AccountSectionState extends State<_AccountSection> {
       }
       await _loadAccount();
     } catch (e) {
-      if (mounted) _fail('Could not link the account', e);
+      if (mounted) _fail(t('Could not link the account'), e);
     }
   }
 
@@ -735,14 +725,14 @@ class _AccountSectionState extends State<_AccountSection> {
   Widget _account_(shared.AppColors c) {
     final account = _account;
     if (account == null) {
-      return shared.SyncSection(title: 'Account', children: [
+      return shared.SyncSection(title: t('Account'), children: [
         shared.SyncRow(
           icon: Icons.error_outline,
           iconColor: c.alert,
-          title: 'Could not read your account',
+          title: t('Could not read your account'),
           subtitle: '',
           trailing:
-              shared.SyncTextAction(label: 'Retry', onPressed: _loadAccount),
+              shared.SyncTextAction(label: t('Retry'), onPressed: _loadAccount),
         ),
         if (_accountError != null)
           Padding(
@@ -754,7 +744,7 @@ class _AccountSectionState extends State<_AccountSection> {
     }
     final vault = account.vault;
     final server = account.server;
-    return shared.SyncSection(title: 'Account', children: [
+    return shared.SyncSection(title: t('Account'), children: [
       shared.SyncRow(
         icon: Icons.alternate_email,
         title: account.address,
@@ -764,9 +754,9 @@ class _AccountSectionState extends State<_AccountSection> {
         valueListenable: widget.vaultBackup,
         builder: (context, backup, _) {
           final line = !account.vaultKnown
-              ? 'Status unavailable'
+              ? t('Status unavailable')
               : vault == null
-                  ? 'Off for ${_driveLabel()}'
+                  ? t('Off for {drive}', {'drive': _driveLabel()})
                   : _vaultLine(vault);
           final drive = widget.info.activeDrive;
           return backup == null || drive == null
@@ -791,9 +781,9 @@ class _AccountSectionState extends State<_AccountSection> {
         icon: Icons.cloud_outlined,
         title: 'Cloud Server',
         subtitle: !account.serverKnown
-            ? 'Status unavailable'
+            ? t('Status unavailable')
             : server == null
-                ? 'Off for ${_driveLabel()}'
+                ? t('Off for {drive}', {'drive': _driveLabel()})
                 : _serverLine(server),
       ),
       _aiSettingsRow,
@@ -801,14 +791,14 @@ class _AccountSectionState extends State<_AccountSection> {
       if (mayLinkToPurchases)
         shared.SyncRow(
           icon: Icons.open_in_new,
-          title: 'Manage in the portal',
+          title: t('Manage in the portal'),
           trailing: _openingPortal ? const shared.SyncSpinner() : null,
           onTap: () => _manage(account.portal),
         ),
       shared.SyncRow(
         icon: Icons.link_off,
         iconColor: c.textSecondary,
-        title: 'Unlink this device',
+        title: t('Unlink this device'),
         onTap: _unlink,
       ),
       // On every platform: on iOS there is no link to the portal.
@@ -816,16 +806,16 @@ class _AccountSectionState extends State<_AccountSection> {
         key: const Key('delete-account'),
         icon: Icons.delete_outline,
         destructive: true,
-        title: shared.tOf(context)('Delete account'),
+        title: t('Delete account'),
         onTap: () => widget.deleteAccount(account),
       ),
     ]);
   }
 
   String _enrollmentStatus(Map<String, dynamic> row) => switch (row['status']) {
-        'Active' || null => 'On',
+        'Active' || null => t('On'),
         String status => status,
-        _ => 'Status unavailable',
+        _ => t('Status unavailable'),
       };
 
   String _vaultLine(Map<String, dynamic> vault) {
@@ -834,7 +824,11 @@ class _AccountSectionState extends State<_AccountSection> {
     return [
       _enrollmentStatus(vault),
       if (last is num && last > 0)
-        'last backup ${timeAgo(last.toInt() > 100000000000 ? last.toInt() : last.toInt() * 1000)}',
+        t('last backup {ago}', {
+          'ago': shared.relativeTime(
+              last.toInt() > 100000000000 ? last.toInt() : last.toInt() * 1000,
+              t),
+        }),
       if (used is num) shared.formatBytes(used.toInt()),
     ].join(' · ');
   }
@@ -847,30 +841,43 @@ class _AccountSectionState extends State<_AccountSection> {
     return [
       _enrollmentStatus(server),
       if (origin is String && origin.isNotEmpty) Uri.parse(origin).host,
-      if (count is num) '${count.toInt()} resources',
+      if (count is num)
+        count.toInt() == 1
+            ? t('1 resource')
+            : t('{n} resources', {'n': count.toInt()}),
       if (bytes > 0) shared.formatBytes(bytes.toInt()),
     ].join(' · ');
   }
 
   Widget _linkRow(shared.AppColors c, String portal) =>
-      shared.SyncSection(title: 'Account', children: [
+      shared.SyncSection(title: t('Account'), children: [
         shared.SyncRow(
           icon: Icons.link,
-          title: 'Link your account',
-          subtitle:
-              'Show Cloud Vault and Cloud Server from ${Uri.tryParse(portal)?.host ?? portal}',
+          title: t('Link your account'),
+          subtitle: t('Show Cloud Vault and Cloud Server from {provider}',
+              {'provider': Uri.tryParse(portal)?.host ?? portal}),
           onTap: () => _link(portal),
         ),
         _aiSettingsRow,
       ]);
 }
 
-/// The line after signing in as another account: which drives of the one
-/// before are in this account now.
-String broughtAlongMessage(List<String> names) {
-  final quoted = [for (final n in names) '"$n"'];
+/// The line after a guest signed in to their account: which of the guest's
+/// drives are in this account now.
+String broughtAlongMessage(List<String> names,
+    [shared.Translate t = shared.tEn]) {
+  final quoted = [for (final n in names) '"${shared.shownDriveName(t, n)}"'];
   final list = quoted.length == 1
       ? quoted.single
-      : '${quoted.sublist(0, quoted.length - 1).join(', ')} and ${quoted.last}';
-  return 'Added to your account: $list.';
+      : '${quoted.sublist(0, quoted.length - 1).join(', ')} ${t('and')} '
+          '${quoted.last}';
+  return t('Added to your account: {names}.', {'names': list});
 }
+
+/// "Add account": the login screen's sign-in options, on top of this screen.
+/// With another account the app starts over ([Accounts.changes]).
+Future<void> addAccount(BuildContext context, {WidgetBuilder? signInPage}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: signInPage ??
+          (_) => LoginScreen(addAccount: true, onLoggedIn: () {}),
+    ));

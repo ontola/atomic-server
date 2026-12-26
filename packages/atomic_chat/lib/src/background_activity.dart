@@ -45,21 +45,24 @@ class BackgroundState {
   /// A failure to show: only while nothing runs.
   bool get problem => !busy && lastError != null && lastError!.isNotEmpty;
 
-  static const _captions = {
-    'pictures': 'Loading pictures',
-    'history': 'Catching up on activity',
-    'scan': 'Catching up on activity',
-    'upload': 'Uploading',
-  };
+  static Map<String, String> _captions(Translate t) => {
+        'pictures': t('Loading pictures'),
+        'history': t('Catching up on activity'),
+        'scan': t('Catching up on activity'),
+        'upload': t('Uploading'),
+      };
 
   /// The line of the User page's "Background activity" row, null when there is
   /// nothing to say: a failure, or work that no drive's own status shows.
-  String? get otherWork {
+  /// In English; the row translates each part ([shownError]).
+  String? get otherWork => _otherWork(tEn);
+
+  String? _otherWork(Translate t) {
     if (problem) return lastError;
     if (!busy) return null;
     final lines = {
-      if (syncingDrives && !drives.any((d) => d.busy)) 'Looking for your devices',
-      for (final MapEntry(key: kind, value: caption) in _captions.entries)
+      if (syncingDrives && !drives.any((d) => d.busy)) t('Looking for your devices'),
+      for (final MapEntry(key: kind, value: caption) in _captions(t).entries)
         if ((byKind[kind] ?? 0) > 0) caption,
     };
     return lines.isEmpty ? null : lines.join(' · ');
@@ -241,8 +244,9 @@ class BackgroundActivityBadge extends StatefulWidget {
 
   /// What to append to the avatar button's label: `, syncing`,
   /// `, sync problem` or nothing.
-  static String labelSuffix(BackgroundState s) =>
-      s.busy ? ', syncing' : (s.problem ? ', sync problem' : '');
+  static String labelSuffix(BackgroundState s, [Translate t = tEn]) => s.busy
+      ? ', ${t('syncing')}'
+      : (s.problem ? ', ${t('sync problem')}' : '');
 
   @override
   State<BackgroundActivityBadge> createState() =>

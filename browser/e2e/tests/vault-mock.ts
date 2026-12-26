@@ -45,6 +45,8 @@ export class MockVault {
   /** Answer 503 to this step, as an unreachable service or storage would. */
   failing: 'enroll' | 'put' | null = null;
 
+  /** The identity the account is linked to, once the app linked one. */
+  private agentLink: { agent_subject: string } | null = null;
   private readonly vaults = new Map<string, Vault>();
   private readonly origin = new URL(FRONTEND_URL).origin;
 
@@ -98,11 +100,20 @@ export class MockVault {
     method: string,
     query: URLSearchParams,
     body: Buffer | null,
-  ): object | number | undefined {
+  ): object | number | null | undefined {
     const json = <T>() => JSON.parse(body?.toString() || '{}') as T;
 
     if (path === '/me') return { email: this.email, fresh_sign_in: true };
-    if (path === '/recovery-secret' || path === '/agent-link') return undefined;
+    if (path === '/recovery-secret') return undefined;
+
+    if (path === '/agent-link/challenge') {
+      const { agent_subject } = json<{ agent_subject: string }>();
+      this.agentLink = { agent_subject };
+
+      return { agent_subject, nonce: 'nonce', challenge: 'link' };
+    }
+
+    if (path === '/agent-link') return this.agentLink;
     if (path === '/drives/catalog') return { drives: [], removed: [] };
     if (path === '/cloud-vault/eligibility') return { can_enroll: true };
     if (path === '/cloud-vault/drives')

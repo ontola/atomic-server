@@ -1019,7 +1019,8 @@ fn check_rights_impl<'a, S: Storelike>(
                 }
             }
             Err(parent_err) => {
-                tracing::warn!(
+                // Once per resource that a sync leaves out, so not a warning.
+                tracing::debug!(
                     subject = %resource.get_subject(),
                     agent = %for_agent,
                     ?right,

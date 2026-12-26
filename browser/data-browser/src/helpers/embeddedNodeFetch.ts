@@ -1,6 +1,10 @@
 // @wc-ignore-file
 import { probeServer } from './probeServer';
 
+/** Without a connection the node first waits ten seconds for the Iroh relay,
+ *  and only then listens. */
+const START_LIMIT_MS = 20_000;
+
 /**
  * Tauri starts the WebView while the node is still opening its database.
  * Keep early loopback GETs pending until HTTP is listening. Letting even one
@@ -8,7 +12,7 @@ import { probeServer } from './probeServer';
  * Warm starts and cloud requests never wait for a probe.
  */
 export function embeddedNodeFetch(origin: string): typeof fetch {
-  const deadline = Date.now() + 6000;
+  const deadline = Date.now() + START_LIMIT_MS;
   let listening = false;
   let pending: Promise<void> | undefined;
 

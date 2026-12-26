@@ -239,12 +239,6 @@ export async function awaitDeviceLink(
   return 'expired';
 }
 
-/** Forget the session. The provider still has it until it expires. */
-export function unlinkDevice(): void {
-  setManagedDeviceToken(null);
-  noteManagedSessionChanged();
-}
-
 export function isDeviceLinked(): boolean {
   return getManagedDeviceToken() !== null;
 }

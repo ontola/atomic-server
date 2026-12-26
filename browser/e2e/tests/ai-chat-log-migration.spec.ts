@@ -234,9 +234,11 @@ test.describe('AI chat log migration', () => {
     await page.goto(
       `${new URL(page.url()).origin}/app/show?subject=${encodeURIComponent(chatSubject)}`,
     );
-    await expect(page.getByText('Hello AI', { exact: true })).toBeVisible({
+    // The side panel opens the same chat again, so look at the page only.
+    const main = page.getByRole('main');
+    await expect(main.getByText('Hello AI', { exact: true })).toBeVisible({
       timeout: 20_000,
     });
-    await expect(page.getByText(MOCK_RESPONSE)).toBeVisible();
+    await expect(main.getByText(MOCK_RESPONSE)).toBeVisible();
   });
 });

@@ -39,8 +39,15 @@ class _Api extends UnimplementedApi {
   final scripts = <String>[];
   final names = <String>[];
 
+  /// What the AI's look-up, and each save, wait for.
+  Future<void>? lookUp, saving;
+
   @override
-  Future<HostedAi?> hostedAi() async => ai;
+  Future<HostedAi?> hostedAi() async {
+    await lookUp;
+    return ai;
+  }
+
   @override
   Future<List<ChatEntry>> chatEntries(String chat) async => const [];
   @override
@@ -50,8 +57,11 @@ class _Api extends UnimplementedApi {
   }
 
   @override
-  Future<void> addEntry(String chat, String role, List<ChatPart> parts) async =>
-      added.add((role, [for (final p in parts) p.toJson()]));
+  Future<void> addEntry(String chat, String role, List<ChatPart> parts) async {
+    await saving;
+    added.add((role, [for (final p in parts) p.toJson()]));
+  }
+
   @override
   Future<List<DriveInfo>> drives() async => const [];
   @override
@@ -94,7 +104,7 @@ class _Rig {
           ? null
           : LiveVoice(
               connect: () async {
-                connects++;
+                if (connects++ > 0) socket = FakeSocket();
                 if (unreachable) throw Exception('no network');
                 if (refused != null) throw LiveRefused(refused!);
                 return socket;
@@ -119,7 +129,8 @@ class _Rig {
   final int? refused;
   final bool unreachable;
   final FakeLiveAudio audio;
-  final socket = FakeSocket();
+  /// That of the last call.
+  FakeSocket socket = FakeSocket();
   final input = FakeSpeechInput();
   int connects = 0;
   late final HostedAi ai;
@@ -196,6 +207,160 @@ void main() {
     await _pass(tester);
     expect(dearer.connects, 0);
     expect(find.textContaining('120 credits'), findsOneWidget);
+  });
+
+  testWidgets('one voice control: the call, and the field without a mic after',
+      (tester) async {
+    final field = find.byType(TextField);
+    final mic = find.byIcon(Icons.mic);
+    final lookUp = Completer<void>();
+    final status = Completer<LiveVoiceStatus?>();
+    final r = _Rig(ask: () => status.future, steps: [
+      () => Stream.fromIterable([_text('Hallo!')]),
+      () => Stream.fromIterable([_text('Groet')]),
+    ]);
+    r.api.lookUp = lookUp.future;
+    await tester.pumpWidget(_app(r.screen));
+    void connecting() {
+      expect(_state(tester), 'Connecting…');
+      expect(field, findsNothing);
+      expect(_start, findsNothing);
+      expect(_stop, findsNothing);
+    }
+
+    await _pass(tester);
+    connecting();
+    lookUp.complete();
+    await _pass(tester);
+    expect(r.asked, 1);
+    connecting();
+    status.complete(r.status);
+    await _pass(tester);
+    expect(_start, findsOneWidget);
+    expect(field, findsNothing);
+    expect(mic, findsNothing);
+
+    await tester.tap(_start);
+    await _pass(tester);
+    r.socket.started();
+    await _pass(tester);
+    expect(field, findsNothing);
+    await tester.tap(_stop);
+    await _pass(tester);
+    expect(_start, findsOneWidget);
+    expect(field, findsOneWidget);
+    expect(mic, findsNothing);
+    await tester.enterText(field, 'Hoi');
+    await tester.pump();
+    await tester.tap(find.byTooltip('Send'));
+    await _pass(tester);
+    expect(find.text('Hallo!'), findsOneWidget);
+    expect(_start, findsOneWidget);
+    expect(mic, findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 11000);
+  });
+
+  testWidgets('what was typed is still there after another call',
+      (tester) async {
+    final r = _Rig();
+    await _call(tester, r);
+    await tester.tap(_stop);
+    await _pass(tester);
+    r.socket.say('session.closed', {'reason': 'close_requested'});
+    await tester.enterText(find.byType(TextField), 'Nog niet verstuurd');
+    await _pass(tester);
+    await tester.tap(_start);
+    await _pass(tester);
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(_stop);
+    await _pass(tester);
+    expect(find.text('Nog niet verstuurd'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 21000);
+  });
+
+  group('signing in as somebody else', () {
+    for (final left in [false, true]) {
+      testWidgets(
+          'hangs up and waits for what was said'
+          '${left ? ', also when the chat was just left' : ''}',
+          (tester) async {
+        final r = _Rig();
+        await _call(tester, r);
+        r.socket.heard('Onthoud dit', 0, 900);
+        await _pass(tester, 100);
+        final save = Completer<void>();
+        r.api.saving = save.future;
+        if (left) await tester.pumpWidget(const SizedBox());
+        var done = false;
+        unawaited(ChatScreen.stopAnswers().then((_) => done = true));
+        expect(r.audio.on, isFalse);
+        await _pass(tester);
+        expect(done, isFalse, reason: 'it is still being saved');
+        if (!left) {
+          await tester.tap(_start, warnIfMissed: false);
+          await _pass(tester);
+          expect(r.connects, 1, reason: 'no call begins meanwhile');
+        }
+        save.complete();
+        await _pass(tester, 100);
+        expect(done, isTrue);
+        expect([for (final (role, _) in r.api.added) role], ['user']);
+        expect(r.requests, isEmpty, reason: 'not even to name the chat');
+        await tester.pumpWidget(const SizedBox());
+        await _pass(tester, 11000);
+      });
+
+      testWidgets(
+          'stops the work of a call and saves it'
+          '${left ? ', also when the chat was just left' : ''}',
+          (tester) async {
+        final open = StreamController<Map<String, dynamic>>();
+        final r = _Rig(steps: [() => open.stream]);
+        await _call(tester, r);
+        r.socket.heard('Wanneer is mijn reis?', 0, 1200);
+        r.socket.delegate('d1');
+        await _pass(tester, 1000);
+        open.add(_text('In mei'));
+        await _pass(tester, 100);
+        // Asked while the first is being worked on: kept, not answered.
+        r.socket.heard('En het hotel?', 1500, 2500);
+        r.socket.delegate('d2');
+        await _pass(tester, 100);
+        if (left) {
+          await tester.pumpWidget(const SizedBox());
+        } else {
+          await tester.tap(_stop);
+          await _pass(tester, 100);
+          await tester.enterText(find.byType(TextField), 'Zoek de trein');
+          await tester.pump();
+          await tester.tap(find.byTooltip('Send'));
+          await _pass(tester, 100);
+        }
+        var done = false;
+        unawaited(ChatScreen.stopAnswers().then((_) => done = true));
+        await _pass(tester, 100);
+        expect(done, isTrue);
+        final saved = [
+          for (final (role, parts) in r.api.added) '$role $parts',
+        ];
+        for (final words in [
+          'Wanneer is mijn reis?',
+          'In mei',
+          'En het hotel?',
+          if (!left) 'Zoek de trein',
+        ]) {
+          expect(saved.where((m) => m.contains(words)), hasLength(1),
+              reason: words);
+        }
+        await _pass(tester, 11000);
+        expect(r.requests, hasLength(1));
+        expect(r.api.added, hasLength(saved.length));
+        await tester.pumpWidget(const SizedBox());
+        await _pass(tester);
+      });
+    }
   });
 
   testWidgets('with an own key OpenRouter bills it', (tester) async {

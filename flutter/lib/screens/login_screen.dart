@@ -10,12 +10,13 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
 import 'package:url_launcher/url_launcher.dart';
 import '../assistant/atomic_assistant_api.dart';
 import '../atomic/account_store.dart';
+import '../atomic/accounts.dart';
 import '../atomic/atomic_client.dart';
 import '../atomic/get_started.dart';
 import '../atomic/secret_input.dart';
 import '../atomic/session.dart';
-import '../atomic/switch_account.dart';
 import '../theme.dart';
+import 'account_list.dart';
 import 'needs_sync_view.dart';
 import 'pair_screen.dart';
 import 'startup_screen.dart';
@@ -52,16 +53,15 @@ class LoginScreen extends StatefulWidget {
   final shared.AtomicAccountClient Function()? accountClient;
   final Future<void> Function(Uri url)? openBrowser;
 
-  /// Shown while already signed in, from the settings: the same ways to sign
-  /// in, without making a new account, and the work of the account signed in
-  /// now comes along. Pops with the number of drives that came along, or with
-  /// nothing when the person left or signed in as the same account.
-  final bool switchAccount;
+  /// "Add account", while already signed in: the same ways to sign in, next to
+  /// the account signed in now ([Accounts.add]). The app starts over once
+  /// another account is in, not with [onLoggedIn].
+  final bool addAccount;
 
-  /// Test seams: how a switch brings work along, and how the new sign-in is
-  /// started (its result is whether the drive is ready).
+  /// Test seams: the accounts of this device, and how a sign-in is started
+  /// (its result is whether the drive is ready).
   @visibleForTesting
-  final Future<AccountSwitch> Function(String secret)? switchAccountFn;
+  final Accounts? accounts;
   @visibleForTesting
   final Future<bool> Function(String serverUrl, String secret, String? drive)?
       activate;
@@ -81,8 +81,8 @@ class LoginScreen extends StatefulWidget {
       this.accountSignIn,
       this.accountClient,
       this.openBrowser,
-      this.switchAccount = false,
-      this.switchAccountFn,
+      this.addAccount = false,
+      this.accounts,
       this.activate,
       this.hostedServer});
 
@@ -136,31 +136,68 @@ class LoginScreenState extends State<LoginScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.switchAccount) {
+    if (widget.addAccount) {
+      adding = this;
       _step = _Step.signInOptions;
     } else {
       _restoring = _tryAutoLogin();
     }
   }
 
-  /// Signed in: tell the app, and when this screen was opened to switch, go
-  /// back to where it came from with what came along.
-  void _done() {
-    widget.onLoggedIn();
-    if (widget.switchAccount && mounted) {
-      Navigator.of(context).pop(_broughtAlong);
-    }
-  }
+  /// The open "Add account" screen.
+  static LoginScreenState? adding;
 
-  /// Where "back" leaves to: the welcome, or while switching accounts (which
+  /// Where the account session of this sign-in goes. An account that is added
+  /// gets it with [Accounts.add]: the one signed in now keeps its own.
+  late final shared.AtomicAccountSessionStore session = widget.addAccount
+      ? shared.MemoryAccountSessionStore()
+      : AccountStore.sessionStore;
+
+  Accounts get _accounts => widget.accounts ?? Accounts.instance;
+
+  /// Signed in, with the drive on this device: tell the app.
+  void _done() => switch (_added) {
+        final added? => _accounts.arrived(added),
+        null => widget.onLoggedIn(),
+      };
+
+  /// Where "back" leaves to: the welcome, or while adding an account (which
   /// makes no new identity) the ways to sign in.
-  _Step get _home => widget.switchAccount ? _Step.signInOptions : _Step.welcome;
+  _Step get _home => widget.addAccount ? _Step.signInOptions : _Step.welcome;
 
-  /// Names of the drives that came along.
-  List<String> _broughtAlong = const [];
+  /// The account added here whose drive is not on this device yet.
+  AccountSwitch? _added;
+
+  /// Back from waiting for the drive. An account that was being added is
+  /// taken off again, and the one before goes on.
+  Future<void> _leaveNeedsSync() async {
+    final added = _added;
+    if (added?.previous != null) {
+      setState(() => _busy = true);
+      try {
+        await _accounts.undoAdd(added!);
+      } catch (e) {
+        if (mounted) {
+          setState(() {
+            _busy = false;
+            _error = signInError(e, t);
+          });
+        }
+        return;
+      }
+      _added = null;
+      _busy = false;
+      if (!mounted) return;
+    }
+    setState(() {
+      _step = _home;
+      _error = null;
+    });
+  }
 
   @override
   void dispose() {
+    if (adding == this) adding = null;
     _email.dispose();
     _secretController.dispose();
     _accountNameController.dispose();
@@ -275,8 +312,9 @@ class LoginScreenState extends State<LoginScreen> {
         _lookup = AtomicClient.discoveryLog.join('\n');
         if (found != null) {
           // Remember where it lives, so the next start reconnects there. Found,
-          // not chosen: the account's answer replaces it on a later start.
-          await AtomicSession.setActiveServer(found, chosen: false);
+          // not chosen: the account's answer replaces it on a later start. A
+          // server the person picked before stays a pick.
+          await AtomicSession.useDriveServer(found);
           await AtomicSession.saveDrive(wanted);
           if (await _driveReady()) {
             _done();
@@ -355,7 +393,7 @@ class LoginScreenState extends State<LoginScreen> {
   Future<NewIdentity> _startIdentity() => startNewIdentity(
         buildWelcome: widget.buildWelcome ??
             (personal) => WelcomeDriveBuilder(
-                  api: const AtomicAssistantApi(),
+                  api: AtomicAssistantApi(),
                   timeout: const Duration(seconds: 45),
                 ).build(personal),
       );
@@ -389,7 +427,7 @@ class LoginScreenState extends State<LoginScreen> {
   Future<void> _doSignIn() async {
     final String secret;
     try {
-      secret = normalizeSecret(_secretController.text);
+      secret = normalizeSecret(_secretController.text, t);
     } on SecretFormatException catch (e) {
       setState(() => _error = e.message);
       return;
@@ -420,7 +458,7 @@ class LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         setState(() => _error = e is StateError
-            ? e.message
+            ? shared.shownError(t, e)
             : t('Could not send the email. Try again.'));
       }
     } finally {
@@ -441,7 +479,7 @@ class LoginScreenState extends State<LoginScreen> {
     final client = widget.accountClient?.call() ??
         shared.AtomicAccountClient(AccountStore.defaultPortal);
     try {
-      final saved = await AccountStore.read();
+      final saved = await session.read();
       if (!mounted || saved == null) return;
       // The link of a sign-in that went on in the browser can open in the app:
       // the dialog that waited for the browser is done then.
@@ -478,7 +516,7 @@ class LoginScreenState extends State<LoginScreen> {
       if (mounted) {
         setState(() {
           _busy = false;
-          _error = '$e'.replaceFirst('Bad state: ', '');
+          _error = '$e';
           // The account is linked but its secret can't be recovered here:
           // the paste field is the way on.
           if (e is shared.AtomicNoAssistedRecovery) _step = _Step.signIn;
@@ -494,7 +532,8 @@ class LoginScreenState extends State<LoginScreen> {
     // connects there at once instead of leaving the server to pkarr's guess.
     // Bounded, and no answer just means signing in without a server.
     final hosted = await (widget.hostedServer ??
-        AccountStore.hostedServer)(identity.drive);
+        (drive) => AccountStore.hostedServer(drive,
+            store: session))(identity.drive);
     await _signInWithSecret(identity.secret,
         drive: identity.drive, hostedServer: hosted);
   }
@@ -507,7 +546,7 @@ class LoginScreenState extends State<LoginScreen> {
     final found = shared.signInWithAccountProvider(
       context,
       provider: Uri.parse(AccountStore.defaultPortal),
-      store: AccountStore.sessionStore,
+      store: session,
       deviceName: 'atomic.place',
       email: email,
       // This screen has its own step for it.
@@ -545,19 +584,20 @@ class LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
     try {
-      if (widget.switchAccount) {
-        final switched =
-            await (widget.switchAccountFn ?? switchAccountOnDevice)(secret);
-        if (switched.same) {
+      if (widget.addAccount) {
+        final added = await _accounts.add(secret,
+            drive: drive,
+            serverUrl: hostedServer ?? '',
+            session: await session.read());
+        TextInput.finishAutofillContext();
+        if (added.same) {
           if (mounted) Navigator.of(context).pop();
           return;
         }
-        // Before anything else changes: the old secret is never dropped.
-        final previous = switched.previousSecret;
-        if (previous != null) {
-          await AtomicSession.archivePreviousSecret(previous);
-        }
-        _broughtAlong = switched.broughtAlong;
+        // Ready: the app has started over already.
+        if (added.ready) return;
+        _added = added;
+        return _signedIn(false);
       }
       // The saved session's server (none on a fresh install) stays, unless
       // the account hosts the drives elsewhere and the person did not pick
@@ -589,22 +629,24 @@ class LoginScreenState extends State<LoginScreen> {
       // The secret was accepted: let the password manager offer to save it.
       TextInput.finishAutofillContext();
 
-      if (ready) {
-        _done();
-      } else {
-        setState(() {
-          _busy = false;
-          _step = _Step.needsSync;
-          _peerSyncAttempted = false;
-        });
-      }
+      _signedIn(ready);
     } catch (e) {
       debugPrint('Sign in: $e');
+      if (!mounted) return;
       setState(() {
         _error = signInError(e, t);
         _busy = false;
       });
     }
+  }
+
+  void _signedIn(bool ready) {
+    if (ready || !mounted) return _done();
+    setState(() {
+      _busy = false;
+      _step = _Step.needsSync;
+      _peerSyncAttempted = false;
+    });
   }
 
   // ── Build ───────────────────────────────────────────────────────────
@@ -623,9 +665,13 @@ class LoginScreenState extends State<LoginScreen> {
     final c = context.appColors;
     return PopScope(
       canPop: !_backToWelcome.contains(_step) ||
-          (widget.switchAccount && _step == _Step.signInOptions),
+          (widget.addAccount && _step == _Step.signInOptions && !_busy),
       onPopInvokedWithResult: (didPop, _) {
         if (didPop || _busy) return;
+        if (_step == _Step.needsSync) {
+          unawaited(_leaveNeedsSync());
+          return;
+        }
         setState(() {
           // The secret field goes back to the ways to sign in.
           _step = _step == _Step.signIn ? _Step.signInOptions : _home;
@@ -642,10 +688,8 @@ class LoginScreenState extends State<LoginScreen> {
     if (_step == _Step.needsSync) return _buildNeedsSync(c);
     return Scaffold(
       backgroundColor: c.pageBg,
-      appBar: widget.switchAccount
-          ? AppBar(
-              backgroundColor: c.pageBg,
-              title: Text(t('Sign in to another account')))
+      appBar: widget.addAccount
+          ? AppBar(backgroundColor: c.pageBg, title: Text(t('Add account')))
           : null,
       body: SafeArea(
           child: Center(
@@ -720,6 +764,11 @@ class LoginScreenState extends State<LoginScreen> {
           child: Text(t('Sign in')),
         ),
         _errorWidget(),
+        // Signed out, and kept here to come back to.
+        if (!_busy)
+          AccountList(
+              accounts: _accounts,
+              padding: const EdgeInsets.only(top: 24)),
       ],
     );
   }
@@ -758,7 +807,7 @@ class LoginScreenState extends State<LoginScreen> {
       children: [
         Row(
           children: [
-            if (!widget.switchAccount)
+            if (!widget.addAccount)
               IconButton(
                 icon: const Icon(Icons.arrow_back),
                 onPressed: () => setState(() {
@@ -772,7 +821,7 @@ class LoginScreenState extends State<LoginScreen> {
           ],
         ),
         const SizedBox(height: 24),
-        if (!widget.switchAccount) ...[
+        if (!widget.addAccount) ...[
           TextField(
             controller: _email,
             enabled: !_busy,
@@ -941,10 +990,7 @@ class LoginScreenState extends State<LoginScreen> {
       onRetry: _retryPeerSync,
       onPair: () => _pairThenCheck(null),
       onPaste: _pasteNodeId,
-      onBack: () => setState(() {
-        _step = _home;
-        _error = null;
-      }),
+      onBack: _leaveNeedsSync,
     );
   }
 
@@ -1049,7 +1095,9 @@ class LoginScreenState extends State<LoginScreen> {
 /// can act on, not the decoder's "Not valid Base64. Invalid last symbol 116,
 /// offset 9."; anything else as it came.
 String signInError(Object error, [shared.Translate t = shared.tEn]) {
-  if (error is PlatformException) return keychainErrorMessage(error);
+  if (error is PlatformException) {
+    return shared.shownError(t, keychainErrorMessage(error));
+  }
   final text = '$error';
   final notASecret = RegExp(r'Invalid key|Base64|base64|Invalid secret|decode',
           caseSensitive: false)
@@ -1059,5 +1107,5 @@ String signInError(Object error, [shared.Translate t = shared.tEn]) {
         'you made your identity; on a device that is signed in, Sync → '
         'Copy secret key gives it.');
   }
-  return text.replaceFirst('Bad state: ', '');
+  return shared.shownError(t, text);
 }

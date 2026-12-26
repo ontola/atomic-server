@@ -18,6 +18,7 @@ import {
   type JSX,
 } from 'react';
 import { styled } from 'styled-components';
+import { LuListChecks } from 'react-icons/lu';
 import { FaArrowUp, FaMagnifyingGlass, FaXmark } from 'react-icons/fa6';
 import { createRoute } from '@tanstack/react-router';
 import { appRoute } from '../RootRoutes';
@@ -25,7 +26,7 @@ import { pathNames } from '../paths';
 import { ContainerNarrow, ContainerWide } from '../../components/Containers';
 import { Main } from '../../components/Main';
 import { Button } from '@tomic/ui/components/Button';
-import { Column, Row } from '@tomic/ui/components/Row';
+import { Column } from '@tomic/ui/components/Row';
 import {
   InputStyled,
   InputWrapper,
@@ -36,7 +37,10 @@ import { FileDropzoneInput } from '@tomic/resource-ui/components/forms/FileDropz
 import { NewFormFullPage } from '../../components/forms/NewForm/NewFormPage';
 import { useNewResourceUI } from '../../components/forms/NewForm/useNewResourceUI';
 import { useSettings } from '../../helpers/AppSettings';
-import { ResourceInline } from '../../views/ResourceInline';
+import { useNewTask } from '../../hooks/useNewTask';
+import { useOwningOrOpenDrive } from '@tomic/resource-ui/hooks/useOwningDrive';
+import { sameDrive } from '../../helpers/driveSubjects';
+import { CreationDestination } from './CreationDestination';
 import { constructOpenURL } from '../../helpers/navigation';
 import { getIconForClass } from '../../helpers/iconMap';
 import { useAddToOntology } from '../../hooks/useAddToOntology';
@@ -112,6 +116,11 @@ function NewResourceSelector() {
   const navigate = useNavigateWithTransition();
   const showNewResourceUI = useNewResourceUI();
   const addToOntology = useAddToOntology();
+  // A link can lead into a drive that is not the open one. Undefined while it
+  // is being looked up.
+  const owningDrive = useOwningOrOpenDrive(destination);
+  const destinationDrive = sameDrive(destination, drive) ? drive : owningDrive;
+  const newTask = useNewTask(destinationDrive);
   const { askAI } = useAISidebar();
   const { enableAI } = useAISettings();
   const catalogRef = useRef<HTMLDivElement>(null);
@@ -124,14 +133,14 @@ function NewResourceSelector() {
   const [creating, setCreating] = useState(false);
   const [creatingTemplate, setCreatingTemplate] = useState<string>();
   const [foundApps, setFoundApps] = useState(false);
-  const clearCreate = NewRoute.useNavigate();
+  const navigateHere = NewRoute.useNavigate();
   const started = useRef(false);
 
   useEffect(() => {
     if (!create || started.current || !destination) return;
     started.current = true;
     // Out of the address first: Back must not make another one.
-    void clearCreate({
+    void navigateHere({
       search: prev => ({ ...prev, create: undefined }),
       replace: true,
     }).then(() =>
@@ -140,7 +149,7 @@ function NewResourceSelector() {
         destination,
       ),
     );
-  }, [create, destination, clearCreate, showNewResourceUI]);
+  }, [create, destination, navigateHere, showNewResourceUI]);
   const {
     results: customClasses,
     loading,
@@ -158,6 +167,7 @@ function NewResourceSelector() {
       (enableAI ||
         !('subject' in item) ||
         item.subject !== ai.classes.aiChat) &&
+      (newTask || !('action' in item)) &&
       matchesCreationSearch(
         query,
         item.title,
@@ -229,6 +239,12 @@ function NewResourceSelector() {
     setCreating(true);
 
     try {
+      if ('action' in item) {
+        await newTask?.();
+
+        return;
+      }
+
       // Keep choices disabled while a handler builds a resource such as a
       // form with its own response table. Dialog handlers return immediately.
       if ('subject' in item) {
@@ -283,10 +299,20 @@ function NewResourceSelector() {
       <Column gap='1.75rem'>
         <Column gap='0.4rem'>
           <h1>Create something new</h1>
-          <Destination>
-            <span>In</span>
-            <ResourceInline subject={destination} />
-          </Destination>
+          <CreationDestination
+            destination={destination}
+            drive={destinationDrive}
+            onDriveChange={subject =>
+              void navigateHere({
+                search: prev => ({
+                  ...prev,
+                  parent: undefined,
+                  parentSubject: subject,
+                }),
+                replace: true,
+              })
+            }
+          />
         </Column>
         <Column gap='0.75rem'>
           <SearchInput hasPrefix>
@@ -372,16 +398,21 @@ function NewResourceSelector() {
                 const subject = 'subject' in item ? item.subject : undefined;
                 const shortname =
                   'shortname' in item ? item.shortname : undefined;
-                const Icon = getIconForClass(subject, undefined, shortname);
+                const Icon =
+                  'action' in item
+                    ? LuListChecks
+                    : getIconForClass(subject, undefined, shortname);
 
                 return (
                   <BasicChoice
                     data-creation-result
                     data-selected={selectedIndex === index}
-                    key={subject ?? shortname}
+                    key={item.title}
                     subtle
                     title={item.description()}
-                    disabled={creating}
+                    disabled={
+                      creating || ('action' in item && !destinationDrive)
+                    }
                     onClick={() => void openCreation(item)}
                   >
                     <Icon aria-hidden />
@@ -584,10 +615,6 @@ const CatalogContainer = styled(ContainerWide)`
   h1 {
     margin: 0;
   }
-`;
-const Destination = styled(Row)`
-  color: ${p => p.theme.colors.textLight};
-  gap: 0.45rem;
 `;
 const Composer = styled.form`
   display: flex;

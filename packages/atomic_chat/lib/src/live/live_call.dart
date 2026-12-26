@@ -133,6 +133,7 @@ class LiveCall extends ChangeNotifier {
   final _seen = <String>{};
   final _waiting = <String>[];
   bool _working = false, _answering = false;
+  Future<void> _worked = Future.value();
 
   /// Transcript pieces of the person, to see when they stop coming.
   int _heard = 0;
@@ -150,6 +151,10 @@ class LiveCall extends ChangeNotifier {
 
   /// Work it handed over goes on, also after the end.
   bool get working => _working;
+
+  /// Done when the work under way is, with its answer given to [save]; also
+  /// when there was none.
+  Future<void> get worked => _worked;
 
   /// Done once the server confirmed the end (or the wait for it ran out): a
   /// next call can begin.
@@ -431,7 +436,7 @@ class LiveCall extends ChangeNotifier {
         if (id is String && _seen.add(id)) {
           _lap('delegation');
           _waiting.add(id);
-          if (!_working) unawaited(_work());
+          if (!_working) _worked = _work();
         }
       case 'error':
         _onError(event['error']);

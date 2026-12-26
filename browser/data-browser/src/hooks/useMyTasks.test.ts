@@ -424,6 +424,26 @@ it('reopens with the tasks it already found while it asks again', async () => {
   expect(again.result.current.loading).toBe(false);
 });
 
+it('drops a task that goes to the Trash and takes it back when restored', async () => {
+  store.registerUnhostedDrive(home);
+  stored('atomic:kept', home);
+  vi.spyOn(store, 'queryLocalDb').mockImplementation(async () => ({
+    subjects: ['atomic:kept'],
+    count: 1,
+    resources: [],
+  }));
+  const { result } = renderHook(() => useMyTasks('drive'));
+  await waitFor(() => expect(result.current.subjects).toEqual(['atomic:kept']));
+
+  const trashed = vi.spyOn(store, 'isTrashed').mockReturnValue(true);
+  await act(async () => update('atomic:kept', home));
+  expect(result.current.subjects).toEqual([]);
+
+  trashed.mockReturnValue(false);
+  await act(async () => update('atomic:kept', home));
+  expect(result.current.subjects).toEqual(['atomic:kept']);
+});
+
 it('does not reuse tasks across scopes, or tasks the store no longer holds', async () => {
   store.registerUnhostedDrive(home);
   store.registerUnhostedDrive(work);

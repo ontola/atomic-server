@@ -2,7 +2,6 @@
 import { generateText } from 'ai';
 import { AIProvider } from '@components/AI/aiContstants';
 import type { AIModelIdentifier } from '@chunks/AI/types';
-import { selectGenerativeFeaturesModel } from '@chunks/AI/useGenerativeData';
 import { resolveModel, type ModelSettings } from '@chunks/AI/useModel';
 
 /** Why no draft came back. The UI turns the code into a translated message. */
@@ -51,7 +50,6 @@ export async function generateMinutes({
     hostedAI?: { consent: boolean };
     enableIncludedAI: () => Promise<void>;
     genFeaturesModel: AIModelIdentifier;
-    defaultChatModel: AIModelIdentifier;
   };
   transcript: string;
   notes?: string;
@@ -59,13 +57,8 @@ export async function generateMinutes({
 }): Promise<string> {
   signal.throwIfAborted();
   if (!transcript.trim()) throw new MinutesError('empty');
-  const identifier = selectGenerativeFeaturesModel(
-    settings.genFeaturesModel,
-    settings.defaultChatModel,
-    settings.isProviderAvailable,
-  );
-  const model =
-    settings.enableAI && identifier && resolveModel(identifier, settings);
+  const identifier = settings.genFeaturesModel;
+  const model = settings.enableAI && resolveModel(identifier, settings);
   if (!model) throw new MinutesError('noModel');
   const source =
     `Transcript:\n${transcript}` +
@@ -73,7 +66,7 @@ export async function generateMinutes({
   const parts = excerpts(source);
 
   if (
-    identifier?.provider === AIProvider.Hosted &&
+    identifier.provider === AIProvider.Hosted &&
     !settings.hostedAI?.consent
   ) {
     await settings.enableIncludedAI();

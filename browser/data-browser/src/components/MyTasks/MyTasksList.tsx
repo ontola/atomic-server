@@ -11,7 +11,7 @@ import { usePanelSearch, type PanelSearch } from '../PanelPage/usePanelSearch';
 import { Panel } from '../SideBar/usePanelList';
 import { FaListCheck, FaRegCircle, FaRegCircleCheck } from 'react-icons/fa6';
 import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
-import { LuClock3 } from 'react-icons/lu';
+import { LuClock3, LuEllipsisVertical } from 'react-icons/lu';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
 import { styled } from 'styled-components';
 import {
@@ -29,12 +29,13 @@ import {
 } from '@tomic/table-page/TablePage/Issues/IssueRow';
 import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
 import { Button, ButtonClean } from '@tomic/ui/components/Button';
+import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import type { TaskScope } from '../../hooks/useMyTasks';
 import { useNewTask } from '../../hooks/useNewTask';
 import { useSettings } from '../../helpers/AppSettings';
 import {
   dueDateKey,
   groupTasks,
-  isAssignedTo,
   type DueGroup,
   type TaskLike,
 } from '../../helpers/tasks/myTasks';
@@ -52,11 +53,11 @@ import { SubtaskCount } from '@tomic/resource-ui/components/SubtaskCount';
 import { Subtasks } from './Subtasks';
 import { TaskGroupCreate } from './TaskGroupCreate';
 import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
-import { TaskActions, TaskDue } from './TaskActions';
-import { TaskHistoryButton } from './TaskWork';
+import { TaskDue } from './TaskActions';
+import { useTaskMenu } from './TaskMenu';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
 import { TaskTimeWeek } from './TaskTimeWeek';
-import { useTaskTimer } from './TaskTimerControl';
+import { TaskTimerButton, useTaskTimer } from './TaskTimerControl';
 import { useToday } from '@tomic/ui/hooks/useToday';
 import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
 
@@ -90,7 +91,7 @@ const model = selectStatusModel(taskSchema.properties.status, [
 ]);
 
 export interface TaskFilters {
-  scope?: 'all';
+  scope: TaskScope;
   status?: 'done' | 'all';
 }
 
@@ -183,7 +184,7 @@ export function MyTasksList({
           <Scope role='group' aria-label='Drives'>
             <ScopeButton
               aria-pressed={!all}
-              onClick={() => onChange({ ...filters, scope: undefined })}
+              onClick={() => onChange({ ...filters, scope: 'drive' })}
             >
               This drive
             </ScopeButton>
@@ -296,6 +297,7 @@ export function TaskList({
     (week || (!searching && !showDone))
       ? timer.task
       : undefined;
+  const pinnedTask = tasks.find(task => task.subject === pinned);
   const groups = [
     ...(!showDone ? open : []),
     ...(showAll ? [{ group: 'skipped' as const, tasks: skipped }] : []),
@@ -378,11 +380,12 @@ export function TaskList({
               key={subject}
               me={me}
               subject={subject}
-              assignedDrive={tasks.find(t => t.subject === subject)?.drive}
+              assignedDrive={pinnedTask?.drive ?? timer?.drive}
               done={false}
               completing={completing.has(pinned)}
               today={today}
-              showDrive={all}
+              // One that is not in this list is likely in another drive.
+              showDrive={all || !pinnedTask}
               onAnimate={animate}
             />
           )}
@@ -523,8 +526,16 @@ function MyTaskRow({
   const resource = useResource(subject);
   const [unfolded, setUnfolded] = useState(false);
   const canWrite = useCanWrite(resource) && !table?.readOnly;
-  const { title, linkTo, parent, comment, docItem, path, onGuideClick } =
-    useTaskLink(resource);
+  const {
+    title,
+    linkTo,
+    parent,
+    comment,
+    docItem,
+    standIn,
+    path,
+    onGuideClick,
+  } = useTaskLink(resource);
   // Stamped on every row the drive holds; the parent chain is not loaded.
   const [stamp] = useString(resource, TASK_DRIVE);
   const driveSubject = stamp || assignedDrive;
@@ -558,13 +569,35 @@ function MyTaskRow({
   const [sourceTitle] = useTitle(sourceResource);
   const showSource = source && !sourceResource.error;
   const driveName =
-    showDrive && driveSubject
+    showDrive && driveSubject && !(resource.error && drive.error)
       ? driveDisplayName(drive.error ? undefined : driveTitle, driveSubject)
       : undefined;
   const frequencyText =
     plan && (table || !canWrite) && frequencyLabel(plan.rule, plan.from);
   const hasSource =
     comment || docItem || showSource || driveName || frequencyText;
+  const timed = useTaskTimer()?.task === subject;
+  const calendar = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const { openMenu, dialog } = useTaskMenu({
+    resource,
+    me,
+    title,
+    done,
+    canWrite,
+    standIn,
+    drive: driveSubject,
+    onToggleDone: () => void toggle(!done),
+    // After the click that closes this menu, or it closes the next one too.
+    onSchedule:
+      me && canWrite && (!done || plan)
+        ? () => requestAnimationFrame(() => calendar.current?.click())
+        : undefined,
+    button: menuButton,
+  });
+  const clock = me && !done && (
+    <TaskTimerButton resource={resource} me={me} title={title} />
+  );
 
   const row = (
     <IssueRow
@@ -575,6 +608,7 @@ function MyTaskRow({
       onToggleClosed={(_, value) => toggle(value)}
       taskDone={done}
       completing={completing}
+      onContextMenu={openMenu}
       title={title}
       linkTo={table ? subject : linkTo}
       linkPath={table ? undefined : path}
@@ -640,30 +674,26 @@ function MyTaskRow({
               canWrite={canWrite}
               due={due}
               repeat={plan?.rule}
+              dueRef={calendar}
             />
           )}
         </DueDetails>
       }
       actions={
-        me && (
-          <>
-            <TaskActions
-              canReassign={
-                !table ||
-                isAssignedTo(resource.get(taskSchema.properties.assignees), me)
-              }
-              resource={resource}
-              me={me}
-              title={title}
-              done={done}
-              canWrite={canWrite}
-              driveSubject={driveSubject}
-            />
-            <WideOnly>
-              <TaskHistoryButton title={title} resource={resource} />
-            </WideOnly>
-          </>
-        )
+        <>
+          {timed ? clock : <WideOnly>{clock}</WideOnly>}
+          <IconButton
+            ref={menuButton}
+            type='button'
+            title='More'
+            aria-label={`Open ${title} menu`}
+            aria-haspopup='menu'
+            color='textLight'
+            onClick={openMenu}
+          >
+            <LuEllipsisVertical aria-hidden />
+          </IconButton>
+        </>
       }
     />
   );
@@ -671,6 +701,7 @@ function MyTaskRow({
   return (
     <>
       {row}
+      {dialog}
       {unfolded && (
         <Unfolded>
           <Subtasks resource={resource} readOnly={table?.readOnly} />
@@ -722,6 +753,16 @@ const DueDetails = styled.span`
     [data-check-ins='none'],
     [data-check-ins] svg {
       display: none;
+    }
+
+    /* The row's menu opens it. It only shows to the keyboard. */
+    && [data-due='none'] {
+      position: absolute;
+      pointer-events: none;
+
+      &:not(:focus-visible) {
+        opacity: 0;
+      }
     }
   }
 `;
@@ -849,8 +890,9 @@ const GroupHeader = styled.div`
   align-items: center;
   margin-bottom: 0.5rem;
 
+  /* Its button is taller than the text. */
   ${NARROW_TASK_ROW} {
-    margin-bottom: -0.25rem;
+    margin-block: -0.5rem;
   }
 `;
 

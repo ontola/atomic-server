@@ -49,6 +49,12 @@ import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
 import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
+import { useKeptAccounts } from '../../hooks/useKeptAccounts';
+import {
+  KeptAccountAvatar,
+  keptAccountDetail,
+  keptAccountName,
+} from '../KeptAccounts';
 import { fallbackAccountName } from './accountRowName';
 import { useAccountAddress } from './useAccountAddress';
 import {
@@ -110,6 +116,7 @@ export function AccountMenu({
   );
   const agentCanWrite = useCanWrite(driveResource);
   const { privateDrive } = usePrivateDrive();
+  const { accounts, busy, switchTo } = useKeptAccounts();
 
   // "Give feedback" in the More menu opens this menu's feedback dialog.
   // Error pages and dialogs have their own FeedbackButton and don't listen.
@@ -238,6 +245,19 @@ export function AccountMenu({
           },
         ]
       : []),
+    ...(accounts.length ? [DIVIDER] : []),
+    ...accounts.map(account => ({
+      id: `account-${account.subject}`,
+      label: `Switch to ${keptAccountName(account)}`,
+      icon: <KeptAccountAvatar account={account} size='1rem' />,
+      helper: keptAccountDetail(account),
+      disabled: busy,
+      // The list in the settings explains what went wrong.
+      onClick: () =>
+        void switchTo(account.subject).then(
+          switched => switched || goTo(paths.profileSettings)(),
+        ),
+    })),
   ];
 
   return (

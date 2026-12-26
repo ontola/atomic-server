@@ -115,7 +115,8 @@ String _clock(Duration d) =>
     '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
 
 /// The bar under a chat for a live voice call: while one is on what it does,
-/// how long it takes, Mute and End; otherwise what it costs, and Start.
+/// how long it takes, Mute and End; otherwise what it costs, and Start. While
+/// it is being found out whether one can be had it connects, as a call does.
 class LiveCallBar extends StatelessWidget {
   const LiveCallBar({
     super.key,
@@ -128,7 +129,9 @@ class LiveCallBar extends StatelessWidget {
 
   /// The call that is on, or the last one; null before the first.
   final LiveCall? call;
-  final LiveVoiceStatus status;
+
+  /// Null while it is asked.
+  final LiveVoiceStatus? status;
   final bool ownKey;
 
   /// Where to get more credits, shown when a call ended for want of them.
@@ -140,15 +143,21 @@ class LiveCallBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final call = this.call;
-    if (call == null) return _idle(context, null);
+    final status = this.status;
+    if (status == null) {
+      return _row(context,
+          leading: const _Busy(), label: tOf(context)('Connecting…'));
+    }
+    if (call == null) return _idle(context, status, null);
     return ListenableBuilder(
       listenable: call,
-      builder: (context, _) =>
-          call.end == null ? _active(context, call) : _idle(context, call.end),
+      builder: (context, _) => call.end == null
+          ? _active(context, call)
+          : _idle(context, status, call.end),
     );
   }
 
-  Widget _idle(BuildContext context, LiveEnd? end) {
+  Widget _idle(BuildContext context, LiveVoiceStatus status, LiveEnd? end) {
     final t = tOf(context);
     final c = context.appColors;
     final why = end == null ? null : liveEndLine(t, end, ownKey: ownKey);
@@ -174,6 +183,7 @@ class LiveCallBar extends StatelessWidget {
           const SizedBox(height: 8),
           FilledButton.icon(
             key: const Key('live-start'),
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
             onPressed: onStart,
             icon: const Icon(Icons.call),
             label: Text(t('Call')),
@@ -194,46 +204,21 @@ class LiveCallBar extends StatelessWidget {
       LiveState.working => t('Working on it…'),
       _ => muted ? t('Microphone off') : t('Listening…'),
     };
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
-      child: Row(children: [
-        SizedBox.square(
-          dimension: 48,
-          child: state == LiveState.connecting || state == LiveState.working
-              ? const Center(
-                  child: SizedBox.square(dimension: 22, child: AtomicSpinner()))
-              : _Level(
-                  level: call.level,
-                  icon: state == LiveState.speaking
-                      ? Icons.graphic_eq
-                      : muted
-                          ? Icons.mic_off
-                          : Icons.mic,
-                ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(label,
-                  key: const Key('live-state'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: c.textPrimary,
-                      fontSize: ChatTextStyles.statusSize,
-                      fontWeight: FontWeight.w600)),
-              Text(_clock(call.elapsed),
-                  key: const Key('live-time'),
-                  style: TextStyle(
-                      color: c.textSecondary,
-                      fontSize: ChatTextStyles.metaSize,
-                      fontFeatures: const [FontFeature.tabularFigures()])),
-            ],
-          ),
-        ),
+    return _row(
+      context,
+      leading: state == LiveState.connecting || state == LiveState.working
+          ? const _Busy()
+          : _Level(
+              level: call.level,
+              icon: state == LiveState.speaking
+                  ? Icons.graphic_eq
+                  : muted
+                      ? Icons.mic_off
+                      : Icons.mic,
+            ),
+      label: label,
+      time: _clock(call.elapsed),
+      actions: [
         IconButton(
           key: const Key('live-mute'),
           tooltip: muted ? t('Turn microphone on') : t('Turn microphone off'),
@@ -253,9 +238,56 @@ class LiveCallBar extends StatelessWidget {
           onPressed: call.hangUp,
           icon: const Icon(Icons.call_end),
         ),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context,
+      {required Widget leading,
+      required String label,
+      String? time,
+      List<Widget> actions = const []}) {
+    final c = context.appColors;
+    return Padding(
+      padding: const EdgeInsets.all(4),
+      child: Row(children: [
+        SizedBox.square(dimension: 48, child: leading),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(label,
+                  key: const Key('live-state'),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: ChatTextStyles.statusSize,
+                      fontWeight: FontWeight.w600)),
+              if (time != null)
+                Text(time,
+                    key: const Key('live-time'),
+                    style: TextStyle(
+                        color: c.textSecondary,
+                        fontSize: ChatTextStyles.metaSize,
+                        fontFeatures: const [FontFeature.tabularFigures()])),
+            ],
+          ),
+        ),
+        ...actions,
       ]),
     );
   }
+}
+
+class _Busy extends StatelessWidget {
+  const _Busy();
+
+  @override
+  Widget build(BuildContext context) => const Center(
+      child: SizedBox.square(dimension: 22, child: AtomicSpinner()));
 }
 
 /// [icon] on a disc that grows with the voice that is heard now.

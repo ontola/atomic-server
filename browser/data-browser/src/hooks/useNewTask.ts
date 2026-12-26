@@ -10,9 +10,11 @@ import { constructOpenURL } from '../helpers/navigation';
 import { addToOntology, driveOntology } from './useAddToOntology';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
 
-export function useNewTask() {
+/** @param inDrive The drive the task goes in; the open drive by default. */
+export function useNewTask(inDrive?: string) {
   const navigate = useNavigateWithTransition();
-  const { drive } = useSettings();
+  const { drive: openDrive } = useSettings();
+  const drive = inDrive ?? openDrive;
   const store = useStore();
   const [agent] = useCurrentAgent();
   const me = agent?.subject;

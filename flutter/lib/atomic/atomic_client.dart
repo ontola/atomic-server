@@ -32,7 +32,13 @@ import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
 import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show DriveSyncState, DriveSyncStatus, sameOrigin, shouldAdoptHostedServer;
+    show
+        DriveSyncState,
+        DriveSyncStatus,
+        Translate,
+        sameOrigin,
+        shouldAdoptHostedServer,
+        tEn;
 import 'account_store.dart';
 import 'drive_server.dart';
 import 'node_origin.dart';
@@ -148,6 +154,17 @@ class AtomicClient {
   static Future<void> clearAgent() => ffi.clearAgent();
 
   static Future<AgentInfo?> getActiveAgent() => ffi.getActiveAgent();
+
+  static Future<({String subject, String secret})?> activeIdentity() async {
+    final agent = await getActiveAgent();
+    return agent == null
+        ? null
+        : (subject: agent.subject, secret: agent.secret);
+  }
+
+  /// Stands for the account the app works as. Another object once `Accounts`
+  /// left it, so that what still runs for it can tell.
+  static Object account = Object();
 
   /// The active agent's profile as JSON `{subject, name, description, emoji?,
   /// imageUrl?, iconFile?}`.
@@ -831,19 +848,26 @@ class AtomicClient {
   /// Boot / auto-login: load agent, WS sync, fetch drive, optional Iroh discover.
   /// Returns `ok` or `needs_sync`. A drive with a server of its own is resumed
   /// there; [serverUrl] is for one that has none.
+  ///
+  /// [switching]: to another account, so [drive] is the one to open whatever
+  /// is open now. Any other resume does nothing once that account was left.
   static Future<String> resumeSession({
     required String serverUrl,
     required String secret,
     String? drive,
+    bool switching = false,
   }) async {
     final before = getActiveDrive();
     final status = await oneSessionAtATime(() async {
+      if (!switching) {
+        if (await AtomicSession.superseded(secret)) return 'needs_sync';
+      }
       // Another drive can be opened while this waits for its turn.
       final now = getActiveDrive();
       final status = await ffi.resumeAppSession(
         serverUrl: serverUrl,
         secret: secret,
-        driveHint: now == before ? drive : now,
+        driveHint: switching || now == before ? drive : now,
       );
       final active = getActiveDrive();
       final server = active == null ? null : driveServer(active);
@@ -1108,36 +1132,51 @@ class PeerSyncResult {
       );
 
   /// What moved, without who: under a "Paired with Polle's iPhone" title.
-  String counts() {
-    String n(int count) => '$count ${count == 1 ? 'resource' : 'resources'}';
-    if (imported > 0 && pushed > 0) return 'Received $imported, sent $pushed';
-    if (imported > 0) return '${n(imported)} received';
-    if (pushed > 0) return '${n(pushed)} sent';
-    return inSync ? 'Already in sync' : 'Nothing to sync';
+  String counts([Translate t = tEn]) {
+    if (imported > 0 && pushed > 0) {
+      return t('Received {received}, sent {sent}',
+          {'received': imported, 'sent': pushed});
+    }
+    if (imported > 0) {
+      return imported == 1
+          ? t('1 resource received')
+          : t('{n} resources received', {'n': imported});
+    }
+    if (pushed > 0) {
+      return pushed == 1
+          ? t('1 resource sent')
+          : t('{n} resources sent', {'n': pushed});
+    }
+    return inSync ? t('Already in sync') : t('Nothing to sync');
   }
 
   /// What happened, as a person would say it.
-  String describe([String? fallbackName]) {
+  String describe([String? fallbackName, Translate t = tEn]) {
     final name = peerName?.isNotEmpty == true ? peerName : fallbackName;
-    final withWhom = name == null ? '' : ' with $name';
+    final args = {'name': name, 'sent': pushed, 'received': imported};
 
+    if (name == null) {
+      if (imported > 0 && pushed > 0) {
+        return t('Synced: sent {sent}, received {received}', args);
+      }
+      if (pushed == 1) return t('Sent 1 resource');
+      if (pushed > 1) return t('Sent {sent} resources', args);
+      if (imported == 1) return t('Received 1 resource');
+      if (imported > 1) return t('Received {received} resources', args);
+      return inSync ? t('Already in sync') : t('Nothing to sync');
+    }
     if (imported > 0 && pushed > 0) {
-      return 'Synced$withWhom — sent $pushed, received $imported';
+      return t('Synced with {name}: sent {sent}, received {received}', args);
     }
-
-    if (pushed > 0) {
-      return 'Sent $pushed ${pushed == 1 ? 'resource' : 'resources'}$withWhom';
+    if (pushed == 1) return t('Sent 1 resource with {name}', args);
+    if (pushed > 1) return t('Sent {sent} resources with {name}', args);
+    if (imported == 1) return t('Received 1 resource with {name}', args);
+    if (imported > 1) {
+      return t('Received {received} resources with {name}', args);
     }
-
-    if (imported > 0) {
-      return 'Received $imported ${imported == 1 ? 'resource' : 'resources'}$withWhom';
-    }
-
-    if (inSync) {
-      return 'Already in sync$withWhom';
-    }
-
-    return 'Nothing to sync$withWhom';
+    return inSync
+        ? t('Already in sync with {name}', args)
+        : t('Nothing to sync with {name}', args);
   }
 }
 

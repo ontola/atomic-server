@@ -450,7 +450,7 @@ Buildings) keeps the plain list.
   which opens the portal. No price, no switch.
 - **Unknown** (no account linked, portal unreachable): the switch when a node of
   it is known, else no card.
-- **Switching** (`flutter/lib/atomic/provider_switch.dart`): nothing changes when
+- **Switching** (`flutter/lib/atomic/move_drive.dart`): nothing changes when
   the node does not answer. A node that lacks the drive gets all of it first
   (`syncDriveToServer`, verified) and is then connected to. On a failure the
   server that was in use is opened again with its previous `chosen` flag. Only

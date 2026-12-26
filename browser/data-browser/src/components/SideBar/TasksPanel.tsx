@@ -1,10 +1,6 @@
 import { useState } from 'react';
-import { canonicalizeScheme } from '@tomic/lib';
-import { useSettings } from '../../helpers/AppSettings';
-import { onboardingKeys } from '../../hooks/useOnboardingProgress';
-import { useUserSetting, userSettingProps } from '../../hooks/useUserSetting';
+import { useTaskScope } from '../../hooks/useTaskScope';
 import { Panel } from './usePanelList';
-import { panelURL } from './panelNavigation';
 import { PanelNotice, SideBarPanel } from './SideBarPanel';
 import { useCanWrite, useCurrentAgent, useResource } from '@tomic/react';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
@@ -19,27 +15,10 @@ import { useTaskLink } from '../MyTasks/useTaskLink';
 import { SideBarMenuItemLink, SideBarMenuRow } from './SideBarMenuItem';
 
 interface TasksPanelProps {
-  includePrivate: boolean;
   onItemClick: () => void;
 }
 
-export function useIncludePrivateTasks() {
-  const [agent] = useCurrentAgent();
-  const { drive } = useSettings();
-  const [welcomeDrive] = useUserSetting<string | undefined>(
-    userSettingProps.welcomeDrive,
-    onboardingKeys.welcomeDrive(agent?.subject),
-    undefined,
-  );
-
-  // Include earlier accounts whose practice tasks live on a private board.
-  return (
-    !!welcomeDrive &&
-    canonicalizeScheme(welcomeDrive) === canonicalizeScheme(drive)
-  );
-}
-
-export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
+export function TasksPanel({ onItemClick }: TasksPanelProps) {
   const [agent] = useCurrentAgent();
 
   if (!agent?.subject) return null;
@@ -47,7 +26,6 @@ export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
   return (
     <SideBarPanel
       panel={Panel.Tasks}
-      pageURL={panelURL(Panel.Tasks, includePrivate)}
       collapsedSummary={<TaskTimerButton me={agent.subject} collapsed />}
       heightStorageKey='tasksPanelHeight'
       initialHeight={240}
@@ -55,7 +33,6 @@ export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
     >
       <TaskList
         me={agent.subject}
-        includePrivate={includePrivate}
         key={agent.subject}
         onItemClick={onItemClick}
       />
@@ -64,15 +41,9 @@ export function TasksPanel({ onItemClick, includePrivate }: TasksPanelProps) {
 }
 
 /** Only subscribe to assignments when the panel is open. */
-function TaskList({
-  me,
-  onItemClick,
-  includePrivate,
-}: TasksPanelProps & { me: string }) {
-  const { tasks, pending, loadNotice } = useAssignedTasks(
-    me,
-    includePrivate ? 'all' : 'drive',
-  );
+function TaskList({ me, onItemClick }: TasksPanelProps & { me: string }) {
+  const [scope] = useTaskScope();
+  const { tasks, pending, loadNotice } = useAssignedTasks(me, scope);
   // Keep the check visible briefly while the save starts, including when
   // several tasks are completed in quick succession.
   const [checking, setChecking] = useState(() => new Map<string, TaskLike>());
