@@ -39,7 +39,14 @@ const KEYS = {
   ArrowDown: 40,
 };
 
-export function driveCheck({ listen, post, isWaiting, clock }) {
+export function driveCheck({
+  listen,
+  post,
+  isWaiting,
+  clock,
+  onStaged,
+  nameOf = property => property,
+}) {
   // Never shown to the person. The frame of a check may not open them either.
   window.alert = text => post({ type: '__atomic_check_told', text });
   window.confirm = () => true;
@@ -51,6 +58,41 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
   };
 
   window.open = () => null;
+
+  // The browser shows this next to the field, and puts the focus there, which
+  // belongs to the person.
+  HTMLFormElement.prototype.reportValidity = function () {
+    const wrong = this.querySelector(':invalid:not(fieldset)');
+
+    if (wrong) {
+      const field = fields().find(({ element }) => element === wrong);
+      post({
+        type: '__atomic_check_told',
+        text: `${field?.label ?? 'a field'}: ${wrong.validationMessage}`,
+      });
+    }
+
+    return this.checkValidity();
+  };
+
+  let presses = 0;
+  /** The values that were set on a resource, and at which press. */
+  const staged = new Map();
+
+  onStaged?.((changed, property, title) =>
+    staged.set(`"${nameOf(property)}" of "${clean(title)}"`, {
+      changed,
+      property,
+      at: presses,
+    }),
+  );
+
+  /** Those that were not saved. `past`: something was pressed since, so it is
+   *  no longer the work of the last press. */
+  const unsaved = () =>
+    [...staged].flatMap(([what, { changed, property, at }]) =>
+      changed.has(property) ? [{ what, past: at < presses }] : [],
+    );
 
   let waited = () => undefined;
 
@@ -164,7 +206,6 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
     noteStates();
     post({ type: '__atomic_check_shows', text: document.body.innerText });
     const until = performance.now() + MAX_MS;
-    let presses = 0;
     let next;
 
     while (presses < MAX_PRESSES && performance.now() < until) {
@@ -190,6 +231,7 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
       hidden: inState(0),
       disabled: inState(1),
       style: styleMistake(),
+      unsaved: unsaved(),
     });
   }
 
@@ -213,11 +255,17 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
 
   const takeStep = stepTaker(settle, wait);
 
+  const step = async given => {
+    if (given.press !== undefined || given.key !== undefined) presses++;
+
+    return { ...(await takeStep(given)), ...look(), unsaved: unsaved() };
+  };
+
   listen(message => {
     if (message?.type === '__atomic_check_use') void use();
     if (message?.type === '__atomic_check_step')
-      void takeStep(message.step).then(went =>
-        post({ type: '__atomic_check_stepped', ...went, ...look() }),
+      void step(message.step).then(went =>
+        post({ type: '__atomic_check_stepped', ...went }),
       );
     if (message?.type === '__atomic_check_waited') waited();
   });

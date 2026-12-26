@@ -11,13 +11,17 @@ import {
   isCertain,
   verdictOfFailure,
   type FrameCheck,
+  type Unsaved,
 } from './appCheck';
+import { madeUpNote, unsavedNote } from './appCheckReport';
 
 /** One thing a person would do, or look for. */
 export interface TryStep {
   press?: string;
   type?: string;
   into?: string;
+  /** What to type, for a model that says `"type": "text"` with it. */
+  text?: string;
   key?: string;
   drag?: string;
   to?: string;
@@ -37,6 +41,8 @@ export interface TryReport {
   /** What is in its tables then, by name of the table. */
   saved?: Record<string, unknown>;
   note?: string;
+  madeUp?: string;
+  notSaved?: string;
   couldNotTell?: string[];
   next?: string;
 }
@@ -50,6 +56,7 @@ interface Stepped {
   inFields: string;
   inLabels: string;
   canvas: boolean;
+  unsaved?: Unsaved[];
 }
 
 export const MOST_STEPS = 40;
@@ -99,6 +106,8 @@ export class AppTry extends CheckedFrame {
    *  the last thing that was done. */
   private told: string[] = [];
   private couldNotTell = new Set<string>();
+  /** What was set and not saved when the app was opened again. */
+  private lost: string[] = [];
   private isWrong = false;
   private looks = 0;
   /** Out of time, or nobody waits for it any more. */
@@ -190,6 +199,7 @@ export class AppTry extends CheckedFrame {
     this.told = [];
 
     if (step.reopen) {
+      this.lost.push(...(last?.unsaved ?? []).map(each => each.what));
       const problem = await this.open();
 
       if (problem) {
@@ -270,12 +280,24 @@ export class AppTry extends CheckedFrame {
         ? 'unknown'
         : 'ok';
 
+    const madeUp = this.host.madeUp();
+    const unsaved = [
+      ...new Set([
+        ...this.lost,
+        ...(last?.unsaved ?? []).flatMap(each => (each.past ? each.what : [])),
+      ]),
+    ];
+
     return {
       tried,
       steps,
       ...(last ? { shows: brief(last.text, SHOWS_CHARS) || 'no text' } : {}),
       saved: savedIn(this.known, this.host.made()),
       note: 'What is in `saved` was only in this check, and the user does not see it. Test with try_app alone: rows or plugins you make to test stay in their drive.',
+      ...(madeUp.length ? { madeUp: madeUpNote(madeUp) } : {}),
+      ...(unsaved.length
+        ? { notSaved: brief(unsavedNote(unsaved), NOTE_CHARS) }
+        : {}),
       ...(this.couldNotTell.size > 0
         ? {
             couldNotTell: [
@@ -459,8 +481,11 @@ function problemOpening(
 /** One step per thing to do: a model may put what it expects with what it
  *  does, which can only mean one order. */
 function inOrder(step: TryStep): TryStep[] {
+  // `"type": "text"` with a `text` next to it is the kind of field.
+  const type = (step.into !== undefined && step.text) || step.type;
+
   return [
-    ...(step.type !== undefined ? [{ type: step.type, into: step.into }] : []),
+    ...(type !== undefined ? [{ type, into: step.into }] : []),
     ...(step.press !== undefined ? [{ press: step.press }] : []),
     ...(step.key !== undefined ? [{ key: step.key }] : []),
     ...(step.drag !== undefined ? [{ drag: step.drag, to: step.to }] : []),

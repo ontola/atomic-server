@@ -304,8 +304,8 @@ function send(op, payload) {
   });
 }
 
-/** The names of all columns the app asked for. */
-const columnNames = new Set();
+/** The names of all columns the app asked for, by subject. */
+const columnNames = new Map();
 
 /**
  * What to say when a value is asked or set by something that is not the
@@ -314,7 +314,7 @@ const columnNames = new Set();
  */
 function notAProperty(property, verb) {
   if (/^(https?:\/\/|atomic:|did:|internal:|\/)/.test(property)) return;
-  const names = [...columnNames].join(', ');
+  const names = [...columnNames.values()].join(', ');
 
   return `"${property}" is not a property: ${verb} a value by the subject of its column. ${names ? `store.getColumns gave: ${names}.` : 'store.getColumns(rowClass) has those by name.'}`;
 }
@@ -329,6 +329,11 @@ function refuseUnknown(propVals) {
 /** Mistakes in reading that were logged. An app may read a column that is not
  *  always there, so those are no error. */
 const logged = new Set();
+
+/** Hears of every change that waits for a `save`. Only in a check, which sets
+ *  it (`checkClient` in `appCheck.ts`). */
+// oxlint-disable-next-line no-unassigned-vars
+let onStaged;
 
 /**
  * A resource, buffered locally.
@@ -368,6 +373,7 @@ function makeResource(subject, propVals, title = subject) {
       props[property] = value;
       changed.add(property);
       removed.delete(property);
+      onStaged?.(changed, property, title);
 
       return this;
     },
@@ -572,7 +578,7 @@ export const store = {
         const key = String(property.get(`${PROPERTIES}shortname`));
         const name = property.get(`${PROPERTIES}name`) ?? key;
         columns[key] = subject;
-        columnNames.add(name);
+        columnNames.set(subject, name);
 
         for (const other of new Set([
           name,

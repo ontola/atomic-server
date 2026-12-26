@@ -76,7 +76,7 @@ export async function loadAppCode(
  * Which plugin renders `app`. Resolved here rather than by each caller: a
  * table tab and an app page both need it, and two copies would drift.
  */
-async function entrypointOf(
+export async function entrypointOf(
   store: Store,
   app: string,
   drive: string,

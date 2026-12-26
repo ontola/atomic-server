@@ -24,7 +24,9 @@ beforeEach(() => {
 });
 
 /** Uses what is on the page, until it says it is done. */
-function use(): Promise<Said[]> {
+function use(
+  more: Partial<Parameters<typeof driveCheck>[0]> = {},
+): Promise<Said[]> {
   return new Promise(resolve => {
     const said: Said[] = [];
     let hear: ((message: unknown) => void) | undefined;
@@ -42,6 +44,7 @@ function use(): Promise<Said[]> {
       },
       isWaiting: () => false,
       clock,
+      ...more,
     });
     hear!({ type: '__atomic_check_use' });
   });
@@ -71,6 +74,7 @@ it('presses each button that can be pressed, once', async () => {
     left: 0,
     hidden: ['Verborgen'],
     disabled: ['Uit'],
+    unsaved: [],
   });
 });
 
@@ -351,5 +355,32 @@ it('says that an attribute className gives no class', async () => {
 
   expect((await use()).at(-1)).toMatchObject({
     style: expect.stringContaining('setAttribute("class", "…")'),
+  });
+});
+
+it('names what was set some presses ago and not saved', async () => {
+  document.body.innerHTML = '<button>Als basis</button><button>Meer</button>';
+  const changed = new Set<string>();
+  let staged: (c: Set<string>, property: string, title: string) => void;
+  document.querySelector('button')!.addEventListener('click', () => {
+    changed.add('atomic:base');
+    staged(changed, 'atomic:base', 'Soep');
+  });
+
+  const onStaged = (listener: typeof staged) => (staged = listener);
+  const what = '"Basis" of "Soep"';
+  const nameOf = () => 'Basis';
+
+  expect((await use({ onStaged, nameOf })).at(-1)).toMatchObject({
+    unsaved: [{ what, past: true }],
+  });
+
+  // Saved after all: nothing waits any more.
+  changed.clear();
+  document.querySelector('button')!.addEventListener('click', () => {
+    changed.clear();
+  });
+  expect((await use({ onStaged, nameOf })).at(-1)).toMatchObject({
+    unsaved: [],
   });
 });

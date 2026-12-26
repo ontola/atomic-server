@@ -118,6 +118,40 @@ describe('AppTry', () => {
     expect(frames).toHaveLength(2);
   });
 
+  it('types the `text` that a model gives next to the type of a field', async () => {
+    const typed: unknown[] = [];
+    const { run } = trying(
+      [
+        { into: 'Naam', text: 'Oma', type: 'text' },
+        { into: 'Kamer', text: 'Hal' },
+        { type: 'text', into: 'Naam' },
+      ],
+      step => {
+        if (step.type) typed.push(step.type);
+
+        return {};
+      },
+    );
+
+    expect((await run).steps[0]).toBe('1. type "Oma" into "Naam": done');
+    expect(typed).toEqual(['Oma', 'Hal', 'text']);
+  });
+
+  it('notes what was set and not saved, but not what was just set', async () => {
+    const unsaved = [{ what: '"Basis" of "Soep"', past: false }];
+    const steps = [{ press: 'Als basis' }];
+    const { run } = trying(steps, () => ({ unsaved }));
+    expect((await run).notSaved).toBeUndefined();
+
+    const again = trying([...steps, { reopen: true }], step => ({
+      unsaved: step.press ? unsaved : [],
+    }));
+    expect(await again.run).toMatchObject({
+      tried: 'ok',
+      notSaved: expect.stringContaining('"Basis" of "Soep"'),
+    });
+  });
+
   it('says what is there instead of a text, and goes on', async () => {
     const { run } = trying([{ see: '42' }, { press: 'Verder' }], () => ({
       text: 'Score 0',

@@ -43,6 +43,22 @@ describe('appCheckReport', () => {
     expect(report.mustFix).toBeUndefined();
   });
 
+  it('says that rows were made up, and what was not saved, as notes', () => {
+    const report = appCheckReport({
+      ...renders,
+      madeUp: ['Mijn planten'],
+      unsaved: ['"Basis" of "Soep"'],
+    });
+
+    expect(report.ran).toBe('ok');
+    expect(report.madeUp).toContain('rows of "Mijn planten" are made up');
+    expect(report.notSaved).toContain('not saved: "Basis" of "Soep"');
+    expect(report.mustFix).toBeUndefined();
+    expect(
+      appCheckReport({ verdict: 'broken', message: 'x', madeUp: ['P'] }).madeUp,
+    ).toBeTruthy();
+  });
+
   it('passes on why the app may look bare, as a note', () => {
     const report = appCheckReport({ ...renders, style: 'No class is set.' });
 

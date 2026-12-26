@@ -1,6 +1,14 @@
 // @wc-ignore-file
 import type { AppVerdict } from './appCheck';
 
+/** `.set()` alone keeps nothing, and says nothing. */
+export const unsavedNote = (what: string[]) =>
+  `Set with .set() and not saved: ${what.join(', ')}. That is right for a form that is still open or was cancelled. Otherwise the change is lost: call \`await row.save()\`.`;
+
+/** What a model has to know about rows that nobody typed. */
+export const madeUpNote = (tables: string[]) =>
+  `The rows of ${tables.map(name => `"${name}"`).join(', ')} are made up here, from the columns alone ("Example 1", 1, a date). The user's rows are other ones: do not tell the user what these show, and do not write code for them.`;
+
 /**
  * Turns the result of running an app into something a model will act on.
  *
@@ -13,8 +21,12 @@ import type { AppVerdict } from './appCheck';
 export function appCheckReport(
   check: AppVerdict,
 ): Record<string, string | string[]> {
+  const madeUp: Record<string, string> = check.madeUp
+    ? { madeUp: madeUpNote(check.madeUp) }
+    : {};
+
   if (check.verdict === 'unknown') {
-    return { ran: 'unknown', note: check.message };
+    return { ran: 'unknown', note: check.message, ...madeUp };
   }
 
   const notPressed = [
@@ -29,6 +41,8 @@ export function appCheckReport(
   const seen = {
     ...(check.shows ? { shows: check.shows } : {}),
     ...(check.said?.length ? { said: check.said } : {}),
+    ...madeUp,
+    ...(check.unsaved?.length ? { notSaved: unsavedNote(check.unsaved) } : {}),
     ...(check.style ? { style: check.style } : {}),
     ...(notPressed.length
       ? {

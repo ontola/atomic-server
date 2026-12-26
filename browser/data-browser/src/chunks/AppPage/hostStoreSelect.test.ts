@@ -116,9 +116,11 @@ it('changes nothing of a row when one of the values is refused', async () => {
   expect(row.get(name)).toBeUndefined();
 });
 
-it('leaves the reason of any other refusal alone', async () => {
+it('says what any other column takes', async () => {
   const { save } = games();
-  await expect(save({ [NOTE]: 'x' })).rejects.toThrow('Not an array');
+  await expect(save({ [NOTE]: 'x' })).rejects.toThrow(
+    '"notitie" takes a list of subjects, ["<subject>"], not "x"',
+  );
 });
 
 it.each([true, false])(

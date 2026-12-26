@@ -8,7 +8,12 @@ import {
   type ProxyHost,
 } from '@helpers/proxyConnections';
 import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
-import { propertyMistake, selectMistake } from './checkAnswers.js';
+import {
+  datatypeMistake,
+  OUTSIDE_APP_MESSAGE,
+  propertyMistake,
+  selectMistake,
+} from './checkAnswers.js';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { appDelivered, giveMissingAppKey } from './missingAppKey';
@@ -593,9 +598,9 @@ interface AppIntent {
 }
 
 /**
- * Throws `refusal`, or something more useful when a write put text in a select
- * column: what to write there instead. Looked into only after a refusal, so a
- * write that is right costs nothing extra.
+ * Throws `refusal`, or something more useful when a write put a value in a
+ * column that does not take it: what to write there instead. Looked into only
+ * after a refusal, so a write that is right costs nothing extra.
  */
 async function explainRefusal(
   store: Store,
@@ -606,12 +611,29 @@ async function explainRefusal(
   for (const write of Array.isArray(writes) ? writes : [])
     for (const [property, value] of Object.entries(write?.set ?? {})) {
       const message = await selectColumn(store, property, write)
-        .then(column => selectMistake(column, value))
+        .then(
+          async column =>
+            selectMistake(column, value) ??
+            (await valueMistake(store, property, value)),
+        )
         .catch(() => undefined);
       if (message) throw new Error(message);
     }
 
   throw refusal;
+}
+
+/** What to write in a column that is not a select, if `value` does not fit. */
+async function valueMistake(store: Store, property: string, value: unknown) {
+  const { datatype } = await store.getProperty(property);
+
+  try {
+    validateDatatype(value as AtomicValue, datatype);
+  } catch {
+    const name = (await store.getResource(property)).title;
+
+    return datatypeMistake({ name, datatype }, value);
+  }
 }
 
 async function selectColumn(store: Store, property: string, row: AppIntent) {
@@ -1201,9 +1223,7 @@ async function refuseOutsideApp(
 ): Promise<void> {
   if (await isWithinApp(store, subject, app, drive)) return;
 
-  throw new Error(
-    'This app may only write its own data. Writing here needs rights its key does not have.',
-  );
+  throw new Error(OUTSIDE_APP_MESSAGE);
 }
 
 function required(value: string | undefined, name: string): string {

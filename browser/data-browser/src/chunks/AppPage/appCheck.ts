@@ -21,6 +21,8 @@ driveCheck({
   post,
   isWaiting: () => pending.size > 0,
   clock: checkClock(${opening}),
+  onStaged: listener => (onStaged = listener),
+  nameOf: property => columnNames.get(property) ?? property,
 });
 `;
 
@@ -45,10 +47,14 @@ const MESSAGE_CHARS = 800;
 const MOST = 3;
 const MOST_LABELS = 5;
 
-export type AppVerdict =
+export type AppVerdict = (
   | ({ verdict: 'renders'; children: number } & AppUse)
   | ({ verdict: 'broken'; message: string; stack?: string } & Partial<AppUse>)
-  | { verdict: 'unknown'; message: string };
+  | { verdict: 'unknown'; message: string }
+) & {
+  /** Tables whose rows were made up for this check. */
+  madeUp?: string[];
+};
 
 /** Runs an app instead of a person: hears all that its frame says. */
 export interface FrameCheck {
@@ -120,6 +126,12 @@ export abstract class CheckedFrame implements FrameCheck {
   }
 }
 
+/** A value that was set, but not saved. `past`: something was pressed since. */
+export interface Unsaved {
+  what: string;
+  past: boolean;
+}
+
 /** How using it went. */
 interface AppUse {
   /** Its visible text, once open. */
@@ -136,6 +148,8 @@ interface AppUse {
   disabled: string[];
   /** Why its styles seem to do nothing, if so. */
   style?: string;
+  /** Values that were set some presses ago and never saved. */
+  unsaved?: string[];
 }
 
 /** One check of one app, which comes to a verdict. */
@@ -192,6 +206,8 @@ export class AppCheck extends CheckedFrame {
         this.use.hidden = labels(data.hidden);
         this.use.disabled = labels(data.disabled);
         if (data.style) this.use.style = String(data.style);
+        for (const { what, past } of (data.unsaved ?? []) as Unsaved[])
+          if (past) keep((this.use.unsaved ??= []), brief(what, 100));
         this.finishUse();
     }
   }
@@ -247,7 +263,8 @@ export class AppCheck extends CheckedFrame {
 
   private finish(verdict: AppVerdict): void {
     clearTimeout(this.timer);
-    this.settle(verdict);
+    const madeUp = this.host.madeUp();
+    this.settle(madeUp.length ? { ...verdict, madeUp } : verdict);
   }
 }
 
