@@ -18,7 +18,10 @@ import {
 import { hasMembers, startConversation } from './conversations';
 import { fetchMemberOf } from './conversationsEndpoint';
 import { dedupeByMembers } from './conversationMembers';
-import { useConversationMemberships } from './useConversationMemberships';
+import {
+  useConversationMemberships,
+  useConversationsFailure,
+} from './useConversationMemberships';
 
 /**
  * The conversations the signed-in agent is in: the ones listed on their
@@ -41,6 +44,26 @@ export function useConversations(): string[] {
   // Two conversations with the same people show as one. Collapsing comes
   // before hiding, so leaving the kept one hides its twins too.
   return withoutHidden(dedupeByMembers(all, resources).subjects, hidden);
+}
+
+/** What to show instead of "No messages yet." when that can't be known: a
+ *  server did not say which conversations it has. */
+export function useConversationsNotice() {
+  const { agent } = useSettings();
+  const failure = useConversationsFailure(useStore(), agent?.subject);
+  if (!failure) return undefined;
+
+  return {
+    ...failure,
+    issues: [
+      {
+        key: 'conversations',
+        summary: 'Couldn’t load your messages',
+        reason:
+          'Couldn’t read them from the server. Check your connection and try again.',
+      },
+    ],
+  };
 }
 
 /**

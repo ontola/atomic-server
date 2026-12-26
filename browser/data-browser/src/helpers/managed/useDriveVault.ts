@@ -1,6 +1,6 @@
 import { driveDisplayMetadata } from './driveDisplayMetadata';
 import { useCallback, useEffect, useState } from 'react';
-import { useStore, type Store } from '@tomic/react';
+import { pageDatabaseOf, useStore, type Store } from '@tomic/react';
 import {
   embeddedNodeHasDrive,
   keepUnhostedRestoreLocal,
@@ -17,16 +17,21 @@ import { useVaultBackup, type UseVaultBackup } from './useVaultBackup';
 async function asTransfer<T>(
   store: Store,
   drive: string | null,
-  run: () => Promise<T>,
-): Promise<T> {
+  run: () => Promise<T | null>,
+): Promise<T | null> {
   const finish = drive
     ? startDriveTransfer(store.getAgent()?.subject, drive)
     : undefined;
 
+  let outcome: T | null = null;
+
   try {
-    return await run();
+    outcome = await run();
+
+    return outcome;
   } finally {
-    finish?.();
+    // `null` is a failure, which the screen that started it shows.
+    finish?.(outcome !== null);
   }
 }
 
@@ -93,7 +98,7 @@ export function useDriveVault(driveSubject: string | null): UseVaultBackup {
     // has the ClientDb; the desktop and Android apps have the embedded node and
     // deliberately no ClientDb, since a second copy of the same drive is the
     // thing that arrangement exists to avoid. Both reach the same Rust.
-    db: isRunningInTauri() ? nodeVault : (store.getClientDb() ?? null),
+    db: isRunningInTauri() ? nodeVault : (pageDatabaseOf(store) ?? null),
     keys,
     driveSubject,
     agentSubject: agent?.subject ?? null,

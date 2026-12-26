@@ -84,11 +84,7 @@ export function dateChoices(today: string, due?: string) {
   return [
     { id: 'today', label: 'Today', date: today },
     { id: 'tomorrow', label: 'Tomorrow', date: dayAfter(now, 1) },
-    {
-      id: 'next-week',
-      label: 'Next week',
-      date: dayAfter(now, 8 - (now.getDay() || 7)),
-    },
+    { id: 'next-week', label: 'Next week', date: dayAfter(now, 7) },
   ];
 }
 

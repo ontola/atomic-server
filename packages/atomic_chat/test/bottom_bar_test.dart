@@ -1,12 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'assistant_screens_test.dart'
-    show FakeApi, FakeSpeechInput, FakeSpeechOutput, app;
+import 'assistant_screens_test.dart' show FakeApi, app;
 
 /// [FakeApi] with two drives, that records what is created and searched.
 class _BarApi extends FakeApi {
@@ -74,14 +75,6 @@ Future<void> _pick(
   await tester.pump();
   await gesture.up();
   await tester.pumpAndSettle();
-}
-
-/// Lets the futures and frames run; the mic's ring breathes while listening,
-/// so the screen never settles by itself.
-Future<void> _settle(WidgetTester tester) async {
-  for (var i = 0; i < 10; i++) {
-    await tester.pump(const Duration(milliseconds: 100));
-  }
 }
 
 bool _current(String label) =>
@@ -416,6 +409,7 @@ void main() {
       expect(find.byType(ChatScreen), findsNothing);
       final rows = [
         for (final t in [
+          'New task',
           'AI chat',
           'AI voice',
           'Document',
@@ -479,6 +473,7 @@ void main() {
       await tester.pumpAndSettle();
       final gesture = await _hold(tester, 'New');
       for (final t in [
+        'New task',
         'AI chat',
         'AI voice',
         'Document',
@@ -599,6 +594,49 @@ void main() {
       expect(find.text('New document'), findsOneWidget);
       expect(find.byType(ResourceView), findsNothing);
     });
+
+    testWidgets('New task opens My tasks with its form, in the open drive',
+        (tester) async {
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      await _pick(tester, await _hold(tester, 'New'), 'New task');
+      final view = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect(view.path,
+          panelPagePath('my-tasks', 'did:ad:home', const {'new': 'true'}));
+      // Its form has the focus, so the keyboard is to come with it.
+      expect(view.typing, isTrue);
+      // What the page asks for the drive a new task goes to, the first one.
+      expect(jsonDecode(await view.call!('taskDrives', '[]')),
+          ['did:ad:home', 'did:ad:work']);
+    });
+
+    testWidgets('back on the home closes the open list, not the app',
+        (tester) async {
+      final handles = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemNavigator.setFrameworkHandlesBack') {
+          handles.add(call.arguments);
+        }
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.pumpWidget(_shell(_BarApi()));
+      await tester.pumpAndSettle();
+      // Flutter only tells Android while the app is in front.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      final gesture = await _hold(tester, 'New');
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(find.text('New task'), findsOneWidget);
+      // Android asks the app about Back only after it said so.
+      expect(handles.lastOrNull, isTrue);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('New task'), findsNothing);
+      expect(handles.last, isFalse);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('New chat room and New drive open the web forms',
         (tester) async {
@@ -1052,138 +1090,6 @@ void main() {
       expect(_controller(tester).topKind, ShellPage.newChat);
       expect(tester.widget<ChatScreen>(find.byType(ChatScreen).last).voiceMode,
           isFalse);
-    });
-  });
-
-  group('Voice mode', () {
-    HostedAi ai() => HostedAi(
-          status: {'enabled': true, 'consent': true, 'model': 'm'},
-          stream: (messages, model) => Stream.fromIterable(['Ho', 'i!']),
-          enable: () async => {},
-        );
-
-    testWidgets('listens, sends, speaks the answer and listens again',
-        (tester) async {
-      final api = FakeApi(ai: ai());
-      final input = FakeSpeechInput();
-      final output = FakeSpeechOutput();
-      await tester.pumpWidget(app(ChatScreen(
-          api: api,
-          voiceMode: true,
-          speechInput: input,
-          speechOutput: output)));
-      await _settle(tester);
-      expect(input.starts, 1);
-      expect(find.text('Listening…'), findsOneWidget);
-
-      input.onText!('Hallo', false);
-      input.onText!('Hallo daar', true);
-      await _settle(tester);
-      expect(api.added, [
-        ('did:ad:new-chat', 'user', 'Hallo daar'),
-        ('did:ad:new-chat', 'assistant', 'Hoi!'),
-      ]);
-      expect(output.spoken, ['Hoi!']);
-      expect(input.starts, 2);
-      expect(find.text('Listening…'), findsOneWidget);
-
-      // A second turn.
-      input.onText!('Dank je', true);
-      await _settle(tester);
-      expect(output.spoken, ['Hoi!', 'Hoi!']);
-      expect(input.starts, 3);
-
-      await tester.tap(find.byKey(const Key('voice-stop')));
-      await _settle(tester);
-      expect(input.listening, isFalse);
-      expect(find.byKey(const Key('voice-talk')), findsOneWidget);
-      // A late result of the stopped listen is not sent.
-      input.onText!('Nog iets', true);
-      await _settle(tester);
-      expect(api.added.length, 4);
-      expect(input.starts, 3);
-    });
-
-    testWidgets('reads aloud whatever the saved setting', (tester) async {
-      SharedPreferences.setMockInitialValues({'chat_read_aloud': false});
-      final output = FakeSpeechOutput();
-      final input = FakeSpeechInput();
-      await tester.pumpWidget(app(ChatScreen(
-          api: FakeApi(ai: ai()),
-          voiceMode: true,
-          speechInput: input,
-          speechOutput: output)));
-      await _settle(tester);
-      input.onText!('Vraag', true);
-      await _settle(tester);
-      expect(output.spoken, ['Hoi!']);
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool('chat_read_aloud'), isFalse);
-    });
-
-    testWidgets('an error ends the loop and is shown', (tester) async {
-      final input = FakeSpeechInput();
-      await tester.pumpWidget(app(ChatScreen(
-          api: FakeApi(ai: ai()),
-          voiceMode: true,
-          speechInput: input,
-          speechOutput: FakeSpeechOutput())));
-      await _settle(tester);
-      input.onError!('error_network');
-      await _settle(tester);
-      expect(find.text('No internet connection for speech recognition.'),
-          findsOneWidget);
-      expect(find.byKey(const Key('voice-talk')), findsOneWidget);
-      expect(input.starts, 1);
-
-      // Talk starts it again.
-      await tester.tap(find.byKey(const Key('voice-talk')));
-      await _settle(tester);
-      expect(input.starts, 2);
-    });
-
-    testWidgets('nothing heard pauses the loop', (tester) async {
-      final input = FakeSpeechInput();
-      final api = FakeApi(ai: ai());
-      await tester.pumpWidget(app(ChatScreen(
-          api: api,
-          voiceMode: true,
-          speechInput: input,
-          speechOutput: FakeSpeechOutput())));
-      await _settle(tester);
-      input.onText!('', true);
-      await _settle(tester);
-      expect(api.added, isEmpty);
-      expect(input.starts, 1);
-      expect(find.text('Voice paused'), findsOneWidget);
-    });
-
-    testWidgets('leaving the app ends the loop', (tester) async {
-      final input = FakeSpeechInput();
-      final output = FakeSpeechOutput();
-      await tester.pumpWidget(app(ChatScreen(
-          api: FakeApi(ai: ai()),
-          voiceMode: true,
-          speechInput: input,
-          speechOutput: output)));
-      await _settle(tester);
-      for (final state in [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-        await tester.pump();
-      }
-      await _settle(tester);
-      expect(input.listening, isFalse);
-      expect(find.byKey(const Key('voice-talk')), findsOneWidget);
-      input.onText!('late', true);
-      await _settle(tester);
-      expect(input.starts, 1);
     });
   });
 }

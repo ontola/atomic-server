@@ -1,0 +1,14 @@
+<!-- Google Play refuses a foreground service of type microphone until it has
+     approved the declaration for it. Until then the store build goes without;
+     see "Live voice calls" in PLAY.md for what to delete after that. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"
+        tools:node="remove" />
+    <application>
+        <service
+            android:name="com.ontola.atomiccanvas_flutter.LiveCallService"
+            tools:node="remove" />
+    </application>
+</manifest>

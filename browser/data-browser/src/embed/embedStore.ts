@@ -4,7 +4,6 @@ import {
   NativeCryptoProvider,
   isNotFound,
   Store,
-  type ClientDbWorker,
   server,
   type NativeChannel,
 } from '@tomic/react';
@@ -41,7 +40,7 @@ export async function createEmbedStore(
     commitTransport: db.commitTransport,
   });
 
-  store.setClientDb(db as unknown as ClientDbWorker);
+  store.setClientDb(db);
   await db.waitForInit();
 
   return { store, db };

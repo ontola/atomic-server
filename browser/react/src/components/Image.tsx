@@ -141,10 +141,11 @@ const ImageInner: React.FC<ImageInnerProps> = ({
   // Skip avif/webp re-encoding when the bytes are local — the server can't
   // be asked for transformed renditions when the user is offline (or the
   // blob hasn't been pushed yet), and a `blob:` URL has no query params for
-  // the image-processing endpoint anyway.
+  // the image-processing endpoint anyway. Neither can a path that no server
+  // resolved (a store without a server, bytes not on this device).
   const src = useFileObjectUrl(resource, downloadUrl);
 
-  if (!src || src.startsWith('blob:')) {
+  if (!src || !/^https?:/.test(src)) {
     return (
       // eslint-disable-next-line jsx-a11y/alt-text
       <img

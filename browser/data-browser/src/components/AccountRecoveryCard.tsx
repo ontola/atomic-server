@@ -20,12 +20,12 @@ import {
 } from '@tomic/ui/components/forms/InputStyles';
 import {
   accountAddress,
-  getManagedAccountOrNull,
   isAssistedRecoveryAvailable,
   PRODUCT_NAME,
   setAssistedRecovery,
 } from '../helpers/managed';
 import { useSettings } from '../helpers/AppSettings';
+import { useAccountState } from '../hooks/useAccountState';
 import { fetchManagedInfo } from '../helpers/managedServer';
 import { getAccountServiceUrl } from '../helpers/managed/cloudSync';
 import {
@@ -109,12 +109,26 @@ export function AccountRecoveryCard({
   // the UI can offer a way in rather than failing on click.
   const { baseURL, drive } = useSettings();
   const store = useStore();
-  const [hasSession, setHasSession] = useState<boolean | null>(null);
-  const [accountEmail, setAccountEmail] = useState<string | null>(null);
+  const account = useAccountState();
+  const session = account.status === 'signed-in' ? account.account : null;
+  // Null while asking, and undefined when the service gave no answer: that is
+  // no reason to tell anyone to sign in.
+  const hasSession =
+    account.status === 'checking'
+      ? null
+      : account.status === 'unreachable'
+        ? undefined
+        : !!session;
+  // For the passkey's label, which is what the user will see in their password
+  // manager a year from now when they have forgotten what this credential was
+  // for.
+  const accountEmail = session ? accountAddress(session) : null;
   const [portalUrl, setPortalUrl] = useState<string | null>(null);
   /** Assisted recovery: offered here at all, and whether it is on. */
-  const [assistedOffered, setAssistedOffered] = useState(false);
-  const [assistedOn, setAssistedOn] = useState(true);
+  const [assistedAvailable, setAssistedAvailable] = useState(false);
+  const assistedOffered = !!session && assistedAvailable;
+  const [assistedChoice, setAssistedOn] = useState<boolean>();
+  const assistedOn = assistedChoice ?? !session?.assisted_recovery_off;
   /** The recovery code typed to give an older backup the assisted key. */
   const [assistedCode, setAssistedCode] = useState('');
 
@@ -122,21 +136,14 @@ export function AccountRecoveryCard({
     let cancelled = false;
 
     void (async () => {
-      const [session, info, assisted] = await Promise.all([
-        getManagedAccountOrNull(),
+      const [info, assisted] = await Promise.all([
         fetchManagedInfo(baseURL).catch(() => null),
         isAssistedRecoveryAvailable().catch(() => false),
       ]);
 
       if (cancelled) return;
 
-      setHasSession(!!session);
-      setAssistedOffered(!!session && assisted);
-      setAssistedOn(!session?.assisted_recovery_off);
-      // Kept for the passkey's label, which is what the user will see in their
-      // password manager a year from now when they have forgotten what this
-      // credential was for.
-      setAccountEmail(session ? accountAddress(session) : null);
+      setAssistedAvailable(assisted);
       // Resolve the portal the same way every other surface does, rather than
       // reading `info.portalUrl` straight off the connected node.
       //
@@ -829,7 +836,7 @@ export function AccountRecoveryCard({
               >
                 Add a passkey
               </Button>
-            ) : passkeyAvailable && hasSession !== true && portalUrl ? (
+            ) : passkeyAvailable && hasSession === false && portalUrl ? (
               <Button
                 subtle
                 onClick={() => window.open(`${portalUrl}/dashboard`, '_blank')}

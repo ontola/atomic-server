@@ -115,11 +115,16 @@ function withoutCopiedTasks(
     }
 
     const task = taskOfItem(node);
-    const attrs =
-      task && !keep(task) ? { ...node.attrs, [ITEM_TASK_ATTR]: null } : null;
+    // A moved item loses its id on the clipboard. Undo needs one to tell a
+    // removed assignment from a removed line.
+    const attrs = task
+      ? keep(task)
+        ? { ...node.attrs, [ITEM_ID_ATTR]: crypto.randomUUID() }
+        : { ...node.attrs, [ITEM_TASK_ATTR]: null }
+      : node.attrs;
     nodes.push(
       node.type.create(
-        attrs ?? node.attrs,
+        attrs,
         withoutCopiedTasks(node.content, keep),
         node.marks,
       ),

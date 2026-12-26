@@ -80,4 +80,30 @@ describe('useBlobObjectUrl', () => {
 
     expect(blob.type).toBe('image/png');
   });
+
+  it('loads a File that has only a path from the server of the store', async () => {
+    const path = `/download/files/${'ef'.repeat(32)}`;
+
+    const urlOn = async (noServer: boolean) => {
+      const clientDb = { getBlob: async () => null };
+      const store = {
+        noServer,
+        getClientDb: () => clientDb,
+        getServerUrl: () => 'https://example.com',
+      } as unknown as Store;
+      const wrapper = ({ children }: { children: ReactNode }) =>
+        createElement(StoreContext.Provider, { value: store }, children);
+      const { result } = renderHook(
+        () => useBlobObjectUrl(`atomic:blob:${'ef'.repeat(32)}`, path),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toBeDefined());
+
+      return result.current;
+    };
+
+    expect(await urlOn(false)).toBe(`https://example.com${path}`);
+    // The embedded page's own server URL is a dummy.
+    expect(await urlOn(true)).toBe(path);
+  });
 });

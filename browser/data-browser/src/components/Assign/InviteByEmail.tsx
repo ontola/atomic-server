@@ -21,7 +21,7 @@ import {
   removeTaskInvite,
   taskInviteFor,
 } from '../../helpers/tasks/inviteTask';
-import { useHasManagedAccount } from '../../hooks/useHasManagedAccount';
+import { useAccountState } from '../../hooks/useAccountState';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { ErrorLook } from '../ErrorLook';
 import { HostingHint } from '../HostingHint';
@@ -61,7 +61,7 @@ export function InviteByEmail({
   const task = useResource(subject);
   const [title] = useTitle(task);
   const [targetTitle] = useTitle(target);
-  const canMail = useHasManagedAccount() === true;
+  const canMail = useAccountState().status === 'signed-in';
   const seats = useEditorSeats(target);
   const createInviteLink = useCreateInviteLink(target);
   const [link, setLink] = useState<string>();

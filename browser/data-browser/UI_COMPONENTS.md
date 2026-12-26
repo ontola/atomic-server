@@ -97,7 +97,8 @@ These components help with rendering resources in different contexts.
 
 - `../ui/src/components/Loader.tsx` - `LoaderInline` and `LoaderBlock` skeleton pulse placeholders.
 - `src/components/Shimmer.tsx` - Wrapper that sweeps a highlight over visible children while a process is loading or running; toggle with `active`.
-- `src/components/Spinner.tsx` - Circular SVG loading indicator.
+- `src/components/Spinner.tsx` - Circular SVG loading indicator. Not for syncing.
+- `src/components/SideBar/SyncStatusLink.tsx` - The sync status (icon, words, link to Sync), for every place that shows it.
 - `src/components/ProgressBar.tsx` - Theme-styled `<progress>` element.
 - `src/components/CodeBlock.tsx` - Code `<pre>` wrapper with a copy button and toast feedback.
 - `../resource-ui/src/components/HighlightedCodeBlock.tsx` - Lazy-loaded syntax-highlighted code block boundary.

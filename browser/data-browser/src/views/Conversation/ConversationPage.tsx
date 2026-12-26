@@ -6,7 +6,7 @@ import {
   type Agent,
   type Store,
 } from '@tomic/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { FaLock } from 'react-icons/fa6';
 import { styled } from 'styled-components';
 import { Column } from '@tomic/ui/components/Row';
@@ -15,12 +15,15 @@ import {
   openPayloads,
   type SealedPayload,
 } from '../../helpers/conversations/conversationCrypto';
+import { otherDesktopServer } from '../../helpers/managed/desktopDrive';
 import { sendSealedMessage } from '../../helpers/conversations/conversations';
 import { ChatView, useChatMessages } from '../ChatRoom/ChatRoomView';
 import type { ResourcePageProps } from '../ResourcePage';
 import { ConversationIcon } from './ConversationIcon';
 import { ConversationTitle } from './ConversationTitle';
 import { SealedMessagesContext } from './sealedMessages';
+
+const POLL_MS = 15_000;
 
 /**
  * An end-to-end encrypted conversation: the chat, with each message opened
@@ -51,6 +54,24 @@ export function ConversationPage({ resource }: ResourcePageProps) {
   // The conversation is a drive of its own, never the open one, so its new
   // messages only arrive with a subscription of their own.
   useEffect(() => store.subscribeLive(resource.subject), [store, resource]);
+
+  const other = otherDesktopServer(store, resource.subject);
+  const poll = useEffectEvent(() => {
+    if (!document.hidden) void invalidate().catch(() => undefined);
+  });
+
+  // The live connection is to the server of the open drive. Ask another one.
+  useEffect(() => {
+    if (!other) return;
+    const timer = setInterval(() => poll(), POLL_MS);
+    const onFocus = () => poll();
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [other]);
 
   const handleSend = async (text: string, replyTo?: string) => {
     await sendSealedMessage(store, resource, text, replyTo);

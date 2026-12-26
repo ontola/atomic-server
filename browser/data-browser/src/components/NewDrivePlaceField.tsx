@@ -10,7 +10,7 @@ import {
 import { Price } from '../helpers/cloudServerPrice';
 import { sameOrigin, serverLabel } from '../helpers/serverUrl';
 import { isRunningInTauri } from '../helpers/tauri';
-import { useHasManagedAccount } from '../hooks/useHasManagedAccount';
+import { useAccountState } from '../hooks/useAccountState';
 import { BasicSelect } from './forms/BasicSelect';
 import Field from './forms/Field';
 
@@ -117,7 +117,7 @@ function DeviceNote() {
   const store = useStore();
   const [home, setHome] = useState<string>();
   const backedUp = useVaultBackedUp(home, !!home);
-  const hasAccount = useHasManagedAccount();
+  const hasAccount = useAccountState().status === 'signed-in';
 
   useEffect(() => {
     store

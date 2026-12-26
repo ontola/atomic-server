@@ -4,6 +4,7 @@ import {
   hexToBytes,
   blobHashHex,
   isBlobSubject,
+  resolveDownloadUrl,
   type Store,
 } from '@tomic/lib';
 import { optimizeWebsiteImage } from './optimizeWebsiteImage';
@@ -30,7 +31,11 @@ export async function snapshotWebsiteImage(
     }
 
     if (!bytes) {
-      const url = file.get(server.properties.downloadUrl);
+      const downloadUrl = file.get(server.properties.downloadUrl);
+      const url =
+        typeof downloadUrl === 'string'
+          ? resolveDownloadUrl(store, downloadUrl)
+          : downloadUrl;
       if (typeof url !== 'string' || !/^https?:\/\//.test(url))
         throw new Error(
           'Selected image bytes are unavailable. Reconnect and try again.',

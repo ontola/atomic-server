@@ -36,8 +36,8 @@ import {
  * (reached from the account menu at the bottom of the sidebar), the Contacts table
  * and invites not filed in it (Contacts with `invitedTo`) and the App identities folder (listed in Drive settings).
  * Ontologies the user creates themselves still show. AI chats are hidden by
- * class, and agent notes (a PlainText `about` an agent) are hidden too,
- * wherever they sit (the AI sidebar and the agent's page reach them), which
+ * class, and agent notes and profile pictures (a PlainText or File `about` an
+ * agent) are hidden too, wherever they sit (the AI sidebar and the agent's page reach them), which
  * also covers legacy drives whose chats sit in a folder. Meetings show.
  * Installed plugins are plumbing too: their Installation, the Release it runs
  * and that Release's package zip are hidden (the Apps panel reaches them),

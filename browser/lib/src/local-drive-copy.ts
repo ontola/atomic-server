@@ -1,4 +1,4 @@
-import type { ClientDbWorker } from './client-db.js';
+import type { StoreDatabase } from './client-db.native.js';
 import { blobHashHex, isBlobSubject } from './subject.js';
 
 /** One drive inventory entry: a subject and its version vector (peer id →
@@ -39,7 +39,7 @@ function attachmentHash(jsonAd: string): string | undefined {
 /** The local rows an upload or a refusal must preserve. The document's
  * version vector covers the file reference, never its bytes. */
 export async function localAttachmentHashes(
-  db: ClientDbWorker,
+  db: StoreDatabase,
   subjects: string[],
 ): Promise<Uint8Array[]> {
   const hashes = new Set<string>();
@@ -73,7 +73,7 @@ export async function localAttachmentHashes(
  * an attachment that is not content-addressed or whose bytes do not match),
  * and lists what it can. */
 async function inspectLocalDriveCopy(
-  db: ClientDbWorker,
+  db: StoreDatabase,
   drive: string,
   remote: DriveItem[],
 ): Promise<LocalDriveCopyGaps> {
@@ -161,7 +161,7 @@ function failOnGaps(gaps: LocalDriveCopyGaps): void {
  * when, after downloading, the copy still falls short.
  */
 export async function completeLocalDriveCopy(
-  db: ClientDbWorker,
+  db: StoreDatabase,
   drive: string,
   remote: DriveItem[],
   fetchers: LocalDriveCopyFetchers,

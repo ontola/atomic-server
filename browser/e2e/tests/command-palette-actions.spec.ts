@@ -1,10 +1,13 @@
 import { test, expect } from './fixtures';
 import {
   before,
+  currentDriveTitle,
+  editableTitle,
   newResource,
   openSearchOverlay,
   setTitle,
   typeInSearch,
+  waitForSynced,
 } from './test-utils';
 
 test.describe('command palette actions', () => {
@@ -75,4 +78,45 @@ test.describe('command palette actions', () => {
     await expect(page.getByTestId('palette-action-delete')).toHaveCount(0);
     await expect(page.getByTestId('palette-action-edit')).toHaveCount(0);
   });
+
+  // A drive without a server is found and opened like a hosted one.
+  for (const unhosted of [false, true]) {
+    test(`Enter on ${unhosted ? 'an unhosted' : 'a hosted'} drive switches to it`, async ({
+      page,
+    }) => {
+      const start = await page.evaluate(() => window.store.getDrive());
+      const target = await page.evaluate(async local => {
+        const drive = await window.store.createDrive('Orchard', {
+          personal: false,
+          unhosted: local,
+        });
+
+        return drive.subject;
+      }, unhosted);
+      await newResource('folder', page);
+      await setTitle(page, 'Orchard plans');
+      await waitForSynced(page);
+      expect(await page.evaluate(() => window.store.getDrive())).toBe(start);
+
+      await typeInSearch(page, 'orch');
+      const rows = page.locator('[data-index]');
+      await expect(rows.filter({ hasText: 'Orchard plans' })).toBeVisible();
+      await expect(rows.first()).toContainText('Switch to this drive');
+      await page.keyboard.press('Enter');
+
+      await expect(page.getByTestId('overlay-panel')).toBeHidden();
+      await expect
+        .poll(() => page.evaluate(() => window.store.getDrive()))
+        .toBe(target);
+      await expect(editableTitle(page)).toHaveText('Orchard');
+      await expect(currentDriveTitle(page)).toHaveText('Orchard');
+
+      // The current drive has nothing to switch to, and gets no boost.
+      await typeInSearch(page, 'orchard');
+      await expect(rows.first()).toBeVisible();
+      await expect(page.getByTestId('search-result-switch-drive')).toHaveCount(
+        0,
+      );
+    });
+  }
 });
