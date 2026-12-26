@@ -54,7 +54,7 @@ export interface WebsiteArtifact {
 
 /** A website that was just built: what the page shows and publishes. */
 export type WebsiteDraft = WebsiteArtifact &
-  Pick<WebsiteBuild, 'problems' | 'sources'> & {
+  Pick<WebsiteBuild, 'problems' | 'sources' | 'shown'> & {
     /** The files it was built from. */
     source: WebsiteFiles;
   };
@@ -111,7 +111,7 @@ export async function saveWebsiteRelease(
   store: Store,
   drive: string,
   resource: Resource,
-  artifact: WebsiteArtifact,
+  artifact: WebsiteArtifact & Pick<WebsiteDraft, 'shown'>,
 ) {
   await assertPrivateWebsiteParent(store, resource.subject);
   const agent = store.getAgent();
@@ -142,6 +142,8 @@ export async function saveWebsiteRelease(
         renderer: artifact.renderer,
         project: artifact.project,
         config: artifact.config,
+        // To ask only about what is new, the next time.
+        shown: artifact.shown.map(({ title: _, ...item }) => item),
       },
     },
   );

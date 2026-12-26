@@ -42,8 +42,6 @@ const REMOVED = new Set([
   'plaintext',
 ]);
 
-const REMOVED_SELECTOR = [...REMOVED].join();
-
 /** Attributes that load something, or send something somewhere. */
 const LOADING = new Set([
   'src',
@@ -75,7 +73,8 @@ const compact = (value: string): string =>
 const short = (value: string): string =>
   JSON.stringify(value.length > 80 ? `${value.slice(0, 80)}…` : value);
 
-const CSS_ESCAPE = /\\(?:([0-9a-f]{1,6})[ \t\r\n\f]?|([^\n]))/gi;
+// A space after a hexadecimal escape belongs to it.
+const CSS_ESCAPE = /\\(?:([0-9a-fA-F]{1,6})[ \t\n]?|([^\n]))/g;
 
 const decodeCss = (text: string): string =>
   text.replace(CSS_ESCAPE, (_, hex?: string, char?: string) => {
@@ -90,7 +89,7 @@ const decodeCss = (text: string): string =>
 
 const CSS_STRING = /"(?:\\[\s\S]|[^"\\\n])*"?|'(?:\\[\s\S]|[^'\\\n])*'?/;
 const CSS_TOKENS = new RegExp(
-  `/\\*[\\s\\S]*?(?:\\*/|$)|${CSS_STRING.source}|@?(?:[\\w-]|[^\\x00-\\x7f]|\\\\[^\\n])+\\(?`,
+  `/\\*[\\s\\S]*?(?:\\*/|$)|${CSS_STRING.source}|@?(?:[\\w-]|[^\\x00-\\x7f]|${CSS_ESCAPE.source})+\\(?`,
   'g',
 );
 
@@ -113,7 +112,9 @@ function endOf(css: string, start: number, end: string): number {
 }
 
 /** Styles without anything that loads from elsewhere. */
-export function cleanCss(css: string, ctx: CleanContext): string {
+export function cleanCss(source: string, ctx: CleanContext): string {
+  // Every way to end a line is the same one to a browser.
+  const css = source.replace(/\r\n?|\f/g, '\n');
   let result = '';
   let from = 0;
   const tokens = new RegExp(CSS_TOKENS);
@@ -316,10 +317,46 @@ function cleanLinkElement(element: Element, ctx: CleanContext) {
 }
 
 /**
+ * The elements that go out together with what they are in, or give way to a
+ * value or a document. What is wrong in them never reaches a visitor.
+ */
+export function replacedElements(doc: Document): ReadonlySet<Element> {
+  const found = new Set<Element>();
+
+  // Nothing is filled in within a link that is filled in: it keeps its content.
+  const look = (root: ParentNode, inLink: boolean) => {
+    for (const element of root.children) {
+      const tag = element.localName.toLowerCase();
+      const content =
+        tag === 'template'
+          ? ((element as HTMLTemplateElement).content ?? element)
+          : element;
+      const isField = element.hasAttribute('data-field');
+      const isReplaced =
+        tag === 'template'
+          ? !element.hasAttribute('data-each')
+          : (isField && tag !== 'a') ||
+            (!isField && element.hasAttribute('data-document'));
+
+      if (REMOVED.has(tag) || (isReplaced && !inLink))
+        allElements(content).forEach(inside => found.add(inside));
+      else look(content, inLink || (isField && tag === 'a'));
+    }
+  };
+
+  look(doc, false);
+
+  return found;
+}
+
+/**
  * Takes out of a page what a website may not have, says what that was, and
  * makes addresses within the website relative.
  */
-export function cleanPage(doc: Document, ctx: CleanContext): void {
+export function cleanPage(doc: Document, context: CleanContext): void {
+  const replaced = replacedElements(doc);
+  const silent: CleanContext = { ...context, report: () => undefined };
+
   const comments = (root: Node) => {
     for (const child of [...root.childNodes]) {
       if (
@@ -335,8 +372,8 @@ export function cleanPage(doc: Document, ctx: CleanContext): void {
 
   for (const element of allElements(doc)) {
     const tag = element.localName.toLowerCase();
-    // Went out together with what it is in.
-    if (element.parentElement?.closest(REMOVED_SELECTOR)) continue;
+    // Cleaned all the same: it stays when there is nothing to replace it with.
+    const ctx = replaced.has(element) ? silent : context;
 
     if (tag === 'template')
       comments((element as HTMLTemplateElement).content ?? element);

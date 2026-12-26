@@ -1,5 +1,6 @@
 // @wc-ignore-file
 import {
+  blobSubjectFromDownloadUrl,
   Datatype,
   type JSONValue,
   type Resource,
@@ -8,6 +9,7 @@ import {
 import {
   cleanCss,
   cleanPage,
+  replacedElements,
   type CleanContext,
   type WebsiteProblem,
 } from './cleanWebsite';
@@ -20,6 +22,7 @@ import {
   websiteReader,
   type WebsiteColumn,
   type WebsiteColumns,
+  type ShownItem,
   type WebsiteSources,
 } from './websiteContent';
 import { snapshotDocumentImage, snapshotWebsiteImage } from './websiteMedia';
@@ -75,6 +78,8 @@ export interface WebsiteBuild {
   digest: string;
   problems: WebsiteProblem[];
   sources: WebsiteSources;
+  /** What it shows of the drive, each thing once per kind. */
+  shown: ShownItem[];
 }
 
 /** Where `data-field` finds its columns and its values. */
@@ -104,6 +109,9 @@ export async function artifactDigest(
   ).join('');
 }
 
+export const shownKey = ({ kind, subject }: Omit<ShownItem, 'title'>): string =>
+  `${kind} ${subject}`;
+
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
@@ -121,6 +129,7 @@ export async function buildWebsite(
   const files: WebsiteFiles = {};
   const assets: Record<string, WebsiteAsset> = {};
   const problems: WebsiteProblem[] = [];
+  const shown = new Map<string, ShownItem>();
   const images = new Map<string, Promise<string>>();
   let imageQueue: Promise<unknown> = Promise.resolve();
 
@@ -132,6 +141,21 @@ export async function buildWebsite(
     // Every row of a table would say the same.
     if (!problems.some(p => p.file === file && p.message === message))
       problems.push({ level, file, message });
+  };
+
+  const show = (
+    kind: ShownItem['kind'],
+    { subject, title }: Pick<Resource, 'subject' | 'title'>,
+    document?: string,
+  ) => {
+    const key = shownKey({ kind, subject });
+    if (!shown.has(key))
+      shown.set(key, {
+        kind,
+        subject,
+        title,
+        ...(document ? { document } : {}),
+      });
   };
 
   const addImage = async (blob: Blob): Promise<string> => {
@@ -157,22 +181,35 @@ export async function buildWebsite(
 
   const driveImage = (subject: string) =>
     image(subject, async () => {
-      await reader.read(subject);
+      const picture = await reader.read(subject);
+      const blob = await snapshotWebsiteImage(store, subject);
+      show('file', picture);
 
-      return snapshotWebsiteImage(store, subject);
+      return blob;
     });
 
-  const packageDocument = async (node: RichNode): Promise<RichNode> => {
+  const packageDocument = async (
+    node: RichNode,
+    document: string,
+  ): Promise<RichNode> => {
     if (node.type === 'image') {
       const src = String(node.attrs?.src ?? '');
       const path = await image(src, () => snapshotDocumentImage(store, src));
+      // Without one, the picture is in the text itself.
+      const subject = blobSubjectFromDownloadUrl(src);
+      if (subject)
+        show(
+          'file',
+          { subject, title: String(node.attrs?.alt ?? '') },
+          document,
+        );
 
       return { ...node, attrs: { ...node.attrs, src: `/${path}` } };
     }
 
     const content: RichNode[] = [];
     for (const child of node.content ?? [])
-      content.push(await packageDocument(child));
+      content.push(await packageDocument(child, document));
 
     return { ...node, content };
   };
@@ -200,11 +237,21 @@ export async function buildWebsite(
 
     if (!doc.title.trim())
       problem('warning', 'The page has no <title>. Search engines show it.');
-    for (const img of doc.querySelectorAll('img:not([alt]):not([data-field])'))
-      problem(
-        'warning',
-        `The picture ${img.getAttribute('data-file') ?? ''} has no \`alt\`: say what it shows, or alt="" for decoration.`,
-      );
+    const replaced = replacedElements(doc);
+
+    for (const img of allElements(doc)) {
+      if (img.localName !== 'img' || img.hasAttribute('alt')) continue;
+      const which = ['data-field', 'data-file']
+        .filter(name => img.hasAttribute(name))
+        .map(name => ` ${name}="${img.getAttribute(name)}"`);
+      if (!replaced.has(img))
+        problem(
+          'warning',
+          `The picture <img${which.join('')}> has no \`alt\`: add alt="…" that says what it shows, or alt="" for decoration.`,
+        );
+      // Never the name of the row or the file: the page did not ask for it.
+      if (which.length) img.setAttribute('alt', '');
+    }
 
     const findColumn = (
       columns: WebsiteColumns,
@@ -221,16 +268,9 @@ export async function buildWebsite(
       return column;
     };
 
-    const showImage = async (
-      img: Element,
-      subject: string,
-      where: string,
-      alt?: string,
-    ) => {
+    const showImage = async (img: Element, subject: string, where: string) => {
       try {
         img.setAttribute('src', relativePath(file, await driveImage(subject)));
-        if (alt !== undefined && !img.hasAttribute('alt'))
-          img.setAttribute('alt', alt);
       } catch (error) {
         problem('error', `${where}: ${messageOf(error)}`);
         img.removeAttribute('src');
@@ -249,10 +289,7 @@ export async function buildWebsite(
 
       const { resource } = scope;
       const value = resource.get(column.subject) as JSONValue;
-      const texts = await reader.texts(value, column, lang);
       const where = `data-field="${reference}"`;
-      // What the picture of a row shows, unless the page says it itself.
-      const alt = resource.title === resource.subject ? '' : resource.title;
 
       if (edit) {
         element.setAttribute(EDIT.resource, resource.subject);
@@ -271,7 +308,7 @@ export async function buildWebsite(
             'error',
             `${where} on an <img> needs a file column, and "${column.name}" is not one.`,
           );
-        else if (subject) return showImage(element, subject, where, alt);
+        else if (subject) return showImage(element, subject, where);
 
         return element.remove();
       }
@@ -303,11 +340,29 @@ export async function buildWebsite(
       if (column.isFile) {
         for (const subject of subjectsIn(value)) {
           const img = doc.createElement('img');
-          await showImage(img, subject, where, alt);
+          img.setAttribute('alt', '');
+          await showImage(img, subject, where);
           element.append(img);
+          problem(
+            'warning',
+            `The pictures of ${where} on a <${element.localName}> have no \`alt\`: use <img ${where} alt="…"> that says what they show, or alt="" for decoration.`,
+          );
         }
 
         return;
+      }
+
+      let texts: (string | undefined)[] = [];
+
+      try {
+        texts = await reader.texts(value, column, lang, linked =>
+          show('name', linked),
+        );
+      } catch (error) {
+        problem(
+          'error',
+          `${where} of "${resource.title}": ${messageOf(error)}`,
+        );
       }
 
       if (texts.includes(undefined))
@@ -330,7 +385,8 @@ export async function buildWebsite(
       const { content } = template;
 
       try {
-        const { columns, rows: all } = await reader.readTable(subject);
+        const { table, columns, rows: all } = await reader.readTable(subject);
+        show('table', table);
 
         // Also when there are no rows to find it out with.
         for (const element of content.querySelectorAll('[data-field]'))
@@ -421,8 +477,9 @@ export async function buildWebsite(
         const result = readDocumentV2TiptapJson(resource, store);
         if (!result.ok) throw new Error(result.error);
         element.innerHTML = renderDocument(
-          await packageDocument(result.docJson as RichNode),
+          await packageDocument(result.docJson as RichNode, resource.subject),
         );
+        show('document', resource);
         for (const img of element.querySelectorAll('img'))
           img.setAttribute(
             'src',
@@ -464,6 +521,7 @@ export async function buildWebsite(
             const resource = await reader.read(subject);
             const columns = await reader.resourceColumns(resource);
             inner = { resource, columns };
+            show('resource', resource);
           } catch (error) {
             problem('error', `data-resource="${subject}": ${messageOf(error)}`);
             // Its fields would each say that they are not in a resource.
@@ -552,7 +610,7 @@ export async function buildWebsite(
 
   const count = Object.keys(files).length + Object.keys(assets).length;
   const size = new TextEncoder().encode(
-    JSON.stringify([files, source]),
+    JSON.stringify([files, source, [...shown.keys()]]),
   ).byteLength;
   if (count > MAX_PACKAGE_FILES || size > MAX_PACKAGE_BYTES)
     report(
@@ -567,6 +625,7 @@ export async function buildWebsite(
     digest: await artifactDigest(files, assets),
     problems,
     sources: reader.sources,
+    shown: [...shown.values()],
   };
 }
 

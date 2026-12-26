@@ -265,11 +265,12 @@ async fn what_a_page_shows_is_looked_up() {
         make(&appstate, urls::FILE, &drive, &values).await
     };
     let (picture, pdf) = (file("image/png").await, file("application/pdf").await);
-    // Somebody else's.
-    let private = atomic_lib::test_utils::create_test_drive(&appstate.store)
+    // In a folder that is in the Trash.
+    let folder = make(&appstate, urls::FOLDER, &drive, &[name("Old")]).await;
+    let trashed = make(&appstate, urls::DOCUMENT_V2, &folder, &[name("Gone")]).await;
+    atomic_lib::trash::trash(&appstate.store, &folder, &drive)
         .await
-        .unwrap()
-        .to_string();
+        .unwrap();
 
     let made = said(
         &appstate,
@@ -321,11 +322,6 @@ async fn what_a_page_shows_is_looked_up() {
             "",
         ),
         (
-            "<template data-each=\"Menu\"></template>".into(),
-            "query --class table",
-            "",
-        ),
-        (
             format!("<p data-resource=\"{row}\"><b data-field=\"Price in euros\"></b></p>"),
             "",
             "",
@@ -357,18 +353,8 @@ async fn what_a_page_shows_is_looked_up() {
             "",
         ),
         (
-            format!("<p data-resource=\"{private}\"></p>"),
-            "may not read it",
-            "",
-        ),
-        (
-            "<p data-resource=\"atomic:nosuchthing1\"></p>".into(),
-            "does not exist",
-            "",
-        ),
-        (
-            "<p data-resource=\"http://localhost:1/x\"></p>".into(),
-            "does not exist",
+            format!("<p data-resource=\"{trashed}\"></p>"),
+            "it is in the Trash",
             "",
         ),
     ] {
@@ -385,6 +371,153 @@ async fn what_a_page_shows_is_looked_up() {
                 "{body}: {done}"
             );
         }
+    }
+}
+
+/// A person puts this in a website, with rights the connection may not have.
+async fn edit(appstate: &AppState, site: &str, files: &[(&str, &str)]) {
+    let mut stored = design(appstate, site).await;
+    for (path, text) in files {
+        stored["files"][path] = json!(text);
+    }
+    let mut site = appstate.store.get_resource(&site.into()).await.unwrap();
+    site.set(
+        DESIGN.into(),
+        Value::String(stored.to_string()),
+        &appstate.store,
+    )
+    .await
+    .unwrap();
+    site.save(&appstate.store).await.unwrap();
+}
+
+/// A person publishes with rights of their own, so a page only names what the
+/// connection that writes it can read.
+#[actix_rt::test]
+async fn what_a_connection_cannot_read_is_not_put_on_a_page() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    let (_, table, _) = bakery(&appstate, &grant, true).await;
+    let made = said(
+        &appstate,
+        &grant,
+        "website create --name X --file index.html <<< '<title>x</title>'",
+    )
+    .await;
+    let site = made["website"].as_str().unwrap();
+    let before = design(&appstate, site).await;
+    let private = atomic_lib::test_utils::create_test_drive(&appstate.store)
+        .await
+        .unwrap()
+        .to_string();
+    let with = |command: &str, body: &str| {
+        format!(
+            "website {command} --file index.html <<'EOF'\n{}\nEOF",
+            page(body)
+        )
+    };
+    let update = format!("update {site}");
+
+    // The same is said whether or not it exists.
+    let absent = "atomic:nosuchthing1";
+    let mut reasons = vec![];
+    for subject in [&private, absent, "http://localhost:1/x", "/x", "Menu"] {
+        for body in [
+            format!("<p data-resource=\"{subject}\"></p>"),
+            format!("<template data-each=\"{subject}\"></template>"),
+            format!("<article data-document=\"{subject}\"></article>"),
+            format!("<img alt=\"\" data-file=\"{subject}\">"),
+            // Also in a part that is not on the page now.
+            format!("<form><p data-resource=\"{subject}\"></p></form>"),
+            format!(
+                "<article data-document=\"{table}\"><p data-resource=\"{subject}\"></p></article>"
+            ),
+        ] {
+            for command in [&update, "create --name Y"] {
+                let error = refused(&appstate, &grant, &with(command, &body)).await;
+                assert!(error.contains("nothing was saved"), "{body}: {error}");
+                assert!(error.contains(subject), "{body}: {error}");
+                reasons.push(error.replace(subject, "IT"));
+            }
+        }
+    }
+    let same = reasons.len() / 5;
+    assert_eq!(reasons[..same], reasons[same..2 * same]);
+    assert_eq!(design(&appstate, site).await, before);
+    let sites = ok(&appstate, &grant, "query --class website-project").await;
+    assert_eq!(sites.lines().count(), 1, "{sites}");
+
+    // What a person put there stays, as long as it shows no more than it did.
+    let theirs = format!("<p data-resource=\"{private}\"><b data-field=\"name\"></b></p>");
+    edit(&appstate, site, &[("index.html", &page(&theirs))]).await;
+    let kept = with(&update, &format!("<h1>Hi</h1>{theirs}"));
+    let done = said(&appstate, &grant, &kept).await;
+    let errors = done["check"]["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 1, "{done}");
+    let before = design(&appstate, site).await;
+    let more = theirs.replace("</p>", "<i data-field=\"write\"></i></p>");
+    let error = refused(&appstate, &grant, &with(&update, &more)).await;
+    assert!(error.contains("nothing was saved"), "{error}");
+    assert_eq!(design(&appstate, site).await, before);
+}
+
+/// What a person changes during the check of an update is not lost.
+#[actix_rt::test]
+async fn an_update_keeps_what_changed_meanwhile() {
+    let appstate = appstate().await;
+    let grant = grant(&appstate, true);
+    bakery(&appstate, &grant, true).await;
+    let made = said(
+        &appstate,
+        &grant,
+        "website create --name X --file index.html <<< '<title>x</title>'",
+    )
+    .await;
+    let site = made["website"].as_str().unwrap();
+    edit(&appstate, site, &[("a.css", "a"), ("b.css", "b")]).await;
+
+    let backend = atomic_lib::verbs::DbBackend::new(&appstate.store, &grant.agent, "")
+        .with_signer(grant.agent_key(&appstate).unwrap());
+    let host = AppHost {
+        verbs: atomic_lib::verbs::ShellHost { backend },
+        appstate: &appstate,
+        origin: "http://localhost",
+        grant: &grant,
+        drive: None,
+    };
+    let check = async || {
+        let given = Files::from([("a.css".to_string(), "agent".to_string())]);
+        let remove = ["b.css".to_string()];
+        host.check_update(site, &remove, given, &Clock::unlimited())
+            .await
+            .unwrap()
+    };
+
+    let update = check().await;
+    edit(
+        &appstate,
+        site,
+        &[("index.html", "person"), ("new.css", "person")],
+    )
+    .await;
+    let done = host.save_update(site, None, update).await.unwrap();
+    assert_eq!(done["updated"], json!(["a.css", "b.css"]));
+    assert_eq!(
+        design(&appstate, site).await["files"],
+        json!({"a.css": "agent", "index.html": "person", "new.css": "person"})
+    );
+
+    edit(&appstate, site, &[("b.css", "b")]).await;
+    for file in ["a.css", "b.css"] {
+        let update = check().await;
+        edit(&appstate, site, &[(file, "person")]).await;
+        let before = design(&appstate, site).await;
+        let error = host.save_update(site, None, update).await.unwrap_err();
+        assert!(
+            error.contains(file) && error.contains("Read it again"),
+            "{error}"
+        );
+        assert_eq!(design(&appstate, site).await, before);
     }
 }
 

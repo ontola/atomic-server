@@ -181,6 +181,21 @@ impl Db {
             .map(|v| serde_json::from_slice(&v).map_err(Into::into))
             .transpose()
     }
+    /// Whether visitors get this website: it is published, its drive is hosted
+    /// here, and its resource exists and is not in the Trash, nor is anything
+    /// around it. Reads stored rows only, as every public request asks this.
+    pub fn website_is_online(&self, id: &str) -> AtomicResult<bool> {
+        let Some(site) = self.website_state(id)? else {
+            return Ok(false);
+        };
+        if site.active.is_none() || !self.sync_policy().drive_is_allowed(&site.drive) {
+            return Ok(false);
+        }
+        let Ok(resource) = self.get_resource_shallow(&site.project.as_str().into()) else {
+            return Ok(false);
+        };
+        Ok(!crate::trash::is_in_trash(self, &resource))
+    }
     pub async fn website_upload(
         &self,
         project: &str,

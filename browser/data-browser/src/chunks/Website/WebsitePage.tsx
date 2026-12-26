@@ -121,7 +121,7 @@ export function WebsitePage({ resource }: { resource: Resource }) {
           key={resource.subject}
           resource={resource}
           draft={draft}
-          refreshing={stale || typing || saving}
+          refreshing={stale || typing || saving || building === 'building'}
           isBroken={isBroken}
           canWrite={canWrite}
           onProblem={setHostingProblem}

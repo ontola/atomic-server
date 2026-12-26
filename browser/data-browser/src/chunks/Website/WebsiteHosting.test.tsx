@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
 import { StoreContext, type Resource, type Store } from '@tomic/react';
 import { DialogGlobalContextProvider } from '@components/Dialog/DialogGlobalContextProvider';
 import { buildTheme } from '../../styling';
-import type { WebsiteArtifact } from './websiteExport';
+import type { WebsiteDraft } from './websiteExport';
+import type { ShownItem } from './websiteContent';
 
 const app = vi.hoisted(() => ({
   service: 'https://account.example' as string | null,
@@ -15,6 +16,7 @@ const app = vi.hoisted(() => ({
   openExternal: vi.fn(),
   save: vi.fn(),
   success: vi.fn(),
+  toConfirm: vi.fn(),
 }));
 
 vi.mock('@components/ResourceContextMenu', () => ({
@@ -40,6 +42,13 @@ vi.mock('../../hooks/useNavigateWithTransition', () => ({
   useNavigateWithTransition: () => app.navigate,
 }));
 vi.mock('./websiteExport', () => ({ saveWebsiteRelease: app.save }));
+vi.mock('./websiteShown', async importOriginal => ({
+  ...(await importOriginal<typeof import('./websiteShown')>()),
+  itemsToConfirm: app.toConfirm,
+}));
+vi.mock('@views/ResourceInline', () => ({
+  ResourceInline: ({ subject }: { subject: string }) => <i>{subject}</i>,
+}));
 
 // jsdom has no modal <dialog>; opening one is all these tests need from it.
 HTMLDialogElement.prototype.showModal = function showModal() {
@@ -73,6 +82,8 @@ const website = { subject: 'did:ad:website' } as Resource;
 
 /** What the server holds: the text of each version, and which one is live. */
 let versions: Record<string, string>;
+/** What each version recorded that it shows. */
+let recorded: Record<string, unknown>;
 let state: NonNullable<HostingStatus['state']>;
 /** Replaces the server's answer to a status request. */
 let refusal: { status: number; body: string } | undefined;
@@ -104,9 +115,13 @@ const fetch = vi.fn(async (input: URL | string, init?: RequestInit) => {
   if (refusal) return new Response(refusal.body, { status: refusal.status });
 
   if (pathname.startsWith('/website-hosting/preview/')) {
-    const text = versions[pathname.split('/').at(-1)!];
+    const id = pathname.split('/').at(-1)!;
 
-    return Response.json({ version: 1, files: { 'index.html': text } });
+    return Response.json({
+      version: 1,
+      files: { 'index.html': versions[id] },
+      metadata: { shown: recorded[id] },
+    });
   }
 
   if (pathname === '/website-hosting/activate') {
@@ -119,8 +134,8 @@ const fetch = vi.fn(async (input: URL | string, init?: RequestInit) => {
   return Response.json(status());
 });
 
-const draftOf = (text: string) =>
-  ({ files: { 'index.html': text } }) as unknown as WebsiteArtifact;
+const draftOf = (text: string, shown: ShownItem[] = []) =>
+  ({ files: { 'index.html': text }, shown }) as unknown as WebsiteDraft;
 
 /** What the page is told when the status cannot be read. */
 const onProblem = vi.fn();
@@ -163,6 +178,8 @@ const requests = (path: string) =>
 beforeEach(() => {
   unhosted = false;
   versions = {};
+  recorded = {};
+  app.toConfirm.mockResolvedValue([]);
   state = {
     project: website.subject,
     drive: 'did:ad:drive',
@@ -176,12 +193,13 @@ beforeEach(() => {
   service = {};
   // Uploads like the server: a known text keeps its version, a new one adds one.
   app.save.mockImplementation(
-    async (_store, _drive, _resource, artifact: WebsiteArtifact) => {
+    async (_store, _drive, _resource, artifact: WebsiteDraft) => {
       const text = artifact.files['index.html'];
       const id = `v-${text}`;
 
       if (!state.deployments.includes(id)) {
         versions[id] = text;
+        recorded[id] = artifact.shown;
         state.deployments.push(id);
         state.revision += 1;
       }
@@ -210,6 +228,53 @@ describe('a server that publishes websites', () => {
     expect(button('Online')).not.toBeNull();
     expect(button('Publish')).toBeNull();
     expect(notifyError).not.toHaveBeenCalled();
+  });
+
+  it('asks before it shows something new of someone else, and then publishes just that', async () => {
+    const team: ShownItem = {
+      kind: 'table',
+      subject: 'did:ad:team',
+      title: 'Team',
+    };
+    app.toConfirm.mockResolvedValue([{ ...team, elsewhere: true }]);
+    const view = await open({ draft: draftOf('Bread', [team]) });
+    await click('Publish');
+
+    expect(app.save).not.toHaveBeenCalled();
+    expect(dialog()).toContain('Anyone with the link to your website');
+    expect(dialog()).toContain('another or an unknown drive');
+    expect(dialog()).toContain('did:ad:team');
+    await click('Cancel');
+    // It fades out first.
+    await waitFor(() => expect(dialog()).toBe(''));
+    expect(app.save).not.toHaveBeenCalled();
+    expect(state.active).toBeNull();
+    expect(button('Publish')!.disabled).toBe(false);
+
+    await click('Publish');
+    // What is built meanwhile was not in the list.
+    view.rerender(<Page draft={draftOf('Salaries')} />);
+    const confirm = [...document.querySelectorAll('dialog[open] button')].find(
+      ({ textContent }) => textContent === 'Publish',
+    ) as HTMLButtonElement;
+    await act(async () => confirm.click());
+
+    expect(state.active).toBe('v-Bread');
+    expect(dialog()).toContain('Your website is online');
+    expect(dialog()).toContain('What is on this website');
+    expect(dialog()).toContain('did:ad:team');
+  });
+
+  it('compares with what the version that is online shows', async () => {
+    live('Bread');
+    const shown = [{ kind: 'table', subject: 'did:ad:menu' }];
+    recorded['v-Bread'] = shown;
+    const menu = { ...shown[0], title: 'Menu' } as ShownItem;
+    await open({ draft: draftOf('Cake', [menu]) });
+    await click('Update');
+
+    expect(app.toConfirm.mock.calls[0].slice(2)).toEqual([[menu], shown]);
+    expect(state.active).toBe('v-Cake');
   });
 
   it('shows only Online, with the same dialog, when nothing changed', async () => {

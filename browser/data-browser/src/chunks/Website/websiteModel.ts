@@ -311,7 +311,7 @@ export async function assertPrivateWebsiteParent(
 
 /** It is saved on this device, and the server does not have it yet. */
 export class WebsiteSavePendingError extends Error {
-  constructor(subject: string) {
+  constructor(readonly subject: string) {
     super(
       `Changes remain pending locally for ${subject}. Reconnect and save this resource before creating another release.`,
     );

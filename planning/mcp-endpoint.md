@@ -391,14 +391,24 @@ guide the assistant in the app has too (`SHARED_FILES`). What is stored is in
   saved, so what is saved already says whether it is finished
   (`buildingSince`). A broken website is saved, files that cannot be a website
   (a wrong path, too large) are not.
+- **Only what the connection can read.** A person publishes with rights of
+  their own, so a file that names something this connection cannot read
+  (`data-each`, `data-resource`, `data-document`, `data-file`, also in a part
+  that is not on the page now) is refused and nothing is saved. The message is
+  the same whether or not it exists. What the stored files show already may
+  stay, as long as it shows no more: the same options, no other fields. The app
+  asks the person before publishing as well.
+- **Edits meanwhile.** `update` reads the website again right before it writes,
+  and changes only the files it was given in that. A given file that changed
+  during the check is refused, with the message to read it again.
 - **The check** (`website_check.rs`) parses with html5ever and follows the rules
   of the app's build (`cleanWebsite.ts`, `buildWebsite.ts`); a rule that changes
   there has to change here. It reads no rows, so an address in a row that is
   no address, or a table with more than 500 rows, is only noticed in the app.
-  Neither does it see `image-set()` or escapes in CSS. Parts of a page
-  that a link names and that are not there are only reported here.
+  Parts of a page that a link names and that are not there are only reported here.
   The parser gets the page in parts and reads the script's clock in between:
-  deeply nested elements would keep it busy for minutes.
+  deeply nested elements would keep it busy for minutes. Of many messages it
+  keeps the first 40 and counts the rest, and a message names 30 columns at most.
 - **Never public.** Publishing takes a request signed by a person, for which
   there is no command. `create` and `update` refuse a place whose `read` or
   `write` has the public agent, also when a parent higher up does.

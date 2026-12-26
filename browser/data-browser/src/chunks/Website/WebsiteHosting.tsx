@@ -12,12 +12,18 @@ import { useStore, type Resource } from '@tomic/react';
 import { Button, ButtonSubtle } from '@tomic/ui/components/Button';
 import Field from '@tomic/resource-ui/components/forms/Field';
 import { getAppLocale } from '@tomic/resource-ui/helpers/appLocale';
+import { ConfirmationDialog } from '@tomic/resource-ui/components/ConfirmationDialog';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { PageActionButton } from '@components/PageActions';
 import { ShareLink } from '@components/ShareLink';
-import type { WebsiteArtifact } from './websiteExport';
-import { saveWebsiteRelease } from './websiteExport';
+import { saveWebsiteRelease, type WebsiteDraft } from './websiteExport';
 import { WebsiteNeedsHosting } from './WebsiteNeedsHosting';
+import { WebsiteShownList } from './WebsiteShownList';
+import {
+  itemsToConfirm,
+  publishedItems,
+  type ItemToConfirm,
+} from './websiteShown';
 import {
   hostingRequest,
   HostingUnavailableError,
@@ -35,8 +41,8 @@ export function WebsiteHosting({
   onProblem,
 }: {
   resource: Resource;
-  draft?: WebsiteArtifact;
-  /** The draft is being rebuilt, so it may be a version behind. */
+  draft?: WebsiteDraft;
+  /** The draft may be a version behind, or is still being worked on. */
   refreshing: boolean;
   canWrite: boolean;
   /** The website has errors, so it cannot go online. */
@@ -67,6 +73,12 @@ export function WebsiteHosting({
   >(undefined);
   const [busy, setBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  /** Asked before `draft` goes online: exactly that one, whatever comes after. */
+  const [asked, setAsked] = useState<{
+    draft: WebsiteDraft;
+    status: HostingStatus;
+    items: ItemToConfirm[];
+  }>();
   const [previous, setPrevious] = useState('');
   const [statusError, setStatusError] = useState('');
   const reportedStatusError = useRef('');
@@ -195,36 +207,54 @@ export function WebsiteHosting({
   );
   useCustomContextItems(menuItems);
 
+  const online = publishedItems(
+    published && published.id === status?.state?.active
+      ? published.package.metadata?.shown
+      : undefined,
+  );
+
+  /** Publishes at once, unless there is something to ask first. */
   const publish = async () => {
     if (!draft || !status) return;
-    const before = status;
     setPublishing(true);
     await run(async () => {
-      const uploaded = await saveWebsiteRelease(
-        store,
-        store.getDrive()!,
-        resource,
-        draft,
-      );
-      setStatus(uploaded);
-      const alreadyUploaded = before.state?.deployments.includes(
-        uploaded.deployment!,
-      );
-      const expected =
-        (before.state?.revision ?? 0) + (alreadyUploaded ? 0 : 1);
-
-      if (uploaded.state?.revision !== expected) {
-        throw new Error(
-          'Someone else changed this website. Check the live site before updating again.',
-        );
-      }
-
-      await activate(uploaded.deployment!, uploaded);
-
-      if (before.state?.active) toast.success('Website updated');
-      else showOnline();
+      const items = await itemsToConfirm(store, resource, draft.shown, online);
+      if (items.length) setAsked({ draft, status, items });
+      else await upload(draft, status);
     });
     setPublishing(false);
+  };
+
+  const publishAsked = async () => {
+    if (!asked) return;
+    setPublishing(true);
+    await run(() => upload(asked.draft, asked.status));
+    setPublishing(false);
+  };
+
+  const upload = async (version: WebsiteDraft, before: HostingStatus) => {
+    const uploaded = await saveWebsiteRelease(
+      store,
+      store.getDrive()!,
+      resource,
+      version,
+    );
+    setStatus(uploaded);
+    const alreadyUploaded = before.state?.deployments.includes(
+      uploaded.deployment!,
+    );
+    const expected = (before.state?.revision ?? 0) + (alreadyUploaded ? 0 : 1);
+
+    if (uploaded.state?.revision !== expected) {
+      throw new Error(
+        'Someone else changed this website. Check the live site before updating again.',
+      );
+    }
+
+    await activate(uploaded.deployment!, uploaded);
+
+    if (before.state?.active) toast.success('Website updated');
+    else showOnline();
   };
 
   const currentPackage: WebsitePackage | undefined = draft && {
@@ -292,6 +322,12 @@ export function WebsiteHosting({
                 url={status.url}
                 qrAlt='QR code for the website link'
               />
+              {!!online?.length && (
+                <details>
+                  <summary>What is on this website</summary>
+                  <WebsiteShownList items={online} />
+                </details>
+              )}
               {canWrite && (
                 <Muted>
                   Changes you make stay private until you click Update.
@@ -301,6 +337,37 @@ export function WebsiteHosting({
           </>
         )}
       </Dialog>
+      {asked && (
+        <ConfirmationDialog
+          show
+          title='This becomes public'
+          confirmLabel='Publish'
+          onConfirm={publishAsked}
+          bindShow={isOpen => {
+            if (!isOpen) setAsked(undefined);
+          }}
+        >
+          <p>
+            Anyone with the link to your website can then read what it shows of
+            these:
+          </p>
+          {[true, false].map(elsewhere => {
+            const items = asked.items.filter(
+              item => item.elsewhere === elsewhere,
+            );
+
+            return (
+              items.length > 0 && (
+                <section key={String(elsewhere)}>
+                  {elsewhere && <h2>From another or an unknown drive</h2>}
+                  {!elsewhere && <h2>From this drive</h2>}
+                  <WebsiteShownList items={items} />
+                </section>
+              )
+            );
+          })}
+        </ConfirmationDialog>
+      )}
       <Dialog {...needsHostingDialog} width='30rem'>
         {needsHostingOpen && hostingOff && (
           <WebsiteNeedsHosting reason={hostingOff} />

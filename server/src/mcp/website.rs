@@ -48,8 +48,8 @@ FILES are scratch files, named as they are called on the website: index.html sty
 const HOW: &str = "WORK LIKE THIS. Run website create first, without files: the person sees the website at once. Look up what they have (query --class table, cat TABLE, query --class document), so that the pages show it. Then write the files with <<'EOF' (quoted, so the shell leaves $ and ` alone), a few per call, as they are kept between calls, and send them together:
   mkdir -p site/about; cat > site/style.css <<'EOF' ... EOF
   website update SITE site
-The answer has `check`. `errors` are what you have to fix before you tell anyone the website is ready; `warnings` name what is left out of the pages, or is missing. Until a check has no errors, whoever opens the website sees that it is being built. The check reads the files and does not draw them: it cannot see whether a page looks right or fits a phone. Say so, and ask the person to look.
-To change a page: website source SITE --file index.html > index.html, edit it with sed or write it again, website update SITE index.html. A person may have changed text in the pages, so read a file again before you change it.
+A page that names something you cannot read is refused, and then nothing is saved. The answer has `check`. `errors` are what you have to fix before you tell anyone the website is ready; `warnings` name what is left out of the pages, or is missing. Until a check has no errors, whoever opens the website sees that it is being built. The check reads the files and does not draw them: it cannot see whether a page looks right or fits a phone. Say so, and ask the person to look.
+To change a page: website source SITE --file index.html > index.html, edit it with sed or write it again, website update SITE index.html. A person may have changed text in the pages, so read a file again before you change it. Files you do not name keep what a person changes while you save.
 A subject can be written short, as listings print it: it is written out when the file is saved.";
 
 fn help() -> String {
@@ -387,16 +387,6 @@ impl AppHost<'_> {
         Ok(())
     }
 
-    /// Files as they are saved: with short refs written out, and only when
-    /// they can be a website at all.
-    async fn files_to_save(&self, given: Files, mut files: Files) -> Result<Files, String> {
-        for (path, text) in given {
-            files.insert(path, self.write_out_refs(&text).await);
-        }
-        website_check::refused(&files)?;
-        Ok(files)
-    }
-
     /// The attributes of [`GUIDE`] with short refs in them, as listings print
     /// them (`atomic:us_FswwqxZ`) or as the assistant in the app has them
     /// (`#us_FswwqxZ`), written out as subjects. One that names nothing stays,
@@ -472,9 +462,14 @@ impl AppHost<'_> {
         self.refuse_public(&parent)?;
 
         let has_files = !files.is_empty();
-        let files = self.files_to_save(files, Files::new()).await?;
+        let mut full = Files::new();
+        for (path, text) in files {
+            full.insert(path, self.write_out_refs(&text).await);
+        }
+        let files = full;
+        website_check::refused(&files)?;
         let check = match has_files {
-            true => self.check_website(&files, clock).await?,
+            true => self.check_to_save(&files, &Files::new(), clock).await?,
             false => Json::Null,
         };
         let mut design = Map::new();
@@ -508,22 +503,68 @@ impl AppHost<'_> {
         given: Files,
         clock: &Clock,
     ) -> Result<Json, String> {
-        let edits = self.edits()?;
-        let mut site = self.open_website(subject).await?;
+        let update = self.check_update(subject, remove, given, clock).await?;
+        self.save_update(subject, name, update).await
+    }
+
+    async fn check_update(
+        &self,
+        subject: &str,
+        remove: &[String],
+        given: Files,
+        clock: &Clock,
+    ) -> Result<Update, String> {
+        self.edits()?;
+        let before = self.open_website(subject).await?.files;
         self.refuse_public(subject)?;
 
-        let mut files = site.files.clone();
+        let mut named: BTreeMap<String, Option<String>> = BTreeMap::new();
         for path in remove {
             let path = site_path(path);
-            if files.remove(&path).is_none() {
-                return Err(no_file(&path, &files));
+            if !before.contains_key(&path) {
+                return Err(no_file(&path, &before));
             }
+            named.insert(path, None);
         }
-        let files = self.files_to_save(given, files).await?;
+        for (path, text) in given {
+            named.insert(path, Some(self.write_out_refs(&text).await));
+        }
+        let files = with_named(&before, &named);
+        website_check::refused(&files)?;
         let check = match files.is_empty() {
             true => Json::Null,
-            false => self.check_website(&files, clock).await?,
+            false => self.check_to_save(&files, &before, clock).await?,
         };
+        Ok(Update {
+            before,
+            named,
+            check,
+        })
+    }
+
+    /// Reads the website once more, and changes only the named files in it: a
+    /// person may have edited it during the check.
+    async fn save_update(
+        &self,
+        subject: &str,
+        name: Option<String>,
+        update: Update,
+    ) -> Result<Json, String> {
+        let Update {
+            before,
+            named,
+            check,
+        } = update;
+        let mut site = self.open_website(subject).await?;
+        for path in named.keys() {
+            if site.files.get(path) != before.get(path) {
+                return Err(format!(
+                    "{path} was changed by someone else in the meantime, so nothing was saved. Read it again (website source SITE --file {path}) and make your change in that."
+                ));
+            }
+        }
+        let files = with_named(&site.files, &named);
+        website_check::refused(&files)?;
         let name = match name {
             Some(name) => name_of(name)?,
             None => match site.design.get("title").and_then(Json::as_str) {
@@ -534,25 +575,18 @@ impl AppHost<'_> {
         // Finished once, it is never closed again by a later mistake.
         let is_ready = !check.is_null() && !website_check::is_broken(&check);
         let building = site.is_being_built() && !is_ready;
-        let updated: Vec<&String> = files
+        let updated: Vec<&String> = named
             .iter()
-            .filter(|(path, text)| site.files.get(*path) != Some(text))
+            .filter(|(path, text)| site.files.get(*path) != text.as_ref())
             .map(|(path, _)| path)
-            .chain(site.files.keys().filter(|path| !files.contains_key(*path)))
             .collect();
         fill(&mut site.design, &name, &files, building);
         let mut set = vec![(DESIGN, json!(Json::Object(site.design).to_string()))];
-        if site
-            .resource
-            .get(urls::NAME)
-            .map(|v| v.to_string())
-            .ok()
-            .as_ref()
-            != Some(&name)
-        {
+        let stored_name = site.resource.get(urls::NAME).map(|name| name.to_string());
+        if stored_name.ok().as_ref() != Some(&name) {
             set.push((urls::NAME, json!(name)));
         }
-        edits.set(&mut site.resource, set).await?;
+        self.edits()?.set(&mut site.resource, set).await?;
         Ok(json!({
             "website": site.resource.get_subject().to_string(),
             "name": name,
@@ -561,6 +595,26 @@ impl AppHost<'_> {
             "check": check,
         }))
     }
+}
+
+/// An update that was checked and is not saved yet.
+struct Update {
+    /// The files as they were when it was checked.
+    before: Files,
+    /// The files it writes, and as `None` those it removes.
+    named: BTreeMap<String, Option<String>>,
+    check: Json,
+}
+
+fn with_named(files: &Files, named: &BTreeMap<String, Option<String>>) -> Files {
+    let mut files = files.clone();
+    for (path, text) in named {
+        match text {
+            Some(text) => files.insert(path.clone(), text.clone()),
+            None => files.remove(path),
+        };
+    }
+    files
 }
 
 /// The stored form of `planning/website-pages.md`.

@@ -1,19 +1,37 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
-import type { Store } from '@tomic/lib';
+import type { Resource, Store } from '@tomic/lib';
 import type { WebsiteConfigV1 } from './convertWebsite';
 import { starterWebsite } from './starterWebsite';
 import {
   RENDERERS,
   buildWebsiteArtifact,
   readWebsiteVersion,
+  saveWebsiteRelease,
 } from './websiteExport';
 
-const hosted = vi.hoisted(() => ({ package: {} as unknown }));
+const hosted = vi.hoisted(() => ({
+  package: {} as unknown,
+  request: vi.fn(),
+}));
 
 vi.mock('./hostingClient', () => ({
-  hostingRequest: async (_s: unknown, _p: string, path?: string) =>
-    path ? hosted.package : { state: { versions: { one: 5 }, history: [] } },
+  hostingRequest: async (
+    _s: unknown,
+    _p: string,
+    path?: string,
+    body?: unknown,
+  ) =>
+    body
+      ? hosted.request(body)
+      : path
+        ? hosted.package
+        : { state: { versions: { one: 5 }, history: [] } },
+}));
+vi.mock('./websiteModel', async importOriginal => ({
+  ...(await importOriginal<typeof import('./websiteModel')>()),
+  assertPrivateWebsiteParent: async () => undefined,
+  readWebsite: async () => undefined,
 }));
 
 const store = {} as Store;
@@ -80,4 +98,26 @@ it('still reads a version of the first renderer', async () => {
   await expect(read(files, { renderer: 'other', config })).rejects.toThrow(
     'compatible',
   );
+});
+
+it('records in a version what it shows, without the names', async () => {
+  const signedIn = {
+    normalizeSubject: (s: string) => s,
+    getAgent: () => ({ subject: 'me' }),
+  } as unknown as Store;
+  const draft = await buildWebsiteArtifact(
+    signedIn,
+    'site',
+    starterWebsite('Bakery'),
+  );
+  await saveWebsiteRelease(
+    signedIn,
+    'drive',
+    { subject: 'site', canWrite: async () => true } as unknown as Resource,
+    { ...draft, shown: [{ kind: 'table', subject: 'a', title: 'Salaries' }] },
+  );
+
+  expect(hosted.request.mock.calls[0][0].metadata.shown).toEqual([
+    { kind: 'table', subject: 'a' },
+  ]);
 });

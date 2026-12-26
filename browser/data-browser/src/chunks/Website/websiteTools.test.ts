@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   config: undefined as unknown,
   problems: [] as unknown[],
   wide: [] as unknown[],
+  /** The server cannot be reached. */
+  offline: false,
 }));
 const config = () => state.config as WebsiteConfig;
 
@@ -19,6 +21,7 @@ vi.mock('./websiteModel', async importOriginal => {
     ...original,
     createWebsite: async (_s: unknown, _d: string, made: WebsiteConfig) => {
       state.config = original.websiteConfigSchema.parse(made);
+      if (state.offline) throw new original.WebsiteSavePendingError(SITE);
 
       return { subject: SITE };
     },
@@ -28,7 +31,12 @@ vi.mock('./websiteModel', async importOriginal => {
       _d: string,
       _r: unknown,
       change: (current: WebsiteConfig) => WebsiteConfig,
-    ) => (state.config = original.websiteConfigSchema.parse(change(config()))),
+    ) => {
+      state.config = original.websiteConfigSchema.parse(change(config()));
+      if (state.offline) throw new original.WebsiteSavePendingError(SITE);
+
+      return state.config;
+    },
     setWebsiteBuilding: async (
       _s: unknown,
       _d: string,
@@ -36,6 +44,7 @@ vi.mock('./websiteModel', async importOriginal => {
       buildingSince?: number,
     ) => {
       state.config = { ...config(), buildingSince };
+      if (state.offline) throw new original.WebsiteSavePendingError(SITE);
     },
   };
 });
@@ -70,6 +79,7 @@ beforeEach(async () => {
   work.unfinished.mockResolvedValue(undefined);
   state.problems = [];
   state.wide = [];
+  state.offline = false;
   await run('create_website', { name: 'Bakery' });
 });
 
@@ -78,6 +88,27 @@ it('makes a website at once, that says it is being made', async () => {
   expect(config().files).toEqual({});
   expect(config().buildingSince).toBeGreaterThan(0);
   expect(work.worksOn).toHaveBeenCalledWith(SITE, 'did:ad:drive', 'website');
+});
+
+it('counts what is saved on this device as saved', async () => {
+  state.offline = true;
+  const made = await run('create_website', { name: 'Bakery' });
+
+  expect(made.error).toBeUndefined();
+  expect(made.website).toBeTruthy();
+  expect(work.worksOn).toHaveBeenLastCalledWith(
+    SITE,
+    'did:ad:drive',
+    'website',
+  );
+  expect(
+    await run('update_website', {
+      website: SITE,
+      files: { 'index.html': '<p>One</p>' },
+    }),
+  ).toMatchObject({ status: 'ok' });
+  expect(config().files).toEqual({ 'index.html': '<p>One</p>' });
+  expect(config().buildingSince).toBeUndefined();
 });
 
 it('does not make the same website twice', async () => {

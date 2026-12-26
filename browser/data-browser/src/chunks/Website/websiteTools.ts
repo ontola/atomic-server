@@ -11,6 +11,7 @@ import {
   readWebsite,
   setWebsiteBuilding,
   updateWebsite,
+  WebsiteSavePendingError,
   type WebsiteConfig,
 } from './websiteModel';
 import type { WebsiteFiles } from './websiteSource';
@@ -25,6 +26,14 @@ const messageOf = (error: unknown): string =>
     : error instanceof Error
       ? error.message
       : String(error);
+
+/** What is on this device is saved: the server gets it when it is there. */
+const orSavedHere =
+  <T>(value: (subject: string) => T) =>
+  (error: unknown): T => {
+    if (error instanceof WebsiteSavePendingError) return value(error.subject);
+    throw error;
+  };
 
 const writeOutFiles = (files: WebsiteFiles): WebsiteFiles =>
   Object.fromEntries(
@@ -107,7 +116,9 @@ export function websiteTools(store: Store, drive: string, work?: ChatWork) {
     const result = await check(website, config);
 
     if (result.status === 'ok')
-      await setWebsiteBuilding(store, drive, website, undefined);
+      await setWebsiteBuilding(store, drive, website, undefined).catch(
+        orSavedHere(() => undefined),
+      );
 
     return {
       ...result,
@@ -159,7 +170,10 @@ export function websiteTools(store: Store, drive: string, work?: ChatWork) {
             files: files ? writeOutFiles(files) : {},
             buildingSince: Date.now(),
           };
-          const { subject } = await createWebsite(store, drive, config);
+          const subject = await createWebsite(store, drive, config).then(
+            made => made.subject,
+            orSavedHere(saved => saved),
+          );
           work?.worksOn(subject, drive, 'website');
 
           return {
@@ -235,6 +249,10 @@ export function websiteTools(store: Store, drive: string, work?: ChatWork) {
           work?.worksOn(resource.subject, drive, 'website');
           const config = await updateWebsite(store, drive, resource, current =>
             applyWebsiteUpdate(current, update),
+          ).catch(
+            orSavedHere(
+              async () => (await readWebsite(store, drive, resource)).config,
+            ),
           );
 
           return {

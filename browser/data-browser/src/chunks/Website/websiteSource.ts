@@ -5,17 +5,12 @@ export type WebsiteFiles = Record<string, string>;
 
 export const HTML_NS = 'http://www.w3.org/1999/xhtml';
 
-/** The attributes of `websiteGuide.md` that name data of the person. */
-export const REFERENCES = [
+/** Every attribute of `websiteGuide.md`. */
+export const REFERENCE_ATTRIBUTES = [
   'data-each',
   'data-resource',
   'data-document',
   'data-file',
-] as const;
-
-/** Every attribute of `websiteGuide.md`. */
-export const REFERENCE_ATTRIBUTES = [
-  ...REFERENCES,
   'data-field',
   'data-sort',
   'data-limit',
@@ -63,18 +58,6 @@ export function websitePages(files: WebsiteFiles): WebsitePageInfo[] {
       title: parseHtml(files[file]).title || pagePath(file),
     }))
     .sort((a, b) => a.path.localeCompare(b.path));
-}
-
-/** The subjects a page or website names, without what is inside a table. */
-export function referencedSubjects(files: WebsiteFiles): string[] {
-  const subjects = Object.keys(files)
-    .filter(file => file.endsWith('.html'))
-    .flatMap(file => allElements(parseHtml(files[file])))
-    .flatMap(element =>
-      REFERENCES.flatMap(name => element.getAttribute(name)?.trim() || []),
-    );
-
-  return [...new Set(subjects)];
 }
 
 /**

@@ -89,8 +89,10 @@ export interface TextTwin {
   place(): void;
   /** Puts the page back as it was. */
   restore(): void;
-  /** What the text was, as a person reads it. */
-  original: string;
+  /** It has lines of its own, which a line break in it makes. */
+  isMultiline: boolean;
+  /** What is typed now; undefined when that is what it was. */
+  changed(): string | undefined;
 }
 
 /**
@@ -107,7 +109,7 @@ export function textTwin(
   host: HTMLElement,
   target: Extract<EditTarget, { kind: 'text' | 'field' }>,
   /** What is edited, when that is not the text on the page. */
-  value?: string,
+  field?: { text: string; isMultiline: boolean },
 ): TextTwin {
   const page = target.element.ownerDocument;
   const input = document.createElement('span');
@@ -124,9 +126,8 @@ export function textTwin(
   // There, a text is a box of its own.
   const alone =
     /flex|grid/.test(blockStyle.display) && block === target.element;
-  const keepsLines = blockStyle.whiteSpace.startsWith('pre');
-  const original =
-    value ?? (keepsLines ? shown : shown.replace(HTML_SPACE, ' '));
+  const keepsLines = /^(?:pre|break-spaces)/.test(blockStyle.whiteSpace);
+  const isMultiline = field?.isMultiline ?? keepsLines;
 
   const range = page.createRange();
 
@@ -243,7 +244,8 @@ export function textTwin(
   // Seen in the cursor alone.
   host.style.caretColor = styleOf(target.element).color;
   editable();
-  input.textContent = original;
+  input.textContent =
+    field?.text ?? (keepsLines ? shown : shown.replace(HTML_SPACE, ' '));
   input.style.outline = 'none';
   input.style.whiteSpace = 'pre-wrap';
 
@@ -288,8 +290,22 @@ export function textTwin(
     else target.element.replaceChildren(...saved);
   };
 
-  if (value !== undefined) show(value);
+  const read = () => {
+    const text = typedText(input);
+
+    return (isMultiline ? text : text.replace(/\s*\n\s*/g, ' ')).trim();
+  };
+
+  const untouched = read();
+
+  const changed = () => {
+    const text = read();
+
+    return text === untouched ? undefined : text;
+  };
+
+  if (field) show(field.text);
   place();
 
-  return { input, show, place, restore, original };
+  return { input, show, place, restore, isMultiline, changed };
 }

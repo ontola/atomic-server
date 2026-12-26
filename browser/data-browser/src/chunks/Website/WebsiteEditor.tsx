@@ -423,24 +423,12 @@ function TextEditor({
   const host = useRef<HTMLDivElement>(null);
   const twin = useRef<TextTwin>(undefined);
   const mounted = useRef(false);
-  const isMultiline = target.kind === 'field' && typeof value === 'string';
 
   const close = (changed: boolean, next = false) => {
     const current = twin.current;
     if (!current) return;
     twin.current = undefined;
-    const text = read(current);
-    onClose(
-      current,
-      changed && text !== current.original ? text : undefined,
-      next,
-    );
-  };
-
-  const read = ({ input }: TextTwin) => {
-    const text = typedText(input);
-
-    return (isMultiline ? text : text.replace(/\s*\n\s*/g, ' ')).trim();
+    onClose(current, changed ? current.changed() : undefined, next);
   };
 
   const start = useEffectEvent(() => {
@@ -449,10 +437,13 @@ function TextEditor({
       target,
       value === undefined
         ? undefined
-        : websiteFieldText(
-            value,
-            target.element.ownerDocument.documentElement.lang || undefined,
-          ),
+        : {
+            text: websiteFieldText(
+              value,
+              target.element.ownerDocument.documentElement.lang || undefined,
+            ),
+            isMultiline: typeof value === 'string',
+          },
     );
     made.input.setAttribute('role', 'textbox');
     made.input.setAttribute('aria-label', labelOf(target));
@@ -498,14 +489,17 @@ function TextEditor({
         const current = twin.current;
         if (!current) return;
         const text = typedText(current.input);
-        current.show(isMultiline ? text : text.replace(/\n/g, ' '));
+        current.show(current.isMultiline ? text : text.replace(/\n/g, ' '));
         current.place();
       }}
       onBlur={() => close(true)}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing) return;
 
-        if (event.key === 'Enter' && !(isMultiline && event.shiftKey)) {
+        if (
+          event.key === 'Enter' &&
+          !(twin.current?.isMultiline && event.shiftKey)
+        ) {
           event.preventDefault();
           close(true, true);
         } else if (event.key === 'Escape') {

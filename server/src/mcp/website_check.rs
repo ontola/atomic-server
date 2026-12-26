@@ -11,12 +11,14 @@
 //! asked anything.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    hash::{DefaultHasher, Hash, Hasher},
     sync::LazyLock,
 };
 
 use atomic_lib::{
-    canonicalize_scheme, class_constraints::effective_constraint, shell::Clock, urls, Resource,
+    canonicalize_scheme, class_constraints::effective_constraint, shell::Clock, trash::is_in_trash,
+    urls, Resource,
 };
 use dom_query::{Document, NodeData};
 use html5ever::{tendril::TendrilSink, tree_builder::TreeBuilderOpts, ParseOpts};
@@ -34,6 +36,10 @@ const MAX_FILES: usize = 60;
 const MAX_BYTES: usize = 1_000_000;
 /// Messages of one kind that are printed. More are counted.
 const MOST_MESSAGES: usize = 40;
+/// How many of those are told apart. Beyond it there are just "more".
+const MOST_COUNTED: usize = 1000;
+/// Columns or options that a message names.
+const MOST_NAMES: usize = 30;
 /// How much of a page is parsed before the clock is read. Elements that lie
 /// deep in each other make the parser slow, and nothing else can stop it.
 const PART: usize = 2048;
@@ -92,27 +98,54 @@ fn valid_file(path: &str) -> Result<(), String> {
     })
 }
 
-/// Messages in the order they were found, each once.
+/// Messages in the order they were found, each once. Only what is printed is
+/// kept: a website can give very many.
 #[derive(Default)]
 struct Messages {
-    seen: BTreeSet<String>,
     shown: Vec<String>,
+    /// The hashes of the others.
+    more: HashSet<u64>,
+    /// There were others than those too.
+    uncounted: bool,
 }
 
 impl Messages {
     fn add(&mut self, file: &str, message: &str) {
         let message = format!("{file}: {message}");
-        if self.seen.insert(message.clone()) && self.shown.len() < MOST_MESSAGES {
+        if self.shown.contains(&message) {
+            return;
+        }
+        if self.shown.len() < MOST_MESSAGES {
             self.shown.push(message);
+            return;
+        }
+        let mut hash = DefaultHasher::new();
+        message.hash(&mut hash);
+        let hash = hash.finish();
+        if self.more.len() < MOST_COUNTED {
+            self.more.insert(hash);
+        } else if !self.more.contains(&hash) {
+            self.uncounted = true;
         }
     }
 
     fn list(mut self) -> Vec<String> {
-        let more = self.seen.len() - self.shown.len();
-        if more > 0 {
-            self.shown.push(format!("and {more} more"));
+        match self.more.len() {
+            0 => {}
+            more if self.uncounted => self.shown.push(format!("and more than {more} more")),
+            more => self.shown.push(format!("and {more} more")),
         }
         self.shown
+    }
+}
+
+/// The first of these names, and how many there are besides.
+fn some_of<'a>(names: impl ExactSizeIterator<Item = &'a str>) -> String {
+    let more = names.len().saturating_sub(MOST_NAMES);
+    let names: Vec<String> = names.take(MOST_NAMES).map(short).collect();
+    match more {
+        0 => names.join(", "),
+        more => format!("{} and {more} more", names.join(", ")),
     }
 }
 
@@ -162,6 +195,26 @@ struct Shown {
     columns: BTreeSet<Use>,
     /// `data-where`, as a column and a value.
     only: Option<(String, String)>,
+    /// `data-sort`, `data-where` and `data-limit` as they are written.
+    options: [Option<String>; 3],
+    /// It is in a part where nothing is filled in, so nothing is said about
+    /// it. What it names has to be readable all the same: a later change can
+    /// bring that part back.
+    left_out: bool,
+}
+
+impl Shown {
+    /// Whether this shows no more than `stored` did.
+    fn is_within(&self, stored: &Shown) -> bool {
+        let names = |shown: &Shown| -> BTreeSet<String> {
+            shown.columns.iter().map(|c| c.column.clone()).collect()
+        };
+        self.kind == stored.kind
+            && self.subject == stored.subject
+            && self.options == stored.options
+            && (self.left_out || !stored.left_out)
+            && names(self).is_subset(&names(stored))
+    }
 }
 
 /// A column that is named, and the element that does.
@@ -194,6 +247,20 @@ fn short(text: &str) -> String {
 fn compact(text: &str) -> String {
     let text: String = text.chars().filter(|c| *c > ' ').take(40).collect();
     text.to_ascii_lowercase()
+}
+
+/// An address, or one in a list, that is a script.
+fn is_script(value: &str) -> bool {
+    value
+        .split(';')
+        .map(compact)
+        .any(|address| address.starts_with("javascript:") || address.starts_with("vbscript:"))
+}
+
+/// Whether an animation of this attribute changes a link or adds a script.
+fn animates_address(attribute: &str) -> bool {
+    let attribute = compact(attribute);
+    attribute.starts_with("on") || matches!(attribute.as_str(), "href" | "xlink:href")
 }
 
 /// Media in the page itself, which is all it may load besides its own styles.
@@ -258,52 +325,209 @@ fn pages(files: &Files) -> String {
     pages.join(" ")
 }
 
-/// What a stylesheet loads: `@import`, and the addresses in `url()` except
-/// media in the text itself and a part of the same page.
-fn css_loads(css: &str) -> Vec<String> {
+/// What a stylesheet loads.
+#[derive(Debug, PartialEq)]
+enum Load {
+    /// An `@import`.
+    Import,
+    /// An `image-set()` with anything but media in the text itself.
+    ImageSet,
+    /// The address in a `url()`, except of media in the text itself and of a
+    /// part of the same page.
+    Address(String),
+}
+
+/// As `cleanCss` in `cleanWebsite.ts`.
+fn css_loads(css: &str) -> Vec<Load> {
+    // Every way to end a line is the same one to a browser.
+    let css = css.replace("\r\n", "\n").replace(['\r', '\u{c}'], "\n");
     let mut loads = Vec::new();
-    let mut rest = css;
-    let starts = |rest: &str, word: &str| {
-        rest.get(..word.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(word))
-    };
+    let mut rest = css.as_str();
     while let Some(c) = rest.chars().next() {
-        if let Some(comment) = rest.strip_prefix("/*") {
-            rest = comment.split_once("*/").map_or("", |(_, after)| after);
-        } else if c == '"' || c == '\'' {
-            rest = after_string(&rest[1..], c).1;
-        } else if c == '\\' {
-            let mut escaped = rest[1..].chars();
-            escaped.next();
-            rest = escaped.as_str();
-        } else if starts(rest, "@import") {
-            loads.push("@import".to_string());
-            rest = rest.split_once(';').map_or("", |(_, after)| after);
-        } else if starts(rest, "url(") {
-            let inside = rest[4..].trim_start();
-            let (address, after) = match inside.chars().next() {
-                Some(quote @ ('"' | '\'')) => after_string(&inside[1..], quote),
-                _ => inside.split_once(')').unwrap_or((inside, "")),
+        let (name, after) = css_name(rest);
+        if let Some(after) = skip_token(rest) {
+            rest = after;
+        } else if name.is_empty() {
+            rest = &rest[c.len_utf8()..];
+        } else if name.eq_ignore_ascii_case("@import") {
+            loads.push(Load::Import);
+            rest = after_end(after, ';');
+        } else if let (true, Some(inside)) = (
+            name.eq_ignore_ascii_case("url") || name.eq_ignore_ascii_case("src"),
+            after.strip_prefix('('),
+        ) {
+            let start = inside.trim_start();
+            let (address, after) = match start.chars().next() {
+                Some(quote @ ('"' | '\'')) => {
+                    let (address, after) = after_string(&start[1..], quote);
+                    (address, after_end(after, ')'))
+                }
+                _ => until_bracket(inside),
             };
+            let address = unescaped(address);
             let address = address.trim();
             if !(is_inline(address) || address.starts_with('#')) {
-                loads.push(address.to_string());
+                loads.push(Load::Address(address.to_string()));
             }
             rest = after;
+        } else if let (true, Some(inside)) = (
+            name.to_ascii_lowercase().ends_with("image-set"),
+            after.strip_prefix('('),
+        ) {
+            rest = after_end(inside, ')');
+            if !is_inline_set(&inside[..inside.len() - rest.len()]) {
+                loads.push(Load::ImageSet);
+            }
         } else {
-            rest = &rest[c.len_utf8()..];
+            rest = after;
         }
     }
     loads
 }
 
-/// The text up to the closing `quote`, and what follows it.
+/// Whether what is between the brackets of an `image-set()` loads nothing.
+fn is_inline_set(set: &str) -> bool {
+    static TYPE: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"(?i)type\([^)]*\)").expect("a valid pattern"));
+    static BARE: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r#"(?i)\b(?:url|src)\(\s*[^"'\s]"#).expect("a valid pattern")
+    });
+    if set.contains('\\') || set.contains("/*") || BARE.is_match(set) {
+        return false;
+    }
+    let set = TYPE.replace_all(set, "");
+    let mut rest = &*set;
+    let mut any = false;
+    while let Some(at) = rest.find(['"', '\'']) {
+        let quote = if rest[at..].starts_with('"') {
+            '"'
+        } else {
+            '\''
+        };
+        let (address, after) = after_string(&rest[at + 1..], quote);
+        if !is_inline(address) {
+            return false;
+        }
+        any = true;
+        rest = after;
+    }
+    any
+}
+
+/// The name at the start of `css` as a browser reads it, with its escapes
+/// written out, and what follows it. Empty when there is none.
+fn css_name(css: &str) -> (String, &str) {
+    let mut name = String::new();
+    let mut rest = css;
+    while let Some(c) = rest.chars().next() {
+        rest = match c {
+            '\\' => match css_escape(&rest[1..]) {
+                Some((c, after)) => {
+                    name.push(c);
+                    after
+                }
+                None => break,
+            },
+            c if c.is_ascii_alphanumeric()
+                || matches!(c, '_' | '-')
+                || !c.is_ascii()
+                || (c == '@' && name.is_empty()) =>
+            {
+                name.push(c);
+                &rest[c.len_utf8()..]
+            }
+            _ => break,
+        };
+    }
+    (name, rest)
+}
+
+/// The character that an escape stands for, from what follows its backslash:
+/// one to six hex digits and at most one space, or any other character.
+fn css_escape(text: &str) -> Option<(char, &str)> {
+    let digits = text.bytes().take(6).take_while(u8::is_ascii_hexdigit);
+    let (digits, after) = text.split_at(digits.count());
+    if digits.is_empty() {
+        let c = text.chars().next().filter(|c| *c != '\n')?;
+        return Some((c, &text[c.len_utf8()..]));
+    }
+    let code = u32::from_str_radix(digits, 16)
+        .ok()
+        .filter(|code| *code > 0);
+    let c = code.and_then(char::from_u32).unwrap_or('\u{fffd}');
+    let space = after.strip_prefix([' ', '\t', '\n']);
+    Some((c, space.unwrap_or(after)))
+}
+
+fn unescaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some((before, after)) = rest.split_once('\\') {
+        out.push_str(before);
+        rest = match css_escape(after) {
+            Some((c, after)) => {
+                out.push(c);
+                after
+            }
+            None => after,
+        };
+    }
+    out + rest
+}
+
+/// What follows a comment or a string at the start of `css`.
+fn skip_token(css: &str) -> Option<&str> {
+    if let Some(comment) = css.strip_prefix("/*") {
+        return Some(comment.split_once("*/").map_or("", |(_, after)| after));
+    }
+    let quote = css.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+    Some(after_string(&css[1..], quote).1)
+}
+
+/// What follows `end`, outside strings and brackets.
+fn after_end(css: &str, end: char) -> &str {
+    let mut depth = 0;
+    let mut rest = css;
+    while let Some(c) = rest.chars().next() {
+        if let Some(after) = skip_token(rest) {
+            rest = after;
+            continue;
+        }
+        rest = &rest[c.len_utf8()..];
+        match c {
+            c if c == end && depth == 0 => return rest,
+            '\\' => rest = rest.chars().next().map_or("", |c| &rest[c.len_utf8()..]),
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+    }
+    rest
+}
+
+/// An address without quotes, up to the first bracket, and what follows it.
+fn until_bracket(text: &str) -> (&str, &str) {
+    let mut escaped = false;
+    for (at, c) in text.char_indices() {
+        match c {
+            _ if escaped => escaped = false,
+            '\\' => escaped = true,
+            ')' => return (&text[..at], &text[at + 1..]),
+            _ => {}
+        }
+    }
+    (text, "")
+}
+
+/// The text up to the closing `quote` or the end of the line, and what
+/// follows it.
 fn after_string(text: &str, quote: char) -> (&str, &str) {
     let mut escaped = false;
     for (at, c) in text.char_indices() {
         match c {
             _ if escaped => escaped = false,
             '\\' => escaped = true,
+            '\n' => return (&text[..at], &text[at..]),
             c if c == quote => return (&text[..at], &text[at + 1..]),
             _ => {}
         }
@@ -375,6 +599,18 @@ fn parse(html: &str, clock: &Clock) -> Result<Document, String> {
     Ok(parser.finish())
 }
 
+/// Where an element is, for what becomes of it (`replacedElements` in
+/// `cleanWebsite.ts`).
+#[derive(Clone, Copy, PartialEq)]
+enum Place {
+    Page,
+    /// In a link that is filled in: it is on the page, with nothing filled in.
+    Link,
+    /// In something that is removed, or that gives way to a value or a text.
+    /// Nothing is said about it.
+    Gone,
+}
+
 /// What is read from the files, without the store.
 struct Reader<'a> {
     files: &'a Files,
@@ -400,9 +636,10 @@ impl Reader<'_> {
         let page = parse(html, self.clock)?;
         let mut ids = BTreeSet::new();
         let mut has_title = false;
-        // Every node, with the element of `shown` whose fields it can show.
-        let mut todo = vec![(page.root(), None::<usize>)];
-        while let Some((node, scope)) = todo.pop() {
+        // Every node, with the element of `shown` whose fields it can show,
+        // and where it is.
+        let mut todo = vec![(page.root(), None::<usize>, Place::Page)];
+        while let Some((node, scope, mut place)) = todo.pop() {
             if self.clock.late() {
                 on_time(self.clock)?;
             }
@@ -415,7 +652,7 @@ impl Reader<'_> {
                 _ => None,
             });
             let Some((name, is_html, template)) = element.flatten() else {
-                todo.extend(node.children_it(true).map(|child| (child, scope)));
+                todo.extend(node.children_it(true).map(|child| (child, scope, place)));
                 continue;
             };
             let attributes: Vec<(String, String)> = node
@@ -435,16 +672,36 @@ impl Reader<'_> {
                 format!("<{name} {attribute}=\"{value}\">")
             };
 
-            if let Some(instead) = removed_element(&name) {
+            if place == Place::Gone {
+                // Said about what it is in.
+            } else if let Some(instead) = removed_element(&name) {
                 self.warn(&format!("<{name}> is removed. {instead}"));
-                continue;
-            }
-            if name == "meta" && get("http-equiv").is_some() {
+                place = Place::Gone;
+            } else if name == "meta" && get("http-equiv").is_some() {
                 self.warn(&format!("{} is removed.", with("http-equiv")));
-                continue;
-            }
-            if name == "template" && get("data-each").is_none() {
+                place = Place::Gone;
+            } else if get("attributename").is_some_and(animates_address) {
+                self.warn(&format!(
+                    "<{name}> is removed: it changes an address or adds a script."
+                ));
+                place = Place::Gone;
+            } else if place == Place::Page && name == "template" && get("data-each").is_none() {
                 self.warn("a <template> without data-each is removed, with all that is in it.");
+                place = Place::Gone;
+            }
+            let contents = template.and_then(|id| page.tree.get(&id));
+            if place != Place::Page {
+                for (attribute, kind) in KINDS {
+                    if let Some(subject) = get(attribute) {
+                        let mut shown = self.shows(kind, subject, with(attribute), &get);
+                        shown.left_out = true;
+                        self.shown.push(shown);
+                    }
+                }
+            }
+            if place == Place::Gone {
+                let inside = node.children_it(true).chain(contents);
+                todo.extend(inside.map(|child| (child, None, place)));
                 continue;
             }
             if let Some(id) = get("id") {
@@ -459,8 +716,14 @@ impl Reader<'_> {
             for (attribute, value) in &attributes {
                 self.attribute(&name, is_html, attribute, value, get("rel"));
             }
-            if name == "img" && get("alt").is_none() && get("data-field").is_none() {
+            if name == "img" && get("alt").is_none() {
                 self.warn("an <img> has no alt. Say in alt=\"…\" what is in the picture, for people who cannot see it, or write alt=\"\" when it only decorates.");
+            }
+
+            if place == Place::Link {
+                let inside = node.children_it(true).chain(contents);
+                todo.extend(inside.map(|child| (child, None, place)));
+                continue;
             }
 
             let mut inner = scope;
@@ -475,14 +738,7 @@ impl Reader<'_> {
                 if kind == Kind::File && name != "img" {
                     self.error(&format!("{element}: data-file goes on an <img>."));
                 }
-                let mut shown = Shown {
-                    file: self.file.to_string(),
-                    element,
-                    kind,
-                    subject: subject.to_string(),
-                    columns: BTreeSet::new(),
-                    only: None,
-                };
+                let mut shown = self.shows(kind, subject, element, &get);
                 if kind == Kind::Each {
                     self.options(&mut shown, &get);
                 }
@@ -504,20 +760,40 @@ impl Reader<'_> {
                     }
                 }
             }
-            // What is in these gives way to the value or the text.
-            if get("data-field").is_some() || get("data-document").is_some() {
-                continue;
-            }
-
-            todo.extend(node.children_it(true).map(|child| (child, inner)));
-            if let Some(contents) = template.and_then(|id| page.tree.get(&id)) {
-                todo.push((contents, inner));
-            }
+            let is_field = get("data-field").is_some();
+            let place = match name.as_str() {
+                "template" => Place::Page,
+                "a" if is_field => Place::Link,
+                _ if is_field || get("data-document").is_some() => Place::Gone,
+                _ => Place::Page,
+            };
+            let inside = node.children_it(true).chain(contents);
+            todo.extend(inside.map(|child| (child, inner, place)));
         }
         if !has_title {
             self.warn("the page has no <title>. It is what a browser tab, a search engine and a shared link show.");
         }
         Ok(ids)
+    }
+
+    fn shows<'a>(
+        &self,
+        kind: Kind,
+        subject: &str,
+        element: String,
+        get: &impl Fn(&str) -> Option<&'a str>,
+    ) -> Shown {
+        Shown {
+            file: self.file.to_string(),
+            element,
+            kind,
+            subject: subject.to_string(),
+            columns: BTreeSet::new(),
+            only: None,
+            options: ["data-sort", "data-where", "data-limit"]
+                .map(|name| get(name).map(Into::into)),
+            left_out: false,
+        }
     }
 
     /// `data-sort`, `data-where` and `data-limit`.
@@ -564,13 +840,11 @@ impl Reader<'_> {
         value: &str,
         rel: Option<&str>,
     ) {
-        let start = compact(value);
         let shown = format!("<{element} {name}=\"{}\">", short(value));
-        if name.starts_with("on")
-            || start.starts_with("javascript:")
-            || start.starts_with("vbscript:")
-        {
+        if name.starts_with("on") || is_script(value) {
             self.warn(&format!("{name} on <{element}> is removed. {NO_SCRIPTS}"));
+        } else if name == "name" && element == "img" {
+            self.warn("name on <img> is removed: a picture needs none.");
         } else if NEVER.contains(&name) {
             self.warn(&format!(
                 "{name} on <{element}> is removed: a page loads and sends nothing."
@@ -590,10 +864,12 @@ impl Reader<'_> {
 
     fn css(&mut self, css: &str) {
         for load in css_loads(css) {
-            if load == "@import" {
-                self.warn("@import in the CSS is removed. Put the styles in a file of the website, and link it from every page.");
-            } else {
-                self.loads(&load, &format!("url({}) in the CSS", short(&load)));
+            match load {
+                Load::Import => self.warn("@import in the CSS is removed. Put the styles in a file of the website, and link it from every page."),
+                Load::ImageSet => self.warn("an image-set() in the CSS that loads a file is removed. For a picture from the drive, use <img data-file=\"FILE\">."),
+                Load::Address(address) => {
+                    self.loads(&address, &format!("url({}) in the CSS", short(&address)));
+                }
             }
         }
     }
@@ -688,6 +964,9 @@ fn read(files: &Files, clock: &Clock) -> Result<(Found, Vec<Shown>), String> {
         id,
     } in &parts
     {
+        if clock.late() {
+            on_time(clock)?;
+        }
         if ids.get(to.as_str()).is_some_and(|ids| !ids.contains(id)) {
             found.warnings.add(file, &format!("{element} leads to a part of the page that is not there: nothing in {to} has id=\"{}\".", short(id)));
         }
@@ -726,8 +1005,9 @@ impl Known {
 
     /// By the name it shows, its shortname or its subject.
     fn column(&self, wanted: &str) -> Option<&Column> {
-        let is = |name: &str| name.to_lowercase() == wanted.to_lowercase();
         let subject = canonicalize_scheme(wanted);
+        let wanted = wanted.to_lowercase();
+        let is = |name: &str| name.to_lowercase() == wanted;
         let columns = &self.columns;
         columns
             .iter()
@@ -739,6 +1019,13 @@ impl Known {
                     .find(|c| canonicalize_scheme(&c.subject) == subject)
             })
     }
+}
+
+/// Why something cannot be shown.
+enum Wrong {
+    /// This connection cannot read what is named, or it names nothing.
+    Unreadable(String),
+    Other(String),
 }
 
 /// As `snapshotWebsiteImage` in `websiteMedia.ts`.
@@ -772,10 +1059,36 @@ fn name_of(resource: &Resource) -> Option<String> {
 impl AppHost<'_> {
     /// Checks a website with these files, by what this connection may read.
     pub(super) async fn check_website(&self, files: &Files, clock: &Clock) -> Result<Json, String> {
+        self.check_files(files, None, clock).await
+    }
+
+    /// Checks files that take the place of the `stored` ones. Refuses them
+    /// when they name something this connection cannot read: a person
+    /// publishes them later, with rights of their own. What the stored files
+    /// show already may stay.
+    pub(super) async fn check_to_save(
+        &self,
+        files: &Files,
+        stored: &Files,
+        clock: &Clock,
+    ) -> Result<Json, String> {
+        let (_, stored) = read(stored, clock)?;
+        self.check_files(files, Some(&stored), clock).await
+    }
+
+    async fn check_files(
+        &self,
+        files: &Files,
+        stored: Option<&[Shown]>,
+        clock: &Clock,
+    ) -> Result<Json, String> {
         let (mut found, shown) = read(files, clock)?;
-        let mut known: HashMap<(String, bool), Result<Known, String>> = HashMap::new();
+        let mut known: HashMap<(String, bool), Result<Known, Wrong>> = HashMap::new();
         for each in &shown {
             on_time(clock)?;
+            if each.left_out && stored.is_none() {
+                continue;
+            }
             // A table shows its rows, or itself with data-resource.
             let key = (each.subject.clone(), each.kind == Kind::Each);
             if !known.contains_key(&key) {
@@ -783,16 +1096,27 @@ impl AppHost<'_> {
                 known.insert(key.clone(), looked_up);
             }
             match &known[&key] {
-                Err(why) => found
+                Err(Wrong::Unreadable(why))
+                    if stored
+                        .is_some_and(|stored| !stored.iter().any(|was| each.is_within(was))) =>
+                {
+                    let named: String = each.subject.chars().take(200).collect();
+                    return Err(format!(
+                        "nothing was saved. {} names \"{}\", which this connection cannot read, so it cannot put that on a website: {why}",
+                        each.file, named
+                    ));
+                }
+                _ if each.left_out => {}
+                Err(Wrong::Unreadable(why) | Wrong::Other(why)) => found
                     .errors
                     .add(&each.file, &format!("{}: {why}", each.element)),
-                Ok(it) => check_shown(each, it, &mut found),
+                Ok(it) => check_shown(each, it, &mut found, clock)?,
             }
         }
         Ok(found.report())
     }
 
-    async fn look_up(&self, subject: &str, kind: Kind) -> Result<Known, String> {
+    async fn look_up(&self, subject: &str, kind: Kind) -> Result<Known, Wrong> {
         if !is_subject(subject) {
             let (what, class) = match kind {
                 Kind::Each => ("a table", "table"),
@@ -800,13 +1124,18 @@ impl AppHost<'_> {
                 Kind::File => ("a file", "file"),
                 Kind::Resource => ("a row", "NAME"),
             };
-            return Err(format!(
+            return Err(Wrong::Unreadable(format!(
                 "that is not a subject. It takes the subject of {what}, which this prints: query --class {class}"
-            ));
+            )));
         }
         let resource = self.read(subject).await.map_err(|_| {
-            "that does not exist on this server, or this connection may not read it. List what is there with ls, search or query.".to_string()
+            Wrong::Unreadable("that does not exist on this server, or this connection may not read it. List what is there with ls, search or query.".into())
         })?;
+        if is_in_trash(&self.appstate.store, &resource) {
+            return Err(Wrong::Other(
+                "it is in the Trash. Restore it, or take it off the page.".into(),
+            ));
+        }
         let (columns, listed) = match kind {
             Kind::Each => {
                 let class = resource.get(urls::CLASSTYPE_PROP).map(|c| c.to_string());
@@ -815,7 +1144,9 @@ impl AppHost<'_> {
                     // Said by `check_shown`.
                     (false, _) => (vec![], 0),
                     (true, Err(_)) => {
-                        return Err("that table does not say what its rows are.".into())
+                        return Err(Wrong::Other(
+                            "that table does not say what its rows are.".into(),
+                        ))
                     }
                 }
             }
@@ -903,7 +1234,7 @@ impl AppHost<'_> {
     }
 }
 
-fn check_shown(each: &Shown, it: &Known, found: &mut Found) {
+fn check_shown(each: &Shown, it: &Known, found: &mut Found, clock: &Clock) -> Result<(), String> {
     let (element, called) = (&each.element, it.called());
     let mut error = |message: &str| found.errors.add(&each.file, message);
     let classes = it.resource.class_subjects();
@@ -920,24 +1251,27 @@ fn check_shown(each: &Shown, it: &Known, found: &mut Found) {
         _ => "",
     };
     if !wrong.is_empty() {
-        return error(&format!("{element}: {called} {wrong}."));
+        error(&format!("{element}: {called} {wrong}."));
+        return Ok(());
     }
 
     for used in &each.columns {
+        // Each one is compared with every column.
+        on_time(clock)?;
         match it.column(&used.column) {
             None => {
                 let listed = it.columns.iter().take(it.listed);
-                let listed: Vec<&str> = listed.map(|column| column.name.as_str()).collect();
+                let listed = some_of(listed.map(|column| column.name.as_str()));
                 error(&format!(
                     "{}: there is no column \"{}\" in {called}. Its columns are: {}.",
                     used.element,
                     short(&used.column),
-                    listed.join(", ")
+                    listed
                 ));
             }
             Some(column) if used.picture && !column.holds_files => error(&format!(
                 "{}: the column \"{}\" in {called} does not hold files, so it cannot be the picture of an <img>.",
-                used.element, column.name
+                used.element, short(&column.name)
             )),
             Some(_) => {}
         }
@@ -945,22 +1279,38 @@ fn check_shown(each: &Shown, it: &Known, found: &mut Found) {
 
     // A value that is no option of a select column shows no rows at all.
     let Some((column, value)) = &each.only else {
-        return;
+        return Ok(());
     };
     let options = it.column(column).map(|column| column.options.as_slice());
     let options = options.unwrap_or_default();
-    let is_value = |(name, subject): &(String, String)| {
-        name.to_lowercase() == value.to_lowercase() || subject == value
-    };
-    if !options.is_empty() && !options.iter().any(is_value) {
-        let names: Vec<&str> = options.iter().map(|(name, _)| name.as_str()).collect();
+    let wanted = value.to_lowercase();
+    for (name, subject) in options {
+        if clock.late() {
+            on_time(clock)?;
+        }
+        if name.to_lowercase() == wanted || subject == value {
+            return Ok(());
+        }
+    }
+    if !options.is_empty() {
         error(&format!(
             "data-where=\"{}={}\" shows no rows: that column has no such option. The options are: {}.",
             short(column),
             short(value),
-            names.join(", ")
+            some_of(options.iter().map(|(name, _)| name.as_str()))
         ));
     }
+    Ok(())
+}
+
+/// What is wrong with files that show nothing of a drive, by level.
+#[cfg(test)]
+pub(super) fn problems(files: &Files) -> Vec<(&'static str, String)> {
+    let (found, _) = read(files, &Clock::unlimited()).unwrap();
+    let of = |level, messages: Messages| messages.list().into_iter().map(move |m| (level, m));
+    of("error", found.errors)
+        .chain(of("warning", found.warnings))
+        .collect()
 }
 
 #[cfg(test)]
@@ -1080,6 +1430,10 @@ mod tests {
             ("<a href='#nope'>x</a>", "id=\"nope\""),
             ("<a href='/about/#nope'>x</a>", "about/index.html"),
             ("<img src='data:image/gif;base64,R0lGOD'>", "no alt"),
+            (
+                "<p data-resource=atomic:x><img data-field=Photo></p>",
+                "no alt",
+            ),
         ] {
             let (errors, warnings) = home(body);
             assert!(errors.is_empty(), "{body}: {errors:?}");
@@ -1100,13 +1454,219 @@ mod tests {
     fn css_is_read_as_css() {
         assert_eq!(
             css_loads("/* url(a) @import */ a::after { content: 'url(b)' } b { background: url( 'c)d' ), url(#e), url(é.png) }"),
-            ["c)d", "é.png"]
+            [Load::Address("c)d".into()), Load::Address("é.png".into())]
         );
         for unfinished in [
-            "url(", "url('", "/*", "'", "\\", "\\é", "@import", "é", "ur",
+            "url(", "url('", "/*", "'", "\\", "\\é", "\\\n", "@import", "@", "é", "ur",
         ] {
             css_loads(unfinished);
         }
+    }
+
+    /// An escape is a backslash with one to six hex digits and one space, or
+    /// with any other character.
+    #[test]
+    fn names_in_css_may_be_escaped() {
+        for css in [
+            r"u\72l(x)",
+            r"\75 rl(x)",
+            r"\000075rl(x)",
+            r"\75\72\6c(x)",
+            r"U\52 L( 'x' )",
+            r"ur\l(x)",
+            r"url(\78)",
+            r"url('\78 ')",
+            "u\\72\r\nl(x)",
+            "a { b: url(x",
+            "'\nurl(x)",
+        ] {
+            assert_eq!(css_loads(css), [Load::Address("x".into())], "{css}");
+        }
+        for css in [r"@\69mport 'x;y';", r"@\49 MPORT url(x);", "@import"] {
+            assert_eq!(css_loads(css), [Load::Import], "{css}");
+        }
+        for css in [
+            r"curl(x)",
+            r"\75  rl(x)",
+            r"'\75rl(x)'",
+            r"\0url(x)",
+            "url (x)",
+        ] {
+            assert_eq!(css_loads(css), [], "{css}");
+        }
+    }
+
+    #[test]
+    fn a_set_of_pictures_holds_them_itself() {
+        let inline = "'data:image/png;base64,x'";
+        for css in [
+            format!("image-set({inline} 1x, url({inline}) 2x type('image/png'))"),
+            format!("a {{ b: -webkit-image-set({inline} 1x) }}"),
+        ] {
+            assert_eq!(css_loads(&css), [], "{css}");
+        }
+        for css in [
+            format!("image-set({inline} 1x, 'x.png' 2x)"),
+            format!("image-set({inline} 1x, url(x.png) 2x)"),
+            "image-set(".into(),
+            r"imag\65-set('x')".into(),
+        ] {
+            assert_eq!(css_loads(&css), [Load::ImageSet], "{css}");
+        }
+    }
+
+    /// However much is wrong, little is kept of it.
+    #[test]
+    fn only_the_messages_that_are_printed_are_kept() {
+        for (wrong, last) in [
+            (40, "index.html: 39"),
+            (50, "and 10 more"),
+            (1040, "and 1000 more"),
+            (5000, "and more than 1000 more"),
+        ] {
+            let mut messages = Messages::default();
+            for i in (0..wrong).chain(0..wrong) {
+                messages.add("index.html", &i.to_string());
+            }
+            assert_eq!(messages.shown.len(), MOST_MESSAGES);
+            assert!(messages.more.len() <= MOST_COUNTED);
+            assert_eq!(messages.list().last().unwrap(), last);
+        }
+    }
+
+    /// A table with this many columns and options.
+    fn wide(many: usize) -> Known {
+        let mut resource = Resource::new("atomic:t".into());
+        resource
+            .set_unsafe(
+                urls::IS_A.into(),
+                atomic_lib::Value::ResourceArray(vec![urls::TABLE.into()]),
+            )
+            .unwrap();
+        let options = (0..many).map(|i| (format!("o{i}"), format!("atomic:o{i}")));
+        let options: Vec<_> = options.collect();
+        let columns = (0..many).map(|i| Column {
+            subject: format!("atomic:c{i}"),
+            name: format!("c{i}"),
+            shortname: format!("c{i}"),
+            holds_files: false,
+            options: if i == 0 { options.clone() } else { vec![] },
+        });
+        Known {
+            resource,
+            columns: columns.collect(),
+            listed: many,
+        }
+    }
+
+    fn shown(body: &str) -> Vec<Shown> {
+        let files = site(&[("index.html", body)]);
+        read(&files, &Clock::unlimited()).unwrap().1
+    }
+
+    #[test]
+    fn a_message_names_some_columns_and_options() {
+        let shown =
+            shown("<template data-each=atomic:t data-sort=nope data-where=c0=nope></template>");
+        let mut found = Found::default();
+        check_shown(&shown[0], &wide(100), &mut found, &Clock::unlimited()).unwrap();
+        let errors = found.errors.list();
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        for (error, name) in errors.iter().zip(["c", "o"]) {
+            assert!(
+                error.ends_with(&format!("{name}28, {name}29 and 70 more.")),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn looking_for_columns_ends_in_time() {
+        let fields: String = (0..5000)
+            .map(|i| format!("<b data-field=x{i}></b>"))
+            .collect();
+        let shown = shown(&format!("<template data-each=atomic:t>{fields}</template>"));
+        let (table, now) = (wide(5000), atomic_lib::utils::now);
+        let start = std::time::Instant::now();
+        let clock = Clock::until(now, now() + 100);
+        let ran = check_shown(&shown[0], &table, &mut Found::default(), &clock);
+        assert!(ran.unwrap_err().contains("did not finish"));
+        assert!(start.elapsed().as_secs() < 3, "{:?}", start.elapsed());
+    }
+
+    /// Parts that are not on the page are read for what they name only.
+    #[test]
+    fn what_is_replaced_or_removed_still_names_things() {
+        let body = "<div data-resource=atomic:r><p data-field=Name><img src=/x.png><a href=/x/ data-resource=atomic:a data-field=B>x</a></p></div>\
+            <article data-document=atomic:d><img data-file=atomic:f></article>\
+            <form><template data-each=atomic:t data-limit=x></template></form>\
+            <template><i data-resource=atomic:i></i></template>";
+        let files = site(&[("index.html", &page(body)), ("style.css", "")]);
+        let (found, shown) = read(&files, &Clock::unlimited()).unwrap();
+        assert_eq!(found.errors.list(), [""; 0]);
+        assert_eq!(found.warnings.list().len(), 2);
+        let mut named: Vec<(&str, bool)> = shown
+            .iter()
+            .map(|shown| (shown.subject.as_str(), shown.left_out))
+            .collect();
+        named.sort_unstable();
+        assert_eq!(
+            named,
+            [
+                ("atomic:a", true),
+                ("atomic:d", false),
+                ("atomic:f", true),
+                ("atomic:i", true),
+                ("atomic:r", false),
+                ("atomic:t", true),
+            ]
+        );
+    }
+
+    /// A link that is filled in keeps what is in it.
+    #[test]
+    fn what_is_in_a_filled_in_link_stays_on_the_page() {
+        let body = "<p data-resource=atomic:r><a data-field=Site><b data-field=Nope>x</b>\
+            <img src=/x.png data-file=atomic:f><script></script></a></p>";
+        let files = site(&[("index.html", &page(body)), ("style.css", "")]);
+        let (found, shown) = read(&files, &Clock::unlimited()).unwrap();
+        one(&found.errors.list(), "/x.png");
+        assert_eq!(found.warnings.list().len(), 2, "no alt, and a script");
+        let columns: Vec<&str> = shown[0].columns.iter().map(|u| &*u.column).collect();
+        assert_eq!(columns, ["Site"]);
+        assert_eq!(shown.len(), 2);
+        assert!(shown[1].left_out);
+    }
+
+    #[test]
+    fn a_reference_is_unchanged_when_it_shows_no_more() {
+        let stored =
+            "<template data-each=atomic:t data-limit=3><i data-field=A></i><i data-field=B></i></template>";
+        for (body, same) in [
+            (stored, true),
+            (
+                "<template data-limit=3 class=x data-each=atomic:t><b data-field=B></b></template>",
+                true,
+            ),
+            (
+                "<form><template data-limit=3 data-each=atomic:t></template></form>",
+                true,
+            ),
+            (
+                "<template data-each=atomic:t data-limit=3><i data-field=C></i></template>",
+                false,
+            ),
+            ("<template data-each=atomic:t></template>", false),
+            (
+                "<template data-each=atomic:u data-limit=3></template>",
+                false,
+            ),
+            ("<p data-resource=atomic:t></p>", false),
+        ] {
+            assert_eq!(shown(body)[0].is_within(&shown(stored)[0]), same, "{body}");
+        }
+        let hidden = &shown(&format!("<form>{stored}</form>"))[0];
+        assert!(!shown(stored)[0].is_within(hidden));
     }
 
     #[test]
@@ -1114,7 +1674,7 @@ mod tests {
         let body = "<b data-field=Lost></b>\
             <template data-each=atomic:t data-sort=-Date data-where='Status = Open' data-limit=x>\
               <li data-field=Name><i data-field=Replaced></i></li>\
-              <div data-resource=atomic:r><img data-field=Photo></div>\
+              <div data-resource=atomic:r><img alt='' data-field=Photo></div>\
             </template>\
             <p data-resource=atomic:s data-field=Own></p>\
             <ul data-each=atomic:u></ul>";
@@ -1208,14 +1768,4 @@ mod tests {
             assert!(took.as_secs() < 10, "{piece:?} {took:?}");
         }
     }
-}
-
-/// What is wrong with files that show nothing of a drive, by level.
-#[cfg(test)]
-pub(super) fn problems(files: &Files) -> Vec<(&'static str, String)> {
-    let (found, _) = read(files, &Clock::unlimited()).unwrap();
-    let of = |level, messages: Messages| messages.list().into_iter().map(move |m| (level, m));
-    of("error", found.errors)
-        .chain(of("warning", found.warnings))
-        .collect()
 }

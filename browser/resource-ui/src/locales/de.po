@@ -1179,6 +1179,7 @@ msgstr "Ordner"
 msgid "ChatRoom"
 msgstr "Chatraum"
 
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
@@ -1910,6 +1911,7 @@ msgid "Press Enter to edit. Tab and Shift+Tab move between cells. Escape cancels
 msgstr "Mit der Eingabetaste bearbeiten. Tab und Umschalt+Tab wechseln die Zelle. Escape bricht die Bearbeitung ab."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/views/Drive/DriveHome.tsx
@@ -8532,6 +8534,7 @@ msgid "Unpublish"
 msgstr "Veröffentlichung aufheben"
 
 #: ../data-browser/src/chunks/FormBuilder/PublishToggle.tsx
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Publish"
 msgstr "Veröffentlichen"
@@ -19151,6 +19154,7 @@ msgstr "Mit einem Cloud Server bleibt deine Website online, auch wenn dein Lapto
 #: ../data-browser/src/chunks/Website/starterWebsite.ts
 msgid "Click Edit to change this text."
 msgstr "Klicke auf Bearbeiten, um diesen Text zu ändern."
+
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Could not load all tasks"
 msgstr "Nicht alle Aufgaben konnten geladen werden"
@@ -19167,3 +19171,39 @@ msgstr "Sie konnten nicht vom Server gelesen werden. Prüfe deine Verbindung und
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Zu diesem Laufwerk wechseln"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "What is on this website"
+msgstr "Was auf dieser Website steht"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "From another or an unknown drive"
+msgstr "Aus einem anderen oder unbekannten Laufwerk"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "From this drive"
+msgstr "Aus diesem Laufwerk"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Anyone with the link to your website can then read what it shows of these:"
+msgstr "Jeder mit dem Link zu deiner Website kann dann lesen, was sie davon zeigt:"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "This becomes public"
+msgstr "Das wird öffentlich"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "A picture in this document"
+msgstr "Ein Bild in diesem Dokument"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Picture"
+msgstr "Bild"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Only the name"
+msgstr "Nur der Name"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Some of its fields"
+msgstr "Einige Felder davon"

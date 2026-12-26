@@ -29,8 +29,24 @@ That way the page in the app, where the person edits, is exactly what gets publi
 
 ## Checks
 
-Errors (the website is broken): no `index.html`, a link to a page that does not exist, a reference to something that cannot be read or that is no table, an unknown column, a missing file.
+Errors (the website is broken): no `index.html`, a link to a page that does not exist, a reference to something that cannot be read, that is in the Trash or that is no table, an unknown column, a missing file. A row of a `data-each` that was deleted or is in the Trash is left out; one that cannot be read for another reason is an error, so that no half table goes online.
 Warnings: something that was removed, a picture without `alt`, a page without a title. In the app also: a page wider than a 390 pixel screen.
+Nothing is said about what gives way to a value or a document (the content of `data-field`, except on an `<a>`, and of `data-document`).
+
+## What becomes public
+
+The build records what it shows of the drive (`shown`): tables, resources, documents, files, and things of which only the name is shown because something links to them. A version keeps that list, without titles, in `metadata.shown`.
+
+**Publish** is one click, except when something that the version online does not show yet
+
+- is not in the drive of the website, or that cannot be told, or
+- is on a website that someone other than the signed-in person made or last changed (the creator, and the verified signer of `lastCommit`), or that cannot be told. An agent signs as itself and may refer to things it cannot read.
+
+Then a dialog lists those things first, and publishes exactly the draft that was listed (`websiteShown.ts`). The comparison is per thing: another field of a resource that is online already is not asked about.
+
+## When it is online
+
+A published website is served while its drive is hosted on the server, its resource exists and neither that nor a folder around it is in the Trash (`website_is_online` in `lib/src/db/website.rs`). Restoring it brings it online again. Once it is destroyed nothing is served, so there is nothing to unpublish.
 
 ## The page in the app
 

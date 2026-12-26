@@ -7,6 +7,9 @@ import {
   dataBrowser,
   Datatype,
   getEffectiveConstraint,
+  isNotAvailableLocally,
+  isNotFound,
+  isTransportError,
   localizeText,
   server,
   StoreEvents,
@@ -36,9 +39,27 @@ import { calendarDateToLocalDate } from '@tomic/ui/helpers/dates/calendarDate';
 export interface WebsiteSources {
   /** Every resource that was read, with a fingerprint of what was in it. */
   resources: Map<string, string>;
+  /**
+   * What those are in, up to the drive, with the place of each: something can
+   * go to the Trash together with the folder it is in.
+   */
+  parents: Map<string, string>;
   /** Tables whose rows are shown: a new row counts as a change. */
   tables: Set<string>;
 }
+
+/** Something of the drive that a website shows, and so makes public. */
+export interface ShownItem {
+  subject: string;
+  /** `name`: only what it is called, where something links to it. */
+  kind: 'table' | 'resource' | 'document' | 'file' | 'name';
+  title: string;
+  /** The document that a picture is in. Such a picture has no place itself. */
+  document?: string;
+}
+
+/** It was deleted or is in the Trash: reading it again does not help. */
+export class WebsiteGoneError extends Error {}
 
 /** A column of a table, or a property of any other resource. */
 export interface WebsiteColumn {
@@ -76,23 +97,118 @@ function fingerprint(resource: Resource): string {
   return JSON.stringify([values, text]);
 }
 
+const parentOf = (resource: Resource): string =>
+  String(resource.get(core.properties.parent) ?? '');
+
+/** What decides whether something in `resource` is in the Trash. */
+const placeOf = (resource: Resource): string =>
+  `${parentOf(resource)} ${resource.get(dataBrowser.properties.trashFolder) ?? ''}`;
+
+/** Words of the drive itself, such as the options of a column. */
+const SCHEMA: ReadonlySet<string> = new Set([
+  dataBrowser.classes.tag,
+  core.classes.class,
+  core.classes.property,
+  core.classes.datatype,
+  core.classes.ontology,
+]);
+
+const isSchema = (resource: Resource): boolean =>
+  resource.getClasses().length > 0 &&
+  resource.getClasses().every(subject => SCHEMA.has(subject));
+
+/**
+ * The drive that something in `parent` belongs to. Reads all there is in
+ * between, because a stored `drive` stays behind when a folder moves.
+ * Undefined when that cannot be told.
+ */
+export async function driveAbove(
+  store: Store,
+  parent: string,
+  onRead?: (resource: Resource) => void,
+): Promise<string | undefined> {
+  const seen = new Set<string>();
+  let next = parent;
+
+  while (next && !seen.has(next)) {
+    seen.add(next);
+    const resource = await store.getResource(next);
+
+    if (resource.error || resource.loading) {
+      // It may well be in the Trash: that is not known yet.
+      if (
+        isTransportError(resource.error) &&
+        !isNotAvailableLocally(resource.error)
+      )
+        throw resource.error;
+
+      return undefined;
+    }
+
+    onRead?.(resource);
+    if (
+      resource.hasClasses(server.classes.drive) ||
+      sameSubject(resource.subject, store.getDrive() ?? '')
+    )
+      return resource.subject;
+    next = parentOf(resource);
+  }
+
+  return undefined;
+}
+
 export type WebsiteReader = ReturnType<typeof websiteReader>;
 
 /** Reads the data of one build from the store, each thing once. */
 export function websiteReader(store: Store) {
-  const sources: WebsiteSources = { resources: new Map(), tables: new Set() };
+  const sources: WebsiteSources = {
+    resources: new Map(),
+    parents: new Map(),
+    tables: new Set(),
+  };
   const columnsOf = new Map<string, Promise<WebsiteColumns>>();
+  const drives = new Map<string, Promise<string | undefined>>();
 
-  /** Throws when it cannot be read. */
-  const read = async (subject: string): Promise<Resource> => {
+  /** Throws when it cannot be read. For columns and the like: see `read`. */
+  const load = async (subject: string): Promise<Resource> => {
     const key = store.normalizeSubject(subject);
     // Also when that fails: it may arrive later.
     if (!sources.resources.has(key)) sources.resources.set(key, '');
     const resource = await store.getResource(subject);
 
+    if (store.isDestroyed(subject) || isNotFound(resource.error))
+      throw new WebsiteGoneError(
+        'It does not exist any more. Take it off the page.',
+      );
     if (resource.error || resource.loading)
       throw resource.error ?? new Error('It is still loading.');
     sources.resources.set(key, fingerprint(resource));
+
+    return resource;
+  };
+
+  /** What a page shows: also throws when it is in the Trash. */
+  const read = async (subject: string): Promise<Resource> => {
+    const resource = await load(subject);
+    const parent = parentOf(resource);
+
+    if (!drives.has(parent))
+      drives.set(
+        parent,
+        driveAbove(store, parent, above =>
+          sources.parents.set(
+            store.normalizeSubject(above.subject),
+            placeOf(above),
+          ),
+        ),
+      );
+    const drive =
+      (await drives.get(parent)) ?? loadedOwningDrive(store, resource);
+
+    if (store.isTrashed(resource, drive, { deep: true }))
+      throw new WebsiteGoneError(
+        `"${resource.title}" is in the Trash. Restore it, or take it off the page.`,
+      );
 
     return resource;
   };
@@ -109,14 +225,14 @@ export function websiteReader(store: Store) {
       }));
     // Known already; read here to notice a new name.
     for (const option of options ?? [])
-      await read(option.subject).catch(() => undefined);
+      await load(option.subject).catch(() => undefined);
 
     return {
       subject,
       name,
       datatype,
       options,
-      property: await read(subject),
+      property: await load(subject),
       overrides: Object.assign({}, ...classes.map(readOptionOverrides)),
       isFile:
         getEffectiveConstraint(
@@ -129,7 +245,7 @@ export function websiteReader(store: Store) {
 
   /** A property as a column, by itself. */
   const propertyColumn = async (subject: string): Promise<WebsiteColumn> => {
-    const property = await read(subject);
+    const property = await load(subject);
     const { datatype, shortname } = await store.getProperty(subject);
 
     return describeColumn(
@@ -155,7 +271,7 @@ export function websiteReader(store: Store) {
     };
 
   const readColumns = async (rowClass: string): Promise<WebsiteColumns> => {
-    const resource = await read(rowClass);
+    const resource = await load(rowClass);
     const { columns } = await readTableColumns(store, resource);
     const all = await Promise.all(
       columns.map(column => describeColumn(column, [resource])),
@@ -196,11 +312,17 @@ export function websiteReader(store: Store) {
     if (drive) query.setDrive(drive);
     const members = await query.build({ throwOnError: true }).getAllMembers();
     const rows = await Promise.all(
-      // One that was just deleted cannot be read anymore.
-      members.map(member => read(member).catch(() => undefined)),
+      members.map(member =>
+        read(member).catch((error: Error) => {
+          if (error instanceof WebsiteGoneError) return undefined;
+          throw new Error(`A row could not be read. ${error.message}`, {
+            cause: error,
+          });
+        }),
+      ),
     );
 
-    return { columns, rows: rows.filter(row => row !== undefined) };
+    return { table, columns, rows: rows.filter(row => row !== undefined) };
   };
 
   /** The columns of the classes of a resource, and what else it holds. */
@@ -233,22 +355,35 @@ export function websiteReader(store: Store) {
   const titleOf = async (
     subject: string,
     overrides: OptionOverrides,
+    onName?: (resource: Resource) => void,
   ): Promise<string | undefined> => {
-    const resource = await read(subject).catch(() => undefined);
-    const own = resource?.title;
+    const resource = await read(subject).catch((error: unknown) => {
+      if (onName && error instanceof WebsiteGoneError) throw error;
 
-    return termLabel(
+      return undefined;
+    });
+    const own = resource?.title;
+    const label = termLabel(
       subject,
       own === resource?.subject ? undefined : own,
       overrides,
     );
+    if (resource && label !== undefined && label === own && !isSchema(resource))
+      onName?.(resource);
+
+    return label;
   };
 
-  /** A value as the texts a person reads, more than one for a list. */
+  /**
+   * A value as the texts a person reads, more than one for a list. With
+   * `onName` they are for the page: it is told whose names they are, and what
+   * is gone is an error.
+   */
   const texts = async (
     value: JSONValue,
     column: WebsiteColumn,
     lang: string,
+    onName?: (resource: Resource) => void,
   ): Promise<(string | undefined)[]> => {
     if (value === undefined || value === null || value === '') return [];
 
@@ -273,7 +408,9 @@ export function websiteReader(store: Store) {
 
       case Datatype.RESOURCEARRAY:
         return Promise.all(
-          subjectsIn(value).map(subject => titleOf(subject, column.overrides)),
+          subjectsIn(value).map(subject =>
+            titleOf(subject, column.overrides, onName),
+          ),
         );
       case Datatype.BOOLEAN:
         return [value === true ? '✓' : '✗'];
@@ -412,11 +549,20 @@ export function watchSources(
   onChange: () => void,
 ): () => void {
   const known = new Map(sources.resources);
+  const parents = new Map(sources.parents);
 
   const check = (resource: Resource) => {
     if (resource.loading) return;
     const subject = store.normalizeSubject(resource.subject);
     const parent = resource.get(core.properties.parent);
+    const above = parents.get(subject);
+
+    if (!resource.error && above !== undefined && above !== placeOf(resource)) {
+      parents.set(subject, placeOf(resource));
+
+      return onChange();
+    }
+
     if (
       !known.has(subject) &&
       !(
@@ -441,7 +587,10 @@ export function watchSources(
   ];
 
   // What changed since the build read it.
-  for (const subject of sources.resources.keys()) {
+  for (const subject of [
+    ...sources.resources.keys(),
+    ...sources.parents.keys(),
+  ]) {
     const resource = store.resources.get(subject);
     if (resource) check(resource);
   }

@@ -130,8 +130,11 @@ export function useWebsiteDraft(resource: Resource, { paused, edit }: Options) {
 
         setDraft(previous =>
           previous?.digest === next.digest &&
-          JSON.stringify([previous.config, previous.problems]) ===
-            JSON.stringify([next.config, next.problems])
+          JSON.stringify([
+            previous.config,
+            previous.problems,
+            previous.shown,
+          ]) === JSON.stringify([next.config, next.problems, next.shown])
             ? previous
             : next,
         );

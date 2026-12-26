@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
+  AtomicError,
   core,
   dataBrowser,
+  ErrorType,
   Datatype,
   Resource,
   server,
@@ -72,6 +74,10 @@ const FRESH = id('fresh');
 const OLD = id('old');
 const PICTURE = id('picture');
 const DOCUMENT = id('document');
+const LINKED = id('linked');
+const DRIVE = id('drive');
+const FOLDER = id('folder');
+const TRASH = id('trash');
 const HASH = 'ab'.repeat(32);
 
 let store: Store;
@@ -258,8 +264,8 @@ it('names what is wrong with a reference and shows the rest', async () => {
 
 it('shows the fields of one resource, a picture and a link', async () => {
   const { body, problems, assets } = await build(
-    `<div data-resource="${id('Rye')}"><img data-field="Photo"><a data-field="Link">Mail us</a><a data-field="Link"></a></div>
-     <div data-resource="${id('Air')}"><img data-field="Photo"><a data-field="Link">Mail us</a></div>
+    `<div data-resource="${id('Rye')}"><img data-field="Photo" alt="Our rye"><a data-field="Link">Mail us</a><a data-field="Link"></a></div>
+     <div data-resource="${id('Air')}"><img data-field="Photo" alt=""><a data-field="Link">Mail us</a></div>
      <img data-file="${PICTURE}" alt="Bread">`,
   );
   const src = `assets/${HASH}.png`;
@@ -272,7 +278,7 @@ it('shows the fields of one resource, a picture and a link', async () => {
       img.getAttribute('alt'),
     ]),
   ).toEqual([
-    [src, 'Rye'],
+    [src, 'Our rye'],
     [src, 'Bread'],
   ]);
   expect([...body.querySelectorAll('a')].map(a => a.outerHTML)).toEqual([
@@ -554,4 +560,233 @@ it('notices a change in what it read, but not that it was read again', async () 
   stop();
   row('Focaccia');
   expect(onChange).toHaveBeenCalledTimes(3);
+});
+
+/** Puts the table in a drive with a Trash, and gives the rows a linked row. */
+function addDrive() {
+  add(DRIVE, {
+    [core.properties.isA]: [server.classes.drive],
+    [NAME]: 'Bakery',
+    [dataBrowser.properties.trashFolder]: TRASH,
+  });
+  add(TRASH, { [NAME]: 'Trash', [core.properties.parent]: DRIVE });
+  add(FOLDER, { [NAME]: 'Old things', [core.properties.parent]: DRIVE });
+  property(LINKED, 'Baker', Datatype.ATOMIC_URL);
+  add(CLASS, {
+    [core.properties.isA]: [core.classes.class],
+    [core.properties.shortname]: 'bread',
+    [core.properties.requires]: [NAME],
+    [core.properties.recommends]: [PRICE, STATUS, PHOTO, LINKED],
+  });
+  move(TABLE, DRIVE);
+  add(id('Anna'), { [NAME]: 'Anna', [core.properties.parent]: DRIVE });
+}
+
+function move(subject: string, parent: string) {
+  const resource = store.resources.get(store.normalizeSubject(subject))!;
+  resource.applyHydratedValues([[core.properties.parent, parent]]);
+
+  return resource;
+}
+
+it('shows nothing that is in the Trash, and says what to do', async () => {
+  addDrive();
+  row('Rye', { [LINKED]: id('Anna'), [PHOTO]: PICTURE });
+  documentJson.value = { type: 'doc', content: [] };
+  const rye = `<div data-resource="${id('Rye')}">`;
+  const show = {
+    [id('Rye')]: `${rye}<b data-field="Name"></b></div>`,
+    [DOCUMENT]: `<article data-document="${DOCUMENT}"></article>`,
+    [PICTURE]: `<img data-file="${PICTURE}" alt="">${rye}<img data-field="Photo" alt=""></div>`,
+    [id('Anna')]: `${rye}<b data-field="Baker"></b></div>`,
+  };
+
+  for (const [subject, body] of Object.entries(show)) {
+    move(subject, DRIVE);
+    expect((await build(body)).errors).toEqual([]);
+
+    // In the Trash itself, or in a folder that is.
+    for (const place of [TRASH, FOLDER]) {
+      move(FOLDER, TRASH);
+      const { title } = move(subject, place);
+      const { errors, shown } = await build(body);
+      expect(errors.length).toBeGreaterThan(0);
+      for (const error of errors)
+        expect(error).toContain(
+          `"${title}" is in the Trash. Restore it, or take it off the page.`,
+        );
+      expect(shown.map(item => item.subject)).not.toContain(
+        store.normalizeSubject(subject),
+      );
+    }
+
+    move(subject, DRIVE);
+    move(FOLDER, DRIVE);
+  }
+});
+
+it('leaves out the rows of a table that are gone, and only those', async () => {
+  addDrive();
+  const body = `<template data-each="${TABLE}"><p data-field="Name"></p></template>`;
+  const isTrashed = vi
+    .spyOn(store, 'isTrashed')
+    .mockImplementation(
+      resource => typeof resource !== 'string' && resource.title === 'Rye',
+    );
+  const brown = store.resources.get(store.normalizeSubject(id('Brown <b>')))!;
+
+  brown.error = new AtomicError('Not found', ErrorType.NotFound);
+  expect(await build(body)).toMatchObject({ errors: [] });
+  expect((await build(body)).body.textContent?.trim()).toBe('Air');
+
+  for (const type of [
+    ErrorType.Transport,
+    ErrorType.Unauthorized,
+    ErrorType.Server,
+  ]) {
+    brown.error = new AtomicError('It took too long.', type);
+    expect((await build(body)).errors).toEqual([
+      `data-each="${TABLE}": A row could not be read. It took too long.`,
+    ]);
+  }
+
+  isTrashed.mockRestore();
+});
+
+it('says that something was deleted', async () => {
+  store.resources.get(store.normalizeSubject(id('Rye')))!.error =
+    new AtomicError('Not found', ErrorType.NotFound);
+  const { errors } = await build(`<dl data-resource="${id('Rye')}"></dl>`);
+
+  expect(errors).toEqual([
+    `data-resource="${id('Rye')}": It does not exist any more. Take it off the page.`,
+  ]);
+});
+
+it('notices that the folder of what it shows goes to the Trash', async () => {
+  addDrive();
+  move(TABLE, FOLDER);
+  const { sources } = await build(
+    `<template data-each="${TABLE}"><p data-field="Name"></p></template>`,
+  );
+  const onChange = vi.fn();
+  const stop = watchSources(store, sources, onChange);
+  (
+    store as unknown as {
+      eventManager: { emit(event: string, value: unknown): void };
+    }
+  ).eventManager.emit(StoreEvents.ResourceUpdated, move(FOLDER, TRASH));
+
+  expect(onChange).toHaveBeenCalledTimes(1);
+  stop();
+});
+
+it('records what it shows of the drive', async () => {
+  addDrive();
+  row('Rye', { [LINKED]: id('Anna'), [PHOTO]: PICTURE, [STATUS]: [FRESH] });
+  add(FRESH, {
+    [core.properties.isA]: [dataBrowser.classes.tag],
+    [NAME]: 'Fresh today',
+  });
+  documentJson.value = {
+    type: 'doc',
+    content: [
+      {
+        type: 'image',
+        attrs: { src: `https://x.example/download/files/${HASH}`, alt: 'Oven' },
+      },
+    ],
+  };
+  const list = async (body: string) =>
+    (await build(body)).shown.map(({ subject, ...item }) => ({
+      ...item,
+      subject: store.normalizeSubject(subject),
+    }));
+  const item = (kind: string, title: string, subject: string) => ({
+    kind,
+    title,
+    subject: store.normalizeSubject(subject),
+  });
+  const table = item('table', 'Breads', TABLE);
+  const picture = item('file', 'rye.png', PICTURE);
+
+  // A value that is only used to choose or sort rows is not shown.
+  expect(
+    await list(
+      `<template data-each="${TABLE}" data-where="Baker=Anna" data-sort="Baker"><p data-field="Status"></p></template>`,
+    ),
+  ).toEqual([table]);
+  expect(
+    await list(
+      `<template data-each="${TABLE}"><p data-field="Baker"></p><p data-field="Photo"></p></template>`,
+    ),
+  ).toEqual([table, item('name', 'Anna', id('Anna')), picture]);
+  expect(
+    await list(
+      `<div data-resource="${id('Rye')}"></div><img data-file="${PICTURE}" alt="" style="display:none"><article data-document="${DOCUMENT}"></article>`,
+    ),
+  ).toEqual([
+    item('resource', 'Rye', id('Rye')),
+    picture,
+    {
+      ...item('file', 'Oven', `did:ad:blob:${HASH}`),
+      document: store.resources.get(store.normalizeSubject(DOCUMENT))!.subject,
+    },
+    item('document', 'Our story', DOCUMENT),
+  ]);
+});
+
+it('never gives a picture a name that the page did not ask for', async () => {
+  const { body, warnings } = await build(
+    `<div data-resource="${id('Rye')}"><img data-field="Photo"><p data-field="Photo"></p></div><template data-each="${TABLE}"><img data-file="${PICTURE}"></template>`,
+  );
+
+  expect(
+    [...body.querySelectorAll('img')].map(img => img.getAttribute('alt')),
+  ).toEqual(['', '', '', '', '']);
+  expect(warnings).toEqual([
+    expect.stringContaining('<img data-field="Photo"> has no `alt`: add alt='),
+    expect.stringContaining(`<img data-file="${PICTURE}"> has no \`alt\``),
+    expect.stringContaining('data-field="Photo" on a <p> have no `alt`'),
+  ]);
+});
+
+it('says nothing about what gives way to a value or a document', async () => {
+  documentJson.value = { type: 'doc', content: [] };
+  const old =
+    '<a href="/nope/">Old</a><img src="/old.png"><i onclick="go()">x</i>';
+  const { files, problems } = await build(
+    `<article data-document="${DOCUMENT}">${old}</article><template data-each="${TABLE}"><p data-field="Name">${old}</p></template>`,
+  );
+
+  expect(problems).toEqual([]);
+  expect(files['index.html']).not.toMatch(/nope|old\.png|onclick/);
+});
+
+it('cleans what stays because there is nothing to replace it with', async () => {
+  const { files, errors } = await build(
+    '<p data-field="Name"><i onclick="go()" style="background:url(https://cdn.example/a)">x</i></p>',
+  );
+
+  expect(errors).toHaveLength(1);
+  expect(files['index.html']).toContain('<i style=');
+  expect(files['index.html']).not.toMatch(/onclick|cdn\.example/);
+});
+
+it.each([
+  ['a hexadecimal escape', 'p{background:u\\72l(https://cdn.example/a)}'],
+  ['one with a space', 'p{background:\\75 rl(https://cdn.example/a)}'],
+  ['one with a line break', 'p{background:\\75\r\nrl(https://cdn.example/a)}'],
+  ['six digits', 'p{background:ur\\00006c(https://cdn.example/a)}'],
+  ['an escaped import', '@\\69mport "https://cdn.example/a";'],
+  ['an escaped import with a space', '@\\69 mport "https://cdn.example/a";'],
+  ['a text that ends with its line', '"a\r@import "https://cdn.example/a";'],
+])('reads styles as a browser does: %s', async (_, css) => {
+  const { files, problems } = await buildWebsite(store, {
+    'index.html': page(''),
+    'style.css': css,
+  });
+
+  expect(files['style.css']).not.toContain('cdn.example');
+  expect(problems).toHaveLength(1);
 });

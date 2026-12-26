@@ -2,12 +2,7 @@
 import { expect, it } from 'vitest';
 import { convertWebsite, type WebsiteConfigV1 } from './convertWebsite';
 import { websiteConfigSchema } from './websiteModel';
-import {
-  parseHtml,
-  referencedSubjects,
-  resolveFile,
-  websitePages,
-} from './websiteSource';
+import { parseHtml, resolveFile, websitePages } from './websiteSource';
 
 const config: WebsiteConfigV1 = {
   version: 1,
@@ -89,7 +84,15 @@ it('keeps what was chosen and nothing more', () => {
 
   // A page with a layout showed only what was in it, in that order.
   expect(
-    referencedSubjects({ 'about/index.html': files['about/index.html'] }),
+    [
+      ...page('about/index.html').querySelectorAll(
+        '[data-resource], [data-document]',
+      ),
+    ].map(
+      shown =>
+        shown.getAttribute('data-resource') ??
+        shown.getAttribute('data-document'),
+    ),
   ).toEqual(['did:ad:anna', 'did:ad:second']);
   expect(
     page('about/index.html').querySelector('.span-half.special table'),

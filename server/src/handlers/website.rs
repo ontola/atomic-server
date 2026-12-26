@@ -343,12 +343,7 @@ async fn serve(state: web::Data<AppState>, req: HttpRequest) -> AtomicServerResu
     let Some(id) = id else {
         return Ok(HttpResponse::NotFound().finish());
     };
-    // A website is online for as long as this server hosts its drive.
-    if !state
-        .store
-        .website_state(&id)?
-        .is_some_and(|site| state.store.sync_policy().drive_is_allowed(&site.drive))
-    {
+    if !state.store.website_is_online(&id)? {
         return Ok(HttpResponse::NotFound()
             .insert_header((header::CACHE_CONTROL, "no-store"))
             .finish());
@@ -477,12 +472,20 @@ mod tests {
     #[actix_web::test]
     async fn hosting_requires_auth_and_separates_public_content_from_control() {
         let mut f = fixture("website_http").await;
+        let folder = crate::plugins::test_fixture::genesis(
+            &f.appstate.store,
+            vec![(
+                atomic_lib::urls::PARENT,
+                atomic_lib::Value::AtomicUrl(f.drive.as_str().into()),
+            )],
+        )
+        .await;
         f.plugin = crate::plugins::test_fixture::genesis(
             &f.appstate.store,
             vec![
                 (
                     atomic_lib::urls::PARENT,
-                    atomic_lib::Value::AtomicUrl(f.drive.as_str().into()),
+                    atomic_lib::Value::AtomicUrl(folder.as_str().into()),
                 ),
                 (
                     atomic_lib::urls::NAME,
@@ -626,6 +629,28 @@ mod tests {
         .await;
         assert_eq!(gone.status(), 404, "the drive is no longer hosted here");
         state.store.set_sync_policy(open);
+        // Only while the website is there: in the Trash, also with a folder
+        // around it, it is offline until it is restored.
+        let store = &state.store;
+        let page_status = async || {
+            let request = test::TestRequest::get()
+                .uri("/")
+                .insert_header(("Host", readable.clone()));
+            test::call_service(&app, request.to_request())
+                .await
+                .status()
+        };
+        for trashed in [&f.plugin, &folder] {
+            assert_eq!(page_status().await, 200);
+            atomic_lib::trash::trash(store, trashed, &f.drive)
+                .await
+                .unwrap();
+            assert_eq!(page_status().await, 404, "{trashed} is in the Trash");
+            atomic_lib::trash::restore(store, trashed, &f.drive)
+                .await
+                .unwrap();
+        }
+        assert_eq!(page_status().await, 200);
         let stale = test::call_service(
             &app,
             signed(&state, &activate)
@@ -725,5 +750,22 @@ mod tests {
                 scriptless
             );
         }
+        // Once the website is destroyed nothing of it is served, published or
+        // not, so there is nothing left to unpublish.
+        let site = state.store.website_state(&project).unwrap().unwrap();
+        let deployment = site.deployments.last().cloned();
+        let activated =
+            state
+                .store
+                .website_activate(&project, site.revision, deployment, "owner", "Website");
+        assert!(activated.unwrap().is_some());
+        assert_eq!(page_status().await, 200);
+        let mut folder = state
+            .store
+            .get_resource(&folder.as_str().into())
+            .await
+            .unwrap();
+        folder.destroy(&state.store).await.unwrap();
+        assert_eq!(page_status().await, 404);
     }
 }
