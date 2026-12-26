@@ -446,21 +446,23 @@ fn open(
 }
 
 /// How long the app may work at one thing, and all of a try together when the
-/// caller does not say (`input.check.most`), in milliseconds. An endless loop
-/// burns the fuel of a run in little over a second, and the report with it.
+/// caller does not say (`input.check.most`), in milliseconds. One server does
+/// one try at a time, so an endless loop has to make place for others.
 ///
-/// Time alone says little on a busy server, which may leave the app standing
-/// for longer than this. So it also has to have done [`WORK`]: calls and turns
-/// of a loop, which are as many on every machine.
+/// Time alone says little: a busy server may leave the app standing for longer
+/// than this, and a large app has much to do. So it also has to have done
+/// [`WORK`]: calls and turns of a loop, which are as many on every machine.
+/// Atomic Education takes six million to make a course of 41 rows, and an
+/// empty loop does more than a hundred million in this time.
 const BUSY: u128 = 700;
-const WORK: u64 = 100_000;
+const WORK: u64 = 10_000_000;
 const MOST: u128 = 6000;
 /// QuickJS asks whether to go on once in so many calls and turns of a loop
 /// (`JS_INTERRUPT_COUNTER_INIT`).
 const ASKED_EVERY: u64 = 10_000;
 /// What a waiting job counts for at least: an endless chain of `await` makes
 /// few calls.
-const JOB: u64 = 100;
+const JOB: u64 = 400;
 const STILL_BUSY: &str = "the app did not stop working on this, as with an endless loop";
 
 /// Ends work of the app that does not end by itself.
