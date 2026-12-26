@@ -5,6 +5,7 @@ import {
   core,
   dataBrowser,
   Resource,
+  SaveQueuedError,
   Store,
   taskSchema,
   workSchema,
@@ -495,6 +496,39 @@ describe('the time log', () => {
       editTaskInterval(store, me, 'atomic:done', { end: at(16, 9, 30) }),
     ).rejects.toThrow('No connection');
     expect(row.get(end)).toBe(at(16, 10));
+  });
+
+  it('keeps an edit that waits to be delivered', async () => {
+    const { store, row, save } = await setupEdit({
+      'atomic:done': [at(16, 9), at(16, 10)],
+    });
+    save.mockRejectedValue(new SaveQueuedError());
+    expect(
+      await editTaskInterval(store, me, 'atomic:done', { end: at(16, 9, 30) }),
+    ).toBeUndefined();
+    expect(row.get(end)).toBe(at(16, 9, 30));
+  });
+
+  it('keeps an interval in the Trash when that waits to be delivered', async () => {
+    const { store, row } = await setupEdit({
+      'atomic:done': [at(16, 9), at(16, 10)],
+    });
+    const getResource = store.getResource.bind(store);
+    vi.spyOn(store, 'getResource').mockImplementation(async subject =>
+      subject === home ? new Resource(home) : getResource(subject),
+    );
+    vi.spyOn(store, 'trash')
+      // Queued before the interval itself was moved: nothing was deleted.
+      .mockRejectedValueOnce(new SaveQueuedError())
+      .mockImplementationOnce(async () => {
+        await row.set(core.properties.parent, 'atomic:trash', false);
+        throw new SaveQueuedError();
+      });
+    await expect(trashTaskInterval(store, me, 'atomic:done')).rejects.toThrow(
+      SaveQueuedError,
+    );
+    await trashTaskInterval(store, me, 'atomic:done');
+    expect(row.get(core.properties.parent)).toBe('atomic:trash');
   });
 
   it('puts an interval back in the log when trashing it fails', async () => {
