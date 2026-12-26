@@ -490,6 +490,11 @@ msgid "Could not send the email. Try again."
 msgstr "Die E-Mail konnte nicht gesendet werden. Versuche es noch einmal."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/error_texts.dart
+msgid "Could not sign in with the code"
+msgstr "Die Anmeldung mit dem Code ist fehlgeschlagen"
+
+#: ../../../flutter/lib/screens/login_screen.dart
 #: ../lib/src/user_panel.dart
 msgid "Add account"
 msgstr "Konto hinzufügen"
@@ -503,6 +508,7 @@ msgid "Get started"
 msgstr "Erste Schritte"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/email_code_field.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/account/secret_sign_in.dart
 msgid "Sign in"
@@ -521,12 +527,16 @@ msgid "Email address"
 msgstr "E-Mail-Adresse"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with email"
-msgstr "Mit E-Mail anmelden"
+msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
+msgstr "Wir haben eine E-Mail an {address} gesendet. Gib hier den Code daraus ein oder öffne den Link darin auf diesem Gerät. Der Code gilt 10 Minuten."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Resend email"
 msgstr "E-Mail erneut senden"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with email"
+msgstr "Mit E-Mail anmelden"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
@@ -2564,6 +2574,14 @@ msgstr "Wird gesendet …"
 msgid "Send confirmation email"
 msgstr "Bestätigungs-E-Mail senden"
 
+#: ../lib/src/account/email_code_field.dart
+msgid "Code from the email"
+msgstr "Code aus der E-Mail"
+
+#: ../lib/src/account/email_code_field.dart
+msgid "Signing in"
+msgstr "Anmeldung läuft"
+
 #: ../lib/src/account/link_dialog.dart
 msgid "That code expired. Start again."
 msgstr "Dieser Code ist abgelaufen. Fang noch einmal an."
@@ -2752,6 +2770,14 @@ msgstr "Melde dich zuerst an"
 #: ../lib/src/error_texts.dart
 msgid "This sign-in link has expired or was already used"
 msgstr "Dieser Anmeldelink ist abgelaufen oder wurde schon verwendet"
+
+#: ../lib/src/error_texts.dart
+msgid "That code is not right. Check the email and try again."
+msgstr "Dieser Code ist nicht richtig. Sieh in der E-Mail nach und versuche es erneut."
+
+#: ../lib/src/error_texts.dart
+msgid "This code no longer works. Ask for a new email."
+msgstr "Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an."
 
 #: ../lib/src/error_texts.dart
 msgid "Could not send the email"

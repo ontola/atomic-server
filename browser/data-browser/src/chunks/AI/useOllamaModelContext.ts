@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { createOllama } from 'ollama-ai-provider-v2';
-import { wrapLanguageModel } from 'ai';
+import { wrapLanguageModel, type LanguageModelMiddleware } from 'ai';
 import { useAISettings } from '@components/AI/AISettingsContext';
 
 type OllamaShowResponse = {
   parameters?: string;
+  capabilities?: string[];
   model_info?: Record<string, unknown>;
 };
 
@@ -16,7 +17,43 @@ type OllamaShowResponse = {
  */
 export const MAX_OLLAMA_CONTEXT = 65_536;
 
-const contextLengths = new Map<string, Promise<number>>();
+/**
+ * The most a model writes in one answer, its thinking included. Ollama has no
+ * limit of its own, and a small model can think in circles for as long as it
+ * is let. Room for a big app (15k tokens of code) and the thinking before it.
+ */
+export const MAX_OLLAMA_ANSWER = 24_576;
+
+/** Of a smaller context: the rest is for what it has to read. */
+const MOST_ANSWER = MAX_OLLAMA_ANSWER / MAX_OLLAMA_CONTEXT;
+
+/** What broke off within this time did not reach that limit. */
+const QUICK_MS = 3 * 60_000;
+
+interface Limits {
+  num_ctx: number;
+  num_predict: number;
+}
+
+interface Known {
+  limits: Limits;
+  /** Asking a model to think that can't is an error. */
+  canThink: boolean;
+}
+
+const knownModels = new Map<string, Promise<Known>>();
+
+/** The limit in the Modelfile, else ours. There, -1 is no limit. */
+export function answerLengthFromShow(data: OllamaShowResponse): number {
+  const own = data.parameters?.match(/^\s*num_predict\s+(\d+)/m);
+
+  return own
+    ? parseInt(own[1], 10)
+    : Math.min(
+        MAX_OLLAMA_ANSWER,
+        Math.floor(contextLengthFromShow(data) * MOST_ANSWER),
+      );
+}
 
 /** What we run a model with: what its Modelfile says, else the model's own
  *  maximum up to {@link MAX_OLLAMA_CONTEXT}. */
@@ -33,11 +70,12 @@ export function contextLengthFromShow(data: OllamaShowResponse): number {
   return Math.min(most ?? MAX_OLLAMA_CONTEXT, MAX_OLLAMA_CONTEXT);
 }
 
-/** The one number for a model: sent with every request, shown to the person
- *  and used to decide when to compact. Asked once per model. */
-function ollamaContextLength(url: string, modelId: string): Promise<number> {
+/** What Ollama says of a model. The limits are sent with every request; the
+ *  context is also shown to the person and used to decide when to compact.
+ *  Asked once per model. */
+function aboutModel(url: string, modelId: string): Promise<Known> {
   const key = `${url}:${modelId}`;
-  const known = contextLengths.get(key);
+  const known = knownModels.get(key);
 
   if (known) return known;
 
@@ -49,28 +87,166 @@ function ollamaContextLength(url: string, modelId: string): Promise<number> {
     .then(async response => {
       if (!response.ok) throw new Error(`${response.status} from ${url}`);
 
-      return contextLengthFromShow(await response.json());
+      const data: OllamaShowResponse = await response.json();
+
+      return {
+        limits: {
+          num_ctx: contextLengthFromShow(data),
+          num_predict: answerLengthFromShow(data),
+        },
+        canThink: data.capabilities?.includes('thinking') ?? false,
+      };
     })
     .catch(() => {
       // Ask again next time.
-      contextLengths.delete(key);
+      knownModels.delete(key);
 
-      return MAX_OLLAMA_CONTEXT;
+      return {
+        limits: {
+          num_ctx: MAX_OLLAMA_CONTEXT,
+          num_predict: MAX_OLLAMA_ANSWER,
+        },
+        canThink: false,
+      };
     });
 
-  contextLengths.set(key, asked);
+  knownModels.set(key, asked);
 
   return asked;
 }
 
-/** A model of the Ollama at `url`, always run with the context it needs. */
-export function ollamaModel(url: string, modelId: string) {
+/** How much a model reads and writes at most, in tokens. */
+export async function ollamaLimits(url: string, modelId: string) {
+  const { limits } = await aboutModel(url, modelId);
+
+  return { context: limits.num_ctx, answer: limits.num_predict };
+}
+
+type StreamPart =
+  Awaited<
+    ReturnType<NonNullable<LanguageModelMiddleware['wrapStream']>>
+  >['stream'] extends ReadableStream<infer Part>
+    ? Part
+    : never;
+
+/** Calls `onError` with the error Ollama ends a stream with, which the
+ *  provider package drops: the reply then looked as if it was finished. */
+function fetchHearing(onError: (error: string) => void): typeof fetch {
+  return async (input, init) => {
+    const response = await fetch(input, init);
+    if (!response.ok || !response.body) return response;
+
+    const decoder = new TextDecoder();
+    let line = '';
+
+    const hear = (text: string) => {
+      const lines = (line + text).split('\n');
+      line = lines.pop() ?? '';
+
+      for (const each of lines)
+        if (each.startsWith('{"error":'))
+          onError(String(JSON.parse(each).error));
+    };
+
+    return new Response(
+      response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            hear(decoder.decode(chunk, { stream: true }));
+            controller.enqueue(chunk);
+          },
+          flush: () => hear('\n'),
+        }),
+      ),
+      response,
+    );
+  };
+}
+
+/**
+ * A model of the Ollama at `url`, always run with the context it needs.
+ *
+ * Ollama breaks a step off when it can't read the tool call the model wrote.
+ * That step is asked for once more, unless it called a tool already: then the
+ * reply goes on from there by itself. A second time is an error, and so is the
+ * first after a long wait: it may have been cut off for its length, and would
+ * be again.
+ *
+ * With `think` it thinks before it answers, if it can. Building an app goes much
+ * better that way. Left out it does not, for what has to be quick.
+ */
+export function ollamaModel(
+  url: string,
+  modelId: string,
+  { think = false }: { think?: boolean } = {},
+) {
+  let error: string | undefined;
+  const provider = createOllama({
+    baseURL: `${url}/api`,
+    fetch: fetchHearing(message => {
+      error = message;
+    }),
+  });
+
   return wrapLanguageModel({
-    model: createOllama({ baseURL: `${url}/api` })(modelId),
+    model: provider(modelId),
     middleware: {
       specificationVersion: 'v3',
+      wrapStream: async ({ doStream }) => {
+        error = undefined;
+        const began = Date.now();
+        const { stream, ...rest } = await doStream();
+        let called = false;
+
+        const failure = () => ({
+          type: 'error' as const,
+          error: new Error(
+            `Ollama could not read what the model wrote, or stopped halfway (${error}).`,
+          ),
+        });
+
+        return {
+          ...rest,
+          stream: stream.pipeThrough<StreamPart>(
+            new TransformStream({
+              async transform(part, controller) {
+                called ||= part.type === 'tool-call';
+
+                if (part.type !== 'finish' || !error || called) {
+                  controller.enqueue(part);
+
+                  return;
+                }
+
+                if (Date.now() - began > QUICK_MS) {
+                  controller.enqueue(failure());
+                  controller.enqueue(part);
+
+                  return;
+                }
+
+                error = undefined;
+                const reader = (await doStream()).stream.getReader();
+
+                for (;;) {
+                  const { done, value } = await reader.read();
+                  if (done) return;
+                  called ||= value.type === 'tool-call';
+
+                  if (value.type === 'finish' && error && !called)
+                    controller.enqueue(failure());
+
+                  // The step has begun already.
+                  if (value.type !== 'stream-start') controller.enqueue(value);
+                }
+              },
+            }),
+          ),
+        };
+      },
       transformParams: async ({ params }) => {
         const own = params.providerOptions?.ollama;
+        const { limits, canThink } = await aboutModel(url, modelId);
 
         return {
           ...params,
@@ -78,9 +254,10 @@ export function ollamaModel(url: string, modelId: string) {
             ...params.providerOptions,
             ollama: {
               ...own,
+              think: think && canThink,
               options: {
                 ...(own?.options as object | undefined),
-                num_ctx: await ollamaContextLength(url, modelId),
+                ...limits,
               },
             },
           },
@@ -100,8 +277,8 @@ export function useOllamaModelContextLength(
   useEffect(() => {
     if (!key || !url || !modelId) return;
     let live = true;
-    void ollamaContextLength(url, modelId).then(length => {
-      if (live) setFound({ key, length });
+    void aboutModel(url, modelId).then(({ limits }) => {
+      if (live) setFound({ key, length: limits.num_ctx });
     });
 
     return () => {

@@ -751,12 +751,20 @@ class AtomicClient {
   static Future<String> embedCall(String method, String argsJson) async {
     final answer = await embed.embedCall(method: method, argsJson: argsJson);
     // A resource the page made or destroyed: the lists (the sidebar's tree,
-    // the home) read the store again now, not on the next 20 s tick.
-    if (method == 'applyCommit' && _addsOrRemoves(argsJson)) {
-      notifyStoreChanged();
+    // the home) read the store again now, not on the next 20 s tick. Once for
+    // a page that makes several, like a table with its columns and views: a
+    // refresh for each of them holds up the next one.
+    if (method == 'addTask' ||
+        method == 'applyCommit' && _addsOrRemoves(argsJson)) {
+      _refreshLists ??= Timer(const Duration(milliseconds: 500), () {
+        _refreshLists = null;
+        notifyStoreChanged();
+      });
     }
     return answer;
   }
+
+  static Timer? _refreshLists;
 
   static bool _addsOrRemoves(String argsJson) {
     try {

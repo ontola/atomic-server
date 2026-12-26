@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
 import {
   Agent,
@@ -167,6 +167,8 @@ let other: Person;
 const fetched: string[] = [];
 /** Whether the server tells which code a token is for. */
 let sendsHash = true;
+/** What the server serves for a token, if not the code it is for. */
+let serves: string | undefined;
 /** The agent the server holds an app key of. */
 let appAgent: string | undefined;
 
@@ -174,16 +176,20 @@ beforeEach(async () => {
   bridges.started = 0;
   fetched.length = 0;
   sendsHash = true;
+  serves = undefined;
   appAgent = undefined;
   localStorage.clear();
-  store = new Store({ serverUrl: 'http://localhost:9883' });
+  // As a web app that its own server serves.
+  store = new Store({ serverUrl: window.location.origin });
   me = await person();
   other = await person();
   store.setAgent(me.agent);
   rememberSavedAppCode(store);
   vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
-    const { pathname } = new URL(String(url));
+    const { pathname, searchParams } = new URL(String(url));
     fetched.push(pathname);
+    if (pathname === '/plugin-ui')
+      return new Response(serves ?? searchParams.get('token'));
     if (pathname === '/app-agent')
       return new Response(JSON.stringify({ agent: appAgent }));
     const { plugin } = JSON.parse(String(init?.body)) as { plugin: string };
@@ -1059,6 +1065,51 @@ it('gives a package of a hosted drive the code its token is for', async () => {
   await show(props);
   expect(asksAgain()).toBe(true);
   expect(frame()).toBeNull();
+});
+
+describe('when the server is another origin than the page', () => {
+  beforeEach(() => store.setServerUrl('http://localhost:9883'));
+
+  it("gives the page's own frame the code of a package", async () => {
+    const drive = await makeDrive(other);
+    const app = await makePackage(other, drive.subject);
+    await show({ app: app.subject, drive: drive.subject });
+    expect(button()).toBeDefined();
+    expect(frame()).toBeNull();
+
+    await press();
+    const src = new URL(frame()!.getAttribute('src')!, window.location.href);
+    expect(src.origin).toBe(window.location.origin);
+    expect(src.pathname).toMatch(/app-frame.*\.html$/);
+    expect(frame()!.hasAttribute('srcdoc')).toBe(false);
+    expect(frame()!.getAttribute('sandbox')).toBe('allow-scripts allow-modals');
+    expect(runs()).toBe('first');
+    expect(fetched.filter(p => p !== '/app-agent')).toEqual([
+      '/plugin-view-token',
+      '/plugin-ui',
+    ]);
+    cleanup();
+
+    change(app, { [SOURCE]: 'second' });
+    await show({ app: app.subject, drive: drive.subject });
+    expect(asksAgain()).toBe(true);
+  });
+
+  it('does not run other code than its token is for', async () => {
+    const drive = await makeDrive(me);
+    const app = await makePackage(me, drive.subject);
+    serves = 'second';
+    await show({ app: app.subject, drive: drive.subject });
+    expect(frame()).toBeNull();
+    expect(document.body.textContent).toContain('This app was just changed');
+  });
+
+  it('runs a drive app from this device, as everywhere', async () => {
+    const drive = await makeDrive(me);
+    const app = await makeApp(me, drive.subject);
+    await show({ app: app.subject, drive: drive.subject });
+    expectRuns();
+  });
 });
 
 it('keeps the code of a running app up to date when its drive is not the open one', async () => {

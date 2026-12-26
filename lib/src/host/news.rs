@@ -839,7 +839,16 @@ impl<'a> Look<'a> {
             let about = field("about");
             let held = row_resource(self.store, &Subject::from(about.as_str())).await;
             let title = held.as_ref().map(title_of).unwrap_or_default();
-            let body = shown(&field("body"));
+            // The body of a plain task only says who gave it, which is told
+            // already. One in a comment or a document has its text there.
+            let line = if !is_task || source.contains('#') {
+                shown(&field("body"))
+            } else if title.is_empty() {
+                // The Notification got here before the task did.
+                assigned_title(&field("title"))
+            } else {
+                title.clone()
+            };
             let actor = field("actor");
             let item = json!({
                 "id": if is_task { id(&source) } else { event },
@@ -850,7 +859,7 @@ impl<'a> Look<'a> {
                 "place": if is_task { "" } else { &title },
                 "actor": actor,
                 "actor_name": self.name(&actor).await,
-                "text": if is_task && body.is_empty() { &title } else { &body },
+                "text": if is_task && line.is_empty() { &title } else { &line },
                 "count": 1,
                 "at": at,
                 "inbox": n["subject"],
@@ -863,6 +872,15 @@ impl<'a> Look<'a> {
         }
         Ok(())
     }
+}
+
+/// The name of the task in the title of its Notification, as
+/// [`crate::notify`] writes it.
+fn assigned_title(title: &str) -> String {
+    let name = ["Assigned to you: ", "Aan jou toegewezen: "]
+        .iter()
+        .find_map(|before| title.strip_prefix(before));
+    shown(name.unwrap_or(title))
 }
 
 /// The event a Notification is about. One without a source is updated in place
@@ -1426,6 +1444,39 @@ mod tests {
         notify("did:ad:elsewhere#y".into(), true).await;
         assert_eq!(p.look().await.len(), 1);
         assert_eq!(p.look().await, Vec::<Json>::new());
+    }
+
+    #[tokio::test]
+    async fn a_task_known_from_the_inbox_only_is_told_by_its_name() {
+        let p = Phone::new().await;
+        let inbox = notifications::tests::inbox(&p.d).await;
+        // Its Notification arrived before the task.
+        let task = "did:ad:elsewhere";
+        let alice = p.alice();
+        let n = notifications::tests::record(
+            &p.d,
+            &inbox,
+            "assigned",
+            task,
+            task,
+            &alice,
+            now(),
+            false,
+        )
+        .await;
+        let mut n = p.d.store.get_resource(&n.into()).await.unwrap();
+        for (property, text) in [
+            (urls::NAME, "Assigned to you: Buy milk"),
+            (urls::DESCRIPTION, "By Alice"),
+        ] {
+            n.set_unsafe(property.into(), Value::String(text.into()))
+                .unwrap();
+        }
+        n.save_locally(&p.d.store).await.unwrap();
+        let items = p.look().await;
+        assert_eq!(items.len(), 1, "{items:?}");
+        assert_eq!(items[0]["kind"], "task");
+        assert_eq!(items[0]["text"], "Buy milk");
     }
 
     #[tokio::test]

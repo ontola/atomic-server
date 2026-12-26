@@ -490,6 +490,11 @@ msgid "Could not send the email. Try again."
 msgstr "No se pudo enviar el correo. Inténtalo de nuevo."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/error_texts.dart
+msgid "Could not sign in with the code"
+msgstr "No se pudo iniciar sesión con el código"
+
+#: ../../../flutter/lib/screens/login_screen.dart
 #: ../lib/src/user_panel.dart
 msgid "Add account"
 msgstr "Añadir cuenta"
@@ -503,6 +508,7 @@ msgid "Get started"
 msgstr "Primeros pasos"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/email_code_field.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/account/secret_sign_in.dart
 msgid "Sign in"
@@ -521,12 +527,16 @@ msgid "Email address"
 msgstr "Correo electrónico"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with email"
-msgstr "Iniciar sesión con correo"
+msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
+msgstr "Hemos enviado un correo a {address}. Escribe aquí el código que contiene o abre el enlace en este dispositivo. El código funciona durante 10 minutos."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Resend email"
 msgstr "Reenviar correo"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with email"
+msgstr "Iniciar sesión con correo"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
@@ -2564,6 +2574,14 @@ msgstr "Enviando…"
 msgid "Send confirmation email"
 msgstr "Enviar correo de confirmación"
 
+#: ../lib/src/account/email_code_field.dart
+msgid "Code from the email"
+msgstr "Código del correo"
+
+#: ../lib/src/account/email_code_field.dart
+msgid "Signing in"
+msgstr "Iniciando sesión"
+
 #: ../lib/src/account/link_dialog.dart
 msgid "That code expired. Start again."
 msgstr "Ese código ha caducado. Empieza de nuevo."
@@ -2752,6 +2770,14 @@ msgstr "Primero inicia sesión"
 #: ../lib/src/error_texts.dart
 msgid "This sign-in link has expired or was already used"
 msgstr "Este enlace de inicio de sesión ha caducado o ya se ha usado"
+
+#: ../lib/src/error_texts.dart
+msgid "That code is not right. Check the email and try again."
+msgstr "Ese código no es correcto. Revisa el correo e inténtalo de nuevo."
+
+#: ../lib/src/error_texts.dart
+msgid "This code no longer works. Ask for a new email."
+msgstr "Este código ya no funciona. Pide un correo nuevo."
 
 #: ../lib/src/error_texts.dart
 msgid "Could not send the email"

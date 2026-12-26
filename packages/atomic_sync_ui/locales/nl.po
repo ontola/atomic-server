@@ -490,6 +490,11 @@ msgid "Could not send the email. Try again."
 msgstr "De e-mail kon niet worden verstuurd. Probeer het opnieuw."
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/error_texts.dart
+msgid "Could not sign in with the code"
+msgstr "Kon niet inloggen met de code"
+
+#: ../../../flutter/lib/screens/login_screen.dart
 #: ../lib/src/user_panel.dart
 msgid "Add account"
 msgstr "Account toevoegen"
@@ -503,6 +508,7 @@ msgid "Get started"
 msgstr "Aan de slag"
 
 #: ../../../flutter/lib/screens/login_screen.dart
+#: ../lib/src/account/email_code_field.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/account/secret_sign_in.dart
 msgid "Sign in"
@@ -521,12 +527,16 @@ msgid "Email address"
 msgstr "E-mailadres"
 
 #: ../../../flutter/lib/screens/login_screen.dart
-msgid "Sign in with email"
-msgstr "Inloggen met e-mail"
+msgid "We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes."
+msgstr "We hebben een e-mail gestuurd naar {address}. Vul hier de code uit de e-mail in, of open de link erin op dit apparaat. De code werkt 10 minuten."
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Resend email"
 msgstr "E-mail opnieuw versturen"
+
+#: ../../../flutter/lib/screens/login_screen.dart
+msgid "Sign in with email"
+msgstr "Inloggen met e-mail"
 
 #: ../../../flutter/lib/screens/login_screen.dart
 msgid "Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens."
@@ -2564,6 +2574,14 @@ msgstr "Verzenden…"
 msgid "Send confirmation email"
 msgstr "Bevestigingsmail verzenden"
 
+#: ../lib/src/account/email_code_field.dart
+msgid "Code from the email"
+msgstr "Code uit de e-mail"
+
+#: ../lib/src/account/email_code_field.dart
+msgid "Signing in"
+msgstr "Bezig met inloggen"
+
 #: ../lib/src/account/link_dialog.dart
 msgid "That code expired. Start again."
 msgstr "Deze code is verlopen. Begin opnieuw."
@@ -2752,6 +2770,14 @@ msgstr "Log eerst in"
 #: ../lib/src/error_texts.dart
 msgid "This sign-in link has expired or was already used"
 msgstr "Deze inloglink is verlopen of al gebruikt"
+
+#: ../lib/src/error_texts.dart
+msgid "That code is not right. Check the email and try again."
+msgstr "Die code klopt niet. Kijk in de e-mail en probeer het opnieuw."
+
+#: ../lib/src/error_texts.dart
+msgid "This code no longer works. Ask for a new email."
+msgstr "Deze code werkt niet meer. Vraag een nieuwe e-mail aan."
 
 #: ../lib/src/error_texts.dart
 msgid "Could not send the email"

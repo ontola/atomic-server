@@ -11,8 +11,6 @@ Future<void> askForNotifications(BuildContext context,
     {Notifications? notifications}) async {
   final news = notifications ?? Notifications.instance;
   if (!await news.shouldAsk() || !context.mounted) return;
-  await news.asked();
-  if (!context.mounted) return;
   final t = tOf(context);
   final yes = await showDialog<bool>(
     context: context,
@@ -30,6 +28,8 @@ Future<void> askForNotifications(BuildContext context,
       ],
     ),
   );
+  // Only now: who closes the app with the question open is asked again.
+  await news.asked();
   await news.setEnabled(yes ?? false);
 }
 

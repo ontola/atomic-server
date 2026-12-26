@@ -1,11 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { applySourceEdits } from './sourceEdits';
+import { shortenSubject } from '@tomic/react';
+import { applySourceEdits, writeOutRefs } from './sourceEdits';
 
 const SOURCE = `const partijenColumns = 1;
 save(partijColumns);
 draw();
 draw();
 `;
+
+describe('writeOutRefs', () => {
+  const subject = `atomic:a1B2c3-_${'x'.repeat(78)}`;
+  const ref = shortenSubject(subject);
+
+  it('writes out a known ref in any kind of quotes', () => {
+    expect(writeOutRefs(`["${ref}", '${ref}', \`${ref}\`]`)).toBe(
+      `["${subject}", '${subject}', \`${subject}\`]`,
+    );
+  });
+
+  it('leaves colours, anchors and parts of a text alone', () => {
+    const code = `"#a1b2c3d4"; '#top-of-page'; "go to ${ref}"; '${ref}"; url(${ref}); #${ref}`;
+    expect(writeOutRefs(code)).toBe(code);
+  });
+});
 
 describe('applySourceEdits', () => {
   it('replaces exact text, in order, each on what the last one left', () => {

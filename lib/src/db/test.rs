@@ -527,6 +527,67 @@ async fn signing_in_again_with_the_secret_keeps_the_agents_name() {
     assert_eq!(Subject::from(home.as_str()), Subject::from(drive.as_str()));
 }
 
+/// Get started in the desktop app: the page writes the profile, and then hands
+/// the node the secret. Storing the agent as a new document dropped what the
+/// page had written before, so its next change was refused.
+#[tokio::test]
+async fn signing_in_with_the_secret_keeps_the_history_of_the_agent() {
+    let db = Db::init_redb(None).await.unwrap();
+    let mut agent = crate::agents::Agent::new(None).unwrap();
+    agent.initial_drive = Some(Subject::from_raw("atomic:somedrive", None));
+    let mut profile = Resource::new(agent.subject.to_string());
+    profile.set_class(urls::AGENT).unwrap();
+    for name in ["One", "Two"] {
+        profile
+            .set_unsafe(urls::NAME.into(), Value::String(name.into()))
+            .unwrap();
+    }
+    db.add_resource_opts(&profile, false, false, true)
+        .await
+        .unwrap();
+    let version = || async {
+        let stored = db.get_resource(&agent.subject).await.unwrap();
+        stored.build_state_doc().unwrap().doc().oplog_vv()
+    };
+    let written = version().await;
+
+    let secret = agent.build_secret().unwrap();
+    db.load_agent_from_secret(&secret).await.unwrap();
+    let signed_in = version().await;
+    assert!(signed_in.includes_vv(&written));
+    let stored = db.get_resource(&agent.subject).await.unwrap();
+    assert_eq!(stored.get(urls::NAME).unwrap().to_string(), "Two");
+    assert!(stored.get(urls::PRIVATE_DRIVE).is_ok());
+
+    // Every app start signs in again, which has nothing left to add.
+    db.load_agent_from_secret(&secret).await.unwrap();
+    assert_eq!(version().await, signed_in);
+}
+
+#[tokio::test]
+async fn signing_in_goes_on_with_a_damaged_profile_and_leaves_it_alone() {
+    for tree in [Tree::Resources, Tree::LoroSnapshots] {
+        let db = Db::init_redb(None).await.unwrap();
+        let mut agent = crate::agents::Agent::new(None).unwrap();
+        agent.initial_drive = Some(Subject::from_raw("atomic:somedrive", None));
+        let mut profile = Resource::new(agent.subject.to_string());
+        profile.set_class(urls::AGENT).unwrap();
+        db.add_resource_opts(&profile, false, false, true)
+            .await
+            .unwrap();
+        let key = agent.subject.pure_id();
+        assert!(db.kv.get(tree, key.as_bytes()).unwrap().is_some());
+        db.kv.insert(tree, key.as_bytes(), b"damaged").unwrap();
+
+        let secret = agent.build_secret().unwrap();
+        let loaded = db.load_agent_from_secret(&secret).await.unwrap();
+        assert_eq!(loaded.agent.subject, agent.subject);
+        assert_eq!(db.get_default_agent().unwrap().subject, agent.subject);
+        let left = db.kv.get(tree, key.as_bytes()).unwrap().unwrap();
+        assert_eq!(left, b"damaged");
+    }
+}
+
 #[tokio::test]
 async fn agent_profile_under_padded_key_answers_for_unpadded_subject() {
     let db = Db::init_temp("agent_padded_spelling").await.unwrap();

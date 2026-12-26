@@ -144,6 +144,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Vul je e-mailadres in.',
     'Could not send the email. Try again.':
         'De e-mail kon niet worden verstuurd. Probeer het opnieuw.',
+    'Could not sign in with the code': 'Kon niet inloggen met de code',
     'Add account': 'Account toevoegen',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Je gegevens blijven op dit apparaat.\nJe synchroniseert pas met anderen als jij dat wilt.',
@@ -153,8 +154,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'We maken je identiteit en een drive om in rond te kijken.',
     'Email address': 'E-mailadres',
-    'Sign in with email': 'Inloggen met e-mail',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'We hebben een e-mail gestuurd naar {address}. Vul hier de code uit de e-mail in, of open de link erin op dit apparaat. De code werkt 10 minuten.',
     'Resend email': 'E-mail opnieuw versturen',
+    'Sign in with email': 'Inloggen met e-mail',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Open op dit apparaat de link die naar {address} is gestuurd. Opent op Android de browser, kies dan Android-app openen.',
     'Sign in with atomic.place': 'Inloggen met atomic.place',
@@ -722,6 +725,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': '{provider} openen',
     'Sending…': 'Verzenden…',
     'Send confirmation email': 'Bevestigingsmail verzenden',
+    'Code from the email': 'Code uit de e-mail',
+    'Signing in': 'Bezig met inloggen',
     'That code expired. Start again.': 'Deze code is verlopen. Begin opnieuw.',
     'This is not a whole secret key. Copy it again and paste it here.':
         'Dit is geen hele secret. Kopieer hem opnieuw en plak hem hier.',
@@ -779,6 +784,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Log eerst in',
     'This sign-in link has expired or was already used':
         'Deze inloglink is verlopen of al gebruikt',
+    'That code is not right. Check the email and try again.':
+        'Die code klopt niet. Kijk in de e-mail en probeer het opnieuw.',
+    'This code no longer works. Ask for a new email.':
+        'Deze code werkt niet meer. Vraag een nieuwe e-mail aan.',
     'Could not send the email': 'Kon de e-mail niet versturen',
     'Could not start the sign-up': 'Kon het aanmelden niet starten',
     'Could not create the account': 'Kon het account niet maken',
@@ -1256,6 +1265,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Gib deine E-Mail-Adresse ein.',
     'Could not send the email. Try again.':
         'Die E-Mail konnte nicht gesendet werden. Versuche es noch einmal.',
+    'Could not sign in with the code':
+        'Die Anmeldung mit dem Code ist fehlgeschlagen',
     'Add account': 'Konto hinzufügen',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Deine Daten bleiben auf diesem Gerät.\nDu synchronisierst mit anderen, wann du willst.',
@@ -1265,8 +1276,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'Deine Identität und ein Laufwerk zum Umsehen werden erstellt.',
     'Email address': 'E-Mail-Adresse',
-    'Sign in with email': 'Mit E-Mail anmelden',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'Wir haben eine E-Mail an {address} gesendet. Gib hier den Code daraus ein oder öffne den Link darin auf diesem Gerät. Der Code gilt 10 Minuten.',
     'Resend email': 'E-Mail erneut senden',
+    'Sign in with email': 'Mit E-Mail anmelden',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Öffne auf diesem Gerät den Link, der an {address} gesendet wurde. Wenn sich unter Android der Browser öffnet, wähle Android-App öffnen.',
     'Sign in with atomic.place': 'Mit atomic.place anmelden',
@@ -1843,6 +1856,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': '{provider} öffnen',
     'Sending…': 'Wird gesendet …',
     'Send confirmation email': 'Bestätigungs-E-Mail senden',
+    'Code from the email': 'Code aus der E-Mail',
+    'Signing in': 'Anmeldung läuft',
     'That code expired. Start again.':
         'Dieser Code ist abgelaufen. Fang noch einmal an.',
     'This is not a whole secret key. Copy it again and paste it here.':
@@ -1901,6 +1916,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Melde dich zuerst an',
     'This sign-in link has expired or was already used':
         'Dieser Anmeldelink ist abgelaufen oder wurde schon verwendet',
+    'That code is not right. Check the email and try again.':
+        'Dieser Code ist nicht richtig. Sieh in der E-Mail nach und versuche es erneut.',
+    'This code no longer works. Ask for a new email.':
+        'Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an.',
     'Could not send the email': 'Die E-Mail konnte nicht gesendet werden',
     'Could not start the sign-up':
         'Die Registrierung konnte nicht gestartet werden',
@@ -2388,6 +2407,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Saisissez votre adresse e-mail.',
     'Could not send the email. Try again.':
         'L’e-mail n’a pas pu être envoyé. Réessayez.',
+    'Could not sign in with the code':
+        'Impossible de se connecter avec le code',
     'Add account': 'Ajouter un compte',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Vos données restent sur cet appareil.\nSynchronisez avec d’autres quand vous le souhaitez.',
@@ -2397,8 +2418,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'Création de votre identité et d’un lecteur à explorer.',
     'Email address': 'Adresse e-mail',
-    'Sign in with email': 'Se connecter par e-mail',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'Nous avons envoyé un e-mail à {address}. Saisissez ici le code qu’il contient, ou ouvrez le lien sur cet appareil. Le code est valable 10 minutes.',
     'Resend email': 'Renvoyer l’e-mail',
+    'Sign in with email': 'Se connecter par e-mail',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Ouvrez sur cet appareil le lien envoyé à {address}. Sur Android, si le navigateur s’ouvre, choisissez Ouvrir l’application Android.',
     'Sign in with atomic.place': 'Se connecter avec atomic.place',
@@ -2973,6 +2996,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': 'Ouvrir {provider}',
     'Sending…': 'Envoi…',
     'Send confirmation email': 'Envoyer l’e-mail de confirmation',
+    'Code from the email': 'Code reçu par e-mail',
+    'Signing in': 'Connexion en cours',
     'That code expired. Start again.': 'Ce code a expiré. Recommencez.',
     'This is not a whole secret key. Copy it again and paste it here.':
         'Ce secret n’est pas complet. Copiez-le à nouveau et collez-le ici.',
@@ -3030,6 +3055,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Connectez-vous d’abord',
     'This sign-in link has expired or was already used':
         'Ce lien de connexion a expiré ou a déjà été utilisé',
+    'That code is not right. Check the email and try again.':
+        'Ce code n’est pas le bon. Vérifiez l’e-mail et réessayez.',
+    'This code no longer works. Ask for a new email.':
+        'Ce code ne fonctionne plus. Demandez un nouvel e-mail.',
     'Could not send the email': 'Impossible d’envoyer l’e-mail',
     'Could not start the sign-up': 'Impossible de démarrer l’inscription',
     'Could not create the account': 'Impossible de créer le compte',
@@ -3513,6 +3542,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Introduce tu correo electrónico.',
     'Could not send the email. Try again.':
         'No se pudo enviar el correo. Inténtalo de nuevo.',
+    'Could not sign in with the code':
+        'No se pudo iniciar sesión con el código',
     'Add account': 'Añadir cuenta',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Tus datos se quedan en este dispositivo.\nSincroniza con otros cuando tú quieras.',
@@ -3522,8 +3553,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'Creando tu identidad y una unidad para explorar.',
     'Email address': 'Correo electrónico',
-    'Sign in with email': 'Iniciar sesión con correo',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'Hemos enviado un correo a {address}. Escribe aquí el código que contiene o abre el enlace en este dispositivo. El código funciona durante 10 minutos.',
     'Resend email': 'Reenviar correo',
+    'Sign in with email': 'Iniciar sesión con correo',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Abre en este dispositivo el enlace enviado a {address}. En Android, si se abre el navegador, elige Abrir la aplicación de Android.',
     'Sign in with atomic.place': 'Iniciar sesión con atomic.place',
@@ -4093,6 +4126,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': 'Abrir {provider}',
     'Sending…': 'Enviando…',
     'Send confirmation email': 'Enviar correo de confirmación',
+    'Code from the email': 'Código del correo',
+    'Signing in': 'Iniciando sesión',
     'That code expired. Start again.':
         'Ese código ha caducado. Empieza de nuevo.',
     'This is not a whole secret key. Copy it again and paste it here.':
@@ -4151,6 +4186,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Primero inicia sesión',
     'This sign-in link has expired or was already used':
         'Este enlace de inicio de sesión ha caducado o ya se ha usado',
+    'That code is not right. Check the email and try again.':
+        'Ese código no es correcto. Revisa el correo e inténtalo de nuevo.',
+    'This code no longer works. Ask for a new email.':
+        'Este código ya no funciona. Pide un correo nuevo.',
     'Could not send the email': 'No se pudo enviar el correo',
     'Could not start the sign-up': 'No se pudo iniciar el registro',
     'Could not create the account': 'No se pudo crear la cuenta',
@@ -4635,6 +4674,7 @@ const Map<String, Map<String, String>> kTranslations = {
     'Enter your email address.': 'Masukkan alamat emailmu.',
     'Could not send the email. Try again.':
         'Email tidak dapat dikirim. Coba lagi.',
+    'Could not sign in with the code': 'Tidak dapat masuk dengan kode',
     'Add account': 'Tambah akun',
     'Your data stays on this device.\nSync with others when you choose to.':
         'Datamu tetap di perangkat ini.\nSinkronkan dengan orang lain kapan pun kamu mau.',
@@ -4644,8 +4684,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Making your identity and a drive to look around in.':
         'Membuat identitasmu dan sebuah drive untuk dijelajahi.',
     'Email address': 'Alamat email',
-    'Sign in with email': 'Masuk dengan email',
+    'We sent an email to {address}. Type the code from it here, or open the link in it on this device. The code works for 10 minutes.':
+        'Kami telah mengirim email ke {address}. Ketik kode dari email itu di sini, atau buka tautannya di perangkat ini. Kode berlaku selama 10 menit.',
     'Resend email': 'Kirim ulang email',
+    'Sign in with email': 'Masuk dengan email',
     'Open the link sent to {address} on this device. On Android, choose Open Android app if the browser opens.':
         'Buka tautan yang dikirim ke {address} di perangkat ini. Di Android, pilih Buka aplikasi Android jika browser terbuka.',
     'Sign in with atomic.place': 'Masuk dengan atomic.place',
@@ -5212,6 +5254,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Open {provider}': 'Buka {provider}',
     'Sending…': 'Mengirim…',
     'Send confirmation email': 'Kirim email konfirmasi',
+    'Code from the email': 'Kode dari email',
+    'Signing in': 'Sedang masuk',
     'That code expired. Start again.':
         'Kode itu sudah kedaluwarsa. Mulai lagi.',
     'This is not a whole secret key. Copy it again and paste it here.':
@@ -5270,6 +5314,10 @@ const Map<String, Map<String, String>> kTranslations = {
     'Sign in first': 'Masuk dulu',
     'This sign-in link has expired or was already used':
         'Tautan masuk ini sudah kedaluwarsa atau sudah dipakai',
+    'That code is not right. Check the email and try again.':
+        'Kode itu salah. Periksa emailnya dan coba lagi.',
+    'This code no longer works. Ask for a new email.':
+        'Kode ini tidak berlaku lagi. Minta email baru.',
     'Could not send the email': 'Tidak dapat mengirim email',
     'Could not start the sign-up': 'Tidak dapat memulai pendaftaran',
     'Could not create the account': 'Tidak dapat membuat akun',

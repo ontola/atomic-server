@@ -83,6 +83,8 @@ void main() {
     final asking = askForNotifications(context, notifications: notifications);
     await tester.pumpAndSettle();
     expect(tray.calls, isEmpty);
+    // Closing the app now is no answer.
+    expect(await notifications.shouldAsk(), isTrue);
     await tester.tap(find.text('Turn on'));
     await tester.pumpAndSettle();
     await asking;
