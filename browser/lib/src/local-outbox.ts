@@ -470,10 +470,13 @@ export const isPendingDepsRefusal = (message: string, code?: number) =>
  *  drive; a server in owner mode (`ATOMIC_HOST_MODE=owner`) says it does not
  *  host new drives (for anyone, or for anyone but its members) and names
  *  none. */
-const NOT_ENROLLED_TEXTS = [
-  'is not enrolled for sync on this node',
+const OWNER_MODE_TEXTS = [
   'This server does not host new Drives',
   'This server only hosts new Drives for its members',
+];
+const NOT_ENROLLED_TEXTS = [
+  'is not enrolled for sync on this node',
+  ...OWNER_MODE_TEXTS,
 ];
 
 /** The node does not host the drive. It has no code of its own: it is a
@@ -485,6 +488,17 @@ export const isNotEnrolledRefusal = (
 ) =>
   !!message &&
   NOT_ENROLLED_TEXTS.some(text => message.includes(text)) &&
+  refusalCode(message, code) === ErrorCode.SYNC_REJECTED;
+
+/** A server in owner mode does not host new drives (for anyone, or for
+ *  anyone but its members). Unlike a managed node's "not enrolled", this
+ *  says nothing about whether the drive is hosted elsewhere. */
+export const isOwnerModeRefusal = (
+  message: string | undefined,
+  code?: number,
+) =>
+  !!message &&
+  OWNER_MODE_TEXTS.some(text => message.includes(text)) &&
   refusalCode(message, code) === ErrorCode.SYNC_REJECTED;
 
 /** Whether a thrown error is a not-enrolled refusal (reads its `code`). */

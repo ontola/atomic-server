@@ -30,11 +30,13 @@ describe('createdBy for views (#3273)', () => {
     expect(resourceToUIPluginResource(created(undefined)).props).toEqual({});
   });
 
-  it('keeps a createdBy the resource already has', () => {
+  // A `createdBy` value can be set by any client; the signed genesis
+  // certificate, which `getCreatedBy` prefers, cannot.
+  it('prefers the creator from the genesis over a createdBy value', () => {
     expect(
       withCreatedBy(created(POLLE), {
-        [server.properties.createdBy]: 'atomic:agent:server-said',
+        [server.properties.createdBy]: 'atomic:agent:someone-else',
       }),
-    ).toEqual({ [server.properties.createdBy]: 'atomic:agent:server-said' });
+    ).toEqual({ [server.properties.createdBy]: POLLE });
   });
 });

@@ -203,6 +203,7 @@ import {
   droppedPropertiesOf,
   isNotEnrolledError,
   isNotEnrolledRefusal,
+  isOwnerModeRefusal,
   type OutboxEntry,
 } from './local-outbox.js';
 
@@ -1868,6 +1869,36 @@ export class Store {
       .some(
         entry =>
           isNotEnrolledRefusal(entry.lastAttemptError, entry.lastAttemptCode) &&
+          this.driveOfSubject(entry.subject) === normalized,
+      );
+  }
+
+  /** Whether the refusal of `drive` is an owner-mode server's, read from the
+   *  thrown `error` or, for a queued save, from the drive's sync error and
+   *  outbox entries. */
+  private isDriveRefusedByOwnerModeServer(
+    drive: string,
+    error: unknown,
+  ): boolean {
+    if (!this.isDriveRefusedByServer(drive)) return false;
+    if (
+      isOwnerModeRefusal(
+        error instanceof Error ? error.message : String(error),
+        error instanceof AtomicError ? error.code : undefined,
+      )
+    )
+      return true;
+
+    const normalized = this.normalizeSubject(drive);
+    const syncError = this.driveSyncs.get(normalized)?.error;
+    if (syncError && isOwnerModeRefusal(syncError.message, syncError.code))
+      return true;
+
+    return this.outbox
+      .pending()
+      .some(
+        entry =>
+          isOwnerModeRefusal(entry.lastAttemptError, entry.lastAttemptCode) &&
           this.driveOfSubject(entry.subject) === normalized,
       );
   }
@@ -5297,11 +5328,16 @@ export class Store {
   /**
    * Everyone has a private drive, also on a server that will not host it: a
    * server in owner mode refuses it as a new drive. Its first save is then
-   * refused, and every later write to
-   * it would be too, such as the drives it lists or what was shared with this
-   * person after accepting an invite. The drive was made just now, so no
-   * server holds any of it: it goes on as a drive no server hosts, kept on
-   * this device. Cloud Vault and paired devices still sync it.
+   * refused, and every later write to it would be too, such as the drives it
+   * lists or what was shared with this person after accepting an invite. It
+   * then goes on as a drive no server hosts, kept on this device; Cloud Vault
+   * and paired devices still sync it.
+   *
+   * Only for an owner-mode refusal. A managed node's "not enrolled" can mean
+   * the drive has a pending or suspended enrollment, or lives on another node
+   * (a private drive's subject comes from the key, so on a new browser it may
+   * already exist elsewhere). The app's refused-drive handler checks the
+   * account for that case, so it is left to the handler.
    */
   private async keepRefusedPrivateDrive(
     drive: Resource,
@@ -5310,7 +5346,8 @@ export class Store {
     // Queued when the app resolves such refusals, thrown when it does not.
     if (!(error instanceof SaveQueuedError) && !isNotEnrolledError(error))
       return false;
-    if (!this.isDriveRefusedByServer(drive.subject)) return false;
+    if (!this.isDriveRefusedByOwnerModeServer(drive.subject, error))
+      return false;
     if (this.requireOnlineWrites) return false;
 
     this.outbox.discard(drive.subject);
