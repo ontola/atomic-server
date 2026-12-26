@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Flutter app: your phone now shows a notification for new direct messages, messages in shared chats, mentions, replies and comments to you, and tasks someone else gives you, also when the app is closed. The text stays hidden on the lock screen. With a server that supports it they arrive within seconds; otherwise Android decides when a closed app may look, about every 15 minutes and less often while the phone is asleep. The app asks once whether you want them; the switch is next to **Sync in the background** on the User screen.
+- Flutter app: people can send you a direct message when you only ever used the phone app. They were told that you had no encryption key yet, until you signed in once in a browser.
 - Servers can wake a phone when something arrives for its person: an app registers its push endpoint with `POST /push-devices`, and the server sends it `{"wake":"sync"}`, never what happened. `POST /push/fcm/{token}` now only wakes the app too, whatever the sender's body says.
 
 - Flutter app: signing in with your email also works with the 6-digit code in the email. Type or paste it on the sign-in screen, for example when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
