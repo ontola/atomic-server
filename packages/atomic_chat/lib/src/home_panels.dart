@@ -38,7 +38,9 @@ class HomePanels {
   String? _drive;
   Map<String, bool> _saved = const {};
 
-  /// [_saved] is what this device kept before the choices were on the drive.
+  /// [_saved] is what this device kept before the choices were on the drive
+  /// (up to 0.42.5). Can go with [_waited] and [_carryLater] once nobody
+  /// updates from there.
   bool _old = false;
 
   /// Turned on or off here and not written to the drive yet.
@@ -173,14 +175,12 @@ class HomePanels {
     final value = res[sidebarPanelsProperty];
     if (value == null) {
       // A private drive made here before the real one arrived has no list of
-      // drives (`Db::holds_private_drive`): it says nothing about the value.
-      final real = res['https://atomicdata.dev/properties/drives'] != null;
-      if (_unsaved.isEmpty) {
-        if (!real) return;
-        if (_old && !_waited) return _carryLater();
-      }
-      if (_old || !real) _unsaved = _choices;
-      _read = _read || real;
+      // drives (`Db::holds_private_drive`): it says nothing about the value,
+      // and what is written to it could replace the real one's.
+      if (res['https://atomicdata.dev/properties/drives'] == null) return;
+      if (_old && !_waited) return _carryLater();
+      if (_old) _unsaved = _choices;
+      _read = true;
     } else {
       _read = true;
     }

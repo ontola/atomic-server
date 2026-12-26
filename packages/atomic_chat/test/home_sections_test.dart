@@ -452,6 +452,23 @@ void main() {
       expect(api.written, hasLength(1));
     });
 
+    testWidgets('a toggle waits while the drive is not the real one yet',
+        (tester) async {
+      final placeholder = _Account(drives: null);
+      await _open(tester, placeholder);
+      await _openDialog(tester);
+      await tester.tap(_box(HomeSection.messages));
+      await tester.pumpAndSettle();
+      expect(placeholder.written, isEmpty);
+      expect(_shown(), isNot(contains(HomeSection.messages)));
+
+      final real = _Account(panels: {'apps': false});
+      await _open(tester, real);
+      expect(real.written, [
+        {'apps': false, 'messages': false}
+      ]);
+    });
+
     testWidgets('a fresh install writes nothing, folds and order neither',
         (tester) async {
       final api = _Account();

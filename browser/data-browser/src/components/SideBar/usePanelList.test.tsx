@@ -247,6 +247,20 @@ describe('the lists this device used to keep', () => {
     expect(save).toHaveBeenCalledOnce();
   });
 
+  it('go to the first account only', async () => {
+    seed([Panel.AIChats], [Panel.Messages]);
+    const { render, store, home, addHome } = await device();
+    const hook = render();
+    await settled();
+    expect(stored(home)).toEqual({ messages: false });
+
+    store.setAgent(await newAgent());
+    const secondHome = await addHome();
+    await settled();
+    expect(shown(hook, Panel.Messages)).toBe(true);
+    expect(stored(secondHome)).toBeUndefined();
+  });
+
   it('writes nothing when nothing differs', async () => {
     seed([Panel.AIChats], []);
     const { render, home, agent } = await device();

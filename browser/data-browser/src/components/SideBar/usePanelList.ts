@@ -39,6 +39,9 @@ const NO_CHOICES: PanelChoices = {};
 const asChoices = (value: JSONValue): PanelChoices =>
   isJSONObject(value) ? value : NO_CHOICES;
 
+const LEGACY_OPTED_IN = 'atomic.sidebar-panels';
+const LEGACY_HIDDEN = 'atomic.sidebar-hidden-panels';
+
 const panelsKey = (agent?: string) =>
   `atomic.sidebar-panels:${agent ?? 'anonymous'}`;
 
@@ -46,36 +49,43 @@ const panelsKey = (agent?: string) =>
  * Panels used to be two lists per device: the opt-in ones that are on
  * (`sidebar-panels`) and the others that are hidden. Copies what differs from
  * the defaults into this agent's key, unless that has a value, so
- * `useUserSetting` moves it onto the drive.
+ * `useUserSetting` moves it onto the drive. The first account to sign in takes
+ * the lists along, so no later one starts with someone else's choices.
  */
-function carryOverLegacyPanels(key: string): void {
+function carryOverLegacyPanels(key: string, signedIn: boolean): void {
   try {
-    if (localStorage.getItem(key) !== null) return;
+    const legacy = [LEGACY_OPTED_IN, LEGACY_HIDDEN];
+    if (legacy.every(k => localStorage.getItem(k) === null)) return;
 
-    const read = (legacyKey: string): unknown =>
-      JSON.parse(localStorage.getItem(legacyKey) ?? 'null');
-    const optedIn = read('atomic.sidebar-panels');
-    const hidden = read('atomic.sidebar-hidden-panels');
-    const choices: PanelChoices = {};
-
-    if (Array.isArray(optedIn)) {
-      if (optedIn.includes(Panel.Ontologies)) choices[Panel.Ontologies] = true;
-      if (!optedIn.includes(Panel.AIChats)) choices[Panel.AIChats] = false;
-    }
-
-    if (Array.isArray(hidden)) {
-      for (const panel of Object.values(Panel)) {
-        // The other list decided about these two.
-        if (panel === Panel.Ontologies || panel === Panel.AIChats) continue;
-        if (hidden.includes(panel)) choices[panel] = false;
-      }
-    }
-
-    if (Object.keys(choices).length > 0) {
-      localStorage.setItem(key, JSON.stringify(choices));
-    }
+    if (localStorage.getItem(key) === null) copyLegacyPanels(key);
+    if (signedIn) legacy.forEach(k => localStorage.removeItem(k));
   } catch {
     // Unreadable storage: the defaults apply.
+  }
+}
+
+function copyLegacyPanels(key: string): void {
+  const read = (legacyKey: string): unknown =>
+    JSON.parse(localStorage.getItem(legacyKey) ?? 'null');
+  const optedIn = read(LEGACY_OPTED_IN);
+  const hidden = read(LEGACY_HIDDEN);
+  const choices: PanelChoices = {};
+
+  if (Array.isArray(optedIn)) {
+    if (optedIn.includes(Panel.Ontologies)) choices[Panel.Ontologies] = true;
+    if (!optedIn.includes(Panel.AIChats)) choices[Panel.AIChats] = false;
+  }
+
+  if (Array.isArray(hidden)) {
+    for (const panel of Object.values(Panel)) {
+      // The other list decided about these two.
+      if (panel === Panel.Ontologies || panel === Panel.AIChats) continue;
+      if (hidden.includes(panel)) choices[panel] = false;
+    }
+  }
+
+  if (Object.keys(choices).length > 0) {
+    localStorage.setItem(key, JSON.stringify(choices));
   }
 }
 
@@ -89,7 +99,7 @@ export const usePanelList = (): {
   const store = useStore();
   const { agent } = useSettings();
   const key = panelsKey(agent?.subject);
-  carryOverLegacyPanels(key);
+  carryOverLegacyPanels(key, !!agent);
 
   const onSaveError = useCallback(
     (error: unknown) => store.notifyError(error),
