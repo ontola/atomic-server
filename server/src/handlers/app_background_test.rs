@@ -103,7 +103,8 @@ fn package(version: &str, extra: serde_json::Value, with_wasm: bool) -> Vec<u8> 
             "reason": "It keeps the rows up to date.",
             "proxy": {
                 "writeReason": "It sends your edits."
-            }
+            },
+            "importHosts": ["files.example"]
         }
     });
     for (key, value) in extra.as_object().expect("an object") {
@@ -558,6 +559,11 @@ async fn the_declaration_is_validated() {
             false,
             "unknown field",
         ),
+        (
+            json!({ "background": { "intervalSeconds": 60, "reason": "x", "importHosts": ["https://files.example/a"] } }),
+            false,
+            "importHosts",
+        ),
     ] {
         let error =
             crate::plugins::release::publish_package(db, &package("2.0.0", extra, with_wasm), None)
@@ -728,6 +734,7 @@ async fn the_actor_losing_write_midway_stops_the_next_write() {
         &setup.key,
         &colleague.subject.to_string().into(),
         None,
+        Vec::new(),
     )
     .await
     .unwrap();
@@ -833,6 +840,50 @@ async fn a_run_keeps_to_data_and_to_the_write_scope() {
     assert_eq!(held.get(urls::DESCRIPTION).unwrap().to_string(), "data");
 }
 
+/// Nobody can be asked during a run: it imports only from the hosts that the
+/// person was shown when they turned it on.
+#[actix_rt::test]
+async fn a_run_imports_files_only_from_hosts_allowed_beforehand() {
+    crate::handlers::app_write::TEST_FILES
+        .with(|files| *files.borrow_mut() = Some(|_| Some((b"some bytes".to_vec(), "text/plain"))));
+    let setup = setup("background_import_hosts", "once").await;
+    let (status, state) = ask(&setup, "state", json!({})).await;
+    assert_eq!(status, 200);
+    assert_eq!(state["declared"]["importHosts"], json!(["files.example"]));
+    // Only what the package declares can be allowed.
+    let (status, _) = ask(
+        &setup,
+        "enable",
+        json!({ "importHosts": ["other.example"] }),
+    )
+    .await;
+    assert_eq!(status, 400);
+
+    let import = |url: &str| json!([{ "op": "import", "url": url, "parent": setup.key.target }]);
+    let refused = |done: &[serde_json::Value], host: &str| {
+        assert_eq!(done[0]["code"], "forbidden", "{done:?}");
+        let message = done[0]["message"].as_str().unwrap();
+        assert!(message.contains(host), "{message}");
+        assert!(message.contains("allowed first"), "{message}");
+    };
+
+    // Turned on without the hosts, as before this was asked.
+    ask(&setup, "enable", json!({})).await;
+    let done = steps(&setup, import("https://files.example/a.txt")).await;
+    refused(&done, "files.example");
+
+    ask(
+        &setup,
+        "enable",
+        json!({ "importHosts": ["files.example"] }),
+    )
+    .await;
+    let done = steps(&setup, import("https://files.example/a.txt")).await;
+    assert!(done[0].is_string(), "{done:?}");
+    let done = steps(&setup, import("https://other.example/a.txt")).await;
+    refused(&done, "other.example");
+}
+
 /// A run writes a body and imports a file as the view would, signed by the
 /// Installation's agent. A body is only replaced over the version the run
 /// read: a person's edit in between is a conflict, and stays.
@@ -845,7 +896,12 @@ async fn a_run_writes_bodies_and_imports_files_as_the_installation() {
     });
     let setup = setup("background_bodies", "once").await;
     let db = &setup.fixture.appstate.store;
-    ask(&setup, "enable", json!({})).await;
+    ask(
+        &setup,
+        "enable",
+        json!({ "importHosts": ["files.example"] }),
+    )
+    .await;
     let page = genesis(
         db,
         vec![

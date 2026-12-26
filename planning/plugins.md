@@ -653,6 +653,18 @@ So `view` moves onto that substrate, and the work is:
   look at it yet. A permission is stored per person and device, so it does not
   travel along.
 
+  **Other servers are asked about too (2026-12-26).** Before an app makes
+  Atomic contact a server that is not the person's own, they are asked once
+  per host, in the same place (`AppReads.reach`/`contact`,
+  `chunks/AppPage/otherServers.ts`). A plugin that is still being written is
+  asked about per declared origin before it runs on the server
+  (`chunks/PluginRuns/pluginContacts.ts`). A background run imports files only
+  from the `importHosts` its package declares and the person approved with the
+  grant. Terms of the ontologies in the build need no question, any other id
+  on `atomicdata.dev` does.
+  Open: the question for a draft is the page's. The server runs what a signed
+  request holds, without knowing which origins were allowed.
+
   Still on the old vocabulary: installed plugins, which keep the
   `MessageType.*` RPC until they are ported or retired.
 

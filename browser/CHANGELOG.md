@@ -42,6 +42,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - A drive that is being restored from Cloud Vault in one tab is no longer cut off after ten seconds by another open tab of the app. `@tomic/lib`: `ClientDbWorker` has `isBlocked` and the option `onBlockedChange`, and `DATABASE_HELD_ERROR_NAME` names the error.
 
 - Apps read only their own data unless you allow more. An app on a tab also reads the table of that tab. When it needs something else, you are asked first, about one table or page and everything in it. What you allowed is under "What it can read" in the menu of the app, where you can take it back.
+- You are asked before an app makes Atomic contact another server, once for each server. The same goes for a plugin that is still being written, by you or by the assistant: you are asked before it runs or gets a schedule. What you allowed is under "What it can read" in the menu, where you can take it back.
 - For app authors: `store.query` and `store.search` leave out what the app may not read, a refused read has the code `forbidden`, and `store.callExport` first asks the person to let the app read the drive. See the docs on custom views.
 
 - Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.

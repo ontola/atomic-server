@@ -44,6 +44,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Connected AI agents (MCP): an agent can use an app it made, with `app try`: press, type, wait, open it again, and read what the app shows and what it saved.
 
 - Apps read only their own data unless you allow more. See the [browser changelog](browser/CHANGELOG.md).
+- You are asked before an app, or a plugin the assistant wrote, contacts another server. See the [browser changelog](browser/CHANGELOG.md).
+- For plugin developers: a background run downloads files (`store.files.importFromUrl`) only from the hosts in `background.importHosts` of `plugin.json`, which the person sees when they turn it on. A plugin that was already on has none: add the hosts to a new release and let people turn it on again. An import follows a redirect to another host only when that host was allowed too.
 
 - Flutter app: signing in with your email also works with the 6-digit code in the email. Type or paste it on the sign-in screen, for example when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working. The web app does the same, see the [browser changelog](browser/CHANGELOG.md).
 

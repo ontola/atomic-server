@@ -87,6 +87,8 @@ const PROXY_RESPONSE_HEADERS: [&str; 4] = ["link", "retry-after", "etag", "conte
 /// by this node. A slice that reaches either ends there and the next goes on.
 const MAX_IMPORTS_PER_SLICE: u32 = 100;
 const MAX_IMPORT_BYTES_PER_SLICE: u64 = 250_000_000;
+/// Few enough to read before turning background work on.
+const MAX_IMPORT_HOSTS: usize = 20;
 
 // ---------------------------------------------------------------------------
 // The declaration in plugin.json
@@ -103,6 +105,10 @@ pub struct Declaration {
     pub reason: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxyDeclaration>,
+    /// The hosts a run imports files from (`files.example.com`). Shown to the
+    /// person who turns it on: nobody can be asked during a run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub import_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -150,6 +156,13 @@ impl Declaration {
                 text(reason, "a proxy.writeReason")?;
             }
         }
+        if self.import_hosts.len() > MAX_IMPORT_HOSTS
+            || !self.import_hosts.iter().all(|host| is_public_host(host))
+        {
+            return Err(format!(
+                "plugin.json background.importHosts lists at most {MAX_IMPORT_HOSTS} public host names, such as files.example.com"
+            ));
+        }
         Ok(())
     }
 
@@ -157,6 +170,14 @@ impl Declaration {
     pub fn interval_seconds(&self) -> u64 {
         self.interval_seconds.max(MIN_INTERVAL_SECONDS)
     }
+}
+
+/// Whether `host` is a host name as a file URL spells it, and nothing more.
+fn is_public_host(host: &str) -> bool {
+    url::Url::parse(&format!("https://{host}/")).is_ok_and(|url| {
+        url.host_str() == Some(host)
+            && atomic_lib::client::helpers::check_public_file_url(&url).is_ok()
+    })
 }
 
 /// The release an Installation pins and what it declares, when it declares
@@ -242,6 +263,10 @@ pub struct Grant {
     /// without it syncs nothing from outside, and `writes` is its own consent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxyGrant>,
+    /// The hosts a run may import files from. None in a grant from before
+    /// this was asked.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub import_hosts: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -514,11 +539,13 @@ async fn actor_may(db: &Db, key: &Key, actor: &ForAgent) -> Result<(), String> {
 
 /// Turns background work on for `key`, as `actor`, who signed the request.
 /// The caller has authenticated them; their rights are checked here.
+/// `import_hosts` are the declared hosts that the person was shown.
 pub async fn enable(
     appstate: &AppState,
     key: &Key,
     actor: &ForAgent,
     proxy: Option<EnableProxy>,
+    import_hosts: Vec<String>,
 ) -> Result<State, String> {
     let db = &appstate.store;
     let ForAgent::AgentSubject(subject) = actor else {
@@ -546,6 +573,14 @@ pub async fn enable(
     let (release, declaration) = declared(db, &installation)
         .await?
         .ok_or("This plugin does not declare background work")?;
+    if let Some(host) = import_hosts
+        .iter()
+        .find(|host| !declaration.import_hosts.contains(host))
+    {
+        return Err(format!(
+            "This plugin does not declare that it imports files from {host}"
+        ));
+    }
     // Before a person is asked to wait for it: can this node run it at all?
     js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
 
@@ -615,6 +650,7 @@ pub async fn enable(
         release,
         interval_seconds: declaration.interval_seconds(),
         proxy,
+        import_hosts,
     });
     record.status.paused = None;
     record.status.failures = 0;
@@ -1236,6 +1272,28 @@ impl BackgroundHost {
             })
     }
 
+    /// The person is asked before a plugin contacts another server. Nobody
+    /// can answer during a run, so the host was allowed when background work
+    /// was turned on.
+    fn may_import_from(&self, url: &str) -> Result<(), HostError> {
+        let url = url::Url::parse(url).map_err(|_| invalid("Invalid file URL"))?;
+        let host = url.host_str().unwrap_or_default();
+        if self
+            .grant
+            .import_hosts
+            .iter()
+            .any(|allowed| allowed == host)
+        {
+            return Ok(());
+        }
+        Err(error(
+            code::FORBIDDEN,
+            format!(
+                "Importing files from {host} has to be allowed first: the plugin lists it in background.importHosts of its plugin.json, and a person who is shown it turns background work on"
+            ),
+        ))
+    }
+
     fn body(&self, op: &str) -> app_write::AppWriteBody {
         app_write::AppWriteBody {
             drive: self.key.drive.clone(),
@@ -1342,8 +1400,11 @@ impl BackgroundHost {
                 {
                     return Err(self.spent(0, "this slice imported as much as one slice may"));
                 }
+                let url = text(&args, "url")?;
+                self.may_import_from(&url)?;
                 let mut body = self.body("importFile");
-                body.url = Some(text(&args, "url")?);
+                body.url = Some(url);
+                body.import_hosts = self.grant.import_hosts.clone();
                 body.parent = optional(&args, "parent");
                 body.filename = optional(&args, "filename");
                 body.mime_type = optional(&args, "mimeType");

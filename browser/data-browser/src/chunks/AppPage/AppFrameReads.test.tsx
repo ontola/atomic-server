@@ -129,7 +129,7 @@ const text = () => document.body.textContent ?? '';
 
 async function press(label: string) {
   const button = await waitFor(() => {
-    const found = [...document.querySelectorAll('button')].find(
+    const found = [...document.querySelectorAll('dialog[open] button')].find(
       b => b.textContent === label,
     );
     expect(found).toBeDefined();
@@ -188,4 +188,43 @@ it('tells of changes until the person takes the permission back', async () => {
   // The next request asks again, since taking it back was not a refusal.
   await request(2, 'get', NOTE);
   await waitFor(() => expect(text()).toContain('wants to read “Diary 3”'));
+});
+
+it('asks before it contacts another server, also to open a page', async () => {
+  const view = await open();
+  const fetched = vi.spyOn(store, 'getResource');
+  const there = (path: string) => `https://api.example.com/${path}`;
+
+  await request(1, 'openResource', there('a'));
+  await waitFor(() =>
+    expect(text()).toContain('Let “Notes” contact api.example.com?'),
+  );
+  expect(posted).toContainEqual({
+    type: 'atomic.view.waiting',
+    version: 1,
+    id: 1,
+  });
+  await press('Deny');
+  await waitFor(() => expect(reply(1)).toMatchObject({ code: 'forbidden' }));
+  // Refused, so not asked again while the app is open.
+  await request(2, 'get', there('b'));
+  await waitFor(() => expect(reply(2)).toMatchObject({ code: 'forbidden' }));
+  expect(fetched.mock.calls.flat()).not.toContain(there('b'));
+
+  await request(3, 'get', 'https://other.example/c');
+  await waitFor(() => expect(text()).toContain('contact other.example?'));
+  expect(fetched.mock.calls.flat()).not.toContain('https://other.example/c');
+  await press('Allow');
+  await waitFor(() =>
+    expect(fetched.mock.calls.flat()).toContain('https://other.example/c'),
+  );
+
+  view.rerender(page(<AppReadsDialog app={APP} onClosed={() => {}} />));
+  await waitFor(() =>
+    expect(text()).toContain('You let it contact these servers:'),
+  );
+  await press('Remove');
+  await waitFor(() =>
+    expect(text()).not.toContain('You let it contact these servers:'),
+  );
 });

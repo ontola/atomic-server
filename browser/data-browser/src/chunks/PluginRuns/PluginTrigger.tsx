@@ -4,6 +4,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { Card } from '@tomic/ui/components/Card';
 import { CodeChanged } from './CodeChanged';
+import { requirePluginContacts } from './runScript';
 import { fetchPlugin, otherError, pluginUrl } from './pluginRequest';
 
 interface TriggerInfo {
@@ -68,6 +69,8 @@ export function PluginTrigger({
     setError(undefined);
 
     try {
+      if (enabled || approveCode)
+        await requirePluginContacts(store, { plugin, drive });
       const payload = JSON.stringify({
         drive,
         plugin,

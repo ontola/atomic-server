@@ -6,9 +6,10 @@ import { Dialog, useDialog } from '@tomic/resource-ui/components/Dialog/index';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/index';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
+import { serverName } from '@views/PluginView/useRequestPermissionDialog';
 import { useStoredPluginGrants } from '@views/PluginView/useStoredPluginGrants';
 
-/** What the person lets an app read outside its own data, to take it back. */
+/** What the person lets an app read and contact, to take it back. */
 export function AppReadsDialog({
   app,
   onClosed,
@@ -33,7 +34,10 @@ export function AppReadsDialog({
         <h1>What “{title}” can read</h1>
       </Dialog.Title>
       <Dialog.Content>
-        <AppReads app={app} />
+        <Column>
+          <AppReads app={app} />
+          <AppContacts app={app} />
+        </Column>
       </Dialog.Content>
       <Dialog.Actions>
         <Button onClick={() => close(true)}>Done</Button>
@@ -89,8 +93,42 @@ function AppReads({ app }: { app: string }): React.JSX.Element {
   );
 }
 
+/** The other servers it may make Atomic contact, if any. */
+function AppContacts({ app }: { app: string }): React.JSX.Element | null {
+  const drive = useOwningOrOpenDrive(app);
+  const { grants, setGrants } = useStoredPluginGrants(app, 'contact', drive);
+  const { allowed } = grants;
+
+  if (allowed.length === 0) return null;
+
+  return (
+    <Column gap='0.5rem'>
+      <Text>You let it contact these servers:</Text>
+      <List>
+        {allowed.map(origin => (
+          <Row key={origin} as='li' center justify='space-between'>
+            <Text>{serverName(origin)}</Text>
+            <Button
+              subtle
+              onClick={() =>
+                setGrants({
+                  ...grants,
+                  allowed: allowed.filter(other => other !== origin),
+                })
+              }
+            >
+              Remove
+            </Button>
+          </Row>
+        ))}
+      </List>
+    </Column>
+  );
+}
+
 const Text = styled.p`
   margin: 0;
+  overflow-wrap: anywhere;
 `;
 
 const List = styled.ul`

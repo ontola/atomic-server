@@ -18,7 +18,7 @@ import { Column } from '@tomic/ui/components/Row';
 import Field from '@tomic/resource-ui/components/forms/Field';
 import { Input, ErrMessage } from '@tomic/ui/components/forms/InputStyles';
 import { AtomicLink } from '@tomic/resource-ui/components/AtomicLink';
-import { pluginClassesFor } from './runScript';
+import { pluginClassesFor, requirePluginContacts } from './runScript';
 import { RunPluginDialog } from './RunPluginDialog';
 
 /**
@@ -108,6 +108,12 @@ export function FileImport({
           `This file is ${formatBytes(file.size)}; this importer accepts at most ${formatBytes(max)}. Export a shorter period.`,
         );
       const text = decode(await file.arrayBuffer());
+      await requirePluginContacts(
+        store,
+        { plugin: resource.subject, drive },
+        'person',
+        manifest,
+      );
       const result = await executeServerPlugin(store, {
         drive,
         plugin: resource.subject,

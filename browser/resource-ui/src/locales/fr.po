@@ -261,6 +261,7 @@ msgstr "Compacte automatiquement la conversation lorsque les jetons d'entrée d�
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -2104,10 +2105,12 @@ msgid "Write Request"
 msgstr "Demande d'écriture"
 
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Deny"
 msgstr "Refuser"
 
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Allow"
 msgstr "Autoriser"
@@ -18964,6 +18967,7 @@ msgid "“{0}” wants to read “{1}” and everything in it."
 msgstr "« {0} » veut lire « {1} » et tout son contenu."
 
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read” in the menu of the app."
 msgstr "Vous pouvez retirer cette autorisation plus tard : choisissez « Ce que l'application peut lire » dans le menu de l'application."
 
@@ -19227,3 +19231,25 @@ msgstr "Impossible de les lire depuis le serveur. Vérifiez votre connexion et r
 msgid "Switch to this drive"
 msgstr "Basculer vers ce lecteur"
 
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it contact these servers:"
+msgstr "Vous l’autorisez à contacter ces serveurs :"
+
+#. 0: declared.importHosts.join(', ')
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It can contact {0}, to copy files into this drive."
+msgstr "Il peut contacter {0}, pour copier des fichiers dans ce drive."
+
+#. 0: app; 1: serverName(asked)
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "Let “{0}” contact {1}?"
+msgstr "Autoriser « {0} » à contacter {1} ?"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "It can send that server what it knows."
+msgstr "Elle peut envoyer à ce serveur ce qu’elle sait."
+
+#. 0: host
+#: ../data-browser/src/chunks/PluginRuns/pluginContacts.ts
+msgid "You have not allowed this app to contact {0}."
+msgstr "Vous n’avez pas autorisé cette application à contacter {0}."

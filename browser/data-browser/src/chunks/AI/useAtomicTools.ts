@@ -1609,7 +1609,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.RUN_PLUGIN]: tool({
         description:
-          'Run a plugin and see what it proposes, WITHOUT writing anything. Use this after create_plugin to check your work, and again after each fix — the problems it returns are how you correct the plugin. Nothing is written: the user reviews and approves the changes themselves.',
+          'Run a plugin and see what it proposes, WITHOUT writing anything. Use this after create_plugin to check your work, and again after each fix — the problems it returns are how you correct the plugin. Nothing is written: the user reviews and approves the changes themselves. Before the plugin contacts a server for the first time, the user is asked to allow that.',
         inputSchema: z.object({
           plugin: z.string().describe('Subject of the plugin to run.'),
           sampleEvent: previewEventSchema
@@ -1647,6 +1647,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                 startedAt(),
               ),
               { plugin: subject, drive },
+              'assistant',
             );
 
             const { plan } = prepared;
@@ -1699,6 +1700,8 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               store,
               { plugin: subject, drive },
               intervalSeconds,
+              undefined,
+              'assistant',
             );
 
             return {

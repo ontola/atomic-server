@@ -3593,6 +3593,17 @@ a subscription that ends when the permission does. `app-read-access.spec.ts` doe
 app in the browser. Not covered: a permission taken back in another tab, and an
 app whose Installation names an agent in a drive without a server.
 
+Which other servers an app or a draft plugin may contact: `appReads.test.ts` names one
+in every kind of request (subject, parent, class, property, through the own server),
+hosted and not, and checks that the question comes before any fetch, once per host, and
+not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
+also for host UI, and taking it back. `hostStore.test.ts` has the file import.
+`pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the
+person and as the assistant, and where no dialog can be shown. `lib/src/client/helpers.rs`
+has the redirect rule, `app_background_test.rs` the hosts of a background run. Not covered:
+a redirect over a real connection, `FileImport` and a trigger with a question, and all of
+it in a browser.
+
 `viewPolicy.test.ts` covers host-selected scopes, inherited public/agent grants,
 deep packaged ancestry, bounded app writes, cycles and unavailable ancestors.
 `viewSession.test.ts` checks canonical resource/error replies. The actual packaged

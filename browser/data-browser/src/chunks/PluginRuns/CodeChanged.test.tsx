@@ -16,7 +16,10 @@ import { PluginTrigger } from './PluginTrigger';
 import { requestPlugin, fetchPlugin } from './pluginRequest';
 import { setPluginSchedule } from './runScript';
 
-vi.mock('./runScript', () => ({ setPluginSchedule: vi.fn() }));
+vi.mock('./runScript', () => ({
+  setPluginSchedule: vi.fn(),
+  requirePluginContacts: vi.fn(),
+}));
 vi.mock('./pluginRequest', async original => ({
   ...(await original<typeof import('./pluginRequest')>()),
   pluginUrl: (endpoint: string) => endpoint,
