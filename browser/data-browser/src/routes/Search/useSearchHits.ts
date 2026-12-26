@@ -1,4 +1,4 @@
-import { server, useResources, useStore } from '@tomic/react';
+import { conversations, server, useResources, useStore } from '@tomic/react';
 import { useMemo } from 'react';
 import { repeatedOpens } from '../../helpers/recentResources';
 import { withoutUnavailable } from '@tomic/resource-ui/helpers/unavailableResources';
@@ -56,9 +56,19 @@ export function useSearchHits(
         !!resources.get(subject)?.error &&
         !store.isDestroyed(subject)),
   );
-  const isDrive = (subject: string) =>
-    !!resources.get(subject)?.hasClasses(server.classes.drive) ||
-    drives.some(other => sameDrive(subject, other));
+
+  // Also a drive that is not in the person's own list, like in the recents.
+  // A conversation is stored as a drive, but is opened, never switched to.
+  const isDrive = (subject: string) => {
+    const resource = resources.get(subject);
+    if (resource?.hasClasses(conversations.classes.conversation)) return false;
+
+    return (
+      !!resource?.hasClasses(server.classes.drive) ||
+      drives.some(other => sameDrive(subject, other))
+    );
+  };
+
   const isOtherDrive = (subject: string) =>
     isDrive(subject) && !sameDrive(subject, drive);
   const { listed, matchedTitles } = rankSearchHits(
