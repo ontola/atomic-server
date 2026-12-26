@@ -82,6 +82,9 @@ vi.mock('../views/getting-started/chrome', () => ({
   Page: 'div',
   Shell: ({ children }: PropsWithChildren) => <main>{children}</main>,
 }));
+vi.mock('../hooks/useSignOutGuard', () => ({
+  useSignOutGuard: () => ({ guard: vi.fn(), checking: false, dialog: null }),
+}));
 vi.mock('../components/UnlockBackupForm', () => ({
   UnlockBackupForm: ({
     onUnlock,

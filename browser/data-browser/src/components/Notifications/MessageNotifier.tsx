@@ -38,6 +38,7 @@ import {
   recordNotification,
 } from '../../helpers/notifications/inbox';
 import { actorName } from '../../helpers/notifications/actorName';
+import { itemName } from '../../helpers/notifications/withoutIds';
 import { usePrivateDrive } from '../../hooks/usePrivateDrive';
 import { usePrivateDriveList } from '../../hooks/usePrivateDriveList';
 
@@ -284,7 +285,9 @@ export function MessageNotifier(): null {
 
       const authorName =
         actorName(related.get(n.author)?.title, n.author) ?? 'Someone';
-      const targetTitle = related.get(n.target)?.title ?? '';
+      const targetTitle =
+        itemName(related.get(n.target)?.title, n.target) ??
+        /* @wc-include */ 'an item';
       const title =
         notificationHeadline(n.kind, authorName, targetTitle) ?? authorName;
       const body =

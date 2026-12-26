@@ -188,7 +188,7 @@ Not top-level plans. Indexed so they do not go missing.
 | [`devonian-reconnect.md`](./devonian-reconnect.md) | Task note: concurrent route resumes consuming one PKCE verifier. The Devonian demo it touched has been removed. |
 | [`account-ai-credits.md`](./account-ai-credits.md) | Included AI for SaaS accounts; contract lives in atomic-saas. |
 | [`ai-chat-draft-persistence.md`](./ai-chat-draft-persistence.md) | **Diagnosed, not fixed** (2026-08-24). AI chats are lost while the model is still generating. |
-| [`live-conversations.md`](./live-conversations.md) | Push-to-talk voice chat with OpenRouter and SaaS credits. |
+| [`live-conversations.md`](./live-conversations.md) | Live voice calls with the assistant in the Flutter app (GPT-Live, the chat does the work), and push-to-talk in the web app. |
 | [`flutter-performance.md`](./flutter-performance.md) | **Measured on the emulator** (2026-10-20). `scripts/perf_android.sh`, budgets, first fixes (start-up, warm page, Rust size); phone numbers and a store-lost-after-kill bug open. |
 
 Closed decisions, as-built records, closed explorations and fixed notes live

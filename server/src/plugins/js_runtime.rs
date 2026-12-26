@@ -185,9 +185,11 @@ impl JsRuntime {
         input: &str,
         deadline: std::time::Duration,
     ) -> AtomicServerResult<Result<String, String>> {
+        let host = NoCapabilities {
+            long: matches!(place, WithoutHost::Try),
+        };
         let _entered = place.enter().await?;
-        self.run_within(source, input, NoCapabilities, deadline)
-            .await
+        self.run_within(source, input, host, deadline).await
     }
     pub(crate) async fn run_triggered<H: PluginHost>(
         &self,
@@ -355,9 +357,20 @@ pub struct StoreHost {
 /// The deadline of a run that has no host to wait for.
 pub(crate) const WITHOUT_HOST_DEADLINE: std::time::Duration = std::time::Duration::from_secs(10);
 
-struct NoCapabilities;
+struct NoCapabilities {
+    /// Whether its deadline is what ends it, before its fuel does: a run that
+    /// has to say how far it came.
+    long: bool,
+}
 #[async_trait::async_trait]
-impl PluginHost for NoCapabilities {}
+impl PluginHost for NoCapabilities {
+    async fn resource_grants(&mut self) -> ResourceGrants {
+        ResourceGrants {
+            extended_fuel: self.long,
+            ..Default::default()
+        }
+    }
+}
 
 pub async fn describe_manifest(
     place: WithoutHost<'_>,

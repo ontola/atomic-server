@@ -37,6 +37,27 @@ String panelPagePath(String page, String drive,
       if (drive.isNotEmpty) 'drive': drive,
     }).toString();
 
+/// Answers the calls of such a page. `taskDrives` is what My tasks looks
+/// through on "all drives", the open one first: "New task" writes there.
+/// `taskScope` is the choice between that and the open drive, when the page
+/// opens and when it changes.
+Future<String> panelPageCall(AssistantApi api, String method, String args,
+    {required String drive,
+    required Future<List<DriveInfo>> Function() drives,
+    required void Function(bool all) onTaskScope}) async {
+  if (method == 'taskScope') {
+    onTaskScope((jsonDecode(args) as List).first == 'all');
+    return 'true';
+  }
+  if (method != 'taskDrives') return api.embedCall(method, args);
+  final all = await drives();
+  return jsonEncode([
+    if (drive.isNotEmpty) drive,
+    for (final d in all)
+      if (d.subject.isNotEmpty && d.subject != drive) d.subject,
+  ]);
+}
+
 /// A resource as the web app draws it, without the web app around it: the
 /// bundled renderer (`assets/embed`) in a web view, reading from this device's
 /// store through a JavaScript channel. No server, no sign-in, no second copy of
@@ -102,6 +123,10 @@ class ResourceView extends StatefulWidget {
   /// The placeholder's fade when the page shows the resource.
   static const revealFade = Duration(milliseconds: 90);
 
+  /// The page starts with the focus in a text field: the keyboard comes up
+  /// with it.
+  final bool typing;
+
   /// Answers one call of the page. Replaceable in a test.
   final Future<String> Function(String method, String argsJson)? call;
 
@@ -129,6 +154,7 @@ class ResourceView extends StatefulWidget {
     this.webPage = false,
     this.task,
     this.share = false,
+    this.typing = false,
     this.call,
     this.menuAnchor,
     this.reassign = false,
@@ -420,11 +446,25 @@ class _ResourceViewState extends State<ResourceView>
   /// The page claimed horizontal drags ([PageSwipe] leaves them alone).
   bool _horizontal = false;
 
+  /// Asks for the keyboard until it is up, for two seconds at most. One time
+  /// is not enough: the page first has to hear that it got the focus and say
+  /// that it has a text field.
+  Future<void> _raiseKeyboard() async {
+    for (var i = 0; i < 20; i++) {
+      final page = _page;
+      if (!mounted || _leaving || page is! TypingPage) return;
+      if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+      if (await (page as TypingPage).showKeyboard()) return;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
   /// Shows the web view: the placeholder fades out.
   void _reveal() {
     _revealCap?.cancel();
     if (_revealed) return;
     _revealed = true;
+    if (widget.typing) unawaited(_raiseKeyboard());
     if (_page != null && !kReleaseMode) {
       final path = _warm ? 'warm' : 'cold';
       Perf.span('resource revealed $path', _clock.elapsedMilliseconds);

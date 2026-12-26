@@ -3,6 +3,7 @@ import {
   blobHashHex,
   hexToBytes,
   isBlobSubject,
+  resolveDownloadUrl,
   server,
   type Resource,
   type Store,
@@ -49,7 +50,9 @@ export async function readFileResourceText(
     throw new Error('This resource has no downloadable file.');
   }
 
-  const response = await fetch(url, { credentials: 'include' });
+  const response = await fetch(resolveDownloadUrl(store, url), {
+    credentials: 'include',
+  });
 
   if (!response.ok) {
     throw new Error(`Could not download the file (${response.status}).`);

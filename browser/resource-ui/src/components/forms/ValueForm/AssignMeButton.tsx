@@ -33,7 +33,7 @@ interface AssignMeButtonProps {
 }
 
 /**
- * "Assign me" next to an Agent list (like a task's assignees) that does not
+ * "Assign to me" next to an Agent list (like a task's assignees) that does not
  * name you yet. Nothing when it does, or when the list is not for people.
  */
 export function AssignMeButton({
@@ -68,7 +68,7 @@ export function AssignMeButton({
       onClick={handleClick}
     >
       <FaUserPlus aria-hidden />
-      Assign me
+      Assign to me
     </StyledButton>
   );
 }

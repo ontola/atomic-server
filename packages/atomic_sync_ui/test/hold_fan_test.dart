@@ -406,6 +406,31 @@ void main() {
       expect(picked, ['chat']);
     });
 
+    testWidgets('no room above: a row under a still finger is not picked',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 110);
+      addTearDown(tester.view.reset);
+      final picked = <String>[];
+      await tester.pumpWidget(plus(picked));
+      final at = tester.getCenter(find.byIcon(Icons.add));
+      final g = await tester.startGesture(at);
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      // The list lies over the button.
+      expect(
+          tester.getRect(find.byKey(const ValueKey('hold-fan-item-1'))),
+          predicate<Rect>((r) => r.contains(at)));
+      await g.moveBy(const Offset(1, 1));
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(picked, isEmpty);
+      // It waits for a tap, as after any still hold.
+      await tester.tap(find.text('Document'));
+      await tester.pumpAndSettle();
+      expect(picked, ['doc']);
+    });
+
     testWidgets('a drag that ends off the rows picks nothing', (tester) async {
       final picked = <String>[];
       await tester.pumpWidget(plus(picked));

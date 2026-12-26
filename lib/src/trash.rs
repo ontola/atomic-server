@@ -138,6 +138,50 @@ pub async fn trash(store: &Db, subject: &str, drive: &str) -> AtomicResult<bool>
     Ok(true)
 }
 
+/// Two copies of a drive can each make a Trash folder before they meet. The
+/// drive then points at one of them, and what is in the other would count as
+/// not trashed. Moves such a folder, as it is, into the Trash the drive points
+/// at. Returns how many were moved.
+pub async fn fold_duplicate_trash_folders(store: &Db, drive: &str) -> AtomicResult<usize> {
+    let Some(current) = peek_trash_folder(store, drive) else {
+        return Ok(0);
+    };
+    // Its own place has to be known, or a folder could end up inside itself.
+    let Ok(current) = store.get_resource_shallow(&Subject::from(current.as_str())) else {
+        return Ok(0);
+    };
+    if parent_of(&current) != Some(pure(drive)) {
+        return Ok(0);
+    }
+
+    let children = |parent: &str| {
+        let mut query = Query::new_prop_val(urls::PARENT, parent);
+        query.drive = Some(drive.into());
+        query
+    };
+    let named_trash = children(drive)
+        .class_filter(urls::FOLDER)
+        .filter(urls::NAME, Value::String(TRASH_FOLDER_NAME.into()));
+    let mut moved = 0;
+
+    for folder in store.query(&named_trash).await?.resources {
+        // Somebody can name a folder of their own "Trash". Only things that
+        // were trashed remember where they came from.
+        let holds_trashed = store
+            .query(&children(folder.get_subject().as_str()))
+            .await?
+            .resources
+            .iter()
+            .any(|child| child.get(urls::TRASHED_FROM).is_ok());
+
+        if holds_trashed && trash(store, folder.get_subject().as_str(), drive).await? {
+            moved += 1;
+        }
+    }
+
+    Ok(moved)
+}
+
 /// Moves a trashed resource back to the parent it came from. Falls back to the
 /// drive root when that parent is gone (destroyed or unreadable).
 pub async fn restore(store: &Db, subject: &str, drive: &str) -> AtomicResult<()> {

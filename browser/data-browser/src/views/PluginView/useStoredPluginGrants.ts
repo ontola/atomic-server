@@ -24,12 +24,22 @@ const defaultValue = {
   },
 };
 
-export function useStoredPluginGrants(plugin: string, type: 'read' | 'write') {
+/** `inDrive` is the drive the plugin belongs to, if that is not the open one. */
+export function useStoredPluginGrants(
+  plugin: string,
+  type: 'read' | 'write',
+  inDrive?: string,
+) {
   const store = useStore();
   const [agent] = useCurrentAgent();
   const { drive } = useSettings();
   const [grants, setGrantsStorage] = useLocalStorage<PluginPermissions>(
-    grantIdentity(store.getServerUrl(), drive, agent?.subject ?? '', plugin),
+    grantIdentity(
+      store.getServerUrl(),
+      inDrive ?? drive,
+      agent?.subject ?? '',
+      plugin,
+    ),
     defaultValue,
   );
 

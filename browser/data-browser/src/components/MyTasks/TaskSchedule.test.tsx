@@ -38,16 +38,17 @@ function openCalendar(today: string, value?: string) {
 }
 
 it.each([
-  ['2026-12-13', '2026-12-14'],
-  ['2026-12-14', '2026-12-21'],
-])('offers an undated task the following Monday from %s', (today, monday) => {
+  ['2026-12-26', '2027-01-02'],
+  ['2026-12-27', '2027-01-03'],
+  ['2026-12-28', '2027-01-04'],
+])('offers an undated task the same day next week from %s', (today, date) => {
   const onChange = openCalendar(today);
   expect(screen.getByText('Today')).toBeTruthy();
   expect(screen.getByText('Tomorrow')).toBeTruthy();
   expect(screen.getByText('Choose date')).toBeTruthy();
   expect(screen.queryByText(/Snooze|Remove due date/)).toBeNull();
   fireEvent.click(screen.getByText('Next week'));
-  expect(onChange).toHaveBeenCalledWith(monday, 'next-week');
+  expect(onChange).toHaveBeenCalledWith(date, 'next-week');
 });
 
 it.each([

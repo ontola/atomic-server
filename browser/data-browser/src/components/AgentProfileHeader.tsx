@@ -15,13 +15,10 @@ import { useUiHint } from '../hooks/uiHint';
 import { useUpload } from '@tomic/resource-ui/hooks/useUpload';
 import { useSettings } from '../helpers/AppSettings';
 import { fetchManagedInfo } from '../helpers/managedServer';
-import {
-  accountAddress,
-  getManagedAccountOrNull,
-  PRODUCT_NAME,
-  safePortalUrl,
-  type ManagedAccount,
-} from '../helpers/managed';
+import { PRODUCT_NAME, safePortalUrl } from '../helpers/managed';
+import { useAccountState } from '../hooks/useAccountState';
+import { openSaveWorkDialog } from './SaveWork/saveWorkDialogState';
+import { Button } from '@tomic/ui/components/Button';
 import { errorHandler } from '../handlers/errorHandler';
 
 const valueOpts = { commit: true, validate: false } as const;
@@ -49,21 +46,17 @@ export function AgentProfileHeader({ subject }: { subject: string }) {
   // Only set on a managed node: self-hosted users have no account behind the
   // agent, so nothing extra is shown for them.
   const { baseURL } = useSettings();
-  const [account, setAccount] = useState<ManagedAccount | null>(null);
+  const account = useAccountState();
   const [portalUrl, setPortalUrl] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
 
     void (async () => {
-      const [session, info] = await Promise.all([
-        getManagedAccountOrNull(),
-        fetchManagedInfo(baseURL).catch(() => null),
-      ]);
+      const info = await fetchManagedInfo(baseURL).catch(() => null);
 
       if (cancelled) return;
 
-      setAccount(session);
       setPortalUrl(safePortalUrl(info?.portalUrl) ?? null);
     })();
 
@@ -72,6 +65,7 @@ export function AgentProfileHeader({ subject }: { subject: string }) {
     };
   }, [baseURL]);
 
+  const accountName = account.address ?? 'Your account';
   const [draft, setDraft] = useState(name ?? '');
   const [pendingFile, setPendingFile] = useState<File>();
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -170,7 +164,7 @@ export function AgentProfileHeader({ subject }: { subject: string }) {
           />
         </UiHint>
         <NameHint>Others can see this. Change it whenever.</NameHint>
-        {account ? (
+        {account.status === 'signed-in' ? (
           // The account email isn't editable here — it's the control plane's
           // record, not a profile field — so it links out to the portal
           // rather than pretending to be a form field.
@@ -178,12 +172,21 @@ export function AgentProfileHeader({ subject }: { subject: string }) {
             href={portalUrl ? `${portalUrl}/dashboard` : undefined}
             target='_blank'
             rel='noopener noreferrer'
-            title={`Manage ${accountAddress(account)} on ${PRODUCT_NAME}`}
+            title={`Manage ${accountName} on ${PRODUCT_NAME}`}
             data-test='account-email'
           >
-            {accountAddress(account)}
+            {accountName}
             <FaArrowUpRightFromSquare aria-hidden />
           </AccountLink>
+        ) : account.status === 'needs-sign-in' ? (
+          <SignInAgain data-testid='profile-sign-in-again'>
+            <span>{accountName} · Not signed in</span>
+            <Button subtle onClick={() => openSaveWorkDialog('sign-in')}>
+              Sign in again
+            </Button>
+          </SignInAgain>
+        ) : account.status === 'unreachable' ? (
+          <NameHint>{PRODUCT_NAME} could not be reached</NameHint>
         ) : null}
       </NameField>
 
@@ -317,6 +320,16 @@ const NameInput = styled.input`
 
 const NameHint = styled.span`
   font-size: 0.8rem;
+  color: ${p => p.theme.colors.textLight};
+`;
+
+const SignInAgain = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.35rem;
+  font-size: 0.9rem;
   color: ${p => p.theme.colors.textLight};
 `;
 

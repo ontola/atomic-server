@@ -44,6 +44,14 @@ describe('isHiddenFromChildLists', () => {
     );
   });
 
+  it('hides the profile picture of an agent, in both spellings', () => {
+    const file = [server.classes.file];
+    expect(isHiddenFromChildLists(file, agent)).toBe(true);
+    expect(isHiddenFromChildLists(file, 'atomic:agent:abc')).toBe(true);
+    expect(isHiddenFromChildLists(file)).toBe(false);
+    expect(isHiddenFromChildLists(file, 'did:ad:abc')).toBe(false);
+  });
+
   it('keeps a document that merely has an about value', () => {
     expect(
       isHiddenFromChildLists([dataBrowser.classes.plainText], 'did:ad:abc'),

@@ -204,5 +204,20 @@ void main() {
       expect(await linked((_) async => http.Response('', 401)).voiceStatus(),
           isNull);
     });
+
+    test('live voice: status, address and the session on the upgrade',
+        () async {
+      final ok = linked((request) async {
+        expect(request.url.path, '/api/ai/live/status');
+        return http.Response('{"enabled":true,"credits_per_minute":80}', 200);
+      });
+      expect((await ok.liveVoiceStatus())!['credits_per_minute'], 80);
+      expect('${ok.liveVoiceUrl}', 'wss://portal.example/api/ai/live');
+      expect(ok.authHeaders(), {'Authorization': 'Bearer secret-token'});
+      for (final status in [401, 404]) {
+        final none = linked((_) async => http.Response('', status));
+        expect(await none.liveVoiceStatus(), isNull);
+      }
+    });
   });
 }

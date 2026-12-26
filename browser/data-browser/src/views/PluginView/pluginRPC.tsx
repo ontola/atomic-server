@@ -27,17 +27,23 @@ export function usePluginRPC(
   const pluginResource = useResource(pluginData.resource);
   const currentResource = useResource(currentSubject);
 
-  const [
-    requestReadPermission,
-    requestReadPermissionDialog,
-    hasReadPermission,
-  ] = useRequestPermissionDialog(
+  const {
+    request: requestReadPermission,
+    dialog: requestReadPermissionDialog,
+    has: hasReadPermission,
+  } = useRequestPermissionDialog(
     pluginData.plugin,
     'read',
     pluginData.resource,
   );
-  const [requestWritePermission, requestWritePermissionDialog] =
-    useRequestPermissionDialog(pluginData.plugin, 'write', pluginData.resource);
+  const {
+    request: requestWritePermission,
+    dialog: requestWritePermissionDialog,
+  } = useRequestPermissionDialog(
+    pluginData.plugin,
+    'write',
+    pluginData.resource,
+  );
   const [pickResource, resourcePickerDialog] = useResourcePicker(
     pluginData.resource,
   );

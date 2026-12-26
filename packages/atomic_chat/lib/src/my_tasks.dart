@@ -20,18 +20,18 @@ String formatElapsed(int milliseconds) {
   return '${d.inSeconds}s';
 }
 
-/// What is under a task's title, in order: its project (the table or document
-/// it is in; none straight in the drive, as on the web), how many [subtasks]
-/// are done, how far a routine is, when it is due and its [drive]. The watch
+/// What is under a task's title, in order: its [drive], its project (the table
+/// or document it is in; none straight in the drive, as on the web), how many
+/// [subtasks] are done, how far a routine is and when it is due. The watch
 /// leaves the project out (`Item.details` and `counted` in flutter/wear).
 List<String> taskDetails(BuildContext context, TaskItem task,
         {List<Subtask> subtasks = const [],
         String drive = '',
         DateTime? now}) =>
     [
+      if (drive.isNotEmpty) drive,
       ..._details(context, task.parentName, task.progress, task.due, now,
           count: subtasks.isEmpty ? '' : subtaskCount(subtasks)),
-      if (drive.isNotEmpty) drive,
     ];
 
 /// How many of [subtasks] are done: `2/4`.
@@ -39,8 +39,8 @@ String subtaskCount(List<Subtask> subtasks) =>
     '${subtasks.where((s) => s.done).length}/${subtasks.length}';
 
 /// What is under a listed resource's title, for [resourceDetailLine]: what My
-/// tasks says of a task and whose it is, else its kind (the place it is in when
-/// the kind has no name here); then its [drive].
+/// tasks says of a task, its [drive] first, and whose it is; else its kind (the
+/// place it is in when the kind has no name here), then its [drive].
 List<String> resourceDetails(
     BuildContext context, String className, ResourcePicture? about,
     {String drive = '', DateTime? now}) {
@@ -49,22 +49,29 @@ List<String> resourceDetails(
   final kind = classLabel(className, tOf(context));
   return [
     if (task != null) ...[
+      drive,
       ..._details(context, parent, task.progress, task.due, now),
       task.assignees,
-    ] else
+    ] else ...[
       kind.isEmpty ? parent : kind,
-    drive,
+      drive,
+    ],
   ].where((s) => s.isNotEmpty).toList();
 }
 
-/// [resourceDetails] on one line, null when there is nothing to say.
-Widget? resourceDetailLine(List<String> details, ResourcePicture? about) =>
-    details.isEmpty
-        ? null
-        : taskDetailLine(details,
-            project: about?.task == null ? '' : about!.parentName,
-            // Names and a drive can be long: the project keeps some room.
-            restShare: 0.75);
+/// [resourceDetails] on one line, null when there is nothing to say. [drive] is
+/// the one given there.
+Widget? resourceDetailLine(List<String> details, ResourcePicture? about,
+    {String drive = ''}) {
+  if (details.isEmpty) return null;
+  final task = about?.task != null;
+  final project = task ? about!.parentName : '';
+  return taskDetailLine(details,
+      drive: task ? drive : '',
+      project: project,
+      // The assignees can be long: the names before them keep some room.
+      restShare: drive.isEmpty || project.isEmpty ? 0.75 : 0.6);
+}
 
 List<String> _details(BuildContext context, String parentName, String progress,
     String dueDay, DateTime? now,
@@ -84,19 +91,36 @@ List<String> _details(BuildContext context, String parentName, String progress,
       .toList();
 }
 
-/// [taskDetails] on one line: `Project tasks · 1/2 · Today`. When it does not
-/// fit, the [project] is cut off and the rest stays, up to [restShare] of the
-/// line. [count] stands in for that of the subtasks in [details].
+/// [taskDetails] on one line: `Work · Project tasks · 1/2 · Today`. When it does
+/// not fit, the [drive] and the [project] are cut off, the drive to at most half
+/// of their room, and the rest stays, up to [restShare] of the line. [count]
+/// stands in for that of the subtasks in [details].
 Widget taskDetailLine(List<String> details,
-    {required String project, Widget? count, double restShare = 1}) {
-  final named = project.isNotEmpty;
-  final rest = details.skip((named ? 1 : 0) + (count == null ? 0 : 1));
+    {required String project,
+    String drive = '',
+    Widget? count,
+    double restShare = 1}) {
+  final names = [drive, project].where((s) => s.isNotEmpty).toList();
+  final named = names.isNotEmpty;
+  final rest = details.skip(names.length + (count == null ? 0 : 1));
   final tail = rest.map((s) => ' · $s').join();
   Text text(String s) =>
       Text(s, maxLines: 1, overflow: TextOverflow.ellipsis);
   return LayoutBuilder(
     builder: (_, box) => Row(children: [
-      if (named) Flexible(child: text(project)),
+      if (names.length == 1) Flexible(child: text(names.single)),
+      if (names.length == 2)
+        Flexible(
+          child: LayoutBuilder(
+            builder: (_, room) =>
+                Row(mainAxisSize: MainAxisSize.min, children: [
+              ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: room.maxWidth / 2),
+                  child: text(drive)),
+              Flexible(child: text(' · $project')),
+            ]),
+          ),
+        ),
       ConstrainedBox(
         constraints:
             BoxConstraints(maxWidth: box.maxWidth * (named ? restShare : 1)),

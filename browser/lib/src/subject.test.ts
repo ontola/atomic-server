@@ -3,6 +3,7 @@ import { isLoopbackHost } from './urls.js';
 import {
   asSubject,
   blobSubjectFromDownloadUrl,
+  resolveDownloadUrl,
   extractDidSubject,
   InvalidSubjectError,
   isDidSubject,
@@ -310,5 +311,22 @@ describe('sameAgent', () => {
     expect(sameAgent('https://example.com/a', 'https://example.com/b')).toBe(
       false,
     );
+  });
+});
+
+describe('resolveDownloadUrl', () => {
+  const path = `/download/files/${'ab'.repeat(32)}`;
+  const store = { getServerUrl: () => 'https://example.com' };
+
+  it('asks the server for a File that has only a path', () => {
+    expect(resolveDownloadUrl(store, path)).toBe(`https://example.com${path}`);
+  });
+
+  it('leaves everything else as it is', () => {
+    for (const url of [`https://other.example${path}`, 'blob:x', '/other']) {
+      expect(resolveDownloadUrl(store, url)).toBe(url);
+    }
+
+    expect(resolveDownloadUrl({ ...store, noServer: true }, path)).toBe(path);
   });
 });

@@ -104,6 +104,7 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
   return (
     <RightPanelProvider
       scope={JSON.stringify([agent?.subject, drive, hideGlobalChrome])}
+      undecidedScope={JSON.stringify([agent?.subject, '', hideGlobalChrome])}
     >
       <AISidebarContextProvider>
         <AppVerifierProvider>

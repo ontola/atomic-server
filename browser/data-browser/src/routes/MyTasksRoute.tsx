@@ -14,7 +14,7 @@ import { appRoute } from './RootRoutes';
 
 function MyTasksPage(): React.JSX.Element {
   const [agent] = useCurrentAgent();
-  const { status } = MyTasksRoute.useSearch();
+  const { status, new: openNew } = MyTasksRoute.useSearch();
   const navigate = MyTasksRoute.useNavigate();
   const [scope, setScope] = useTaskScope();
 
@@ -25,7 +25,7 @@ function MyTasksPage(): React.JSX.Element {
       {agent?.subject ? (
         <MyTasksList
           me={agent.subject}
-          filters={{ scope, status }}
+          filters={{ scope, status, new: openNew }}
           onChange={next => {
             if (next.scope !== scope) setScope(next.scope);
             void navigate({
@@ -47,11 +47,13 @@ function MyTasksPage(): React.JSX.Element {
 export const MyTasksRoute = createRoute({
   path: pathNames.myTasks,
   // Keep the selected list when returning from a task.
-  validateSearch: (search): Pick<TaskFilters, 'status'> => ({
+  validateSearch: (search): Pick<TaskFilters, 'status' | 'new'> => ({
     status:
       search.status === 'done' || search.status === 'all'
         ? search.status
         : undefined,
+    // The Flutter app's "New task" writes `new=true`.
+    new: search.new === true || search.new === 'true' || undefined,
   }),
   component: MyTasksPage,
   getParentRoute: () => appRoute,

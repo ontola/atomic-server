@@ -198,3 +198,9 @@ such an install stays a separate app until you remove it. A device
 that had a debug-key build under `io.ontola.atomic` cannot install the Play
 version ("another user has already installed an incompatible version") until
 that build is removed for every user on the device.
+
+On iOS the build configuration decides: Debug and Profile are
+`io.ontola.atomic.debug`, "atomic.place (debug)", and Release is the store
+identity. Run on a device with automatic signing: Xcode registers the debug App
+ID for your team the first time. A mailed sign-in link opens the store version,
+because atomic.place names only that one in its `apple-app-site-association`.

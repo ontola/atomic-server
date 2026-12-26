@@ -22,6 +22,7 @@ import {
   FaChevronDown,
   FaChevronUp,
   FaEllipsisVertical,
+  FaEye,
   FaFlag,
   FaWpforms,
 } from 'react-icons/fa6';
@@ -36,6 +37,7 @@ import { useAppMenuItems } from '../../actions/appMenuItems';
 import { useActionContext } from '../../actions/useActionContext';
 import { runAction } from '../../actions/runAction';
 import type { ActionDefinition } from '../../actions/types';
+import { hasReadGrants } from '@views/PluginView/grantIdentity';
 import { usePluginClass } from '@chunks/PluginRuns/useDriveClass';
 import type { ResourceMenuOptions } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { useCustomContextItemsContext } from '@tomic/resource-ui/components/ResourceContextMenu/CustomContextItemsContext';
@@ -61,6 +63,11 @@ const CreateTableFormDialog = lazy(() =>
 const RunPluginDialog = lazy(() =>
   import('@chunks/PluginRuns/RunPluginDialog').then(m => ({
     default: m.RunPluginDialog,
+  })),
+);
+const AppReadsDialog = lazy(() =>
+  import('@chunks/AppPage/AppReadsDialog').then(m => ({
+    default: m.AppReadsDialog,
   })),
 );
 const ReportAIChatDialog = lazy(() => import('@chunks/AI/ReportAIChatDialog'));
@@ -90,6 +97,7 @@ const PRIMARY_IDS: string[] = [
   'comment',
   'favorite',
   'restore',
+  'appReads',
 ];
 const DANGER_IDS: string[] = ['trash', 'delete'];
 
@@ -126,6 +134,7 @@ export const ContextMenuOptions = {
   Assign: 'assign',
   AssignMe: 'assignMe',
   MarkDone: 'markDone',
+  AppReads: 'appReads',
 } as const;
 
 export type ContextMenuOptionsUnion =
@@ -196,6 +205,7 @@ export function ResourceContextMenu({
   const [moveOpen, setMoveOpen] = useState<boolean>();
   const [pluginRunOpen, setPluginRunOpen] = useState<boolean>();
   const [reportChatOpen, setReportChatOpen] = useState<boolean>();
+  const [appReadsOpen, setAppReadsOpen] = useState(false);
   const openMoveDialog = useCallback(() => setMoveOpen(true), []);
   const openPluginRun = useCallback(() => setPluginRunOpen(true), []);
   const [openDrive] = useDrive();
@@ -366,6 +376,16 @@ export function ResourceContextMenu({
       label: 'Create form from this table',
       icon: <FaWpforms />,
       onClick: () => setShowCreateTableForm(true),
+    });
+  }
+
+  if (menuOpen && hasReadGrants(ctx.store.getAgent()?.subject ?? '', subject)) {
+    items.push({
+      id: ContextMenuOptions.AppReads,
+      label: 'What it can read',
+      helper: 'See and take back what you let this app read',
+      icon: <FaEye />,
+      onClick: () => setAppReadsOpen(true),
     });
   }
 
@@ -584,6 +604,14 @@ export function ResourceContextMenu({
             drive={ctx.drive}
             show={pluginRunOpen}
             onShowChange={setPluginRunOpen}
+          />
+        </Suspense>
+      )}
+      {appReadsOpen && (
+        <Suspense fallback={null}>
+          <AppReadsDialog
+            app={subject}
+            onClosed={() => setAppReadsOpen(false)}
           />
         </Suspense>
       )}

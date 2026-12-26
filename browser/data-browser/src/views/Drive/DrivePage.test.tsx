@@ -10,7 +10,12 @@ import DrivePage from './DrivePage';
 
 const state = vi.hoisted(() => ({
   drop: undefined as ((files: File[]) => Promise<void>) | undefined,
-  settings: { drive: 'did:ad:settings-drive', setDrive: vi.fn() },
+  settings: { drive: 'did:ad:settings-drive', setDrive: vi.fn() } as {
+    drive: string;
+    setDrive: ReturnType<typeof vi.fn>;
+    sideBarLocked?: boolean;
+  },
+  arriving: false,
   syncingDrives: [] as string[],
   children: [] as string[],
   connected: true,
@@ -61,11 +66,22 @@ vi.mock('@tomic/resource-ui/components/EditableTitle', () => ({
   EditableTitle: () => <h1>Drive title</h1>,
 }));
 vi.mock('@components/SideBar/syncStatus', () => ({
-  useSyncStatus: () => ({
-    serverConnected: state.connected,
-    drive: 'did:ad:viewed-drive',
-    syncingDrives: state.syncingDrives,
+  useSyncActivity: () => ({
+    state: 'idle',
+    total: state.arriving ? 5 : 0,
+    arriving: state.arriving,
+    status: {
+      serverConnected: state.connected,
+      drive: 'did:ad:viewed-drive',
+      syncingDrives: state.syncingDrives,
+    },
   }),
+}));
+// Its words, icon and link are covered in SyncStatusLink.test.tsx.
+vi.mock('@components/SideBar/SyncStatusLink', () => ({
+  SyncStatusLink: ({ place }: { place: string }) => (
+    <a href='/sync'>Sync status on a {place}</a>
+  ),
 }));
 vi.mock('@hooks/useVisibleDriveChildren', () => ({
   useVisibleDriveChildren: () => ({
@@ -154,7 +170,7 @@ it('defers empty content only for the drive syncing and keeps loaded items visib
       </ThemeProvider>,
     );
   state.syncingDrives = ['atomic:viewed-drive'];
-  expect(page()).toContain('Syncing…');
+  expect(page()).toContain('Sync status on a page');
   expect(page()).not.toContain('Nothing here yet.');
   state.children = ['atomic:item'];
   expect(page()).toContain('Visible resources');
@@ -162,6 +178,25 @@ it('defers empty content only for the drive syncing and keeps loaded items visib
   state.syncingDrives = ['atomic:another-drive'];
   expect(page()).toContain('Nothing here yet.');
   state.syncingDrives = [];
+});
+
+it('says on a closed sidebar that other drives are coming in', () => {
+  const page = () =>
+    renderToStaticMarkup(
+      <ThemeProvider theme={theme}>
+        <DrivePage resource={{ subject: 'did:ad:viewed-drive' } as never} />
+      </ThemeProvider>,
+    );
+  state.children = ['atomic:item'];
+  state.arriving = true;
+  expect(page()).toContain('Sync status on a page');
+
+  // The sidebar's own button says it there.
+  state.settings.sideBarLocked = true;
+  expect(page()).not.toContain('Sync status');
+  state.children = [];
+  state.settings.sideBarLocked = undefined;
+  state.arriving = false;
 });
 
 it('waits for a server that does not answer instead of calling the drive empty', async () => {

@@ -8,6 +8,7 @@ import {
 import { appSourceOf, isAtomicIdentifier } from '@tomic/lib';
 import type { CheckedApp } from './checkAnswers.js';
 import { entrypointOf } from './appCode';
+import { HostError } from '@tomic/plugin';
 import { handleRequest, isWithinApp } from './hostStore';
 
 const { properties: p, classes } = core;
@@ -86,11 +87,14 @@ export async function readCheckedApp(
   };
 
   await add(app, 'app');
-  // As the app gets it for real: the two may not differ.
+  // As the app gets it for real: the two may not differ. An app whose table is
+  // not its own has to ask for it first, which a check can't.
   const data = (await handleRequest(store, app, drive, {
     __atomic: true,
     id: 0,
     op: 'data',
+  }).catch((e: unknown) => {
+    if (!(e instanceof HostError)) throw e;
   })) as CheckedApp['data'];
 
   /** How the rows of a table are defined. Gives their class. */
