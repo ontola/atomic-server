@@ -6,7 +6,6 @@ import {
 } from '../../helpers/conversations/useConversations';
 import { ConversationIcon } from '../../views/Conversation/ConversationIcon';
 import { ConversationTitle } from '../../views/Conversation/ConversationTitle';
-import { DriveLoadNotice } from '../Drives/DriveLoadNotice';
 import {
   SideBarMenuItemLink,
   SideBarMenuRow,
@@ -34,12 +33,12 @@ export function MessagesPanel({
       initialHeight={200}
       data-testid='messages-panel'
     >
-      {conversations.length === 0 &&
-        (notice ? (
-          <DriveLoadNotice {...notice} compact />
-        ) : (
-          <PanelNotice>No messages yet.</PanelNotice>
-        ))}
+      {/* Why, and Retry, are on the Messages page. */}
+      {conversations.length === 0 && (
+        <PanelNotice>
+          {notice ? notice.issues[0].summary : 'No messages yet.'}
+        </PanelNotice>
+      )}
       {conversations.map(subject => (
         <ConversationLink
           key={subject}

@@ -178,9 +178,12 @@ export interface DesktopServers {
   known: string[];
   /** The hosts of the drives in the account. Empty when it can't be read. */
   account: Promise<string[]>;
-  /** Where `drive` was made, or last found to be hosted. Undefined when
-   * nothing says so. */
+  /** Where `drive` is known to be, was made, or was last found to be hosted.
+   * Undefined when nothing says so. */
   hostOf(drive: string): string | undefined;
+  /** `origin` has `drive`: keep it there from now on, for reads and edits.
+   * False, and nothing changes, when it belongs elsewhere or may do so. */
+  place(drive: string, origin: string): Promise<boolean>;
 }
 
 function desktopRouter(store: Store) {
@@ -388,7 +391,8 @@ function desktopRouter(store: Store) {
       return {
         known: [chosen],
         account: Promise.resolve([]),
-        hostOf: drive => savedDriveServers()[canonicalizeScheme(drive)],
+        hostOf,
+        place,
       };
 
     const api = currentApi();
@@ -408,12 +412,44 @@ function desktopRouter(store: Store) {
         ],
         () => [],
       ),
-      hostOf: drive => {
-        const key = canonicalizeScheme(drive);
-
-        return savedDriveServers()[key] ?? savedHost(key)?.origin;
-      },
+      hostOf,
+      place,
     };
+  }
+
+  function hostOf(drive: string): string | undefined {
+    const key = canonicalizeScheme(drive);
+
+    return (
+      store.getKnownDriveServer(drive) ??
+      savedDriveServers()[key] ??
+      (serverURLStorage.chosenOverEmbeddedNode()
+        ? undefined
+        : savedHost(key)?.origin)
+    );
+  }
+
+  async function place(drive: string, origin: string): Promise<boolean> {
+    const elsewhere = () => (hostOf(drive) ?? origin) !== origin;
+    if (store.isUnhostedDrive(drive) || elsewhere()) return false;
+    const key = canonicalizeScheme(drive);
+    const named =
+      store.getKnownDriveServer(drive) ??
+      savedDriveServers()[key] ??
+      // The public record of a drive can still name a former host.
+      (savedHost(key)?.by === 'genesis' ? undefined : savedHost(key));
+
+    if (!named && origin !== home()) {
+      const asked = session;
+      // `origin` can have an old copy of a drive that is on this device. No
+      // answer is no reason to move it either: a later look asks again.
+      if ((await copyHere(drive)) !== false) return false;
+      if (asked !== session || elsewhere()) return false;
+    }
+
+    store.setDriveServer(drive, origin);
+
+    return true;
   }
 
   /** Whether `origin` itself has the drive: what it answers now, never a copy
@@ -429,6 +465,17 @@ function desktopRouter(store: Store) {
       HOLDER_DEADLINE_MS,
     );
     if (root.error) throw root.error;
+  }
+
+  const rootErrorAt = (origin: string, drive: string) =>
+    readRootAt(origin, drive).then(() => undefined, asError);
+
+  /** Whether this device's own node has the drive. Undefined when the node
+   * gives no answer, such as while it is still starting. */
+  async function copyHere(drive: string): Promise<boolean | undefined> {
+    const error = await rootErrorAt(home(), drive);
+
+    return isSilence(error) ? undefined : !error;
   }
 
   /** The server lately seen to hold the drive, unless its route changed. */
@@ -807,8 +854,7 @@ function desktopRouter(store: Store) {
       return;
     }
 
-    const rootError = (at: string) =>
-      readRootAt(at, drive).then(() => undefined, asError);
+    const rootError = (at: string) => rootErrorAt(at, drive);
 
     const goHome = () => {
       shared.delete(key);
@@ -826,21 +872,13 @@ function desktopRouter(store: Store) {
           .catch(() => undefined);
     };
 
-    /** Whether this device's own node has the drive. Undefined when the node
-     * gives no answer, such as while it is still starting. */
-    async function copyHere(): Promise<boolean | undefined> {
-      const error = await rootError(home());
-
-      return isSilence(error) ? undefined : !error;
-    }
-
     /** Back to the host of last time, without waiting for the account. The
      * edits of the drive only go there once it answers. */
     async function resume(saved: DriveHost) {
       // Nobody but the drive's public record named this one. A server stays in
       // there after it stopped hosting the drive, with a copy that gets old.
       if (saved.by === 'genesis') {
-        const here = await copyHere();
+        const here = await copyHere(drive);
         if (!current()) return;
 
         if (here) {
@@ -991,7 +1029,7 @@ function desktopRouter(store: Store) {
 
       if (last) {
         if (last.by === 'genesis') {
-          const here = await copyHere();
+          const here = await copyHere(drive);
           if (here === undefined) unread = true;
 
           return here ? null : last;
@@ -1032,7 +1070,7 @@ function desktopRouter(store: Store) {
 
       // The copy on this device goes before that of a server which only the
       // drive's public record names. The page may not have read it yet.
-      const here = await copyHere();
+      const here = await copyHere(drive);
       if (here === undefined) unread = true;
       if (here !== false || !current() || availableLocally()) return;
 
