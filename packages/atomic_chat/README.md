@@ -128,9 +128,10 @@ answers with the JSON of `atomic_lib::host` (lists, chats, conversations,
 search), `AssistantJson` reads it. `hostedAi()` returns the linked account's
 AI: read the saved session from your own storage and call
 `HostedAi.forSession(session)`; return null when no account is linked.
-`embedCall` answers the embedded page's calls (see `ResourceView`). The
-atomic.place app's implementation is `flutter/lib/assistant/atomic_assistant_api.dart`
-(over the flutter_rust_bridge bindings, which stay in the app).
+`embedCall` answers the embedded page's calls (see `ResourceView`). An app
+with a store of `atomic_sync_flutter` extends `StoreAssistantApi`
+(`packages/atomic_chat_store`), as the atomic.place app does in
+`flutter/lib/assistant/atomic_assistant_api.dart`.
 
 **Some of the web app's tools.** `ChatScreen` takes the host's own tools
 (`tools`) and the web app's (`toolBridge`). With both, the web app's tools win on
