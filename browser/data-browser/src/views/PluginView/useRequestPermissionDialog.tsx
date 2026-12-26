@@ -250,7 +250,7 @@ const RequestPermissionDialog = ({
               contained in the current scope.
             </p>
           )}
-          {subject && <ResourceInline subject={subject} />}
+          {!wholePlace && subject && <ResourceInline subject={subject} />}
           {!wholePlace && (
             <CheckboxLabel>
               <Checkbox checked={allowAll} onChange={setAllowAll} />
@@ -292,6 +292,7 @@ function WholePlace({
           “{app}” wants to read “{title}” and everything in it.
         </Text>
       )}
+      <ResourceInline subject={subject} />
       <Text>
         You can take this back later: choose “What it can read” in the menu of
         the app.

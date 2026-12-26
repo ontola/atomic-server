@@ -3,9 +3,9 @@ import { core, dataBrowser } from '@tomic/lib';
 import { test, expect } from './fixtures';
 import {
   before,
-  contextMenu,
+  contextMenuClick,
   newApp,
-  pickFromMenu,
+  openSubject,
   setAppSource,
   useUnhostedDrive,
 } from './test-utils';
@@ -102,6 +102,9 @@ export async function view({ root, store }) {
         property: ${JSON.stringify(core.properties.parent)},
         value: ${JSON.stringify(table)},
       }))),
+    ]);
+    // These ask nothing, so they come after the answer.
+    await Promise.all([
       say('class', async () => has(await store.query({
         property: ${JSON.stringify(core.properties.isA)},
         value: ${JSON.stringify(rowClass)},
@@ -126,17 +129,28 @@ test.describe('what an app can read', () => {
   for (const kind of ['hosted', 'unhosted'] as const) {
     test(`an app asks before it reads another drive, in a drive that is ${kind}`, async ({
       page,
+      browserDiagnostics,
     }) => {
       test.slow();
+      browserDiagnostics.expect(
+        'warning',
+        /^An app searched for more than it may read/,
+        'Said once each time the app is open and something is left out.',
+        2,
+      );
       const unhosted = kind === 'unhosted';
       const secret = await makePrivate(page, unhosted);
 
       if (unhosted) {
-        await useUnhostedDrive(page);
-        await page.reload();
+        await openSubject(page, await useUnhostedDrive(page));
       }
 
       await newApp(page);
+      expect(
+        await page.evaluate(() =>
+          window.store.isUnhostedDrive(window.store.getDrive()!),
+        ),
+      ).toBe(unhosted);
       await setAppSource(page, snoop(secret));
       await page.reload();
 
@@ -158,7 +172,7 @@ test.describe('what an app can read', () => {
 
       // The person finds it, so an app that does not was refused it.
       await expect
-        .poll(() => page.evaluate(word => window.store.search(word), WORD), {
+        .poll(() => page.evaluate(word => window.store?.search(word), WORD), {
           timeout: 30_000,
         })
         .toContain(secret.row);
@@ -182,7 +196,8 @@ test.describe('what an app can read', () => {
         // Without a server nothing converts a body.
         unhosted ? 'markdown unsupported' : 'markdown read',
         'children found',
-        'class found',
+        // A query by class looks in the drive of the app.
+        'class nothing',
         'search found',
         'run 1',
       ]);
@@ -202,10 +217,7 @@ test.describe('what an app can read', () => {
       await expect(changes).not.toHaveText('changes 0');
 
       // Taken back, it ends in the app that is still open.
-      await pickFromMenu(
-        page.getByRole('main').locator(contextMenu).first(),
-        page.getByRole('menuitem', { name: 'What it can read' }),
-      );
+      await contextMenuClick('appReads', page);
       const list = page.getByRole('dialog');
       await expect(list.getByRole('listitem')).toHaveText(/Diary/);
       await list.getByRole('button', { name: 'Remove' }).click();

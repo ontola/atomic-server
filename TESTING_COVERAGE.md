@@ -3522,7 +3522,7 @@ hosted and not, with a person who refuses, allows and takes it back, and checks
 that an app cannot widen its reach by its own table setting, links or agent, that
 one question covers a table, and that a person who refuses is left alone.
 `AppFrameReads.test.tsx` has the dialog in an open frame, two questions in a row and
-a subscription that ends when the permission does. `apps.spec.ts` does it with a real
+a subscription that ends when the permission does. `app-read-access.spec.ts` does it with a real
 app in the browser. Not covered: a permission taken back in another tab, and an
 app whose Installation names an agent in a drive without a server.
 
