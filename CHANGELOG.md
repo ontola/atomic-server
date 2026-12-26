@@ -21,6 +21,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: almost every screen is now translated into Dutch, German, French, Spanish and Indonesian, error messages included. **Settings** in the profile menu opens the settings instead of your user page. A document that takes a moment to open shows a spinner instead of an empty page.
 - Flutter app: titles and labels wrap instead of being cut off when the phone uses a large font, and the AI settings no longer touch the edge of the screen.
 - Flutter app: the first task in a new drive shows up much sooner, and is no longer lost when you close the app right after typing it.
+- Desktop and Flutter apps: signing in on a device keeps the history of your profile, and right after Get started your profile is no longer refused once before it is saved.
 
 - Flutter app: My tasks on the Home shows the drives you chose on the My tasks page: this drive or all drives. Before, it only showed tasks of the open drive. A task in another drive names that drive. The web and desktop sidebar do the same, see the [browser changelog](browser/CHANGELOG.md).
 

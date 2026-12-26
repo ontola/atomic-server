@@ -2281,8 +2281,13 @@ impl Db {
         // again on the device that made the agent (every app start does) used
         // to replace its stored resource with this nameless one, so the
         // agent showed as "Someone" and the embedded page found no name.
-        // What the store already holds wins; the secret fills in the rest.
-        let stored = self.get_resource_shallow(&agent.subject).ok();
+        // What the store already holds wins, with its history: a new document
+        // in its place would refuse what a page builds on the old one. The
+        // secret fills in the rest.
+        let mut stored = match self.has_stored_resource(&agent.subject) {
+            true => Some(self.get_resource(&agent.subject).await?),
+            false => None,
+        };
         if agent.name.is_none() {
             if let Some(Ok(Value::String(name))) = stored.as_ref().map(|r| r.get(urls::NAME)) {
                 agent.name = Some(name.clone());
@@ -2291,14 +2296,20 @@ impl Db {
         self.set_default_agent(agent.clone());
 
         // Persist so list_drives() can read the agent's `drives` property
-        let mut agent_resource = agent.to_resource()?;
-        if let Some(stored) = stored {
-            for (property, value) in stored.get_propvals().iter() {
-                agent_resource.set_unsafe(property.clone(), value.clone())?;
+        let from_secret = agent.to_resource()?;
+        let mut changed = stored.is_none();
+        if let Some(stored) = &mut stored {
+            for (property, value) in from_secret.get_propvals().iter() {
+                if stored.get(property).is_err() {
+                    stored.set_unsafe(property.clone(), value.clone())?;
+                    changed = true;
+                }
             }
         }
-        self.add_resource_opts(&agent_resource, false, false, true)
-            .await?;
+        if changed {
+            self.add_resource_opts(&stored.unwrap_or(from_secret), false, false, true)
+                .await?;
+        }
 
         let mut drive_needs_sync = false;
 
