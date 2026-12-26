@@ -992,6 +992,10 @@ msgid "New chat room"
 msgstr "Nieuwe chatroom"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+msgid "New task"
+msgstr "Nieuwe taak"
+
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
 msgid "AI voice"
 msgstr "AI-gesprek"
 

@@ -757,6 +757,25 @@ void main() {
       await _done(tester);
     });
 
+    testWidgets('the choice on the New task page applies to the home too',
+        (tester) async {
+      _tablet(tester);
+      final tasks = [task('here'), task('there', drive: 'did:ad:other')];
+      await tester.pumpWidget(_shell(_TwoDrives(tasks)));
+      await tester.pumpAndSettle();
+      final shell = _controller(tester);
+      unawaited(ShellActions(_TwoDrives(tasks), shell).newTask());
+      await tester.pumpAndSettle();
+      for (final scope in ['all', 'drive', 'all']) {
+        final page = tester.widget<ResourceView>(find.byType(ResourceView));
+        expect(await page.call!('taskScope', '["$scope"]'), 'true');
+        await tester.pumpAndSettle();
+        expect(find.text('Task there'),
+            scope == 'all' ? findsOneWidget : findsNothing);
+      }
+      await _done(tester);
+    });
+
     testWidgets('the choice on the page applies to the home at once, and later',
         (tester) async {
       _tablet(tester);

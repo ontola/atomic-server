@@ -7,6 +7,12 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app on iPhone: a debug build is a separate app, "atomic.place (debug)", next to the store version, as on Android.
+- Flutter app: the list of the + button has New task. It opens My tasks with the form for a new task.
+- Flutter app: the keyboard always comes up with search and goes away when you leave it. From the second search on it closed again right after it came up.
+- Flutter app: with the list of the + button open on the home screen, Android's Back closes the list instead of leaving the app.
+- Flutter app: with the phone held sideways, a text field you tap no longer ends up behind the keyboard, and holding the + button no longer picks the row that opens under your finger.
+
 ## [v0.42.5] - 2026-12-26
 
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.

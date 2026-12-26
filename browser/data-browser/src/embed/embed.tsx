@@ -117,6 +117,7 @@ import {
 } from './presenceBridge';
 import { useNativeChatRoom } from './useNativeChatRoom';
 import { embedTouchCss } from './touchStyle';
+import { keepFieldInView } from './keepFieldInView';
 import { EmbedMenu } from './EmbedMenu';
 import { CallPage } from './CallPage';
 import { EditLesson } from './EditLesson';
@@ -198,6 +199,8 @@ document.head.append(noScrollbars);
 const touchStyle = document.createElement('style');
 touchStyle.textContent = embedTouchCss;
 document.head.append(touchStyle);
+
+keepFieldInView();
 
 declare global {
   interface Window {

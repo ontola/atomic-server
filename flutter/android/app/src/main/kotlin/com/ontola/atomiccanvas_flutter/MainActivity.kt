@@ -12,10 +12,15 @@ import androidx.core.view.WindowCompat
 import android.os.Build
 import android.os.Process
 import android.os.SystemClock
+import android.view.inputmethod.InputMethodManager
+import android.webkit.WebView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import com.eyedeadevelopment.fluttertts.FlutterTtsPlugin
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi
 
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "app.atomicdata.app/deeplink"
@@ -76,6 +81,7 @@ class MainActivity: FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         holdBackTts(flutterEngine)
+        answerKeyboard(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.atomicdata.app/startup")
             .setMethodCallHandler { call, result ->
                 if (call.method == "coldStart") result.success(coldStart) else result.notImplemented()
@@ -119,6 +125,34 @@ class MainActivity: FlutterActivity() {
                 }
                 result.success(null)
             }
+    }
+
+    /** `WebViewEmbedPage.showKeyboard` (packages/atomic_embed). */
+    private fun answerKeyboard(flutterEngine: FlutterEngine) {
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "atomic_embed/keyboard")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "show") return@setMethodCallHandler result.notImplemented()
+                val id = (call.arguments as Number).toLong()
+                val view = WebViewFlutterAndroidExternalApi.getWebView(flutterEngine, id)
+                result.success(if (view == null) "no web view" else showKeyboard(view))
+            }
+    }
+
+    /**
+     * Gives [view] the focus and asks for the keyboard; answers how far that
+     * is. The page hears of the focus and says a moment later that it has a
+     * text field; until then Android refuses the keyboard.
+     */
+    private fun showKeyboard(view: WebView): String {
+        val keyboard = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        if (!view.hasFocus()) {
+            return if (view.requestFocus()) "focused" else "no focus"
+        }
+        if (!view.onCheckIsTextEditor()) return "no text field"
+        // Up for this view, not still closing for another one.
+        val shown = ViewCompat.getRootWindowInsets(view)?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        if (shown && keyboard.isActive(view)) return "up"
+        return if (keyboard.showSoftInput(view, 0)) "asked" else "refused"
     }
 
     /**
