@@ -205,6 +205,29 @@ export const DOC_TASK_SAVE: SaveOptions = { localFirst: true };
 
 const following = new Map<string, Promise<void>>();
 
+const restoringKey = (task: string) =>
+  `atomic.docTaskRestoring:${canonicalizeScheme(task)}`;
+
+/** Remembers on this device that undo is bringing `task` back, until that is
+ * stored: the page can be left before. */
+function setRestoring(task: string, restoring: boolean): void {
+  try {
+    if (restoring) localStorage.setItem(restoringKey(task), '1');
+    else localStorage.removeItem(restoringKey(task));
+  } catch {
+    // Without storage only leaving the page halfway is not made up for.
+  }
+}
+
+/** Whether undo was bringing `task` back when the page was left. */
+export function isRestoringDocTask(task: string): boolean {
+  try {
+    return localStorage.getItem(restoringKey(task)) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Makes a task follow its item after the assignment was removed, or came back
  * with undo. Without an item it goes to the Trash rather than being deleted,
@@ -217,6 +240,8 @@ export function followDocItem(
   present: boolean,
   text?: string,
 ): Promise<void> {
+  setRestoring(task, present);
+
   // One after the other: undo can come while the task is still being moved.
   const replaced = () => following.get(task) !== next;
   const next: Promise<void> = (following.get(task) ?? Promise.resolve())
@@ -231,6 +256,8 @@ export function followDocItem(
           ? restoreDocTask(store, task)
           : trashDocTask(store, task, replaced, text),
       ]);
+
+      if (present && !replaced()) setRestoring(task, false);
     });
   following.set(task, next);
 
@@ -283,6 +310,8 @@ async function trashDocTask(
   if (error && !isUnauthorized(error)) throw error;
 
   const [mayTrash] = await driveResource.canWrite(store.getAgent()?.subject);
+
+  if (replaced()) return;
 
   // Someone who may only write this document has no Trash to put it in.
   if (!mayTrash) {
