@@ -13,6 +13,7 @@ import { appAgentOf, refuseInactive } from './appAgent';
 import { appDelivered, giveMissingAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
+import { withCreatedBy } from '@helpers/extensions/createdBy';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import {
   core,
@@ -580,7 +581,7 @@ async function readForApp(store: Store, subject: string) {
   return {
     subject: resource.subject,
     title: resource.title,
-    propVals: resource.getPropVals(),
+    propVals: withCreatedBy(resource, resource.getPropVals()),
   };
 }
 

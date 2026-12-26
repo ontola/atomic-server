@@ -74,6 +74,7 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
       get: (property: string) =>
         property === core.properties.parent ? parents[subject] : undefined,
       getPropVals: () => ({ [core.properties.parent]: parents[subject] }),
+      getCreatedBy: () => undefined,
       hasClasses: () => false,
     }),
     search: async () => ['did:ad:found'],
@@ -175,6 +176,7 @@ describe('writing as the app', () => {
           property === core.properties.parent ? APP : undefined,
         hasClasses: () => false,
         getPropVals: () => ({}),
+        getCreatedBy: () => undefined,
         set,
         save,
       }),
@@ -231,6 +233,7 @@ describe('writing as the app', () => {
           )?.includes(wanted) ?? false,
         canWrite: async () => [true],
         getPropVals: () => ({}),
+        getCreatedBy: () => undefined,
         set,
         save: vi.fn(),
       });
@@ -1516,12 +1519,16 @@ describe('proxyPlatforms', () => {
 
 describe('getMany', () => {
   /** A store holding `rows` in memory; anything else cannot be read. */
-  function rowStore(rows: Record<string, Record<string, unknown>>) {
+  function rowStore(
+    rows: Record<string, Record<string, unknown>>,
+    creators: Record<string, string> = {},
+  ) {
     const getResource = vi.fn(async (subject: string) => ({
       subject,
       title: String(rows[subject]?.name ?? subject),
       error: rows[subject] ? undefined : new Error(`Unauthorized: ${subject}`),
       getPropVals: () => ({ ...rows[subject] }),
+      getCreatedBy: () => creators[subject],
     }));
 
     const store = {
@@ -1567,6 +1574,36 @@ describe('getMany', () => {
     expect(one.props).toEqual(single.propVals);
     expect(one.props).toEqual({ name: 'A, edited' });
     expect(sent).toEqual([]);
+  });
+
+  // A resource in the browser has its creator in its genesis certificate, not
+  // as a property, so a view could not tell who made what it lists (#3273).
+  it('tells who created each resource, as get does', async () => {
+    const { store } = rowStore(
+      { 'did:ad:a': { name: 'A' }, 'did:ad:b': { name: 'B' } },
+      { 'did:ad:a': 'atomic:agent:polle' },
+    );
+
+    const [a, b] = (await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('getMany', { subjects: ['did:ad:a', 'did:ad:b'] }),
+    )) as Array<{ props: Record<string, unknown> }>;
+    const single = (await handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('get', { subject: 'did:ad:a' }),
+    )) as { propVals: Record<string, unknown> };
+
+    expect(a.props).toEqual({
+      name: 'A',
+      [server.properties.createdBy]: 'atomic:agent:polle',
+    });
+    expect(single.propVals).toEqual(a.props);
+    // Unknown creator: nothing is made up.
+    expect(b.props).toEqual({ name: 'B' });
   });
 
   it('reports one it cannot read in its place, without failing the rest', async () => {
