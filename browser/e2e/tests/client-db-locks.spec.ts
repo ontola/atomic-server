@@ -117,7 +117,7 @@ test.describe('ClientDb Web Locks leadership', () => {
     const hostedBefore = await serverVersion(hosted);
     const localBefore = await serverVersion(local);
     await page.evaluate(drive => window.store.makeDriveLocal(drive), local);
-    const localSummary = 'You can sync this drive with another browser.';
+    const localSummary = 'Server sync is off';
     await expect(other.getByText(localSummary)).toBeVisible();
 
     // Save from the tab that did not initiate the change, before it closes.
