@@ -56,7 +56,7 @@ import { QuickTask, type CreateTask, useQuickTaskSchedule } from './QuickTask';
 import { TaskDue } from './TaskActions';
 import { useTaskMenu } from './TaskMenu';
 import { StartOnboardingButton } from '../SideBar/GettingStartedPanel';
-import { TaskTimeWeek } from './TaskTimeWeek';
+import { TimeSpent } from './TimeSpent';
 import { TaskTimerButton, useTaskTimer } from './TaskTimerControl';
 import { useToday } from '@tomic/ui/hooks/useToday';
 import { useTaskProgress } from '@tomic/resource-ui/hooks/useTaskDone';
@@ -109,7 +109,7 @@ export function MyTasksList({
 }: MyTasksListProps): React.JSX.Element {
   const { drive } = useSettings();
   const all = filters.scope === 'all';
-  const [week, setWeek] = useState(false);
+  const [timeSpent, setTimeSpent] = useState(false);
   const [creating, setCreating] = useState(false);
   const [adding, setAdding] = useState(false);
   const { defaultDue } = useQuickTaskSchedule(me);
@@ -125,7 +125,7 @@ export function MyTasksList({
   const assigned = useAssignedTasks(me, filters.scope, search.term);
 
   const changeStatus = (next: TaskFilters['status']) => {
-    setWeek(false);
+    setTimeSpent(false);
     if (search.term) setSearchStatus(next);
     else onChange({ ...filters, status: next });
   };
@@ -164,7 +164,7 @@ export function MyTasksList({
   return (
     <PanelPage
       panel={Panel.Tasks}
-      search={week ? undefined : search}
+      search={timeSpent ? undefined : search}
       onSearchSubmit={create ? addFromSearch : undefined}
       create={
         create && (
@@ -180,7 +180,7 @@ export function MyTasksList({
         )
       }
       action={
-        !week && (
+        !timeSpent && (
           <Scope role='group' aria-label='Drives'>
             <ScopeButton
               aria-pressed={!all}
@@ -199,7 +199,7 @@ export function MyTasksList({
       }
     >
       {create && creating && (
-        <div hidden={week}>
+        <div hidden={timeSpent}>
           <QuickTask
             me={me}
             key={drive}
@@ -217,8 +217,8 @@ export function MyTasksList({
         me={me}
         status={status}
         changeStatus={changeStatus}
-        week={week}
-        onShowWeek={() => setWeek(true)}
+        timeSpent={timeSpent}
+        onShowTimeSpent={() => setTimeSpent(true)}
         onShowAllDrives={
           all ? undefined : () => onChange({ ...filters, scope: 'all' })
         }
@@ -239,8 +239,8 @@ interface TaskListProps {
   failed?: boolean;
   status: TaskFilters['status'];
   changeStatus: (status: TaskFilters['status']) => void;
-  week?: boolean;
-  onShowWeek?: () => void;
+  timeSpent?: boolean;
+  onShowTimeSpent?: () => void;
   onShowAllDrives?: () => void;
   all?: boolean;
   search?: Pick<PanelSearch, 'term' | 'clear'>;
@@ -264,8 +264,8 @@ export function TaskList({
   failed = !!loadNotice,
   status,
   changeStatus,
-  week,
-  onShowWeek,
+  timeSpent,
+  onShowTimeSpent,
   onShowAllDrives,
   all = false,
   search,
@@ -294,7 +294,7 @@ export function TaskList({
     !table &&
     timer &&
     (!timer.done || completing.has(timer.task)) &&
-    (week || (!searching && !showDone))
+    (timeSpent || (!searching && !showDone))
       ? timer.task
       : undefined;
   const pinnedTask = tasks.find(task => task.subject === pinned);
@@ -341,29 +341,29 @@ export function TaskList({
     <>
       <Status role='group' aria-label='Task status'>
         <StatusButton
-          aria-pressed={!week && !status}
+          aria-pressed={!timeSpent && !status}
           onClick={() => changeStatus(undefined)}
         >
           <FaRegCircle aria-hidden /> Open{' '}
           <Badge>{counting ? '…' : openCount}</Badge>
         </StatusButton>
         <StatusButton
-          aria-pressed={!week && showDone}
+          aria-pressed={!timeSpent && showDone}
           onClick={() => changeStatus('done')}
         >
           <FaRegCircleCheck aria-hidden /> Done{' '}
           <Badge>{counting ? '…' : done.length}</Badge>
         </StatusButton>
         <StatusButton
-          aria-pressed={!week && showAll}
+          aria-pressed={!timeSpent && showAll}
           onClick={() => changeStatus('all')}
         >
           <FaListCheck aria-hidden /> All{' '}
           <Badge>{counting ? '…' : tasks.length}</Badge>
         </StatusButton>
-        {onShowWeek && (
-          <StatusButton aria-pressed={week} onClick={onShowWeek}>
-            <LuClock3 aria-hidden /> This week
+        {onShowTimeSpent && (
+          <StatusButton aria-pressed={timeSpent} onClick={onShowTimeSpent}>
+            <LuClock3 aria-hidden /> Time spent
           </StatusButton>
         )}
         {table?.createButton}
@@ -391,14 +391,8 @@ export function TaskList({
           )}
         </PanelList>
       )}
-      {week && me ? (
-        <TaskTimeWeek
-          key={me}
-          me={me}
-          today={today}
-          latest={timer?.endedAt}
-          table={timer?.table}
-        />
+      {timeSpent && me ? (
+        <TimeSpent key={me} me={me} today={today} />
       ) : (
         <>
           {pending && empty && <PanelLoading />}

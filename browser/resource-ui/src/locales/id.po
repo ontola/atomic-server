@@ -105,6 +105,7 @@ msgstr "Agen AI"
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 #: ../data-browser/src/components/MoveResourceDialog.tsx
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/RoutineCheckIns.tsx
 #: ../data-browser/src/components/MyTasks/TaskGroupCreate.tsx
 #: ../data-browser/src/components/ParentPicker/ParentPickerDialog.tsx
@@ -1244,6 +1245,7 @@ msgstr "Tambahkan keterangan..."
 msgid "Alt text"
 msgstr "Teks alternatif"
 
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/routes/Share/ShareRoute.tsx
@@ -1480,7 +1482,7 @@ msgid "Write"
 msgstr "Tulis"
 
 #: ../data-browser/src/components/Drives/DriveRow.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/routes/UnavailableLazyRoute.tsx
 msgid "Unavailable"
 msgstr "Tidak tersedia"
@@ -1950,6 +1952,7 @@ msgstr "Drive baru"
 msgid "New Article"
 msgstr "Artikel baru"
 
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: src/components/Tag/TagEditorPopover.tsx
 msgid "<0/> Delete"
 msgstr "<0/> Hapus"
@@ -3269,6 +3272,7 @@ msgstr "Bulan sebelumnya"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../table-page/src/TablePage/Calendar/CalendarView.tsx
 #: ../ui/src/components/forms/CalendarPanel.tsx
 msgid "Today"
@@ -3773,7 +3777,7 @@ msgstr "Memasangkan perangkat"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/SyncProblemBanner.tsx
@@ -4523,6 +4527,7 @@ msgid "Stop the running entry when another starts"
 msgstr "Hentikan entri yang berjalan saat entri lain dimulai"
 
 #: ../data-browser/src/chunks/Templates/starters/freelancer.ts
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 #: ../table-page/src/TablePage/Timer/timerProperties.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -11220,6 +11225,7 @@ msgid "Trash"
 msgstr "Sampah"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/SideBar/useSidebarDnd.ts
 msgid "Moved to Trash"
 msgstr "Dipindahkan ke Sampah"
@@ -11755,7 +11761,7 @@ msgstr "Selang waktu"
 msgid "Days since"
 msgstr "Hari sejak"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../table-page/src/TablePage/DerivedColumnDialog.tsx
 msgid "Total"
 msgstr "Total"
@@ -13445,6 +13451,7 @@ msgid "Overdue"
 msgstr "Terlambat"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "This week"
 msgstr "Minggu ini"
 
@@ -14265,8 +14272,10 @@ msgid "No ontologies in this drive."
 msgstr "Tidak ada ontologi di drive ini."
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
@@ -14338,10 +14347,6 @@ msgstr "<0/> Selesai{0} <1/>"
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "<0/> All{0} <1/>"
 msgstr "<0/> Semua{0} <1/>"
-
-#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
-msgid "<0/> This week"
-msgstr "<0/> Minggu ini"
 
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 msgid "Task status"
@@ -14417,6 +14422,8 @@ msgid "Tomorrow"
 msgstr "Besok"
 
 #: ../data-browser/src/components/MyTasks/TaskSchedule.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Next week"
 msgstr "Minggu depan"
 
@@ -14445,48 +14452,39 @@ msgstr "Mulai pengatur waktu tugas"
 msgid "Elapsed task time"
 msgstr "Waktu tugas yang berlalu"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Open time log <0/>"
 msgstr "Buka catatan waktu <0/>"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "<0/> Private time log"
 msgstr "<0/> Catatan waktu pribadi"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Couldn’t load your time log."
 msgstr "Catatan waktu Anda tidak dapat dimuat."
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Loading time log"
 msgstr "Memuat catatan waktu"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "By project"
 msgstr "Berdasarkan proyek"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "By task"
 msgstr "Berdasarkan tugas"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Group by"
 msgstr "Kelompokkan berdasarkan"
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "Refresh week"
-msgstr "Muat ulang minggu"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Start a task timer and pause it to see your time here."
 msgstr "Mulai lalu jeda pengatur waktu tugas untuk melihat waktu Anda di sini."
 
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
-msgid "My completed intervals this week"
-msgstr "Interval saya yang selesai minggu ini"
-
-#: ../data-browser/src/components/MyTasks/TaskTimeWeek.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Unassigned"
 msgstr "Belum ditetapkan"
 
@@ -17348,10 +17346,6 @@ msgid "Choose Add to Home Screen from the Share menu of your browser, or Install
 msgstr "Pilih “Tambahkan ke Layar Utama” dari menu Bagikan di browser Anda, atau “Instal aplikasi” dari menunya. Lalu buka Atomic melalui ikon baru."
 
 #: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
-msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under This week in My tasks."
-msgstr "Tekan tombol putar di tugas ini, lalu jeda untuk menyelesaikannya. Hanya Anda yang dapat melihat waktu yang dicatat, di Minggu ini pada Tugas saya."
-
-#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
 msgid "Click the circle to the left of the title. You find the task again under Done in My tasks."
 msgstr "Klik lingkaran di sebelah kiri judul. Anda dapat menemukan tugas ini lagi di bagian Selesai di Tugas saya."
 
@@ -18424,6 +18418,8 @@ msgid "This app was updated. Refresh to use the new version."
 msgstr "Aplikasi ini telah diperbarui. Muat ulang untuk memakai versi baru."
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 msgid "Refresh"
 msgstr "Muat ulang"
 
@@ -18778,3 +18774,89 @@ msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah d
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Fill in both a start and an end."
+msgstr "Isi waktu mulai dan waktu selesai."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "The end has to be after the start."
+msgstr "Waktu selesai harus setelah waktu mulai."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "The end can’t be in the future."
+msgstr "Waktu selesai tidak boleh di masa depan."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "This ends after the timer that is running now was started. Choose an earlier end, or pause that timer first."
+msgstr "Waktu ini berakhir setelah pengatur waktu yang sedang berjalan dimulai. Pilih waktu selesai yang lebih awal, atau jeda dulu pengatur waktu itu."
+
+#. 0: reason instanceof Error ? reason.message \\: 'unknown error'
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Couldn’t save this change: {0}"
+msgstr "Perubahan ini tidak dapat disimpan: {0}"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Edit time"
+msgstr "Ubah waktu"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Minutes"
+msgstr "Menit"
+
+#. 0: formatElapsedExact(elapsed, locale)
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Exactly {0}"
+msgstr "Tepatnya {0}"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "Start <0/>"
+msgstr "Mulai <0/>"
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgid "End <0/>"
+msgstr "Selesai <0/>"
+
+#: ../data-browser/src/components/MyTasks/MyTasksList.tsx
+msgid "<0/> Time spent"
+msgstr "<0/> Waktu terpakai"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Previous week"
+msgstr "Minggu sebelumnya"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Week"
+msgstr "Minggu"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "By day"
+msgstr "Berdasarkan hari"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Time spent"
+msgstr "Waktu terpakai"
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Yesterday"
+msgstr "Kemarin"
+
+#. 0: label; 1: range; 2: duration
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "Edit time for {0}, {1}, {2}"
+msgstr "Ubah waktu untuk {0}, {1}, {2}"
+
+#: ../data-browser/src/components/SideBar/GettingStartedPanel.tsx
+msgid "Press Play on this task, then Pause to finish it. Only you can see the time you logged, under Time spent in My tasks."
+msgstr "Tekan tombol putar di tugas ini, lalu jeda untuk menyelesaikannya. Hanya Anda yang dapat melihat waktu yang dicatat, di Waktu terpakai pada Tugas saya."
+
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
+msgid "No time spent in that week."
+msgstr "Tidak ada waktu terpakai pada minggu itu."
+
+#: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
+msgctxt "duration"
+msgid "Hours"
+msgstr "Jam"

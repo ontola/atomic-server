@@ -378,7 +378,10 @@ The current timer is the newest row of that table: running while it has no
 end. Every device reads it from the synced table; the Flutter home does so
 through `AssistantApi.taskTimer`, `startTaskTimer` and `pauseTaskTimer`. Starting a task first ends the open interval, so there is at most one.
 Two devices that start at the same moment can still each close the old
-interval and open one; the rows can be corrected in the table. There are no
+interval and open one; the rows can be corrected under Time spent in My tasks
+(`MyTasks/TimeSpent.tsx`) or in the table. Finished intervals may overlap, but
+that page refuses one that ends after the start of a running timer: the row
+with the newest start is the timer, so it would be lost. There are no
 per-tick writes, invoices or team permissions for time logs.
 
 ## Table workflow roles
