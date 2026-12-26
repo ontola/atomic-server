@@ -626,27 +626,6 @@ mod tests {
         .await;
         assert_eq!(gone.status(), 404, "the drive is no longer hosted here");
         state.store.set_sync_policy(open);
-        for (renderer, scriptless) in [("atomic-pages-v1", true), ("atomic-static-v1", false)] {
-            let package = serde_json::json!({"version":1,"files":{"index.html":"<h1>Bakery</h1>"},"metadata":{"renderer":renderer}});
-            let made: serde_json::Value = test::read_body_json(
-                test::call_service(
-                    &app,
-                    signed(&state, &upload)
-                        .method(Method::POST)
-                        .set_json(&package)
-                        .to_request(),
-                )
-                .await,
-            )
-            .await;
-            assert_eq!(
-                state
-                    .store
-                    .website_is_scriptless(&project, made["deployment"].as_str().unwrap())
-                    .await,
-                scriptless
-            );
-        }
         let stale = test::call_service(
             &app,
             signed(&state, &activate)
@@ -725,5 +704,26 @@ mod tests {
                 .status()
                 .is_success()
         );
+        for (renderer, scriptless) in [("atomic-pages-v1", true), ("atomic-static-v1", false)] {
+            let package = serde_json::json!({"version":1,"files":{"index.html":"<h1>Bakery</h1>"},"metadata":{"renderer":renderer}});
+            let made: serde_json::Value = test::read_body_json(
+                test::call_service(
+                    &app,
+                    signed(&state, &upload)
+                        .method(Method::POST)
+                        .set_json(&package)
+                        .to_request(),
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(
+                state
+                    .store
+                    .website_is_scriptless(&project, made["deployment"].as_str().unwrap())
+                    .await,
+                scriptless
+            );
+        }
     }
 }
