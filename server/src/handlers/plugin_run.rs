@@ -8,12 +8,14 @@
 //! That symmetry is the point. The placement changes; the contract does not.
 
 use actix_web::{web, HttpResponse};
+use atomic_lib::Storelike;
 
 use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
     plugins::{
         host_abi::JsAbi,
+        installation::pinned_release,
         js_runtime,
         run_places::{self, WithoutHost},
     },
@@ -64,6 +66,7 @@ pub async fn handle_plugin_run(
     // Checked before it takes a place in the name of that drive.
     let mut host =
         js_runtime::StoreHost::bound(store, &body.drive, &body.plugin, agent, None).await?;
+    refuse_other_code_than_installed(store, &body.plugin, &body.source).await?;
     let place = run_places::take_for_request(&body.drive).await?;
     // Waiting for the place is not part of the run.
     let started = std::time::Instant::now();
@@ -95,6 +98,24 @@ pub async fn handle_plugin_run(
             error: Some(error),
         },
     }))
+}
+
+/// An Installation runs the release it pins. A draft runs what its editor sends.
+async fn refuse_other_code_than_installed(
+    store: &atomic_lib::Db,
+    plugin: &str,
+    source: &str,
+) -> AtomicServerResult<()> {
+    let resource = store.get_resource(&plugin.into()).await?;
+    let Some(pinned) = pinned_release(&resource) else {
+        return Ok(());
+    };
+    if store.get_plugin_release(&pinned)?.source.as_deref() == Some(source) {
+        return Ok(());
+    }
+    Err(AtomicServerError::bad_request(
+        "This app runs only the version that is installed",
+    ))
 }
 
 /// How long one `/plugin-run` may take once it has its place, waiting for

@@ -8,6 +8,7 @@ import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
+import { CodeChanged } from './CodeChanged';
 import { pluginUrl, requestPlugin } from './pluginRequest';
 
 const request = requestPlugin<ScheduleInfo | null>;
@@ -26,6 +27,8 @@ interface ScheduleInfo {
   lastRunAt: number | null;
   pendingVerdict: string | null;
   lastError: string | null;
+  /** The last run was refused: the code is not what was approved. */
+  codeChanged: boolean;
   /** Present once someone has allowed background runs to write. */
   autoApply: { agent: string; grantedAt: number } | null;
 }
@@ -206,8 +209,12 @@ export function PluginSchedule({
         </Checkbox.Label>
       )}
 
-      {schedule?.lastError && (
-        <Failed>The last background run failed: {schedule.lastError}</Failed>
+      {schedule?.codeChanged ? (
+        <CodeChanged onApprove={() => set(schedule.intervalSeconds)} />
+      ) : (
+        schedule?.lastError && (
+          <Failed>The last background run failed: {schedule.lastError}</Failed>
+        )
       )}
 
       {pending && (

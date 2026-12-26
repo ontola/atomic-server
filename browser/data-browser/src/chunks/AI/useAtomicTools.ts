@@ -1591,7 +1591,11 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
               await setPluginSource(store, subject, drive, source, association);
 
             if (plugin)
-              return { plugin: shortenSubject(subject), updated: true };
+              return {
+                plugin: shortenSubject(subject),
+                updated: true,
+                next: 'If it runs on a schedule or trigger, those runs wait until the user approves the new code on the plugin page.',
+              };
 
             return {
               plugin: shortenSubject(subject),

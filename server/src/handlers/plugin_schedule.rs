@@ -7,7 +7,9 @@
 use actix_web::{web, HttpResponse};
 use atomic_lib::{
     agents::ForAgent,
-    db::plugin_schedule::{AutoApplyGrant, PluginSchedule, PluginScheduleInfo, PluginScheduleKey},
+    db::plugin_schedule::{
+        AutoApplyGrant, PluginSchedule, PluginScheduleInfo, PluginScheduleKey, CODE_CHANGED,
+    },
     Storelike,
 };
 
@@ -15,7 +17,7 @@ use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
     helpers::authorize_plugin_in_drive,
-    plugins::scheduler::drive_terms,
+    plugins::scheduler::{approve_code, drive_terms},
 };
 
 #[derive(serde::Deserialize, Debug)]
@@ -64,12 +66,20 @@ pub async fn handle_set_schedule(
                 schedule.running = previous.running;
                 schedule.last_run_at = previous.last_run_at;
                 schedule.pending_verdict = previous.pending_verdict;
-                schedule.last_error = previous.last_error;
+                schedule.last_error = previous.last_error.filter(|e| e != CODE_CHANGED);
                 // Consent is about what may be written, not how often — so
                 // changing the interval does not silently revoke it.
                 schedule.auto_apply = previous.auto_apply;
             }
 
+            approve_code(
+                &appstate.store,
+                "schedule",
+                &body.drive,
+                &body.plugin,
+                &agent.to_string(),
+            )
+            .await?;
             appstate.store.set_plugin_schedule(&key, &schedule)?;
         }
     }
@@ -154,6 +164,19 @@ pub async fn handle_set_auto_apply(
 
     schedule.auto_apply =
         Some(build_auto_apply_grant(&appstate, &agent, &body.drive, &body.plugin).await?);
+    // The grant rests on a review of the current code, so when the same person
+    // takes it back the schedule goes on with that code.
+    let agent = agent.to_string();
+    if schedule.run_as.as_ref() == Some(&agent) {
+        approve_code(
+            &appstate.store,
+            "schedule",
+            &body.drive,
+            &body.plugin,
+            &agent,
+        )
+        .await?;
+    }
 
     appstate.store.set_plugin_schedule(&key, &schedule)?;
 

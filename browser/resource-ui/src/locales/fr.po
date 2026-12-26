@@ -18839,3 +18839,14 @@ msgstr "Un site web a besoin d’un serveur toujours allumé. Ce lecteur n’a p
 #: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Connect or self-host a server in Sync settings to publish it."
 msgstr "Connectez ou auto-hébergez un serveur dans les paramètres de synchronisation pour le publier."
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "Le code a changé après l'activation, donc rien ne s'exécute plus tout seul. Vérifiez d'abord le code, puis approuvez-le."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Approuver le code actuel"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "La recherche fonctionne sur le site publié."

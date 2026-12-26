@@ -17,6 +17,7 @@ use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
     helpers::authorize_plugin_in_drive,
+    plugins::scheduler,
 };
 
 #[derive(serde::Deserialize, Debug)]
@@ -121,6 +122,14 @@ pub async fn handle_set_trigger(
         }
     }
     trigger.run_as = Some(agent.to_string());
+    scheduler::approve_code(
+        &appstate.store,
+        "trigger",
+        &body.drive,
+        &body.plugin,
+        &agent.to_string(),
+    )
+    .await?;
     appstate.store.set_plugin_trigger(&key, &trigger)?;
 
     Ok(HttpResponse::Ok().json(read(&appstate, &key)?))
@@ -190,6 +199,7 @@ mod tests {
             on_leave: false,
             auto_apply: None,
             last_error: None,
+            code_changed: false,
             pending_verdict: Some("pending".into()),
         };
         let response = trigger_response(&info);

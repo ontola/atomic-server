@@ -18825,3 +18825,14 @@ msgstr "Situs web membutuhkan server yang selalu menyala. Drive ini belum memili
 #: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Connect or self-host a server in Sync settings to publish it."
 msgstr "Hubungkan atau jalankan server sendiri di pengaturan Sinkronisasi untuk menerbitkannya."
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "Kode berubah setelah ini diaktifkan, jadi tidak lagi berjalan sendiri. Periksa kodenya dulu, lalu setujui."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Setujui kode saat ini"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "Pencarian berfungsi di situs yang sudah diterbitkan."

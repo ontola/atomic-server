@@ -18842,3 +18842,14 @@ msgstr "Eine Website braucht einen Server, der immer läuft. Dieses Laufwerk hat
 #: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Connect or self-host a server in Sync settings to publish it."
 msgstr "Verbinde in den Synchronisierungseinstellungen einen Server oder betreibe selbst einen, um sie zu veröffentlichen."
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "Der Code hat sich geändert, nachdem dies eingeschaltet wurde. Deshalb läuft es nicht mehr von selbst. Prüfe zuerst den Code und genehmige ihn dann."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Aktuellen Code genehmigen"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "Die Suche funktioniert auf der veröffentlichten Website."

@@ -18839,3 +18839,14 @@ msgstr "Un sitio web necesita un servidor que esté siempre encendido. Esta unid
 #: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Connect or self-host a server in Sync settings to publish it."
 msgstr "Conecta un servidor o aloja uno propio desde los ajustes de sincronización para publicarlo."
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "El código cambió después de activar esto, así que ya no se ejecuta solo. Revisa primero el código y luego apruébalo."
+
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Aprobar el código actual"
+
+#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+msgid "Search works on the published site."
+msgstr "La búsqueda funciona en el sitio publicado."
