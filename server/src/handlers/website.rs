@@ -31,6 +31,7 @@ pub struct Activate {
 
 fn base_origin(state: &AppState) -> AtomicServerResult<url::Url> {
     let raw = state.config.opts.website_origin.as_deref().ok_or_else(|| {
+        // Clients recognise this state by the setting's name: keep it in the text.
         AtomicServerError::bad_request(
             "Website hosting is disabled. Configure ATOMIC_WEBSITE_ORIGIN on your server.",
         )
@@ -454,6 +455,9 @@ mod tests {
             ],
         )
         .await;
+        f.appstate.config.opts.website_origin = None;
+        let disabled = base_origin(&f.appstate).unwrap_err();
+        assert!(disabled.message.contains("ATOMIC_WEBSITE_ORIGIN"));
         f.appstate.config.opts.website_origin = Some("http://sites.localhost:9883".into());
         let state = web::Data::new(f.appstate);
         let app = test::init_service(

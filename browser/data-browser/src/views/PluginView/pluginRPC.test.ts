@@ -25,6 +25,7 @@ function fixture() {
     title: subject,
     get: () => undefined,
     getEntries: () => [[core.properties.name, subject]],
+    getCreatedBy: () => undefined,
     hasClasses: (klass: string) =>
       subject === 'plugin' && klass === server.classes.plugin,
     set: vi.fn(),

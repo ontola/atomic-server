@@ -328,6 +328,7 @@ async fn drive_exchange(
                 drive: d,
                 entries,
                 last,
+                ..
             } if incoming && same_drive(&d) => {
                 let push = protocol::DecodedSyncPush {
                     drive: drive.to_string(),

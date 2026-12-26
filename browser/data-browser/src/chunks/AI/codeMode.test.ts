@@ -19,16 +19,24 @@ const html = readFileSync(
 const script = /<script type="module">([\s\S]*?)<\/script>/.exec(html)![1];
 /** The shipped sandbox logic: the script up to its wiring. */
 const createSandbox = new Function(
-  `${script.slice(0, script.indexOf('const handle ='))}; return createSandbox;`,
-)() as (post: (m: ToHost) => void) => (m: unknown) => Promise<void>;
+  `${script.slice(0, script.indexOf('/** The function that'))}; return createSandbox;`,
+)() as (
+  post: (m: ToHost) => void,
+  load: (source: string) => unknown,
+) => (m: unknown) => Promise<void>;
+
+/** Node imports no `blob:`; the e2e test of the desktop app covers that. */
+const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+const load = (source: string) => new AsyncFunction('tools', 'console', source);
 
 /** Evaluates the script in-process with the same sandbox logic as the worker. */
 class FakeFrame implements CodeFrame {
   onmessage: CodeFrame['onmessage'] = null;
   onerror: CodeFrame['onerror'] = null;
   terminated = false;
-  private handle = createSandbox((m: ToHost) =>
-    queueMicrotask(() => this.onmessage?.({ data: m })),
+  private handle = createSandbox(
+    (m: ToHost) => queueMicrotask(() => this.onmessage?.({ data: m })),
+    load,
   );
 
   postMessage(m: Parameters<CodeFrame['postMessage']>[0]) {
@@ -77,6 +85,40 @@ describe('runCode', () => {
     );
 
     expect(bad).toHaveProperty('error');
+  });
+
+  it('says how a tool is called when that went wrong', async () => {
+    const tools: ToolSet = {
+      sh: tool({
+        inputSchema: z.object({
+          script: z.string(),
+          description: z.string(),
+          limit: z.number().optional(),
+        }),
+        execute: () => 'ran',
+      }),
+      open: tool({
+        inputSchema: z.object({
+          subject: z.string(),
+          wide: z.boolean().optional(),
+        }),
+        execute: ({ subject }) => `opened ${subject}`,
+      }),
+    };
+    const run = (code: string) => runCode(code, tools, make);
+
+    expect(await run(`return await tools.sh('ls')`)).toEqual({
+      error:
+        'Call it as tools.sh({ script, description, limit? }). Invalid input: expected object, received string',
+    });
+    expect(await run(`return await tools.sh({ script: 'ls' })`)).toEqual({
+      error:
+        'Call it as tools.sh({ script, description, limit? }). description: Invalid input: expected string, received undefined',
+    });
+    // There is only one thing the text can be.
+    expect(await run(`return await tools.open('#a')`)).toEqual({
+      result: 'opened #a',
+    });
   });
 
   it('runs calls concurrently', async () => {
@@ -166,6 +208,22 @@ describe('runCode', () => {
     expect(out).toMatchObject({ error: expect.stringContaining('limit') });
   });
 
+  it('says in plain words that eval does not work', async () => {
+    // What Chrome says about it, in a frame that allows no eval.
+    const refusal =
+      "Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script";
+
+    expect(
+      await runCode(
+        `throw new EvalError(${JSON.stringify(refusal)})`,
+        {},
+        make,
+      ),
+    ).toEqual({
+      error: expect.stringMatching(/^eval and new Function do not work here/),
+    });
+  });
+
   it('reports an unknown tool', async () => {
     expect(await runCode(`await tools.ghost({})`, {}, make)).toMatchObject({
       error: expect.stringContaining('tools.ghost'),
@@ -201,7 +259,8 @@ describe('code-frame.html', () => {
     // Peer connections are not covered by connect-src.
     expect(csp).toContain("webrtc 'block'");
     expect(scriptSrc).toContain(`'sha256-${hash}'`);
-    expect(scriptSrc).not.toMatch(/https:|blob:|unsafe-inline|nonce/);
+    // The desktop app allows no eval. A blob: is only ever the frame's own.
+    expect(scriptSrc).not.toMatch(/https:|data:|unsafe-|nonce/);
   });
 
   it('is loaded without same-origin access', () => {

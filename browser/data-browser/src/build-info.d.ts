@@ -17,3 +17,9 @@ declare module 'virtual:app-frame-url' {
 
   export default url;
 }
+
+declare module 'virtual:plugin-frame-url' {
+  const url: string;
+
+  export default url;
+}

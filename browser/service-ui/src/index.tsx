@@ -81,3 +81,8 @@ export {
   ACCOUNT_SIGN_IN_COPY,
   type AccountSignInCopy,
 } from './AccountSignIn';
+export {
+  EmailCodeForm,
+  EMAIL_CODE_COPY,
+  type EmailCodeCopy,
+} from './EmailCodeForm';

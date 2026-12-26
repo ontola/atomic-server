@@ -284,8 +284,8 @@ fn render_drive_plugin_ui_html_with(
         // other side of that boundary.
         format!(
             r#"<script type="module" nonce="{nonce}">
-import * as plugin from "{js_url}";
 import {{ store }} from "{client_url}";
+import * as plugin from "{js_url}";
 const root = document.getElementById('root');
 try {{
   if (typeof plugin.view !== 'function') {{

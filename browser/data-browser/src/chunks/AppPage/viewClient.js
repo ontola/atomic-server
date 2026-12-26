@@ -62,7 +62,39 @@ function post(message) {
 
 hostListeners.add(data => {
   if (!collectionPort) receive(data);
+  // The host has a new version of this app, and wants to know whether it can
+  // start over without losing what somebody is typing.
+  if (data?.type === 'atomic.view.typing')
+    post({ type: 'atomic.view.typing', version: 1, typing: isTyping() });
 });
+
+/** The fields somebody typed in. The focus says nothing: it leaves the frame when
+ *  they go to the chat to ask for a change. */
+let typedIn = [];
+
+window.addEventListener(
+  'input',
+  event => {
+    const field = event.composedPath()[0];
+    typedIn = typedIn.filter(each => each.isConnected && each !== field);
+    typedIn.push(field);
+  },
+  true,
+);
+
+/** Whether a field holds text that would be lost: an app that has stored it
+ *  empties the field or draws a new one. */
+const isTyping = () =>
+  typedIn.some(field => {
+    if (!field.isConnected) return false;
+    if (field.isContentEditable) return field.textContent !== '';
+
+    return (
+      field.matches(
+        'textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"])',
+      ) && field.value !== ''
+    );
+  });
 
 function receive(message) {
   if (message?.type !== 'atomic.view.response' || message.version !== 1) return;
@@ -180,6 +212,48 @@ window.addEventListener('keydown', event => {
 });
 
 /**
+ * The sandbox of a frame blocks forms, so a browser never tells the app that
+ * one was submitted. This does what comes before that: checks the fields and
+ * sends `submit`. Nothing is sent anywhere, with or without `preventDefault()`.
+ */
+function submitForm(form, submitter = null) {
+  if (!form.isConnected) return;
+  if (!form.noValidate && !submitter?.formNoValidate && !form.reportValidity())
+    return;
+  const goesOn = form.dispatchEvent(
+    new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }),
+  );
+  if (goesOn && form.method === 'dialog')
+    form.closest('dialog')?.close(submitter?.value);
+}
+
+const SUBMITS =
+  'button:not([type="button"], [type="reset"]), input[type="submit"], input[type="image"]';
+
+window.addEventListener('click', event => {
+  const button = event.target?.closest?.(SUBMITS);
+  if (event.defaultPrevented || !button?.form || button.disabled) return;
+  event.preventDefault();
+  submitForm(button.form, button);
+});
+
+// Enter in a field clicks the submit button, if the form has one.
+window.addEventListener('keydown', event => {
+  const { form } = event.target ?? {};
+  if (
+    event.key !== 'Enter' ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.target.tagName !== 'INPUT' ||
+    !form ||
+    [...form.elements].some(each => each.matches(SUBMITS))
+  )
+    return;
+  event.preventDefault();
+  submitForm(form);
+});
+
+/**
  * Right-click on a row opens the host's resource menu, as it does everywhere
  * else in the app. The contract: a view marks each row with
  * `data-atomic-subject="<subject>"`. `data-kanban-card-subject` is only a
@@ -230,6 +304,37 @@ function send(op, payload) {
   });
 }
 
+/** The names of all columns the app asked for, by subject. */
+const columnNames = new Map();
+
+/**
+ * What to say when a value is asked or set by something that is not the
+ * subject of a property, or undefined. It is mostly `undefined`: a column
+ * looked up by a name it does not have.
+ */
+function notAProperty(property, verb) {
+  if (/^(https?:\/\/|atomic:|did:|internal:|\/)/.test(property)) return;
+  const names = [...columnNames.values()].join(', ');
+
+  return `"${property}" is not a property: ${verb} a value by the subject of its column. ${names ? `store.getColumns gave: ${names}.` : 'store.getColumns(rowClass) has those by name.'}`;
+}
+
+function refuseUnknown(propVals) {
+  for (const property of Object.keys(propVals ?? {})) {
+    const mistake = notAProperty(property, 'set');
+    if (mistake) throw new Error(mistake);
+  }
+}
+
+/** Mistakes in reading that were logged. An app may read a column that is not
+ *  always there, so those are no error. */
+const logged = new Set();
+
+/** Hears of every change that waits for a `save`. Only in a check, which sets
+ *  it (`checkClient` in `appCheck.ts`). */
+// oxlint-disable-next-line no-unassigned-vars
+let onStaged;
+
 /**
  * A resource, buffered locally.
  *
@@ -254,12 +359,21 @@ function makeResource(subject, propVals, title = subject) {
       return { ...props };
     },
     get(property) {
+      const mistake = notAProperty(property, 'read');
+
+      if (mistake && !logged.has(mistake)) {
+        logged.add(mistake);
+        console.error(mistake);
+      }
+
       return props[property];
     },
     set(property, value) {
+      refuseUnknown({ [property]: value });
       props[property] = value;
       changed.add(property);
       removed.delete(property);
+      onStaged?.(changed, property, title);
 
       return this;
     },
@@ -402,7 +516,8 @@ export const store = {
     return send('query', { ...args });
   },
 
-  /** Full-text search: subjects, optionally of class `isA` or under `parents`. */
+  /** Full-text search: subjects, optionally of class `isA` (one or a list) or
+   *  under `parents`. */
   async search(text, { isA, parents, limit } = {}) {
     return send('search', { text, isA, parents, limit });
   },
@@ -443,20 +558,46 @@ export const store = {
   /**
    * The columns of a table by their key (the property's shortname), as
    * property subjects: `row.get((await store.getColumns(rowClass)).rate)`.
+   * The name a column shows works too (`columns['Hourly rate']`), but is not
+   * listed: going over the columns gives each of them once.
    * Those an app declares in its catalog entry (`app-schema`) are among them,
    * except on a host from before that, so check that a key is there.
    */
   async getColumns(rowClass) {
     const cls = await store.getResource(rowClass);
     const columns = {};
+    /** Undefined when two columns could be meant. */
+    const others = new Map();
 
     for (const list of ['requires', 'recommends']) {
       const properties = await store.getMany(cls.get(`${PROPERTIES}${list}`));
 
-      for (const property of properties)
-        if (!property.error)
-          columns[property.get(`${PROPERTIES}shortname`)] = property.subject;
+      for (const property of properties) {
+        if (property.error) continue;
+        const { subject } = property;
+        const key = String(property.get(`${PROPERTIES}shortname`));
+        const name = property.get(`${PROPERTIES}name`) ?? key;
+        columns[key] = subject;
+        columnNames.set(subject, name);
+
+        for (const other of new Set([
+          name,
+          name.toLowerCase(),
+          key.replaceAll('-', '_'),
+          key.replace(/-(.)/g, (_, letter) => letter.toUpperCase()),
+        ]))
+          others.set(other, others.has(other) ? undefined : subject);
+      }
     }
+
+    for (const [name, value] of others)
+      if (value && !Object.hasOwn(columns, name))
+        Object.defineProperty(columns, name, {
+          value,
+          writable: true,
+          configurable: true,
+          enumerable: false,
+        });
 
     return columns;
   },
@@ -487,6 +628,7 @@ export const store = {
    * a view may always write.
    */
   async newResource({ parent, isA = [], propVals = {} } = {}) {
+    refuseUnknown(propVals);
     const result = await send('create', { parent, isA, propVals });
 
     return makeResource(result.subject, result.props, result.title);
@@ -501,6 +643,9 @@ export const store = {
    * ones before it. Resolves to `{ subjects }`, the new subjects by `localId`.
    */
   async apply(intents) {
+    for (const intent of Array.isArray(intents) ? intents : [])
+      refuseUnknown(intent?.set);
+
     return send('apply', { intents });
   },
 
@@ -648,7 +793,7 @@ export const store = {
       return send('getPreferences', {});
     },
 
-    /** Save one browser preference, or remove it with null. */
+    /** Save one browser preference (JSON), or remove it with null. */
     async setPreference(key, value) {
       await send('setPreference', { key, value });
     },
