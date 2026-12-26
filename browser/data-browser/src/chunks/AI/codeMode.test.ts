@@ -208,6 +208,22 @@ describe('runCode', () => {
     expect(out).toMatchObject({ error: expect.stringContaining('limit') });
   });
 
+  it('says in plain words that eval does not work', async () => {
+    // What Chrome says about it, in a frame that allows no eval.
+    const refusal =
+      "Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script";
+
+    expect(
+      await runCode(
+        `throw new EvalError(${JSON.stringify(refusal)})`,
+        {},
+        make,
+      ),
+    ).toEqual({
+      error: expect.stringMatching(/^eval and new Function do not work here/),
+    });
+  });
+
   it('reports an unknown tool', async () => {
     expect(await runCode(`await tools.ghost({})`, {}, make)).toMatchObject({
       error: expect.stringContaining('tools.ghost'),

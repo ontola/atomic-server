@@ -29,6 +29,7 @@ export function appCheckReport(
   const seen = {
     ...(check.shows ? { shows: check.shows } : {}),
     ...(check.said?.length ? { said: check.said } : {}),
+    ...(check.style ? { style: check.style } : {}),
     ...(notPressed.length
       ? {
           notPressed: `${notPressed.join(' ')} That may be right: use try_app to do what makes them available, and press them.`,

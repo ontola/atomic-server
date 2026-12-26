@@ -1,5 +1,6 @@
 // @wc-ignore-file
 import type { FrameSession } from '@helpers/extensions/FrameBridge';
+import { isEvalRefusal, NO_EVAL } from '@helpers/evalRefusal';
 import { CHECK_NO_DATA_MESSAGE, newCheckHost } from './checkBridge';
 import type { CheckedApp } from './checkBridge';
 import type { CheckHost } from './checkAnswers.js';
@@ -72,6 +73,8 @@ interface AppUse {
   /** Labels of buttons that could not be pressed at any moment. */
   hidden: string[];
   disabled: string[];
+  /** Why its styles seem to do nothing, if so. */
+  style?: string;
 }
 
 /**
@@ -166,6 +169,7 @@ export class AppCheck implements FrameCheck {
         this.use.left = Number(data.left) || 0;
         this.use.hidden = labels(data.hidden);
         this.use.disabled = labels(data.disabled);
+        if (data.style) this.use.style = String(data.style);
         this.finishUse();
 
         return;
@@ -252,6 +256,8 @@ export function verdictOfFailure(
 
 /** An error with what is probably behind it, when the error itself does not say. */
 export function explained(message: string): string {
+  if (isEvalRefusal(message)) return NO_EVAL;
+
   return /\.(get|set|save|remove|destroy|getClasses|hasClasses) is not a function/.test(
     message,
   )
@@ -278,6 +284,7 @@ export function isCertain(message: string, limited: boolean): boolean {
 
   return (
     !limited ||
+    isEvalRefusal(message) ||
     / is not defined$|^Can't find variable: |^on[a-z]+=".* never runs: /.test(
       message,
     )

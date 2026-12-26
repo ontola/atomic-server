@@ -155,6 +155,22 @@ describe('AppCheck', () => {
     expect(check.verdict()).toMatchObject({ verdict: 'broken' });
   });
 
+  it('says that code cannot be made from text, whatever it asked before', () => {
+    const check = newCheck();
+    check.open();
+    check.hear({ __atomic: true, id: 1, op: 'search', text: 'x' });
+    check.press('=');
+    check.error(
+      "Evaluating a string as JavaScript violates the following Content Security Policy directive because 'unsafe-eval' is not an allowed source of script",
+    );
+    check.done();
+
+    expect(check.verdict()).toMatchObject({
+      verdict: 'broken',
+      message: expect.stringContaining('eval and new Function do not work'),
+    });
+  });
+
   it('does not count what a browser only allows after a real click', () => {
     const check = newCheck();
     check.open();

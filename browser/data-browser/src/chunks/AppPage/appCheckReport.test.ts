@@ -43,6 +43,14 @@ describe('appCheckReport', () => {
     expect(report.mustFix).toBeUndefined();
   });
 
+  it('passes on why the app may look bare, as a note', () => {
+    const report = appCheckReport({ ...renders, style: 'No class is set.' });
+
+    expect(report.ran).toBe('ok');
+    expect(report.style).toBe('No class is set.');
+    expect(report.mustFix).toBeUndefined();
+  });
+
   it('names buttons that could not be pressed, as a note', () => {
     const report = appCheckReport({
       ...renders,

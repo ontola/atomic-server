@@ -103,9 +103,10 @@ const QUIZ = `export async function view({ root }) {
   draw();
   root.append(line, field, button);
 }`;
-/** Two buttons made in HTML, of which only the second does something. */
+/** Two buttons made in HTML, of which only the second does something, and a
+ *  style for a class that nothing gets. */
 const INLINE = `export async function view({ root }) {
-  root.innerHTML = '<button onclick="addGuest()">Gast</button><button>Tafel</button><p></p>';
+  root.innerHTML = '<style>.kaart { color: red }</style><button onclick="addGuest()">Gast</button><button>Tafel</button><p></p>';
   root.querySelectorAll('button')[1].onclick = () => { root.querySelector('p').textContent = 'Tafel erbij'; };
 }`;
 /** Saves an option that its column does not have. */
@@ -493,7 +494,11 @@ test.describe('an app the assistant builds', () => {
       const never = expect.stringContaining(
         'onclick="addGuest()" in HTML never runs',
       );
-      expect(checked).toMatchObject({ ran: 'failed', error: never });
+      expect(checked).toMatchObject({
+        ran: 'failed',
+        error: never,
+        style: expect.stringContaining('".kaart", but no element had'),
+      });
       expect(tried).toMatchObject({
         tried: 'failed',
         steps: [

@@ -1,6 +1,7 @@
 // @wc-ignore-file
 import { asSchema, tool, type ToolSet } from 'ai';
 import { z } from 'zod';
+import { isEvalRefusal, NO_EVAL } from '@helpers/evalRefusal';
 
 export const RUN_CODE = 'run_code';
 const TIMEOUT_MS = 30_000;
@@ -196,7 +197,11 @@ export function runCode(
       } else {
         const logs = data.logs.length ? { logs: data.logs } : {};
 
-        if (data.type === 'error') finish({ error: data.message, ...logs });
+        if (data.type === 'error')
+          finish({
+            error: isEvalRefusal(data.message) ? NO_EVAL : data.message,
+            ...logs,
+          });
         else if (data.json.length > MAX_RESULT_CHARS)
           finish({
             error: `Result is ${data.json.length} characters; the limit is ${MAX_RESULT_CHARS}. Return less (filter or summarise).`,

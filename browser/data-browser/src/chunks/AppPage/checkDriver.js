@@ -64,6 +64,7 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
       });
     while (isWaiting() && performance.now() < until);
     reportDead();
+    lookAtClasses();
   };
 
   /** The best each button got, by label: hidden, disabled or usable. */
@@ -87,6 +88,7 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
   function reportDead() {
     for (const element of document.body.querySelectorAll('*'))
       for (const { name, value } of element.attributes) {
+        if (name.toLowerCase() === 'classname') misnamed = true;
         if (!/^on[a-z]+$/.test(name) || dead.has(name + value)) continue;
         dead.add(name + value);
         post({
@@ -94,6 +96,36 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
           message: `${name}="${clean(value)}" in HTML never runs: an app has no inline handlers. Use element.${name} = fn or element.addEventListener("${name.slice(2)}", fn), for every on… attribute`,
         });
       }
+  }
+
+  /** Whether an element has an attribute `className`, which does nothing. */
+  let misnamed = false;
+  /** The classes in the styles of the app, until an element has one of them. */
+  const unused = new Set();
+  let styled = false;
+
+  function lookAtClasses() {
+    if (styled) return;
+    // The theme is ours: `appFrameDocument.ts`.
+    for (const { sheet } of document.querySelectorAll(
+      'style:not(#__atomic_theme)',
+    ))
+      for (const name of classesIn(sheet)) unused.add(name);
+    styled = [...unused].some(
+      name => document.getElementsByClassName(name).length > 0,
+    );
+  }
+
+  /** Why the app looks bare, if none of its styles for a class did anything. */
+  function styleMistake() {
+    if (misnamed)
+      return 'An element has an attribute "className", which gives it no class, so its styles do nothing. Use element.className = "…" or setAttribute("class", "…"), also in a helper that sets attributes.';
+    if (styled || unused.size === 0) return undefined;
+
+    return `The <style> of the app has ${listed(
+      'the classes',
+      [...unused].map(name => `.${name}`),
+    )}, but no element had any of them, so the app may look bare. Are the classes set, with element.className = "…"?`;
   }
 
   const inState = wanted =>
@@ -155,6 +187,7 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
       left: left().length,
       hidden: inState(0),
       disabled: inState(1),
+      style: styleMistake(),
     });
   }
 
@@ -186,6 +219,16 @@ export function driveCheck({ listen, post, isWaiting, clock }) {
       );
     if (message?.type === '__atomic_check_waited') waited();
   });
+}
+
+/** Also of the rules inside `@media` and the like. */
+function classesIn(rules) {
+  return [...(rules?.cssRules ?? [])].flatMap(rule => [
+    ...[...(rule.selectorText ?? '').matchAll(/\.(-?[a-z_][\w-]*)/gi)].map(
+      ([, name]) => name,
+    ),
+    ...classesIn(rule),
+  ]);
 }
 
 function isUsable(element) {

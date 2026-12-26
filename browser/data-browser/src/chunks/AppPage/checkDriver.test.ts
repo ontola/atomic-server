@@ -293,3 +293,43 @@ it('also when nobody pressed them', async () => {
     message: expect.stringContaining('onchange="draw()" in HTML never runs'),
   });
 });
+
+const BARE =
+  '<style>.card { color: red } @media print { .row { color: blue } }</style>';
+
+it('says that no style for a class did anything', async () => {
+  document.body.innerHTML = `${BARE}<div>Kaart</div><button>Meer</button>`;
+
+  expect((await use()).at(-1)).toMatchObject({
+    style: expect.stringMatching(
+      /the classes "\.card", "\.row", but no element/,
+    ),
+  });
+});
+
+it('says nothing about styles when one of the classes was there at any time', async () => {
+  for (const html of [
+    '<div class="row">Kaart</div>',
+    '<button>Meer</button>',
+  ]) {
+    document.body.innerHTML = `${BARE}${html}`;
+    // As a message that shows for a moment.
+    document.querySelector('button')?.addEventListener('click', event => {
+      (event.target as Element).className = 'card';
+    });
+    expect((await use()).at(-1)).toMatchObject({ style: undefined });
+  }
+
+  document.body.innerHTML =
+    '<style id="__atomic_theme">.atomic-button { color: red }</style><style>button { color: red }</style><p>Kaal</p>';
+  expect((await use()).at(-1)).toMatchObject({ style: undefined });
+});
+
+it('says that an attribute className gives no class', async () => {
+  document.body.innerHTML = `${BARE}<div class="row"></div><p>Kaart</p>`;
+  document.querySelector('p')!.setAttribute('className', 'card');
+
+  expect((await use()).at(-1)).toMatchObject({
+    style: expect.stringContaining('setAttribute("class", "…")'),
+  });
+});
