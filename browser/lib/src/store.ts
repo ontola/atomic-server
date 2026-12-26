@@ -8119,13 +8119,12 @@ export class Store {
       if (alreadyAnnounced || known) return true;
 
       if (!driveMissing) {
-        const name = this.quotedTitle(item) ?? `${subject.slice(0, 40)}…`;
-
+        // Said once per drive, so worded for every item in it.
         this.notifyError(
           new Error(
-            `Changes to ${name} could not be sent: the server does not have ` +
-              `this item. They are kept on this device. You can discard them ` +
-              `on the Sync page.`,
+            `Some items in this drive could not be sent: the server does ` +
+              `not have them. The changes are kept on this device. You can ` +
+              `discard them on the Sync page.`,
           ),
         );
 
