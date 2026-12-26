@@ -52,6 +52,27 @@ const QUIET = 5;
 /** The same, for a message that never got to the model. */
 const SILENT = 30;
 
+/** How long a page may take to answer at all. */
+const FROZEN_MS = 30_000;
+
+class Frozen extends Error {}
+
+/** A page that is stuck answers nothing, and most calls to it then wait for
+ *  good: no time limit of ours would be looked at again. */
+function inTime<T>(call: Promise<T>, ms = FROZEN_MS): Promise<T> {
+  let timer: NodeJS.Timeout;
+
+  return Promise.race([
+    call,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Frozen(`No answer from the page in ${ms / 1000} s`)),
+        ms,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 for (const [n, { id, messages }] of chosen.entries())
   test(id, async ({ page, browserDiagnostics }) => {
     test.skip(!MODEL, 'MODEL names no model to build apps with');
@@ -76,7 +97,8 @@ for (const [n, { id, messages }] of chosen.entries())
       );
 
     const result: CaseResult = { id, answers: [], apps: [] };
-    const fake = MODEL === 'fake' ? await fakeModel(n) : undefined;
+    const fake =
+      MODEL === 'fake' ? await fakeModel(n, () => freeze(page)) : undefined;
     const proxy = await ollamaProxy(fake?.url ?? OLLAMA, {
       folder,
       think: THINK === '1',
@@ -108,10 +130,13 @@ for (const [n, { id, messages }] of chosen.entries())
         log({ message });
 
         try {
-          await sendChatMessage(page, message);
+          await inTime(sendChatMessage(page, message), 4 * FROZEN_MS);
           answer.outcome = await untilItEnds(
             Math.min(began + MINUTES * 60_000, DEADLINE),
           );
+        } catch (error) {
+          if (!(error instanceof Frozen)) throw error;
+          answer.outcome = 'page froze';
         } finally {
           answer.minutes = (Date.now() - began) / 60_000;
           answer.turns = proxy.turns.slice(turns);
@@ -123,13 +148,17 @@ for (const [n, { id, messages }] of chosen.entries())
       }
 
       proxy.stop();
+      if (result.answers.at(-1)?.outcome === 'page froze')
+        throw new Frozen(
+          'what was made could not be opened, its code is in turn-*-answer.jsonl',
+        );
       await shoot('end');
-      const { tree, apps } = await readDrive(page, drive);
+      const { tree, apps } = await inTime(readDrive(page, drive), 90_000);
       writeFileSync(join(folder, 'drive.txt'), tree.join('\n'));
 
       for (const [i, app] of apps.entries()) {
         writeFileSync(join(folder, `app-${i}.js`), app.source);
-        result.apps.push(await openApp(page, app));
+        result.apps.push(await inTime(openApp(page, app), 120_000));
         await shoot(`app-${i}`);
       }
 
@@ -145,7 +174,8 @@ for (const [n, { id, messages }] of chosen.entries())
 
         while (Date.now() < until) {
           await new Promise(resolve => setTimeout(resolve, LOOK_MS));
-          if (crashed || (await showsCrash(page))) return 'page crashed';
+          if (crashed || (await inTime(showsCrash(page))))
+            return 'page crashed';
           const turns = proxy.turns.slice(first);
           if (
             turns.some(each => each.promptTokens > (each.contextLength ?? 1e9))
@@ -157,7 +187,9 @@ for (const [n, { id, messages }] of chosen.entries())
           // Between two turns the tools are at work.
           const working =
             proxy.busy() ||
-            (await page.getByTitle('Stop generating').first().isVisible());
+            (await inTime(
+              page.getByTitle('Stop generating').first().isVisible(),
+            ));
           quiet = working ? 0 : quiet + 1;
           if (turns.length === 0 && quiet >= SILENT) return 'did not start';
           if (turns.length > 0 && quiet >= QUIET)
@@ -170,6 +202,10 @@ for (const [n, { id, messages }] of chosen.entries())
       }
     } catch (error) {
       result.trouble = String(error);
+      // A stuck page goes on for as long as its browser is there. The next case
+      // gets another one, as this one failed.
+      if (error instanceof Frozen)
+        await inTime(page.context().browser()!.close()).catch(() => undefined);
       throw error;
     } finally {
       save(result);
@@ -214,6 +250,14 @@ async function newDrive(page: Page): Promise<string> {
 
   return drive;
 }
+
+/** As an app of ours that is busy with something that never ends. */
+const freeze = (page: Page) =>
+  page.evaluate(() => {
+    setTimeout(() => {
+      for (;;);
+    });
+  });
 
 /** The whole page made way for an error. */
 const showsCrash = (page: Page) =>

@@ -55,7 +55,9 @@ const create = (): Reply => ({
 });
 
 /** Every way a case can end, to try the suite itself without a model. */
-const SCRIPTS: ((results: string[]) => Reply)[][] = [
+const scripts = (
+  freeze: () => Promise<void>,
+): ((results: string[]) => Reply)[][] => [
   [
     create,
     write('drow();', STEPS),
@@ -66,11 +68,22 @@ const SCRIPTS: ((results: string[]) => Reply)[][] = [
   ],
   Array(3).fill(() => ({ text: 'Ik maak', error: 'XML syntax error' })),
   [create, () => ({ calls: [], text: 'Verder', promptTokens: 1e6 })],
+  [
+    create,
+    write('await draw();'),
+    () => {
+      void freeze();
+
+      return { text: 'Nu loopt de pagina vast' };
+    },
+  ],
 ];
 
-/** `n`: which case of the run it answers. */
-export async function fakeModel(n: number) {
-  const model = await fakeOllama(SCRIPTS[n] ?? [() => ({ text: 'Klaar.' })]);
+/** `n`: which case of the run it answers. `freeze` makes its page hang. */
+export async function fakeModel(n: number, freeze: () => Promise<void>) {
+  const model = await fakeOllama(
+    scripts(freeze)[n] ?? [() => ({ text: 'Klaar.' })],
+  );
   const timer = setInterval(() => {
     if (model.waiting() > 0) void model.next();
   }, 200);

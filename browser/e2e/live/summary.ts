@@ -89,7 +89,7 @@ function caseLines({ id, answers, apps, trouble }: CaseResult): string[] {
       return `- message ${i + 1}: ${each.minutes.toFixed(1)} min, ${each.turns.length} turns, ${tokens} tokens out, highest prompt ${highest} of ${each.turns[0]?.contextLength ?? '?'}`;
     }),
     ...(trouble ? [`- suite: ${short(trouble, 200)}`] : []),
-    ...(apps.length === 0 ? ['- no app was made'] : []),
+    ...(apps.length === 0 && !trouble ? ['- no app was made'] : []),
     ...apps.map(
       app =>
         `- app "${short(app.name, 30)}": ${short(app.opens, 120)}; tables: ${app.rows.join(', ') || 'none'}; shows: "${short(app.shows, 300)}"`,

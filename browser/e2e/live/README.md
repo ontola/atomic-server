@@ -43,6 +43,7 @@ could think, and which cases were skipped and why. A folder per case has
 the code of the app (`app-*.js`).
 
 A case ends when the model is done, breaks off or runs out of time, when the
-page crashes, or when a prompt is longer than the context of the model: Ollama
-then drops the start of it, so what follows says nothing. The next case starts
+page crashes or freezes, or when a prompt is longer than the context of the
+model: Ollama then drops the start of it, so what follows says nothing. After a
+freeze the app is not opened, but its code is in `turn-*`. The next case starts
 in any case.
