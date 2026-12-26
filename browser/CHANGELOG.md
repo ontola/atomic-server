@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Searching (⌘K, or the search window of the desktop app) puts your other drives near the top when their name matches, and choosing one switches to that drive. Before, it only opened the drive's page and you stayed in the drive you were in. Drives that are not loaded on this device are found by name too.
+
 - Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
 
 - The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.
