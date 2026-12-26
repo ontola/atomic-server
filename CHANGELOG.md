@@ -9,7 +9,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 - Flutter app on iPhone: a debug build is a separate app, "atomic.place (debug)", next to the store version, as on Android.
 - Flutter app: the list of the + button has New task. It opens My tasks with the form for a new task.
-- Flutter app: the keyboard always comes up with search and goes away when you leave it, also when a web page had the keyboard before.
+- Flutter app: the keyboard always comes up with search and goes away when you leave it. From the second search on it closed again right after it came up.
+- Flutter app: with the phone held sideways, a text field you tap no longer ends up behind the keyboard, and holding the + button no longer picks the row that opens under your finger.
 
 ## [v0.42.5] - 2026-12-26
 

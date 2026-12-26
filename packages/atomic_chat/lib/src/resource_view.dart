@@ -123,6 +123,10 @@ class ResourceView extends StatefulWidget {
   /// The placeholder's fade when the page shows the resource.
   static const revealFade = Duration(milliseconds: 90);
 
+  /// The page starts with the focus in a text field: the keyboard comes up
+  /// with it.
+  final bool typing;
+
   /// Answers one call of the page. Replaceable in a test.
   final Future<String> Function(String method, String argsJson)? call;
 
@@ -150,6 +154,7 @@ class ResourceView extends StatefulWidget {
     this.webPage = false,
     this.task,
     this.share = false,
+    this.typing = false,
     this.call,
     this.menuAnchor,
     this.reassign = false,
@@ -446,6 +451,9 @@ class _ResourceViewState extends State<ResourceView>
     _revealCap?.cancel();
     if (_revealed) return;
     _revealed = true;
+    if (_page case final TypingPage page when widget.typing) {
+      unawaited(page.showKeyboard());
+    }
     if (_page != null && !kReleaseMode) {
       final path = _warm ? 'warm' : 'cold';
       Perf.span('resource revealed $path', _clock.elapsedMilliseconds);

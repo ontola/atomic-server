@@ -611,6 +611,8 @@ void main() {
       final view = tester.widget<ResourceView>(find.byType(ResourceView));
       expect(view.path,
           panelPagePath('my-tasks', 'did:ad:home', const {'new': 'true'}));
+      // Its form has the focus, so the keyboard is to come with it.
+      expect(view.typing, isTrue);
       // What the page asks for the drive a new task goes to, the first one.
       expect(jsonDecode(await view.call!('taskDrives', '[]')),
           ['did:ad:home', 'did:ad:work']);

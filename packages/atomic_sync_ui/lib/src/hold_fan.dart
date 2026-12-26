@@ -509,6 +509,9 @@ class _HoldFanState<T> extends State<HoldFan<T>>
     if (!_open || box == null) return;
     final slop = _onDown ? HoldMenuStyle.dragSlop : kTouchSlop;
     if ((event.position - _downAt).distance > slop) _wandered = true;
+    // With little room (a phone sideways) the list lies over the button: a
+    // finger that did not move has not chosen the row under it.
+    if (!_wandered) return;
     final local = box.globalToLocal(event.position);
     final hit = holdFanHit(_rects, local, slop: _slop);
     if (hit != _hover.value) {
@@ -520,17 +523,16 @@ class _HoldFanState<T> extends State<HoldFan<T>>
   void _up(PointerUpEvent event) {
     if (_pending) return _pendingUp();
     if (!_open || _sticky) return;
-    final box = _overlayBox;
-    final hit = box == null
-        ? _hover.value
-        : holdFanHit(_rects, box.globalToLocal(event.position), slop: _slop);
-    if (hit == null && !_wandered) {
+    if (!_wandered) {
       // A plain long press: keep the menu up for a tap.
       _sticky = true;
       _entry?.markNeedsBuild();
       return;
     }
-    _pick(hit);
+    final box = _overlayBox;
+    _pick(box == null
+        ? _hover.value
+        : holdFanHit(_rects, box.globalToLocal(event.position), slop: _slop));
   }
 
   void _pick(int? hit) {

@@ -347,11 +347,14 @@ class _KeyboardAheadState extends State<_KeyboardAhead> {
       _opening = false;
       _timer?.cancel();
     }
-    if (!_opening) return widget.child;
+    // The same widgets in both cases: with another one around it the page is
+    // built anew when the keyboard has come, and its new field closes it.
     return MediaQuery(
-      data: media.copyWith(
-          viewInsets: media.viewInsets.copyWith(
-              bottom: math.max(live, SearchScreen.keyboardHeight))),
+      data: _opening
+          ? media.copyWith(
+              viewInsets: media.viewInsets.copyWith(
+                  bottom: math.max(live, SearchScreen.keyboardHeight)))
+          : media,
       child: widget.child,
     );
   }

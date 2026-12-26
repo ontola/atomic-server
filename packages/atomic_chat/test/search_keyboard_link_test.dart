@@ -146,6 +146,26 @@ void main() {
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
   }
 
+  testWidgets('stays up once it has risen, also the second time',
+      (tester) async {
+    final android = await _start(tester);
+    for (var round = 0; round < 3; round++) {
+      await _openSearch(tester);
+      // The keyboard takes its room: from the second time on the page expects
+      // it ([SearchScreen.keyboardHeight]) and must not be built anew for it.
+      for (final height in [120.0, 300.0]) {
+        tester.view.viewInsets = FakeViewPadding(bottom: height);
+        await _settle(tester);
+      }
+      expect(android.owner, 'field', reason: 'round $round');
+      expect(android.visible, isTrue, reason: 'round $round');
+      await tester.binding.handlePopRoute();
+      tester.view.viewInsets = FakeViewPadding.zero;
+      await _settle(tester);
+      expect(android.visible, isFalse, reason: 'round $round');
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
   testWidgets('opened from a web page that has the focus', (tester) async {
     final android = await _start(tester);
     await _openWebPage(tester);

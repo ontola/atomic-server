@@ -271,6 +271,7 @@ class ShellActions {
         api: api,
         drive: drive,
         path: panelPagePath('my-tasks', drive, const {'new': 'true'}),
+        typing: true,
         call: (method, args) => panelPageCall(api, method, args,
             drive: drive,
             drives: () => api.drives().catchError((_) => <DriveInfo>[]),
