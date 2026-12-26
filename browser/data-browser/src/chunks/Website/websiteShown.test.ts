@@ -21,6 +21,7 @@ let resources: Map<string, Resource>;
 let signer: string | undefined;
 let verified: boolean;
 let maker: string | undefined;
+let complete: boolean;
 let website: Resource;
 
 const store = {
@@ -36,6 +37,7 @@ const store = {
   },
   getHistoryAttribution: async () =>
     ({
+      complete,
       attributions: [
         // By its own clock the newest, but not what the website is now.
         { signer: ME, signature: 'b2xk', verified: true, createdAt: 9 },
@@ -79,6 +81,7 @@ beforeEach(() => {
   signer = ME;
   verified = true;
   maker = ME;
+  complete = true;
   add('home', undefined, [server.classes.drive]);
   add('away', undefined, [server.classes.drive]);
   add('folder', 'home');
@@ -127,6 +130,7 @@ it.each<[string, () => void]>([
   ['nobody knows who made it', () => (maker = undefined)],
   ['someone else changed it', () => (signer = AGENT)],
   ['nobody knows who changed it', () => (signer = undefined)],
+  ['the server did not keep every change', () => (complete = false)],
   ['the signature does not hold', () => (verified = false)],
 ])('asks about everything new when %s', async (_, change) => {
   change();

@@ -40,7 +40,7 @@ The build records what it shows of the drive (`shown`): tables, resources, docum
 **Publish** is one click, except when something that the version online does not show yet
 
 - is not in the drive of the website, or that cannot be told, or
-- is on a website that someone other than the signed-in person made or changed (the creator, and the verified signers of the commits a server keeps, by default only the last one), or that cannot be told. An agent signs as itself and may refer to things it cannot read.
+- is on a website that someone other than the signed-in person made or changed (the creator, and the verified signers of all its commits, which a server keeps because a website has `retention: audit`), or that cannot be told. An agent signs as itself and may refer to things it cannot read.
 
 Then a dialog lists those things first, and publishes exactly the draft that was listed (`websiteShown.ts`). The comparison is per thing: another field of a resource that is online already is not asked about.
 

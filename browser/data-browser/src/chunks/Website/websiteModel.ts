@@ -48,6 +48,11 @@ export const websiteConfigSchema = z
   });
 export type WebsiteConfig = z.infer<typeof websiteConfigSchema>;
 
+/** Makes a server keep every change with who signed it: `isOwnWork` reads that. */
+const KEEP_CHANGES = {
+  'https://atomicdata.dev/properties/retention': 'audit',
+} as const;
+
 /** A stored design, also one from before websites were made of files. */
 export function parseWebsite(design: string): WebsiteConfig {
   const stored = JSON.parse(design) as { version?: unknown };
@@ -195,6 +200,7 @@ export async function createWebsite(
     propVals: {
       [core.properties.name]: parsed.title,
       [websiteSchema.properties.design]: JSON.stringify(parsed),
+      ...KEEP_CHANGES,
     },
   });
   await saveWebsiteResource(resource);
@@ -239,6 +245,8 @@ export async function updateWebsite(
     await resource.set(property, JSON.stringify(parsed));
     if (parsed.title !== resource.get(core.properties.name))
       await resource.set(core.properties.name, parsed.title);
+    for (const [key, value] of Object.entries(KEEP_CHANGES))
+      if (resource.get(key) !== value) await resource.set(key, value);
     await saveWebsiteResource(resource);
 
     return parsed;

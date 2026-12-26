@@ -56,6 +56,7 @@ fn help() -> String {
     format!("{USAGE}\n\n{HOW}\n\n{}", GUIDE.trim())
 }
 
+const AUDIT: &str = "audit";
 const OLD: &str = "this website was made with an older version of Atomic, so its pages cannot be read or changed here yet. Ask the person to open it in Atomic once and change something in it, which converts it. Then try again.";
 
 /// A website as the connection may read it.
@@ -483,6 +484,9 @@ impl AppHost<'_> {
                 vec![
                     (urls::NAME, Value::String(name.clone())),
                     (DESIGN, Value::String(Json::Object(design).to_string())),
+                    // Every change is kept with its signer: the app asks the
+                    // person about changes by others before it publishes.
+                    (urls::RETENTION, Value::String(AUDIT.into())),
                 ],
             )
             .await?;
@@ -585,6 +589,10 @@ impl AppHost<'_> {
         let stored_name = site.resource.get(urls::NAME).map(|name| name.to_string());
         if stored_name.ok().as_ref() != Some(&name) {
             set.push((urls::NAME, json!(name)));
+        }
+        let retention = site.resource.get(urls::RETENTION).map(|r| r.to_string());
+        if retention.ok().as_deref() != Some(AUDIT) {
+            set.push((urls::RETENTION, json!(AUDIT)));
         }
         self.edits()?.set(&mut site.resource, set).await?;
         Ok(json!({
