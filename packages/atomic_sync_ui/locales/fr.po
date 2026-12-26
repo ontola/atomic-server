@@ -225,6 +225,7 @@ msgstr "hors ligne, dernière valeur connue"
 
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "AI settings"
 msgstr "Paramètres de l’IA"
 
@@ -290,6 +291,7 @@ msgid "Refresh AI credits"
 msgstr "Actualiser les crédits IA"
 
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Buy credits"
 msgstr "Acheter des crédits"
 
@@ -567,7 +569,9 @@ msgstr "Ouvrez Atomic sur un appareil qui a votre lecteur et gardez-le sur le m�
 #: ../../../flutter/lib/screens/needs_sync_view.dart
 #: ../../../flutter/lib/screens/startup_failed_screen.dart
 #: ../../../flutter/lib/screens/store_recovery_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 #: ../lib/src/account/link_dialog.dart
 #: ../lib/src/user_panel.dart
 msgid "Try again"
@@ -1031,6 +1035,7 @@ msgid "All drives"
 msgstr "Tous les lecteurs"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/new_document_sheet.dart
@@ -1124,6 +1129,7 @@ msgid "From my drive"
 msgstr "Depuis mon lecteur"
 
 #: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/new_document_sheet.dart
@@ -1192,6 +1198,7 @@ msgid "Unblock"
 msgstr "Débloquer"
 
 #: ../../atomic_chat/lib/src/chat_bubbles.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Send"
@@ -1254,6 +1261,67 @@ msgstr "Rien utilisé pour le moment"
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Could not load the usage: {why}"
 msgstr "L’utilisation n’a pas pu être chargée : {why}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Leave the meeting call first, then start a voice call."
+msgstr "Quittez d’abord la réunion, puis lancez un appel vocal."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Voice chat"
+msgstr "Conversation IA"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "New chat"
+msgstr "Nouvelle discussion"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Untitled chat"
+msgstr "Chat sans titre"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "AI assistant"
+msgstr "Assistant IA"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Add context?"
+msgstr "Ajouter du contexte ?"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Next: {message}"
+msgstr "Ensuite : {message}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "your attachment"
+msgstr "votre pièce jointe"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Edit before it is sent"
+msgstr "Modifier avant l’envoi"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges."
+msgstr "L’IA incluse n’est pas disponible ou vos crédits sont épuisés. Vérifiez le solde de votre compte. Aucun supplément n’est facturé automatiquement."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "No answer from Included AI: {error}"
+msgstr "Pas de réponse de l’IA incluse : {error}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Turn on AI"
+msgstr "Activer l’IA"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Attach"
+msgstr "Joindre"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Stop"
+msgstr "Arrêter"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Stop and send"
+msgstr "Arrêter et envoyer"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
 msgid "Jan"
@@ -1339,10 +1407,6 @@ msgstr "Synchronisation des lecteurs…"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Loading drives…"
 msgstr "Chargement des lecteurs…"
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Untitled chat"
-msgstr "Chat sans titre"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
@@ -1650,6 +1714,146 @@ msgstr "Turc"
 #: ../../atomic_chat/lib/src/hosted_voice.dart
 msgid "Arabic"
 msgstr "Arabe"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Voice call with the assistant"
+msgstr "Appel vocal avec l’assistant"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The microphone is on"
+msgstr "Le micro est activé"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Hang up"
+msgstr "Raccrocher"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "OpenRouter bills the call to your own key."
+msgstr "OpenRouter facture l’appel sur votre propre clé."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "A call uses your account's AI credits."
+msgstr "Un appel utilise les crédits IA de votre compte."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up."
+msgstr "Un appel coûte {credits} crédits par minute, plus les crédits habituels quand l’assistant fait une recherche."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your voice and recent messages of this chat go to OpenAI."
+msgstr "Votre voix et les messages récents de ce chat sont envoyés à OpenAI."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your voice and recent messages of this chat go through OpenRouter to OpenAI."
+msgstr "Votre voix et les messages récents de ce chat passent par OpenRouter vers OpenAI."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Allow the microphone in the system settings to call."
+msgstr "Autorisez le micro dans les réglages du système pour appeler."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call ended: another app is using the sound."
+msgstr "L’appel est terminé : une autre application utilise le son."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The microphone or speaker could not be used for a call."
+msgstr "Le micro ou le haut-parleur n’a pas pu être utilisé pour un appel."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "OpenRouter rejected your key."
+msgstr "OpenRouter a refusé votre clé."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Sign in to your account again to call."
+msgstr "Reconnectez-vous à votre compte pour appeler."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter balance is too low for a call."
+msgstr "Votre solde OpenRouter est trop faible pour un appel."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your AI credits are used up, so the call ended."
+msgstr "Vos crédits IA sont épuisés, l’appel est donc terminé."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Another voice call is on with your account. End that one first."
+msgstr "Un autre appel vocal est en cours avec votre compte. Terminez-le d’abord."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available right now. Try again later."
+msgstr "La voix en direct n’est pas disponible pour le moment. Réessayez plus tard."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call ended because nobody said anything."
+msgstr "L’appel est terminé car personne ne parlait."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call reached its longest time. Start another to go on."
+msgstr "L’appel a atteint sa durée maximale. Démarrez-en un autre pour continuer."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The connection was lost, so the call ended."
+msgstr "La connexion a été perdue, l’appel est donc terminé."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The voice service ended the call."
+msgstr "Le service vocal a mis fin à l’appel."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "The call stopped working. Try again."
+msgstr "L’appel a cessé de fonctionner. Réessayez."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your OpenRouter key has no access to live voice."
+msgstr "Votre clé OpenRouter n’a pas accès à la voix en direct."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available for your account yet."
+msgstr "La voix en direct n’est pas encore disponible pour votre compte."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Live voice is not available on this device."
+msgstr "La voix en direct n’est pas disponible sur cet appareil."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Could not reach the voice service."
+msgstr "Impossible de joindre le service vocal."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "You can type or dictate your message."
+msgstr "Vous pouvez taper ou dicter votre message."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Connecting…"
+msgstr "Connexion…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Call"
+msgstr "Appeler"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Speaking…"
+msgstr "Parle…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Working on it…"
+msgstr "En cours…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Microphone off"
+msgstr "Micro coupé"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Listening…"
+msgstr "Écoute…"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Turn microphone on"
+msgstr "Activer le micro"
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Turn microphone off"
+msgstr "Couper le micro"
 
 #: ../../atomic_chat/lib/src/live_meeting_banner.dart
 msgid "Live meeting"
@@ -3730,6 +3934,9 @@ msgstr "Inviter quelqu’un"
 
 #~ msgid "Overdue"
 #~ msgstr "En retard"
+
+#~ msgid "End call"
+#~ msgstr ""
 
 #~ msgid "Delete your account?"
 #~ msgstr ""
