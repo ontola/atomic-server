@@ -408,6 +408,14 @@ impl Db {
             &self.website_verified_blob(deployment).await?,
         )?)
     }
+    /// Whether a version was built as pages without scripts (`planning/website-pages.md`).
+    pub async fn website_is_scriptless(&self, id: &str, deployment: &str) -> bool {
+        self.website_manifest(id, deployment)
+            .await
+            .ok()
+            .and_then(|manifest| manifest.metadata)
+            .is_some_and(|metadata| metadata["renderer"] == "atomic-pages-v1")
+    }
     async fn website_file(
         &self,
         id: &str,

@@ -498,6 +498,22 @@ it('says in edit mode where everything came from, and changes just that text', a
   expect(change(1, '')).toBe(page(source.replace('more', '')));
 });
 
+it('decides itself what can be edited, whatever the page says', async () => {
+  const { files } = await buildWebsite(
+    store,
+    {
+      'index.html': page(
+        `<p ${EDIT.resource}="${id('Rye')}" ${EDIT.property}="${NAME}">Text</p><article ${EDIT.document}="${id('Rye')}">Text</article>` +
+          `<template data-each="${TABLE}" data-limit="1"><p ${EDIT.resource}="${id('elsewhere')}" DATA-EDIT-PROPERTY="${NAME}">Text</p></template>`,
+      ),
+    },
+    { edit: true },
+  );
+
+  for (const name of [EDIT.resource, EDIT.property, EDIT.document])
+    expect(files['index.html']).not.toContain(name);
+});
+
 it('notices a change in what it read, but not that it was read again', async () => {
   const { sources } = await build(
     `<template data-each="${TABLE}" data-limit="1"><p data-field="Name"></p></template>`,

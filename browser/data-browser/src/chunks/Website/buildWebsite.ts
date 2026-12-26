@@ -60,6 +60,8 @@ export const EDIT = {
   document: 'data-edit-document',
 } as const;
 
+const EDIT_PREFIX = 'data-edit-';
+
 const AS_TEXT: ReadonlySet<Datatype> = new Set([
   Datatype.STRING,
   Datatype.INTEGER,
@@ -185,6 +187,12 @@ export async function buildWebsite(
       files: source,
       report: problem,
     };
+
+    // What can be edited is for the build to say, never for the page.
+    for (const element of allElements(doc))
+      for (const { name } of [...element.attributes])
+        if (name.toLowerCase().startsWith(EDIT_PREFIX))
+          element.removeAttribute(name);
 
     const ownTexts = edit ? editableTexts(doc) : [];
 

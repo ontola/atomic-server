@@ -88,8 +88,9 @@ it('does not make the same website twice', async () => {
 });
 
 it('tells the assistant what it may write', () => {
-  for (const name of ['create_website', 'update_website'] as const)
-    expect(tools[name].description).toContain('data-each');
+  expect(tools.create_website.description).toContain('data-each');
+  // Once is enough: it is long, and the assistant always has both.
+  expect(tools.update_website.description).toContain('create_website');
 });
 
 it('writes files and edits, and finishes when nothing is wrong', async () => {

@@ -2,6 +2,7 @@
 import { EDIT } from './buildWebsite';
 import type { WebsiteArtifact } from './websiteExport';
 import {
+  HTML_NS,
   pagePath,
   parseHtml,
   resolveFile,
@@ -14,6 +15,8 @@ import {
  * says which page was meant (`linkedPage`).
  */
 const PAGE_URL = 'about:blank#';
+/** Where a link goes that stays where it is. */
+const NOWHERE = 'about:srcdoc#-';
 const POLICY =
   "default-src 'none'; style-src 'unsafe-inline'; img-src blob: data:; font-src data:; media-src data:; form-action 'none'";
 
@@ -62,7 +65,12 @@ export function previewHtml(
     view.replaceWith(note);
   }
 
-  for (const link of doc.querySelectorAll('link[rel="stylesheet"]')) {
+  for (const link of doc.querySelectorAll('link')) {
+    if (link.namespaceURI !== HTML_NS || link.rel !== 'stylesheet') {
+      link.remove();
+      continue;
+    }
+
     const css = resolveFile(known, from, link.getAttribute('href') ?? '');
     const style = doc.createElement('style');
     // Within a page, the end tag would end the styles.
@@ -76,20 +84,22 @@ export function previewHtml(
       element.setAttribute('src', assetUrls[asset]);
   }
 
-  for (const link of doc.querySelectorAll<HTMLElement>('a[href], area[href]')) {
-    const href = link.getAttribute('href')!;
+  for (const link of doc.querySelectorAll('a, area')) {
+    link.removeAttribute('xlink:href');
+    const href = link.getAttribute('href');
+    if (href === null) continue;
     const page = resolveFile(known, from, href);
 
     if (href.startsWith('#')) {
       link.setAttribute('href', `about:srcdoc${href}`);
     } else if (page && page !== file && Object.hasOwn(files, page)) {
       link.setAttribute('href', `${PAGE_URL}${pagePath(page)}`);
-      link.removeAttribute('target');
     } else {
       // Any other address would load in the frame, in place of the page.
-      link.style.pointerEvents = 'none';
-      link.tabIndex = -1;
+      link.setAttribute('href', NOWHERE);
     }
+
+    link.removeAttribute('target');
   }
 
   if (edit) {

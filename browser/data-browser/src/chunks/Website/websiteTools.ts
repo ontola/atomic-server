@@ -210,8 +210,7 @@ export function websiteTools(store: Store, drive: string, work?: ChatWork) {
     update_website: tool({
       description:
         'Write or change the files of a website, or its name. It is saved, then checked: `status` is "ok" or "broken", with the errors. What visitors see does not change until the person publishes again.\n\n' +
-        'For a change, pass `edits`: small replacements, much faster than writing a file again. `files` writes whole files. If you do not have the current text in front of you, read it with describe_website first. What is in a table or a document is changed there, not here.\n\n' +
-        guide.trim(),
+        'For a change, pass `edits`: small replacements, much faster than writing a file again. `files` writes whole files. If you do not have the current text in front of you, read it with describe_website first. What is in a table or a document is changed there, not here. How to write the files is in create_website.',
       inputSchema: z.object({
         website: z.string().describe('Subject (or #ref) of the website.'),
         files: z

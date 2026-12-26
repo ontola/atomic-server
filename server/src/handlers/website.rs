@@ -343,6 +343,16 @@ async fn serve(state: web::Data<AppState>, req: HttpRequest) -> AtomicServerResu
     let Some(id) = id else {
         return Ok(HttpResponse::NotFound().finish());
     };
+    // A website is online for as long as this server hosts its drive.
+    if !state
+        .store
+        .website_state(&id)?
+        .is_some_and(|site| state.store.sync_policy().drive_is_allowed(&site.drive))
+    {
+        return Ok(HttpResponse::NotFound()
+            .insert_header((header::CACHE_CONTROL, "no-store"))
+            .finish());
+    }
     let path = req.path().trim_start_matches('/');
     let path = if path.is_empty() || path.ends_with('/') {
         format!("{path}index.html")
@@ -422,6 +432,12 @@ async fn serve(state: web::Data<AppState>, req: HttpRequest) -> AtomicServerResu
         .get(header::IF_NONE_MATCH)
         .and_then(|v| v.to_str().ok())
         == Some(etag.as_str());
+    // Versions of the first builder have a script for their search.
+    let script_src = if state.store.website_is_scriptless(&id, &deployment).await {
+        "'none'"
+    } else {
+        "'self' 'unsafe-inline'"
+    };
     let mut response = if unchanged {
         HttpResponse::NotModified()
     } else {
@@ -432,7 +448,7 @@ async fn serve(state: web::Data<AppState>, req: HttpRequest) -> AtomicServerResu
         .insert_header((header::CONTENT_TYPE, mime))
         .insert_header(("X-Content-Type-Options", "nosniff"))
         .insert_header(("Referrer-Policy", "no-referrer"))
-        .insert_header(("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; connect-src 'none'; worker-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'"));
+        .insert_header(("Content-Security-Policy", format!("default-src 'none'; script-src {script_src}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src data:; media-src data:; frame-src 'self'; connect-src 'none'; worker-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'")));
     Ok(if unchanged || req.method() == Method::HEAD {
         response.finish()
     } else {
@@ -596,6 +612,40 @@ mod tests {
             if status == 200 {
                 assert_eq!(test::read_body(page).await, "<h1>Bakery</h1>");
             }
+        }
+        let policy = atomic_lib::sync::policy::AllowlistPolicy::default();
+        let open = state.store.sync_policy();
+        state.store.set_sync_policy(std::sync::Arc::new(policy));
+        let gone = test::call_service(
+            &app,
+            test::TestRequest::get()
+                .uri("/")
+                .insert_header(("Host", readable.clone()))
+                .to_request(),
+        )
+        .await;
+        assert_eq!(gone.status(), 404, "the drive is no longer hosted here");
+        state.store.set_sync_policy(open);
+        for (renderer, scriptless) in [("atomic-pages-v1", true), ("atomic-static-v1", false)] {
+            let package = serde_json::json!({"version":1,"files":{"index.html":"<h1>Bakery</h1>"},"metadata":{"renderer":renderer}});
+            let made: serde_json::Value = test::read_body_json(
+                test::call_service(
+                    &app,
+                    signed(&state, &upload)
+                        .method(Method::POST)
+                        .set_json(&package)
+                        .to_request(),
+                )
+                .await,
+            )
+            .await;
+            assert_eq!(
+                state
+                    .store
+                    .website_is_scriptless(&project, made["deployment"].as_str().unwrap())
+                    .await,
+                scriptless
+            );
         }
         let stale = test::call_service(
             &app,

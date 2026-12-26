@@ -30,10 +30,29 @@ it('makes one document of a page, its styles and its pictures', () => {
   expect(linkedPage({ URL: 'about:blank#/' } as Document)).toBe('/');
   expect(linkedPage({ URL: 'about:srcdoc' } as Document)).toBeUndefined();
   expect(team.getAttribute('href')).toBe('about:srcdoc#team');
-  expect(elsewhere.style.pointerEvents).toBe('none');
+  expect(elsewhere.getAttribute('href')).toBe('about:srcdoc#-');
   expect(doc.head.querySelector(POLICY)?.getAttribute('content')).toContain(
     "default-src 'none'",
   );
+});
+
+it('has no way out in a drawing either, and reads no styles as markup there', () => {
+  const doc = parseHtml(
+    previewHtml(
+      {
+        files: {
+          'index.html':
+            '<svg><a xlink:href="https://example.com"><text>Out</text></a><a href="https://example.com"><text>Out</text></a><link rel="stylesheet" href="style.css"></link></svg>',
+          'style.css': '<img src="x">',
+        },
+      },
+      'index.html',
+      {},
+    ),
+  );
+
+  expect(doc.documentElement.outerHTML).not.toContain('example.com');
+  expect(doc.querySelector('img')).toBeNull();
 });
 
 it('shows a version of the first renderer, with a note instead of its search', () => {
