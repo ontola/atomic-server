@@ -19199,3 +19199,8 @@ msgstr "Je berichten konden niet worden geladen"
 #: ../data-browser/src/helpers/conversations/useConversations.ts
 msgid "Couldn’t read them from the server. Check your connection and try again."
 msgstr "Ze konden niet van de server worden gelezen. Controleer je verbinding en probeer het opnieuw."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Wisselen naar deze drive"

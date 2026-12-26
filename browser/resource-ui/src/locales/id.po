@@ -19179,3 +19179,8 @@ msgstr "Tidak dapat memuat pesan Anda"
 #: ../data-browser/src/helpers/conversations/useConversations.ts
 msgid "Couldn’t read them from the server. Check your connection and try again."
 msgstr "Tidak dapat membacanya dari server. Periksa koneksi Anda dan coba lagi."
+
+#: ../data-browser/src/components/OverlayContainer.tsx
+#: ../data-browser/src/components/OverlayContainer.tsx
+msgid "Switch to this drive"
+msgstr "Beralih ke drive ini"
