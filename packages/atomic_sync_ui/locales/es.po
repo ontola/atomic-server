@@ -1730,6 +1730,10 @@ msgid "A call costs {credits} credits per minute, plus the usual credits when th
 msgstr "Una llamada cuesta {credits} créditos por minuto, más los créditos habituales cuando el asistente busca algo."
 
 #: ../../atomic_chat/lib/src/live/live_call_bar.dart
+msgid "Your voice and recent messages of this chat go to OpenAI."
+msgstr "Tu voz y los mensajes recientes de este chat van a OpenAI."
+
+#: ../../atomic_chat/lib/src/live/live_call_bar.dart
 msgid "Your voice and recent messages of this chat go through OpenRouter to OpenAI."
 msgstr "Tu voz y los mensajes recientes de este chat van a OpenAI a través de OpenRouter."
 

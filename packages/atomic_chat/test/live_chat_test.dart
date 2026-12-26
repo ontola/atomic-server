@@ -39,6 +39,15 @@ class _Api extends UnimplementedApi {
   final scripts = <String>[];
   final names = <String>[];
 
+  int settingsOpened = 0;
+  @override
+  bool get canOpenAiSettings => true;
+  @override
+  Future<void> openAiSettings(BuildContext context,
+      {AiChatSettings? chat}) async {
+    settingsOpened++;
+  }
+
   /// What the AI's look-up, and each save, wait for.
   Future<void>? lookUp, saving;
 
@@ -129,6 +138,7 @@ class _Rig {
   final int? refused;
   final bool unreachable;
   final FakeLiveAudio audio;
+
   /// That of the last call.
   FakeSocket socket = FakeSocket();
   final input = FakeSpeechInput();
@@ -207,6 +217,128 @@ void main() {
     await _pass(tester);
     expect(dearer.connects, 0);
     expect(find.textContaining('120 credits'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester);
+
+    // And so is another place the voice goes to, once.
+    const direct =
+        LiveVoiceStatus(enabled: true, creditsPerMinute: 50, direct: true);
+    final elsewhere = _Rig(status: direct);
+    await tester.pumpWidget(_app(elsewhere.screen));
+    await _pass(tester);
+    expect(elsewhere.connects, 0);
+    expect(
+        tester.widget<Text>(find.byKey(const Key('live-cost'))).data,
+        allOf(contains('this chat go to OpenAI.'),
+            isNot(contains('OpenRouter'))));
+    await tester.tap(_start);
+    await _pass(tester);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 21000);
+    final next = _Rig(status: direct);
+    await tester.pumpWidget(_app(next.screen));
+    await _pass(tester);
+    expect(next.connects, 1);
+    await tester.pumpWidget(const SizedBox());
+    await _pass(tester, 21000);
+  });
+
+  test('the status says where a call goes', () {
+    LiveVoiceStatus of(Object? via) =>
+        LiveVoiceStatus.fromJson({'enabled': true, 'via': via});
+    expect(of('openai').direct, isTrue);
+    expect(of('openrouter').direct, isFalse);
+    expect(of(null).direct, isFalse, reason: 'an older server');
+  });
+
+  group('only choosing AI voice calls by itself', () {
+    // The person has called before.
+    setUp(() =>
+        SharedPreferences.setMockInitialValues({'live_voice_seen': '50'}));
+
+    testWidgets('not opening a chat that exists', (tester) async {
+      for (final voiceMode in [false, true]) {
+        final r = _Rig();
+        await tester.pumpWidget(_app(ChatScreen(
+            key: UniqueKey(),
+            api: r.api,
+            subject: 'did:ad:chat',
+            voiceMode: voiceMode,
+            liveAudio: r.audio,
+            speechInput: r.input)));
+        await _pass(tester, 1000);
+        expect(r.connects, 0);
+        expect(r.audio.starts, 0);
+      }
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+    });
+
+    testWidgets('not coming back from the settings after a refusal',
+        (tester) async {
+      final r = _Rig(refused: 403);
+      await tester.pumpWidget(_app(r.screen));
+      await _pass(tester);
+      expect(r.connects, 1);
+      expect(_noLive, findsOneWidget);
+      await tester.tap(find.byKey(const Key('chat-ai-button')));
+      await _pass(tester, 1000);
+      expect(r.api.settingsOpened, 1);
+      expect(r.connects, 1);
+      expect(_start, findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester);
+    });
+
+    testWidgets('not back from the menu, but yes when chosen again',
+        (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(tester.view.reset);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      // The shell's own page, so on the phone's audio: it is refused.
+      final begun = <String>[];
+      messenger.setMockMethodCallHandler(NativeLiveAudio.methods, (call) async {
+        begun.add(call.method);
+        return call.method == 'available' ? true : null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(NativeLiveAudio.methods, null));
+      final r = _Rig();
+      await tester.pumpWidget(_app(AppShell(
+          api: r.api, drive: 'did:ad:home', home: const Text('Home'))));
+      await _pass(tester, 1000);
+      final shell =
+          tester.widget<ShellScope>(find.byType(ShellScope)).controller;
+      final actions = ShellActions(r.api, shell);
+      LiveCallBar bar() => tester.widget(find.byType(LiveCallBar));
+
+      actions.voiceChat();
+      await _pass(tester, 1000);
+      expect(bar().call, isNotNull, reason: 'called at once');
+      shell.toggleMenu();
+      await _pass(tester, 1000);
+      shell.toggleMenu();
+      await _pass(tester, 1000);
+      expect(bar().status, isNotNull);
+      expect(bar().call, isNull, reason: 'the page is back, not the call');
+
+      actions.voiceChat();
+      await _pass(tester, 1000);
+      expect(bar().call, isNotNull);
+
+      // Also from a page over it.
+      final last = bar().call;
+      shell.navigatorKey.currentState!
+          .push(MaterialPageRoute<void>(builder: (_) => const Text('Over it')));
+      await _pass(tester, 1000);
+      actions.voiceChat();
+      await _pass(tester, 1000);
+      expect(bar().call, isNot(same(last)));
+      await tester.pumpWidget(const SizedBox());
+      await _pass(tester, 21000);
+    });
   });
 
   testWidgets('one voice control: the call, and the field without a mic after',
@@ -740,12 +872,13 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await _pass(tester);
 
-      // The next voice chat does not call by itself.
+      // The next voice chat calls at once all the same: the price was read.
       final next = _Rig(refused: 403, ownKey: ownKey);
       await tester.pumpWidget(_app(next.screen));
       await _pass(tester);
-      expect(next.audio.starts, 0);
-      expect(_start, findsOneWidget);
+      expect(next.connects, 1);
+      expect(_start, findsNothing);
+      expect(tester.widget<Text>(_noLive).data, contains(words));
       await tester.pumpWidget(const SizedBox());
       await _pass(tester);
     });

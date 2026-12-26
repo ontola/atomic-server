@@ -107,6 +107,11 @@ class ChatScreen extends StatefulWidget {
   /// A spoken chat: a live call.
   final bool voiceMode;
 
+  /// In [voiceMode]: the person chose a call just now, so it starts by itself
+  /// once they have read what one costs. A chat that exists ([subject]) never
+  /// calls by itself.
+  final bool callAtOnce;
+
   /// The microphone and speaker of a live call; the phone's own when null.
   final LiveAudio? liveAudio;
 
@@ -175,6 +180,7 @@ class ChatScreen extends StatefulWidget {
     this.hostedSpeechInput,
     this.accountLanguageHints = hostedLanguageHintSupported,
     this.voiceMode = false,
+    this.callAtOnce = true,
     this.liveAudio,
     this.tools,
     this.toolBridge,
@@ -469,9 +475,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// In [dispose], where [mounted] is still true.
   bool _leaving = false;
 
-  /// SharedPreferences key: the price (or `own`) of the call the person last
-  /// started, having read what it costs. A next one at that price starts at
-  /// once.
+  /// [ChatScreen.callAtOnce], until it was used: a look-up later on (after the
+  /// AI settings, say) does not call again.
+  late bool _callAtOnce =
+      widget.voiceMode && widget.callAtOnce && widget.subject == null;
+
+  /// SharedPreferences key: [_livePrice] of the call the person last started,
+  /// having read what it costs and where their voice goes. A next one like it
+  /// starts at once, also after one that was refused.
   static const _liveSeenKey = 'live_voice_seen';
 
   @override
@@ -510,7 +521,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (!mounted) return;
       final route = ModalRoute.of(context);
       if (route != null) {
-        ShellScope.maybeOf(context)?.onReselect(route, _focusInput);
+        final shell = ShellScope.maybeOf(context);
+        // AI voice, chosen again on a voice chat that is still empty: a call.
+        shell?.onReselect(
+            route, widget.voiceMode ? _chosenAgain : _focusInput);
+        // The menu button brings the page back, not the call.
+        if (widget.voiceMode && _chat == null) {
+          shell?.reopenAs(
+              route,
+              ChatScreen(
+                  api: widget.api,
+                  title: widget.title,
+                  voiceMode: true,
+                  callAtOnce: false));
+        }
       }
     });
   }
@@ -983,9 +1007,34 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// Voice mode: finds out whether a live call can be had here; the chat says
-  /// why where it cannot. The microphone stays off until a call starts.
-  Future<void> _openVoice() async {
-    if (_liveAsked || _liveOffer != null) return;
+  /// why where it cannot. With [call] one starts at once, if the person has
+  /// read what it costs; the microphone stays off until then.
+  Future<void> _openVoice({bool call = false}) async {
+    if (_liveAsked) return;
+    if (_liveOffer == null) {
+      await _askLive();
+    } else if (!call) {
+      return;
+    }
+    final seen = call ? (await _prefs())?.getString(_liveSeenKey) : null;
+    if (mounted && _liveOffer != null && seen == _livePrice) {
+      await _startCall();
+    }
+  }
+
+  /// The page opened, or the AI was found or enabled only now.
+  Future<void> _voiceReady() {
+    final call = _callAtOnce;
+    _callAtOnce = false;
+    return _openVoice(call: call);
+  }
+
+  void _chosenAgain() {
+    _callAtOnce = true;
+    if (_ai case final ai? when ai.available && ai.consent) _voiceReady();
+  }
+
+  Future<void> _askLive() async {
     setState(() => _liveAsked = true);
     LiveVoiceStatus? offer;
     NoLive? why;
@@ -1000,18 +1049,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     } catch (_) {
       why = NoLive.unreachable;
     }
-    final seen = (await _prefs())?.getString(_liveSeenKey);
     if (!mounted) return;
     setState(() {
       _liveAsked = false;
       _noLive = why;
       _liveOffer = why == null ? offer : null;
     });
-    if (why == null && seen == _livePrice) _startCall();
   }
 
-  String get _livePrice =>
-      _ai?.live?.ownKey ?? false ? 'own' : '${_liveOffer?.creditsPerMinute}';
+  /// What a call costs and where the voice goes, as [_liveSeenKey] keeps it.
+  String get _livePrice => _ai?.live?.ownKey ?? false
+      ? 'own'
+      : '${_liveOffer?.creditsPerMinute}'
+          '${_liveOffer?.direct ?? false ? ' openai' : ''}';
 
   Future<void> _startCall() async {
     final live = _ai?.live;
@@ -1066,9 +1116,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (call.end == LiveEnd.notAllowed) {
         _noLive = NoLive.account;
         _liveOffer = null;
-        // The next voice chat does not call (and turn on the microphone) by
-        // itself.
-        unawaited(_prefs().then((p) => p?.remove(_liveSeenKey)));
       }
     });
     if (call.end != null) {
@@ -1392,7 +1439,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           if (bridge != null) ai.warmWeb(bridge);
         }
         if (widget.voiceMode) {
-          if (ai != null && ai.available && ai.consent) _openVoice();
+          if (ai != null && ai.available && ai.consent) _voiceReady();
         } else {
           _focusInput();
         }
@@ -1412,7 +1459,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       await _ai!.enable();
       if (mounted) {
         setState(() => _error = null);
-        widget.voiceMode ? _openVoice() : _focusInput();
+        widget.voiceMode ? _voiceReady() : _focusInput();
       }
     } catch (e) {
       if (mounted) setState(() => _error = HostedAi.errorMessage(e));
@@ -2876,7 +2923,9 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             NoLiveLine(
               why: _noLive!,
               ownKey: ai?.live?.ownKey ?? false,
-              onRetry: _liveAsked ? null : _openVoice,
+              onRetry: _liveAsked
+                  ? null
+                  : () => _openVoice(call: _messages.isEmpty),
             ),
           if (_listening) _Waveform(levels: _levels),
           if (field)

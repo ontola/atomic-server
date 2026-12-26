@@ -301,7 +301,8 @@ class HostedAi {
   /// What the person agrees to before the AI is used: what is sent, and to
   /// whom. The route is OpenRouter for both the account (which adds its own
   /// server in between) and an own key; recordings go to the model each uses
-  /// for transcription, a live voice call to GPT-Live.
+  /// for transcription, a live voice call to GPT-Live. For that the account's
+  /// server can also go straight to OpenAI ([LiveVoiceStatus.direct]).
   String get consentText {
     final company = modelCompany(model);
     final by = company == null
@@ -318,9 +319,9 @@ class HostedAi {
             'through OpenRouter to OpenAI. $search '
             'OpenRouter bills your key.'
         : '$what are sent to ${portal?.host ?? 'your account provider'}, from '
-            'there to OpenRouter, and then to $by. Voice recordings, and '
-            '$live, go the same way to OpenAI. $search This uses your '
-            "account's credits.";
+            'there to OpenRouter, and then to $by. Voice recordings go the '
+            'same way to OpenAI; $live go from there to OpenAI, directly or '
+            "through OpenRouter. $search This uses your account's credits.";
   }
 
   /// Whether the model can be given tools (the stream reports tool calls).

@@ -473,6 +473,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Een gesprek gebruikt de AI-credits van je account.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Een gesprek kost {credits} credits per minuut, plus de gewone credits als de assistent iets opzoekt.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Je stem en recente berichten uit deze chat gaan naar OpenAI.',
     'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
         'Je stem en recente berichten uit deze chat gaan via OpenRouter naar OpenAI.',
     'Allow the microphone in the system settings to call.':
@@ -1641,6 +1643,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Ein Anruf verbraucht die KI-Credits deines Kontos.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Ein Anruf kostet {credits} Credits pro Minute, dazu die üblichen Credits, wenn der Assistent etwas nachschlägt.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Deine Stimme und aktuelle Nachrichten aus diesem Chat gehen an OpenAI.',
     'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
         'Deine Stimme und aktuelle Nachrichten aus diesem Chat gehen über OpenRouter an OpenAI.',
     'Allow the microphone in the system settings to call.':
@@ -2824,6 +2828,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Un appel utilise les crédits IA de votre compte.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Un appel coûte {credits} crédits par minute, plus les crédits habituels quand l’assistant fait une recherche.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Votre voix et les messages récents de ce chat sont envoyés à OpenAI.',
     'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
         'Votre voix et les messages récents de ce chat passent par OpenRouter vers OpenAI.',
     'Allow the microphone in the system settings to call.':
@@ -3997,6 +4003,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Una llamada usa los créditos de IA de tu cuenta.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Una llamada cuesta {credits} créditos por minuto, más los créditos habituales cuando el asistente busca algo.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Tu voz y los mensajes recientes de este chat van a OpenAI.',
     'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
         'Tu voz y los mensajes recientes de este chat van a OpenAI a través de OpenRouter.',
     'Allow the microphone in the system settings to call.':
@@ -5171,6 +5179,8 @@ const Map<String, Map<String, String>> kTranslations = {
         'Panggilan memakai kredit AI akun Anda.',
     'A call costs {credits} credits per minute, plus the usual credits when the assistant looks something up.':
         'Panggilan memakan {credits} kredit per menit, ditambah kredit biasa saat asisten mencari sesuatu.',
+    'Your voice and recent messages of this chat go to OpenAI.':
+        'Suara Anda dan pesan terbaru di chat ini dikirim ke OpenAI.',
     'Your voice and recent messages of this chat go through OpenRouter to OpenAI.':
         'Suara Anda dan pesan terbaru di chat ini dikirim ke OpenAI melalui OpenRouter.',
     'Allow the microphone in the system settings to call.':

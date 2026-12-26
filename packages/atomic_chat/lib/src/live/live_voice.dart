@@ -25,18 +25,24 @@ class LiveRefused implements Exception {
 
 /// What an account's live voice costs, from `GET /api/ai/live/status`.
 class LiveVoiceStatus {
-  const LiveVoiceStatus({required this.enabled, this.creditsPerMinute});
+  const LiveVoiceStatus(
+      {required this.enabled, this.creditsPerMinute, this.direct = false});
 
   factory LiveVoiceStatus.fromJson(Map<String, dynamic> json) =>
       LiveVoiceStatus(
         enabled: json['enabled'] == true,
         creditsPerMinute: json['credits_per_minute'] as num?,
+        direct: json['via'] == 'openai',
       );
 
   final bool enabled;
 
   /// Null when the account does not say.
   final num? creditsPerMinute;
+
+  /// The account's server sends the call to OpenAI itself, not through
+  /// OpenRouter.
+  final bool direct;
 }
 
 /// A way to talk with GPT-Live: through the account, or with the person's
