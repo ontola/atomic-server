@@ -245,8 +245,9 @@ export interface ClientDbOptions {
    *  database. For windows that may be suspended while hidden (the desktop
    *  launcher): a suspended leader stalls every other window. */
   followerOnly?: boolean;
-  /** Called when a request to the leader times out, so the person sees
-   *  that the local database stopped answering. */
+  /** Called when a request to the leader timed out and this tab did not
+   *  recover by itself, so the person sees that the local database stopped
+   *  answering. Once, until the database works again. */
   onLeaderTimeout?: (error: Error) => void;
 }
 
@@ -318,6 +319,18 @@ type PendingRequest = {
   sentAt?: number;
 };
 
+/** Another tab took the lock while our worker still had this call. Internal:
+ *  it says that the call can go to the new leader if it is safe to repeat. */
+class LeaderLostError extends RequestCancelledError {
+  constructor() {
+    super('ClientDb leader changed; please retry the operation.');
+  }
+}
+
+/** One turn at owning the database: from the moment we ask to steal the lock,
+ *  or are granted it from the queue, until we lose it or release it. */
+type LeaderAttempt = { release: () => void };
+
 /** Legacy shared database file name, used when no `dbName` is given. */
 const DEFAULT_DB_NAME = 'atomic_data.redb';
 
@@ -368,6 +381,10 @@ const REPEATABLE_RPC_TYPES = new Set([
   'getVersionVectorsForSubjects',
   'outboxEntries',
 ]);
+
+function isRepeatable(msg: Record<string, unknown>): boolean {
+  return typeof msg.type === 'string' && REPEATABLE_RPC_TYPES.has(msg.type);
+}
 
 /**
  * `'failed'` means leader election timed out: the lock is held by a stale tab
@@ -449,6 +466,8 @@ const OWN_BOOT_SETTLE_WAIT_MS = 15_000;
 type BroadcastMessage =
   | { type: 'leader-ping' }
   | { type: 'leader-announce'; tabId?: string }
+  /** A tab got the lock and is opening the database. */
+  | { type: 'leader-opening' }
   | {
       type: 'rpc-progress';
       fromTab: string;
@@ -525,13 +544,19 @@ export class ClientDbWorker {
     return !this.unsupportedEnvironment;
   }
 
-  /** Resolves the leader lock's "hold forever" promise so `destroy()` can
-   *  release the lock instead of leaking it until tab unload — otherwise an
-   *  HMR cycle (which calls `destroy()` but keeps the page alive) leaves a
-   *  ghost lock that the next instance can't reclaim on Firefox/Safari. */
-  private releaseLeaderHold: (() => void) | null = null;
-  /** Aborts a still-queued (not-yet-granted) leader-lock request on destroy. */
+  /** The attempt that holds the lock or is being granted it. While there is
+   *  one, this tab does not steal: it would steal from itself. The worker
+   *  always belongs to this attempt. */
+  private attempt: LeaderAttempt | null = null;
+  /** Aborts our queued leader-lock request; null when none is queued. */
   private leaderLockAbort: AbortController | null = null;
+  /** The last timed-out call that this tab may still recover from. Kept after
+   *  it was reported, so it is reported once, until there is a new leader. */
+  private leaderTimeout: {
+    timer?: ReturnType<typeof setTimeout>;
+    /** Absent once reported. */
+    report?: () => void;
+  } | null = null;
   /** Resolved when we become leader (own the DB locally). */
   private onBecameLeader!: () => void;
   private leadershipGained: Promise<void>;
@@ -574,6 +599,8 @@ export class ClientDbWorker {
 
   private baseUrl: string | undefined;
   private lastLeaderAnnounceAt = 0;
+  /** When another tab said it is opening the database; 0 once it has. */
+  private otherTabOpeningAt = 0;
   private probingLeader = false;
 
   private async doInit(baseUrl?: string): Promise<void> {
@@ -673,10 +700,9 @@ export class ClientDbWorker {
       // resolved.
       if (this.destroyed) return;
 
-      // A worker exists only after we acquire the lock. Cold WASM startup
-      // can exceed the election window; wait for our worker instead of
-      // stealing our own lock and reporting a false ghost leader.
-      const stealing = !this.worker;
+      // Cold WASM startup can exceed the election window; when we hold the
+      // lock, wait for our worker instead of reporting a false ghost leader.
+      const stealing = !this.attempt;
 
       if (stealing) {
         // Forcibly take the lock from the ghost leader. The previous
@@ -821,25 +847,29 @@ export class ClientDbWorker {
   }
 
   /**
-   * Bid for the db-scoped leader lock. Detached from the await chain — the callback's
-   * "hold forever" promise (line below) is what keeps the lock owned
-   * until tab close. `steal: true` is used by the recovery path in
-   * `doInit` to forcibly take the lock from a ghost leader (a previous
-   * holder whose BC listener is dead).
+   * Bid for the db-scoped leader lock. Detached from the await chain: the
+   * lock is held until `attempt.release()` or until another tab steals it.
+   * `steal: true` forcibly takes it from a leader that does not answer.
    *
-   * Re-entrancy: `becomeLeader` short-circuits if the worker is already
-   * spawned, so the rare case where the normal queue request finally
-   * fires after we already stole is harmless.
+   * At most one request is queued and at most one attempt runs. A queued
+   * request stays queued while we steal, and is then our bid for when we lose
+   * the lock again.
    */
   private requestLeaderLock(baseUrl: string | undefined, steal: boolean): void {
-    if (this.opts.followerOnly) return;
+    if (this.opts.followerOnly || this.destroyed) return;
+    if (steal ? this.attempt : this.leaderLockAbort) return;
 
-    // `steal` and `signal` are mutually exclusive in the Web Locks spec, so
-    // the abort path only applies to the normal queued request (the
-    // Chromium-only steal recovery doesn't need it).
+    let release!: () => void;
+    const released = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const attempt: LeaderAttempt = { release };
+
+    // `steal` and `signal` are mutually exclusive in the Web Locks spec.
     let opts: LockOptions;
 
     if (steal) {
+      this.attempt = attempt;
       opts = { mode: 'exclusive', steal: true };
     } else {
       this.leaderLockAbort = new AbortController();
@@ -848,71 +878,79 @@ export class ClientDbWorker {
 
     void navigator.locks
       .request(this.leaderLockName, opts, async () => {
-        try {
-          await this.becomeLeader(baseUrl);
-        } catch (e) {
-          this._initError = asInitError(e);
-          this.worker?.terminate();
-          this.worker = null;
+        if (!steal) this.leaderLockAbort = null;
+        // Returning gives the lock back. A steal of ours that is still under
+        // way gets it next.
+        if (this.destroyed || (this.attempt && this.attempt !== attempt))
+          return;
 
-          if (!this.destroyed) {
-            this.role = 'failed';
-            this.openIsSlow = false;
-            this.ready = false;
-          }
+        this.attempt = attempt;
+        this.bc?.postMessage({
+          type: 'leader-opening',
+        } satisfies BroadcastMessage);
+        this.becomeLeader(baseUrl).catch(e => this.openFailed(attempt, e));
 
-          this.settleOpenWaiters(false);
-
-          for (const [id, pending] of this.pending) {
-            if (!pending.onLeaderChanged) continue;
-            this.pending.delete(id);
-            pending.reject(this._initError);
-          }
-
-          // Release the lock so another tab can try.
-          throw e;
-        }
-
-        return new Promise<void>(resolve => {
-          // Hold the lock until the tab unloads OR `destroy()` releases it
-          // (HMR / explicit teardown). Resolving here frees the lock so the
-          // next instance — or a queued follower — can take over immediately,
-          // rather than leaving a ghost lock that Firefox/Safari can't steal.
-          this.releaseLeaderHold = resolve;
-        });
+        await released;
       })
       .catch(e => {
-        if (e instanceof DOMException && e.name === 'AbortError') {
-          // Another tab stole the lock we were holding as leader. It stole it
-          // to open the database itself, and the lock alone does not let it:
-          // our worker's sync access handle keeps the file locked until the
-          // worker goes away. Keeping it left both tabs broken, the thief
-          // with "NoModificationAllowedError" (Firefox) and us leading a
-          // lock we no longer hold, so hand the file over.
-          if (this.worker && !this.destroyed) this.yieldLeadership(baseUrl);
+        const current = this.attempt === attempt;
 
-          // Otherwise a deliberate abort from `destroy()` (the request was
-          // still queued): teardown, not a failure.
+        if (e instanceof DOMException && e.name === 'AbortError') {
+          // Another tab stole the lock to open the database itself, and the
+          // lock alone does not let it: our worker's sync access handle keeps
+          // the file locked until the worker goes away. Keeping it left both
+          // tabs broken, the thief with "NoModificationAllowedError"
+          // (Firefox) and us leading a lock we no longer hold.
+          // Otherwise `destroy()` aborted the queued request.
+          if (current) this.yieldLeadership(baseUrl);
+
           return;
         }
 
-        // Rejects if the callback throws OR if our hold was aborted by
-        // another tab stealing the lock. The latter is fine if we're
-        // already past `becomeLeader` (we just lost leadership); only
-        // surface as a hard error if init never completed on a live
-        // instance — a destroyed one has been superseded.
+        // The browser refused the request itself.
+        if (!steal) this.leaderLockAbort = null;
+        if (current) this.attempt = null;
+
         if (!this.worker && !this.destroyed) {
           this._initError = asInitError(e);
+          this.settleLeaderTimeout(false);
         }
       });
   }
 
+  /** The database could not be opened. Does nothing when the attempt was lost
+   *  or destroyed meanwhile: whatever ended it has cleaned up. */
+  private openFailed(attempt: LeaderAttempt, e: unknown): void {
+    if (this.attempt !== attempt) return;
+
+    this._initError = asInitError(e);
+    this.worker?.terminate();
+    this.worker = null;
+    this.role = 'failed';
+    this.openIsSlow = false;
+    this.ready = false;
+    this.settleOpenWaiters(false);
+
+    for (const [id, pending] of this.pending) {
+      if (!pending.onLeaderChanged) continue;
+      this.pending.delete(id);
+      pending.reject(this._initError);
+    }
+
+    this.settleLeaderTimeout(false);
+    // Let another tab try.
+    this.attempt = null;
+    attempt.release();
+  }
+
   /**
-   * Give the database up after another tab stole the leader lock. Terminating
-   * the worker closes its OPFS handle, which is what the new leader's open is
-   * waiting for (it retries for a few seconds). This tab carries on as a
-   * follower and queues for the lock again, so it takes over when the new
-   * leader closes, or at once if the new leader's open fails after all.
+   * Give the database up after another tab stole the leader lock, also when
+   * we were still opening it. Terminating the worker closes its OPFS handle,
+   * which is what the new leader's open is waiting for (it retries for a few
+   * seconds). This tab carries on as a follower and queues for the lock
+   * again, so it takes over when the new leader closes, or at once if the new
+   * leader's open fails after all. Calls waiting on a leader keep waiting:
+   * the new leader's announcement replays them.
    */
   private yieldLeadership(baseUrl: string | undefined): void {
     console.warn(
@@ -920,22 +958,21 @@ export class ClientDbWorker {
     );
     this.worker?.terminate();
     this.worker = null;
-    this.releaseLeaderHold = null;
-    this.role = 'follower';
-    // Unknown until the new leader announces itself; that announcement then
-    // replays the calls waiting on a leader.
-    this.observedLeader = undefined;
+    this.attempt = null;
+    this.respawning = null;
 
-    // Calls our own worker was answering died with it. Only the caller knows
-    // whether repeating one is safe.
+    if (this.role === 'leader') {
+      this.role = 'follower';
+      // Unknown until the new leader announces itself.
+      this.observedLeader = undefined;
+    }
+
+    // Calls our own worker was answering died with it. Their caller decides
+    // (`sendAsLeader`, `rpc-req`).
     for (const [id, pending] of this.pending) {
       if (pending.onLeaderChanged) continue;
       this.pending.delete(id);
-      pending.reject(
-        new RequestCancelledError(
-          'ClientDb leader changed; please retry the operation.',
-        ),
-      );
+      pending.reject(new LeaderLostError());
     }
 
     this.requestLeaderLock(baseUrl, false);
@@ -975,15 +1012,18 @@ export class ClientDbWorker {
     // Still opening: the rejected `init` takes the ordinary failure path.
     if (this.role !== 'leader' || this.destroyed) return;
 
+    const attempt = this.attempt;
+
     const giveUp = (e: unknown) => {
+      // Lost the lock or destroyed while restarting: already cleaned up.
+      if (this.attempt !== attempt) return;
       this.respawning = null;
-      if (this.destroyed) return;
       this._initError = asInitError(e);
       this.role = 'failed';
       this.ready = false;
       // Let another tab try to open the database.
-      this.releaseLeaderHold?.();
-      this.releaseLeaderHold = null;
+      this.attempt = null;
+      attempt?.release();
     };
 
     if (++this.workerRestarts > MAX_WORKER_RESTARTS) {
@@ -999,21 +1039,19 @@ export class ClientDbWorker {
   }
 
   /**
-   * Called when our `navigator.locks.request` callback fires. Spawn the
-   * worker, init WASM, take ownership of OPFS, and start serving follower
-   * RPCs. Idempotent: if a previous lock callback already ran (e.g. we
-   * issued both a queue-request and a steal-request, and the queue one
-   * resolved last), the second call is a no-op.
+   * Called when we are granted the lock, and again to replace a worker that
+   * trapped. Spawn the worker, init WASM, take ownership of OPFS, and start
+   * serving follower RPCs. Rejects when its worker was taken away meanwhile.
    */
   private async becomeLeader(baseUrl?: string): Promise<void> {
-    if (this.worker) return;
     const endSpawn = perfSpan('clientdb.workerSpawn');
-    this.worker = new Worker(this.workerUrl, { type: 'module' });
+    const worker = new Worker(this.workerUrl, { type: 'module' });
+    this.worker = worker;
     endSpawn();
 
     this.workerPanic = undefined;
 
-    this.worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
+    worker.onmessage = (event: MessageEvent<WorkerResponse>) => {
       if ((event.data as { type: string }).type === 'wasm-panic') {
         // Sent by the worker's panic hook just before its WASM traps. The
         // trap itself says only `unreachable executed`.
@@ -1058,7 +1096,7 @@ export class ClientDbWorker {
       }
     };
 
-    this.worker.onerror = (event: ErrorEvent) => {
+    worker.onerror = (event: ErrorEvent) => {
       console.error('[ClientDb Worker Error]', event.message);
 
       if (/RuntimeError/.test(event.message ?? '')) {
@@ -1068,6 +1106,9 @@ export class ClientDbWorker {
 
     const endWorkerInit = perfSpan('clientdb.workerInit');
     const wasmModule = await this.opts.wasmModule?.catch(() => undefined);
+    // `this.worker` may be gone, or a later attempt's.
+    if (this.worker !== worker)
+      throw new Error('ClientDb worker not initialized');
     const timings = (await this.sendToWorker({
       type: 'init',
       wasmUrl: this.wasmUrl,
@@ -1083,6 +1124,8 @@ export class ClientDbWorker {
       unhostedDrives: readStoredUnhostedDrives(),
     })) as ClientDbInitTimings | undefined;
     endWorkerInit(timings);
+    if (this.worker !== worker)
+      throw new Error('ClientDb worker not initialized');
 
     // Fold the worker-side WASM/OPFS boot (otherwise invisible to the
     // main-thread trace) into `__atomicPerf` as discrete marks.
@@ -1101,6 +1144,7 @@ export class ClientDbWorker {
     this.openIsSlow = false;
     this.settleOpenWaiters(true);
     this.onBecameLeader();
+    this.settleLeaderTimeout(true);
     this.observedLeader = this.tabId;
     this.bc?.postMessage({
       type: 'leader-announce',
@@ -1129,6 +1173,13 @@ export class ClientDbWorker {
 
         break;
 
+      case 'leader-opening':
+        this.otherTabOpeningAt = Date.now();
+        // Calls to the old leader are lost, even if it is the old leader that
+        // gets the database back: the next announcement replays them.
+        this.observedLeader = undefined;
+        break;
+
       case 'leader-announce':
         this.lastLeaderAnnounceAt = Date.now();
 
@@ -1151,6 +1202,8 @@ export class ClientDbWorker {
           // but only replay after a positively identified replacement.
           if (msg.tabId && msg.tabId !== this.observedLeader) {
             this.observedLeader = msg.tabId;
+            this.otherTabOpeningAt = 0;
+            this.settleLeaderTimeout(true);
             this.resumeAfterLeaderChange();
           }
         }
@@ -1180,6 +1233,9 @@ export class ClientDbWorker {
             } satisfies BroadcastMessage);
           },
           err => {
+            // The new leader's announcement makes the follower replay or
+            // reject this call by its own rule.
+            if (err instanceof LeaderLostError) return;
             this.bc?.postMessage({
               type: 'rpc-res',
               toTab: msg.fromTab,
@@ -2000,8 +2056,9 @@ export class ClientDbWorker {
     // pending request. Without this, `destroy()` (notably the HMR dispose
     // hook) leaks the lock for the page's lifetime — a ghost leader the next
     // instance can't reclaim until it steals.
-    this.releaseLeaderHold?.();
-    this.releaseLeaderHold = null;
+    this.attempt?.release();
+    this.attempt = null;
+    clearTimeout(this.leaderTimeout?.timer);
     this.leaderLockAbort?.abort();
     this.leaderLockAbort = null;
     this.bc?.close();
@@ -2041,7 +2098,7 @@ export class ClientDbWorker {
     }
 
     if (this.role === 'leader') {
-      return this.sendToWorker(msg);
+      return this.sendAsLeader(msg);
     }
 
     if (this.role === 'follower') {
@@ -2060,6 +2117,27 @@ export class ClientDbWorker {
     throw new Error('ClientDbWorker send() called before init() completed');
   }
 
+  /** A call of this tab to its own worker. When another tab takes the
+   *  database over meanwhile, a call that is safe to repeat goes to that tab,
+   *  at most `retries` times. */
+  private async sendAsLeader(
+    msg: Record<string, unknown>,
+    retries = 1,
+  ): Promise<unknown> {
+    try {
+      return await this.sendToWorker(msg);
+    } catch (e) {
+      if (
+        !(e instanceof LeaderLostError) ||
+        retries === 0 ||
+        !isRepeatable(msg)
+      )
+        throw e;
+
+      return this.sendToLeader(msg, retries);
+    }
+  }
+
   private sendToWorker(
     msg: Record<string, unknown>,
     onProgress?: (restarting?: boolean) => void,
@@ -2071,6 +2149,7 @@ export class ClientDbWorker {
 
       return this.respawning.then(() => {
         if (this._initError) throw this._initError;
+        if (this.role !== 'leader') throw new LeaderLostError();
         onProgress?.();
 
         return this.sendToWorker(msg, onProgress);
@@ -2134,16 +2213,58 @@ export class ClientDbWorker {
     });
   }
 
-  // A queued follower can win the lock while a ping or RPC is in flight.
-  // Its worker starts immediately, but the role stays 'follower' until OPFS
-  // opens. Stealing our own lock here would terminate that worker.
+  /** Another tab is opening the database and gets the time to finish. Without
+   *  this, tabs whose calls wait would steal the lock from each other in turn
+   *  and none would ever get it open. */
+  private get otherTabIsOpening(): boolean {
+    return Date.now() - this.otherTabOpeningAt < STEAL_SETTLE_WAIT_MS;
+  }
+
+  // A queued follower can win the lock while a ping or RPC is in flight. The
+  // role stays 'follower' until its worker has opened OPFS.
   private canReclaimLeaderLock(): boolean {
     return (
       this.role === 'follower' &&
-      !this.worker &&
+      !this.attempt &&
+      !this.otherTabIsOpening &&
       !this.destroyed &&
       !this.opts.followerOnly
     );
+  }
+
+  /**
+   * A call to the leader timed out. The leader answers pings from its main
+   * thread even when its worker is hung, so the probe never reclaims it. Take
+   * the lock now, or the next call waits the full timeout again. The person
+   * only hears of it when neither we nor another tab gets the database open.
+   */
+  private recoverFromTimeout(error: Error): void {
+    if (this.canReclaimLeaderLock()) this.requestLeaderLock(this.baseUrl, true);
+    if (this.leaderTimeout) return;
+
+    const report = () => {
+      this.leaderTimeout = {};
+      this.opts.onLeaderTimeout?.(error);
+    };
+
+    if (this.attempt || this.otherTabIsOpening) {
+      this.leaderTimeout = {
+        timer: setTimeout(report, STEAL_SETTLE_WAIT_MS),
+        report,
+      };
+    } else {
+      report();
+    }
+  }
+
+  /** A takeover ended: the database is open again, or could not be opened. */
+  private settleLeaderTimeout(recovered: boolean): void {
+    const timeout = this.leaderTimeout;
+    if (!timeout) return;
+
+    clearTimeout(timeout.timer);
+    if (recovered) this.leaderTimeout = null;
+    else timeout.report?.();
   }
 
   /**
@@ -2214,15 +2335,7 @@ export class ClientDbWorker {
             `ClientDb sendToLeader timed out after ${timeoutMs / 1000}s — leader tab may have closed.`,
           );
 
-          // The leader answers pings from its main thread even when its worker
-          // is hung, so the probe never reclaims it. Take the lock now, or the
-          // next call waits the full timeout again.
-          if (this.canReclaimLeaderLock()) {
-            this.requestLeaderLock(this.baseUrl, true);
-          }
-
-          this.opts.onLeaderTimeout?.(error);
-
+          this.recoverFromTimeout(error);
           reject(error);
         }
       };
@@ -2248,10 +2361,8 @@ export class ClientDbWorker {
           // Reads, flush, and content-addressed blob writes are safe to
           // repeat. A general write may have committed before its reply was
           // lost, and worker-local peer sessions cannot move across tabs.
-          const repeatable =
-            typeof msg.type === 'string' && REPEATABLE_RPC_TYPES.has(msg.type);
 
-          if (!repeatable || retries === 0) {
+          if (!isRepeatable(msg) || retries === 0) {
             reject(
               new RequestCancelledError(
                 `ClientDb leader changed during ${msg.type}; please retry the operation.`,
@@ -2263,7 +2374,7 @@ export class ClientDbWorker {
 
           const retry =
             this.role === 'leader'
-              ? this.sendToWorker(msg)
+              ? this.sendAsLeader(msg, retries - 1)
               : this.sendToLeader(msg, retries - 1);
           retry.then(resolve, reject);
         },

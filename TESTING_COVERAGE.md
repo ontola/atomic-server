@@ -2311,6 +2311,13 @@ whose schema is unavailable.
   follower calls and unacknowledged writes during lock handoff, plus a failed
   replacement worker. `client-db-locks.spec.ts` exercises the pending-call
   handoff with real tabs in Chromium and Firefox.
+- `client-db-handoff.test.ts` runs several tabs on a Web Locks mock that follows
+  the spec (queue, steal, AbortError for the holder) and a file only one worker
+  can open. It covers reads that time out together (one steal), a lock stolen
+  while a tab still opens the database or restarts a crashed worker, which calls
+  go to the new leader and which are rejected, when the person is told, and that
+  no tab holds the lock without a worker. Not covered with real tabs: a leader
+  whose worker hangs.
 - `store.private-drive.test.ts` verifies that linking a private drive on a
   nodeless origin preserves the local profile without fetching it from the SPA.
 
