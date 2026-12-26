@@ -155,6 +155,11 @@ impl AgentProfiles {
         }
     }
 
+    /// [`AgentProfileFetcher::fetch_missing`]. Nothing of it is cached here.
+    pub(super) async fn fetch_missing(&self, subject: &str, server: Option<&str>) -> super::Lookup {
+        self.0.fetcher.fetch_missing(subject, server).await
+    }
+
     /// Who signed the newest change of `subject`, from the connected server.
     /// Bounded by the cache's timeout; a failure is not repeated for a while.
     pub async fn last_editor(&self, subject: &str) -> Option<LastEditor> {

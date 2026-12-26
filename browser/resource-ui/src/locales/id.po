@@ -1188,6 +1188,7 @@ msgstr "Dokumen"
 #: ../data-browser/src/chunks/PluginRuns/PluginPage.tsx
 #: ../data-browser/src/components/SideBar/AccountMenu.tsx
 #: ../data-browser/src/components/SideBar/SideBarDrive.tsx
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 msgid "Sync"
 msgstr "Sinkronisasi"
 
@@ -4411,6 +4412,7 @@ msgstr "Kolom profil lainnya"
 #: ../data-browser/src/components/Settings/AccountSettings.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
 #: ../data-browser/src/routes/SignOutRoute.tsx
+#: ../data-browser/src/views/getting-started/GettingStartedFlow.tsx
 msgid "Sign out"
 msgstr "Keluar"
 
@@ -5864,10 +5866,12 @@ msgstr "Tidak dapat memperbarui kunci sandi Anda. Silakan coba lagi."
 msgid "Use another account"
 msgstr "Gunakan akun lain"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This account does not have access"
 msgstr "Akun ini tidak memiliki akses"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "You’re signed in, but this account cannot read this resource. Open it with the account that owns it, or ask its owner to share it with you."
 msgstr "Anda sudah masuk, tetapi akun ini tidak dapat membaca sumber daya ini. Buka dengan akun pemiliknya, atau minta pemiliknya membagikannya kepada Anda."
@@ -8144,6 +8148,7 @@ msgstr "{0} · Dipindahkan dari {1}"
 msgid "Moved from {0}"
 msgstr "Dipindahkan dari {0}"
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "This page no longer exists"
 msgstr "Halaman ini sudah tidak ada"
@@ -8923,6 +8928,7 @@ msgstr "Formulir"
 msgid "Tag name"
 msgstr "Nama tag"
 
+#: ../data-browser/src/components/SideBar/syncStatus.tsx
 #: src/components/forms/FormServerWarning.tsx
 msgid "No server connected"
 msgstr "Tidak ada server terhubung"
@@ -12054,6 +12060,7 @@ msgstr "Jangan tambahkan, simpan hanya di browser ini"
 msgid "Scripts run on a server, and this device has none. Open this drive on a server to run it."
 msgstr "Skrip berjalan di server, dan perangkat ini tidak memilikinya. Buka drive ini di server untuk menjalankannya."
 
+#: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/ErrorPage.tsx
 msgid "It was deleted on this device."
 msgstr "Dihapus di perangkat ini."
@@ -14260,6 +14267,7 @@ msgstr "Tidak ada ontologi di drive ini."
 #: ../data-browser/src/chunks/Templates/starters/team.ts
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/MyTasks/useTaskLink.ts
 #: ../data-browser/src/helpers/tasks/taskTimer.ts
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../table-page/src/TablePage/tableTemplates.ts
@@ -18297,6 +18305,8 @@ msgstr "Halaman ini tidak tersimpan di perangkat ini dan servernya tidak dapat d
 
 #: ../data-browser/src/views/DriveUnavailable.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
+#: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "This page could not be found"
 msgstr "Halaman ini tidak ditemukan"
 
@@ -18744,3 +18754,27 @@ msgstr "Buat di drive lain, sekarang {0}"
 #: ../data-browser/src/routes/NewResource/CreationDestination.tsx
 msgid "Create in another drive"
 msgstr "Buat di drive lain"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "You need the secret of that identity, or a device that has it."
+msgstr "Anda memerlukan secret identitas itu, atau perangkat yang memilikinya."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Your account could not be changed. Try again."
+msgstr "Akun Anda tidak dapat diubah. Coba lagi."
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Use this browser identity for my account"
+msgstr "Gunakan identitas browser ini untuk akun saya"
+
+#: ../data-browser/src/components/IdentityReconcileGate.tsx
+msgid "Replaces the identity your account has now. Choose this only if the drives in this browser are the ones you want to keep."
+msgstr "Mengganti identitas akun Anda saat ini. Pilih ini hanya jika Anda ingin menyimpan drive di browser ini."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and the server does not have it either. It may have been deleted."
+msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah dihapus."
+
+#: ../data-browser/src/views/DriveUnavailable.tsx
+msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
+msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."

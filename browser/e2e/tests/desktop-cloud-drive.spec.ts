@@ -69,6 +69,7 @@ async function mockAccount(
       drive_subject: home,
       wrappers: [],
     },
+    '/api/agent-link': null,
     '/api/cloud-vault/eligibility': { can_enroll: false },
     '/api/sync-enrollments': enrollments,
   };
@@ -94,7 +95,7 @@ async function mockAccount(
 
     return pathname === '/api/drives/host'
       ? route.fulfill({ status: 204 })
-      : route.fulfill({ json: portal[pathname] ?? [] });
+      : route.fulfill({ json: pathname in portal ? portal[pathname] : [] });
   });
 }
 

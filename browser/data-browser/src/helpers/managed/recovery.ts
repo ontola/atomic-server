@@ -102,14 +102,15 @@ export type SecretAccountConflict = {
  * signs the user out of the portal, so the caller has to ask first.
  */
 export function secretAccountConflict(
-  stored: Pick<RecoverySecret, 'owner_email' | 'agent_subject'> | null,
+  email: string,
+  accountAgent: string,
   secretAgent: string,
 ): SecretAccountConflict | null {
-  if (!stored || sameAgent(stored.agent_subject, secretAgent)) return null;
+  if (sameAgent(accountAgent, secretAgent)) return null;
 
   return {
-    email: stored.owner_email,
-    accountAgent: stored.agent_subject,
+    email,
+    accountAgent,
     secretAgent,
   };
 }

@@ -12,7 +12,7 @@ import {
   MIN_NAME_QUERY,
   newPageCatalogApps,
   newPageServices,
-} from './newPageApps';
+} from './creationApps';
 
 interface NewPageAppsProps {
   query: string;

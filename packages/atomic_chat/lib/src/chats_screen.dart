@@ -189,7 +189,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
     return [
       if (timer != null)
         _assigned.firstWhere((t) => t.subject == timer.task,
-            orElse: () => _bareTask(timer.task, timer.title)),
+            orElse: () => _bareTask(timer.task, timer.title, drive: timer.drive)),
       for (final task in _assigned)
         if ((_allDrives || driveKey(task.drive) == driveKey(_drive)) &&
             task.subject != timer?.task &&
@@ -1467,6 +1467,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
         _setTimer((
           task: timer.task,
           title: timer.title,
+          drive: timer.drive,
           startedAt: timer.startedAt,
           endedAt: DateTime.now().millisecondsSinceEpoch,
           paused: true,

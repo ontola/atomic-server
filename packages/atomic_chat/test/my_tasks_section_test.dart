@@ -41,13 +41,15 @@ TaskItem task(String id,
     );
 
 TaskTimer running(String id,
-    {bool paused = false,
+    {String drive = 'did:ad:drive',
+    bool paused = false,
     bool done = false,
     Duration ago = const Duration(minutes: 2, seconds: 5)}) {
   final now = DateTime.now().millisecondsSinceEpoch;
   return (
     task: id,
     title: 'Task $id',
+    drive: drive,
     startedAt: now - ago.inMilliseconds,
     endedAt: paused ? now : null,
     paused: paused,
@@ -260,9 +262,11 @@ void main() {
     final timer = AssistantJson.parseTaskTimer('{"task":"a","title":"A",'
         '"started_at":1000,"ended_at":null,"paused":false,"done":false}')!;
     expect(timer.startedAt, 1000);
+    expect(timer.drive, '');
     expect(timer.paused, isFalse);
     final paused = AssistantJson.parseTaskTimer(
-        '{"task":"a","started_at":1000,"ended_at":4000,"done":true}')!;
+        '{"task":"a","drive":"d","started_at":1000,"ended_at":4000,"done":true}')!;
+    expect(paused.drive, 'd');
     expect(paused.paused, isTrue);
     expect(paused.done, isTrue);
   });
@@ -861,6 +865,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Task x'), findsNothing);
       expect(find.text('Task a'), findsOneWidget);
+      await _done(tester);
+    });
+
+    testWidgets('a timed task that is not on this device opens in its own drive',
+        (tester) async {
+      _tablet(tester);
+      final api = TasksApi([],
+          timer: running('x', drive: 'did:ad:far', paused: true));
+      await tester.pumpWidget(_shell(api));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Task x'));
+      await tester.pumpAndSettle();
+      final view = tester.widget<ResourceView>(find.byType(ResourceView));
+      expect((view.subject, view.drive), ('x', 'did:ad:far'));
       await _done(tester);
     });
 
