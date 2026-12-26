@@ -97,6 +97,9 @@ import type { ChatWork } from './chatWork';
 import { columnsForModel, placeTable } from './placeTable';
 import { announceCheckedApp } from '@chunks/AppPage/openedApps';
 
+/** From here on a try says that trying again does not help. */
+const MOST_FAILED_TRIES = 5;
+
 export const TOOL_NAMES = {
   SH: 'sh',
   SEMANTIC_SEARCH: 'semantic_search',
@@ -587,6 +590,8 @@ export function useAtomicMCPTools({
   const { verifyApp, tryApp } = useAppVerifier();
   /** Code that is being written. A model may ask to try it in the same turn. */
   const writing = useRef<Promise<unknown>>(Promise.resolve());
+  /** How often each app failed a try since its code last changed. */
+  const failedTries = useRef(new Map<string, number>());
 
   /** Resolves a table reference and checks it really is a table. */
   const resolveTable = async (reference: string) => {
@@ -1313,6 +1318,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             const update = write();
             writing.current = update.catch(() => undefined);
             const updated = await update;
+            failedTries.current.delete(app);
 
             return {
               app: shortenSubject(updated.app),
@@ -1368,8 +1374,21 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
           try {
             await writing.current;
 
+            const app = expandSubject(reference);
+            const report = await tryApp(app, drive, steps);
+            if (report.tried === 'ok') failedTries.current.delete(app);
+            if (report.tried !== 'failed') return { ...report };
+
+            const failed = (failedTries.current.get(app) ?? 0) + 1;
+            failedTries.current.set(app, failed);
+
             return {
-              ...(await tryApp(expandSubject(reference), drive, steps)),
+              ...report,
+              ...(failed >= MOST_FAILED_TRIES
+                ? {
+                    next: `This is failed try ${failed} of the same code. Trying again will not change that. Change the app with update_app, or stop and tell the user what does not work.`,
+                  }
+                : {}),
             };
           } catch (e) {
             return { error: (e as Error).message };
