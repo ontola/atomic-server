@@ -46,24 +46,78 @@ pub async fn add_task(
     if id.is_empty() {
         return Err("A new task needs an id.".into());
     }
+    let drive = drive_for_new_tasks(node.db())?;
+    let new = NewTask {
+        said,
+        id,
+        at,
+        drive: &drive,
+        schedule: Vec::new(),
+    };
+    Ok(add_to_drive(node, pusher, new, clock.now).await?.is_some())
+}
+
+/// A task for [`add_to_drive`]. A `None` in `schedule` leaves out what the
+/// table fills in for a new row.
+pub struct NewTask<'a> {
+    pub said: &'a str,
+    pub id: &'a str,
+    pub at: i64,
+    pub drive: &'a str,
+    pub schedule: Vec<(String, Option<Value>)>,
+}
+
+/// The schedule the web gives a new task (`scheduleValues` in
+/// `browser/lib/src/task-routines.ts`), as values.
+pub fn schedule_values(schedule: &serde_json::Value) -> AtomicResult<Vec<(String, Option<Value>)>> {
+    let mut out = Vec::new();
+    for (property, value) in schedule.as_object().into_iter().flatten() {
+        let datatype = match property.as_str() {
+            DUE_DATE | REPEAT_ON => DataType::Date,
+            REPEAT => DataType::ResourceArray,
+            other => return Err(format!("{other} is no part of a task's schedule").into()),
+        };
+        let value = match value.is_null() {
+            true => None,
+            false => Some(crate::values::json_to_value(value.clone(), &datatype)?),
+        };
+        out.push((property.clone(), value));
+    }
+    Ok(out)
+}
+
+/// Adds `task` to the task table of its drive, which is made when there is
+/// none. Returns the new row, or `None` when `id` was added before.
+pub async fn add_to_drive(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    task: NewTask<'_>,
+    now: i64,
+) -> AtomicResult<Option<String>> {
+    let NewTask {
+        said,
+        id,
+        at,
+        drive,
+        schedule,
+    } = task;
     let _one_at_a_time = ADDING.lock().await;
     let store = node.db();
     // In any drive, and also when it is in the trash by now.
     let mut known = Query::new_prop_val(urls::LOCAL_ID, id);
     known.include_nested = false;
     if !store.query(&known).await?.subjects.is_empty() {
-        return Ok(false);
+        return Ok(None);
     }
 
-    let at = at.clamp(1, clock.now);
+    let at = at.clamp(1, now);
     let agent = store.get_default_agent()?;
-    let drive = drive_for_new_tasks(store)?;
-    if held(store, &drive).await?.is_none() {
+    if held(store, drive).await?.is_none() {
         return Err("The drive for new tasks is not on this device yet.".into());
     }
-    let table = match task_table(store, &drive, clock.now - at < DAY_MS).await? {
+    let table = match task_table(store, drive, now - at < DAY_MS).await? {
         Some(table) => table,
-        None => create_task_table(node, pusher, &agent, &drive).await?,
+        None => create_task_table(node, pusher, &agent, drive).await?,
     };
 
     // Never fetched: what is not on this device is left out.
@@ -73,7 +127,14 @@ pub async fn add_task(
         &text(&table, urls::CLASSTYPE_PROP),
     );
     for (property, value) in row_defaults(&local, &table).await {
-        row.set(property, value);
+        if schedule.iter().all(|(own, _)| *own != property) {
+            row.set(property, value);
+        }
+    }
+    for (property, value) in schedule {
+        if let Some(value) = value {
+            row.set(property, value);
+        }
     }
     let title = title_of(said);
     if title != said {
@@ -86,8 +147,7 @@ pub async fn add_task(
         Value::ResourceArray(vec![agent.subject.to_string().into()]),
     );
     row.set(urls::CREATED_AT.into(), Value::Timestamp(at));
-    create_and_push(node, pusher, &agent, row).await?;
-    Ok(true)
+    Ok(Some(create_and_push(node, pusher, &agent, row).await?))
 }
 
 /// What an AI made of the words of a new task. An empty field says nothing.
@@ -464,6 +524,50 @@ mod tests {
         let query = Query::new_prop_val(urls::LOCAL_ID, "one");
         let found = d.store.query(&query).await.unwrap().subjects;
         read(d, found[0].as_str()).await
+    }
+
+    #[tokio::test]
+    async fn a_task_of_the_page_keeps_its_schedule_over_the_defaults_of_the_table() {
+        let d = Device::new().await;
+        let work = d.store.create_drive("Work").await.unwrap();
+        let table = table(&d, &work, "Mine", &[STATUS, ASSIGNEES]).await;
+        let mut r = read(&d, &table).await;
+        let defaults = json!({ STATUS: [DOING], DUE_DATE: "2027-02-02" });
+        r.set_unsafe(ROW_DEFAULTS.into(), Value::Json(defaults))
+            .unwrap();
+        d.node.save_locally(&mut r).await.unwrap();
+        let weekly = "https://atomicdata.dev/task/v1/weekly";
+
+        for (id, schedule) in [
+            ("due", json!({ DUE_DATE: "2027-01-21" })),
+            (
+                "weekly",
+                json!({ DUE_DATE: null, REPEAT: [weekly], REPEAT_ON: "2027-01-21" }),
+            ),
+        ] {
+            let task = || NewTask {
+                said: "Call",
+                id,
+                at: NOW,
+                drive: &work,
+                schedule: schedule_values(&schedule).unwrap(),
+            };
+            let row = add_to_drive(&d.node, &NoPush, task(), NOW).await.unwrap();
+            let row = read(&d, &row.unwrap()).await;
+            assert_eq!(text(&row, urls::PARENT), table);
+            assert_eq!(row.get_subjects(STATUS), [DOING]);
+            for property in [DUE_DATE, REPEAT_ON] {
+                let wanted = schedule[property].as_str().unwrap_or_default();
+                assert_eq!(text(&row, property), wanted, "{id}");
+            }
+            assert_eq!(
+                row.get_subjects(REPEAT).len(),
+                schedule[REPEAT].is_array() as usize
+            );
+            let again = add_to_drive(&d.node, &NoPush, task(), NOW).await.unwrap();
+            assert_eq!(again, None);
+        }
+        assert!(schedule_values(&json!({ urls::NAME: "x" })).is_err());
     }
 
     // NOW is Friday 15 January 2027.

@@ -739,7 +739,8 @@ class AtomicClient {
     // the home) read the store again now, not on the next 20 s tick. Once for
     // a page that makes several, like a table with its columns and views: a
     // refresh for each of them holds up the next one.
-    if (method == 'applyCommit' && _addsOrRemoves(argsJson)) {
+    if (method == 'addTask' ||
+        method == 'applyCommit' && _addsOrRemoves(argsJson)) {
       _refreshLists ??= Timer(const Duration(milliseconds: 500), () {
         _refreshLists = null;
         notifyStoreChanged();

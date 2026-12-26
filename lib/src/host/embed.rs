@@ -550,6 +550,18 @@ fn note_shown(store: &Db, recents: &RecentsIndex, raw: &str, drive: &str) -> boo
     true
 }
 
+/// Sends writes on without holding up the page, which only waits until they are
+/// applied and queued.
+struct InBackground(Arc<dyn LocalWritePusher>);
+
+#[async_trait::async_trait]
+impl LocalWritePusher for InBackground {
+    async fn push(&self, response: &crate::commit::CommitResponse) {
+        let (pusher, response) = (self.0.clone(), response.clone());
+        tokio::spawn(async move { pusher.push(&response).await });
+    }
+}
+
 impl EmbedHost {
     pub fn new(
         node: AtomicNode,
@@ -707,11 +719,28 @@ impl EmbedHost {
                 // save, and leaving the page, wait on this answer). Sending it
                 // on to the server and peers can take a network round trip, so
                 // it goes on without the page.
-                let pusher = self.pusher.clone();
-                tokio::spawn(async move {
-                    pusher.push(&response).await;
-                });
+                InBackground(self.pusher.clone()).push(&response).await;
                 Json::Null
+            }
+            // `addTask(drive, title, id, schedule)`: a new task for this agent,
+            // with a task table when the drive has none. One call, because the
+            // page needs many seconds on a phone to make a table step by step,
+            // and what is not saved is lost when the app closes. Answers the
+            // new row, or null when `id` was added before.
+            "addTask" => {
+                let now = crate::utils::now();
+                let task = super::tasks::NewTask {
+                    said: str_arg(&args, 1)?,
+                    id: str_arg(&args, 2)?,
+                    at: now,
+                    drive: str_arg(&args, 0)?,
+                    schedule: super::tasks::schedule_values(args.get(3).unwrap_or(&Json::Null))
+                        .map_err(err)?,
+                };
+                let pusher = InBackground(self.pusher.clone());
+                json!(super::tasks::add_to_drive(&self.node, &pusher, task, now)
+                    .await
+                    .map_err(err)?)
             }
             // `setAppAgent(drive, app, secret)`: hands the app's key to this
             // node. Answers `{ agent, createdAt }`, never the secret.
@@ -740,11 +769,9 @@ impl EmbedHost {
                 .await?;
                 // Nothing changed: nothing was signed, so nothing to deliver.
                 if outcome.commit.commit.signature.is_some() {
-                    let pusher = self.pusher.clone();
-                    let response = outcome.commit;
-                    tokio::spawn(async move {
-                        pusher.push(&response).await;
-                    });
+                    InBackground(self.pusher.clone())
+                        .push(&outcome.commit)
+                        .await;
                 }
                 json!({ "subject": outcome.subject })
             }
@@ -1525,6 +1552,23 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!("the applied commit was not handed to the pusher");
+    }
+
+    #[tokio::test]
+    async fn a_first_task_from_the_page_is_saved_in_one_call() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let due = "https://atomicdata.dev/task/v1/due-date";
+        let args = json!([d.drive, "Call Jan", "one", { due: "2027-01-21" }]);
+        let row = ask(&h, "addTask", args.clone()).await;
+        let row = d
+            .store
+            .get_resource(&row.as_str().unwrap().into())
+            .await
+            .unwrap();
+        assert_eq!(row.get(urls::NAME).unwrap().to_string(), "Call Jan");
+        assert_eq!(row.get(due).unwrap().to_string(), "2027-01-21");
+        assert_eq!(ask(&h, "addTask", args).await, Json::Null);
     }
 
     /// A table's rows, listed the way the page's `useTableData` does: children

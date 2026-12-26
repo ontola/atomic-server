@@ -1,7 +1,11 @@
 import { toast } from 'react-hot-toast';
 import {
+  nativeHostOf,
+  randomUUID,
+  scheduleValues,
   useCurrentAgent,
   useStore,
+  type Store,
   type TaskScheduleDraft,
 } from '@tomic/react';
 import { createAssignedTask } from '@tomic/table-page/TablePage/newTask';
@@ -9,6 +13,60 @@ import { useSettings } from '../helpers/AppSettings';
 import { constructOpenURL } from '../helpers/navigation';
 import { addToOntology, driveOntology } from './useAddToOntology';
 import { useNavigateWithTransition } from './useNavigateWithTransition';
+
+async function createInPage(
+  store: Store,
+  drive: string,
+  agent: string,
+  name: string,
+  schedule?: TaskScheduleDraft,
+): Promise<string> {
+  const ontology = await driveOntology(store, drive);
+
+  return createAssignedTask(store, {
+    drive,
+    agent,
+    name,
+    schedule,
+    addToOntology: resource => addToOntology(store, drive, ontology, resource),
+  });
+}
+
+/**
+ * In the native app the device saves the task itself, in one step. The page
+ * takes many seconds there to make a first task table, and a task that is not
+ * saved yet is gone when the app closes. Undefined in a browser, and for a
+ * repeat that counts from the last time, which only the page writes.
+ */
+export async function addTaskOnDevice(
+  store: Store,
+  drive: string,
+  name: string,
+  schedule: TaskScheduleDraft = {},
+): Promise<string | undefined> {
+  const device = nativeHostOf(store);
+  if (!device || schedule.from) return;
+
+  const row = await device.addTask(
+    drive,
+    name,
+    randomUUID(),
+    scheduleValues(schedule),
+  );
+  if (!row) return;
+
+  // The lists on this page hear about a new row through the store.
+  const loroBytes = await device.getLoroSnapshot(row);
+  if (loroBytes)
+    store.applyIncoming({
+      subject: row,
+      loroBytes,
+      source: 'peer-sync',
+      forceNotify: true,
+    });
+
+  return row;
+}
 
 /** @param inDrive The drive the task goes in; the open drive by default. */
 export function useNewTask(inDrive?: string) {
@@ -25,15 +83,10 @@ export function useNewTask(inDrive?: string) {
 
   return async (title?: string, schedule?: TaskScheduleDraft) => {
     try {
-      const ontology = await driveOntology(store, drive);
-      const row = await createAssignedTask(store, {
-        drive,
-        agent: me,
-        name: title ?? 'New task',
-        schedule,
-        addToOntology: resource =>
-          addToOntology(store, drive, ontology, resource),
-      });
+      const name = title ?? 'New task';
+      const row =
+        (await addTaskOnDevice(store, drive, name, schedule)) ??
+        (await createInPage(store, drive, me, name, schedule));
 
       // Inline entry already has a title. The palette opens the row to name it.
       if (title === undefined) {
