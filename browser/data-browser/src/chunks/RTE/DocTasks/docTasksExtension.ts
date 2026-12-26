@@ -211,7 +211,11 @@ export const DocTasks = Extension.create<DocTasksOptions>({
   },
 });
 
-/** The tasks whose item undo or redo brought back or took away. */
+/**
+ * The assignments that undo or redo brought back or took away. An item whose
+ * whole line left the document (undo of a paste, redo of a deletion) keeps its
+ * task, as when the line is cut or deleted by hand.
+ */
 function followUndo(
   before: PMNode,
   after: PMNode,
@@ -229,7 +233,12 @@ function followUndo(
     );
   };
 
-  for (const task of old.keys()) if (!now.has(task)) move(task, false);
+  for (const task of old.keys()) {
+    const id = findDocTaskItem(before, task)?.node.attrs[ITEM_ID_ATTR];
+    if (!now.has(task) && id && findDocTaskItem(after, id, ITEM_ID_ATTR))
+      move(task, false);
+  }
+
   for (const task of now.keys()) if (!old.has(task)) move(task, true);
 }
 
