@@ -7,6 +7,17 @@ msgstr ""
 "Content-Type: text/plain; charset=utf-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
+#: ../../../flutter/lib/assistant/photo_picker.dart
+#: ../../atomic_chat/lib/src/attachments.dart
+msgid "Photo library"
+msgstr "Fototeca"
+
+#: ../../../flutter/lib/assistant/photo_picker.dart
+#: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/resource_row.dart
+msgid "File"
+msgstr "Archivo"
+
 #: ../../../flutter/lib/atomic/atomic_client.dart
 msgid "Received {received}, sent {sent}"
 msgstr "{received} recibidos, {sent} enviados"
@@ -382,18 +393,18 @@ msgid "Close the app"
 msgstr "Cerrar la aplicación"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
-#: ../../atomic_chat/lib/src/app_bottom_bar.dart
-#: ../../atomic_chat/lib/src/presence_facepile.dart
-msgid "Profile"
-msgstr "Perfil"
-
-#: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Change photo"
 msgstr "Cambiar foto"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Add photo"
 msgstr "Añadir foto"
+
+#: ../../../flutter/lib/screens/edit_profile_screen.dart
+#: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/presence_facepile.dart
+msgid "Profile"
+msgstr "Perfil"
 
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 msgid "Remove photo"
@@ -1112,17 +1123,8 @@ msgid "The included AI reads text only"
 msgstr "La IA incluida solo lee texto"
 
 #: ../../atomic_chat/lib/src/attachments.dart
-msgid "Photo library"
-msgstr "Fototeca"
-
-#: ../../atomic_chat/lib/src/attachments.dart
 msgid "Camera"
 msgstr "Cámara"
-
-#: ../../atomic_chat/lib/src/attachments.dart
-#: ../../atomic_chat/lib/src/resource_row.dart
-msgid "File"
-msgstr "Archivo"
 
 #: ../../atomic_chat/lib/src/attachments.dart
 msgid "From my drive"

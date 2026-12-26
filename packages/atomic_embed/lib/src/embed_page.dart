@@ -13,6 +13,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
 import 'call_permissions.dart';
+import 'file_inputs.dart';
 
 /// What a screen needs of the embedded page: run a script in it, and show it.
 abstract class EmbedPage {
@@ -263,6 +264,7 @@ class WebViewEmbedPage implements WarmPage {
         },
       ));
     }
+    answerFileInputs(controller, () => page._hostKey.currentContext);
     unawaited(controller.loadRequest(withChannelToken(url, token)));
     return page;
   }

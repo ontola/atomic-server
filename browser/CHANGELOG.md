@@ -4,6 +4,12 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- A profile picture that somebody chose in the native app no longer shows up in the sidebar, on the drive page and between the files you can pick. When you upload an image for a document, cover, form or canvas, your device now only offers images.
+- Uploading an image or file works again in the pages of the native app.
+- A dialog stays open when you close the file chooser of your device without picking a file. The whole dialog used to close.
+- The form for an image in a document fits on a phone. The caption, the alt text and part of the text flow fell off the screen.
+- Pictures and files that were added on a phone without a server now load from your own server when they are not on this device. Some of them made the page crash or stayed empty. An image in a table cell also shows in a drive without a server.
+- `@tomic/lib`: `store.getClientDb()` returns a `StoreDatabase`. Methods that only the database in the browser has, such as `exportCsv` and `vaultExport`, are optional on it. `pageDatabaseOf(store)` gives you the full `ClientDbWorker`. `resolveDownloadUrl` turns the `downloadURL` of a File into an address you can load.
 - Comments you open right after following a link stay open. The panel could close by itself a second later, with the reply you were typing.
 - **Assign to me** is now also next to the Assignees of an opened task, and above its comments when only someone else is assigned. One click adds you. The button in the property table has the same name; it was called "Assign me".
 - **Next week** as a due date is 7 days from today. It used to be the coming Monday, so on a Saturday it was only two days away. If you use Next week as the default for new tasks, that changes too.

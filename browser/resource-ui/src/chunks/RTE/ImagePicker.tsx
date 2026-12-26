@@ -348,7 +348,8 @@ const Wrapper = styled.div<SelectableProps>`
 
 const ColumnGrid = styled.div`
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  /* Two columns, or one where they would not fit (a phone). */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
   gap: ${p => resourceTheme(p.theme).size()};
 `;
 

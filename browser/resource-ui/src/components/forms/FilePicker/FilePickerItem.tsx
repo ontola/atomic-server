@@ -1,20 +1,24 @@
 import { resourceTheme } from '../../../theme.js';
-import { useResource, type Server } from '@tomic/react';
+import { dataBrowser, useResource, type Server } from '@tomic/react';
 import { styled } from 'styled-components';
 import { ErrorBoundary } from '../../ErrorBoundary.js';
+import { isProfilePicture } from '../../../helpers/profilePicture.js';
 import { FilePreviewThumbnail } from '../../../views/File/FilePreviewThumbnail.js';
 
 interface FilePickerItemProps {
   subject: string;
   onClick?: () => void;
   allowedMimes?: Set<string>;
+  /** Show nothing when it is somebody's profile picture. */
+  hideProfilePicture?: boolean;
 }
 
 export function FilePickerItem({
   subject,
   allowedMimes,
+  hideProfilePicture,
   onClick,
-}: FilePickerItemProps): React.JSX.Element {
+}: FilePickerItemProps): React.JSX.Element | null {
   const resource = useResource<Server.File>(subject);
 
   const isAllowed = allowedMimes?.has(resource.props.mimetype ?? '') ?? true;
@@ -30,6 +34,16 @@ export function FilePickerItem({
 
   if (resource.loading) {
     return <div>loading</div>;
+  }
+
+  if (
+    hideProfilePicture &&
+    isProfilePicture(
+      resource.getClasses(),
+      resource.get(dataBrowser.properties.about) as string | undefined,
+    )
+  ) {
+    return null;
   }
 
   return (
