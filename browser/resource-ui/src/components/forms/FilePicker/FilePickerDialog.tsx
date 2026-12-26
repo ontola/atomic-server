@@ -117,6 +117,7 @@ export function FilePickerDialog({
                   </Button>
                   <input
                     type='file'
+                    accept={allowedMimes && [...allowedMimes].join(',')}
                     style={{ display: 'none' }}
                     onChange={handleFileInputChange}
                   />
@@ -129,6 +130,7 @@ export function FilePickerDialog({
             {shownResults.map(subject => (
               <FilePickerItem
                 allowedMimes={allowedMimes}
+                hideProfilePicture={!queryIsURL}
                 subject={subject}
                 key={subject}
                 onClick={() => handleResourcePicked(subject)}

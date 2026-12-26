@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- A profile picture that somebody chose in the native app no longer shows up in the sidebar and on the drive page.
+- A profile picture that somebody chose in the native app no longer shows up in the sidebar, on the drive page and between the files you can pick. When you upload an image for a document, cover, form or canvas, your device now only offers images.
 
 ## [v0.42.5] - 2026-12-26
 

@@ -11,6 +11,7 @@ import {
   server,
   taskSchema,
 } from '@tomic/lib';
+import { isProfilePicture } from '@tomic/resource-ui/helpers/profilePicture';
 
 /**
  * Classes kept out of child lists (the AI sidebar reaches them), with the
@@ -70,10 +71,10 @@ export function isHiddenFromChildLists(
   if (classes.some(c => c in HIDDEN_CLASS_LABELS)) return true;
 
   return (
-    !!about &&
-    isAgentSubject(about) &&
-    (classes.includes(dataBrowser.classes.plainText) ||
-      classes.includes(server.classes.file))
+    isProfilePicture(classes, about) ||
+    (!!about &&
+      isAgentSubject(about) &&
+      classes.includes(dataBrowser.classes.plainText))
   );
 }
 
