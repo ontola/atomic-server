@@ -30,6 +30,7 @@ import {
 import { selectStatusModel } from '@tomic/table-page/TablePage/Issues/issueStatus';
 import { Button, ButtonClean } from '@tomic/ui/components/Button';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
+import type { TaskScope } from '../../hooks/useMyTasks';
 import { useNewTask } from '../../hooks/useNewTask';
 import { useSettings } from '../../helpers/AppSettings';
 import {
@@ -90,7 +91,7 @@ const model = selectStatusModel(taskSchema.properties.status, [
 ]);
 
 export interface TaskFilters {
-  scope?: 'all';
+  scope: TaskScope;
   status?: 'done' | 'all';
 }
 
@@ -183,7 +184,7 @@ export function MyTasksList({
           <Scope role='group' aria-label='Drives'>
             <ScopeButton
               aria-pressed={!all}
-              onClick={() => onChange({ ...filters, scope: undefined })}
+              onClick={() => onChange({ ...filters, scope: 'drive' })}
             >
               This drive
             </ScopeButton>
@@ -296,6 +297,7 @@ export function TaskList({
     (week || (!searching && !showDone))
       ? timer.task
       : undefined;
+  const pinnedTask = tasks.find(task => task.subject === pinned);
   const groups = [
     ...(!showDone ? open : []),
     ...(showAll ? [{ group: 'skipped' as const, tasks: skipped }] : []),
@@ -378,11 +380,12 @@ export function TaskList({
               key={subject}
               me={me}
               subject={subject}
-              assignedDrive={tasks.find(t => t.subject === subject)?.drive}
+              assignedDrive={pinnedTask?.drive ?? timer?.drive}
               done={false}
               completing={completing.has(pinned)}
               today={today}
-              showDrive={all}
+              // One that is not in this list is likely in another drive.
+              showDrive={all || !pinnedTask}
               onAnimate={animate}
             />
           )}
@@ -566,7 +569,7 @@ function MyTaskRow({
   const [sourceTitle] = useTitle(sourceResource);
   const showSource = source && !sourceResource.error;
   const driveName =
-    showDrive && driveSubject
+    showDrive && driveSubject && !(resource.error && drive.error)
       ? driveDisplayName(drive.error ? undefined : driveTitle, driveSubject)
       : undefined;
   const frequencyText =

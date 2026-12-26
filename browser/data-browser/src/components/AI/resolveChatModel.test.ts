@@ -131,4 +131,12 @@ describe('pickSuggestedOllamaModel', () => {
     );
     expect(pickSuggestedOllamaModel([])).toBeUndefined();
   });
+
+  it('prefers a model that can use tools over a better known name', () => {
+    const [gemma, phi] = installed('gemma2', 'phi4');
+    const plain = { ...gemma, capabilities: ['completion'] };
+    const tools = { ...phi, capabilities: ['completion', 'tools'] };
+    expect(pickSuggestedOllamaModel([plain, tools])).toBe('phi4');
+    expect(pickSuggestedOllamaModel([phi, plain])).toBe('gemma2');
+  });
 });

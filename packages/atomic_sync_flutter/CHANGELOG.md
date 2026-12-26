@@ -1,5 +1,12 @@
 ## Unreleased
 
+* A shell script or a page's call signs as the agent that began it, also when the
+  app switches to another account before it is done.
+* Search, AI chats and the activity feed (`AtomicStore.search`, `listAiChats`,
+  `listActivity`, `listActivityPage`, the embedded page's search) leave out what
+  the signed-in agent may not read: one store file can hold the data of several
+  accounts.
+* `ArchivedAgents` and `sameAgent` are exported.
 * `searchAgain()` and `setForeground(true)` also tell the peer that the network
   may have changed, which it can't see for itself on Android.
 * `signCalendarFeed` signs the settings of a calendar feed; `CalendarFeed` of

@@ -33,6 +33,7 @@ import {
   parseDerivedColumnSpecs,
   type DerivedColumnSpec,
 } from './derivedColumns.js';
+import { defaultViewName, defaultViewPropVals } from './tableOps.js';
 import { parseColumnOrder } from './columnOrder.js';
 import { saveTableChange } from './tableSave.js';
 import {
@@ -592,13 +593,7 @@ export function useTableView(
         // becomes what the table opens on. A dashboard must be neither: the
         // rows keep their tab and stay the default, so materialize that view
         // first, exactly as adding a filter to it would have.
-        await saveNewView(
-          {
-            [core.properties.name]: 'Default View',
-            [dataBrowser.properties.viewKind]: DEFAULT_VIEW_KIND,
-          },
-          true,
-        );
+        await saveNewView(defaultViewPropVals(), true);
         isFirst = false;
       }
 
@@ -794,7 +789,7 @@ export function useTableView(
     if (!creating || creating.table !== table) {
       const pendingView = { subject: undefined as string | undefined };
       const promise = createViewResource(
-        'Default View',
+        defaultViewName(),
         DEFAULT_VIEW_KIND,
         created => {
           pendingView.subject = created.subject;

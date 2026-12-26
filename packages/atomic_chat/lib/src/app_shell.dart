@@ -269,6 +269,10 @@ class ShellController extends ChangeNotifier {
   final Future<void> Function(Future<void> Function(Widget page) push)?
       editProfile;
 
+  /// Shows the accounts of this device to switch between, from the menu of the
+  /// Profile button; null when the host app has none.
+  final VoidCallback? switchAccount;
+
   /// The web page kept loaded for the next resource (see
   /// [WarmResourceWebView]); null where there is none.
   WarmResourceWebView? warm;
@@ -339,7 +343,12 @@ class ShellController extends ChangeNotifier {
     }
   }
 
-  ShellController({String drive = '', this.api, this.profile, this.editProfile})
+  ShellController(
+      {String drive = '',
+      this.api,
+      this.profile,
+      this.editProfile,
+      this.switchAccount})
       : drive = ValueNotifier(drive) {
     // The page left was one of the drive before.
     this.drive.addListener(() {
@@ -815,6 +824,9 @@ class AppShell extends StatefulWidget {
   final Future<void> Function(Future<void> Function(Widget page) push)?
       editProfile;
 
+  /// See [ShellController.switchAccount].
+  final VoidCallback? switchAccount;
+
   /// The resource to start with, once the shell is up (the first run's "Start
   /// here" document). On a phone the menu shows, with its row marked, so that
   /// the person has seen where things are; next to the menu it is opened.
@@ -827,6 +839,7 @@ class AppShell extends StatefulWidget {
     required this.home,
     this.profile,
     this.editProfile,
+    this.switchAccount,
     this.warmPool,
     this.landOn,
   });
@@ -840,7 +853,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       drive: widget.drive,
       api: widget.api,
       profile: widget.profile,
-      editProfile: widget.editProfile);
+      editProfile: widget.editProfile,
+      switchAccount: widget.switchAccount);
   late final _TopObserver _observer = _TopObserver(_shell);
   late final MeetingCall _call = MeetingCall(
       call: widget.api.embedCall,

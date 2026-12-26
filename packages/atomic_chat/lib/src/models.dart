@@ -212,11 +212,13 @@ typedef TaskItem = ({
 });
 
 /// The person's newest work interval in their Task time table: which task,
-/// since when (ms), and until when once it is paused. [done] is whether the
-/// task has been completed since.
+/// since when (ms), and until when once it is paused. [drive] is the one the
+/// task is in, '' when that is not known. [done] is whether the task has been
+/// completed since.
 typedef TaskTimer = ({
   String task,
   String title,
+  String drive,
   int startedAt,
   int? endedAt,
   bool paused,
@@ -543,6 +545,7 @@ abstract final class AssistantJson {
     return (
       task: e['task'] as String,
       title: e['title'] as String? ?? '',
+      drive: e['drive'] as String? ?? '',
       startedAt: (e['started_at'] as num?)?.toInt() ?? 0,
       endedAt: ended,
       paused: e['paused'] == true || ended != null,

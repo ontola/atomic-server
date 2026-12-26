@@ -253,6 +253,26 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('the search is in the language of the person', (tester) async {
+    AtomicLocale.override = 'nl';
+    addTearDown(() => AtomicLocale.override = null);
+    for (final (message, shown) in [
+      ('Looking for devices…', 'Zoeken naar apparaten…'),
+      ('Connected to 1 device', 'Verbonden met 1 apparaat'),
+      ('Connected to 3 devices', 'Verbonden met 3 apparaten'),
+      (
+        "Can't look for devices: offline",
+        'Zoeken naar apparaten lukt niet: offline'
+      ),
+    ]) {
+      await _pump(tester, [],
+          backend: _Backend([],
+              search: PeerSearchInfo(state: 'no_peers_yet', message: message)));
+      expect(find.text(shown), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('a failed search shows why at once', (tester) async {
     await _pump(tester, [],
         backend: _Backend([],

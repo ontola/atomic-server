@@ -586,6 +586,86 @@ async fn switching_for_one_drive_leaves_the_others_where_they_are() {
     assert_eq!(server_of(&device, &second).as_ref(), Some(&new.origin));
 }
 
+/// A page of a drive on another server than the one in use: it is fetched from
+/// there, with what it sits in, and the session stays where it is.
+#[tokio::test]
+async fn a_missing_page_comes_from_its_drives_server_without_switching() {
+    use atomic_lib::{host::Lookup, sync::outbox::Outbox};
+
+    let alice = open(&temp_dir("far-owner")).await;
+    let far = alice.setup("Alice".into()).await.unwrap().drive;
+    let list = alice.create_resource_with_values(folder("List", &far)).await.unwrap();
+    let page = alice.create_resource_with_values(folder("Task", &list)).await.unwrap();
+    let hidden = alice.create_resource_with_values(folder("Hidden", &far)).await.unwrap();
+    let bob = open(&temp_dir("far-reader")).await;
+    let made = bob.setup("Bob".into()).await.unwrap();
+    // Bob may read the list and what is in it, not the rest of the drive.
+    let mut shared = alice.db.get_resource(&list.as_str().into()).await.unwrap();
+    let readers = vec![made.agent_subject.clone().into()];
+    shared
+        .set_unsafe(urls::READ.into(), atomic_lib::Value::ResourceArray(readers))
+        .unwrap();
+    alice.db.add_resource_opts(&shared, false, true, true).await.unwrap();
+    let theirs = Hub::holding("far-hub", &alice, &[&far, &list, &page, &hidden]).await;
+    let own = Hub::holding("near-hub", &bob, &[&made.drive]).await;
+    bob.open_ws_sync(own.origin.clone(), true).await.unwrap();
+    Outbox::confirm_server(&bob.db, &far, &theirs.origin, true).await.unwrap();
+
+    let ask = |subject: String, server: Option<String>| {
+        let bob = &bob;
+        async move { bob.sync.fetch_missing(&bob.db, &subject, server.as_deref()).await }
+    };
+    // The server in use does not have it.
+    assert_eq!(ask(page.clone(), None).await, Lookup::NotFound);
+    assert!(!bob.db.has_resource_locally(&page));
+
+    // As the page asks it: by the drive.
+    let answer = bob
+        .embed_call("fetchMissing".into(), serde_json::json!([page, far]).to_string())
+        .await
+        .unwrap();
+    assert_eq!(answer, "\"found\"");
+    assert!(bob.db.has_resource_locally(&page));
+    assert!(bob.db.has_resource_locally(&list), "with what it sits in");
+    assert!(bob.is_syncing());
+    assert_eq!(bob.sync.origin().as_ref(), Some(&own.origin));
+    assert_eq!(server_of(&bob, &made.drive).as_ref(), Some(&own.origin));
+
+    let server = Some(theirs.origin.clone());
+    assert_eq!(ask(hidden.clone(), server.clone()).await, Lookup::Refused);
+    assert!(!bob.db.has_resource_locally(&hidden));
+    assert_eq!(ask("atomic:nowhere".into(), server).await, Lookup::NotFound);
+    let nobody = Some("http://127.0.0.1:9".to_string());
+    assert_eq!(ask(hidden, nobody).await, Lookup::Unreachable);
+}
+
+/// One page brings the root of its drive along. The rest of that drive still
+/// has to come, so the drive does not count as here.
+#[tokio::test]
+async fn a_drive_of_which_only_a_page_came_is_still_looked_for() {
+    use atomic_lib::{host::Lookup, sync::first_transfer};
+
+    let owner = open(&temp_dir("page-owner")).await;
+    let far = owner.setup("Owner".into()).await.unwrap().drive;
+    let page = owner.create_resource_with_values(folder("Page", &far)).await.unwrap();
+    let device = open(&temp_dir("page-device")).await;
+    let made = device.setup("Reader".into()).await.unwrap();
+    let mut root = owner.db.get_resource(&far.as_str().into()).await.unwrap();
+    let readers = vec![made.agent_subject.clone().into()];
+    root.set_unsafe(urls::READ.into(), atomic_lib::Value::ResourceArray(readers))
+        .unwrap();
+    owner.db.add_resource_opts(&root, false, true, true).await.unwrap();
+    let theirs = Hub::holding("page-hub", &owner, &[&far, &page]).await;
+
+    let server = Some(theirs.origin.as_str());
+    let answer = device.sync.fetch_missing(&device.db, &page, server).await;
+    assert_eq!(answer, Lookup::Found);
+    assert!(device.db.has_resource_locally(&far));
+    assert!(first_transfer::is_unfinished(&device.db, &far));
+    // Not every minute: nobody has begun to send the rest.
+    assert!(!first_transfer::is_cut_off(&device.db, &far));
+}
+
 /// The old server accepted this edit, so it is in no queue any more. The new
 /// one has an older copy of the drive.
 #[tokio::test]

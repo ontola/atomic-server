@@ -72,6 +72,7 @@ Future<NewIdentity> startNewIdentity({
     secret: made.agentSecret,
     drive: personal,
   );
+  await AtomicSession.markGuest(made.agentSubject);
   // Only here is an account new. The home adds the tasks, so starting does
   // not wait for them.
   try {

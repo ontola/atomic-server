@@ -20,6 +20,7 @@ import {
   toLegacyScheme,
 } from '@tomic/lib';
 import { buildTheme } from '../../styling';
+import { AppCheck } from './appCheck';
 import { AppFrame } from './AppFrame';
 import { hashAppCode, rememberSavedAppCode } from './openedApps';
 
@@ -225,7 +226,7 @@ type Props = {
   drive: string;
   table?: string;
   resource?: string;
-  withoutData?: boolean;
+  check?: AppCheck;
 };
 
 const settle = () =>
@@ -353,10 +354,11 @@ it('asks on a table tab and on the page of a resource too', async () => {
   expectAsks();
 });
 
-it('does not ask for a run without data', async () => {
+it('does not ask for a check, which has no data', async () => {
   const drive = await makeDrive(other);
   const app = await makeApp(other, drive.subject);
-  await show({ app: app.subject, drive: drive.subject, withoutData: true });
+  const check = new AppCheck({ app: app.subject, resources: {} }, () => {});
+  await show({ app: app.subject, drive: drive.subject, check });
 
   expectRuns();
 });

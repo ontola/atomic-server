@@ -10,6 +10,7 @@ import { RecoveryCheck } from '../RecoveryCheck';
 import { ConnectedAppsCard } from '../ConnectedAppsCard';
 import { AgentProfileHeader } from '../AgentProfileHeader';
 import { DeviceLockCard } from '../DeviceLockCard';
+import { AccountSwitcher } from '../KeptAccounts';
 import { SignInButton } from '../SignInButton';
 import { editURL } from '../../helpers/navigation';
 import { useNavigateWithTransition } from '../../hooks/useNavigateWithTransition';
@@ -20,7 +21,7 @@ import { paths } from '../../routes/paths';
 import { useSignOut } from '../../hooks/useSignOut';
 import { clearHeartbeat } from '../../helpers/deviceLock';
 import toast from 'react-hot-toast';
-import { saveAgentToIDB } from '@helpers/agentStorage';
+import { lockAllAccounts } from '@helpers/accountSwitch';
 import { Dialog, useDialog } from '../Dialog';
 import { useIsLinkedToAccount } from '../../hooks/useIsLinkedToAccount';
 import { openSaveWorkDialog } from '../SaveWork/saveWorkDialogState';
@@ -104,7 +105,7 @@ export function AccountSettings() {
     clearHeartbeat();
     setAgent(undefined);
     setDrive('');
-    void saveAgentToIDB(undefined);
+    void lockAllAccounts(store);
     navigate({ to: paths.welcome, replace: true });
   }
 
@@ -213,6 +214,7 @@ export function AccountSettings() {
               Sign out
             </Button>
           </Row>
+          <AccountSwitcher />
         </Column>
       </SettingsSection>
       <Dialog {...confirmProps} width='30rem'>

@@ -27,8 +27,21 @@ const _sentryDsn = String.fromEnvironment('SENTRY_DSN');
 
 /// The app's [AssistantApi]: the local node through [AtomicClient] (the Rust
 /// bridge), and the linked account from [AccountStore].
+///
+/// It belongs to the account signed in when it is made. The bridge signs as
+/// whoever is signed in now, so what still runs for an account that was left
+/// (an answer, a page handing over its edits) can write nothing any more.
 class AtomicAssistantApi extends AssistantApi {
-  const AtomicAssistantApi();
+  AtomicAssistantApi();
+
+  final Object _account = AtomicClient.account;
+
+  Future<T> _mine<T>(Future<T> Function() write) async {
+    if (!identical(_account, AtomicClient.account)) {
+      throw StateError('Another account is signed in now');
+    }
+    return write();
+  }
 
   @override
   Future<List<DriveInfo>> drives() => AtomicClient.listDrivesWithNames();
@@ -36,20 +49,20 @@ class AtomicAssistantApi extends AssistantApi {
   Future<String> privateDriveSubject() => ffi_simple.privateDriveSubject();
   @override
   Future<void> forgetDrive(String subject) =>
-      ffi_simple.forgetDrive(subject: subject);
+      _mine(() => ffi_simple.forgetDrive(subject: subject));
   @override
   Future<DriveChildren> driveChildren(String parent) async =>
       AssistantJson.parseDriveChildren(
           await ffi_assistant.listChildren(parent: parent, limit: 200));
   @override
   Future<void> moveResource(String subject, String newParent, int index) =>
-      ffi_assistant.moveResource(
-          subject: subject, newParent: newParent, index: index);
+      _mine(() => ffi_assistant.moveResource(
+          subject: subject, newParent: newParent, index: index));
   @override
-  Future<void> setActiveDrive(String subject) async {
-    await AtomicClient.setActiveDrive(subject);
-    await AtomicSession.saveDrive(subject);
-  }
+  Future<void> setActiveDrive(String subject) => _mine(() async {
+        await AtomicClient.setActiveDrive(subject);
+        await AtomicSession.saveDrive(subject);
+      });
   @override
   Future<List<ChatSummary>> chats() =>
       AtomicClient.listAiChats(limit: AssistantApi.chatsPageSize);
@@ -79,36 +92,37 @@ class AtomicAssistantApi extends AssistantApi {
       AtomicClient.notifications();
   @override
   Future<void> markNotificationRead(String subject) =>
-      AtomicClient.markNotificationRead(subject);
+      _mine(() => AtomicClient.markNotificationRead(subject));
   @override
   Future<List<TaskItem>> myTasks() => AtomicClient.myTasks();
   @override
   Future<void> setTaskDone(String subject, bool done) =>
-      AtomicClient.setTaskDone(subject, done);
+      _mine(() => AtomicClient.setTaskDone(subject, done));
   @override
   Future<void> addSubtask(String parent, String title) =>
-      AtomicClient.addSubtask(parent, title);
+      _mine(() => AtomicClient.addSubtask(parent, title));
   @override
   Future<bool> snoozeTask(String subject,
           {required String from, required String to}) =>
-      AtomicClient.snoozeTask(subject, from, to);
+      _mine(() => AtomicClient.snoozeTask(subject, from, to));
   @override
   Future<bool> skipTask(String subject, String id) =>
-      AtomicClient.skipTask(subject, id, DateTime.now().millisecondsSinceEpoch);
+      _mine(() => AtomicClient.skipTask(
+          subject, id, DateTime.now().millisecondsSinceEpoch));
   @override
   Future<bool> undoSkipTask(String subject, String id) =>
-      AtomicClient.undoSkipTask(subject, id);
+      _mine(() => AtomicClient.undoSkipTask(subject, id));
   @override
   Future<TaskTimer?> taskTimer() => AtomicClient.taskTimer();
   @override
   Future<TaskTimer?> startTaskTimer(String subject) =>
-      AtomicClient.startTaskTimer(subject);
+      _mine(() => AtomicClient.startTaskTimer(subject));
   @override
-  Future<void> pauseTaskTimer() => AtomicClient.pauseTaskTimer();
+  Future<void> pauseTaskTimer() => _mine(() => AtomicClient.pauseTaskTimer());
   @override
   Future<bool> hasOnboardingBoard() => AtomicClient.hasOnboardingBoard();
   @override
-  Future<bool> syncOnboarding() => AtomicClient.syncOnboarding();
+  Future<bool> syncOnboarding() => _mine(() => AtomicClient.syncOnboarding());
   @override
   Future<List<RecentResource>> sharedWithMe() => AtomicClient.sharedWithMe();
   @override
@@ -123,7 +137,7 @@ class AtomicAssistantApi extends AssistantApi {
       AtomicClient.readConversation(subject);
   @override
   Future<void> sendConversationMessage(String subject, String text) =>
-      AtomicClient.sendConversationMessage(subject, text);
+      _mine(() => AtomicClient.sendConversationMessage(subject, text));
   @override
   Future<void> followConversation(String subject) =>
       AtomicClient.followConversation(subject);
@@ -132,9 +146,11 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<List<BlockedPerson>> blockedPeople() => AtomicClient.blockedPeople();
   @override
-  Future<void> blockPerson(String agent) => AtomicClient.blockPerson(agent);
+  Future<void> blockPerson(String agent) =>
+      _mine(() => AtomicClient.blockPerson(agent));
   @override
-  Future<void> unblockPerson(String agent) => AtomicClient.unblockPerson(agent);
+  Future<void> unblockPerson(String agent) =>
+      _mine(() => AtomicClient.unblockPerson(agent));
   @override
   Listenable? get storeChanges => AtomicClient.storeRevision;
   @override
@@ -148,14 +164,15 @@ class AtomicAssistantApi extends AssistantApi {
           String? following,
           String? session,
           Map<String, Object?>? extra}) =>
-      AtomicClient.setPresence(drive, {
-        ...?extra,
-        'resource': resource,
-        'following': following,
-        'session': session,
-      });
+      _mine(() => AtomicClient.setPresence(drive, {
+            ...?extra,
+            'resource': resource,
+            'following': following,
+            'session': session,
+          }));
   @override
-  Future<void> clearPresence(String drive) => AtomicClient.clearPresence(drive);
+  Future<void> clearPresence(String drive) =>
+      _mine(() => AtomicClient.clearPresence(drive));
   @override
   Future<Set<String>?> currentMeetings(String drive) async {
     // The drive's `currentMeetings`, read the way the page reads a resource.
@@ -206,7 +223,7 @@ class AtomicAssistantApi extends AssistantApi {
       AtomicClient.readChatRoom(subject);
   @override
   Future<void> sendChatRoomMessage(String subject, String text) =>
-      AtomicClient.sendChatRoomMessage(subject, text);
+      _mine(() => AtomicClient.sendChatRoomMessage(subject, text));
   @override
   Future<List<ActivityEntry>> activity(int limit) =>
       AtomicClient.activity(limit: limit);
@@ -258,24 +275,24 @@ class AtomicAssistantApi extends AssistantApi {
   /// The linked account's AI. With no session saved, the active agent signs
   /// the account in first (as the web app does).
   @override
-  Future<HostedAi?> hostedAi() async {
-    if (fakeAiEnabled) return fakeHostedAi();
-    // The person's own provider, when they switched to it.
-    final own = await OwnAi.hostedAi();
-    if (own != null) return own;
-    var saved = await AccountStore.read();
-    if (saved == null && await AccountStore.signInWithAgent()) {
-      saved = await AccountStore.read();
-    }
-    if (saved == null) return null;
-    final ai = await HostedAi.forSession(saved);
-    if (ai != null) return ai;
-    // Signed in once, but the portal no longer takes that session: sign in
-    // again with the identity instead of saying there is no account.
-    if (!await AccountStore.renewExpired()) return null;
-    final renewed = await AccountStore.read();
-    return renewed == null ? null : HostedAi.forSession(renewed);
-  }
+  Future<HostedAi?> hostedAi() => _mine(() async {
+        if (fakeAiEnabled) return fakeHostedAi();
+        // The person's own provider, when they switched to it.
+        final own = await OwnAi.hostedAi();
+        if (own != null) return own;
+        var saved = await AccountStore.read();
+        if (saved == null && await AccountStore.signInWithAgent()) {
+          saved = await AccountStore.read();
+        }
+        if (saved == null) return null;
+        final ai = await HostedAi.forSession(saved);
+        if (ai != null) return ai;
+        // Signed in once, but the portal no longer takes that session: sign in
+        // again with the identity instead of saying there is no account.
+        if (!await AccountStore.renewExpired()) return null;
+        final renewed = await AccountStore.read();
+        return renewed == null ? null : HostedAi.forSession(renewed);
+      });
 
   @override
   Future<AtomicAiUsageTotal?> chatUsage(String chat) async =>
@@ -308,7 +325,8 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   bool get canSignUpForAi => !fakeAiEnabled;
   @override
-  Future<void> signUpForAi(String email) => AccountStore.signUpWithAgent(email);
+  Future<void> signUpForAi(String email) =>
+      _mine(() => AccountStore.signUpWithAgent(email));
 
   @override
   bool get canSendFeedback => parseSentryDsn(_sentryDsn) != null;
@@ -322,13 +340,14 @@ class AtomicAssistantApi extends AssistantApi {
   }
 
   @override
-  Future<String> newChat(String name) => AtomicClient.createAiChat(name);
+  Future<String> newChat(String name) =>
+      _mine(() => AtomicClient.createAiChat(name));
   @override
   Future<String> createResource(String drive, String classUrl, String name) =>
-      AtomicClient.createResourceOfClass(drive, classUrl, name);
+      _mine(() => AtomicClient.createResourceOfClass(drive, classUrl, name));
   @override
   Future<void> addMessage(String chat, String role, String text) =>
-      AtomicClient.appendChatEntry(chat, role, text);
+      _mine(() => AtomicClient.appendChatEntry(chat, role, text));
   @override
   Future<List<ChatEntry>> chatEntries(String chat) =>
       AtomicClient.readChatEntries(chat);
@@ -360,7 +379,7 @@ class AtomicAssistantApi extends AssistantApi {
       AtomicClient.readConversationAfter(subject, after, limit: limit);
   @override
   Future<void> addEntry(String chat, String role, List<ChatPart> parts) =>
-      AtomicClient.appendChatEntryParts(chat, role, parts);
+      _mine(() => AtomicClient.appendChatEntryParts(chat, role, parts));
   @override
   Future<String> resourceText(String subject, {int maxChars = 4000}) =>
       AtomicClient.resourceText(subject, maxChars: maxChars);
@@ -369,49 +388,49 @@ class AtomicAssistantApi extends AssistantApi {
   @override
   Future<String> runShell(String script,
           {String? drive, List<String> drives = const []}) =>
-      AtomicClient.runShell(script, drive: drive, drives: drives);
+      _mine(() => AtomicClient.runShell(script, drive: drive, drives: drives));
   @override
   String webUrl(String subject) => AtomicClient.resourceWebUrl(subject);
   @override
-  Future<String> embedCall(String method, String argsJson) async {
-    switch (method) {
-      // What the page cannot do itself: it knows no server to point a link
-      // at, and its web view may refuse the clipboard.
-      case 'createInviteLink':
-        final args = jsonDecode(argsJson) as List;
-        return jsonEncode(await createInviteLink(
-            target: args[0] as String,
-            drive: args[1] as String,
-            write: args[2] as bool,
-            maxUsages: args[3] as int?));
-      // Whether people reach this drive through a server, or only through
-      // a device that has it open. The Share dialog says which.
-      case 'driveOnServer':
-        final drive = (jsonDecode(argsJson) as List).first as String;
-        return jsonEncode(await serverOfDrive(drive) != null);
-      // The new drive page: which servers it can offer, and moving the drive
-      // it made on this device to the one that was chosen.
-      case 'newDriveServers':
-        return jsonEncode(await newDriveServers());
-      case 'putDriveOnServer':
-        final args = jsonDecode(argsJson) as List;
-        await putDriveOnServer(args[0] as String, args[1] as String);
-        return 'true';
-      case 'copyText':
-        await Clipboard.setData(ClipboardData(
-            text: (jsonDecode(argsJson) as List).first as String));
-        return 'true';
-      default:
-        return AtomicClient.embedCall(method, argsJson);
-    }
-  }
+  Future<String> embedCall(String method, String argsJson) => _mine(() async {
+        switch (method) {
+          // What the page cannot do itself: it knows no server to point a link
+          // at, and its web view may refuse the clipboard.
+          case 'createInviteLink':
+            final args = jsonDecode(argsJson) as List;
+            return jsonEncode(await createInviteLink(
+                target: args[0] as String,
+                drive: args[1] as String,
+                write: args[2] as bool,
+                maxUsages: args[3] as int?));
+          // Whether people reach this drive through a server, or only through
+          // a device that has it open. The Share dialog says which.
+          case 'driveOnServer':
+            final drive = (jsonDecode(argsJson) as List).first as String;
+            return jsonEncode(await serverOfDrive(drive) != null);
+          // The new drive page: which servers it can offer, and moving the drive
+          // it made on this device to the one that was chosen.
+          case 'newDriveServers':
+            return jsonEncode(await newDriveServers());
+          case 'putDriveOnServer':
+            final args = jsonDecode(argsJson) as List;
+            await putDriveOnServer(args[0] as String, args[1] as String);
+            return 'true';
+          case 'copyText':
+            await Clipboard.setData(ClipboardData(
+                text: (jsonDecode(argsJson) as List).first as String));
+            return 'true';
+          default:
+            return AtomicClient.embedCall(method, argsJson);
+        }
+      });
 
   @override
-  Future<AtomicCallGrant?> joinCall(String meeting, String name) async =>
-      (await AccountStore.meetingAccess()).join(meeting, name);
+  Future<AtomicCallGrant?> joinCall(String meeting, String name) => _mine(
+      () async => (await AccountStore.meetingAccess()).join(meeting, name));
 
   @override
   Future<void> renameResource(String subject, String name) =>
-      AtomicClient.setProperty(
-          subject, 'https://atomicdata.dev/properties/name', name);
+      _mine(() => AtomicClient.setProperty(
+          subject, 'https://atomicdata.dev/properties/name', name));
 }
