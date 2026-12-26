@@ -184,6 +184,26 @@ it('presses by label, also what is no button, and the second one of a name', asy
   document.body.onclick = null;
 });
 
+it('waits a moment for a button or a field that is not there yet', async () => {
+  document.body.innerHTML = '<button disabled>Opslaan</button>';
+  const button = document.querySelector('button')!;
+  const saved = vi.fn();
+  button.onclick = saved;
+  const { take } = driver();
+
+  setTimeout(() => (button.disabled = false), 200);
+  expect((await take({ press: 'Opslaan' })).problem).toBeUndefined();
+  expect(saved).toHaveBeenCalledOnce();
+
+  setTimeout(() => document.body.append(document.createElement('input')), 200);
+  expect((await take({ type: 'Oma' })).problem).toBeUndefined();
+  expect(document.querySelector('input')!.value).toBe('Oma');
+
+  const began = Date.now();
+  expect((await take({ press: 'Weg' })).problem).toContain('nothing called');
+  expect(Date.now() - began).toBeLessThan(2500);
+});
+
 it('cannot tell when what it looks for may be drawn on a canvas', async () => {
   document.body.innerHTML = '<canvas></canvas>';
 

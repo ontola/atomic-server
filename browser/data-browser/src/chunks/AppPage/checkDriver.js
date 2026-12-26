@@ -21,6 +21,8 @@ const FIELDS =
   'input:not([type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select, [contenteditable=""], [contenteditable="true"]';
 /** Labels named when there is none like the one asked for. */
 const MOST_LABELS = 25;
+/** How long a step waits for what it needs to appear. */
+const APPEAR_MS = 1500;
 /** A step can skip an hour. */
 const MOST_WAIT_S = 3600;
 /** The keys with a name, and the number old code knows them by. */
@@ -285,6 +287,9 @@ class Cannot extends Error {
   }
 }
 
+/** What the step needs is not there, or not yet: nothing was done. */
+class Missing extends Cannot {}
+
 /**
  * Does one step the way a person would, as far as events made by code go. Says
  * `problem` when it cannot be done, and `note` when there is something to add.
@@ -362,7 +367,7 @@ function stepTaker(settle, wait) {
   function typeInto(text, into) {
     const { element, name, note } = findField(into);
     if (element.matches(':disabled') || element.readOnly)
-      throw new Cannot(`the field "${name}" is there, but it is disabled`);
+      throw new Missing(`the field "${name}" is there, but it is disabled`);
     if (field?.element !== element) leaveField();
     field = { element, name };
     focusEvents(element, 'focus');
@@ -498,7 +503,7 @@ function stepTaker(settle, wait) {
       );
   }
 
-  return async step => {
+  return async function take(step, until = performance.now() + APPEAR_MS) {
     let went = {};
 
     try {
@@ -516,6 +521,12 @@ function stepTaker(settle, wait) {
                   : undefined;
       went = { note };
     } catch (e) {
+      if (e instanceof Missing && performance.now() < until) {
+        await settle();
+
+        return take(step, until);
+      }
+
       // Anything else than `Cannot` is a mistake of this check.
       went = { problem: e.message, unsure: e.unsure ?? true };
     }
@@ -650,7 +661,7 @@ function findPressable(label) {
   if (button) return button;
 
   if (pick(label, buttons))
-    throw new Cannot(`"${label}" is there, but it is disabled`);
+    throw new Missing(`"${label}" is there, but it is disabled`);
 
   const others = [...document.body.querySelectorAll('*')]
     .filter(isShown)
@@ -687,7 +698,7 @@ function findPressable(label) {
   if (other) return other;
 
   const drawn = look().canvas;
-  throw new Cannot(
+  throw new Missing(
     `there is nothing called "${label}". ${listed(
       'What can be pressed:',
       usable.map(each => each.label),
@@ -730,7 +741,7 @@ function findField(into) {
   const found = into === undefined ? undefined : pick(into, all);
   if (found) return { ...found, name: found.names[0] };
 
-  throw new Cannot(
+  throw new Missing(
     `${into === undefined ? 'say with `into` which field' : `there is no field "${into}"`}. ${listed(
       'The fields:',
       all.map(each => each.label),
