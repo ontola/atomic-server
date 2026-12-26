@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Calls in a meeting on a Cloud Server: you join with your account, and the server of the drive confirms your access to the meeting. When joining does not work, the call says why. Recording needs the right to edit the meeting. Calls in drives without a Cloud Server work as before.
 - Signing in with your email: the email now also has a 6-digit code. Type it where you asked for the email and you are signed in there, also when you read the mail on another device. The code works once, for 10 minutes. The link in the email keeps working as before.
 
 - The local database keeps working after a full page load to another address in the desktop app on a Mac, and in other browsers based on WebKit such as Safari. The page you left kept the database file locked, so offline support stayed off until a restart. When you go back to that page, it opens the database again.

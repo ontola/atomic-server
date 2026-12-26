@@ -18887,3 +18887,15 @@ msgstr "This code no longer works. Ask for a new email."
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not sign in with the code. Try again."
 msgstr "Could not sign in with the code. Try again."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Sign in to your account to join this call."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "You have no access to this call. Ask someone who can edit this meeting to add you."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "The call could not be joined. Try again later."

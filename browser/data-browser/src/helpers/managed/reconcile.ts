@@ -3,7 +3,7 @@ import { canonicalizeScheme } from '@tomic/lib';
 import type { DriveConnectionStore } from '../discoverHomeServer';
 import { withDeadline } from '../withDeadline';
 import { isRunningInTauri } from '../tauri';
-import { connectDesktopHome, sharedHost } from './desktopDrive';
+import { connectDesktopHome, lookUpHost } from './desktopDrive';
 import { getManagedApiBase, hasManagedApi } from './api';
 import {
   clearManagedAccountBinding,
@@ -265,7 +265,9 @@ async function resolveHostedDriveOrigin(
     return undefined;
   }
 
-  return sharedHost(api, currentDriveSubject).catch(() => undefined);
+  const host = await lookUpHost(api, currentDriveSubject).catch(() => null);
+
+  return host?.origin;
 }
 
 /** The node this account's own enrollments put the drive on. */

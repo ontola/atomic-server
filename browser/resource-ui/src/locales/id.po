@@ -18867,3 +18867,15 @@ msgstr "Kode ini tidak berlaku lagi. Minta email baru."
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not sign in with the code. Try again."
 msgstr "Tidak dapat masuk dengan kode. Coba lagi."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Masuk ke akun Anda untuk bergabung dengan panggilan ini."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "Anda tidak memiliki akses ke panggilan ini. Minta seseorang yang dapat mengedit rapat ini untuk menambahkan Anda."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "Tidak dapat bergabung dengan panggilan. Coba lagi nanti."

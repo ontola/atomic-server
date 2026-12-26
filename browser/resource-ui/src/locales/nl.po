@@ -18887,3 +18887,15 @@ msgstr "Deze code werkt niet meer. Vraag een nieuwe e-mail aan."
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not sign in with the code. Try again."
 msgstr "Inloggen met de code is niet gelukt. Probeer het opnieuw."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Log in met je account om mee te doen aan dit gesprek."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "Je hebt geen toegang tot dit gesprek. Vraag iemand die deze vergadering kan bewerken om je toe te voegen."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "Deelnemen aan het gesprek is niet gelukt. Probeer het later opnieuw."

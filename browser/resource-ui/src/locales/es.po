@@ -18881,3 +18881,15 @@ msgstr "Este código ya no funciona. Pide un correo nuevo."
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not sign in with the code. Try again."
 msgstr "No se pudo iniciar sesión con el código. Inténtalo de nuevo."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Inicia sesión en tu cuenta para unirte a esta llamada."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "No tienes acceso a esta llamada. Pide a alguien que pueda editar esta reunión que te añada."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "No se pudo entrar en la llamada. Inténtalo de nuevo más tarde."

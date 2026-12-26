@@ -86,11 +86,23 @@ function nodeOrigin(value: unknown, api: string): string | undefined {
   }
 }
 
-// A team member need not own the subscription. The public directory only
-// returns an origin; the node authenticates reads with the current agent.
-// The web sign-in uses it too (`reconcile.ts`).
-export async function sharedHost(api: string, drive: string) {
-  const signal = AbortSignal.timeout(1800);
+const HOST_LOOKUP_MS = 1_800;
+
+/**
+ * The Cloud Server that hosts `drive`, without `origin` when the directory
+ * names one we cannot use; `null` when none does. Throws when that cannot be
+ * found out: what to do then is up to the caller.
+ *
+ * A team member need not own the subscription. The public directory only
+ * returns an origin; the node authenticates reads with the current agent.
+ * The web sign-in uses it too (`reconcile.ts`), and so do calls.
+ */
+export async function lookUpHost(
+  api: string,
+  drive: string,
+  deadlineMs = HOST_LOOKUP_MS,
+): Promise<{ origin?: string } | null> {
+  const signal = AbortSignal.timeout(deadlineMs);
 
   for (const id of [drive, schemeAlias(drive)]) {
     if (!id) break;
@@ -104,8 +116,10 @@ export async function sharedHost(api: string, drive: string) {
     if (response.status === 204) continue;
     if (!response.ok) throw new Error('Could not look up the drive’s host.');
 
-    return nodeOrigin((await response.json()).http_origin, api);
+    return { origin: nodeOrigin((await response.json()).http_origin, api) };
   }
+
+  return null;
 }
 
 const DRIVE_SERVERS_KEY = 'desktopDriveServers';
@@ -951,7 +965,7 @@ function desktopRouter(store: Store) {
         if (isPrivate(key)) return null;
 
         try {
-          const moved = await sharedHost(api, drive);
+          const moved = (await lookUpHost(api, drive))?.origin;
 
           return moved ? { origin: moved, by: 'directory' } : null;
         } catch {
@@ -970,9 +984,9 @@ function desktopRouter(store: Store) {
       // even if the device has not acquired an account session yet. The
       // directory is public. Reads on the returned node are still signed.
       if (account || (signingIn && api)) {
-        const memberHost = await sharedHost(api, drive).catch(() => undefined);
-        if (memberHost && !availableLocally())
-          return { origin: memberHost, by: 'directory' };
+        const memberHost = await lookUpHost(api, drive).catch(() => null);
+        if (memberHost?.origin && !availableLocally())
+          return { origin: memberHost.origin, by: 'directory' };
       }
 
       // Before Vault recovery, only a managed Cloud Server placement

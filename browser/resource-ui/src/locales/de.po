@@ -18884,3 +18884,15 @@ msgstr "Dieser Code funktioniert nicht mehr. Fordere eine neue E-Mail an."
 #: ../data-browser/src/helpers/managed/accountProviders.ts
 msgid "Could not sign in with the code. Try again."
 msgstr "Die Anmeldung mit dem Code ist fehlgeschlagen. Versuche es erneut."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "Sign in to your account to join this call."
+msgstr "Melde dich mit deinem Konto an, um an diesem Anruf teilzunehmen."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "You have no access to this call. Ask someone who can edit this meeting to add you."
+msgstr "Du hast keinen Zugriff auf diesen Anruf. Bitte jemanden, der dieses Meeting bearbeiten kann, dich hinzuzufügen."
+
+#: ../data-browser/src/chunks/Conference/ConferenceRoom.tsx
+msgid "The call could not be joined. Try again later."
+msgstr "Die Teilnahme am Anruf ist fehlgeschlagen. Versuche es später erneut."
