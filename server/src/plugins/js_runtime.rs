@@ -285,7 +285,15 @@ impl JsRuntime {
             // A trap is a plugin that ran out of fuel or memory, which is a
             // problem to report rather than an error to propagate: the run
             // failed, the server did not.
-            Err(e) => Ok(Err(format!("the plugin was stopped: {e}"))),
+            Err(e) => Ok(Err(match e.downcast_ref::<wasmtime::Trap>() {
+                Some(wasmtime::Trap::OutOfFuel) => {
+                    "the plugin was stopped: it kept computing for too long. Look for an endless loop."
+                        .to_string()
+                }
+                // Not `e` itself, which is a backtrace of the engine's own
+                // functions and says nothing about the plugin.
+                _ => format!("the plugin was stopped: {}", e.root_cause()),
+            })),
         }
     }
 }
@@ -888,7 +896,8 @@ mod tests {
             .unwrap()
             .expect_err("stopped");
 
-        assert!(error.contains("stopped"), "{error}");
+        assert!(error.contains("endless loop"), "{error}");
+        assert!(!error.contains("backtrace"), "{error}");
     }
 
     /// A run yields while it computes, so a deadline can end it and the
