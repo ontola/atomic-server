@@ -52,6 +52,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When such a script calls a tool the wrong way, the assistant is told which tool and how to call it.
 - When this browser and your account have a different identity, **Use the account identity** opens it at once if this browser keeps that account, instead of asking you to sign in.
 - My tasks: the first task in a drive is saved before the rest of its new table is made, so closing the app right after typing no longer loses it.
+- In the native app, an app that is not complete on the device opens again: its missing parts are asked of the drive's server. When they can't be found, the page says why instead of "This app has no entry point", and has a **Retry** button.
 
 ## [v0.42.5] - 2026-12-26
 

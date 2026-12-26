@@ -843,6 +843,7 @@ msgstr "Create account and accept"
 msgid "I already have an account"
 msgstr "I already have an account"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -18831,3 +18832,23 @@ msgstr "No server hosts this drive, so this website cannot be published. You can
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
 msgstr "Publishing websites is not turned on for this server. You can still edit and preview this website."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "This app isn't complete on this device yet"

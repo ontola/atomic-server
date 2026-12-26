@@ -23,6 +23,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Desktop app: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. See the [browser changelog](browser/CHANGELOG.md).
 - Flutter app: the first task in a new drive shows up much sooner, and is no longer lost when you close the app right after typing it.
 - Desktop and Flutter apps: signing in on a device keeps the history of your profile, and right after Get started your profile is no longer refused once before it is saved.
+- Flutter app: an app such as Atomic Education opens again on a phone that holds only part of its drive. It said "This app has no entry point". What is missing is now looked up on the server of the drive, and when that fails, the page says why and has a **Retry** button.
 
 ## [v0.42.5] - 2026-12-26
 

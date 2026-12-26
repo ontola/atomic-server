@@ -843,6 +843,7 @@ msgstr "Buat akun dan terima"
 msgid "I already have an account"
 msgstr "Saya sudah memiliki akun"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -18811,3 +18812,23 @@ msgstr "Tidak ada server yang menampung drive ini, jadi situs web ini tidak dapa
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
 msgstr "Penerbitan situs web tidak diaktifkan di server ini. Anda tetap dapat mengedit situs web ini dan melihat pratinjaunya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan servernya tidak dapat dijangkau. Coba lagi setelah Anda terhubung."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan akun ini tidak dapat membacanya. Minta pemiliknya membagikannya kepada Anda."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan tidak dapat ditemukan. Mungkin sudah dihapus."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Aplikasi ini belum lengkap di perangkat ini"

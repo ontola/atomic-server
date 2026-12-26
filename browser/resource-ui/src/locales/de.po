@@ -843,6 +843,7 @@ msgstr "Konto erstellen und annehmen"
 msgid "I already have an account"
 msgstr "Ich habe bereits ein Konto"
 
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/useTaskCompletion.tsx
 #: ../data-browser/src/components/PanelPage/PanelFailures.tsx
 #: ../data-browser/src/views/DriveUnavailable.tsx
@@ -18828,3 +18829,23 @@ msgstr "Kein Server hostet dieses Laufwerk, daher kann diese Website nicht verö
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
 msgstr "Das Veröffentlichen von Websites ist auf diesem Server nicht eingeschaltet. Du kannst diese Website weiterhin bearbeiten und in der Vorschau ansehen."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert, und ihr Server ist nicht erreichbar. Versuche es erneut, sobald du verbunden bist."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert, und ihr Laufwerk hat keinen Server, der gefragt werden kann. Ein anderes Gerät muss ihn noch synchronisieren."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert, und dieses Konto kann ihn nicht lesen. Bitte um Freigabe."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Ein Teil dieser App ist nicht auf diesem Gerät gespeichert und wurde nicht gefunden. Möglicherweise wurde er gelöscht."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Diese App ist noch nicht vollständig auf diesem Gerät"
