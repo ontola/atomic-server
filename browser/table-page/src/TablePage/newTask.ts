@@ -9,7 +9,10 @@ import {
   type TaskScheduleDraft,
   scheduleValues,
 } from '@tomic/react';
-import { buildTableFromSpec } from './createTableFromSpec.js';
+import {
+  buildTableFromSpec,
+  buildViewPropVals,
+} from './createTableFromSpec.js';
 import { attachPropertiesToClass } from './Kanban/createSelectProperty.js';
 import { withTableRowDefaults } from './rowDefaults.js';
 import { tableTemplate } from './tableTemplates.js';
@@ -159,6 +162,27 @@ function createTableWithTask(store: Store, opts: NewTask): Promise<string> {
       reject(error);
     });
   });
+}
+
+/**
+ * The new task table for a device that makes it itself: its names in the
+ * person's language, and the template's views. The device's table has only the
+ * shared columns, so not Estimate, nor its total.
+ */
+export function newTaskTable() {
+  const { title, rowName, spec } = tableTemplate('project-tasks')!;
+  const { status, assignees, dueDate } = taskSchema.properties;
+
+  return {
+    name: title,
+    row: rowName,
+    views: spec!.views!.map(({ aggregates: _, ...view }) =>
+      buildViewPropVals(
+        { ...view, breakdownColumn: undefined },
+        { status, assignees, 'due-date': dueDate },
+      ),
+    ),
+  };
 }
 
 async function createRow(

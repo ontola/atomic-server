@@ -8,7 +8,10 @@ import {
   type Store,
   type TaskScheduleDraft,
 } from '@tomic/react';
-import { createAssignedTask } from '@tomic/table-page/TablePage/newTask';
+import {
+  createAssignedTask,
+  newTaskTable,
+} from '@tomic/table-page/TablePage/newTask';
 import { useSettings } from '../helpers/AppSettings';
 import { constructOpenURL } from '../helpers/navigation';
 import { addToOntology, driveOntology } from './useAddToOntology';
@@ -52,6 +55,7 @@ export async function addTaskOnDevice(
     name,
     randomUUID(),
     scheduleValues(schedule),
+    newTaskTable(),
   );
   if (!row) return;
 

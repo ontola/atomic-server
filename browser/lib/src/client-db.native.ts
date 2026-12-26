@@ -341,12 +341,19 @@ export class NativeClientDb {
     title: string,
     id: string,
     schedule: Record<string, unknown>,
+    newTable: {
+      name: string;
+      row: string;
+      /** The values of each view, by property; the first is the default. */
+      views: Record<string, unknown>[];
+    },
   ): Promise<string | null> {
     return (await this.channel.call('addTask', [
       drive,
       title,
       id,
       schedule,
+      newTable,
     ])) as string | null;
   }
 

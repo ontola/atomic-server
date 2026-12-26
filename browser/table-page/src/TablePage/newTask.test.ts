@@ -12,11 +12,15 @@ vi.mock('@tomic/resource-ui/components/Tag/tagColours', () => ({
   tagColours: ['blue', 'red', 'green'],
 }));
 
-vi.mock('./createTableFromSpec.js', () => ({ buildTableFromSpec: vi.fn() }));
+vi.mock('./createTableFromSpec.js', async original => ({
+  ...(await original<typeof import('./createTableFromSpec.js')>()),
+  buildTableFromSpec: vi.fn(),
+}));
 
 const { buildTableFromSpec } = await import('./createTableFromSpec.js');
 const {
   createAssignedTask,
+  newTaskTable,
   pickTaskTable,
   ONBOARDING_BOARD_ID,
   WELCOME_TASKS_ID,
@@ -65,6 +69,23 @@ describe('pickTaskTable', () => {
       pickTaskTable([{ table: 'plain', rowClass: 'a', properties: [] }]),
     ).toBeUndefined();
   });
+});
+
+it('gives a device the views of the template, on shared columns only', () => {
+  const { name, viewKind, viewGroupBy, viewSortBy, viewAggregates } = {
+    ...core.properties,
+    ...dataBrowser.properties,
+  };
+  const { views } = newTaskTable();
+  expect(views.map(view => [view[name], view[viewKind]])).toEqual([
+    ['Board', 'kanban'],
+    ['Assigned to me', 'table'],
+    ['Schedule', 'calendar'],
+    ['All tasks', 'table'],
+  ]);
+  expect(views[0][viewGroupBy]).toBe(status);
+  expect(views[3][viewSortBy]).toBe(taskSchema.properties.dueDate);
+  expect(views[3]).not.toHaveProperty([viewAggregates]);
 });
 
 describe('createAssignedTask', () => {

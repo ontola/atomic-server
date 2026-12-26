@@ -722,8 +722,8 @@ impl EmbedHost {
                 InBackground(self.pusher.clone()).push(&response).await;
                 Json::Null
             }
-            // `addTask(drive, title, id, schedule)`: a new task for this agent,
-            // with a task table when the drive has none. One call, because the
+            // `addTask(drive, title, id, schedule, new table)`: a new task for
+            // this agent, with a task table when the drive has none. One call, because the
             // page needs many seconds on a phone to make a table step by step,
             // and what is not saved is lost when the app closes. Answers the
             // new row, or null when `id` was added before.
@@ -736,6 +736,12 @@ impl EmbedHost {
                     drive: str_arg(&args, 0)?,
                     schedule: super::tasks::schedule_values(args.get(3).unwrap_or(&Json::Null))
                         .map_err(err)?,
+                    new_table: match args.get(4) {
+                        Some(table) => {
+                            serde_json::from_value(table.clone()).map_err(|e| e.to_string())?
+                        }
+                        None => Default::default(),
+                    },
                 };
                 let pusher = InBackground(self.pusher.clone());
                 json!(super::tasks::add_to_drive(&self.node, &pusher, task, now)
@@ -1559,7 +1565,17 @@ mod tests {
         let d = Device::new().await;
         let h = host(&d);
         let due = "https://atomicdata.dev/task/v1/due-date";
-        let args = json!([d.drive, "Call Jan", "one", { due: "2027-01-21" }]);
+        let (kind, group_by) = (
+            "https://atomicdata.dev/properties/view-kind",
+            "https://atomicdata.dev/properties/view-group-by",
+        );
+        let filters = "https://atomicdata.dev/properties/view-filters";
+        let mine = json!([{ "property": due, "operator": "eq", "value": "x" }]);
+        let new_table = json!({ "name": "Projecttaken", "row": "Taak", "views": [
+            { urls::NAME: "Bord", kind: "kanban", group_by: due },
+            { urls::NAME: "Mijn", kind: "table", filters: mine },
+        ]});
+        let args = json!([d.drive, "Call Jan", "one", { due: "2027-01-21" }, new_table]);
         let row = ask(&h, "addTask", args.clone()).await;
         let row = d
             .store
@@ -1569,6 +1585,23 @@ mod tests {
         assert_eq!(row.get(urls::NAME).unwrap().to_string(), "Call Jan");
         assert_eq!(row.get(due).unwrap().to_string(), "2027-01-21");
         assert_eq!(ask(&h, "addTask", args).await, Json::Null);
+
+        let read = |subject: String| {
+            let store = d.store.clone();
+            async move { store.get_resource(&subject.as_str().into()).await.unwrap() }
+        };
+        let text = |r: &Resource, p: &str| r.get(p).unwrap().to_string();
+        let table = read(text(&row, urls::PARENT)).await;
+        assert_eq!(text(&table, urls::NAME), "Projecttaken");
+        let class = read(text(&table, urls::CLASSTYPE_PROP)).await;
+        assert_eq!(text(&class, urls::SHORTNAME), "taak");
+        let views = table.get_subjects(urls::TABLE_VIEWS);
+        assert_eq!(views.len(), 2);
+        assert_eq!(text(&table, urls::TABLE_DEFAULT_VIEW), views[0]);
+        let board = read(views[0].clone()).await;
+        assert_eq!(text(&board, kind), "kanban");
+        assert_eq!(text(&board, group_by), due);
+        assert!(read(views[1].clone()).await.get(filters).is_ok());
     }
 
     /// A table's rows, listed the way the page's `useTableData` does: children

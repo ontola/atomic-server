@@ -23,7 +23,13 @@ describe('addTaskOnDevice', () => {
     ).toBe('row');
     expect(call.mock.calls[0]).toEqual([
       'addTask',
-      ['drive', 'Call Jan', expect.any(String), { [dueDate]: '2027-01-21' }],
+      [
+        'drive',
+        'Call Jan',
+        expect.any(String),
+        { [dueDate]: '2027-01-21' },
+        expect.objectContaining({ name: 'Project tasks', row: 'Task' }),
+      ],
     ]);
     expect(store.applyIncoming).toHaveBeenCalledWith(
       expect.objectContaining({ subject: 'row', forceNotify: true }),

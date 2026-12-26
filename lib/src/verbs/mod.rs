@@ -47,7 +47,7 @@ pub use read::{
 pub use tasks::{tasks, TaskFilter, TaskList, TasksOpts};
 pub use write::{
     create, destroy, expects, fetch, json_value, pairs, parse_value, property_value, remove,
-    row_defaults, set, share, subject_arg, CreateOpts, ShareOpts, ROW_DEFAULTS,
+    row_defaults, set, share, subject_arg, typed_values, CreateOpts, ShareOpts, ROW_DEFAULTS,
 };
 
 /// Where the verbs read and write.

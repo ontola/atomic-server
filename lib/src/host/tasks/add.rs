@@ -10,7 +10,7 @@ use crate::{
     agents::{Agent, ForAgent},
     host::{onboarding::BOARD_ID, save_and_push},
     urls,
-    verbs::{row_defaults, LocalStore, ROW_DEFAULTS},
+    verbs::{row_defaults, typed_values, LocalStore, ROW_DEFAULTS},
 };
 use serde_json::json;
 
@@ -53,6 +53,7 @@ pub async fn add_task(
         at,
         drive: &drive,
         schedule: Vec::new(),
+        new_table: NewTable::default(),
     };
     Ok(add_to_drive(node, pusher, new, clock.now).await?.is_some())
 }
@@ -65,6 +66,29 @@ pub struct NewTask<'a> {
     pub at: i64,
     pub drive: &'a str,
     pub schedule: Vec<(String, Option<Value>)>,
+    pub new_table: NewTable,
+}
+
+/// What a new task table is called and which views it gets: the page knows the
+/// person's language and the template. Without it, a plain table in English.
+#[derive(serde::Deserialize)]
+pub struct NewTable {
+    pub name: String,
+    /// What one row is, which names the class.
+    pub row: String,
+    /// The values of each view, by property. The first is the default view.
+    #[serde(default)]
+    pub views: Vec<serde_json::Value>,
+}
+
+impl Default for NewTable {
+    fn default() -> Self {
+        Self {
+            name: "Tasks".into(),
+            row: "Task".into(),
+            views: Vec::new(),
+        }
+    }
 }
 
 /// The schedule the web gives a new task (`scheduleValues` in
@@ -100,6 +124,7 @@ pub async fn add_to_drive(
         at,
         drive,
         schedule,
+        new_table,
     } = task;
     let _one_at_a_time = ADDING.lock().await;
     let store = node.db();
@@ -117,7 +142,7 @@ pub async fn add_to_drive(
     }
     let table = match task_table(store, drive, now - at < DAY_MS).await? {
         Some(table) => table,
-        None => create_task_table(node, pusher, &agent, drive).await?,
+        None => create_task_table(node, pusher, &agent, drive, new_table).await?,
     };
 
     // Never fetched: what is not on this device is left out.
@@ -280,21 +305,25 @@ async fn task_table(store: &Db, drive: &str, wait: bool) -> AtomicResult<Option<
 }
 
 /// A plain table with the shared task columns of the web's "Project tasks"
-/// template. Its views are left out: the web app shows a table without any.
+/// template, except Estimate, which is the web's own.
 async fn create_task_table(
     node: &AtomicNode,
     pusher: &dyn LocalWritePusher,
     agent: &Agent,
     drive: &str,
+    new: NewTable,
 ) -> AtomicResult<Resource> {
     let string = |s: &str| Value::String(s.into());
     let columns = [urls::NAME, STATUS, DUE_DATE, ASSIGNEES, BODY];
     let mut class = child_builder(drive, urls::CLASS);
-    class.set(urls::SHORTNAME.into(), Value::Slug("task".into()));
-    class.set(urls::NAME.into(), string("Task"));
+    class.set(
+        urls::SHORTNAME.into(),
+        Value::Slug(crate::schema::json_schema::slugify(&new.row).unwrap_or("task".into())),
+    );
+    class.set(urls::NAME.into(), string(&new.row));
     class.set(
         urls::DESCRIPTION.into(),
-        Value::Markdown("Represents a row in the Tasks table".into()),
+        Value::Markdown(format!("Represents a row in the {} table", new.name)),
     );
     class.set(
         urls::RECOMMENDS.into(),
@@ -305,11 +334,29 @@ async fn create_task_table(
     let class = create_and_push(node, pusher, agent, class).await?;
 
     let mut table = child_builder(drive, urls::TABLE);
-    table.set(urls::NAME.into(), string("Tasks"));
+    table.set(urls::NAME.into(), string(&new.name));
     table.set(urls::CLASSTYPE_PROP.into(), Value::AtomicUrl(class.into()));
     table.set(ROW_DEFAULTS.into(), Value::Json(json!({ STATUS: [TODO] })));
     let table = create_and_push(node, pusher, agent, table).await?;
-    node.db().get_resource(&table.as_str().into()).await
+
+    let local = LocalStore(node.db(), ForAgent::Sudo);
+    let mut views = Vec::new();
+    for values in new.views {
+        let mut view = child_builder(&table, urls::VIEW);
+        for (property, value) in typed_values(&local, values).await {
+            view.set(property, value);
+        }
+        views.push(create_and_push(node, pusher, agent, view).await?);
+    }
+    let mut table = node.db().get_resource(&table.as_str().into()).await?;
+    if let Some(first) = views.first() {
+        let first = Value::AtomicUrl(first.as_str().into());
+        table.set_unsafe(urls::TABLE_DEFAULT_VIEW.into(), first)?;
+        let views = views.into_iter().map(Into::into).collect();
+        table.set_unsafe(urls::TABLE_VIEWS.into(), Value::ResourceArray(views))?;
+        save_and_push(node, pusher, &mut table).await?;
+    }
+    Ok(table)
 }
 
 #[cfg(test)]
@@ -551,6 +598,7 @@ mod tests {
                 at: NOW,
                 drive: &work,
                 schedule: schedule_values(&schedule).unwrap(),
+                new_table: NewTable::default(),
             };
             let row = add_to_drive(&d.node, &NoPush, task(), NOW).await.unwrap();
             let row = read(&d, &row.unwrap()).await;
