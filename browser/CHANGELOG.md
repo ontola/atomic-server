@@ -101,6 +101,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - When this browser and your account have a different identity, **Use the account identity** opens it at once if this browser keeps that account, instead of asking you to sign in.
 - My tasks: the first task in a drive is saved before the rest of its new table is made, so closing the app right after typing no longer loses it.
 - In the native app, an app that is not complete on the device opens again: its missing parts are asked of the drive's server. When they can't be found, the page says why instead of "This app has no entry point", and has a **Retry** button.
+- The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
 
 ## [v0.42.5] - 2026-12-26
 

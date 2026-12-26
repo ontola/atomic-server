@@ -602,6 +602,7 @@ class HostedAi {
       ...system,
       for (final e in recent) ..._wire(e),
     ];
+    _tellTime(messages, DateTime.now());
     var defs = tools.isEmpty ? null : [for (final t in tools) t.definition];
     debugPrint('[ai] sending ${messages.length} messages '
         '(${recent.length} of ${history.length} of the chat, '
@@ -957,6 +958,41 @@ class HostedAi {
       out.add({'role': 'assistant', 'content': text.toString()});
     }
     return out;
+  }
+
+  /// Tells the model [now], in the person's own time zone, at the end of the
+  /// latest user message. Not in the system prompt: providers cache a request
+  /// from its start up to the first difference, and the web app's prompt is
+  /// kept between answers. The web chat does the same (`currentTime.ts`).
+  static void _tellTime(List<Map<String, dynamic>> messages, DateTime now) {
+    final at = messages.lastIndexWhere((m) => m['role'] == 'user');
+    if (at < 0) return;
+    const days = [
+      'Monday',
+      'Tuesday',
+      'Wednesday',
+      'Thursday',
+      'Friday',
+      'Saturday',
+      'Sunday',
+    ];
+    String two(int n) => '$n'.padLeft(2, '0');
+    final offset = now.timeZoneOffset;
+    final minutes = offset.inMinutes.abs();
+    final note = '[Added by the app: it is now ${days[now.weekday - 1]} '
+        '${now.year}-${two(now.month)}-${two(now.day)} '
+        '${two(now.hour)}:${two(now.minute)}, UTC${offset.isNegative ? '-' : '+'}'
+        '${two(minutes ~/ 60)}:${two(minutes % 60)}.]';
+    final content = messages[at]['content'];
+    messages[at] = {
+      'role': 'user',
+      'content': content is List
+          ? [
+              ...content,
+              {'type': 'text', 'text': note},
+            ]
+          : '$content\n\n$note',
+    };
   }
 
   /// The AI of the account whose saved session is [session] (as
