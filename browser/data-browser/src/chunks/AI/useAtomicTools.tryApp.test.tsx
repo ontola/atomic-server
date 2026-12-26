@@ -7,6 +7,7 @@ import { Store, StoreContext } from '@tomic/react';
 
 const report = vi.hoisted(() => ({ tried: 'failed', next: 'Fix it.' }));
 const order = vi.hoisted(() => [] as string[]);
+const signals = vi.hoisted(() => [] as unknown[]);
 
 vi.mock('@tomic/lib', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/lib')>()),
@@ -38,8 +39,9 @@ vi.mock('@chunks/AppPage/AppVerifierContext', () => ({
 
       return { verdict: 'broken', message: 'oeps' };
     },
-    tryApp: async () => {
+    tryApp: async (...given: unknown[]) => {
       order.push('tried');
+      signals.push(given[3]);
 
       return report;
     },
@@ -59,17 +61,23 @@ it('says that trying the same code again does not help, until it changes', async
     },
   );
 
+  const abortSignal = new AbortController().signal;
   const call = (name: 'try_app' | 'update_app', input: object) =>
     (
       result.current.tools.write[name] as unknown as {
         execute: (a: object, b: object) => Promise<{ next?: string }>;
       }
-    ).execute({ app: 'atomic:app', ...input }, { toolCallId: 't' });
+    ).execute(
+      { app: 'atomic:app', ...input },
+      { toolCallId: 't', abortSignal },
+    );
   const attempt = async () => (await call(TOOL_NAMES.TRY_APP, {})).next;
 
   for (let i = 0; i < 4; i++) expect(await attempt()).toBe('Fix it.');
   expect(await attempt()).toMatch(/^This is failed try 5 of the same code/);
   expect(await attempt()).toMatch(/try 6/);
+  // Stop in the chat stops the try too.
+  expect(signals).toEqual(Array(6).fill(abortSignal));
 
   // In one turn: first the check of the new code, then the try.
   order.length = 0;

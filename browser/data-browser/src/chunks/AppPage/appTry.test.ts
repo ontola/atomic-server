@@ -34,6 +34,7 @@ function trying(
   app: (step: TryStep, say: (data: object) => void) => Answer,
   open: (say: (data: object) => void, times: number) => void = say =>
     say({ type: '__atomic_plugin_rendered', children: 1 }),
+  signal?: AbortSignal,
 ) {
   const frames: FrameCheck[] = [];
   /** All that the host said, as the frame gets it. */
@@ -67,7 +68,7 @@ function trying(
           : session) as never,
       );
     open(say, frames.length);
-  }).run();
+  }).run(signal);
 
   return { run, frames, heard };
 }
@@ -182,6 +183,107 @@ describe('AppTry', () => {
         subject: 'atomic:games',
       }),
     );
+  });
+
+  it('does not take an old message for what the app shows after it', async () => {
+    const { run } = trying(
+      [{ press: 'Bewaar' }, { reopen: true }, { see: 'Oma' }],
+      (step, say) => {
+        if (step.press)
+          say({ __atomic: true, id: 1, op: 'toast', text: 'Oma bewaard' });
+
+        return { text: 'Geen gasten' };
+      },
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(await run).toMatchObject({
+      tried: 'failed',
+      steps: expect.arrayContaining([
+        '3. see "Oma": NOT there. The app shows: Geen gasten',
+      ]),
+    });
+  });
+
+  it.each([
+    [{ see: '12 graden' }, { text: 'Laden' }],
+    [{ press: 'Details' }, { problem: 'there is nothing called "Details"' }],
+  ])(
+    'does not blame the app when the check had no answer for it (%o)',
+    async (step, answer) => {
+      const { run } = trying([step], (taken, say) => {
+        if (!Object.keys(taken).length)
+          say({ __atomic: true, id: 1, op: 'proxyFetch' });
+
+        return answer;
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(await run).toMatchObject({ tried: 'unknown' });
+    },
+  );
+
+  it('stops when the app does not answer while it looks for a text', async () => {
+    let asked = 0;
+    const { run } = trying([{ see: 'Klaar' }, { press: 'Verder' }], () =>
+      ++asked === 1 ? { text: 'Bezig' } : undefined,
+    );
+    await vi.advanceTimersByTimeAsync(9000);
+
+    expect(await run).toMatchObject({
+      tried: 'unknown',
+      steps: [
+        '1. see "Klaar": could not tell, the app did not answer for 8 seconds',
+        'Stopped here: 1 more not tried.',
+      ],
+      shows: 'Bezig',
+    });
+    expect(asked).toBe(2);
+  });
+
+  it('stops after two minutes, or when the person does', async () => {
+    const steps = Array.from({ length: 40 }, () => ({ see: 'Klaar' }));
+    const app = () => ({ text: 'Bezig' });
+    const long = trying(steps, app);
+    await vi.advanceTimersByTimeAsync(121_000);
+    const { steps: taken } = await long.run;
+    expect(taken.at(-2)).toContain('stopped, as it may take 2 minutes');
+    expect(taken.at(-1)).toMatch(/^Stopped here: \d+ more not tried/);
+
+    const person = new AbortController();
+    const stopped = trying(steps, app, undefined, person.signal);
+    await vi.advanceTimersByTimeAsync(1000);
+    person.abort();
+    await vi.advanceTimersByTimeAsync(300);
+    expect((await stopped.run).steps).toHaveLength(2);
+
+    const { run, frames } = trying(steps, app, undefined, person.signal);
+    await run;
+    expect(frames).toEqual([]);
+  });
+
+  it('says once what the app logs at every step, and not without end', async () => {
+    const steps = Array.from({ length: 40 }, () => ({ press: 'Verder' }));
+    const same = trying(steps, (_, say) => {
+      say({ type: '__atomic_plugin_console', message: 'traag' });
+
+      return {};
+    });
+    expect((await same.run).steps).toHaveLength(41);
+
+    let n = 0;
+    const other = trying(steps, (_, say) => {
+      say({
+        type: '__atomic_plugin_console',
+        message: `${++n} ${'traag '.repeat(200)}`,
+      });
+
+      return {};
+    });
+    const report = await other.run;
+    expect(report.steps.join('\n').length).toBeLessThan(9000);
+    expect(report.steps.join('\n')).toContain('left out from here on');
+    expect(report.steps.at(-1)).toBe('40. press "Verder": done');
   });
 
   it('stops at what cannot be done, and says what the app threw', async () => {

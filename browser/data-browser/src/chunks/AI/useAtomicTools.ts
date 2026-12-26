@@ -1373,12 +1373,12 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
             )
             .describe('In order, one action each, at most 40.'),
         }),
-        execute: async ({ app: reference, steps }) => {
+        execute: async ({ app: reference, steps }, { abortSignal }) => {
           try {
             await writing.current;
 
             const app = expandSubject(reference);
-            const report = await tryApp(app, drive, steps);
+            const report = await tryApp(app, drive, steps, abortSignal);
             if (report.tried === 'ok') failedTries.current.delete(app);
             if (report.tried !== 'failed') return { ...report };
 

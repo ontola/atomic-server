@@ -24,7 +24,12 @@ interface AppVerifierValue {
   /** Opens an app out of sight and reports how it went. */
   verifyApp: (app: string, drive: string) => Promise<AppVerdict>;
   /** Takes steps in an app, the same way, and reports what came of them. */
-  tryApp: (app: string, drive: string, steps: TryStep[]) => Promise<TryReport>;
+  tryApp: (
+    app: string,
+    drive: string,
+    steps: TryStep[],
+    signal?: AbortSignal,
+  ) => Promise<TryReport>;
 }
 
 const AppVerifierContext = createContext<AppVerifierValue>({
@@ -110,14 +115,17 @@ export function AppVerifierProvider({
   );
 
   const tryApp = useCallback(
-    async (app: string, drive: string, steps: TryStep[]) => {
+    async (
+      app: string,
+      drive: string,
+      steps: TryStep[],
+      signal?: AbortSignal,
+    ) => {
       const { AppTry } = await import('./appTry');
 
-      return inTurn(app, drive, async (known, show) => {
-        const trying = new AppTry(known, steps, show);
-
-        return trying.run().finally(() => trying.close());
-      });
+      return inTurn(app, drive, (known, show) =>
+        new AppTry(known, steps, show).run(signal),
+      );
     },
     [inTurn],
   );

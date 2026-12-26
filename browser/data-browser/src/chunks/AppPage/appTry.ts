@@ -58,9 +58,13 @@ const STEP_MS = 8000;
 /** How long a text may take to appear: an app has timers and saves things. */
 const SEE_MS = 4000;
 const LOOK_MS = 250;
+/** How long all of it may take: the next check waits for this one. */
+const MOST_MS = 120_000;
 
 const SHOWS_CHARS = 1000;
 const NOTE_CHARS = 700;
+/** Of all that the app logged, threw and told together. */
+const HAPPENED_CHARS = 6000;
 /** How often the text is given again for a `see` that failed. */
 const MOST_LOOKS = 3;
 const MOST_ROWS = 4;
@@ -84,14 +88,21 @@ export class AppTry extends CheckedFrame {
   private frame: FrameCheck | undefined;
   private openings = 0;
   private opened: ((problem?: TryProblem) => void) | undefined;
-  private answered: ((stepped: Stepped | undefined) => void) | undefined;
+  private answered: ((stepped?: Stepped) => void) | undefined;
   /** What happened during the step that is being taken. */
   private threwNow: string[] = [];
   private asides: string[] = [];
-  /** What it told the person outside its own screen, such as in a toast. */
+  private happenedChars = 0;
+  /** What it logged so far, each once. */
+  private logged = new Set<string>();
+  /** What it told the person outside its own screen, such as in a toast, since
+   *  the last thing that was done. */
   private told: string[] = [];
   private couldNotTell = new Set<string>();
   private isWrong = false;
+  private looks = 0;
+  /** Out of time, or nobody waits for it any more. */
+  private stopped = false;
 
   public constructor(
     private known: CheckedApp,
@@ -102,20 +113,48 @@ export class AppTry extends CheckedFrame {
     super(known);
   }
 
-  public async run(): Promise<TryReport> {
-    const steps = this.steps.flatMap((given, nth) =>
-      inOrder(given).map(step => ({ step, nth })),
-    );
+  /** `signal`: the person pressed Stop. */
+  public async run(signal?: AbortSignal): Promise<TryReport> {
     const mistake = mistakeIn(this.steps);
     if (mistake) return { tried: 'unknown', steps: [], error: mistake };
 
+    const stop = () => {
+      this.stopped = true;
+      this.answered?.();
+      this.opened?.(TOO_LATE);
+    };
+
+    const timer = setTimeout(stop, MOST_MS);
+    signal?.addEventListener('abort', stop);
+    if (signal?.aborted) stop();
+
+    try {
+      return await this.takeSteps();
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', stop);
+      // From here on no frame is heard.
+      this.frame = undefined;
+    }
+  }
+
+  private async takeSteps(): Promise<TryReport> {
     const problem = await this.open();
     if (problem) return problemOpening(problem, 'The app does not open: ');
 
+    const steps = this.steps.flatMap((given, nth) =>
+      inOrder(given).map(step => ({ step, nth })),
+    );
     const done: string[] = [];
     let last = await this.ask({});
-    let looks = 0;
     this.sayWhatHappened(done);
+
+    if (!last) {
+      this.couldNotTell.add('Anything after it opened.');
+      done.push(`Nothing was tried: ${this.silence()}.`);
+
+      return this.report(done, last);
+    }
 
     for (const [i, { step, nth }] of steps.entries()) {
       // As the model counts them: typing and Enter in one is one step.
@@ -127,73 +166,101 @@ export class AppTry extends CheckedFrame {
         break;
       }
 
-      this.threwNow = [];
-      this.asides = [];
-      const say = (text: string) =>
-        done.push(`${i + 1}. ${nameOf(step)}: ${text}`);
+      const { said, now, stop } = await this.take(step, last);
+      done.push(`${i + 1}. ${nameOf(step)}: ${said}`);
+      this.sayWhatHappened(done);
+      // Without an answer, what it showed before says something too.
+      last = now ?? (step.reopen ? undefined : last);
 
-      if (step.see !== undefined) {
-        const { seen, now } = await this.see(step.see, last);
-        last = now ?? last;
-
-        if (seen) say(seen);
-        else if (now?.canvas) {
-          say('could not tell, as the check cannot read a canvas');
-          this.couldNotTell.add('What is drawn on a canvas.');
-        } else {
-          this.isWrong = true;
-          say(
-            looks++ < MOST_LOOKS
-              ? `NOT there. The app shows: ${brief(now?.text, NOTE_CHARS) || 'no text'}`
-              : 'NOT there',
-          );
-        }
-
-        this.sayWhatHappened(done);
-        continue;
-      }
-
-      let went: Stepped | undefined;
-
-      if (step.reopen) {
-        const again = await this.open();
-
-        if (again) {
-          say(`the app does not open again: ${again.message}`);
-          if (again.certain) this.isWrong = true;
-          else this.couldNotTell.add('Why it did not open again.');
-          done.push(...leftOut(steps.length - i - 1));
-          last = undefined;
-          break;
-        }
-
-        went = await this.ask({});
-      } else went = await this.ask(step);
-
-      if (!went || went.problem) {
-        say(
-          `not done, ${went?.problem ?? 'the app did not answer for 8 seconds'}`,
-        );
-        if (went && !went.unsure) this.isWrong = true;
-        else this.couldNotTell.add('A step this check could not do.');
-        this.sayWhatHappened(done);
+      if (stop) {
         done.push(...leftOut(steps.length - i - 1));
-        // It may not have answered. What it showed before says something too.
-        last = went ?? last;
         break;
       }
-
-      say(went.note ? `done (${went.note})` : 'done');
-      this.sayWhatHappened(done);
-      last = went;
     }
 
     return this.report(done, last);
   }
 
-  /** Ends it: from here on no frame is heard. */
-  public close(): void {
-    this.frame = undefined;
+  /** `stop`: what comes after it would say nothing. */
+  private async take(
+    step: TryStep,
+    last: Stepped | undefined,
+  ): Promise<{ said: string; now?: Stepped; stop?: boolean }> {
+    if (step.see !== undefined) return this.lookFor(step.see, last);
+    this.told = [];
+
+    if (step.reopen) {
+      const problem = await this.open();
+
+      if (problem) {
+        this.blames(problem.certain, 'Why it did not open again.');
+
+        return {
+          said: `the app does not open again: ${problem.message}`,
+          stop: true,
+        };
+      }
+    }
+
+    const now = await this.ask(step.reopen ? {} : step);
+    if (now && !now.problem)
+      return { said: now.note ? `done (${now.note})` : 'done', now };
+
+    this.blames(
+      now && !now.unsure && !this.host.limited(),
+      'A step this check could not do.',
+    );
+
+    return {
+      said: `not done, ${now?.problem ?? this.silence()}`,
+      now,
+      stop: true,
+    };
+  }
+
+  private async lookFor(wanted: string, last: Stepped | undefined) {
+    const { seen, now } = await this.see(wanted, last);
+    if (seen) return { said: seen, now };
+
+    if (!now) {
+      this.couldNotTell.add('Whether a text was there.');
+
+      return { said: `could not tell, ${this.silence()}`, stop: true };
+    }
+
+    if (now.canvas) {
+      this.couldNotTell.add('What is drawn on a canvas.');
+
+      return {
+        said: 'could not tell, as the check cannot read a canvas',
+        now,
+      };
+    }
+
+    this.blames(
+      !this.host.limited(),
+      'Whether a text would be there with what the app asked for and this check does not have.',
+    );
+
+    return {
+      said:
+        this.looks++ < MOST_LOOKS
+          ? `NOT there. The app shows: ${brief(now.text, NOTE_CHARS) || 'no text'}`
+          : 'NOT there',
+      now,
+    };
+  }
+
+  /** It is the app's fault, or else there is a doubt to name. */
+  private blames(certain: boolean | undefined, doubt: string) {
+    if (certain) this.isWrong = true;
+    else this.couldNotTell.add(doubt);
+  }
+
+  private silence(): string {
+    return this.stopped
+      ? TOO_LATE.message
+      : 'the app did not answer for 8 seconds';
   }
 
   private report(steps: string[], last: Stepped | undefined): TryReport {
@@ -225,7 +292,9 @@ export class AppTry extends CheckedFrame {
     };
   }
 
-  private open(): Promise<TryProblem | undefined> {
+  private async open(): Promise<TryProblem | undefined> {
+    if (this.stopped) return TOO_LATE;
+
     return new Promise(resolve => {
       const settle = (problem?: TryProblem) => {
         clearTimeout(timer);
@@ -267,7 +336,11 @@ export class AppTry extends CheckedFrame {
     });
   }
 
-  private ask(step: TryStep): Promise<Stepped | undefined> {
+  /** Undefined without an answer. A try ends there: an answer that comes
+   *  later would be taken for the one to the next step. */
+  private async ask(step: TryStep): Promise<Stepped | undefined> {
+    if (this.stopped) return undefined;
+
     return new Promise(resolve => {
       const settle = (stepped?: Stepped) => {
         clearTimeout(timer);
@@ -299,18 +372,23 @@ export class AppTry extends CheckedFrame {
               : undefined;
       if (seen || Date.now() >= until) return { seen, now };
       await new Promise(resolve => setTimeout(resolve, LOOK_MS));
-      const next = await this.ask({});
-      if (!next) return { seen, now };
-      now = next;
+      now = await this.ask({});
+      if (!now) return { seen, now };
     }
   }
 
   private sayWhatHappened(done: string[]) {
-    const happened = [...new Set([...this.threwNow, ...this.asides])].slice(
-      0,
-      3,
-    );
-    for (const each of happened) done.push(`   ${each}`);
+    const happened = [...new Set([...this.threwNow, ...this.asides])];
+    this.threwNow = [];
+    this.asides = [];
+
+    for (const each of happened.slice(0, 3)) {
+      if (this.happenedChars > HAPPENED_CHARS) return;
+      this.happenedChars += each.length;
+      done.push(
+        `   ${this.happenedChars > HAPPENED_CHARS ? 'more happened, which is left out from here on' : each}`,
+      );
+    }
   }
 
   protected hears(data: Record<string, unknown>): void {
@@ -331,20 +409,18 @@ export class AppTry extends CheckedFrame {
     if (this.opened) return this.failed(message, stack);
 
     const where = /\(?(app:\d+:\d+)/.exec(stack ?? '')?.[1];
-    const said = `the app THREW: ${brief(explained(message), NOTE_CHARS)}${where ? ` (${where})` : ''}`;
-
-    if (isCertain(message, this.host.limited())) {
-      this.isWrong = true;
-      this.threwNow.push(said);
-    } else {
-      this.threwNow.push(`${said}. Maybe only in this check.`);
-      this.couldNotTell.add('An error that may come from the check itself.');
-    }
+    const certain = isCertain(message, this.host.limited());
+    this.blames(certain, 'An error that may come from the check itself.');
+    this.threwNow.push(
+      `the app THREW: ${brief(explained(message), NOTE_CHARS)}${where ? ` (${where})` : ''}${certain ? '' : '. Maybe only in this check.'}`,
+    );
   }
 
   protected says(how: 'logged' | 'told the person', text: string): void {
     if (how === 'told the person') this.told.push(text);
-    else if (text.includes(CHECK_NO_DATA_MESSAGE)) return;
+    else if (text.includes(CHECK_NO_DATA_MESSAGE) || this.logged.has(text))
+      return;
+    else this.logged.add(text);
 
     this.asides.push(`the app ${how}: ${brief(explained(text), NOTE_CHARS)}`);
   }
@@ -363,6 +439,11 @@ interface TryProblem {
   /** Whether it is the app's own fault. */
   certain: boolean;
 }
+
+const TOO_LATE: TryProblem = {
+  message: 'the try was stopped, as it may take 2 minutes at most',
+  certain: false,
+};
 
 function problemOpening(
   { message, stack, certain }: TryProblem,

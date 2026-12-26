@@ -104,6 +104,7 @@ async function callTool(
   name: string,
   args: unknown,
   id: number,
+  abortSignal?: AbortSignal,
 ) {
   const { execute, inputSchema } = tools[name] ?? {};
 
@@ -137,6 +138,7 @@ async function callTool(
   let out = await execute((checked ? checked.value : args) as never, {
     toolCallId: `${RUN_CODE}-${id}`,
     messages: [],
+    abortSignal,
   });
 
   if (out && typeof out === 'object' && Symbol.asyncIterator in out) {
@@ -152,6 +154,8 @@ export function runCode(
   tools: ToolSet,
   createFrame: () => CodeFrame = defaultFrame,
   timeoutMs = TIMEOUT_MS,
+  /** For the tools it calls. */
+  abortSignal?: AbortSignal,
 ): Promise<CodeResult> {
   return new Promise(resolve => {
     let worker: CodeFrame;
@@ -189,7 +193,13 @@ export function runCode(
 
         try {
           reply({
-            value: await callTool(tools, data.name, data.args, data.id),
+            value: await callTool(
+              tools,
+              data.name,
+              data.args,
+              data.id,
+              abortSignal,
+            ),
           });
         } catch (e) {
           reply({ error: message(e) });
@@ -238,7 +248,8 @@ export function withCodeMode(tools: ToolSet): ToolSet {
           .string()
           .describe('Body of an async function; use `tools` and `return`.'),
       }),
-      execute: ({ code }) => runCode(code, callable),
+      execute: ({ code }, { abortSignal }) =>
+        runCode(code, callable, undefined, undefined, abortSignal),
     }),
   };
 }
