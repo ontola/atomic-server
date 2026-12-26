@@ -101,6 +101,7 @@ describe('AppTry', () => {
         Partijen: { rows: 1, values: [{ name: 'Oma' }] },
         Zetten: 'no rows',
       },
+      note: expect.stringContaining('the user does not see it'),
     });
     expect(frames).toHaveLength(2);
   });
@@ -117,7 +118,7 @@ describe('AppTry', () => {
         '1. see "42": NOT there. The app shows: Score 0',
         '2. press "Verder": done',
       ],
-      next: expect.stringContaining('change the step'),
+      next: expect.stringMatching(/Change the step.*tell the user/),
     });
   });
 
@@ -216,9 +217,9 @@ describe('AppTry', () => {
   });
 
   it('takes the first forty steps, and says how many are left', async () => {
-    const steps = Array.from({ length: 22 }, () => ({
+    const steps = Array.from({ length: 44 }, () => ({
       type: '6',
-      press: 'Klaar',
+      key: 'Enter',
     }));
     const { run } = trying(steps, () => ({ text: 'Vraag 21: 7 × 8' }));
     const report = await run;
@@ -228,7 +229,7 @@ describe('AppTry', () => {
       shows: 'Vraag 21: 7 × 8',
       couldNotTell: ['What the steps after 40 do.', expect.anything()],
     });
-    expect(report.steps).toHaveLength(41);
+    expect(report.steps).toHaveLength(81);
     expect(report.steps.at(-1)).toBe(
       'Stopped here: 40 steps is the most in one try. 4 more not tried.',
     );

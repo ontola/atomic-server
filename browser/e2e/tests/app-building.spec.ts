@@ -385,6 +385,7 @@ test.describe('an app the assistant builds', () => {
         ],
         shows: 'Opslaan Bewaard: e4, Oma ½-½',
         saved,
+        note: expect.stringContaining('the user does not see it'),
       });
 
       await model.next();

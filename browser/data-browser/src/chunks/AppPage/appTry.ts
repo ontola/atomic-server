@@ -37,6 +37,7 @@ export interface TryReport {
   shows?: string;
   /** What is in its tables then, by name of the table. */
   saved?: Record<string, unknown>;
+  note?: string;
   couldNotTell?: string[];
   next?: string;
 }
@@ -107,7 +108,9 @@ export class AppTry {
   }
 
   public async run(): Promise<TryReport> {
-    const steps = this.steps.flatMap(inOrder);
+    const steps = this.steps.flatMap((given, nth) =>
+      inOrder(given).map(step => ({ step, nth })),
+    );
     const mistake = mistakeIn(this.steps);
     if (mistake) return { tried: 'unknown', steps: [], error: mistake };
 
@@ -118,10 +121,11 @@ export class AppTry {
     let last = await this.ask({});
     let looks = 0;
 
-    for (const [i, step] of steps.entries()) {
-      if (i === MOST_STEPS) {
+    for (const [i, { step, nth }] of steps.entries()) {
+      // As the model counts them: typing and Enter in one is one step.
+      if (nth === MOST_STEPS) {
         done.push(
-          `Stopped here: ${MOST_STEPS} steps is the most in one try. ${steps.length - i} more not tried.`,
+          `Stopped here: ${MOST_STEPS} steps is the most in one try. ${this.steps.length - nth} more not tried.`,
         );
         this.couldNotTell.add(`What the steps after ${MOST_STEPS} do.`);
         break;
@@ -208,6 +212,7 @@ export class AppTry {
       steps,
       ...(last ? { shows: brief(last.text, SHOWS_CHARS) || 'no text' } : {}),
       saved: savedIn(this.known, this.host.made()),
+      note: 'What is in `saved` was only in this check, and the user does not see it. Test with try_app alone: rows or plugins you make to test stay in their drive.',
       ...(this.couldNotTell.size > 0
         ? {
             couldNotTell: [
@@ -218,7 +223,7 @@ export class AppTry {
         : {}),
       ...(tried === 'failed'
         ? {
-            next: 'Is the app wrong? Fix it with `edits` in update_app and try again. Does the app only use another label or text than your step? Then change the step.',
+            next: 'Do not say it works yet. Is the app wrong? Fix it with `edits` in update_app and try again. Is only the label or text in your step wrong? Change the step. If you stop here, tell the user what does not work.',
           }
         : {}),
     };
