@@ -7,6 +7,17 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Apps read only their own data unless you allow more. See the [browser changelog](browser/CHANGELOG.md).
+
+- Connected AI agents (MCP): the instructions for apps say what a date, a timestamp and a relation look like as a value. A `<form>` in an app works now. See the [browser changelog](browser/CHANGELOG.md).
+- Connected AI agents (MCP): the instructions for apps say how an app shows the rows of a table that is already there, without copying them, and that what can be added can be changed and deleted. `app check` accepts a personal setting that is a number, yes or no, or a list.
+- Connected AI agents (MCP): the instructions for apps say that `store.query` gives subjects and `store.getRows` the rows, how an app saves a file it makes itself (`store.files.upload`), and that `onclick="…"` in HTML never runs.
+- Connected AI agents (MCP): the instructions for apps say that someone who asks for an app, or for a tool to do something with, gets an app and not just a table. In an app, `store.getColumns` knows columns by the name they show too, and a value saved under a name that is no column is refused with the columns there are.
+
+- Desktop app: the assistant can read and change single resources in drives on your computer, without turning on the local database. See the [browser changelog](browser/CHANGELOG.md).
+
+- Desktop app: the frames of apps and plugin views now only load from the app itself, also when the drive is on a server. See the [browser changelog](browser/CHANGELOG.md).
+
 ## [v0.42.5] - 2026-12-26
 
 - A folder you moved to another drive keeps its contents when you restore that drive from Cloud Vault, or sync it to a device that does not have the old drive. The folder came back empty.

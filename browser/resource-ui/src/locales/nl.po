@@ -259,6 +259,8 @@ msgstr "Vat het gesprek automatisch samen wanneer het aantal invoertokens dit pe
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -3011,14 +3013,14 @@ msgstr "Wijzigingen opslaan mislukt"
 msgid "Review Edits"
 msgstr "Bewerkingen beoordelen"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "bewerking"
 msgstr[1] "bewerkingen"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "{0} {1} beoordelen"
 
@@ -7593,6 +7595,7 @@ msgstr "Het geselecteerde model staat niet op de lijst zonder gegevensbewaring. 
 msgid "<0/> Copy link"
 msgstr "<0/> Link kopiëren"
 
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -12701,6 +12704,7 @@ msgid "The model finished without writing an answer."
 msgstr "Het model eindigde zonder een antwoord te schrijven."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Details"
@@ -17504,10 +17508,6 @@ msgstr "Je servers zoeken…"
 msgid "From the drive “{0}”"
 msgstr "Uit de drive “{0}”"
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Misschien heeft iemand anders deze app gemaakt. Als je hem opent, kan hij alles lezen wat jij kunt lezen, ook in je andere drives. Open hem alleen als je de maker vertrouwt."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
 msgstr "Orden gegevens in rijen, borden en andere weergaven."
@@ -18535,10 +18535,6 @@ msgstr "“{0}” opnieuw openen?"
 msgid "The code of this app changed since you last opened it."
 msgstr "De code van deze app is veranderd sinds je hem voor het laatst opende."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Als je hem opent, kan hij alles lezen wat jij kunt lezen, ook in je andere drives. Open hem alleen als je vertrouwt wie hem heeft veranderd."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18775,6 +18771,31 @@ msgstr "In een andere drive maken, nu {0}"
 msgid "Create in another drive"
 msgstr "In een andere drive maken"
 
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "Deze app is net gewijzigd. Laad de pagina opnieuw om de app te openen."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama kon niet lezen wat het model schreef, of stopte halverwege ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "De app uitproberen"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "De app kon niet openen."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "Wat je net deed, is misschien niet gelukt."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Het model is halverwege gestopt, omdat het antwoord te lang werd."
+
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "Je hebt het secret van die identiteit nodig, of een apparaat waar die identiteit op staat."
@@ -18798,3 +18819,67 @@ msgstr "De pagina staat niet op dit apparaat en ook niet op de server. Misschien
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "De pagina staat niet op dit apparaat en de drive is niet verbonden met een server. Misschien is de pagina verwijderd, of moet een ander apparaat die nog synchroniseren."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "What “{0}” can read"
+msgstr "Wat “{0}” kan lezen"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it read everything that you can read."
+msgstr "Je laat deze app alles lezen wat jij kunt lezen."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "It can only read its own data. It asks you for anything else."
+msgstr "Deze app kan alleen zijn eigen gegevens lezen. Voor al het andere vraagt hij het je eerst."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "Besides its own data, you let it read these on this device:"
+msgstr "Naast zijn eigen gegevens mag deze app op dit apparaat ook dit lezen:"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Open hem alleen als je vertrouwt wie hem heeft veranderd."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Misschien heeft iemand anders deze app gemaakt."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Open hem alleen als je de maker vertrouwt."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "De app kan zijn eigen gegevens lezen, en wat je hem al hebt laten lezen. Voor al het andere vraagt hij het je eerst."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "De app kan zijn eigen gegevens lezen, “{0}” met alles wat erin staat, en wat je hem al hebt laten lezen. Voor al het andere vraagt hij het je eerst."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read"
+msgstr "Wat de app kan lezen"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read"
+msgstr "Bekijk wat je deze app laat lezen en trek het weer in"
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "“{0}” wil de hele drive “{1}” lezen, met alles wat erin staat."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "“{0}” wil “{1}” lezen, met alles wat erin staat."
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read” in the menu of the app."
+msgstr "Je kunt dit later weer intrekken: kies “Wat de app kan lezen” in het menu van de app."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "De app kan daarna lezen wat je kiest, met alles wat erin staat."

@@ -259,6 +259,8 @@ msgstr "Ringkas percakapan secara otomatis saat token input melebihi persentase 
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -3010,13 +3012,13 @@ msgstr "Gagal menyimpan perubahan"
 msgid "Review Edits"
 msgstr "Tinjau suntingan"
 
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "edit"
 msgid_plural "edits"
 msgstr[0] "suntingan"
 
-#. 0: editCount; 1: plural(editCount, ['edit', 'edits'])
-#: ../data-browser/src/components/AI/AIChanges/AIChangesRuntime.tsx
+#. 0: changes.length; 1: plural(changes.length, ['edit', 'edits'])
+#: ../data-browser/src/components/AI/AIChanges/ReviewEditsButton.tsx
 msgid "Review {0} {1}"
 msgstr "Tinjau {0} {1}"
 
@@ -7591,6 +7593,7 @@ msgstr "Model yang dipilih tidak ada dalam daftar tanpa retensi. Pilih model lai
 msgid "<0/> Copy link"
 msgstr "<0/> Salin tautan"
 
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
@@ -12690,6 +12693,7 @@ msgid "The model finished without writing an answer."
 msgstr "Model selesai tanpa menulis jawaban."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detail"
@@ -17491,10 +17495,6 @@ msgstr "Mencari server Anda…"
 msgid "From the drive “{0}”"
 msgstr "Dari drive “{0}”"
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app. Once open, it can read everything you can read, also in your other drives. Only open it if you trust who made it."
-msgstr "Aplikasi ini mungkin dibuat oleh orang lain. Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai pembuatnya."
-
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 msgid "Organize data in rows, boards and other views."
 msgstr "Atur data dalam baris, papan, dan tampilan lain."
@@ -18516,10 +18516,6 @@ msgstr "Buka “{0}” lagi?"
 msgid "The code of this app changed since you last opened it."
 msgstr "Kode aplikasi ini berubah sejak terakhir kali Anda membukanya."
 
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Once open, it can read everything you can read, also in your other drives. Only open it if you trust who changed it."
-msgstr "Setelah dibuka, aplikasi ini dapat membaca semua yang dapat Anda baca, juga di drive Anda yang lain. Buka hanya jika Anda memercayai orang yang mengubahnya."
-
 #. 0: name
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "The last edit we know of is by {0}."
@@ -18755,6 +18751,31 @@ msgstr "Buat di drive lain, sekarang {0}"
 msgid "Create in another drive"
 msgstr "Buat di drive lain"
 
+#: ../data-browser/src/chunks/AppPage/appCode.ts
+msgid "This app was just changed. Reload to open it."
+msgstr "Aplikasi ini baru saja diubah. Muat ulang untuk membukanya."
+
+#. 0: error
+#: ../data-browser/src/chunks/AI/useOllamaModelContext.ts
+msgid "Ollama could not read what the model wrote, or stopped halfway ({0})."
+msgstr "Ollama tidak bisa membaca apa yang ditulis model, atau berhenti di tengah jalan ({0})."
+
+#: ../data-browser/src/chunks/AI/AIChatMessageParts/MessageToolPart.tsx
+msgid "Trying out the app"
+msgstr "Mencoba aplikasi"
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "It could not open."
+msgstr "Aplikasi tidak dapat dibuka."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "What you just did may not have worked."
+msgstr "Yang baru saja Anda lakukan mungkin tidak berhasil."
+
+#: ../data-browser/src/chunks/AI/RealAIChat.tsx
+msgid "The model was stopped halfway, because its answer got too long."
+msgstr "Model dihentikan di tengah jalan karena jawabannya terlalu panjang."
+
 #: ../data-browser/src/components/IdentityReconcileGate.tsx
 msgid "You need the secret of that identity, or a device that has it."
 msgstr "Anda memerlukan secret identitas itu, atau perangkat yang memilikinya."
@@ -18778,3 +18799,67 @@ msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah d
 #: ../data-browser/src/views/DriveUnavailable.tsx
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "What “{0}” can read"
+msgstr "Yang dapat dibaca “{0}”"
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "You let it read everything that you can read."
+msgstr "Anda mengizinkannya membaca semua yang dapat Anda baca."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "It can only read its own data. It asks you for anything else."
+msgstr "Aplikasi ini hanya dapat membaca datanya sendiri. Untuk hal lain, aplikasi akan bertanya kepada Anda."
+
+#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+msgid "Besides its own data, you let it read these on this device:"
+msgstr "Selain datanya sendiri, aplikasi ini boleh membaca ini di perangkat ini:"
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Buka hanya jika Anda memercayai orang yang mengubahnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Aplikasi ini mungkin dibuat oleh orang lain."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Buka hanya jika Anda memercayai pembuatnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri, “{0}” beserta semua isinya, dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read"
+msgstr "Yang dapat dibaca aplikasi"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read"
+msgstr "Lihat dan cabut apa yang Anda izinkan untuk dibaca aplikasi ini"
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "“{0}” ingin membaca seluruh drive “{1}”, beserta semua isinya."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "“{0}” ingin membaca “{1}” beserta semua isinya."
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read” in the menu of the app."
+msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca aplikasi” di menu aplikasi."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Setelah itu, aplikasi dapat membaca yang Anda pilih beserta semua isinya."

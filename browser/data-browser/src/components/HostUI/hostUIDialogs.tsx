@@ -70,11 +70,14 @@ function useOpenDialog(onClosed: () => void) {
 export function PickResourceDialog({
   appTitle,
   ask,
+  allowsReading,
   onPicked,
   onClosed,
 }: {
   appTitle: string;
   ask: PickResourceAsk;
+  /** Choosing it also lets the app read it from then on. */
+  allowsReading: boolean;
   onPicked: (subject: string) => void;
   onClosed: () => void;
 }): JSX.Element {
@@ -96,6 +99,9 @@ export function PickResourceDialog({
             isA={ask.isA}
           />
         </Padded>
+        {allowsReading && (
+          <p>The app can then read what you choose, and everything in it.</p>
+        )}
       </Dialog.Content>
       <Dialog.Actions>
         <Button subtle onClick={() => close(false)}>

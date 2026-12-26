@@ -31,7 +31,13 @@ export const AssistantMessage: React.FC<AssistantMessageProps> = ({
             return null;
           }
 
-          return <BasicMessage key={index} text={part.text} />;
+          return (
+            <BasicMessage
+              key={index}
+              text={part.text}
+              streaming={part.state === 'streaming'}
+            />
+          );
         }
 
         if (part.type === 'file') {

@@ -34,6 +34,7 @@ pub use call::{build_args, call, call_body, list_exports};
 #[cfg(feature = "db")]
 pub use db::{
     changes_sharing, classes_in, expand_refs, CommitGate, DbBackend, Exports, LocalStore,
+    WEB_DESTROY_REFUSED, WEB_SHARING_REFUSED,
 };
 pub use history::{iso_time, log, parse_version, revert, versions, Version};
 #[cfg(feature = "shell")]

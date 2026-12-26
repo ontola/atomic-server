@@ -80,8 +80,8 @@ await page.save();
 | `store.getContext()` | `{ subject, agent? }` | The resource this view shows, and the signed-in agent. |
 | `store.getResource(subject)` | `ViewResource` | Asks the person first when it is outside this view's scope (see below). |
 | `store.newResource({ parent?, isA?, propVals? })` | `ViewResource` | Created and saved. `parent` defaults to the current page (to the app, for a drive app). |
-| `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | A [collection](../schema/collections.md). Needs a `property` or a filter. Without `page`: every member, at most 500. `pageSize` is 1 to 100, `filters` at most 10 `{ property, value }` pairs. |
-| `store.search(text, { isA?, parents?, limit? })` | `string[]` | Full-text search, `limit` 1 to 50 (default 20). |
+| `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | The subjects of a [collection](../schema/collections.md), not resources: `getMany` reads those, and `getRows` gives all rows of a table. Needs a `property` or a filter. Without `page`: every member, at most 500. `pageSize` is 1 to 100, `filters` at most 10 `{ property, value }` pairs. |
+| `store.search(text, { isA?, parents?, limit? })` | `string[]` | Full-text search, `limit` 1 to 50 (default 20). `isA` is one class, or a list to find resources of any of them. |
 | `store.subscribe(subject, resource => ...)` | unsubscribe function | Called with the fresh resource on every change. |
 
 | `store.apply(intents)` | `{ subjects }` | Several writes as one change. See below. |
@@ -128,7 +128,27 @@ Writes (`save`, `destroy`, `newResource`) follow the same rules for write access
 
 A plugin whose view edits schema (a form builder, a table editor) can declare the `edit-schema` capability next to `custom-view`. Once granted at install, its view may write the classes of the resource it shows (and, for a table, the class of its rows), the properties those classes list, and anything in their ontology, without a Write Request each time. A class that sits directly in a drive grants only itself and its properties, never the drive.
 
-Drive apps follow a stricter rule: they read what the signed-in person can read, and write only under their own app resource or where a resource's rights name the app's agent, signed by the app's own agent.
+#### Drive apps
+
+A drive app (see [App frames](#app-frames)) writes only under its own app resource or where a resource's rights name the app's agent, signed by the app's own agent. It reads, without a question:
+
+- its own app resource and everything below it;
+- the table it is a tab of, or the resource it is the page of, with everything below it;
+- what the rights of a resource, or of an ancestor, let the app's agent read;
+- what is public;
+- by its subject: classes, properties, tags, ontologies and agents. An app needs those to show a row. A query does not list them.
+
+For anything else the person gets the **Read Request** dialog. It asks about a whole place: the table the resource is in, or the resource itself when it is in no table. Once allowed, the app can read that place and everything in it, on this device. What the person picks with `store.ui.pickResource()` or `store.ui.pickFile()` is allowed at once. There is no "allow all" for a drive app.
+
+A view gets what a resource stores, not what the server computes when it answers: the members and totals of a Collection, and the submission summary of a Form, are left out. Use `store.query` to list resources.
+
+- A refused read rejects with the code `forbidden`. The person is not asked about the same place again until the app is opened again, and after three refusals not about any other place either.
+- `store.query` with a `parent` asks about that parent. Any other query, and `store.search`, leave out what the app may not read, without a question. The console then says so once. Pages are counted before that, so a page can hold fewer results than you asked for.
+- `store.callExport` needs the whole drive, as an export can answer with anything in it.
+- `store.subscribe` stops telling about changes once the app may no longer read the resource.
+
+The person takes a permission back under **What it can read** in the menu of the app.
+
 Adding a drive app as a tab on a table outside the app puts the app's agent on that table's `write` rights, so the app may write the table and its rows; removing the table's last tab of that app takes it off again.
 
 ### Host UI
@@ -145,9 +165,9 @@ Some things a frame cannot do well on its own: a menu is cut off at the frame's 
 | `store.ui.openResource(subject)` | Leaves this view for `subject`. |
 | `store.ui.openExternal(url)` | The host shows the full HTTP(S) destination. Opens it in a new tab if the person confirms and returns `true`. Cancelling returns `false`. |
 | `store.ui.getAppLaunchInfo()` | For an installed app, the canonical host URL and the allowlisted `url`, `title`, `description`, and `note` inputs from this app's current launch. Treat the inputs as untrusted. |
-| `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as a string-to-string map. |
-| `store.ui.setPreference(key, value)` | Stores a browser-local string preference. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. |
-| `store.files.upload(file)` | Uploads a browser `File` under this app's write root. |
+| `store.ui.getPreferences()` | Browser-local preferences for the current Atomic account and installed app, as an object by key. |
+| `store.ui.setPreference(key, value)` | Stores a browser-local preference: text, a number, `true`, `false`, a list or an object, of at most 16,384 characters. `getPreferences` gives it back as it was. Pass `null` to remove it. Preferences are limited to 64 entries and 64 KiB of serialized text. AtomicServer v0.42.4 and older only takes text. |
+| `store.files.upload(file)` | Uploads a browser `File` under this app's write root and gives its subject. For a file the app makes itself too: `new File([blob], 'drawing.png', { type: 'image/png' })`. |
 | `store.files.read(subject)` | Reads an Atomic File as a `Blob` when its bytes are available to the signed-in user. |
 | `store.files.importFromUrl({ url, parent?, filename?, mimeType? })` | Has the drive's server download a public `https:` URL into a new File. Resolves to `{ subject }`. See [Documents and files from elsewhere](#documents-and-files-from-elsewhere). |
 | `store.documents.getMarkdown(subject)` | The rich-text body of a document as Markdown, or `''` when it has none. |
@@ -195,7 +215,7 @@ if (store.files?.importFromUrl) {
 }
 ```
 
-**`store.documents.getMarkdown(subject)`** resolves to the body as Markdown, for anything the signed-in person can read. **`store.documents.setMarkdown(subject, markdown)`** replaces the body, with the same rights as `save` on that resource, and is signed by the app's agent. It is one edit on top of the existing document, so the history keeps the earlier body and an open editor updates in place. At most 2 MiB of Markdown per call.
+**`store.documents.getMarkdown(subject)`** resolves to the body as Markdown, for anything the app may read. **`store.documents.setMarkdown(subject, markdown)`** replaces the body, with the same rights as `save` on that resource, and is signed by the app's agent. It is one edit on top of the existing document, so the history keeps the earlier body and an open editor updates in place. At most 2 MiB of Markdown per call.
 
 `setMarkdown` replaces the whole body: what someone typed since you read it is gone from the page (the history still has it). When that matters, read with **`store.documents.read(subject)`**, which resolves to `{ markdown, version }`, and write with `setMarkdown(subject, markdown, { ifVersion: version })`. The server compares and writes under the resource's lock; when the body changed in between, nothing is written and the call fails with the code `conflict`. Read again and decide what to do with the newer text. The version follows the body only, not the resource's other properties. A write refused by the write rate limit fails with `rate-limited`.
 
@@ -264,17 +284,19 @@ A drive app's view (an app made with `createApp`, or an Installation's app) runs
 
 #### `store.getMany(subjects): Promise<Array<Resource | { subject, error }>>`
 
-Reads up to 100 resources in one round trip to the host, instead of one `getResource` per row. Each subject is read exactly as `getResource` reads it: through the signed-in person's store, so the app sees what they can see, including their own writes. The array is in the order asked. A subject that cannot be read is `{ subject, error }` in its place, so one missing row does not fail the rest. More than 100 subjects are refused, so ask in batches.
+Reads up to 100 resources in one round trip to the host, instead of one `getResource` per row. Each subject is read exactly as `getResource` reads it, within [what the app may read](#drive-apps), and includes the person's own writes. The array is in the order asked. A subject that cannot be read is `{ subject, error }` in its place, so one missing row does not fail the rest. More than 100 subjects are refused, so ask in batches.
 
 ```js
-const subjects = await store.query({ property: PARENT, value: table });
-const rows = await store.getMany(subjects.slice(0, 100));
+const subjects = await store.query({ property: PARENT, value: folder, page: 0 });
+const rows = await store.getMany(subjects);
 for (const row of rows) if (!row.error) render(row.get(NAME));
 ```
 
 #### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
 
-What `getData()` names for a table, read in one call: `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
+What `getData()` names for a table, read in one call. Use `getRows` for rows, not a query on the table as parent: the saved views of a table are children of it too, so that query gives them as well. `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. The name a column shows works as well, as in `column['Hourly rate']`, but only the shortnames are listed by `Object.keys` and `for...in`. A name that no column has gives `undefined`, so you can test for a column. Setting a value by it is refused, with an error that names the columns there are, and reading a value by it logs the same. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
+
+A relation column that holds several resources has an array of subjects. A select column holds an array with the subjects of the chosen options, not their names. The options are in the `enum` of the column, in the `constraints` of the row class.
 
 ```js
 const { table, rowClass } = await store.getData();
@@ -299,13 +321,31 @@ store.onThemeChange(({ colorScheme }) => chart.setDark(colorScheme === 'dark'));
 .saved { color: var(--t-color-success); }
 ```
 
+#### Forms
+
+The sandbox of the frame blocks forms, so nothing is ever sent. `store` makes the `submit` event work all the same: a click on a submit button, or Enter in a field, checks the fields (`required` and the like) and sends `submit` to the `<form>`. Save the values in its handler. `form.requestSubmit()` does nothing.
+
+#### Values
+
+What `propVals`, `set` and `apply` take, by the datatype of the column. A value of another kind is refused, with what the column takes.
+
+| Datatype | Value |
+| --- | --- |
+| String, Markdown | `'Oma'` |
+| Integer, Float | `5`, `2.5` |
+| Boolean | `true` |
+| Date | `'2026-12-26'` |
+| Timestamp | Milliseconds: `Date.now()` |
+| AtomicURL (a relation to one resource) | The subject: `'<subject>'` |
+| ResourceArray (a relation to several, or a select) | `['<subject>', '<subject>']` |
+
 #### The check of an app the assistant makes
 
-When the assistant in the Data Browser writes or changes an app, the app is run once, out of sight, before the assistant hears that it is saved. The app is opened, and its visible buttons are pressed once each (at most twenty). What it throws goes back to the assistant with the name of the button, together with the text the app shows.
+When the assistant in the Data Browser writes or changes an app, the app is run once, out of sight, before the assistant hears that it is saved. The app is opened, and its visible buttons are pressed once each (at most twenty). What it throws goes back to the assistant with the name of the button, together with the text the app shows. It also hears of a value that was set on a resource but never saved.
 
-Nobody has read the code at that point, so the app does not get your data. In the check, `store` knows the app's name, where its tables are, and how their rows are defined: row classes, columns and the options of a select column. There are no rows, and other resources, files and services are refused. What the app creates, changes or deletes stays in the memory of the check. Questions, menus and pickers are answered without showing them.
+Nobody has read the code at that point, so the app does not get your data. In the check, `store` knows the app's name, where its tables are, and how their rows are defined: row classes, columns and the options of a select column. The app's own tables have no rows. A table outside the app, whose subject is in the code, has three made-up rows: "Example 1", 1, a date, the first option of a select column. They come from the definitions of the columns, never from your rows, and saving to such a table is refused as it is for real. Other resources, files and services are refused. What the app creates, changes or deletes stays in the memory of the check. Questions, menus and pickers are answered without showing them.
 
-A `<form>` in an app frame never fires `submit`, as the sandbox does not allow forms. Give its button an `onclick`.
+Handlers in HTML (`<button onclick="…">`) never run, as the frame allows no inline scripts: use `button.onclick = fn` or `addEventListener`.
 
 `app check` for [connected AI agents](../app/connect-ai-agents.md) runs on the server with the same `store`. It opens the app in a stand-in for a web page and presses no buttons.
 

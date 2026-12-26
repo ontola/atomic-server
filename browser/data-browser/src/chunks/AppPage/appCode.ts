@@ -11,6 +11,7 @@ import appFrameUrl from 'virtual:app-frame-url';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
 import { appFrameDocument, newFrameNonce } from './appFrameDocument';
 import { hashAppCode } from './openedApps';
+import { framesComeFromPage } from '@helpers/extensions/frameSource';
 
 /**
  * How long after asking for a token its frame may still be loaded: a little
@@ -75,7 +76,7 @@ export async function loadAppCode(
  * Which plugin renders `app`. Resolved here rather than by each caller: a
  * table tab and an app page both need it, and two copies would drift.
  */
-async function entrypointOf(
+export async function entrypointOf(
   store: Store,
   app: string,
   drive: string,
@@ -136,7 +137,11 @@ async function localCode(
   };
 }
 
-/** Asks the server for a token, which admits only the code it had then. */
+/**
+ * Asks the server for a token, which admits only the code it had then. The
+ * frame loads that code itself when the page is of the same origin; otherwise
+ * the page gets it and gives it to a frame of its own.
+ */
 async function servedCode(
   store: Store,
   drive: string,
@@ -171,6 +176,18 @@ async function servedCode(
     token: string;
     codeHash?: unknown;
   };
+  const known = typeof codeHash === 'string' && codeHash ? codeHash : undefined;
+
+  if (framesComeFromPage(store.getServerUrl())) {
+    const query = new URLSearchParams({ drive, plugin, token, format: 'js' });
+
+    return fetchedCode(
+      `${store.getServerUrl()}/plugin-ui?${query.toString()}`,
+      plugin,
+      known,
+    );
+  }
+
   const query = new URLSearchParams({
     drive,
     plugin,
@@ -182,9 +199,39 @@ async function servedCode(
   });
 
   return {
-    hash: typeof codeHash === 'string' && codeHash ? codeHash : undefined,
+    hash: known,
     resource: plugin,
     src: `${store.getServerUrl()}/plugin-ui?${query.toString()}`,
     expiresAt,
+  };
+}
+
+/** The code at `url`, which has the token in it, for a frame of this build. */
+async function fetchedCode(
+  url: string,
+  plugin: string,
+  expected: string | undefined,
+): Promise<AppCode | NoAppCode> {
+  const response = await fetch(url);
+
+  if (!response.ok) {
+    return {
+      problem: errorMessageFromResponse(await response.text(), response.status),
+    };
+  }
+
+  // Hashed as bytes, as the server does: decoding drops a byte order mark.
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const hash = hashAppCode(bytes);
+
+  // The server no longer has the code that the token is for.
+  if (expected && hash !== expected)
+    return { problem: 'This app was just changed. Reload to open it.' };
+
+  return {
+    hash,
+    resource: plugin,
+    source: new TextDecoder().decode(bytes),
+    src: appFrameUrl,
   };
 }

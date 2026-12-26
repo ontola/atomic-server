@@ -29,6 +29,43 @@ afterEach(() => {
 });
 
 describe('viewClient host transport', () => {
+  it('waits for a person as long as the host asks one something', async () => {
+    vi.useFakeTimers();
+    const win = fakeWindow();
+    const sent = [];
+    win.parent = { postMessage: message => sent.push(message) };
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('__atomicCollectionPort', undefined);
+    vi.stubGlobal('__atomicHostPort', undefined);
+
+    try {
+      const { store } = await import('./viewClient.js');
+      const settled = vi.fn();
+      const asked = store.getResource('did:ad:asked');
+      asked.then(settled, settled);
+      const forgotten = store
+        .getResource('did:ad:forgotten')
+        .catch(e => e.message);
+      const { id } = sent.find(m => m.args?.subject === 'did:ad:asked');
+      const [receive] = messageListeners(win);
+      const from = data => receive({ source: win.parent, data });
+
+      from({ type: 'atomic.view.waiting', version: 1, id });
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+      expect(await forgotten).toEqual(expect.any(String));
+      expect(settled).not.toHaveBeenCalled();
+      from({
+        type: 'atomic.view.response',
+        version: 1,
+        id,
+        result: { subject: 'did:ad:asked', props: {}, title: 'Asked' },
+      });
+      expect(await asked).toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('stops reading host messages from the window once the port is in use', async () => {
     const win = fakeWindow();
     const port = {
@@ -79,6 +116,54 @@ describe('viewClient host transport', () => {
     await Promise.resolve();
 
     expect(messageListeners(win)).toHaveLength(2);
+  });
+
+  it('tells the host whether somebody is typing, so it can start over', async () => {
+    const win = fakeWindow();
+    const sent = [];
+    win.parent.postMessage = message => sent.push(message);
+    vi.stubGlobal('window', win);
+    vi.stubGlobal('__atomicCollectionPort', undefined);
+    vi.stubGlobal('__atomicHostPort', undefined);
+    await import('./viewClient.js');
+
+    const typeIn = field =>
+      win.listeners
+        .find(each => each.type === 'input')
+        .listener({ composedPath: () => [field] });
+
+    const typing = () => {
+      for (const listener of messageListeners(win))
+        listener({
+          source: win.parent,
+          data: { type: 'atomic.view.typing', version: 1 },
+        });
+
+      return sent.pop().typing;
+    };
+
+    const field = (value, matches = true) => ({
+      value,
+      isConnected: true,
+      matches: () => matches,
+    });
+    expect(typing()).toBe(false);
+
+    const name = field('Oma');
+    const amount = field('12');
+    typeIn(name);
+    typeIn(amount);
+    expect(typing()).toBe(true);
+    // One that is saved is emptied, or drawn again.
+    amount.value = '';
+    expect(typing()).toBe(true);
+    name.isConnected = false;
+    expect(typing()).toBe(false);
+
+    typeIn(field('on', false));
+    expect(typing()).toBe(false);
+    typeIn({ isConnected: true, isContentEditable: true, textContent: 'x' });
+    expect(typing()).toBe(true);
   });
 
   it('opens the host resource menu on a right-click on a row', async () => {

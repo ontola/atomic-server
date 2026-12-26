@@ -12,12 +12,18 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { startServer, type ServerHandle } from './server-fixture.js';
 import { Agent } from '../src/agent.js';
+import { parseCommitJSON } from '../src/commit.js';
 import { NodeClientDb } from '../src/client-db.node.js';
 import type { ClientDbWorker } from '../src/client-db.js';
 import { core } from '../src/ontologies/core.js';
 import { createApp } from '../src/plugin-app.js';
 import type { Resource } from '../src/resource.js';
-import { canRunShell, runShell, SHELL_COMMANDS } from '../src/shell.js';
+import {
+  canRunShell,
+  runShell,
+  setShellRunner,
+  SHELL_COMMANDS,
+} from '../src/shell.js';
 import { Store } from '../src/store.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -493,5 +499,102 @@ cat "$b" | jq -r --arg a "$a" '.parent == $a'`,
     );
     expect(moved.stderr).toBe('');
     expect(moved.stdout).toBe('true\n');
+  }, 60_000);
+
+  // The desktop app: a page without a local database, on a server that runs
+  // the script itself. The node's part (`run_for_page` in `atomic_lib`) is
+  // played here by the database above plus a commit per write.
+  it('a script the server ran is shown, not sent again, and Undo takes it back', async () => {
+    const page = new Store({
+      serverUrl: server.serverUrl,
+      agent: await Agent.fromSecret(server.agentSecret),
+      requireOnlineWrites: true,
+    });
+    const folder = await savedFolder('Ledger');
+    const closed = await savedFolder('Closed');
+    await until('the server has the folders', async () => {
+      return !(await onServer(closed.subject)).error;
+    });
+    setShellRunner(page, async ({ write, ...run }) => {
+      const json = await store.getClientDb()!.sh({
+        ...run,
+        signKey: write ? await store.getAgent()!.signingKey() : undefined,
+      });
+
+      for (const commit of JSON.parse(json).commits)
+        await store.postCommit(
+          parseCommitJSON(commit),
+          `${server.serverUrl}/commit`,
+        );
+
+      return json;
+    });
+    expect(canRunShell(page)).toBe(true);
+
+    page.setDrive(drive);
+    expect(await page.waitForServerConnected(10_000)).toBe(true);
+    await until('the page works on this server', () => {
+      return page.canCommitSubject(drive);
+    });
+    const open = await page.getResource(folder.subject);
+    const posted: string[] = [];
+    const postCommit = page.postCommit.bind(page);
+
+    page.postCommit = async (commit, endpoint) => {
+      posted.push(commit.subject);
+
+      return postCommit(commit, endpoint);
+    };
+
+    const edits: Array<{ before: Resource; undo: () => Promise<void> }> = [];
+    const ran = await runShell(
+      page,
+      `set ${folder.subject} name="Ledger 2027" > /dev/null
+set ${folder.subject} description=numbers > /dev/null
+set ${closed.subject} name="Closed 2027" > /dev/null
+create --class folder name=Made | jq -r '.["@id"]'`,
+      {
+        drive,
+        write: true,
+        onEdit: (before, undo) => edits.push({ before, undo }),
+      },
+    );
+    const made = ran.stdout.trim();
+
+    expect(ran.stderr).toBe('');
+    expect(ran.created).toEqual([made]);
+    expect(new Set(ran.changed)).toEqual(
+      new Set([made, folder.subject, closed.subject]),
+    );
+    expect(open.get(core.properties.name)).toBe('Ledger 2027');
+    expect(open.get(core.properties.description)).toBe('numbers');
+    expect(page.resources.get(made)?.get(core.properties.name)).toBe('Made');
+    expect(edits.map(e => e.before.get(core.properties.name))).toEqual([
+      'Ledger',
+      'Closed',
+    ]);
+    // The server has it all: nothing waits and nothing went out.
+    expect(page.outbox.pending()).toEqual([]);
+    expect(posted).toEqual([]);
+
+    // An edit on top of it is an ordinary save.
+    await open.set(core.properties.description, 'typed by the person');
+    await open.save();
+    await edits[0].undo();
+    await edits[1].undo();
+    expect(open.get(core.properties.name)).toBe('Ledger');
+    await until('the undo is on the server', async () => {
+      const [first, second] = [
+        await onServer(folder.subject),
+        await onServer(closed.subject),
+      ];
+
+      return (
+        first.get(core.properties.name) === 'Ledger' &&
+        first.get(core.properties.description) === 'typed by the person' &&
+        second.get(core.properties.name) === 'Closed'
+      );
+    });
+    page.disconnect();
   }, 60_000);
 });
