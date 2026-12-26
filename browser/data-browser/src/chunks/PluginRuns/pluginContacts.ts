@@ -52,14 +52,16 @@ let last: Promise<unknown> = Promise.resolve();
  * server, the person allows each once. Kept and taken back where the answers
  * for drive apps are. An Installation runs the release that was approved when
  * it was installed, so there is no question for it.
+ *
+ * Returns the origins that are allowed, for the server to hold the plugin to:
+ * it works out by itself what the plugin declares. None for an Installation.
  */
 export async function requireContacts(
   store: Store,
   target: { plugin: string; drive: string },
   origins: string[],
   by: StartedBy,
-): Promise<void> {
-  if (origins.length === 0) return;
+): Promise<string[] | undefined> {
   if (runsRelease(await store.getResource(target.plugin))) return;
 
   const key = grantIdentity(
@@ -114,6 +116,8 @@ export async function requireContacts(
       by === 'person' ? refusedPerson(host) : refusedAssistant(host),
     );
   }
+
+  return allowed();
 }
 
 /** What the server goes by too (`pinned_release`). */

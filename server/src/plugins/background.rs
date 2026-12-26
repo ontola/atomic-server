@@ -1008,6 +1008,7 @@ async fn execute_with(
                 drive: key.drive.clone(),
                 for_agent: agent(&claimed.grant.actor),
                 manifest: None,
+                contacts: None,
             },
             appstate.host_abi.clone(),
         ),

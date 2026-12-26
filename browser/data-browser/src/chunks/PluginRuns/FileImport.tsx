@@ -108,7 +108,7 @@ export function FileImport({
           `This file is ${formatBytes(file.size)}; this importer accepts at most ${formatBytes(max)}. Export a shorter period.`,
         );
       const text = decode(await file.arrayBuffer());
-      await requirePluginContacts(
+      const contacts = await requirePluginContacts(
         store,
         { plugin: resource.subject, drive },
         'person',
@@ -118,6 +118,7 @@ export function FileImport({
         drive,
         plugin: resource.subject,
         source,
+        contacts,
         input: {
           upload: {
             name: file.name,

@@ -18,7 +18,7 @@ import { setPluginSchedule } from './runScript';
 
 vi.mock('./runScript', () => ({
   setPluginSchedule: vi.fn(),
-  requirePluginContacts: vi.fn(),
+  requirePluginContacts: vi.fn(async () => []),
 }));
 vi.mock('./pluginRequest', async original => ({
   ...(await original<typeof import('./pluginRequest')>()),
@@ -151,6 +151,7 @@ it('approves the code of a trigger with the same conditions', async () => {
       onLeave: false,
       autoApply: false,
       approveCode: 'shown',
+      contacts: [],
     },
   ]);
 });
@@ -163,6 +164,29 @@ it('asks for review without approving code', async () => {
   fireEvent.click(await screen.findByText('Require review'));
   await waitFor(() => expect(sent()).toHaveLength(1));
   expect(sent()[0]).not.toHaveProperty('approveCode');
+});
+
+it('sends what is allowed along with automatic writes', async () => {
+  const schedule = {
+    ...refused,
+    codeChanged: false,
+    lastError: null,
+    intervalSeconds: 900,
+    lastRunAt: null,
+  };
+  vi.mocked(requestPlugin).mockResolvedValue({ ok: true, body: schedule });
+  show(
+    <PluginSchedule {...target} onReview={() => undefined} reviewedNonce={0} />,
+  );
+  fireEvent.click(await screen.findByRole('checkbox'));
+  await waitFor(() => expect(requestPlugin).toHaveBeenCalledTimes(2));
+  const [, url, init] = vi.mocked(requestPlugin).mock.lastCall!;
+  expect(url).toContain('/plugin-auto-apply');
+  expect(JSON.parse((init as { body: string }).body)).toEqual({
+    ...target,
+    enabled: true,
+    contacts: [],
+  });
 });
 
 it('says so when the code changes again before it is approved', async () => {

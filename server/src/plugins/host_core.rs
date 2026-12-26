@@ -21,7 +21,7 @@ use wasmtime::{Engine, Store, StoreLimits, StoreLimitsBuilder};
 use super::{
     egress,
     installation::{within, Scopes},
-    manifest::{CapabilityName, Manifest},
+    manifest::{check_contact, CapabilityName, Manifest},
 };
 
 // ---------------------------------------------------------------------------
@@ -509,6 +509,9 @@ pub struct HostCore {
     grant: Grant,
     world: World,
     fetch_policy: FetchPolicy,
+    /// The origins the person allowed. Bounds every fetch, whatever the policy
+    /// admits; `None` when nobody was asked.
+    contacts: Option<Vec<String>>,
 }
 
 impl HostCore {
@@ -535,6 +538,7 @@ impl HostCore {
             },
             world: World::ServerExtension,
             fetch_policy: FetchPolicy::SecretOrigins,
+            contacts: None,
         }
     }
 
@@ -595,7 +599,14 @@ impl HostCore {
                 Some(manifest) => FetchPolicy::Operations(manifest),
                 None => FetchPolicy::SecretOrigins,
             },
+            contacts: None,
         })
+    }
+
+    /// The same host, reaching none but these origins (see `contacts`).
+    pub fn only_contacting(mut self, contacts: Option<Vec<String>>) -> Self {
+        self.contacts = contacts;
+        self
     }
 
     /// The same host, for the server's own requests to `origin` and nothing
@@ -807,6 +818,9 @@ impl HostCore {
 
         let url = url::Url::parse(&request.url).map_err(|e| format!("not a URL: {e}"))?;
         let origin = egress::origin_of(&url)?;
+        if let Some(contacts) = &self.contacts {
+            check_contact(&origin, contacts)?;
+        }
 
         match &self.fetch_policy {
             FetchPolicy::Operations(manifest) => {
@@ -1184,6 +1198,39 @@ mod tests {
             .await
             .unwrap_err();
         assert!(err.contains("network permission"), "{err}");
+    }
+
+    #[actix_rt::test]
+    async fn what_the_person_allowed_bounds_every_request() {
+        let mut fixture = crate::plugins::test_fixture::fixture("host_core_contacts").await;
+        crate::plugins::test_fixture::write_plugin(&mut fixture, "probe").await;
+        let db = Arc::new(fixture.appstate.store.clone());
+        let origin = "https://api.test".to_string();
+        db.set_plugin_secret(
+            &PluginSecretKey::new(&fixture.drive, &fixture.plugin, "token"),
+            &PluginSecret::new("tok-abc".into(), vec![origin.clone()], 0),
+        )
+        .unwrap();
+        let host = HostCore::for_run(
+            db.clone(),
+            &fixture.drive,
+            &fixture.plugin,
+            ForAgent::AgentSubject(db.get_default_agent().unwrap().subject),
+            None,
+        )
+        .await
+        .unwrap();
+        let allows = |contacts: Option<Vec<String>>| {
+            host.clone()
+                .only_contacting(contacts)
+                .authorize(request("https://api.test/x", &[]), "read")
+                .map(|_| ())
+        };
+        assert_eq!(allows(None), Ok(()));
+        assert_eq!(allows(Some(vec![origin])), Ok(()));
+        // A stored secret does not add its origin.
+        let error = allows(Some(vec![])).unwrap_err();
+        assert!(error.contains("api.test"), "{error}");
     }
 
     #[actix_rt::test]

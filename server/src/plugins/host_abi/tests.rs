@@ -1748,6 +1748,7 @@ async fn run_js_using(
         drive: w.f.drive.clone(),
         for_agent: caller,
         manifest,
+        contacts: None,
     };
     let mut abi = JsAbi::new(host, w.registry.clone());
     if let Some(budget) = budget {

@@ -662,8 +662,10 @@ So `view` moves onto that substrate, and the work is:
   from the `importHosts` its package declares and the person approved with the
   grant. Terms of the ontologies in the build need no question, any other id
   on `atomicdata.dev` does.
-  Open: the question for a draft is the page's. The server runs what a signed
-  request holds, without knowing which origins were allowed.
+  The page sends what is allowed for a draft along (`contacts`), and the server
+  holds the manifest it evaluated itself to that, also at every unattended run.
+  Open: a client that sends no `contacts` works as before, and the sync and
+  `/plugin-external-*` routes go by their connection's reviewed release.
 
   Still on the old vocabulary: installed plugins, which keep the
   `MessageType.*` RPC until they are ported or retired.

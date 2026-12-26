@@ -69,8 +69,10 @@ export function PluginTrigger({
     setError(undefined);
 
     try {
-      if (enabled || approveCode)
-        await requirePluginContacts(store, { plugin, drive });
+      const contacts =
+        enabled || approveCode
+          ? await requirePluginContacts(store, { plugin, drive })
+          : undefined;
       const payload = JSON.stringify({
         drive,
         plugin,
@@ -82,6 +84,7 @@ export function PluginTrigger({
         onLeave: trigger.onLeave,
         autoApply: enabled,
         approveCode,
+        contacts,
       });
       const response = await fetchPlugin(store.getAgent()!, endpoint, {
         method: 'POST',

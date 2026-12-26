@@ -585,3 +585,107 @@ async fn a_draft_runs_code_that_is_not_saved_yet() {
     assert_eq!(status, 200, "{body}");
     assert!(body.contains("intents"), "{body}");
 }
+
+/// Declares one server it reads from, and proposes nothing.
+const READS_ORDERS: &str = r#"
+export const manifest = { schemaVersion: 2, operations: [
+    { id: "orders", method: "GET", url: "https://api.example.com/orders", effect: "read" },
+] };
+export function run() { return { intents: [] }; }"#;
+
+fn run_of(source: &str) -> Json {
+    json!({"source": source, "input": "{\"trigger\":{\"kind\":\"manual\",\"at\":0}}"})
+}
+
+/// Every way to start a draft or let it run unattended, in the order in which
+/// each can succeed.
+fn ways_to_start() -> [(&'static str, Json); 4] {
+    [
+        ("/plugin-run", run_of(READS_ORDERS)),
+        ("/plugin-schedule", json!({"intervalSeconds": 3600})),
+        ("/plugin-trigger", watching()),
+        ("/plugin-auto-apply", json!({"enabled": true})),
+    ]
+}
+
+#[actix_rt::test]
+async fn a_draft_contacts_only_what_was_allowed() {
+    let mut f = fixture("draft_contacts").await;
+    write_plugin(&mut f, "Reads").await;
+    set(&f, "plugin-source", Value::String(READS_ORDERS.into())).await;
+    review(&f, READS_ORDERS).await;
+    for (path, mut body) in ways_to_start() {
+        let stored = path != "/plugin-run";
+        let state = path.replace("auto-apply", "schedule");
+        let before = if stored {
+            seen(&f, &state).await
+        } else {
+            Json::Null
+        };
+        for contacts in [json!([]), json!(["https://other.example"])] {
+            body["contacts"] = contacts;
+            let (status, answer) = post(&f, path, body.clone()).await;
+            assert_eq!(status, 400, "{path}: {answer}");
+            assert!(answer.contains("api.example.com"), "{path}: {answer}");
+        }
+        if stored {
+            assert_eq!(seen(&f, &state).await, before, "{path}");
+        }
+        body["contacts"] = json!(["https://api.example.com"]);
+        posted(&f, path, body).await;
+    }
+    assert!(run_now(&f).await.last_error.is_none());
+}
+
+#[actix_rt::test]
+async fn a_client_that_sends_no_contacts_works_as_before() {
+    let mut f = fixture("draft_without_contacts").await;
+    write_plugin(&mut f, "Reads").await;
+    set(&f, "plugin-source", Value::String(READS_ORDERS.into())).await;
+    review(&f, READS_ORDERS).await;
+    for (path, body) in ways_to_start() {
+        posted(&f, path, body).await;
+    }
+    assert!(run_now(&f).await.last_error.is_none());
+}
+
+/// What the approved code declares is worked out again at every run.
+#[actix_rt::test]
+async fn an_unattended_run_is_held_to_what_was_allowed_with_its_code() {
+    let mut f = fixture("unattended_contacts").await;
+    write_plugin(&mut f, "Reads").await;
+    set(&f, "plugin-source", Value::String(READS_ORDERS.into())).await;
+    let mut body = json!({"intervalSeconds": 3600, "contacts": ["https://api.example.com"]});
+    posted(&f, "/plugin-schedule", body.clone()).await;
+    assert!(run_now(&f).await.pending_verdict.is_some());
+
+    crate::plugins::scheduler::Code::current(&f.appstate.store, "schedule", &f.drive, &f.plugin)
+        .await
+        .set_contacts(Some(&[]))
+        .unwrap();
+    // Another interval says nothing about what is allowed.
+    turn_on(&f, 7200).await;
+    let refused = run_now(&f).await;
+    assert!(refused.pending_verdict.is_none());
+    let error = refused.last_error.unwrap();
+    assert!(error.contains("api.example.com"), "{error}");
+    assert!(error.contains("turn this schedule on again"), "{error}");
+
+    body["intervalSeconds"] = json!(7200);
+    posted(&f, "/plugin-schedule", body).await;
+    assert!(run_now(&f).await.pending_verdict.is_some());
+}
+
+#[actix_rt::test]
+async fn an_installation_was_approved_with_what_it_contacts() {
+    let mut f = fixture("installation_contacts").await;
+    let store = f.appstate.store.clone();
+    let pinned = store
+        .publish_plugin_release(&release(READS_ORDERS))
+        .unwrap();
+    f.plugin = install(&f, &pinned).await;
+    let mut run = run_of(READS_ORDERS);
+    run["contacts"] = json!([]);
+    let answer = posted(&f, "/plugin-run", run).await;
+    assert!(answer["error"].is_null(), "{answer}");
+}

@@ -3599,7 +3599,9 @@ hosted and not, and checks that the question comes before any fetch, once per ho
 not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
 also for host UI, and taking it back. `hostStore.test.ts` has the file import.
 `pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the
-person and as the assistant, and where no dialog can be shown. `lib/src/client/helpers.rs`
+person and as the assistant, where no dialog can be shown, and what is sent to the server.
+`plugin_approval_test.rs` holds a draft to that list in a run, a schedule, a trigger and
+automatic writes, also at an unattended run; `host_core.rs` its requests. `lib/src/client/helpers.rs`
 has the redirect rule, `app_background_test.rs` the hosts of a background run. Not covered:
 a redirect over a real connection, `FileImport` and a trigger with a question, and all of
 it in a browser.

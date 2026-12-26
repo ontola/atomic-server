@@ -184,6 +184,33 @@ it('asks once for each server before a plugin runs, whoever starts it', async ()
   await second;
 });
 
+it('tells the server what is allowed, also when that is nothing', async () => {
+  show();
+  const sent = () => vi.mocked(executeServerPlugin).mock.lastCall![1].contacts;
+  const scheduled = () =>
+    JSON.parse(
+      (vi.mocked(fetchPlugin).mock.lastCall![2] as RequestInit).body as string,
+    ).contacts;
+  const plugin = newPlugin();
+  const target = { plugin, drive: DRIVE };
+  const started = run(plugin, 'assistant');
+  await asks('api.example.com');
+  await press('Allow');
+  await started;
+  expect(sent()).toEqual([API]);
+  await setPluginSchedule(store, target, 900, undefined, 'assistant');
+  expect(scheduled()).toEqual([API]);
+
+  // On the server for its secret, which is for no server yet.
+  vi.mocked(describePlugin).mockResolvedValue({ secrets: [] });
+  secrets = [{ origins: [] }];
+  const quiet = newPlugin();
+  await run(quiet);
+  expect(sent()).toEqual([]);
+  await setPluginSchedule(store, { plugin: quiet, drive: DRIVE }, 900);
+  expect(scheduled()).toEqual([]);
+});
+
 it('asks for the server of a stored secret too', async () => {
   show();
   vi.mocked(describePlugin).mockResolvedValue({ secrets: [] });
@@ -262,6 +289,9 @@ it('has no question for what needs none', async () => {
       [server.properties.releaseId]: 'blake3:abc',
     }),
   );
+  expect(
+    vi.mocked(executeServerPlugin).mock.lastCall![1].contacts,
+  ).toBeUndefined();
   // Turning a schedule off.
   await setPluginSchedule(store, { plugin: newPlugin(), drive: DRIVE }, null);
   expect(executeServerPlugin).toHaveBeenCalledOnce();

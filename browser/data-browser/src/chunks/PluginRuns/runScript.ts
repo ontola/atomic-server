@@ -361,14 +361,20 @@ export async function prepareRun(
     timedOut: false,
   };
 
-  if (serverPlaced && misconfigured.length === 0)
-    await requirePluginContacts(store, target!, by, declaration);
+  const contacts =
+    serverPlaced && misconfigured.length === 0
+      ? await requirePluginContacts(store, target!, by, declaration)
+      : undefined;
 
   const { verdict, timedOut } =
     misconfigured.length > 0
       ? stopped
       : serverPlaced
-        ? await runOnServer(store, source, trigger, target!, schemas, config)
+        ? await runOnServer(store, source, trigger, target!, {
+            schemas,
+            config,
+            contacts,
+          })
         : await runPlugin(
             source,
             { trigger, schemas, config },
@@ -401,17 +407,18 @@ async function needsServer(
 /**
  * Asks the person about each server that the plugin declares, or has a secret
  * for. Before anything lets it run on the server: a run, a schedule, a trigger.
+ * That request sends what this returns along as `contacts`.
  */
 export async function requirePluginContacts(
   store: Store,
   target: { plugin: string; drive: string },
   by: StartedBy = 'person',
   declared?: PluginManifest,
-): Promise<void> {
+): Promise<string[] | undefined> {
   const manifest = declared ?? (await savedManifest(store, target));
   const secrets = await storedSecrets(store, target);
 
-  await requireContacts(
+  return requireContacts(
     store,
     target,
     [
@@ -478,13 +485,20 @@ async function runOnServer(
   source: string,
   trigger: RunTrigger,
   target: { plugin: string; drive: string },
-  schemas?: Record<string, string>,
-  config?: JSONObject,
+  {
+    contacts,
+    ...input
+  }: {
+    schemas?: Record<string, string>;
+    config?: JSONObject;
+    contacts?: string[];
+  },
 ): Promise<{ verdict: Verdict; timedOut: boolean }> {
   const body = await executeServerPlugin(store, {
     ...target,
     source,
-    input: { trigger, schemas, config },
+    input: { trigger, ...input },
+    contacts,
   });
 
   if (body.error || !body.verdict) {
@@ -578,7 +592,10 @@ export async function setPluginSchedule(
 
   if (!agent) throw new Error('Not signed in');
 
-  if (intervalSeconds !== null) await requirePluginContacts(store, target, by);
+  const contacts =
+    intervalSeconds !== null
+      ? await requirePluginContacts(store, target, by)
+      : undefined;
 
   const url = `${store.getServerUrl()}/plugin-schedule`;
   const payload = JSON.stringify({
@@ -586,6 +603,7 @@ export async function setPluginSchedule(
     plugin: target.plugin,
     intervalSeconds,
     approveCode,
+    contacts,
   });
   const response = await fetchPlugin(agent, url, {
     method: 'POST',

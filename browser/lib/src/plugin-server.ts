@@ -5,7 +5,14 @@ import type { Store } from './store.js';
 /** Execute JS in the host sandbox. Returns data/proposals; never applies them. */
 export async function executeServerPlugin(
   store: Pick<Store, 'getAgent' | 'getServerUrl'>,
-  request: { drive: string; plugin: string; source: string; input: unknown },
+  request: {
+    drive: string;
+    plugin: string;
+    source: string;
+    input: unknown;
+    /** The origins the person allowed for a draft, which the server checks. */
+    contacts?: string[];
+  },
 ): Promise<{ verdict: string | null; error: string | null }> {
   const agent = store.getAgent();
   if (!agent) throw new Error('Not signed in');
