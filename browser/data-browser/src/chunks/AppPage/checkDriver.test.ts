@@ -63,7 +63,26 @@ it('presses each button that can be pressed, once', async () => {
   ]);
   expect(pressed).toHaveBeenCalledTimes(4);
   expect(said[0].type).toBe('__atomic_check_shows');
-  expect(said.at(-1)).toEqual({ type: '__atomic_check_done', left: 0 });
+  expect(said.at(-1)).toEqual({
+    type: '__atomic_check_done',
+    left: 0,
+    hidden: ['Verborgen'],
+    disabled: ['Uit'],
+  });
+});
+
+it('does not name a button that came later, also after a redraw', async () => {
+  document.body.innerHTML =
+    '<button>Nieuw</button><button hidden>Bewaren</button><button disabled>Terug</button><button hidden>Nooit</button>';
+  document.querySelector('button')!.addEventListener('click', () => {
+    document.body.innerHTML =
+      '<button>Bewaren</button><button>Terug</button><button hidden>Nooit</button>';
+  });
+
+  expect((await use()).at(-1)).toMatchObject({
+    hidden: ['Nooit'],
+    disabled: [],
+  });
 });
 
 it('goes on in an app that draws itself again on every press', async () => {

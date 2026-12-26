@@ -53,6 +53,25 @@ describe('AppCheck', () => {
       left: 3,
       unsure: [],
       said: [],
+      hidden: [],
+      disabled: [],
+    });
+  });
+
+  it('names a few of the buttons that could not be pressed', () => {
+    const check = newCheck();
+    check.open();
+    check.hear({
+      type: '__atomic_check_done',
+      left: 0,
+      hidden: ['Bewaar partij'],
+      disabled: ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7'],
+    });
+
+    expect(check.verdict()).toMatchObject({
+      verdict: 'renders',
+      hidden: ['"Bewaar partij"'],
+      disabled: ['"a1"', '"a2"', '"a3"', '"a4"', '"a5"', '2 more'],
     });
   });
 

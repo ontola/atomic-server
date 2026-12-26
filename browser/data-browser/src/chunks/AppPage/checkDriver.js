@@ -63,6 +63,23 @@ export function driveCheck({ listen, post, isWaiting }) {
     while (isWaiting() && performance.now() < until);
   };
 
+  /** The best each button got, by label: hidden, disabled or usable. */
+  const states = new Map();
+
+  function noteStates() {
+    for (const element of document.querySelectorAll(BUTTONS)) {
+      // What is hidden has no innerText in every case.
+      const label =
+        clean(namesOfButton(element).find(Boolean)) ||
+        clean(element.textContent);
+      const state = isUsable(element) ? 2 : isShown(element) ? 1 : 0;
+      if (label) states.set(label, Math.max(state, states.get(label) ?? 0));
+    }
+  }
+
+  const inState = wanted =>
+    [...states].flatMap(([label, state]) => (state === wanted ? [label] : []));
+
   const pressed = new WeakSet();
   const names = new Set();
   /** Presses per look, so the squares of a board do not come first and last. */
@@ -91,6 +108,7 @@ export function driveCheck({ listen, post, isWaiting }) {
 
   async function use() {
     await settle();
+    noteStates();
     post({ type: '__atomic_check_shows', text: document.body.innerText });
     const until = performance.now() + MAX_MS;
     let presses = 0;
@@ -110,9 +128,15 @@ export function driveCheck({ listen, post, isWaiting }) {
       // What a handler throws goes to the window, not to here.
       button.element.click();
       await settle();
+      noteStates();
     }
 
-    post({ type: '__atomic_check_done', left: left().length });
+    post({
+      type: '__atomic_check_done',
+      left: left().length,
+      hidden: inState(0),
+      disabled: inState(1),
+    });
   }
 
   const takeStep = stepTaker(settle);

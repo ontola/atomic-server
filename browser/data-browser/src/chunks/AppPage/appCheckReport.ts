@@ -17,9 +17,23 @@ export function appCheckReport(
     return { ran: 'unknown', note: check.message };
   }
 
+  const notPressed = [
+    ...(check.hidden?.length
+      ? [`Never shown: ${check.hidden.join(', ')}.`]
+      : []),
+    ...(check.disabled?.length
+      ? [`Always disabled: ${check.disabled.join(', ')}.`]
+      : []),
+  ];
+
   const seen = {
     ...(check.shows ? { shows: check.shows } : {}),
     ...(check.said?.length ? { said: check.said } : {}),
+    ...(notPressed.length
+      ? {
+          notPressed: `${notPressed.join(' ')} That may be right: use try_app to do what makes them available, and press them.`,
+        }
+      : {}),
     ...(check.unsure?.length
       ? {
           couldNotTell: [

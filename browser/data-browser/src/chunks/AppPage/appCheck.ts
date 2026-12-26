@@ -36,6 +36,7 @@ const SHOWS_CHARS = 1200;
 const MESSAGE_CHARS = 800;
 /** Of each thing that is reported: a model needs a few, not all. */
 const MOST = 3;
+const MOST_LABELS = 5;
 
 export type AppVerdict =
   | ({ verdict: 'renders'; children: number } & AppUse)
@@ -61,6 +62,9 @@ interface AppUse {
   unsure: string[];
   /** What it told the person or the console meanwhile. */
   said: string[];
+  /** Labels of buttons that could not be pressed at any moment. */
+  hidden: string[];
+  disabled: string[];
 }
 
 /**
@@ -80,6 +84,8 @@ export class AppCheck implements FrameCheck {
     left: 0,
     unsure: [],
     said: [],
+    hidden: [],
+    disabled: [],
   };
 
   public constructor(
@@ -151,6 +157,8 @@ export class AppCheck implements FrameCheck {
 
       case '__atomic_check_done':
         this.use.left = Number(data.left) || 0;
+        this.use.hidden = labels(data.hidden);
+        this.use.disabled = labels(data.disabled);
         this.finishUse();
 
         return;
@@ -252,6 +260,16 @@ export function isCertain(message: string, limited: boolean): boolean {
     return false;
 
   return !limited || / is not defined$|^Can't find variable: /.test(message);
+}
+
+/** A few of them, of a board with a button per square. */
+function labels(value: unknown): string[] {
+  const all = Array.isArray(value) ? value : [];
+  const named = all.slice(0, MOST_LABELS).map(each => `"${brief(each, 60)}"`);
+
+  return all.length > MOST_LABELS
+    ? [...named, `${all.length - MOST_LABELS} more`]
+    : named;
 }
 
 function keep(list: string[], text: string): void {

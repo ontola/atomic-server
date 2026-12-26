@@ -9,6 +9,8 @@ const renders = {
   left: 0,
   unsure: [],
   said: [],
+  hidden: [],
+  disabled: [],
 };
 
 /**
@@ -39,6 +41,21 @@ describe('appCheckReport', () => {
     expect(report.ran).toBe('ok');
     expect(report.couldNotTell).toContain('Pressing "Kaart"');
     expect(report.mustFix).toBeUndefined();
+  });
+
+  it('names buttons that could not be pressed, as a note', () => {
+    const report = appCheckReport({
+      ...renders,
+      hidden: ['"Bewaar partij"'],
+      disabled: ['"Opslaan"', '"Terug"'],
+    });
+
+    expect(report.ran).toBe('ok');
+    expect(report.mustFix).toBeUndefined();
+    expect(report.notPressed).toMatch(
+      /^Never shown: "Bewaar partij"\. Always disabled: "Opslaan", "Terug"\. That may be right: use try_app/,
+    );
+    expect(appCheckReport(renders).notPressed).toBeUndefined();
   });
 
   it('says which button broke, and asks for a small fix', () => {
