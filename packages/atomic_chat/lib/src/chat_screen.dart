@@ -151,6 +151,17 @@ class ChatScreen extends StatefulWidget {
   /// device's [defaultToolBridge] when null and [tools] is not given.
   final WebToolBridge? toolBridge;
 
+  /// The edits of the host's own [tools], shown in one bar with those of the web
+  /// app's tools; each is undone where it was made. `RecordedChanges` of
+  /// atomic_chat_store keeps them for tools that write through a `Store`.
+  final ReviewableBridge? changes;
+
+  /// The person does not have to decide on the model's edits: the bar offers
+  /// only Undo, leaving the screen asks nothing, and the edits of an answer are
+  /// kept once the next message is sent. False: they keep or undo each, and
+  /// leaving with some undecided asks.
+  final bool undoOnly;
+
   /// The bridge for a device without one given: a hidden web view of the
   /// embedded page on a phone or tablet, none elsewhere (tests, desktop).
   /// `drive` gives the subject of the drive the tools work on.
@@ -185,6 +196,8 @@ class ChatScreen extends StatefulWidget {
     this.liveAudio,
     this.tools,
     this.toolBridge,
+    this.changes,
+    this.undoOnly = false,
     this.attachmentPicker,
     this.actions = const [],
     this.attachActions = const [],
@@ -524,8 +537,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       if (route != null) {
         final shell = ShellScope.maybeOf(context);
         // AI voice, chosen again on a voice chat that is still empty: a call.
-        shell?.onReselect(
-            route, widget.voiceMode ? _chosenAgain : _focusInput);
+        shell?.onReselect(route, widget.voiceMode ? _chosenAgain : _focusInput);
         // The menu button brings the page back, not the call.
         if (widget.voiceMode && _chat == null) {
           shell?.reopenAs(
@@ -645,38 +657,80 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   /// this screen, so leaving with some in review asks first ([_confirmLeave]);
   /// the app going to the background changes nothing: the screen and the
   /// page stay, and the bar is still there when the app is back.
-  final _pending = ValueNotifier<List<PendingChange>>(const []);
+  final _pending = ValueNotifier<List<_HeldChange>>(const []);
 
-  ReviewableBridge? get _reviewer {
+  /// Who holds edits: the host for its own tools, and the web app's page.
+  List<ReviewableBridge> get _reviewers {
+    final changes = widget.changes;
     final bridge = widget.toolBridge ?? _ownBridge;
-    return bridge is ReviewableBridge ? bridge as ReviewableBridge : null;
+    return [
+      if (changes != null) changes,
+      if (bridge is ReviewableBridge && !identical(bridge, changes))
+        bridge as ReviewableBridge,
+    ];
   }
 
-  Future<void> _refreshPending() async {
-    final reviewer = _reviewer;
-    if (reviewer == null) return;
-    try {
-      final held = await reviewer.pendingChanges();
-      if (mounted) _pending.value = held;
-    } catch (_) {}
-  }
-
-  /// Keeps ([keep]) or undoes the edit of [subject], or all of them.
-  Future<void> _decide({required bool keep, String? subject}) async {
-    final reviewer = _reviewer;
-    if (reviewer == null) return;
-    try {
-      final left = keep
-          ? await reviewer.acceptChanges(subject)
-          : await reviewer.revertChanges(subject);
-      if (mounted) _pending.value = left;
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
-            content: Text(
-                'Could not ${keep ? 'keep' : 'undo'} the changes. Try again.')));
+  /// Asks each of [reviewers] what it holds after [ask]; one that fails keeps
+  /// what it had in the bar. False when one failed.
+  Future<bool> _askReviewers(Iterable<ReviewableBridge> reviewers,
+      Future<List<PendingChange>> Function(ReviewableBridge) ask) async {
+    var ok = true;
+    for (final reviewer in reviewers) {
+      try {
+        final held = await ask(reviewer);
+        if (!mounted) continue;
+        _pending.value = [
+          for (final r in _reviewers)
+            if (identical(r, reviewer))
+              for (final change in held) (source: r, change: change)
+            else
+              ..._pending.value.where((h) => identical(h.source, r)),
+        ];
+      } catch (_) {
+        ok = false;
       }
     }
+    return ok;
+  }
+
+  Future<void> _refreshPending() =>
+      _askReviewers(_reviewers, (r) => r.pendingChanges());
+
+  /// Keeps ([keep]) or undoes [one] edit, or all of them.
+  Future<void> _decide({required bool keep, _HeldChange? one}) async {
+    final reviewers = one != null
+        ? [one.source]
+        : [
+            for (final r in _reviewers)
+              if (_pending.value.any((h) => identical(h.source, r))) r
+          ];
+    final subject = one?.change.subject;
+    final left = <String>{};
+    final ok = await _askReviewers(reviewers, (r) async {
+      if (keep) return r.acceptChanges(subject);
+      final held = await r.revertChanges(subject);
+      if (r is PartialUndo) left.addAll(r.leftAlone.map((c) => c.title));
+      return held;
+    });
+    // What a failed undo did take back is gone from the bar.
+    if (!ok) await _refreshPending();
+    if (!mounted || (ok && left.isEmpty)) return;
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+        content: Text(ok
+            ? 'Changed since, so not undone: ${left.join(', ')}'
+            : 'Could not ${keep ? 'keep' : 'undo'} the changes. Try again.')));
+  }
+
+  /// With [ChatScreen.undoOnly]: a next message keeps the edits so far, also
+  /// those of an earlier screen that the host still holds.
+  Future<void> _keepForNext() async {
+    if (!widget.undoOnly) return;
+    await _askReviewers([
+      for (final r in _reviewers)
+        if (identical(r, widget.changes) ||
+            _pending.value.any((h) => identical(h.source, r)))
+          r
+    ], (r) => r.acceptChanges());
   }
 
   /// Back with changes in review: their undo is lost with the page, so ask.
@@ -716,7 +770,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       isScrollControlled: true,
       builder: (sheet) => _ReviewSheet(
         pending: _pending,
-        onDecide: (keep, subject) => _decide(keep: keep, subject: subject),
+        onDecide: (keep, one) => _decide(keep: keep, one: one),
         onOpen: (subject) {
           Navigator.pop(sheet);
           _openLink(subject);
@@ -1169,10 +1223,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   }
 
   /// The answer to what was asked aloud: the same as to a typed message.
-  Future<LiveAnswer> _answerSpoken(
-          List<ChatEntry> history,
-          VoidCallback beforeSave,
-          void Function(String step) onStep) =>
+  Future<LiveAnswer> _answerSpoken(List<ChatEntry> history,
+          VoidCallback beforeSave, void Function(String step) onStep) =>
       _answer(history.lastWhere((m) => m.role == 'user'), history,
           saveQuestion: false, beforeSave: beforeSave, onStep: onStep);
 
@@ -1833,6 +1885,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // The text since the last tool call: the answer itself.
     final closing = StringBuffer();
     try {
+      await _keepForNext();
       final attached = await _contextText();
       final context = [
         if (spokenTurn) voiceTurnPrompt,
@@ -2102,10 +2155,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return ChatTextScope(
         child: SectionBack(
             section: HomeSection.chats,
-            child: ValueListenableBuilder<List<PendingChange>>(
+            child: ValueListenableBuilder<List<_HeldChange>>(
                 valueListenable: _pending,
                 builder: (context, pending, scaffold) => PopScope(
-                      canPop: pending.isEmpty,
+                      canPop: widget.undoOnly || pending.isEmpty,
                       onPopInvokedWithResult: (didPop, _) {
                         if (!didPop) _confirmLeave();
                       },
@@ -2150,14 +2203,18 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                           list: _list(c),
                           field:
                               Column(mainAxisSize: MainAxisSize.min, children: [
-                            ValueListenableBuilder<List<PendingChange>>(
+                            ValueListenableBuilder<List<_HeldChange>>(
                                 valueListenable: _pending,
-                                builder: (context, pending, _) =>
-                                    pending.isEmpty
-                                        ? const SizedBox.shrink()
-                                        : _ReviewBar(
-                                            count: pending.length,
-                                            onReview: _openReview)),
+                                builder: (context, pending, _) => pending
+                                        .isEmpty
+                                    ? const SizedBox.shrink()
+                                    : _ReviewBar(
+                                        count: pending.length,
+                                        action:
+                                            widget.undoOnly ? 'Undo' : 'Review',
+                                        onAction: widget.undoOnly
+                                            ? () => _decide(keep: false)
+                                            : _openReview)),
                             _composer(c),
                           ])),
                     )))));
@@ -2931,9 +2988,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             NoLiveLine(
               why: _noLive!,
               ownKey: ai?.live?.ownKey ?? false,
-              onRetry: _liveAsked
-                  ? null
-                  : () => _openVoice(call: _messages.isEmpty),
+              onRetry:
+                  _liveAsked ? null : () => _openVoice(call: _messages.isEmpty),
             ),
           if (_listening) _Waveform(levels: _levels),
           if (field)
@@ -3232,11 +3288,16 @@ class _Waveform extends StatelessWidget {
   }
 }
 
-/// "N changes by AI" above the composer, with Review.
+/// An edit in review, and who can undo it.
+typedef _HeldChange = ({ReviewableBridge source, PendingChange change});
+
+/// "N changes by AI" above the composer, with Review or Undo.
 class _ReviewBar extends StatelessWidget {
   final int count;
-  final VoidCallback onReview;
-  const _ReviewBar({required this.count, required this.onReview});
+  final String action;
+  final VoidCallback onAction;
+  const _ReviewBar(
+      {required this.count, required this.action, required this.onAction});
 
   @override
   Widget build(BuildContext context) {
@@ -3251,7 +3312,7 @@ class _ReviewBar extends StatelessWidget {
         Expanded(
             child: Text(_ChatScreenState._pendingTitle(count),
                 style: TextStyle(color: c.textPrimary))),
-        TextButton(onPressed: onReview, child: const Text('Review')),
+        TextButton(onPressed: onAction, child: Text(action)),
       ]),
     );
   }
@@ -3260,8 +3321,8 @@ class _ReviewBar extends StatelessWidget {
 /// The changes in review: each resource with Keep and Undo, and Keep
 /// all / Undo all. Closes when none are left.
 class _ReviewSheet extends StatelessWidget {
-  final ValueListenable<List<PendingChange>> pending;
-  final void Function(bool keep, String? subject) onDecide;
+  final ValueListenable<List<_HeldChange>> pending;
+  final void Function(bool keep, _HeldChange? one) onDecide;
   final void Function(String subject) onOpen;
   const _ReviewSheet(
       {required this.pending, required this.onDecide, required this.onOpen});
@@ -3269,7 +3330,7 @@ class _ReviewSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
-    return ValueListenableBuilder<List<PendingChange>>(
+    return ValueListenableBuilder<List<_HeldChange>>(
       valueListenable: pending,
       builder: (context, changes, _) {
         if (changes.isEmpty) {
@@ -3298,17 +3359,19 @@ class _ReviewSheet extends StatelessWidget {
             ),
             Flexible(
               child: ListView(shrinkWrap: true, children: [
-                for (final change in changes)
+                for (final held in changes)
                   ResourceRow(
-                    title: change.title,
-                    detail: change.summary.isEmpty ? null : change.summary,
-                    onTap: () => onOpen(change.subject),
+                    title: held.change.title,
+                    detail: held.change.summary.isEmpty
+                        ? null
+                        : held.change.summary,
+                    onTap: () => onOpen(held.change.subject),
                     trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                       TextButton(
-                          onPressed: () => onDecide(false, change.subject),
+                          onPressed: () => onDecide(false, held),
                           child: const Text('Undo')),
                       TextButton(
-                          onPressed: () => onDecide(true, change.subject),
+                          onPressed: () => onDecide(true, held),
                           child: const Text('Keep')),
                     ]),
                   ),

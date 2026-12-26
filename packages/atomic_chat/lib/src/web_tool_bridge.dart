@@ -81,9 +81,10 @@ class PendingChange {
   }
 }
 
-/// A [WebToolBridge] whose page shows the model's edits for review, as the
-/// web chat does: each is saved at once and can be undone. Each call answers
-/// the edits still in review.
+/// Holds the model's edits for review, as the web chat does: each is saved at
+/// once and can be undone. A [WebToolBridge] whose page does that is one, and a
+/// host has one for its own tools (`ChatScreen.changes`). Each call answers the
+/// edits still in review.
 abstract class ReviewableBridge {
   /// The edits in review now.
   Future<List<PendingChange>> pendingChanges();
@@ -93,6 +94,13 @@ abstract class ReviewableBridge {
 
   /// Undoes the edits of [subject], or all of them.
   Future<List<PendingChange>> revertChanges([String? subject]);
+}
+
+/// A [ReviewableBridge] whose undo leaves alone what somebody changed after the
+/// model did. The chat says which edits those were.
+abstract interface class PartialUndo implements ReviewableBridge {
+  /// What the last [revertChanges] left as it is now.
+  List<PendingChange> get leftAlone;
 }
 
 List<PendingChange> _parseChanges(String json) {

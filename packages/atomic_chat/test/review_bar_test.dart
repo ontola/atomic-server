@@ -44,6 +44,21 @@ class _ReviewBridge implements WebToolBridge, ReviewableBridge {
       _drop('undo', subject);
 }
 
+/// The host's own changes; some undone ones were changed since.
+class _HostChanges extends _ReviewBridge implements PartialUndo {
+  _HostChanges(super.held, {this.stays = const []});
+  final List<PendingChange> stays;
+  @override
+  List<PendingChange> leftAlone = const [];
+  bool fails = false;
+  @override
+  Future<List<PendingChange>> revertChanges([String? subject]) {
+    if (fails) throw StateError('no');
+    leftAlone = stays;
+    return super.revertChanges(subject);
+  }
+}
+
 class _Api extends UnimplementedApi {
   _Api(this.ai);
   final HostedAi ai;
@@ -59,9 +74,12 @@ class _Api extends UnimplementedApi {
   Future<void> addEntry(String chat, String role, List<ChatPart> parts) async {}
 }
 
-HostedAi _ai() => HostedAi(
+HostedAi _ai({void Function()? onAsked}) => HostedAi(
       status: {'enabled': true, 'consent': true, 'model': 'm'},
-      completions: (messages, model, tools) => Stream.value(_text('Done.')),
+      completions: (messages, model, tools) {
+        onAsked?.call();
+        return Stream.value(_text('Done.'));
+      },
       enable: () async => {},
     );
 
@@ -70,20 +88,49 @@ const _two = [
   PendingChange(subject: 'did:ad:b', title: 'Notes', summary: 'Changed text'),
 ];
 
-Future<_ReviewBridge> _open(WidgetTester tester) async {
-  final bridge = _ReviewBridge(List.of(_two));
-  await tester.pumpWidget(MaterialApp(
-    theme: ThemeData(extensions: [AppColors.light]),
-    home: ChatScreen(api: _Api(_ai()), toolBridge: bridge),
-  ));
-  await tester.pumpAndSettle();
-  // An answer ends: the screen asks the page what it holds.
-  await tester.enterText(find.byType(TextField), 'Edit it');
+Future<void> _send(WidgetTester tester, String text) async {
+  await tester.enterText(find.byType(TextField), text);
   await tester.pump();
   await tester.tap(find.byTooltip('Send'));
   await tester.pumpAndSettle();
+}
+
+Future<_ReviewBridge> _open(WidgetTester tester,
+    {_HostChanges? changes, bool undoOnly = false}) async {
+  final bridge = _ReviewBridge([]);
+  // The first answer makes the edits.
+  final made = changes?.held;
+  changes?.held = [];
+  var asked = false;
+  void edit() {
+    if (asked) return;
+    asked = true;
+    bridge.held = List.of(_two);
+    changes?.held = made!;
+  }
+
+  await tester.pumpWidget(MaterialApp(
+    theme: ThemeData(extensions: [AppColors.light]),
+    home: const Text('home'),
+  ));
+  tester.state<NavigatorState>(find.byType(Navigator)).push(
+      MaterialPageRoute<void>(
+          builder: (_) => ChatScreen(
+              api: _Api(_ai(onAsked: edit)),
+              toolBridge: bridge,
+              changes: changes,
+              undoOnly: undoOnly)));
+  await tester.pumpAndSettle();
+  // An answer ends: the screen asks the page what it holds.
+  await _send(tester, 'Edit it');
   return bridge;
 }
+
+const _lamp =
+    PendingChange(subject: 'did:ad:lamp', title: 'Lamp', summary: 'Added');
+// The page changed this one too.
+const _hostPlan =
+    PendingChange(subject: 'did:ad:a', title: 'Plan', summary: 'Changed size');
 
 void main() {
   testWidgets('no bar without pending changes', (tester) async {
@@ -137,5 +184,76 @@ void main() {
     await tester.pumpAndSettle();
     expect(bridge.decided, isEmpty);
     expect(find.text('2 changes by AI'), findsOneWidget);
+  });
+
+  testWidgets('the changes of the host and the page are in one bar',
+      (tester) async {
+    final host = _HostChanges(const [_lamp, _hostPlan]);
+    final bridge = await _open(tester, changes: host);
+    expect(find.text('4 changes by AI'), findsOneWidget);
+    await tester.tap(find.text('Review'));
+    await tester.pumpAndSettle();
+    // Each at its own source, also with the same resource in both.
+    await tester.tap(find.text('Undo').at(1));
+    await tester.pumpAndSettle();
+    expect(host.decided, ['undo did:ad:a']);
+    expect(bridge.decided, isEmpty);
+    expect(find.text('3 changes by AI'), findsWidgets);
+    await tester.tap(find.text('Keep all'));
+    await tester.pumpAndSettle();
+    expect(host.decided.last, 'keep all');
+    expect(bridge.decided, ['keep all']);
+    expect(find.textContaining('by AI'), findsNothing);
+  });
+
+  testWidgets('one source that fails does not stop the other', (tester) async {
+    final host = _HostChanges(const [_lamp])..fails = true;
+    final bridge = await _open(tester, changes: host, undoOnly: true);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(bridge.decided, ['undo all']);
+    expect(find.text('1 change by AI'), findsOneWidget);
+    expect(find.textContaining('Could not undo'), findsOneWidget);
+  });
+
+  testWidgets('what an undo left alone is said', (tester) async {
+    await _open(tester,
+        changes: _HostChanges(const [_lamp], stays: const [_lamp]),
+        undoOnly: true);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(find.text('Changed since, so not undone: Lamp'), findsOneWidget);
+    expect(find.textContaining('by AI'), findsNothing);
+  });
+
+  testWidgets('undo only: no choice, and leaving asks nothing', (tester) async {
+    final host = _HostChanges(const [_lamp]);
+    final bridge = await _open(tester, changes: host, undoOnly: true);
+    expect(find.text('3 changes by AI'), findsOneWidget);
+    expect(find.text('Review'), findsNothing);
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.state<NavigatorState>(find.byType(Navigator)).maybePop();
+    await tester.pumpAndSettle();
+    expect(find.text('home'), findsOneWidget);
+    expect(host.decided, ['keep all'], reason: 'before the first answer');
+    expect(bridge.decided, isEmpty);
+  });
+
+  testWidgets('undo only: the next message keeps the changes', (tester) async {
+    final host = _HostChanges(const [_lamp]);
+    final bridge = await _open(tester, changes: host, undoOnly: true);
+    host.decided.clear();
+    await _send(tester, 'Now the next thing');
+    expect(host.decided, ['keep all']);
+    expect(bridge.decided, ['keep all']);
+    expect(find.textContaining('by AI'), findsNothing);
+  });
+
+  testWidgets('without it the next message keeps nothing', (tester) async {
+    final host = _HostChanges(const [_lamp]);
+    final bridge = await _open(tester, changes: host);
+    await _send(tester, 'Now the next thing');
+    expect([...host.decided, ...bridge.decided], isEmpty);
+    expect(find.text('3 changes by AI'), findsOneWidget);
   });
 }

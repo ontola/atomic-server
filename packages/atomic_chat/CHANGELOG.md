@@ -1,5 +1,8 @@
 ## Unreleased
 
+* `ChatScreen.changes` holds the edits of the host's own tools: they are in the
+  same bar as those of the web app's tools. With `ChatScreen.undoOnly` the person
+  does not have to decide: the bar only has Undo.
 * `SelectedToolBridge` gives the assistant only the named tools of the web app
   (another `WebToolBridge`), such as the app builder, and keeps, replaces or
   drops the web app's system prompt.

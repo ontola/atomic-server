@@ -151,6 +151,22 @@ adding `'sh'`, or have your own in `tools` (`assistantTools` has it when the hos
 runs scripts). Make both once per chat screen, not in `build`, and call `page.close()` when the
 screen goes. Reviewing edits (Keep, Undo) works as without the wrapper.
 
+**Undoing the AI's edits.** Edits are saved at once. The bar over the field
+counts those of the web app's tools (a `toolBridge` that is a `ReviewableBridge`)
+and of the host's tools (`changes`), and undoes each where it was made. For tools
+that write through a `Store` of `atomic_sync`, `RecordedChanges`
+(`packages/atomic_chat_store`) is such a source:
+
+```dart
+final changes = RecordedChanges(ChangeRecorder(store)); // once per screen
+ChatScreen(api: api, tools: changes.tools(houseTools), changes: changes,
+    toolBridge: bridge, undoOnly: true);
+```
+
+By default the person keeps or undoes each edit, and leaving with some undecided
+asks. With `undoOnly` the bar offers only Undo (of all of them), leaving asks
+nothing, and the next message keeps the edits so far.
+
 **Host pages.** The user's page (agent, sync, account) belongs to the host:
 pass it as `AppShell.profile` (or `ChatsScreen.profile`). It pops with `true`
 when the person signed out, and the home then calls `onSignOut`. Without a

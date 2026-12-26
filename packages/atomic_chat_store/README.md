@@ -33,6 +33,10 @@ class HouseAssistantApi extends StoreAssistantApi {
   left. `runShell` and every `embedCall` count as a write.
 - **Errors** are `StoreCallException`: a `StoreException` whose text is the
   store's message.
+- **Undo.** `RecordedChanges` lets the chat undo what the app's own tools wrote
+  through a `Store` (see "Undoing the AI's edits" in `atomic_chat`). Its
+  `ChangeRecorder` takes a `takeOut` for an app that marks a part as removed
+  instead of destroying it. Edits by a script (`runShell`) are not recorded.
 - **Not here:** `hostedAi` (abstract), and what `AssistantApi` leaves out by
   default: `setActiveDrive`, `forgetDrive`, the private drive, presence, the
   person's own profile, AI settings, feedback, and page calls that need a
