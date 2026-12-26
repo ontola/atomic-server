@@ -18818,16 +18818,6 @@ msgstr "No está en este dispositivo ni en el servidor. Puede que se haya elimin
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "No está en este dispositivo y su unidad no tiene un servidor al que preguntar. Puede que se haya eliminado o que otro dispositivo aún tenga que sincronizarla."
 
-
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign to me"
-msgstr "<0/> Asignarme"
-
-#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
-msgid "This assignment was deleted for good. Assign the item again."
-msgstr "Esta asignación se eliminó definitivamente. Vuelve a asignar el elemento."
-
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
 msgstr "Ningún servidor aloja esta unidad, así que este sitio web no se puede publicar. Puedes seguir editándolo y ver la vista previa."
@@ -19208,4 +19198,3 @@ msgstr "No se pudieron leer del servidor. Comprueba tu conexión e inténtalo de
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Cambiar a esta unidad"
-

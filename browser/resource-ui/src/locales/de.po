@@ -18821,16 +18821,6 @@ msgstr "Sie ist weder auf diesem Gerät noch auf dem Server. Möglicherweise wur
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Sie ist nicht auf diesem Gerät, und ihr Laufwerk hat keinen Server, der gefragt werden kann. Möglicherweise wurde sie gelöscht, oder ein anderes Gerät muss sie noch synchronisieren."
 
-
-
-#: src/components/forms/ValueForm/AssignMeButton.tsx
-msgid "<0/> Assign to me"
-msgstr "<0/> Mir zuweisen"
-
-#: ../data-browser/src/chunks/RTE/CollaborativeEditor.tsx
-msgid "This assignment was deleted for good. Assign the item again."
-msgstr "Diese Zuweisung wurde endgültig gelöscht. Weise das Element erneut zu."
-
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
 msgstr "Kein Server hostet dieses Laufwerk, daher kann diese Website nicht veröffentlicht werden. Du kannst sie weiterhin bearbeiten und in der Vorschau ansehen."
@@ -19211,4 +19201,3 @@ msgstr "Sie konnten nicht vom Server gelesen werden. Prüfe deine Verbindung und
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Zu diesem Laufwerk wechseln"
-
