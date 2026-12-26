@@ -4,6 +4,7 @@ import type { ClientDbWorker } from './client-db.js';
 import { Store, StoreEvents } from './store.js';
 import { core } from './ontologies/core.js';
 import { testStore } from './test-store.js';
+import { ErrorCode } from './ws-v2.js';
 
 const DRIVE = 'did:ad:personal';
 const OTHER = 'did:ad:other';
@@ -378,6 +379,35 @@ describe('the app resolving a refused drive before it is reported', () => {
 
     expect(handler).not.toHaveBeenCalled();
     expect(errors).toHaveLength(1);
+  });
+
+  // A server in owner mode (`ATOMIC_HOST_MODE=owner`) refuses a drive it
+  // does not host in its own words and names none: the drive is the one the
+  // refused resource is in (#3162).
+  it('asks about the drive of the refused resource for an owner-mode refusal', async ({
+    expect,
+  }) => {
+    const store = new Store({ serverUrl: 'http://localhost:9883' });
+    const errors = watch(store);
+    const handler = vi.fn(async () => true);
+    store.setRefusedDriveHandler(handler);
+    const message =
+      'This server does not host new Drives. Its owner runs it for their own data, so you cannot create a workspace here.';
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (store as any).notifyBlockedSync(
+      DRIVE,
+      message,
+      false,
+      ErrorCode.SYNC_REJECTED,
+    );
+    await settle();
+
+    expect(handler).toHaveBeenCalledExactlyOnceWith(
+      store.normalizeSubject(DRIVE),
+      message,
+    );
+    expect(errors).toEqual([]);
   });
 
   it('reports as before once the handler is removed', ({ expect }) => {

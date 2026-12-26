@@ -2680,6 +2680,7 @@ export class Store {
           const refused = this.refusedDriveOf(
             error.message,
             entry.lastAttemptCode,
+            entry.subject,
           );
 
           // A refusal the app resolves (the drive moves to browser-only) is
@@ -5260,7 +5261,12 @@ export class Store {
     else if (opts.server) this.creatingOn.set(key, new URL(opts.server).origin);
 
     try {
-      await this.saveNewDrive(drive);
+      try {
+        await this.saveNewDrive(drive);
+      } catch (e) {
+        if (!(personal && (await this.keepRefusedPrivateDrive(drive, e))))
+          throw e;
+      }
 
       if (personal) {
         const oldPointer = await this.linkPrivateDrive(
@@ -5286,6 +5292,32 @@ export class Store {
     }
 
     return drive;
+  }
+
+  /**
+   * Everyone has a private drive, also on a server that will not host it: a
+   * server in owner mode refuses it as a new drive. Its first save is then
+   * refused, and every later write to
+   * it would be too, such as the drives it lists or what was shared with this
+   * person after accepting an invite. The drive was made just now, so no
+   * server holds any of it: it goes on as a drive no server hosts, kept on
+   * this device. Cloud Vault and paired devices still sync it.
+   */
+  private async keepRefusedPrivateDrive(
+    drive: Resource,
+    error: unknown,
+  ): Promise<boolean> {
+    // Queued when the app resolves such refusals, thrown when it does not.
+    if (!(error instanceof SaveQueuedError) && !isNotEnrolledError(error))
+      return false;
+    if (!this.isDriveRefusedByServer(drive.subject)) return false;
+    if (this.requireOnlineWrites) return false;
+
+    this.outbox.discard(drive.subject);
+    this.registerUnhostedDrive(drive.subject);
+    await drive.save();
+
+    return true;
   }
 
   /** Drives {@link createDrive} is making right now, with the server chosen
@@ -7909,11 +7941,22 @@ export class Store {
 
   /** The drive a "not enrolled" refusal names, if `message` is one. The
    *  refusal names the drive it refuses; that is the same for every resource
-   *  in it, where a resource's own drive may not be known yet. */
-  private refusedDriveOf(message: string, code?: number): string | undefined {
+   *  in it, where a resource's own drive may not be known yet. A server in
+   *  owner mode never names one: then it is the drive of the refused
+   *  `subject`, when one is given. */
+  private refusedDriveOf(
+    message: string,
+    code?: number,
+    subject?: string,
+  ): string | undefined {
     if (!isNotEnrolledRefusal(message, code)) return undefined;
 
-    return /Drive (\S+) is not enrolled/.exec(message)?.[1];
+    const named = /Drive (\S+) is not enrolled/.exec(message)?.[1];
+    // A managed node's refusal names the drive; one that does not is not
+    // guessed at.
+    if (named || message.includes('is not enrolled')) return named;
+
+    return subject ? this.driveOfSubject(subject) : undefined;
   }
 
   /** Ask the registered handler about a refused drive, once per drive. A
@@ -8059,9 +8102,8 @@ export class Store {
     const from = this.oldEntryDate(enqueuedAt);
 
     if (isNotEnrolledRefusal(message, code)) {
-      const named = this.refusedDriveOf(message, code);
-      const drive =
-        named ?? this.driveOf(this.normalizeSubject(subject)) ?? subject;
+      const named = this.refusedDriveOf(message, code, subject);
+      const drive = named ?? subject;
 
       if (this._notifiedRefusedDrives.has(drive)) {
         // Already reported, but a lookup that found nothing may be retried

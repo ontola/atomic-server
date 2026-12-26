@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Accepting an invite on a server in owner mode keeps the invited drive selected and saved in your drives, also for a folder invite. Your private drive, which such a server refuses to host, is kept in this browser instead (Cloud Vault and paired devices still sync it). `@tomic/lib`: `createDrive` keeps a private drive the server refuses as a drive no server hosts, and the owner-mode refusals count as "not enrolled" (`isNotEnrolledRefusal`), so the app can move other refused drives to this browser too. (#3162)
 - Plugin views and drive apps can tell who created a resource: the resources they read (`getResource`, `getMany`) now have `createdBy`, taken from the genesis signature, also when the resource has no such property. (#3273)
 - A link in a Markdown text to another resource, such as `[Plan](atomic:…)` or `[Plan](did:ad:…)`, opens that resource in the app. The editor now lets you make such a link and keeps it when you edit the text; before, it refused those schemes, and a shown link led nowhere. (#3275)
 - Searching on the "Create something new" page works again in an app built on macOS or Windows. The page broke with "Element type is invalid" there.

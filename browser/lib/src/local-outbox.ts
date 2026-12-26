@@ -466,6 +466,16 @@ export function isBlockingDrainError(
 export const isPendingDepsRefusal = (message: string, code?: number) =>
   refusalCode(message, code) === ErrorCode.PENDING_DEPS;
 
+/** How a node says it does not host a drive. A managed node names the
+ *  drive; a server in owner mode (`ATOMIC_HOST_MODE=owner`) says it does not
+ *  host new drives (for anyone, or for anyone but its members) and names
+ *  none. */
+const NOT_ENROLLED_TEXTS = [
+  'is not enrolled for sync on this node',
+  'This server does not host new Drives',
+  'This server only hosts new Drives for its members',
+];
+
 /** The node does not host the drive. It has no code of its own: it is a
  *  `SYNC_REJECTED` (quota is the other) told apart by its text, so a client
  *  that predates any change here reads it alike. */
@@ -473,7 +483,8 @@ export const isNotEnrolledRefusal = (
   message: string | undefined,
   code?: number,
 ) =>
-  !!message?.includes('is not enrolled for sync on this node') &&
+  !!message &&
+  NOT_ENROLLED_TEXTS.some(text => message.includes(text)) &&
   refusalCode(message, code) === ErrorCode.SYNC_REJECTED;
 
 /** Whether a thrown error is a not-enrolled refusal (reads its `code`). */
