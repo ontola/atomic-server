@@ -644,6 +644,32 @@ export function useAtomicMCPTools({
     return report;
   };
 
+  /** Rows in a table while the assistant is making an app may be there to try
+   *  it, and would stay with the person. */
+  const testRowsNote = async (created: string[]) => {
+    if (created.length === 0 || !(await work?.appForNewTable())) return '';
+    const rows = created.flatMap(each => ownStore.resources.get(each) ?? []);
+    const names = new Set<string>();
+
+    for (const parent of new Set(
+      rows.map(row => row.get(core.properties.parent)),
+    )) {
+      if (typeof parent !== 'string') continue;
+      const table = await ownStore.getResource(parent).catch(() => undefined);
+      const rowClass = table?.get(core.properties.classtype);
+      if (
+        table &&
+        typeof rowClass === 'string' &&
+        rows.some(row => row.hasClasses(rowClass))
+      )
+        names.add(`"${table.title}"`);
+    }
+
+    return names.size > 0
+      ? `\nNote: the user sees these new rows in ${[...names].join(', ')}. Were they a test? Delete them, and test with try_app instead.`
+      : '';
+  };
+
   const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
 
   // The agent shell of `atomic_lib`: the one tool that reads and changes
@@ -679,7 +705,10 @@ export function useAtomicMCPTools({
           );
           if (page) work?.open(page);
 
-          return shellResultText(ran);
+          return (
+            shellResultText(ran) +
+            (write ? await testRowsNote(ran.created) : '')
+          );
         } catch (error) {
           return `Error running the script: ${error}`;
         }
@@ -1349,6 +1378,8 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                   .optional()
                   .describe('Label of a button; "Save (2)" is the second.'),
                 type: z.coerce.string().optional(),
+                // With `"type": "text"`: a model means the kind of field.
+                text: z.coerce.string().optional(),
                 into: z
                   .string()
                   .optional()
