@@ -28,7 +28,7 @@ pub struct Approval {
 /// The release `id`, when `plugin` uses it in `drive`: its connection is bound
 /// to it, its Installation pins it, or it holds the current source of a draft.
 /// Ids are shared by the whole node, so an id alone does not say whose it is.
-async fn release_of(
+pub(crate) async fn release_of(
     store: &Db,
     drive: &str,
     plugin: &str,

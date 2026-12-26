@@ -249,6 +249,11 @@ async fn outside_requests_need_a_release_the_plugin_uses() {
     // A draft: the release of its current source.
     assert!(accepts(&f, &current).await);
     assert!(!accepts(&f, &other).await);
+    for (id, refused) in [(&current, false), (&other, true)] {
+        let preview = json!({"release": id, "config": {}});
+        let (_, body) = post(&f, "/plugin-sync-preview", preview).await;
+        assert_eq!(body.contains(NOT_USED), refused, "{body}");
+    }
 
     // A connection: the release it is bound to, also after an update.
     let bind = |id: &str| Value::Json(json!({"release": id, "config": {}}));
