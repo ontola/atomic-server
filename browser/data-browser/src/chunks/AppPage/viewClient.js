@@ -212,6 +212,48 @@ window.addEventListener('keydown', event => {
 });
 
 /**
+ * The sandbox of a frame blocks forms, so a browser never tells the app that
+ * one was submitted. This does what comes before that: checks the fields and
+ * sends `submit`. Nothing is sent anywhere, with or without `preventDefault()`.
+ */
+function submitForm(form, submitter = null) {
+  if (!form.isConnected) return;
+  if (!form.noValidate && !submitter?.formNoValidate && !form.reportValidity())
+    return;
+  const goesOn = form.dispatchEvent(
+    new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }),
+  );
+  if (goesOn && form.method === 'dialog')
+    form.closest('dialog')?.close(submitter?.value);
+}
+
+const SUBMITS =
+  'button:not([type="button"], [type="reset"]), input[type="submit"], input[type="image"]';
+
+window.addEventListener('click', event => {
+  const button = event.target?.closest?.(SUBMITS);
+  if (event.defaultPrevented || !button?.form || button.disabled) return;
+  event.preventDefault();
+  submitForm(button.form, button);
+});
+
+// Enter in a field clicks the submit button, if the form has one.
+window.addEventListener('keydown', event => {
+  const { form } = event.target ?? {};
+  if (
+    event.key !== 'Enter' ||
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.target.tagName !== 'INPUT' ||
+    !form ||
+    [...form.elements].some(each => each.matches(SUBMITS))
+  )
+    return;
+  event.preventDefault();
+  submitForm(form);
+});
+
+/**
  * Right-click on a row opens the host's resource menu, as it does everywhere
  * else in the app. The contract: a view marks each row with
  * `data-atomic-subject="<subject>"`. `data-kanban-card-subject` is only a
