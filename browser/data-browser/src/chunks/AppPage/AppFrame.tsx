@@ -712,7 +712,14 @@ function AppFrameSession({
       {appError && (
         <ErrorBar role='alert'>
           <BarText>
-            <strong>This app hit an error.</strong> {appError.message}
+            <strong>This app hit an error.</strong>{' '}
+            {appError.phase === 'load'
+              ? 'It could not open.'
+              : 'What you just did may not have worked.'}
+            <details>
+              <summary>Details</summary>
+              <pre>{appError.message}</pre>
+            </details>
           </BarText>
           <Row gap='0.5rem'>
             <Button onClick={fixIt}>Fix it</Button>
@@ -970,10 +977,18 @@ const ErrorBar = styled(Bar)`
   border-color: ${p => p.theme.colors.alert};
 `;
 
-const BarText = styled.span`
+const BarText = styled.div`
   color: ${p => p.theme.colors.textLight};
   overflow-wrap: anywhere;
   min-width: 0;
+  flex: 1 1 20rem;
+
+  pre {
+    margin: 0;
+    max-height: 10rem;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
 `;
 
 const Problem = styled.p`

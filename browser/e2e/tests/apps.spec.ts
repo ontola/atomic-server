@@ -224,7 +224,11 @@ test.describe('apps', () => {
     await page.reload();
 
     const alert = main.getByRole('alert');
-    await expect(alert).toContainText('kaboom');
+    await expect(alert).toContainText('It could not open.');
+    // The technical part is there for who asks for it.
+    await expect(alert.getByText('kaboom')).toBeHidden();
+    await alert.getByText('Details').click();
+    await expect(alert.getByText('kaboom')).toBeVisible();
 
     // The whole point of reporting it: somewhere to go next.
     await expect(alert.getByRole('button', { name: 'Fix it' })).toBeVisible();
