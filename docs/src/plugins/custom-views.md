@@ -128,7 +128,25 @@ Writes (`save`, `destroy`, `newResource`) follow the same rules for write access
 
 A plugin whose view edits schema (a form builder, a table editor) can declare the `edit-schema` capability next to `custom-view`. Once granted at install, its view may write the classes of the resource it shows (and, for a table, the class of its rows), the properties those classes list, and anything in their ontology, without a Write Request each time. A class that sits directly in a drive grants only itself and its properties, never the drive.
 
-Drive apps follow a stricter rule: they read what the signed-in person can read, and write only under their own app resource or where a resource's rights name the app's agent, signed by the app's own agent.
+#### Drive apps
+
+A drive app (see [App frames](#app-frames)) writes only under its own app resource or where a resource's rights name the app's agent, signed by the app's own agent. It reads, without a question:
+
+- its own app resource and everything below it;
+- the table it is a tab of, or the resource it is the page of, with everything below it;
+- what the rights of a resource, or of an ancestor, let the app's agent read;
+- what is public;
+- by its subject: classes, properties, tags, ontologies and agents. An app needs those to show a row. A query does not list them.
+
+For anything else the person gets the **Read Request** dialog. It asks about a whole place: the table the resource is in, or the resource itself when it is in no table. Once allowed, the app can read that place and everything in it, on this device. What the person picks with `store.ui.pickResource()` or `store.ui.pickFile()` is allowed at once. There is no "allow all" for a drive app.
+
+- A refused read rejects with the code `forbidden`. The person is not asked about the same place again until the app is opened again, and after three refusals not about any other place either.
+- `store.query` with a `parent` asks about that parent. Any other query, and `store.search`, leave out what the app may not read, without a question. The console then says so once. Pages are counted before that, so a page can hold fewer results than you asked for.
+- `store.callExport` needs the whole drive, as an export can answer with anything in it.
+- `store.subscribe` stops telling about changes once the app may no longer read the resource.
+
+The person takes a permission back under **What it can read** in the menu of the app.
+
 Adding a drive app as a tab on a table outside the app puts the app's agent on that table's `write` rights, so the app may write the table and its rows; removing the table's last tab of that app takes it off again.
 
 ### Host UI
@@ -195,7 +213,7 @@ if (store.files?.importFromUrl) {
 }
 ```
 
-**`store.documents.getMarkdown(subject)`** resolves to the body as Markdown, for anything the signed-in person can read. **`store.documents.setMarkdown(subject, markdown)`** replaces the body, with the same rights as `save` on that resource, and is signed by the app's agent. It is one edit on top of the existing document, so the history keeps the earlier body and an open editor updates in place. At most 2 MiB of Markdown per call.
+**`store.documents.getMarkdown(subject)`** resolves to the body as Markdown, for anything the app may read. **`store.documents.setMarkdown(subject, markdown)`** replaces the body, with the same rights as `save` on that resource, and is signed by the app's agent. It is one edit on top of the existing document, so the history keeps the earlier body and an open editor updates in place. At most 2 MiB of Markdown per call.
 
 `setMarkdown` replaces the whole body: what someone typed since you read it is gone from the page (the history still has it). When that matters, read with **`store.documents.read(subject)`**, which resolves to `{ markdown, version }`, and write with `setMarkdown(subject, markdown, { ifVersion: version })`. The server compares and writes under the resource's lock; when the body changed in between, nothing is written and the call fails with the code `conflict`. Read again and decide what to do with the newer text. The version follows the body only, not the resource's other properties. A write refused by the write rate limit fails with `rate-limited`.
 
@@ -264,7 +282,7 @@ A drive app's view (an app made with `createApp`, or an Installation's app) runs
 
 #### `store.getMany(subjects): Promise<Array<Resource | { subject, error }>>`
 
-Reads up to 100 resources in one round trip to the host, instead of one `getResource` per row. Each subject is read exactly as `getResource` reads it: through the signed-in person's store, so the app sees what they can see, including their own writes. The array is in the order asked. A subject that cannot be read is `{ subject, error }` in its place, so one missing row does not fail the rest. More than 100 subjects are refused, so ask in batches.
+Reads up to 100 resources in one round trip to the host, instead of one `getResource` per row. Each subject is read exactly as `getResource` reads it, within [what the app may read](#drive-apps), and includes the person's own writes. The array is in the order asked. A subject that cannot be read is `{ subject, error }` in its place, so one missing row does not fail the rest. More than 100 subjects are refused, so ask in batches.
 
 ```js
 const subjects = await store.query({ property: PARENT, value: folder, page: 0 });

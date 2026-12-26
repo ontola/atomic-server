@@ -5,6 +5,8 @@ import { Checkbox, CheckboxLabel } from '@tomic/ui/components/forms/Checkbox';
 import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/index';
 import { Button } from '@tomic/ui/components/Button';
 
+import { server, useResource, useTitle } from '@tomic/react';
+import { styled } from 'styled-components';
 import { useStoredPluginGrants } from './useStoredPluginGrants';
 
 export type RequestPermissionFn = (subject: string) => Promise<boolean>;
@@ -17,7 +19,19 @@ export function useRequestPermissionDialog(
   plugin: string,
   type: 'read' | 'write',
   installation: string,
-): [RequestPermissionFn, React.ReactNode, (subject: string) => boolean] {
+  /**
+   * Set for a drive app: the drive it is in. Its questions are about a place
+   * with everything in it, and never about all places at once.
+   */
+  appDrive?: string,
+): {
+  request: RequestPermissionFn;
+  dialog: React.ReactNode;
+  has: (subject: string) => boolean;
+  granted: () => string[];
+  /** Allows `subject` because the person chose it, so without a question. */
+  grant: (subject: string) => void;
+} {
   const [show, setShow] = useState(false);
   const [requestedSubject, setRequestedSubject] = useState<string | undefined>(
     undefined,
@@ -26,7 +40,7 @@ export function useRequestPermissionDialog(
   const [allowAll, setAllowAll] = useState(false);
 
   const { grants: permissions, setGrants: setPermissions } =
-    useStoredPluginGrants(installation, type);
+    useStoredPluginGrants(installation, type, appDrive);
 
   // Keep a ref to permissions to access the latest value in the queue processing logic
   const permissionsRef = useRef(permissions);
@@ -131,8 +145,23 @@ export function useRequestPermissionDialog(
     processQueue();
   };
 
+  const has = (subject: string) =>
+    permissionsRef.current.allowAll ||
+    permissionsRef.current.allowed.includes(subject);
+
+  const grant = (subject: string) => {
+    if (has(subject)) return;
+    const next = {
+      ...permissionsRef.current,
+      allowed: [...permissionsRef.current.allowed, subject],
+    };
+    setPermissions(next);
+    permissionsRef.current = next;
+  };
+
   const dialog = (
     <RequestPermissionDialog
+      wholePlace={appDrive !== undefined}
       plugin={plugin}
       show={show}
       subject={requestedSubject}
@@ -144,13 +173,13 @@ export function useRequestPermissionDialog(
     />
   );
 
-  return [
-    requestPermission,
+  return {
+    request: requestPermission,
     dialog,
-    subject =>
-      permissionsRef.current.allowAll ||
-      permissionsRef.current.allowed.includes(subject),
-  ];
+    has,
+    granted: () => permissionsRef.current.allowed,
+    grant,
+  };
 }
 
 interface ScopeGrantResult {
@@ -168,9 +197,11 @@ interface RequestPermissionDialogProps {
   allowAll: boolean;
   setAllowAll: (allowAll: boolean) => void;
   type: 'read' | 'write';
+  wholePlace: boolean;
 }
 
 const RequestPermissionDialog = ({
+  wholePlace,
   plugin,
   subject,
   onResult,
@@ -206,7 +237,9 @@ const RequestPermissionDialog = ({
       </Dialog.Title>
       <Dialog.Content>
         <Column>
-          {type === 'read' ? (
+          {wholePlace && subject ? (
+            <WholePlace app={plugin} subject={subject} />
+          ) : type === 'read' ? (
             <p>
               <strong>{plugin}</strong> wants to read a resource that is not
               contained in the current scope.
@@ -218,10 +251,12 @@ const RequestPermissionDialog = ({
             </p>
           )}
           {subject && <ResourceInline subject={subject} />}
-          <CheckboxLabel>
-            <Checkbox checked={allowAll} onChange={setAllowAll} />
-            {checkboxLabel}
-          </CheckboxLabel>
+          {!wholePlace && (
+            <CheckboxLabel>
+              <Checkbox checked={allowAll} onChange={setAllowAll} />
+              {checkboxLabel}
+            </CheckboxLabel>
+          )}
         </Column>
       </Dialog.Content>
       <Dialog.Actions>
@@ -233,3 +268,39 @@ const RequestPermissionDialog = ({
     </Dialog>
   );
 };
+
+/** What a drive app asks to read: one place, with everything in it. */
+function WholePlace({
+  app,
+  subject,
+}: {
+  app: string;
+  subject: string;
+}): React.JSX.Element {
+  const resource = useResource(subject);
+  const [title] = useTitle(resource);
+
+  return (
+    <>
+      {resource.hasClasses(server.classes.drive) ? (
+        <Text>
+          “{app}” wants to read the whole drive “{title}”, with everything in
+          it.
+        </Text>
+      ) : (
+        <Text>
+          “{app}” wants to read “{title}” and everything in it.
+        </Text>
+      )}
+      <Text>
+        You can take this back later: choose “What it can read” in the menu of
+        the app.
+      </Text>
+    </>
+  );
+}
+
+const Text = styled.p`
+  margin: 0;
+  overflow-wrap: anywhere;
+`;

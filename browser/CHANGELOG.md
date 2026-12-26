@@ -4,6 +4,9 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Apps read only their own data unless you allow more. An app on a tab also reads the table of that tab. When it needs something else, you are asked first, about one table or page and everything in it. What you allowed is under "What it can read" in the menu of the app, where you can take it back.
+- For app authors: `store.query` and `store.search` leave out what the app may not read, a refused read has the code `forbidden`, and `store.callExport` first asks the person to let the app read the drive. See the docs on custom views.
+
 - When the assistant tries an app about a table you already have, that table has a few made-up rows ("Example 1"), so the assistant finds a button that does not work before you do. It never sees your own rows that way. It is also told of values the app changed but did not save, and to remove test rows it put in your tables.
 - In an app, a `<form>` now works: its `submit` handler runs when you press the button or Enter. `store.search` takes a list of classes as `isA`, as well as one.
 - When an app saves a value that a column does not take, such as a number in a date column, the error says what the column takes and what it was given.

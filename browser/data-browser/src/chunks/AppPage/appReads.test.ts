@@ -1,0 +1,380 @@
+// @wc-ignore-file
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { core, dataBrowser, Resource, server, Store, urls } from '@tomic/react';
+import { runViewQuery } from '@helpers/extensions/viewQuery';
+import { runViewSearch } from '@helpers/extensions/viewSearch';
+import { readConsent, type ReadConsent } from './appReads';
+import { handleRequest, type HostRequest } from './hostStore';
+
+const appAgentOf = vi.hoisted(() => vi.fn());
+const destinationTablesFor = vi.hoisted(() => vi.fn());
+vi.mock('@tomic/react', async original => ({
+  ...(await original<typeof import('@tomic/react')>()),
+  destinationTablesFor,
+}));
+vi.mock('./appAgent', async original => ({
+  ...(await original<typeof import('./appAgent')>()),
+  appAgentOf,
+}));
+vi.mock('@tomic/lib', async original => ({
+  ...(await original<typeof import('@tomic/lib')>()),
+  readSchema: async () => ({ properties: { 'app-data': 'urn:app-data' } }),
+}));
+vi.mock('@helpers/extensions/viewQuery', async original => ({
+  ...(await original<typeof import('@helpers/extensions/viewQuery')>()),
+  runViewQuery: vi.fn(async () => []),
+}));
+vi.mock('@helpers/extensions/viewSearch', async original => ({
+  ...(await original<typeof import('@helpers/extensions/viewSearch')>()),
+  runViewSearch: vi.fn(async () => []),
+}));
+
+const { isA, parent, read, write, name } = core.properties;
+const ME = 'atomic:agent:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+const APP_AGENT = 'atomic:agent:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+const DRIVE = 'atomic:drive';
+const APP = 'atomic:app';
+const MINE = 'atomic:mine';
+const OTHER_DRIVE = 'atomic:otherDrive';
+const TABLE = 'atomic:table';
+const ROW = 'atomic:row';
+const ROW_2 = 'atomic:row2';
+const NOTE = 'atomic:note';
+const CLASS = 'atomic:class';
+
+let store: Store;
+let unhosted: boolean;
+
+function add(subject: string, values: Record<string, unknown>) {
+  const resource = new Resource(subject);
+  resource.applyHydratedValues(Object.entries(values) as never);
+  resource.loading = false;
+  store.addResource(resource, { skipCommitCompare: true });
+
+  return resource;
+}
+
+beforeEach(() => {
+  unhosted = false;
+  destinationTablesFor.mockReset().mockResolvedValue(undefined);
+  appAgentOf.mockReset().mockResolvedValue(APP_AGENT);
+  vi.mocked(runViewQuery).mockReset().mockResolvedValue([]);
+  vi.mocked(runViewSearch).mockReset().mockResolvedValue([]);
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response('{"markdown":"secret"}')),
+  );
+
+  vi.spyOn(console, 'warn').mockReset().mockReturnValue(undefined);
+  store = new Store({ serverUrl: 'http://localhost:9883' });
+  vi.spyOn(store, 'getAgent').mockReturnValue({ subject: ME } as never);
+  vi.spyOn(store, 'isUnhostedDrive').mockImplementation(() => unhosted);
+  vi.spyOn(store, 'isUnhostedSubject').mockImplementation(() => unhosted);
+  const known = store.getResource.bind(store);
+  vi.spyOn(store, 'getResource').mockImplementation((async (
+    subject: string,
+  ) => {
+    if (store.resources.get(subject)) return known(subject);
+    const missing = new Resource(subject);
+    missing.setError(new Error('Not found'));
+
+    return missing;
+  }) as never);
+
+  add(DRIVE, { [isA]: [server.classes.drive], [write]: [ME] });
+  add(APP, { [parent]: DRIVE, [name]: 'App' });
+  add(MINE, { [parent]: APP });
+  add(OTHER_DRIVE, {
+    [isA]: [server.classes.drive],
+    [write]: [ME],
+    [read]: [ME],
+  });
+  add(TABLE, {
+    [parent]: OTHER_DRIVE,
+    [isA]: [dataBrowser.classes.table],
+    [core.properties.classtype]: CLASS,
+  });
+  add(ROW, { [parent]: TABLE, [name]: 'secret' });
+  add(ROW_2, { [parent]: TABLE });
+  add(NOTE, { [parent]: OTHER_DRIVE, [name]: 'secret' });
+  add(CLASS, { [isA]: [core.classes.class], [parent]: OTHER_DRIVE });
+});
+
+/** A person who answers `yes` to what is in `allow`, and what they were asked. */
+function person(allow: string[] = []) {
+  const granted: string[] = [];
+  const asked: string[] = [];
+  const consent = readConsent(
+    () => granted,
+    async root => {
+      asked.push(root);
+      if (allow.includes(root)) granted.push(root);
+
+      return allow.includes(root);
+    },
+  );
+
+  return { consent, granted, asked };
+}
+
+const run = (
+  op: string,
+  args: object,
+  consent?: ReadConsent,
+  on: { table?: string; pageOf?: string } = {},
+) =>
+  handleRequest(
+    store,
+    APP,
+    DRIVE,
+    { __atomic: true, id: 1, op, ...args } as HostRequest,
+    on.table,
+    undefined,
+    undefined,
+    undefined,
+    on.pageOf,
+    consent,
+  );
+
+const children = (of: string) => ({ property: parent, value: of });
+
+describe.each([false, true])('in a drive, unhosted: %s', without => {
+  beforeEach(() => {
+    unhosted = without;
+  });
+
+  it.each(['get', 'readFile', 'getMarkdown', 'readMarkdown'])(
+    '%s refuses what is in another drive, and asks once for its table',
+    async op => {
+      const { consent, asked } = person();
+
+      for (const subject of [ROW, ROW_2, ROW])
+        await expect(run(op, { subject }, consent)).rejects.toMatchObject({
+          code: 'forbidden',
+        });
+      expect(asked).toEqual([TABLE]);
+      expect(fetch).not.toHaveBeenCalledWith(
+        expect.stringContaining('markdown'),
+        expect.anything(),
+      );
+    },
+  );
+
+  it('get reads it once the person allows it, and no more once they stop', async () => {
+    const { consent, granted, asked } = person([TABLE]);
+
+    await expect(run('get', { subject: ROW }, consent)).resolves.toMatchObject({
+      title: 'secret',
+    });
+    await expect(
+      run('get', { subject: ROW_2 }, consent),
+    ).resolves.toBeDefined();
+    expect(asked).toEqual([TABLE]);
+    // Next to the table, not in it.
+    await expect(run('get', { subject: NOTE }, consent)).rejects.toThrow();
+    expect(asked).toEqual([TABLE, NOTE]);
+
+    granted.length = 0;
+    await expect(
+      run('get', { subject: ROW }, person().consent),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('getMany answers its own, and one question for all of the rest', async () => {
+    const { consent, asked } = person();
+    const result = (await run(
+      'getMany',
+      { subjects: [MINE, ROW, ROW_2] },
+      consent,
+    )) as Array<Record<string, unknown>>;
+
+    expect(result[0].subject).toBe(MINE);
+    expect(result[0].error).toBeUndefined();
+    expect(result.slice(1).map(r => !!r.error && !r.props)).toEqual([
+      true,
+      true,
+    ]);
+    expect(asked).toEqual([TABLE]);
+  });
+
+  it('query asks for the parent it lists, and leaves other finds out', async () => {
+    vi.mocked(runViewQuery).mockResolvedValue([ROW, MINE]);
+    const { consent, asked } = person();
+
+    await expect(run('query', children(TABLE), consent)).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    expect(runViewQuery).not.toHaveBeenCalled();
+    expect(asked).toEqual([TABLE]);
+
+    const byClass = { property: isA, value: CLASS };
+    expect(await run('query', byClass, consent)).toEqual([MINE]);
+    expect(await run('query', byClass, consent)).toEqual([MINE]);
+    expect(asked).toEqual([TABLE]);
+    expect(console.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('search leaves out what the app may not read', async () => {
+    vi.mocked(runViewSearch).mockResolvedValue([ROW, MINE, NOTE]);
+    const { consent, asked } = person();
+
+    expect(await run('search', { text: 'secret' }, consent)).toEqual([MINE]);
+    expect(asked).toEqual([]);
+  });
+
+  it('data does not tell what is in a table the app points itself at', async () => {
+    add(APP, { [parent]: DRIVE, 'urn:app-data': TABLE });
+    const { consent, asked } = person();
+
+    await expect(run('data', {}, consent)).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+    // Pointing at it does not make it the app's own either.
+    await expect(run('get', { subject: ROW }, consent)).rejects.toThrow();
+    expect(asked).toEqual([TABLE]);
+  });
+
+  it('reads the table of its tab, and the page it shows', async () => {
+    const { consent, asked } = person();
+
+    await run('get', { subject: ROW }, consent, { table: TABLE });
+    await run('get', { subject: NOTE }, consent, { pageOf: NOTE });
+    expect(asked).toEqual([]);
+    await expect(
+      run('get', { subject: NOTE }, consent, { table: TABLE }),
+    ).rejects.toThrow();
+  });
+
+  it('reads schema by its id, but gets no list of it', async () => {
+    vi.mocked(runViewQuery).mockResolvedValue([CLASS]);
+    const { consent, asked } = person();
+
+    await expect(
+      run('get', { subject: CLASS }, consent),
+    ).resolves.toBeDefined();
+    expect(
+      await run('query', { property: isA, value: core.classes.class }, consent),
+    ).toEqual([]);
+    expect(asked).toEqual([]);
+  });
+
+  it('does not take a resource for its own because that names the app', async () => {
+    // Links to the app or its schema say nothing: only the parent does.
+    add(ROW, { [parent]: TABLE, [isA]: [CLASS], 'atomic:link': APP });
+    // And its own resource can claim any agent, so that is not believed.
+    add(APP, {
+      [parent]: DRIVE,
+      [server.properties.pluginAgent]: ME,
+      [write]: [ME],
+    });
+
+    await expect(
+      run('get', { subject: ROW }, person().consent),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+  });
+
+  it('a missing resource is its own error, not a question', async () => {
+    const { consent, asked } = person();
+
+    await expect(
+      run('get', { subject: 'atomic:gone' }, consent),
+    ).rejects.toThrow('Not found');
+    expect(asked).toEqual([]);
+  });
+
+  it('an ancestor nobody can read puts nothing in reach', async () => {
+    add('atomic:orphan', { [parent]: 'atomic:gone' });
+    const { consent, asked } = person();
+
+    await expect(
+      run('get', { subject: 'atomic:orphan' }, consent),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    expect(asked).toEqual(['atomic:orphan']);
+  });
+
+  it('reads what is public', async () => {
+    add(NOTE, { [parent]: OTHER_DRIVE, [read]: [urls.instances.publicAgent] });
+
+    await expect(run('get', { subject: NOTE })).resolves.toBeDefined();
+  });
+
+  it('refuses without anyone to ask', async () => {
+    await expect(run('get', { subject: ROW })).rejects.toMatchObject({
+      code: 'forbidden',
+    });
+  });
+});
+
+it('reads the tables made together with that of its tab, if they are really there', async () => {
+  const PLUGIN = 'atomic:plugin';
+  const entry = (table: string) => ({ table, rowClass: CLASS });
+  const TOGETHER = 'atomic:statements';
+  destinationTablesFor.mockResolvedValue({
+    rows: entry(TABLE),
+    statements: entry(TOGETHER),
+    // The list can be written by an app, which can name anything.
+    forged: entry(NOTE),
+  });
+  add(PLUGIN, { [parent]: OTHER_DRIVE });
+  add(TABLE, { [parent]: PLUGIN, [isA]: [dataBrowser.classes.table] });
+  add(TOGETHER, { [parent]: PLUGIN, [isA]: [dataBrowser.classes.table] });
+  const on = { table: TABLE };
+
+  await expect(
+    run('get', { subject: TOGETHER }, undefined, on),
+  ).resolves.toBeDefined();
+  await expect(run('get', { subject: NOTE }, undefined, on)).rejects.toThrow();
+  await expect(run('get', { subject: TOGETHER })).rejects.toThrow();
+});
+
+it("reads what names the app's agent, as its server says it", async () => {
+  add(TABLE, { [parent]: OTHER_DRIVE, [write]: [APP_AGENT] });
+  await expect(run('get', { subject: ROW })).resolves.toBeDefined();
+});
+
+it('never takes the person for the agent of the app', async () => {
+  appAgentOf.mockResolvedValue(ME);
+  await expect(run('get', { subject: ROW })).rejects.toMatchObject({
+    code: 'forbidden',
+  });
+});
+
+it('an Installation on a server does not name its own agent for reads', async () => {
+  add(APP, {
+    [parent]: DRIVE,
+    [isA]: [server.classes.installation],
+    [server.properties.pluginAgent]: 'atomic:agent:someoneElse',
+    [server.properties.installationStatus]: 'active',
+  });
+  add(TABLE, { [parent]: OTHER_DRIVE, [write]: ['atomic:agent:someoneElse'] });
+  await expect(run('get', { subject: ROW })).rejects.toThrow();
+});
+
+describe('readConsent', () => {
+  it('asks one question at a time, and once for the same place', async () => {
+    const answers: Array<(v: boolean) => void> = [];
+    const ask = vi.fn(
+      () => new Promise<boolean>(resolve => answers.push(resolve)),
+    );
+    const consent = readConsent(() => [], ask);
+    const all = Promise.all(
+      ['a', 'a', 'did:ad:b', 'atomic:b'].map(s => consent.ask(s)),
+    );
+
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(1));
+    answers[0](true);
+    await vi.waitFor(() => expect(ask).toHaveBeenCalledTimes(2));
+    answers[1](false);
+    expect(await all).toEqual([true, true, false, false]);
+    expect(ask).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops asking a person who keeps refusing', async () => {
+    const ask = vi.fn(async () => false);
+    const consent = readConsent(() => [], ask);
+
+    for (const root of ['a', 'b', 'c', 'd', 'e'])
+      expect(await consent.ask(root)).toBe(false);
+    expect(ask).toHaveBeenCalledTimes(3);
+  });
+});

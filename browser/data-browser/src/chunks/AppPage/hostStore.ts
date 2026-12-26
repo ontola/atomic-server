@@ -1,13 +1,28 @@
 import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
-import { server, type NativeAppWrite, type Store } from '@tomic/react';
+import {
+  server,
+  type NativeAppWrite,
+  type Resource,
+  type Store,
+} from '@tomic/react';
 import { HostError, toHostErrorCode } from '@tomic/plugin';
 import {
   isPlatformId,
   type MintedCapability,
   type ProxyHost,
 } from '@helpers/proxyConnections';
-import { parseViewQuery, runViewQuery } from '@helpers/extensions/viewQuery';
+import {
+  parseViewQuery,
+  runViewQuery,
+  type ViewQuery,
+} from '@helpers/extensions/viewQuery';
+import {
+  AppReads,
+  isReadableById,
+  type AppPlace,
+  type ReadConsent,
+} from './appReads';
 import {
   datatypeMistake,
   OUTSIDE_APP_MESSAGE,
@@ -38,13 +53,13 @@ import { findOwningDrive } from '@tomic/resource-ui/helpers/owningDrive';
  * Answers the data requests an app's view makes.
  *
  * The view runs in a null-origin frame and has no rights of its own, so every
- * read goes through this page's store — which means it sees exactly what the
- * signed-in person sees, no more.
+ * read goes through this page's store. That store can read everything the
+ * signed-in person can, so what the app may see of it is decided here, by
+ * `AppReads`: its own subtree, what it was opened on, and what the person
+ * allows when they are asked.
  *
- * Writes are confined to the app's own subtree. "May this app write its own
- * data" needs no permission dialog; "may this app write your calendar" does,
- * and that is a grant (B4) rather than something to wave through here in the
- * meantime.
+ * Writes are confined to the app's own subtree and to tables whose rights name
+ * the app's agent.
  */
 
 export interface HostRequest {
@@ -152,39 +167,79 @@ export async function isWithinApp(
 
 /**
  * The policy for writes a person granted the app outside its subtree. A
- * packaged plugin's Installation names its agent itself (`pluginAgent`), and
- * gets the packaged-view check `legacyViewAdapter` uses; a drive app's agent
- * comes from `/app-agent`. In an unhosted drive only an Installation has an
- * agent, and its writes are signed by the person: this check, and
- * `refuseRightsOnDevice`, are what bounds it there.
+ * packaged plugin's Installation gets the packaged-view check that
+ * `legacyViewAdapter` uses.
  */
 async function grantPolicy(
   store: Store,
   drive: string,
   app: string,
 ): Promise<ViewPolicy | undefined> {
-  const onDevice = !store.noServer && store.isUnhostedDrive(drive);
-  const installation = await store.getResource(app);
-  const pluginAgent = installation.get(server.properties.pluginAgent);
+  const agent = await ownAgent(store, drive, app);
+  if (!agent) return undefined;
+  const { classes } = server;
+  const packaged = (await store.getResource(app)).hasClasses(
+    classes.installation,
+  );
+
+  return { kind: packaged ? 'packaged' : 'app', root: app, agent };
+}
+
+/**
+ * The agent whose rights are the app's. An Installation names it itself, which
+ * an app can't change (`refuseRightsOnDevice`, and the server's rule). Of any
+ * other app only who holds its key says it, as it can write its own resource.
+ * In an unhosted drive nobody does, so there only an Installation has one, and
+ * the person signs its writes.
+ */
+async function ownAgent(
+  store: Store,
+  drive: string,
+  app: string,
+): Promise<string | undefined> {
+  const resource = await store.getResource(app);
+  if (resource.hasClasses(server.classes.installation))
+    return notThePerson(store, resource.get(server.properties.pluginAgent));
+  if (isOnDevice(store, drive)) return undefined;
+
+  return notThePerson(store, await grantedAgent(store, drive, app));
+}
+
+/** Naming the person as its agent would hand an app all they may reach. */
+function notThePerson(store: Store, agent: unknown): string | undefined {
   const person = store.getAgent()?.subject;
 
-  // Naming the person here would hand the app everything they may write.
-  if (
-    onDevice &&
-    (!installation.hasClasses(server.classes.installation) ||
-      typeof pluginAgent !== 'string' ||
-      !person ||
-      sameAgentKey(pluginAgent, person))
-  )
-    return undefined;
-
-  if (typeof pluginAgent === 'string' && pluginAgent)
-    return { kind: 'packaged', root: app, classes: [], agent: pluginAgent };
-
-  const agent = await grantedAgent(store, drive, app);
-
-  return agent ? { kind: 'app', root: app, agent } : undefined;
+  return typeof agent === 'string' &&
+    agent &&
+    person &&
+    !sameAgentKey(agent, person)
+    ? agent
+    : undefined;
 }
+
+const isOnDevice = (store: Store, drive: string) =>
+  !store.noServer && store.isUnhostedDrive(drive);
+
+/** What the app may read of this page's store. */
+export const appReads = (
+  store: Store,
+  place: AppPlace,
+  consent?: ReadConsent,
+): AppReads =>
+  new AppReads(
+    store,
+    place,
+    // Nothing after this checks a read, so where a node holds the key, that
+    // node says whose rights count, also for an Installation someone made.
+    async () =>
+      isOnDevice(store, place.drive)
+        ? ownAgent(store, place.drive, place.app)
+        : notThePerson(
+            store,
+            await grantedAgent(store, place.drive, place.app),
+          ),
+    consent,
+  );
 
 /**
  * The app's agent, for rights a person granted it outside its subtree.
@@ -231,8 +286,11 @@ export async function handleRequest(
   view?: string,
   /** The resource this app is the default view of, if any. */
   pageOf?: string,
+  /** What the person allows it to read. Without it nobody is asked. */
+  consent?: ReadConsent,
 ): Promise<unknown> {
   await refuseInactive(store, { drive, app });
+  const reads = appReads(store, { app, drive, table, pageOf }, consent);
 
   switch (request.op) {
     case 'apply': {
@@ -275,6 +333,8 @@ export async function handleRequest(
       // names what its rows are, and duplicating that on the app would be two
       // places to disagree.
       const tableResource = await store.getResource(subject);
+      // The app names its own table itself, so that can be any resource.
+      if (!table && !tableResource.error) await reads.require(subject);
       // A table an importer's Set up created together with others (a
       // manifest `destination.tables`): its siblings, by the keys the
       // manifest declared, so a view of transactions can find statements.
@@ -293,7 +353,7 @@ export async function handleRequest(
     }
 
     case 'get':
-      return readForApp(store, required(request.subject, 'subject'));
+      return readForApp(reads, required(request.subject, 'subject'));
 
     case 'readFile': {
       const actor = store.getAgent();
@@ -304,7 +364,14 @@ export async function handleRequest(
           throw new Error('This view session is no longer current');
       };
 
-      return readViewFile(store, required(request.subject, 'subject'), current);
+      return readViewFile(
+        store,
+        required(request.subject, 'subject'),
+        current,
+        async subject => {
+          await reads.read(subject);
+        },
+      );
     }
 
     case 'uploadFile': {
@@ -341,14 +408,14 @@ export async function handleRequest(
 
     // A document's body as Markdown. The node converts it: the converter
     // that writes a body lives there, and one that reads it back has to
-    // agree with it. Bounded like `get`: what this person can read.
+    // agree with it. Bounded like `get`.
     // `readMarkdown` answers the body's version with it, for `ifVersion`.
     case 'getMarkdown':
 
     case 'readMarkdown': {
       const subject = required(request.subject, 'subject');
 
-      await readForApp(store, subject);
+      await reads.read(subject);
 
       const read = await readMarkdown(store, drive, subject);
 
@@ -378,9 +445,8 @@ export async function handleRequest(
     }
 
     // Many `get`s in one round trip: each subject is read exactly as `get`
-    // reads it, through this person's store, so it sees what they see and
-    // their own writes. One that cannot be read is reported in its place
-    // rather than failing the rest.
+    // reads it, so it sees the person's own writes. One that cannot be read is
+    // reported in its place rather than failing the rest.
     case 'getMany': {
       const subjects = request.subjects;
 
@@ -398,7 +464,7 @@ export async function handleRequest(
       return Promise.all(
         (subjects as string[]).map(async subject => {
           try {
-            const { propVals, ...rest } = await readForApp(store, subject);
+            const { propVals, ...rest } = await readForApp(reads, subject);
 
             return { ...rest, props: propVals, loading: false };
           } catch (e) {
@@ -408,23 +474,32 @@ export async function handleRequest(
       );
     }
 
-    case 'query':
+    case 'query': {
       // A collection, not `search`. Search drops `filters` whenever it falls
       // back to the local index — property-value constraints need the
       // server's — so an app asking for its own children quietly received the
       // whole drive. Wrong, and a far bigger answer than it asked for.
-      return await runViewQuery(
+      const query = parseViewQuery(
+        request as unknown as Record<string, unknown>,
+      );
+      const inside = await isInside(store, reads, query);
+      const found = await runViewQuery(
         store,
-        parseViewQuery(request as unknown as Record<string, unknown>),
+        query,
         // On a table tab the rows are asked for, and those are in the table's
         // drive, which need not be the app's.
         (table && (await findOwningDrive(store, table))) || drive,
       );
 
+      return inside ? found : await reads.only(found);
+    }
+
     case 'search':
-      return await runViewSearch(
-        store,
-        parseViewSearch(request as unknown as Record<string, unknown>),
+      return await reads.only(
+        await runViewSearch(
+          store,
+          parseViewSearch(request as unknown as Record<string, unknown>),
+        ),
       );
 
     case 'context':
@@ -536,13 +611,12 @@ export async function handleRequest(
       );
     }
 
-    // Another app's export, over the same signed route as MCP uses. The
-    // app must be a readable resource here, like any read it makes.
+    // Another app's export, over the same signed route as MCP uses. It runs
+    // with the person's rights and can answer with any data in the drive.
     case 'call':
-      await canViewAccess(store, app, { kind: 'app', root: app }, 'read');
-
       return await callExport(
         store,
+        reads,
         drive,
         required(request.interface, 'interface'),
         required(request.function, 'function'),
@@ -644,6 +718,9 @@ async function selectColumn(store: Store, property: string, row: AppIntent) {
   const [column] = await Promise.all(
     [property, ...isA].map(subject => store.getResource(subject)),
   );
+  // The app names these itself, so a message must not tell what they are.
+  const nameOf = (resource: Resource) =>
+    isReadableById(resource) ? resource.title : resource.subject;
   const { enum: options = [], maxItems } = getEffectiveConstraint(
     store,
     isA,
@@ -651,24 +728,46 @@ async function selectColumn(store: Store, property: string, row: AppIntent) {
   );
 
   return {
-    name: column.title,
+    name: nameOf(column),
     single: maxItems === 1,
     options: await Promise.all(
       options
         .filter(option => typeof option === 'string')
         .map(async subject => ({
           subject,
-          name: (await store.getResource(subject)).title,
+          name: nameOf(await store.getResource(subject)),
         })),
     ),
   };
 }
 
-/** One resource, as this person's store has it. What `get` answers. */
-async function readForApp(store: Store, subject: string) {
-  const resource = await store.getResource(subject);
+/**
+ * Whether a query lists the children of something the app may read, so all it
+ * finds is the app's to read too. Asks the person about any other parent.
+ */
+async function isInside(
+  store: Store,
+  reads: AppReads,
+  { property, value, filters }: ViewQuery,
+): Promise<boolean> {
+  const parent = [{ property, value }, ...filters].find(
+    filter => filter.property === core.properties.parent && filter.value,
+  )?.value;
+  if (!parent) return false;
+  if (await reads.allows(parent)) return true;
 
-  if (resource.error) throw resource.error;
+  const resource = await store.getResource(parent).catch(() => undefined);
+  // Nothing to ask about: unknown here, or schema, of which the app may read
+  // each part but not get a list.
+  if (!resource || resource.error || isReadableById(resource)) return false;
+  await reads.require(parent, parent);
+
+  return true;
+}
+
+/** One resource, as this person's store has it. What `get` answers. */
+async function readForApp(reads: AppReads, subject: string) {
+  const resource = await reads.read(subject);
 
   return {
     subject: resource.subject,
@@ -1256,6 +1355,7 @@ export const FRAME_EFFECTS = ['read'];
  */
 async function callExport(
   store: Store,
+  reads: AppReads,
   drive: string,
   iface: string,
   fn: string,
@@ -1271,6 +1371,8 @@ async function callExport(
 
   if (args !== undefined && (typeof args !== 'object' || args === null))
     throw new Error('call arguments are an object');
+
+  await reads.require(drive, drive);
 
   const url = `${store.getServerUrl()}/host/call`;
   const payload = JSON.stringify({

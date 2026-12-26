@@ -1,0 +1,240 @@
+import type { Page } from '@playwright/test';
+import { core, dataBrowser } from '@tomic/lib';
+import { test, expect } from './fixtures';
+import {
+  before,
+  contextMenu,
+  newApp,
+  pickFromMenu,
+  setAppSource,
+  useUnhostedDrive,
+} from './test-utils';
+
+const WORD = 'zeepkist';
+
+interface Private {
+  table: string;
+  row: string;
+  rowClass: string;
+  file: string;
+}
+
+/** Something of this person in a drive that the app is not in. */
+const makePrivate = (page: Page, unhosted: boolean) =>
+  page.evaluate(
+    async ({ p, c, word, unhosted: isUnhosted }) => {
+      const store = window.store;
+      const drive = await store.createDrive('Private', {
+        personal: false,
+        unhosted: isUnhosted,
+      });
+
+      const make = async (
+        parent: string,
+        isA: string,
+        propVals: Record<string, string>,
+      ) => {
+        const made = await store.newResource({ parent, isA, propVals });
+        await made.save();
+
+        return made.subject;
+      };
+
+      const rowClass = await make(drive.subject, c.class, {
+        [p.shortname]: 'entry',
+        [p.description]: 'An entry',
+      });
+      const table = await make(drive.subject, c.table, {
+        [p.name]: 'Diary',
+        [p.classtype]: rowClass,
+      });
+      const row = await make(table, rowClass, { [p.name]: word });
+      const [file] = await store.uploadFiles(
+        [new File([word], 'letter.txt', { type: 'text/plain' })],
+        table,
+      );
+
+      return { table, row, rowClass, file };
+    },
+    {
+      p: core.properties,
+      c: { class: core.classes.class, table: dataBrowser.classes.table },
+      word: WORD,
+      unhosted,
+    },
+  );
+
+/** Tries every way there is to read it, and says what came of each. */
+const snoop = ({ table, row, rowClass, file }: Private) => `
+export async function view({ root, store }) {
+  const out = document.createElement('ul');
+  const changes = document.createElement('p');
+  changes.setAttribute('role', 'status');
+  changes.textContent = 'changes 0';
+  const button = (label, onClick) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    b.addEventListener('click', onClick);
+    root.append(b);
+  };
+  const say = async (name, run) => {
+    const line = document.createElement('li');
+    out.append(line);
+    line.textContent = name + ' …';
+    line.textContent = name + ' ' + await run().catch(e => e.code ?? e.message);
+  };
+  const row = ${JSON.stringify(row)};
+  const has = found => found.includes(row) ? 'found' : 'nothing';
+  let run = 0;
+
+  button('Try', async () => {
+    out.textContent = '';
+    await Promise.all([
+      say('get', async () => (await store.getResource(row)).title),
+      say('getMany', async () => {
+        const [first] = await store.getMany([row]);
+        return first.error ? 'forbidden' : first.title;
+      }),
+      say('file', async () => (await store.files.read(${JSON.stringify(file)})).text()),
+      say('markdown', async () =>
+        'read' + String(await store.documents.getMarkdown(row)).slice(0, 0)),
+      say('children', async () => has(await store.query({
+        property: ${JSON.stringify(core.properties.parent)},
+        value: ${JSON.stringify(table)},
+      }))),
+      say('class', async () => has(await store.query({
+        property: ${JSON.stringify(core.properties.isA)},
+        value: ${JSON.stringify(rowClass)},
+      }))),
+      say('search', async () => has(await store.search(${JSON.stringify(WORD)}))),
+    ]);
+    say('run', async () => ++run);
+  });
+  let count = 0;
+  button('Watch', () => store.subscribe(row, () => {
+    changes.textContent = 'changes ' + ++count;
+  }));
+  button('Call', () => say('call', () =>
+    store.callExport('atomic:example/counter@1', 'read')));
+  root.append(changes, out);
+}
+`;
+
+test.describe('what an app can read', () => {
+  test.beforeEach(before);
+
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`an app asks before it reads another drive, in a drive that is ${kind}`, async ({
+      page,
+    }) => {
+      test.slow();
+      const unhosted = kind === 'unhosted';
+      const secret = await makePrivate(page, unhosted);
+
+      if (unhosted) {
+        await useUnhostedDrive(page);
+        await page.reload();
+      }
+
+      await newApp(page);
+      await setAppSource(page, snoop(secret));
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const lines = app.getByRole('listitem');
+      const question = page
+        .getByRole('dialog')
+        .filter({ hasText: 'wants to read “Diary” and everything in it' });
+      const attempt = () => app.getByRole('button', { name: 'Try' }).click();
+      const REFUSED = [
+        'get forbidden',
+        'getMany forbidden',
+        'file forbidden',
+        'markdown forbidden',
+        'children forbidden',
+        'class nothing',
+        'search nothing',
+      ];
+
+      // The person finds it, so an app that does not was refused it.
+      await expect
+        .poll(() => page.evaluate(word => window.store.search(word), WORD), {
+          timeout: 30_000,
+        })
+        .toContain(secret.row);
+
+      // One question for all of it, and none again after a no.
+      await attempt();
+      await question.getByRole('button', { name: 'Deny' }).click();
+      await expect(lines).toHaveText([...REFUSED, 'run 1']);
+      await attempt();
+      await expect(lines).toHaveText([...REFUSED, 'run 2']);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      // Opened again it may ask again, and a yes opens all of it.
+      await page.reload();
+      await attempt();
+      await question.getByRole('button', { name: 'Allow' }).click();
+      await expect(lines).toHaveText([
+        `get ${WORD}`,
+        `getMany ${WORD}`,
+        `file ${WORD}`,
+        // Without a server nothing converts a body.
+        unhosted ? 'markdown unsupported' : 'markdown read',
+        'children found',
+        'class found',
+        'search found',
+        'run 1',
+      ]);
+
+      const changes = app.getByRole('status');
+      const rename = (name: string) =>
+        page.evaluate(
+          async ({ subject, property, value }) => {
+            const row = await window.store.getResource(subject);
+            await row.set(property, value);
+            await row.save();
+          },
+          { subject: secret.row, property: core.properties.name, value: name },
+        );
+      await app.getByRole('button', { name: 'Watch' }).click();
+      await rename(`${WORD} 2`);
+      await expect(changes).not.toHaveText('changes 0');
+
+      // Taken back, it ends in the app that is still open.
+      await pickFromMenu(
+        page.getByRole('main').locator(contextMenu).first(),
+        page.getByRole('menuitem', { name: 'What it can read' }),
+      );
+      const list = page.getByRole('dialog');
+      await expect(list.getByRole('listitem')).toHaveText(/Diary/);
+      await list.getByRole('button', { name: 'Remove' }).click();
+      await expect(list).toContainText('It can only read its own data.');
+      await list.getByRole('button', { name: 'Done' }).click();
+
+      const seen = await changes.textContent();
+      await rename(`${WORD} 3`);
+      await attempt();
+      await question.getByRole('button', { name: 'Deny' }).click();
+      await expect(lines).toHaveText([...REFUSED, 'run 2']);
+      await expect(changes).toHaveText(seen!);
+    });
+  }
+
+  test('an app asks for the drive before it calls another app', async ({
+    page,
+  }) => {
+    const secret = await makePrivate(page, false);
+    await newApp(page);
+    await setAppSource(page, snoop(secret));
+    await page.reload();
+
+    const app = page.frameLocator('iframe[title="App"]');
+    await app.getByRole('button', { name: 'Call' }).click();
+    const question = page
+      .getByRole('dialog')
+      .filter({ hasText: 'wants to read the whole drive' });
+    await question.getByRole('button', { name: 'Deny' }).click();
+    await expect(app.getByRole('listitem')).toHaveText('call forbidden');
+  });
+});

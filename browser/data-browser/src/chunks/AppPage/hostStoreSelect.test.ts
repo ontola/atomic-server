@@ -1,6 +1,13 @@
 // @wc-ignore-file
 import { expect, it, vi } from 'vitest';
-import { core, Datatype, Resource, Store, type JSONValue } from '@tomic/react';
+import {
+  core,
+  dataBrowser,
+  Datatype,
+  Resource,
+  Store,
+  type JSONValue,
+} from '@tomic/react';
 import { appChanges, handleRequest } from './hostStore';
 
 vi.mock('@helpers/extensions/viewPolicy', async importOriginal => ({
@@ -48,8 +55,9 @@ function games(unhosted = true) {
   add(APP, { [name]: 'Schaak' });
   property(RESULT, 'resultaat', Datatype.RESOURCEARRAY);
   property(NOTE, 'notitie', Datatype.RESOURCEARRAY);
-  add(WHITE, { [shortname]: '1-0', [name]: '1-0' });
-  add(DRAW, { [shortname]: 'ubd-u2d-ubd', [name]: '½-½' });
+  const tag = { [isA]: [dataBrowser.classes.tag] };
+  add(WHITE, { ...tag, [shortname]: '1-0', [name]: '1-0' });
+  add(DRAW, { ...tag, [shortname]: 'ubd-u2d-ubd', [name]: '½-½' });
   add(GAME, {
     [isA]: [core.classes.class],
     [constraints]: { [RESULT]: { enum: [WHITE, DRAW], maxItems: 1 } },
