@@ -34,6 +34,6 @@ export const CREATE_APP_DESCRIPTION =
   '  2. create_table for each FURTHER table the app needs, after create_app has returned. Leave out `parent`: the table goes under the app, the only place the app can write to. Never make a table before the app.\n' +
   '  3. update_app with the full `source`, using the subjects from 1 and 2.\n' +
   "  4. The code is RUN without the user's data: the app is opened and its buttons are pressed. `ran` says how that went. 'failed' or 'blank': fix it with `edits` in update_app. 'unknown' or `couldNotTell`: no reason to change code. The app opens for the user once it runs.\n" +
-  '  5. try_app: do the main thing the user asked, step by step, including saving. Then `reopen` and `see` that what was saved is back. Read `saved` too: are the right rows in the right tables? Never put test code in the app. Only say it is ready once this works.\n' +
+  '  5. try_app: do the main thing the user asked, also saving, then `reopen` and `see` that it is back. Does `saved` have the right rows in the right tables? Never put test code in the app. Only say it is ready once this works.\n' +
   'Never call create_app a second time for the same app.\n\n' +
   `${guide.trim()}`;

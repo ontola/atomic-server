@@ -5,7 +5,7 @@
  *
  * Runs inside the frame of a check and nowhere else, as nothing outside a
  * null-origin frame can reach its buttons. It is added to the store client
- * (`CHECK_CLIENT` in `appCheck.ts`), hears the host as that does, and leaves
+ * (`checkClient` in `appCheck.ts`), hears the host as that does, and leaves
  * reporting errors to the page shell, whose messages take the same way in the
  * same order: an error belongs to the last button that was announced.
  */
@@ -21,6 +21,8 @@ const FIELDS =
   'input:not([type="hidden"], [type="button"], [type="submit"], [type="reset"], [type="image"]), textarea, select, [contenteditable=""], [contenteditable="true"]';
 /** Labels named when there is none like the one asked for. */
 const MOST_LABELS = 25;
+/** A step can skip an hour. */
+const MOST_WAIT_S = 3600;
 /** The keys with a name, and the number old code knows them by. */
 const KEYS = {
   Enter: 13,
@@ -35,7 +37,7 @@ const KEYS = {
   ArrowDown: 40,
 };
 
-export function driveCheck({ listen, post, isWaiting }) {
+export function driveCheck({ listen, post, isWaiting, clock }) {
   // Never shown to the person. The frame of a check may not open them either.
   window.alert = text => post({ type: '__atomic_check_told', text });
   window.confirm = () => true;
@@ -139,7 +141,25 @@ export function driveCheck({ listen, post, isWaiting }) {
     });
   }
 
-  const takeStep = stepTaker(settle);
+  const { port1, port2 } = new MessageChannel();
+
+  /** Lets the app finish what a timer started. */
+  const rest = async () => {
+    await new Promise(resolve => {
+      port1.onmessage = resolve;
+      port2.postMessage(0);
+    });
+    if (isWaiting()) await settle();
+  };
+
+  const wait = async seconds => {
+    const asked = Math.min(seconds, MOST_WAIT_S);
+    const passed = await clock.skip(asked * 1000, rest);
+    if (passed < seconds * 1000)
+      return `only ${Math.round(passed / 1000)} seconds, more is not possible in one step`;
+  };
+
+  const takeStep = stepTaker(settle, wait);
 
   listen(message => {
     if (message?.type === '__atomic_check_use') void use();
@@ -210,7 +230,7 @@ class Cannot extends Error {
  * `problem` when it cannot be done, and `note` when there is something to add.
  * What the app itself throws goes to the window, not to here.
  */
-function stepTaker(settle) {
+function stepTaker(settle, wait) {
   /** The field that was typed into last: where a key goes. */
   let field;
   /** Who gets the moves of the pointer. A browser refuses to capture one that
@@ -429,7 +449,9 @@ function stepTaker(settle) {
               ? pressKey(step.key)
               : step.drag !== undefined
                 ? await drag(step.drag, step.to)
-                : undefined;
+                : step.wait !== undefined
+                  ? await wait(step.wait)
+                  : undefined;
       went = { note };
     } catch (e) {
       // Anything else than `Cannot` is a mistake of this check.

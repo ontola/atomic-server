@@ -86,6 +86,23 @@ const MOVES = `export async function view({ root }) {
   root.querySelector('canvas').onpointermove = e => { if (e.buttons === 1 && ++strokes === 3) say('getekend'); };
   document.addEventListener('keydown', e => say('toets ' + e.key));
 }`;
+/** A question of chance, against the clock. */
+const QUIZ = `export async function view({ root }) {
+  const ask = () => [1 + Math.floor(Math.random() * 10), 1 + Math.floor(Math.random() * 10)];
+  let [a, b] = ask();
+  let left = 60;
+  let good = 0;
+  const line = document.createElement('p');
+  const field = document.createElement('input');
+  const button = document.createElement('button');
+  button.textContent = 'Klaar';
+  const draw = () => { line.textContent = left > 0 ? a + ' × ' + b + ' = ? Goed: ' + good : 'Tijd om, goed: ' + good; };
+  button.onclick = () => { if (Number(field.value) === a * b) good++; [a, b] = ask(); draw(); };
+  const began = Date.now();
+  const timer = setInterval(() => { left = 60 - Math.round((Date.now() - began) / 1000); if (left <= 0) clearInterval(timer); draw(); }, 1000);
+  draw();
+  root.append(line, field, button);
+}`;
 const appIn = (results: string[]) =>
   /"app":\s*"([^"]+)"/.exec(results.find(r => r.includes('"app":'))!)![1];
 const update =
@@ -409,6 +426,72 @@ test.describe('an app the assistant builds', () => {
       const names = await namesIn(page, app);
       expect(names).toContain('Zetten');
       expect(rows[names.indexOf('Zetten')]).toEqual([]);
+    } finally {
+      model.close();
+    }
+  });
+
+  test('can be answered when it asks something else each time, against the clock', async ({
+    page,
+  }) => {
+    const tryIt =
+      (steps: (results: string[]) => object[]) =>
+      (results: string[]): Reply => ({
+        calls: [
+          {
+            name: 'try_app',
+            arguments: { app: appIn(results), steps: steps(results) },
+          },
+        ],
+      });
+
+    const answer = (results: string[]) => {
+      const [, a, b] = /(\d+) × (\d+) = \? Goed: 0/.exec(results.at(-1)!)!;
+
+      return Number(a) * Number(b);
+    };
+
+    const model = await fakeOllama([
+      () => ({ calls: CREATE }),
+      update(QUIZ),
+      tryIt(() => [{ press: 'Klaar' }]),
+      tryIt(() => [{ press: 'Bestaat niet' }]),
+      tryIt(results => [
+        { type: String(answer(results)), press: 'Klaar' },
+        { see: 'Goed: 1' },
+        { wait: 65 },
+        { see: 'Tijd om, goed: 1' },
+      ]),
+      () => ({ text: 'Klaar.' }),
+    ]);
+
+    const results = async (request: number) => {
+      await expect
+        .poll(() => model.requests.length, { timeout: 40_000 })
+        .toBe(request + 1);
+
+      return JSON.parse(model.requests[request].messages.at(-1)!.content);
+    };
+
+    try {
+      await useModel(page, model.url);
+      await openUnhostedDrive(page);
+      await sendChatMessage(page, 'Maak een tafeltoets');
+      for (let i = 0; i < 4; i++) await model.next();
+
+      // It stopped, but the question can be read.
+      expect((await results(4)).shows).toMatch(/\d+ × \d+ = \? Goed: 0/);
+      await model.next();
+      expect(await results(5)).toMatchObject({
+        tried: 'ok',
+        steps: expect.arrayContaining([
+          '3. see "Goed: 1": there',
+          '4. wait "65": done',
+          '5. see "Tijd om, goed: 1": there',
+        ]),
+      });
+      await model.next();
+      await expect(page.getByText('Klaar.')).toBeVisible();
     } finally {
       model.close();
     }

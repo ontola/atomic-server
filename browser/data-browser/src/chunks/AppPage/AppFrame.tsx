@@ -49,7 +49,7 @@ import {
   BackgroundDialog,
   type BackgroundDeclaration,
 } from './BackgroundDialog';
-import { CHECK_CLIENT, type FrameCheck } from './appCheck';
+import { checkClient, type FrameCheck } from './appCheck';
 import { appErrorReporter } from './appErrorReporter';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
@@ -169,7 +169,7 @@ function LoadedAppFrame(props: AppFrameProps & RefreshProps) {
   useEffect(() => {
     let cancelled = false;
 
-    void loadAppCode(store, app, drive, check ? CHECK_CLIENT : undefined).then(
+    void loadAppCode(store, app, drive, check && checkClient(check)).then(
       found => {
         if (!cancelled) setCode(found);
       },
@@ -575,7 +575,7 @@ function AppFrameSession({
         frame.contentWindow?.postMessage(
           appFrameSources({
             source: ownSource,
-            client: check ? CHECK_CLIENT : VIEW_CLIENT_SOURCE,
+            client: check ? checkClient(check) : VIEW_CLIENT_SOURCE,
           }),
           '*',
         );

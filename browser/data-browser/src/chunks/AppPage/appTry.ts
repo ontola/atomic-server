@@ -22,6 +22,8 @@ export interface TryStep {
   key?: string;
   drag?: string;
   to?: string;
+  /** Seconds that pass at once. */
+  wait?: number;
   see?: string;
   reopen?: boolean;
 }
@@ -50,7 +52,7 @@ interface Stepped {
   canvas: boolean;
 }
 
-export const MOST_STEPS = 20;
+export const MOST_STEPS = 40;
 /** How long the app may take to answer to one step. */
 const STEP_MS = 8000;
 /** How long a text may take to appear: an app has timers and saves things. */
@@ -81,6 +83,7 @@ export class AppTry {
   private session: FrameSession | undefined;
   /** The frame that counts: an older one may still have something to say. */
   private frame: FrameCheck | undefined;
+  private openings = 0;
   private opened: ((problem?: TryProblem) => void) | undefined;
   private answered: ((stepped: Stepped | undefined) => void) | undefined;
   /** What happened during the step that is being taken. */
@@ -105,7 +108,7 @@ export class AppTry {
 
   public async run(): Promise<TryReport> {
     const steps = this.steps.flatMap(inOrder);
-    const mistake = mistakeIn(this.steps, steps);
+    const mistake = mistakeIn(this.steps);
     if (mistake) return { tried: 'unknown', steps: [], error: mistake };
 
     const problem = await this.open();
@@ -116,6 +119,14 @@ export class AppTry {
     let looks = 0;
 
     for (const [i, step] of steps.entries()) {
+      if (i === MOST_STEPS) {
+        done.push(
+          `Stopped here: ${MOST_STEPS} steps is the most in one try. ${steps.length - i} more not tried.`,
+        );
+        this.couldNotTell.add(`What the steps after ${MOST_STEPS} do.`);
+        break;
+      }
+
       this.threw = [];
       this.asides = [];
       const say = (text: string) =>
@@ -167,7 +178,8 @@ export class AppTry {
         else this.couldNotTell.add('A step this check could not do.');
         this.sayWhatHappened(done);
         done.push(...leftOut(steps.length - i - 1));
-        last = went;
+        // It may not have answered. What it showed before says something too.
+        last = went ?? last;
         break;
       }
 
@@ -232,6 +244,7 @@ export class AppTry {
       this.session = undefined;
 
       const frame: FrameCheck = {
+        opening: ++this.openings,
         failed: (message, stack) => {
           if (this.frame === frame) this.failedToOpen(message, stack);
         },
@@ -407,17 +420,16 @@ function inOrder(step: TryStep): TryStep[] {
     ...(step.press !== undefined ? [{ press: step.press }] : []),
     ...(step.key !== undefined ? [{ key: step.key }] : []),
     ...(step.drag !== undefined ? [{ drag: step.drag, to: step.to }] : []),
+    ...(step.wait !== undefined ? [{ wait: step.wait }] : []),
     ...(step.reopen ? [{ reopen: true }] : []),
     ...(step.see !== undefined ? [{ see: step.see }] : []),
   ];
 }
 
-function mistakeIn(given: TryStep[], steps: TryStep[]): string | undefined {
+function mistakeIn(given: TryStep[]): string | undefined {
   const empty = given.findIndex(step => inOrder(step).length === 0);
   if (given.length === 0 || empty >= 0)
     return `Nothing was tried. ${given.length ? `Step ${empty + 1} says nothing to do` : 'There are no steps'}. Example: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`;
-  if (steps.length > MOST_STEPS)
-    return `Nothing was tried: ${steps.length} steps is too many. Give at most ${MOST_STEPS}.`;
 }
 
 function nameOf(step: TryStep): string {

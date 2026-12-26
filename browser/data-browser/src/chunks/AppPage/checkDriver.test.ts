@@ -3,6 +3,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { driveCheck } from './checkDriver.js';
 
+const clock = { skip: vi.fn(async (ms: number) => ms) };
+
 type Said = { type: string; label?: string; left?: number };
 
 beforeEach(() => {
@@ -39,6 +41,7 @@ function use(): Promise<Said[]> {
         if ((message as Said).type === '__atomic_check_done') resolve(said);
       },
       isWaiting: () => false,
+      clock,
     });
     hear!({ type: '__atomic_check_use' });
   });
@@ -139,6 +142,7 @@ function driver() {
       else others.push(message as Said);
     },
     isWaiting: () => false,
+    clock,
   });
 
   return {
@@ -248,4 +252,14 @@ it('hears of what is shown outside the page', async () => {
     { type: '__atomic_check_told', text: 'Hallo' },
     { type: '__atomic_check_dismissed', what: 'prompt("Wie?")' },
   ]);
+});
+
+it('lets time pass, and says when not all of it did', async () => {
+  const { take } = driver();
+  expect(await take({ wait: 90 })).toMatchObject({ note: undefined });
+  expect(clock.skip).toHaveBeenLastCalledWith(90_000, expect.anything());
+
+  clock.skip.mockResolvedValueOnce(20_000);
+  expect((await take({ wait: 60 })).note).toContain('only 20 seconds');
+  expect((await take({ wait: 9000 })).note).toContain('only 3600 seconds');
 });

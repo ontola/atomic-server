@@ -215,6 +215,56 @@ describe('AppTry', () => {
     });
   });
 
+  it('takes the first forty steps, and says how many are left', async () => {
+    const steps = Array.from({ length: 22 }, () => ({
+      type: '6',
+      press: 'Klaar',
+    }));
+    const { run } = trying(steps, () => ({ text: 'Vraag 21: 7 × 8' }));
+    const report = await run;
+
+    expect(report).toMatchObject({
+      tried: 'unknown',
+      shows: 'Vraag 21: 7 × 8',
+      couldNotTell: ['What the steps after 40 do.', expect.anything()],
+    });
+    expect(report.steps).toHaveLength(41);
+    expect(report.steps.at(-1)).toBe(
+      'Stopped here: 40 steps is the most in one try. 4 more not tried.',
+    );
+  });
+
+  it('shows the app at the step where it stopped, also without an answer', async () => {
+    const stopped = trying([{ type: '6' }, { press: 'Volgende' }], step =>
+      step.press
+        ? { problem: 'there is nothing called', text: 'Vraag 1: 7 × 8' }
+        : { text: '' },
+    );
+    expect(await stopped.run).toMatchObject({ shows: 'Vraag 1: 7 × 8' });
+
+    const silent = trying([{ type: '6' }, { press: 'Volgende' }], step =>
+      step.press ? undefined : { text: 'Vraag 1: 7 × 8' },
+    );
+    await vi.advanceTimersByTimeAsync(9000);
+    expect(await silent.run).toMatchObject({ shows: 'Vraag 1: 7 × 8' });
+  });
+
+  it('counts its openings, and waits before it looks', async () => {
+    const taken: TryStep[] = [];
+    const { run, frames } = trying(
+      [{ see: 'Rust', wait: 30 }, { reopen: true }],
+      step => {
+        taken.push(step);
+
+        return { text: 'Rust' };
+      },
+    );
+
+    expect((await run).steps[0]).toBe('1. wait "30": done');
+    expect(taken).toContainEqual({ wait: 30 });
+    expect(frames.map(each => each.opening)).toEqual([1, 2]);
+  });
+
   it('explains a step that says nothing', async () => {
     expect(await trying([{}], () => ({})).run).toMatchObject({
       tried: 'unknown',

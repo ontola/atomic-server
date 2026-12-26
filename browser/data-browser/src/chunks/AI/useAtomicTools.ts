@@ -1326,7 +1326,7 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
       }),
       [TOOL_NAMES.TRY_APP]: tool({
         description:
-          'Use an app as a person would and see whether it does what was asked: what came of each step, the text it shows and the rows it saved. It never touches the user\'s data. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
+          'Use an app as a person would, without the user\'s data. Gives what came of each step, the text it shows and the rows it saved. Chance is the same in every try, so the next can answer what you read in this one. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app.'),
           steps: z
@@ -1347,17 +1347,19 @@ NEVER omit spans of pre-existing text without using the \`<unchanged-text>\` ele
                   .optional()
                   .describe('What to drag; "canvas" for a stroke on it.'),
                 to: z.string().optional().describe('With `drag`: onto what.'),
+                wait: z.coerce
+                  .number()
+                  .min(0)
+                  .optional()
+                  .describe('Seconds to skip, for a timer.'),
                 see: z.coerce
                   .string()
                   .optional()
-                  .describe('Text that has to be there now.'),
-                reopen: z
-                  .boolean()
-                  .optional()
-                  .describe('Opens it again, with what it saved.'),
+                  .describe('Text that must be there.'),
+                reopen: z.boolean().optional().describe('Open it again.'),
               }),
             )
-            .describe('In order, one action each.'),
+            .describe('In order, one action each, at most 40.'),
         }),
         execute: async ({ app: reference, steps }) => {
           try {

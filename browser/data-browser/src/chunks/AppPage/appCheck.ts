@@ -4,16 +4,22 @@ import { CHECK_NO_DATA_MESSAGE, newCheckHost } from './checkBridge';
 import type { CheckedApp } from './checkBridge';
 import type { CheckHost } from './checkAnswers.js';
 import type { HostRequest } from './hostStore';
+import CHECK_CLOCK_SOURCE from './checkClock.js?raw';
 import CHECK_DRIVER_SOURCE from './checkDriver.js?raw';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
 
-/** The store client of a frame that is being checked. */
-export const CHECK_CLIENT = `${VIEW_CLIENT_SOURCE}
+/** The store client of a frame that is being checked. `opening`: which time in
+ *  a row the app is opened. */
+export const checkClient = ({
+  opening = 1,
+}: FrameCheck) => `${VIEW_CLIENT_SOURCE}
+${CHECK_CLOCK_SOURCE}
 ${CHECK_DRIVER_SOURCE}
 driveCheck({
   listen: listener => hostListeners.add(listener),
   post,
   isWaiting: () => pending.size > 0,
+  clock: checkClock(${opening}),
 });
 `;
 
@@ -45,6 +51,7 @@ export type AppVerdict =
 
 /** Runs an app instead of a person: hears all that its frame says. */
 export interface FrameCheck {
+  opening?: number;
   /** It never got as far as running, or threw while opening. */
   failed(message: string, stack?: string): void;
   /** `session` answers in the wire format of `data`. */
