@@ -326,7 +326,7 @@ fn classes_of(r: &Resource) -> Vec<String> {
     subjects(r, urls::IS_A)
 }
 
-fn strings(r: &Resource, prop: &str) -> Vec<String> {
+pub(crate) fn strings(r: &Resource, prop: &str) -> Vec<String> {
     match r.get(prop) {
         Ok(Value::Json(serde_json::Value::Array(items))) => items
             .iter()

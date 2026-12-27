@@ -27,6 +27,8 @@ typedef ConversationMessage = ({
   String authorName,
   bool mine,
   String? text,
+  // [text] with each mention as `@Name`: what the screen shows.
+  String? shown,
   int createdAt,
   bool blocked
 });
@@ -46,6 +48,8 @@ typedef ChatRoomMessage = ({
   String authorName,
   bool mine,
   String text,
+  // [text] with each mention as `@Name`: what the screen shows.
+  String shown,
   int createdAt,
   String? about,
   String aboutTitle,
@@ -174,6 +178,8 @@ typedef NotificationItem = ({
   String kind,
   int occurredAt,
   bool read,
+  // The comment on `about` this is for; null when it is for something else.
+  String? comment,
   // Who did it (their picture and name); null when unknown to this device.
   ResourcePicture? actor
 });
@@ -449,6 +455,7 @@ abstract final class AssistantJson {
             authorName: e['author_name'] as String? ?? '',
             mine: e['mine'] == true,
             text: e['text'] as String?,
+            shown: (e['shown'] ?? e['text']) as String?,
             createdAt: (e['c'] as num?)?.toInt() ?? 0,
             blocked: e['blocked'] == true,
           ),
@@ -463,6 +470,7 @@ abstract final class AssistantJson {
             authorName: e['author_name'] as String? ?? '',
             mine: e['mine'] == true,
             text: e['text'] as String? ?? '',
+            shown: (e['shown'] ?? e['text']) as String? ?? '',
             createdAt: (e['c'] as num?)?.toInt() ?? 0,
             about: e['about'] as String?,
             aboutTitle: e['about_title'] as String? ?? '',
@@ -503,6 +511,7 @@ abstract final class AssistantJson {
             kind: e['kind'] as String? ?? '',
             occurredAt: (e['occurred_at'] as num?)?.toInt() ?? 0,
             read: e['read'] == true,
+            comment: e['comment'] as String?,
             actor: ResourcePicture.fromJson(e['actor_picture'], person: true),
           ),
       ];

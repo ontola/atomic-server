@@ -5,7 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'assistant_screens_test.dart' show FakeApi, app;
 
-NotificationItem _n(int i, {bool read = false}) => (
+NotificationItem _n(int i, {bool read = false, String? comment}) => (
       subject: 'n$i',
       title: 'Note $i',
       body: 'Body $i',
@@ -13,8 +13,15 @@ NotificationItem _n(int i, {bool read = false}) => (
       kind: 'chat',
       occurredAt: DateTime.now().millisecondsSinceEpoch - 60000,
       read: read,
+      comment: comment,
       actor: null
     );
+
+class _LiveApi extends FakeApi {
+  _LiveApi({super.notificationList});
+  @override
+  final ValueNotifier<int> storeChanges = ValueNotifier(0);
+}
 
 Widget _shell(FakeApi api) => app(AppShell(
       api: api,
@@ -66,6 +73,37 @@ void main() {
     await _done(tester);
   });
 
+  testWidgets('one that arrives while the home is open shows without a flicker',
+      (tester) async {
+    _tablet(tester);
+    final api = _LiveApi(notificationList: [_n(1, read: true)]);
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notification-unread')), findsNothing);
+    api.notificationList = [_n(2), _n(1, read: true)];
+    api.storeChanges.value++;
+    await tester.pump();
+    expect(find.text('Note 1'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('Note 2'), findsOneWidget);
+    expect(find.byKey(const Key('notification-unread')), findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('home-panel-notifications')),
+            matching: find.text('1')),
+        findsOneWidget);
+    expect(
+        _controller(tester).homeSections.value.where(
+            (e) => e.section == HomeSection.notifications && e.count == 2),
+        hasLength(1));
+    // Read on another device.
+    api.notificationList = [_n(2, read: true), _n(1, read: true)];
+    api.storeChanges.value++;
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('notification-unread')), findsNothing);
+    await _done(tester);
+  });
+
   testWidgets('the badge caps at 99+', (tester) async {
     final api =
         FakeApi(notificationList: [for (var i = 0; i < 120; i++) _n(i)]);
@@ -98,6 +136,35 @@ void main() {
     // Read now: no dot, no badge.
     expect(find.byKey(const Key('notification-unread')), findsNothing);
     expect(find.byKey(const Key('notifications-badge')), findsNothing);
+    await _done(tester);
+  });
+
+  testWidgets('a tap on one about a comment opens the page at that comment',
+      (tester) async {
+    _tablet(tester);
+    await tester.pumpWidget(_shell(
+        FakeApi(notificationList: [_n(1, comment: 'did:ad:log#1')])));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Note 1'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<ResourceView>(find.byType(ResourceView)).comment,
+        'did:ad:log#1');
+    await _done(tester);
+  });
+
+  testWidgets('the full list follows while it is open', (tester) async {
+    _tablet(tester);
+    final api = _LiveApi(notificationList: [_n(1)]);
+    await tester.pumpWidget(_shell(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Notifications'));
+    await tester.pumpAndSettle();
+    expect(_controller(tester).topKind, ShellPage.listOf('notifications'));
+    api.notificationList = [_n(2), _n(1)];
+    api.storeChanges.value++;
+    await tester.pumpAndSettle();
+    // On the home and in the list.
+    expect(find.text('Note 2'), findsNWidgets(2));
     await _done(tester);
   });
 
