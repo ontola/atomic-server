@@ -1067,6 +1067,12 @@ impl Commit {
             }
         }
 
+        if is_slot && !is_destroy && opts.validate_rights {
+            let limit = crate::utils::now().max(commit.created_at) + ACCEPTABLE_TIME_DIFFERENCE;
+            let old = (!is_new).then_some(&applied.resource_old);
+            crate::slot::check_new_marks(&applied.resource_new, old, limit)?;
+        }
+
         if is_content_addressed_id(commit.subject.as_str()) && !is_destroy {
             // A slot's parent may change, so its hash can be checked on every
             // commit. That also keeps its origin and key as they are.

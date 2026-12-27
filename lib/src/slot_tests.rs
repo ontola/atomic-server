@@ -667,6 +667,52 @@ async fn a_destroyed_slot_comes_back_only_when_it_is_made_again() {
     assert_eq!(value(&db, &id, urls::NAME).await, "Tasks");
 }
 
+/// The time of a mark is held to the clock, like that of a commit.
+#[tokio::test]
+async fn a_slot_is_not_made_in_the_future() {
+    let (db, owner, drive) = drive_of("slot_future").await;
+    let writer = Agent::new(Some("writer")).unwrap();
+    grant(&db, &drive, urls::WRITE, &writer).await;
+    let id = make(&db, &drive).await;
+    let marked = |at: i64| {
+        let doc = seed(&drive)
+            .build_marked_doc(&drive, writer.subject.as_str(), at)
+            .unwrap();
+        doc.export_all_updates()
+    };
+    let far = marked(crate::utils::now() + 86_400_000);
+
+    let mut b = CommitBuilder::new(id.as_str().into());
+    b.set_loro_update(far.clone());
+    let r = db.get_resource(&id.as_str().into()).await.unwrap();
+    let commit = b.sign(&writer, &db, &r).await.unwrap();
+    let refused = hub(&db, &commit).await.unwrap_err();
+    assert!(refused.message.contains("in the future"), "{refused}");
+
+    let frame = protocol::encode_sync_push(&drive, &[(id.as_str(), &far)], true);
+    let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+    let who = ForAgent::AgentSubject(writer.subject.clone());
+    engine::import_sync_push(&push, &db, &who, false)
+        .await
+        .unwrap();
+
+    // The same with a mark from before is fine, and the slot can be deleted.
+    let frame = protocol::encode_sync_push(
+        &drive,
+        &[(id.as_str(), &marked(crate::utils::now() - 1000))],
+        true,
+    );
+    let push = protocol::decode_sync_push(&frame[1..]).unwrap();
+    let (taken, _) = engine::import_sync_push(&push, &db, &who, false)
+        .await
+        .unwrap();
+    assert_eq!(taken, 1);
+    let gone = destroy(&db, &owner, &id).await;
+    assert!(gone.created_at <= crate::utils::now());
+    hub(&db, &gone).await.unwrap();
+    assert!(db.get_resource(&id.as_str().into()).await.is_err());
+}
+
 /// A slot that was made again reaches a device that still holds the deletion,
 /// and a deletion does not take a slot that was made after it.
 #[tokio::test]

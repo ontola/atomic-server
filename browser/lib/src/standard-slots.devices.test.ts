@@ -15,11 +15,14 @@ import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import { notifications } from './ontologies/notifications.js';
 import { server } from './ontologies/server.js';
-import { provisionDestination } from './plugin-destination.js';
+import {
+  destinationTableKey,
+  provisionDestination,
+} from './plugin-destination.js';
 import { pluginSchema } from './plugin-log.js';
 import { validateManifest } from './plugin-manifest.js';
 import { ensureSchema, type SchemaSpec } from './plugin-schema.js';
-import { isSlotId, slotId } from './slot.js';
+import { isSlotId, isSlotKey, slotId } from './slot.js';
 import { setSlotMinting } from './slot-ensure.js';
 import { standardSlots } from './standard-slots.js';
 import { Store } from './store.js';
@@ -319,7 +322,9 @@ it('lets someone who may only add make one, and leaves editing it to others', as
   expect(owned.get(dataBrowser.properties.commentsFolder)).toBe(comments);
 });
 
-it('sets up the tables of an app once on two devices', async () => {
+// Its row classes are made per device, and one shared table shows the rows of
+// one class only.
+it('keeps the tables of an app apart until their row classes are slots', async () => {
   const { a, b, drive } = await twoDevices();
   const app = await child(a, drive, 'App');
   const { destination } = validateManifest(
@@ -350,16 +355,24 @@ it('sets up the tables of an app once on two devices', async () => {
     await provisionDestination(b, drive, app, destination!, undefined),
   ];
   meet(a, b);
-  expect(inB).toEqual(inA);
-  expect(inA.table).toBe(slotId(app, 'table'));
-  expect(inA.tables!.closingBalances.table).toBe(
-    slotId(app, 'tables/closing-balances'),
-  );
 
   for (const store of [a, b]) {
-    expect(inside(store, app)).toHaveLength(3);
-    expect(inside(store, inA.table!)).toEqual([
-      slotId(inA.table!, 'view/default'),
-    ]);
+    expect(inside(store, app)).toHaveLength(6);
+
+    for (const made of [inA, inB]) {
+      expect(isSlotId(made.table!)).toBe(false);
+      expect(inside(store, made.table!)).toEqual([
+        slotId(made.table!, 'view/default'),
+      ]);
+    }
   }
+});
+
+it('gives no two tables of an app the same key', () => {
+  const keys = ['fooBar', 'fooBAR', 'foobar', 'closingBalances', 'q1B'].map(
+    destinationTableKey,
+  );
+  expect(keys[3]).toBe('tables/closing-balances');
+  expect(new Set(keys).size).toBe(keys.length);
+  expect(keys.every(isSlotKey)).toBe(true);
 });

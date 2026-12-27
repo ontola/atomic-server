@@ -13,7 +13,7 @@ import {
   type SchemaSpec,
   type SchemaStore,
 } from './plugin-schema.js';
-import { createSlotSeed, isSlotKey, isSlotOrigin } from './slot.js';
+import { createSlotSeed, isSlotId, isSlotKey, isSlotOrigin } from './slot.js';
 import { ensureSlot, isSlotMintingEnabled } from './slot-ensure.js';
 import type { Store } from './store.js';
 import type { JSONObject, JSONValue } from './value.js';
@@ -43,11 +43,12 @@ export interface DestinationConfig {
 const PRIMARY_TABLE = 'atomic:destination:table';
 const tableLocalId = (key: string) => `atomic:destination:tables:${key}`;
 
-/** `closingBalances` is `tables/closing-balances`, a valid slot key. */
-function tableKey(name: string, tables: Record<string, unknown>): string {
-  const key = name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
-
-  return `tables/${key in tables ? name : key}`;
+/**
+ * `closingBalances` is `tables/closing-balances`, a valid slot key. A dash for
+ * every capital, so `fooBar` and `fooBAR` differ: a name has no dashes itself.
+ */
+export function destinationTableKey(name: string): string {
+  return `tables/${name.replace(/[A-Z]/g, letter => `-${letter.toLowerCase()}`)}`;
 }
 
 const DEFAULT_VIEW = 'atomic:destination:default-view';
@@ -56,6 +57,9 @@ const DEFAULT_VIEW = 'atomic:destination:default-view';
  * The child as a slot under `parent`, so two devices that both set up while
  * offline make the same one. Undefined while slots are not made yet, and where
  * one cannot be made.
+ *
+ * Also for a table whose row class is not a slot. Each device makes its own
+ * class then, and in one shared table only the rows of one of them would show.
  */
 async function slotChild(
   store: SchemaStore,
@@ -70,6 +74,8 @@ async function slotChild(
 
   const { classtype, name } = core.properties;
   const rowClass = propVals[classtype];
+  if (typeof rowClass === 'string' && !isSlotId(rowClass)) return undefined;
+
   const slot = await ensureSlot(
     // A drive's schema store is a real Store in every app.
     store as unknown as Store,
@@ -219,7 +225,7 @@ export async function provisionDestination(
         store,
         drive,
         plugin,
-        tableKey(name, destination.tables),
+        destinationTableKey(name),
         tableLocalId(name),
         declared,
         terms,

@@ -3026,7 +3026,17 @@ pub async fn import_sync_push(
                 }
             }
 
-            if let Err(e) = check_pushed_identity(snapshot_key, &resource, existing_resource) {
+            let mut allowed = check_pushed_identity(snapshot_key, &resource, existing_resource);
+            // Our own pull (`Sudo`) is taken as it is: this clock may be behind.
+            if crate::identifiers::is_slot_id(snapshot_key)
+                && !matches!(for_agent, crate::agents::ForAgent::Sudo)
+            {
+                let limit = crate::utils::now() + crate::commit::ACCEPTABLE_TIME_DIFFERENCE;
+                allowed = allowed.and_then(|()| {
+                    crate::slot::check_new_marks(&resource, existing_resource, limit)
+                });
+            }
+            if let Err(e) = allowed {
                 tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
                 break 'entry;
             }

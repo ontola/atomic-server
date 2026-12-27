@@ -2072,7 +2072,14 @@ impl Notifier {
 
 /// The Inbox of the private drive `drive`, created when missing (as the web
 /// app's `getOrCreateInbox` does), for tests and for clients that call in.
+///
+/// An Inbox that the drive names counts, also when it is not here: a device that
+/// was offline sends the drive before what is in it.
 pub async fn ensure_inbox(store: &Db, drive: &str) -> AtomicResult<String> {
+    let named = store.get_resource(&Subject::from(drive)).await?;
+    if let Some(inbox) = subjects(&named, INBOX).into_iter().next() {
+        return Ok(inbox);
+    }
     let (inbox, _) = crate::standard_slots::get_or_create_location(
         store,
         drive,

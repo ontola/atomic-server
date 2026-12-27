@@ -159,10 +159,14 @@ plain table of native devices:
 
 ### Apps
 
-The tables that a manifest declares (`provisionDestination`) are slots under the
-app: `table`, `tables/{name}`, and `view/default` under each table. A name in
-camel case becomes words with dashes. They also carry the localId that older
-apps find them by. Not done:
+The tables that a manifest declares (`provisionDestination`) get the keys `table`
+and `tables/{name}` under the app, and `view/default` under each table. A capital
+in a name becomes a dash and the small letter, so no two names share a key. They
+also carry the localId that older apps find them by.
+
+A table is only made as a slot when its row class is one too, which no app has
+yet. Otherwise two devices share one table with two row classes, one class wins,
+and the rows of the other device disappear from view. Not done:
 
 - The schema of an app (its classes in the drive's ontology) is still found by
   localId, so two offline devices can each make one.
@@ -175,6 +179,15 @@ apps find them by. Not done:
 1. All readers accept slot ids: server, browser, WASM, Flutter, Cloud Vault, peers.
 2. Consumers call `ensureSlot`, with minting behind one switch that is off.
 3. A release later the switch goes on, so that released apps can already read them.
+
+Before the switch goes on:
+
+- [ ] Everything that makes a default ontology uses the `ontology` slot, also
+      `ensure_default_ontology` in `lib/src/host/create.rs` (#3317). Otherwise the
+      Flutter app and the web app still make two.
+- [ ] The switch looks at the connected server. A self-hosted one from before slot
+      ids does not know them, so there the app keeps making random ids.
+- [ ] Row classes of apps are slots, or app tables stay out (as they do now).
 
 Existing data stays where it is. Duplicates that exist are not merged.
 
@@ -194,7 +207,7 @@ Existing data stays where it is. Duplicates that exist are not merged.
 - [x] `ensureSlot`, behind a switch that is off
 - [x] The standard folders on it
 - [x] Task table (web and Rust) and "AI Chats"
-- [x] Tables that an app declares
+- [x] Tables that an app declares, waiting for slots for their row classes
 - [ ] App schemas and `resumableInstallation`, see "Apps"
 - [x] Two offline devices: with a server, without one, two accounts on a shared drive
 - [x] `docs/` page, CHANGELOG

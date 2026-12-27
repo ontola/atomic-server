@@ -749,6 +749,24 @@ pub fn made_at_of(update: &[u8]) -> Option<i64> {
     made_at(&doc)
 }
 
+/// Refuse a change that brings a mark from after `limit` (Unix ms), as a commit
+/// from the future is refused. `old` is what is here already; a mark that it has
+/// does not stand in the way of other changes.
+pub fn check_new_marks(
+    new: &crate::Resource,
+    old: Option<&crate::Resource>,
+    limit: i64,
+) -> AtomicResult<()> {
+    let newest = |r: &crate::Resource| r.build_state_doc().map(|doc| made_at(&doc));
+    let Some(made) = newest(new)?.filter(|made| *made > limit) else {
+        return Ok(());
+    };
+    match old.map(newest).transpose()?.flatten() {
+        Some(known) if known >= made => Ok(()),
+        _ => Err("A slot cannot be made in the future".into()),
+    }
+}
+
 /// What a genesis for a slot holds.
 pub struct SlotGenesis {
     /// The slot's origin, on which the signer needs append rights.

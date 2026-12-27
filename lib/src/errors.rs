@@ -60,12 +60,12 @@ impl AtomicError {
         }
     }
 
-    #[allow(dead_code)]
-    /// A server will probably return a 404.
     pub fn is_not_found(&self) -> bool {
         self.error_type == AtomicErrorType::NotFoundError
     }
 
+    #[allow(dead_code)]
+    /// A server will probably return a 404.
     pub fn not_found(message: String) -> AtomicError {
         AtomicError {
             message: format!("Resource not found. {}", message),

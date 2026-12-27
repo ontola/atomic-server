@@ -78,7 +78,7 @@ Right after the seed, the device that makes the slot writes its `drive`, with th
 | Personal drive | `ai-chats` | Folder |
 | The task table | `row` | The Class of its rows |
 | The task table | `view/board`, `view/mine`, `view/schedule`, `view/all` | Views |
-| An app | `table`, `tables/{name}` | Tables that its manifest declares |
+| An app | `table`, `tables/{name}` | Tables that its manifest declares (not made yet) |
 | A table of an app | `view/default` | View |
 
 An older drive can name another resource with a property such as `https://atomicdata.dev/properties/trashFolder`. That resource stays in use: look at the property first, then at the slot.

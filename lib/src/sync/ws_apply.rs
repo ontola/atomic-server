@@ -712,7 +712,13 @@ impl ResolvedUpdate {
     pub(crate) async fn check_identity(&self, store: &Db, subject: &str) -> AtomicResult<()> {
         let subject = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
         let existing = store.get_resource(&subject).await.ok();
-        super::engine::check_pushed_identity(&subject.pure_id(), &self.resource, existing.as_ref())
+        let id = subject.pure_id();
+        super::engine::check_pushed_identity(&id, &self.resource, existing.as_ref())?;
+        if crate::identifiers::is_slot_id(&id) {
+            let limit = crate::utils::now() + crate::commit::ACCEPTABLE_TIME_DIFFERENCE;
+            crate::slot::check_new_marks(&self.resource, existing.as_ref(), limit)?;
+        }
+        Ok(())
     }
 }
 
