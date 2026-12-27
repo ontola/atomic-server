@@ -469,6 +469,21 @@ pub const DURABLE_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::fro
 
 type PendingBlobRequests = HashMap<[u8; 32], (String, web_time::Instant)>;
 
+/// Which apps (pure ids) this node knows an agent of.
+#[derive(Default)]
+struct AppIndex {
+    /// Per agent key, the apps it is or was the agent of.
+    by_agent: HashMap<String, Vec<String>>,
+    /// Per drive (pure id), the apps in it.
+    by_drive: HashMap<String, Vec<String>>,
+}
+
+impl AppIndex {
+    fn knows(&self, app: &str) -> bool {
+        self.by_drive.values().flatten().any(|known| known == app)
+    }
+}
+
 /// **Internal:** embedded Atomic Data storage with indexed queries and persistence.
 ///
 /// This implementation remains reachable as `atomic_lib::Db` for first-party
@@ -541,6 +556,10 @@ pub struct Db {
     /// a commit and a sync apply cannot replace each other's snapshot. Per
     /// store, not global — see [`crate::subject_lock`].
     pub(crate) subject_locks: crate::subject_lock::SubjectLocks,
+    /// `Tree::AppAgent` and `Tree::AppAgentNames` the other way round. Read
+    /// once, and again after one of them was written, so asking whether a
+    /// signer is an app costs no store read.
+    app_agents: Arc<RwLock<Option<Arc<AppIndex>>>>,
     plugin_locks: crate::subject_lock::SubjectLocks,
     /// One query index build at a time per filter, keyed by query id.
     query_build_locks: crate::subject_lock::SubjectLocks,
@@ -735,6 +754,7 @@ impl Db {
             watched_queries_by_drive: Arc::new(RwLock::new(HashMap::new())),
             filter_drive_roots: Arc::new(RwLock::new(HashMap::new())),
             subject_locks: Default::default(),
+            app_agents: Default::default(),
             plugin_locks: Default::default(),
             query_build_locks: Default::default(),
             drive_event_seq: Default::default(),
@@ -4090,14 +4110,332 @@ impl Db {
 
     /// Describes every secret a plugin has. Never their values.
     /// Records the key an app signs with, wrapped like every other secret.
+    /// Errors when the key is another agent's than the one it is named after.
     pub fn set_app_agent(&self, key: &AppAgentKey, agent: &AppAgent) -> AtomicResult<()> {
+        if let Ok(signer) = crate::agents::Agent::from_secret(&agent.secret) {
+            let named = crate::identifiers::agent_subject(&signer.public_key);
+            if !crate::agents::same_agent(&agent.agent, &named) {
+                return Err("This key belongs to another agent than it names".into());
+            }
+        }
         let mut stored = agent.clone();
         stored.secret = self.wrap_secret(&agent.secret)?;
         stored.revoked = false;
 
-        self.kv
-            .insert(Tree::AppAgent, &key.encode()?, &stored.encode()?)?;
+        self.put_app_agent(key, stored)
+    }
+
+    /// Writes the row of an app, and keeps the name of the agent it had and of
+    /// the one it gets: both stay an app's agent, whatever becomes of the row.
+    fn put_app_agent(&self, key: &AppAgentKey, stored: AppAgent) -> AtomicResult<()> {
+        let mut index = self.app_agents.write().map_err(|e| e.to_string())?;
+        let key = key.encode()?;
+        let insert = |tree, key, val| Operation {
+            tree,
+            method: Method::Insert,
+            key,
+            val: Some(val),
+        };
+        let last = self.kv.get(Tree::AppAgent, &key)?;
+        let last = last.and_then(|bin| AppAgent::from_bytes(&bin).ok());
+        let mut batch = Transaction::new();
+        for agent in last.iter().chain([&stored]).map(|row| &row.agent) {
+            if let Some(name) = crate::agents::agent_key(agent) {
+                let name = [&key[..], b"\0", name.as_bytes()].concat();
+                batch.push(insert(
+                    Tree::AppAgentNames,
+                    name,
+                    agent.clone().into_bytes(),
+                ));
+            }
+        }
+        batch.push(insert(Tree::AppAgent, key, stored.encode()?));
+        self.kv.apply_batch(&batch)?;
+        *index = None;
         Ok(())
+    }
+
+    /// As on a node that never had a key for this app.
+    #[cfg(test)]
+    pub(crate) fn forget_app_agent(&self, key: &AppAgentKey) -> AtomicResult<()> {
+        let key = key.encode()?;
+        for row in self
+            .kv
+            .scan_prefix(Tree::AppAgentNames, &[&key[..], b"\0"].concat())
+        {
+            self.kv.remove(Tree::AppAgentNames, &row?.0)?;
+        }
+        self.kv.remove(Tree::AppAgent, &key)?;
+        *self.app_agents.write().map_err(|e| e.to_string())? = None;
+        Ok(())
+    }
+
+    /// Every agent an app has or had on this node, as `(drive, app, agent)`.
+    fn app_agent_names(&self) -> AtomicResult<Vec<(String, String, String)>> {
+        let mut names = Vec::new();
+        for tree in [Tree::AppAgent, Tree::AppAgentNames] {
+            for row in self.kv.scan_prefix(tree, b"") {
+                let (key, value) = row?;
+                let agent = match tree {
+                    Tree::AppAgent => AppAgent::from_bytes(&value).ok().map(|row| row.agent),
+                    _ => String::from_utf8(value).ok(),
+                };
+                let mut parts = key.split(|b| *b == 0).map(std::str::from_utf8);
+                let (Some(Ok(drive)), Some(Ok(app)), Some(agent)) =
+                    (parts.next(), parts.next(), agent)
+                else {
+                    continue;
+                };
+                // A revoked row names nobody.
+                if !agent.is_empty() {
+                    names.push((drive.to_string(), app.to_string(), agent));
+                }
+            }
+        }
+        Ok(names)
+    }
+
+    fn app_index(&self) -> AtomicResult<Arc<AppIndex>> {
+        if let Some(index) = &*self.app_agents.read().map_err(|e| e.to_string())? {
+            return Ok(index.clone());
+        }
+        let mut slot = self.app_agents.write().map_err(|e| e.to_string())?;
+        let mut index = AppIndex::default();
+        let add = |apps: &mut Vec<String>, app: &String| {
+            if !apps.contains(app) {
+                apps.push(app.clone());
+            }
+        };
+        for (drive, app, agent) in self.app_agent_names()? {
+            let app = Subject::from(app).pure_id();
+            let drive = Subject::from(drive).pure_id();
+            add(index.by_drive.entry(drive).or_default(), &app);
+            if let Some(agent) = crate::agents::agent_key(&agent) {
+                add(index.by_agent.entry(agent).or_default(), &app);
+            }
+        }
+        let index = Arc::new(index);
+        *slot = Some(index.clone());
+        Ok(index)
+    }
+
+    /// What `agent` is the app agent of on this node, by pure id. A revoked
+    /// or replaced identity stays one. Empty for a person.
+    pub fn apps_of_agent(&self, agent: &str) -> AtomicResult<Vec<String>> {
+        let Some(agent) = crate::agents::agent_key(agent) else {
+            return Ok(Vec::new());
+        };
+        let index = self.app_index()?;
+        Ok(index.by_agent.get(&agent).cloned().unwrap_or_default())
+    }
+
+    /// The apps that `agent` is the agent of, to judge a change of `resource`
+    /// by. Empty for a person.
+    ///
+    /// This node knows the agents of the apps it holds a key of. For another
+    /// Installation it goes by the `pluginAgent` stored on it, unless that
+    /// names someone who is known to be a person ([`Self::is_maker`]).
+    async fn apps_of(&self, agent: &str, resource: Option<&Resource>) -> AtomicResult<Vec<String>> {
+        let mut apps = self.apps_of_agent(agent)?;
+        let Some(resource) = resource else {
+            return Ok(apps);
+        };
+        let named = resource
+            .get(urls::PLUGIN_AGENT)
+            .is_ok_and(|named| crate::agents::same_agent(&named.to_string(), agent));
+        if named
+            && resource.has_class(urls::INSTALLATION)
+            && !self.app_index()?.knows(&resource.get_subject().pure_id())
+            && !self.is_maker(agent, resource).await
+        {
+            apps.push(resource.get_subject().pure_id());
+        }
+        Ok(apps)
+    }
+
+    /// The other apps this node knows in the drives of `apps` and of
+    /// `resource`. The names come from memory; the drive of `resource` is read.
+    async fn other_apps(&self, apps: &[String], resource: &Resource) -> AtomicResult<Vec<String>> {
+        let index = self.app_index()?;
+        let mut drives = vec![resource.get_subject().pure_id()];
+        for drive in [
+            resource.get_drive(),
+            crate::hierarchy::current_drive(self, resource).await,
+        ] {
+            drives.extend(drive.map(|drive| drive.pure_id()));
+        }
+        let mut others: Vec<String> = index
+            .by_drive
+            .iter()
+            .filter(|(drive, known)| {
+                drives.contains(drive) || known.iter().any(|app| apps.contains(app))
+            })
+            .flat_map(|(_, known)| known)
+            .filter(|app| !apps.contains(app))
+            .cloned()
+            .collect();
+        others.sort_unstable();
+        others.dedup();
+        Ok(others)
+    }
+
+    /// Refuses a change by an app (`apps`, the pure ids of what `agent` is the
+    /// agent of) that only a person makes: to an app or Installation, or to who
+    /// may do what with one, where it is and whether it is there by way of what
+    /// holds it. `before` is absent for something new, `after` for a deletion.
+    ///
+    /// Which other apps there are is only asked when something is deleted or
+    /// moved, or its rights change.
+    pub async fn refuse_installed(
+        &self,
+        apps: &[String],
+        agent: &str,
+        before: Option<&Resource>,
+        after: Option<&Resource>,
+    ) -> Result<(), String> {
+        crate::app_rights::refuse_installed(self, apps, agent, before, after).await?;
+        match before {
+            Some(before) if crate::app_rights::changes_what_it_holds(before, after) => {
+                self.refuse_over_others(apps, before).await
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn refuse_over_others(&self, apps: &[String], resource: &Resource) -> Result<(), String> {
+        let others = self
+            .other_apps(apps, resource)
+            .await
+            .map_err(|e| e.to_string())?;
+        crate::app_rights::refuse_over_others(self, apps, &others, resource).await
+    }
+
+    /// Refuses what gives an app a say over what is installed by way of
+    /// `resource`: that itself, or what holds an app.
+    async fn refuse_over_apps(&self, apps: &[String], resource: &Resource) -> Result<(), String> {
+        crate::app_rights::refuse_over_installed(self, apps, resource).await?;
+        self.refuse_over_others(apps, resource).await
+    }
+
+    /// Whether `agent` is this node's own, or signed the genesis of
+    /// `installation` or of the drive it is in: an app does neither.
+    async fn is_maker(&self, agent: &str, installation: &Resource) -> bool {
+        let is_agent = |who: String| crate::agents::same_agent(&who, agent);
+        let made = |resource: &Resource| {
+            resource
+                .genesis_signer()
+                .or_else(|| crate::envelopes::genesis_signer(self, resource.get_subject().as_str()))
+                .is_some_and(is_agent)
+        };
+        if self
+            .get_default_agent()
+            .is_ok_and(|own| is_agent(own.subject.to_string()))
+            || made(installation)
+        {
+            return true;
+        }
+        match crate::hierarchy::current_drive(self, installation).await {
+            Some(drive) => self.get_resource(&drive).await.is_ok_and(|d| made(&d)),
+            None => false,
+        }
+    }
+
+    /// What an app may do is changed only by a person, whichever way the
+    /// commit came ([`Self::refuse_installed`]). Nothing is read
+    /// from the store for a commit that is not signed by an app.
+    ///
+    /// Not asked of a copy of what another node accepted: a local cache, which
+    /// checks nothing, and a deletion passed on by someone who may delete it.
+    async fn refuse_app_commit(
+        &self,
+        response: &crate::commit::CommitResponse,
+        opts: &CommitOpts,
+    ) -> AtomicResult<()> {
+        if !(opts.validate_signature || opts.validate_rights || opts.validate_schema) {
+            return Ok(());
+        }
+        let commit = &response.commit;
+        let before = response.resource_old.as_ref();
+        let apps = self.apps_of(commit.signer.as_str(), before).await?;
+        if apps.is_empty() {
+            return Ok(());
+        }
+        let after = response
+            .resource_new
+            .as_ref()
+            .filter(|_| commit.destroy != Some(true));
+        let Err(refusal) = self
+            .refuse_installed(&apps, commit.signer.as_str(), before, after)
+            .await
+        else {
+            return Ok(());
+        };
+        if let (None, Some(before), Some(by)) =
+            (after, before, crate::sync::ws_apply::passed_on_by())
+        {
+            let is_app = match &by {
+                ForAgent::AgentSubject(agent) => {
+                    !self.apps_of(agent.as_str(), Some(before)).await?.is_empty()
+                }
+                _ => false,
+            };
+            if !is_app
+                && crate::hierarchy::check_write(self, before, &by)
+                    .await
+                    .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        Err(AtomicError::unauthorized(refusal)
+            .with_code(crate::sync::protocol::error_code::UNAUTHORIZED_WRITE))
+    }
+
+    /// The same for state that `agent` sends without a commit. Such state does
+    /// not say who made it, so of what is installed an app's agent sends none.
+    /// `after` is absent while it is not known yet, or not all of it: then the
+    /// same goes for what holds an app.
+    pub(crate) async fn refuse_app_state(
+        &self,
+        agent: &ForAgent,
+        before: Option<&Resource>,
+        after: Option<&Resource>,
+    ) -> AtomicResult<()> {
+        let ForAgent::AgentSubject(agent) = agent else {
+            return Ok(());
+        };
+        let apps = self.apps_of(agent.as_str(), before).await?;
+        if apps.is_empty() {
+            return Ok(());
+        }
+        if before.is_some_and(|before| crate::app_rights::is_installed(&apps, before)) {
+            return Err(AtomicError::unauthorized(
+                "An app sends changes to what is installed as commits.".into(),
+            ));
+        }
+        let refused = match (before, after) {
+            (None, None) => Ok(()),
+            (Some(before), None) => self.refuse_over_apps(&apps, before).await,
+            (before, Some(after)) => {
+                let agent = agent.as_str();
+                self.refuse_installed(&apps, agent, before, Some(after))
+                    .await
+            }
+        };
+        refused.map_err(AtomicError::unauthorized)
+    }
+
+    /// The same for an invite: `signer` gives nobody rights on an app, or on
+    /// what holds one, when it is the agent of an app.
+    pub async fn refuse_app_invite(&self, signer: &str, target: &Subject) -> AtomicResult<()> {
+        let target = self.get_resource(target).await?;
+        let apps = self.apps_of(signer, Some(&target)).await?;
+        if apps.is_empty() {
+            return Ok(());
+        }
+        self.refuse_over_apps(&apps, &target)
+            .await
+            .map_err(AtomicError::unauthorized)
     }
 
     /// Which DID an app writes as, without opening its key.
@@ -4115,15 +4453,16 @@ impl Db {
     pub fn app_agents_in_drive(&self, drive: &str) -> Vec<String> {
         let canonical = |drive: &str| Subject::from(drive.to_string()).pure_id();
         let want = canonical(drive);
-        self.kv
-            .scan_prefix(Tree::AppAgent, b"")
-            .flatten()
-            .filter(|(key, _)| {
-                let drive_part = key.split(|b| *b == 0).next().unwrap_or_default();
-                std::str::from_utf8(drive_part).is_ok_and(|d| canonical(d) == want)
-            })
-            .filter_map(|(_, bin)| Some(AppAgent::from_bytes(&bin).ok()?.agent))
-            .collect()
+        let mut agents: Vec<String> = self
+            .app_agent_names()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(drive, _, _)| canonical(drive) == want)
+            .map(|(_, _, agent)| agent)
+            .collect();
+        agents.sort_unstable();
+        agents.dedup();
+        agents
     }
 
     /// Read identity and lifecycle atomically, so revocation cannot look legacy
@@ -4198,10 +4537,10 @@ impl Db {
     pub fn delete_app_agent(&self, key: &AppAgentKey) -> AtomicResult<()> {
         // Replace the encrypted key and state in one KV write. Keep no secret,
         // but remember that this installation must not use the legacy signer.
+        // Whose identity it was stays in `Tree::AppAgentNames`.
         let mut tombstone = AppAgent::new(String::new(), String::new(), 0);
         tombstone.revoked = true;
-        self.kv
-            .insert(Tree::AppAgent, &key.encode()?, &tombstone.encode()?)?;
+        self.put_app_agent(key, tombstone)?;
         self.flush()?;
         Ok(())
     }
@@ -5907,6 +6246,7 @@ impl Db {
         }
 
         let commit_response = commit.validate_and_build_response(opts, store).await?;
+        store.refuse_app_commit(&commit_response, opts).await?;
 
         if let Some(old) = &commit_response.resource_old {
             if old.get(crate::urls::IMPORT_RESOLUTION).is_ok() {

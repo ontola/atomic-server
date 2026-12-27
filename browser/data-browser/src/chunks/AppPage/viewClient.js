@@ -297,9 +297,10 @@ if (collectionPort) {
 }
 
 function send(op, payload) {
+  if (['get', 'getMany', 'create'].includes(op)) askLanguage();
   const id = ++nextId;
 
-  return new Promise((resolve, reject) => {
+  const answer = new Promise((resolve, reject) => {
     // A host that never answers would otherwise leave the plugin waiting
     // forever. Allow the host's 30s database-leader / websocket recovery to
     // finish before abandoning a cold-start query after a page reload.
@@ -316,10 +317,136 @@ function send(op, payload) {
     pending.set(id, { resolve, reject, timer });
     post({ type: 'atomic.view.request', version: 1, id, op, args: payload });
   });
+
+  // What anything is called may have changed with it.
+  return ASKS_THE_PERSON.has(op)
+    ? answer.finally(() => freshTitles.clear())
+    : answer;
 }
 
 /** The names of all columns the app asked for, by subject. */
 const columnNames = new Map();
+/** What a value of a column can be, by its subject: `{ type, options }`. */
+const columnKinds = new Map();
+/** The classes whose columns are in those two: what a row of each is called. */
+const rowNames = new Map();
+/** What everything that was read is called, by subject, for `resource.text`. */
+const titles = new Map();
+/** Those of which nothing can have changed since they were read. */
+const freshTitles = new Set();
+/** Resources without a name. Their `title` is what a row of the table is called. */
+const unnamed = new WeakSet();
+/** The language of the person, once known. Asked before the first resource is,
+ *  so the answer is there first. */
+let language;
+let askedLanguage = false;
+
+function askLanguage() {
+  if (askedLanguage) return;
+  askedLanguage = true;
+  send('environment', {}).then(
+    ({ locale }) => {
+      language = locale;
+    },
+    // This host does not say.
+    () => undefined,
+  );
+}
+
+const isSubject = value =>
+  typeof value === 'string' &&
+  /^(https?:\/\/|atomic:|did:|internal:|local:|\/)/.test(value);
+
+/**
+ * `value` in the form its column takes, where only one thing can be meant: one
+ * subject for a list of them, a list of one for a single subject, and the name
+ * of an option for the option. Anything else is for the host to refuse.
+ */
+function fit(property, value) {
+  const { type, options = [] } = columnKinds.get(property) ?? {};
+
+  const optionOf = each => {
+    const called = options.filter(({ title }) => title === each);
+
+    return called.length === 1 ? called[0].subject : each;
+  };
+
+  if (type === 'atomicURL') {
+    const [one, ...more] = [value].flat().map(optionOf);
+
+    return isSubject(one) && more.length === 0 ? one : value;
+  }
+
+  if (type !== 'resourceArray' || !value) return value;
+  const list = [value].flat().map(optionOf);
+
+  return list.every(isSubject) ? list : value;
+}
+
+const fitAll = propVals =>
+  Object.fromEntries(
+    Object.entries(propVals ?? {}).map(([property, value]) => [
+      property,
+      fit(property, value),
+    ]),
+  );
+
+/** How the code of an app gets to the columns of a class: `{ how, rank,
+ *  columns }`. The shortest way has the highest rank. */
+const columnsAt = new Map();
+/** Columns that were looked up by a name that is not there, by that name. */
+const missed = new Map();
+
+/**
+ * Columns by name that remember which names they do not have. Looking one up
+ * stays `undefined`, as apps ask that way whether a column is there; what is
+ * done with that `undefined` next can then say what went wrong. In the
+ * prototype, so that listing, copying and `in` are those of a plain object.
+ */
+function rememberMissed(columns, rowClass) {
+  const names = new Proxy(
+    {},
+    {
+      get(target, name, receiver) {
+        if (typeof name === 'symbol' || name in target)
+          return Reflect.get(target, name, receiver);
+
+        // `await` and `JSON.stringify` look for these.
+        if (name !== 'then' && name !== 'toJSON') {
+          missed.delete(name);
+          missed.set(name, rowClass);
+        }
+
+        return undefined;
+      },
+    },
+  );
+
+  return Object.setPrototypeOf(columns, names);
+}
+
+const inBrackets = how => (how.startsWith('await') ? `(${how})` : how);
+
+/** What was looked up and is not there, the last first, and where it is. */
+function missedColumns() {
+  return [...missed]
+    .reverse()
+    .slice(0, 3)
+    .map(([name, rowClass]) => {
+      const { how, columns } = columnsAt.get(rowClass);
+      const known = Object.values(columns).map(each => columnNames.get(each));
+      const other = [...columnsAt.values()].find(each =>
+        Object.hasOwn(each.columns, name),
+      );
+
+      return `There is no column "${name}" in ${how}, which has: ${known.join(', ')}.${other ? ` Another table has it: ${inBrackets(other.how)}[${JSON.stringify(name)}]${other.rank === 1 ? ', with `tables` from store.getData()' : ''}.` : ''}`;
+    })
+    .join(' ');
+}
+
+/** Whether this is a check, which sets it: see `get` of a resource. */
+// oxlint-disable-next-line prefer-const
+let isCheck = false;
 
 /**
  * What to say when a value is asked or set by something that is not the
@@ -328,6 +455,9 @@ const columnNames = new Map();
  */
 function notAProperty(property, verb) {
   if (/^(https?:\/\/|atomic:|did:|internal:|\/)/.test(property)) return;
+  // As the key of an object it is a text.
+  if (String(property) === 'undefined' && missed.size > 0)
+    return `"undefined" is not a property. ${missedColumns()}`;
   const names = [...columnNames.values()].join(', ');
 
   return `"${property}" is not a property: ${verb} a value by the subject of its column. ${names ? `store.getColumns gave: ${names}.` : 'store.getColumns(rowClass) has those by name.'}`;
@@ -355,9 +485,11 @@ function refuseUndefined(call, given, keys = ['property', 'value']) {
         key === 'value' && given.property
           ? ` (of "${columnNames.get(given.property) ?? given.property}")`
           : '';
+      const why =
+        key === 'property' && missed.size > 0 ? ` ${missedColumns()}` : '';
 
       throw new Error(
-        `${call}: \`${key}\`${of} is undefined, which would match everything. The subject of a resource is its \`.subject\`; tables and columns are in store.getData().`,
+        `${call}: \`${key}\`${of} is undefined, which would match everything. The subject of a resource is its \`.subject\`; tables and columns are in store.getData().${why}`,
       );
     }
 }
@@ -370,6 +502,10 @@ const logged = new Set();
  *  it (`checkClient` in `appCheck.ts`). */
 // oxlint-disable-next-line no-unassigned-vars
 let onStaged;
+
+/** Hears of every list of rows with buttons. Only in a check as well. */
+// oxlint-disable-next-line no-unassigned-vars
+let onListed;
 
 /** Shows a form in this frame instead of the host's. Only in a check, which
  *  sets it too: nobody is there to fill in the host's. */
@@ -384,6 +520,8 @@ let drawForm;
  */
 function makeResource(subject, propVals, title = subject) {
   const props = { ...propVals };
+  titles.set(subject, title);
+  freshTitles.add(subject);
   // Set and removed since the last save. `save` sends only these: the rest
   // is what the host already has (re-sending it would also write back
   // whatever the host keeps alongside, and undo a removal). Removals go apart
@@ -401,6 +539,10 @@ function makeResource(subject, propVals, title = subject) {
     },
     get(property) {
       const mistake = notAProperty(property, 'read');
+      // An app in use goes on without a column that someone deleted. In a
+      // check it is a mistake that nothing on the screen would show.
+      if (mistake && isCheck && property === undefined)
+        throw new Error(mistake);
 
       if (mistake && !logged.has(mistake)) {
         logged.add(mistake);
@@ -409,9 +551,12 @@ function makeResource(subject, propVals, title = subject) {
 
       return props[property];
     },
+    /** The value of a column as a person reads it: the name of an option or of
+     *  a linked row, a date or a number in their language. `''` for none. */
+    text: property => textOf(resource.get(property), property),
     set(property, value) {
       refuseUnknown({ [property]: value });
-      props[property] = value;
+      props[property] = fit(property, value);
       changed.add(property);
       removed.delete(property);
       onStaged?.(changed, property, title);
@@ -476,64 +621,206 @@ async function tableOf(rowClass) {
   )?.table;
 }
 
-/** The property of each column of a class (`store.getColumns`). */
-async function columnsOf(cls) {
-  const columns = {};
-  /** Undefined when two columns could be meant. */
+/** Reads any number of resources, without the ones that cannot be read. With
+ *  `unasked` nobody is asked whether the app may read them. */
+async function readMany(subjects, unasked) {
+  const batches = [];
+  for (let at = 0; at < subjects.length; at += MAX_GET_MANY)
+    batches.push(subjects.slice(at, at + MAX_GET_MANY));
+  const read = await Promise.all(
+    batches.map(async batch => {
+      const results = await send('getMany', { subjects: batch, unasked });
+
+      return results.flatMap(({ subject, props, title, error }, index) => {
+        if (error !== undefined) return [];
+        // The host may write a subject in another way than who links to it.
+        titles.set(batch[index], title);
+
+        return [makeResource(subject, props, title)];
+      });
+    }),
+  );
+
+  return read.flat();
+}
+
+/** `[{ key, name, value }]` by key, and by the other names a model may use for
+ *  it, which are not listed. */
+function byName(entries) {
+  const found = {};
+  /** Undefined when two could be meant. */
   const others = new Map();
 
-  for (const list of ['requires', 'recommends']) {
-    const properties = await store.getMany(cls.get(`${PROPERTIES}${list}`));
+  for (const { key, name, value } of entries) {
+    found[key] = value;
 
-    for (const property of properties) {
-      if (property.error) continue;
-      const { subject } = property;
-      const key = String(property.get(`${PROPERTIES}shortname`));
-      const name = property.get(`${PROPERTIES}name`) ?? key;
-      columns[key] = subject;
-      columnNames.set(subject, name);
-
-      for (const other of new Set([
-        name,
-        name.toLowerCase(),
-        key.replaceAll('-', '_'),
-        key.replace(/-(.)/g, (_, letter) => letter.toUpperCase()),
-      ]))
-        others.set(other, others.has(other) ? undefined : subject);
-    }
+    for (const other of new Set([
+      name,
+      name.toLowerCase(),
+      key.replaceAll('-', '_'),
+      key.replace(/-(.)/g, (_, letter) => letter.toUpperCase()),
+    ]))
+      others.set(other, others.has(other) ? undefined : value);
   }
 
   for (const [name, value] of others)
-    if (value && !Object.hasOwn(columns, name))
-      Object.defineProperty(columns, name, {
+    if (value && !Object.hasOwn(found, name))
+      Object.defineProperty(found, name, {
         value,
         writable: true,
         configurable: true,
         enumerable: false,
       });
 
-  return columns;
+  return found;
 }
 
-/** A table as `getData()` gives it, with its columns. */
-async function withColumns(each) {
-  const { rowClass } = each;
-  if (!rowClass) return { ...each, columns: {} };
-
-  try {
-    // Nobody asked for these yet, so not finding them says nothing (a check
-    // would hold back its verdict).
-    const { subject, props, title } = await send('get', {
-      subject: rowClass,
-      unasked: true,
-    });
+/** The property of each column of a class (`store.getColumns`), and the options
+ *  of each select column, both by name. */
+async function columnsOf(
+  cls,
+  how = `await store.getColumns("${cls.subject}")`,
+  rank = 0,
+) {
+  const listed = ['requires', 'recommends'].flatMap(
+    list => cls.get(`${PROPERTIES}${list}`) ?? [],
+  );
+  const limits = cls.get(`${PROPERTIES}constraints`) ?? {};
+  const columns = (await readMany(listed)).map(property => {
+    const { subject } = property;
+    const key = String(property.get(`${PROPERTIES}shortname`));
 
     return {
+      key,
+      name: property.get(`${PROPERTIES}name`) ?? key,
+      value: subject,
+      type: String(property.get(`${PROPERTIES}datatype`)).replace(
+        DATATYPES,
+        '',
+      ),
+      choice:
+        limits[subject]?.enum ?? property.get(`${PROPERTIES}allowsOnly`) ?? [],
+    };
+  });
+  await readMany(
+    [...new Set(columns.flatMap(each => each.choice))].filter(isSubject),
+    true,
+  );
+
+  for (const each of columns) {
+    each.options = each.choice
+      // A text column can have a few texts to choose from, which say it all.
+      .filter(option => !isSubject(option) || titles.has(option))
+      .map(option => ({
+        subject: option,
+        title: titles.get(option) ?? option,
+      }));
+    columnNames.set(each.value, each.name);
+    columnKinds.set(each.value, { type: each.type, options: each.options });
+  }
+
+  rowNames.set(cls.subject, cls.title);
+  const found = rememberMissed(byName(columns), cls.subject);
+  if (!(columnsAt.get(cls.subject)?.rank > rank))
+    columnsAt.set(cls.subject, { how, rank, columns: found });
+
+  return {
+    columns: found,
+    options: byName(
+      columns
+        .filter(each => each.options.length > 0)
+        .map(each => ({ ...each, value: each.options })),
+    ),
+  };
+}
+
+/** Nobody asked for this class, so not finding it says nothing (a check would
+ *  hold back its verdict). */
+async function unaskedClass(rowClass) {
+  const { subject, props, title } = await send('get', {
+    subject: rowClass,
+    unasked: true,
+  });
+
+  return makeResource(subject, props, title);
+}
+
+const learning = new Map();
+
+/** Learns the columns of these classes, each once. */
+const learn = classes =>
+  Promise.all(
+    classes
+      // What every drive has is no table of somebody.
+      .filter(each => isSubject(each) && !/^https:\/\/atomicdata\./.test(each))
+      .map(each => {
+        if (rowNames.has(each)) return;
+        if (!learning.has(each))
+          learning.set(
+            each,
+            unaskedClass(each)
+              .then(columnsOf)
+              .catch(() => undefined)
+              .finally(() => learning.delete(each)),
+          );
+
+        return learning.get(each);
+      }),
+  );
+
+/**
+ * Reads what `text` needs of these resources, so that it can answer at once:
+ * the kind of each column, and what they link to is called. The person is asked
+ * whether the app may read that for the columns in `asksFor` alone.
+ */
+async function readable(resources, asksFor = []) {
+  await learn([...new Set(resources.flatMap(each => each.getClasses()))]);
+
+  for (const each of resources) {
+    const rowName = rowNames.get(each.getClasses().find(c => rowNames.has(c)));
+    if (each.title !== each.subject || rowName === undefined) continue;
+    unnamed.add(each);
+    each.title = rowName;
+    titles.set(each.subject, rowName);
+  }
+
+  const wanted = { asked: new Set(), unasked: new Set() };
+
+  for (const each of resources)
+    for (const [property, value] of Object.entries(each.props))
+      if (isLink(property))
+        for (const linked of [value].flat())
+          if (isSubject(linked) && !freshTitles.has(linked))
+            wanted[asksFor.includes(property) ? 'asked' : 'unasked'].add(
+              linked,
+            );
+
+  await Promise.all([
+    readMany([...wanted.asked]),
+    readMany(
+      [...wanted.unasked].filter(each => !wanted.asked.has(each)),
+      true,
+    ),
+  ]).catch(() => undefined);
+
+  return resources;
+}
+
+const isLink = property =>
+  /^(atomicURL|resourceArray)$/.test(columnKinds.get(property)?.type);
+
+/** A table as `getData()` gives it, with its columns and options. */
+async function withColumns(each, how, rank) {
+  const { rowClass } = each;
+  if (!rowClass) return { ...each, columns: {}, options: {} };
+
+  try {
+    return {
       ...each,
-      columns: await columnsOf(makeResource(subject, props, title)),
+      ...(await columnsOf(await unaskedClass(rowClass), how, rank)),
     };
   } catch {
-    return Object.defineProperty({ ...each }, 'columns', {
+    return Object.defineProperty({ ...each, options: {} }, 'columns', {
       enumerable: true,
       get() {
         // Now it does: this answers as `getColumns` does.
@@ -572,6 +859,8 @@ const LIST_TEXTS = {
 const PENCIL = 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z';
 const BIN = 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v5M14 11v5';
 
+const listTexts = () => LIST_TEXTS[language?.slice(0, 2)] ?? LIST_TEXTS.en;
+
 /** The list that is in an element now: a new one there takes its place. */
 const lists = new WeakMap();
 
@@ -593,6 +882,10 @@ function element(tag, className, ...children) {
  * element or text in the place of the row's name and values, `title`, `add:
  * false` for rows that the app makes itself, and `onChange(rows)` after each
  * time it was drawn. Resolves to `{ refresh }`, once it is drawn.
+ *
+ * `onChange` is called before it resolves, for an app that goes on with those
+ * rows, and again right after, for one whose own start puts an empty screen
+ * over them, or that uses in it what this resolves to.
  */
 async function showRows({
   root,
@@ -618,12 +911,13 @@ async function showRows({
     store.getResource(rowClass),
     store.ui.environment(),
   ]);
+  language ??= locale;
   const columns = await shownColumns(rowClass, Object.keys(propVals));
-  const links = columns.filter(({ type }) =>
-    /^(atomicURL|resourceArray)$/.test(type),
-  );
+  const links = columns
+    .map(({ subject }) => subject)
+    .filter(subject => isLink(subject));
   const nameOf = row => (row.title === row.subject ? rowName : row.title);
-  const texts = LIST_TEXTS[locale?.slice(0, 2)] ?? LIST_TEXTS.en;
+  const texts = listTexts();
   const firstDate = columns.find(({ type }) => /^(date|timestamp)$/.test(type));
 
   /** The English label goes along for who tries the app (`checkDriver.js`). */
@@ -668,9 +962,7 @@ async function showRows({
   };
 
   const drawRow = async row => {
-    const content = render
-      ? await render(row)
-      : await nameAndValues(row, columns, locale, texts);
+    const content = render ? await render(row) : nameAndValues(row, columns);
     const item = element(
       'li',
       '',
@@ -700,7 +992,7 @@ async function showRows({
           compare(b.get(firstDate.subject), a.get(firstDate.subject)) ||
           compare(a.title, b.title)
       : (a, b) => compare(a.title, b.title));
-  const wanted = Object.entries(propVals);
+  const wanted = Object.entries(fitAll(propVals));
 
   const draw = async () => {
     const shown = (await store.getRows({ table, rowClass }))
@@ -709,6 +1001,8 @@ async function showRows({
       )
       .filter(filter)
       .sort(inOrder);
+    // It shows what these link to, so there the person is asked.
+    if (!render) await readable(shown, links);
     const items = await Promise.all(shown.map(drawRow));
     const focused = rows.contains(document.activeElement)
       ? document.activeElement.getAttribute('aria-label')
@@ -725,13 +1019,16 @@ async function showRows({
         ...shown.map(row => row.subject),
         // Their names are in the list too.
         ...shown.flatMap(row =>
-          links.flatMap(({ subject }) => row.get(subject) ?? []),
+          links.flatMap(subject => row.get(subject) ?? []),
         ),
       ]),
     ]);
-    await onChange?.(shown);
+    drawn = shown;
+    if (isOpen) await onChange?.(shown);
   };
 
+  let drawn;
+  let isOpen = false;
   let drawing;
   let again = false;
 
@@ -777,7 +1074,23 @@ async function showRows({
   lists.get(root)?.remove();
   lists.set(root, box);
   root.append(box);
+  onListed?.({ table, add });
   await refresh();
+  isOpen = true;
+  const first = drawn;
+
+  if (onChange) {
+    try {
+      await onChange(first);
+    } catch {
+      // It may use what this has yet to resolve to. Otherwise it fails again.
+    }
+
+    setTimeout(() => {
+      // Unless it was drawn again since, and told so.
+      if (drawn === first && box.isConnected) void onChange(first);
+    });
+  }
 
   return { refresh };
 }
@@ -799,29 +1112,22 @@ const holds = (own, value) =>
 /** The columns of a row but for its name, and those that are the same in each
  *  row of the list. */
 async function shownColumns(rowClass, without) {
-  const properties = await store.getMany(
-    Object.values(await store.getColumns(rowClass)),
-  );
-
-  return properties
+  return Object.values(await store.getColumns(rowClass))
     .filter(
-      each =>
-        !each.error &&
-        each.subject !== `${PROPERTIES}name` &&
-        !without.includes(each.subject),
+      subject => subject !== `${PROPERTIES}name` && !without.includes(subject),
     )
-    .map(each => ({
-      subject: each.subject,
-      name: columnNames.get(each.subject),
-      type: String(each.get(`${PROPERTIES}datatype`)).replace(DATATYPES, ''),
+    .map(subject => ({
+      subject,
+      name: columnNames.get(subject),
+      type: columnKinds.get(subject).type,
     }));
 }
 
-async function nameAndValues(row, columns, locale, texts) {
+function nameAndValues(row, columns) {
   const values = element('dl', 'atomic-list-values');
 
-  for (const { subject, name, type } of columns) {
-    const text = await textOf(row.get(subject), type, locale, texts);
+  for (const { subject, name } of columns) {
+    const text = row.text(subject);
     if (text !== '')
       values.append(
         element(
@@ -833,39 +1139,55 @@ async function nameAndValues(row, columns, locale, texts) {
       );
   }
 
+  const hasNoName = unnamed.has(row) || row.title === row.subject;
+
   return [
     // A row without a name has its values.
-    ...(row.title === row.subject && values.childNodes.length > 0
+    ...(hasNoName && values.childNodes.length > 0
       ? []
-      : [element('strong', '', row.title === row.subject ? '…' : row.title)]),
+      : [element('strong', '', hasNoName ? '…' : row.title)]),
     ...(values.childNodes.length > 0 ? [values] : []),
   ];
 }
 
-/** A value as a person reads it. */
-async function textOf(value, type, locale, texts) {
+/** A value as a person reads it. What it links to was read before, by
+ *  `readable`. */
+function textOf(value, property) {
+  const { type } = columnKinds.get(property) ?? {};
   if (value === undefined || value === null || value === '') return '';
-  if (typeof value === 'boolean') return texts[value ? 4 : 5];
+  if (typeof value === 'boolean') return listTexts()[value ? 4 : 5];
   if (typeof value === 'number' && type !== 'timestamp')
-    return value.toLocaleString(locale);
+    return value.toLocaleString(language);
 
   if (type === 'timestamp' || type === 'date')
-    return new Date(value).toLocaleString(locale, {
+    return new Date(value).toLocaleString(language, {
       dateStyle: 'medium',
       // A day is the same one everywhere.
       ...(type === 'date' ? { timeZone: 'UTC' } : { timeStyle: 'short' }),
     });
 
-  if (type === 'atomicURL' || type === 'resourceArray') {
-    const linked = await store.getMany([value].flat());
-
-    return linked
-      .map(each => each.title ?? '')
+  if (isLink(property) || titles.has(value) || titles.has(value[0]))
+    return [value]
+      .flat()
+      .map(subject => titleOf(subject, property))
       .filter(Boolean)
       .join(', ');
-  }
 
   return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function titleOf(subject, property) {
+  const title = titles.get(subject);
+
+  if (title === undefined && !logged.has(property)) {
+    logged.add(property);
+    console.error(
+      `text: what "${columnNames.get(property) ?? property}" links to is not read, so it has no name here. The app may have to ask for it: await store.getMany([subjects]).`,
+    );
+  }
+
+  // Never a subject: that says nothing to a person.
+  return title === subject ? '…' : (title ?? '');
 }
 
 export const store = {
@@ -944,21 +1266,22 @@ export const store = {
    * same app can keep different settings.
    */
   /**
-   * The table of this app, `{ table, rowClass, columns, tables }`: `columns`
+   * The table of this app, `{ table, rowClass, columns, options, tables }`: `columns`
    * as `getColumns` gives them, and in `tables` the same for each of its
    * tables, by name. An app that found no `columns` here once broke as soon as
-   * there was a row to show.
+   * there was a row to show. `options` has those of each select column, under
+   * the names of `columns`: `[{ subject, title }]`.
    */
   async getData() {
     const data = await send('data', {});
     if (!data?.table) return data;
 
     const [own, tables] = await Promise.all([
-      withColumns(data),
+      withColumns(data, 'columns', 2),
       Promise.all(
         Object.entries(data.tables ?? {}).map(async ([key, each]) => [
           key,
-          await withColumns(each),
+          await withColumns(each, `tables[${JSON.stringify(key)}].columns`, 1),
         ]),
       ),
     ]);
@@ -969,9 +1292,12 @@ export const store = {
   },
 
   async getResource(subject) {
-    const result = await send('get', { subject });
+    const { props, title, ...result } = await send('get', { subject });
+    const [resource] = await readable([
+      makeResource(result.subject, props, title),
+    ]);
 
-    return makeResource(result.subject, result.props, result.title);
+    return resource;
   },
 
   /**
@@ -1020,12 +1346,14 @@ export const store = {
     if (list.length === 0) return [];
 
     const results = await send('getMany', { subjects: list });
-
-    return results.map(entry =>
-      entry.error === undefined
-        ? makeResource(entry.subject, entry.props, entry.title)
-        : { subject: entry.subject, error: entry.error },
+    const entries = results.map(({ subject, props, title, error }) =>
+      error === undefined
+        ? makeResource(subject, props, title)
+        : { subject, error },
     );
+    await readable(entries.filter(entry => entry.error === undefined));
+
+    return entries;
   },
 
   /**
@@ -1037,7 +1365,7 @@ export const store = {
    * except on a host from before that, so check that a key is there.
    */
   async getColumns(rowClass) {
-    return columnsOf(await store.getResource(rowClass));
+    return (await columnsOf(await store.getResource(rowClass))).columns;
   },
 
   /** Every row of a table, given as `getData()` names it, without its views. */
@@ -1055,12 +1383,12 @@ export const store = {
         page,
         pageSize: MAX_GET_MANY,
       });
-      rows.push(...(await store.getMany(subjects)));
+      // One that was just deleted cannot be read anymore.
+      rows.push(...(await readMany(subjects)));
       if (subjects.length < MAX_GET_MANY) break;
     }
 
-    // One that was just deleted cannot be read anymore.
-    return rows.filter(row => !row.error && row.hasClasses(rowClass));
+    return readable(rows.filter(row => row.hasClasses(rowClass)));
   },
 
   /**
@@ -1069,9 +1397,15 @@ export const store = {
    */
   async newResource({ parent, isA = [], propVals = {} } = {}) {
     refuseUnknown(propVals);
-    const result = await send('create', { parent, isA, propVals });
+    await learn([isA].flat());
+    const { subject, props, title } = await send('create', {
+      parent,
+      isA,
+      propVals: fitAll(propVals),
+    });
+    const [resource] = await readable([makeResource(subject, props, title)]);
 
-    return makeResource(result.subject, result.props, result.title);
+    return resource;
   },
 
   /**
@@ -1085,8 +1419,14 @@ export const store = {
   async apply(intents) {
     for (const intent of Array.isArray(intents) ? intents : [])
       refuseUnknown(intent?.set);
+    if (!Array.isArray(intents)) return send('apply', { intents });
+    await learn([...new Set(intents.flatMap(intent => intent?.isA ?? []))]);
 
-    return send('apply', { intents });
+    return send('apply', {
+      intents: intents.map(intent =>
+        intent?.set ? { ...intent, set: fitAll(intent.set) } : intent,
+      ),
+    });
   },
 
   /**
@@ -1120,6 +1460,7 @@ export const store = {
         data.version === 1 &&
         data.subject === subject
       ) {
+        freshTitles.clear();
         // Apps written before the resource was passed along ignore it; a
         // failed read (the subject was just destroyed) still notifies them.
         store.getResource(subject).then(handler, () => handler());
@@ -1268,12 +1609,13 @@ export const store = {
      * subject, or null when cancelled.
      */
     async form({ subject, class: classSubject, parent, propVals } = {}) {
+      if (propVals) await learn([classSubject]);
       const args = subject
         ? { subject }
         : {
             class: classSubject,
             parent: parent ?? (await tableOf(classSubject)),
-            propVals,
+            propVals: propVals && fitAll(propVals),
           };
 
       return drawForm ? drawForm(args) : send('form', args);

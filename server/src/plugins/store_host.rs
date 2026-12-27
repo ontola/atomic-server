@@ -8,7 +8,10 @@ use std::collections::HashMap;
 
 use atomic_lib::{
     agents::ForAgent,
-    app_rights::{changed_properties, moved_to, AppOwnData},
+    app_rights::{
+        as_stored, as_stored_for_removal, changed_properties, changes, moved_to, new_place,
+        sends_back, AppOwnData,
+    },
     db::app_agent::AppAgentKey,
     hierarchy::check_write,
     urls, Db, Resource, Storelike, Subject, Value,
@@ -64,6 +67,9 @@ pub struct StoreApplyHost {
     /// a commit carries one identity — so this is the only place the two can
     /// be made to agree.
     pub signing_as: Option<AppAgentKey>,
+    /// The Installation these writes are for, also when this node holds no key
+    /// for it and the server's own agent signs.
+    pub installation: Option<String>,
     /// The `error_code` of the last rights refusal. `ApplyHost` reports
     /// failures as plain strings, so the code travels beside them for the
     /// callers that answer a client (`/app-write`).
@@ -79,12 +85,12 @@ impl StoreApplyHost {
         plugin: &str,
         for_agent: ForAgent,
     ) -> Result<Self, String> {
+        let resolved = super::installation::resolve(store, drive, plugin).await?;
         Ok(Self {
             store: store.clone(),
             for_agent,
-            signing_as: super::installation::resolve(store, drive, plugin)
-                .await?
-                .signing_as,
+            signing_as: resolved.signing_as,
+            installation: resolved.installation,
             refusal_code: Default::default(),
         })
     }
@@ -227,19 +233,39 @@ impl StoreApplyHost {
         .inspect_err(|_| self.refuse_write())
     }
 
-    /// The shared rule for the app itself (`atomic_lib::app_rights`): only the
-    /// person changes its rights, its place and where it came from.
-    async fn refuse_app_itself<'a>(
+    /// The shared rule for what is installed (`atomic_lib::app_rights`): only
+    /// a person changes what an app may do, installs one or deletes it.
+    async fn refuse_installed(
         &self,
-        resource: &Resource,
-        touched: impl Iterator<Item = &'a str> + Send,
+        before: Option<&Resource>,
+        after: Option<&Resource>,
     ) -> Result<(), String> {
-        let Some(key) = &self.signing_as else {
+        let app = self.signing_as.as_ref().map(|key| &key.app);
+        let Some(app) = app.or(self.installation.as_ref()) else {
             return Ok(());
         };
-        atomic_lib::app_rights::refuse_app_itself(&self.store, &key.app, resource, touched)
+        let agent = self.app_agent()?.map(|agent| agent.subject.to_string());
+        self.store
+            .refuse_installed(
+                &[Subject::from(app.as_str()).pure_id()],
+                agent.as_deref().unwrap_or_default(),
+                before,
+                after,
+            )
             .await
             .inspect_err(|_| self.refuse_write())
+    }
+
+    /// The shared rules for `before` becoming `after`.
+    async fn may_become(&self, before: &Resource, after: &Resource) -> Result<(), String> {
+        self.refuse_installed(Some(before), Some(after)).await?;
+        let changed = changes(before, after);
+        self.refuse_rights_outside_own_data(
+            &before.get_subject().to_string(),
+            changed.iter().map(String::as_str),
+            new_place(before, after).as_deref(),
+        )
+        .await
     }
 
     /// Replaces the rich-text body of `subject` with `markdown`, under the
@@ -437,6 +463,8 @@ impl ApplyHost for StoreApplyHost {
                 .map_err(|e| e.to_string())?;
         }
 
+        self.refuse_installed(None, Some(&resource)).await?;
+
         // Signed by the app here too. Under a DID drive the signature *is* the
         // subject, so signing as the server would mint the app's own data
         // under the server's name rather than merely mislabelling its author.
@@ -465,32 +493,28 @@ impl ApplyHost for StoreApplyHost {
             .get_resource(&subject.into())
             .await
             .map_err(|e| format!("{subject} could not be read: {e}"))?;
-        let current = resource
-            .get(urls::PARENT)
-            .map(|p| p.to_string())
-            .unwrap_or_default();
-        let moved = moved_to(prop_vals.iter().map(|(k, v)| (k.as_str(), v)), &current);
-        self.refuse_rights_outside_own_data(
-            subject,
-            changed_properties(prop_vals.keys().map(String::as_str), moved.is_some()),
-            moved,
-        )
-        .await?;
-        self.refuse_app_itself(
-            &resource,
-            changed_properties(prop_vals.keys().map(String::as_str), moved.is_some()),
-        )
-        .await?;
+        let before = as_stored(&resource);
+        let agent = self.app_agent()?.map(|agent| agent.subject.to_string());
+        let agent = agent.unwrap_or_default();
+        let mut written = false;
 
         for (property, value) in prop_vals {
             let value = self
                 .value_for(&property, stamp_import_approval(&property, value))
                 .await?;
+            if sends_back(&before, &property, &value, &agent) {
+                continue;
+            }
 
             resource
                 .set_unsafe(property, value)
                 .map_err(|e| e.to_string())?;
+            written = true;
         }
+        if !written {
+            return Ok(());
+        }
+        self.may_become(&before, &resource).await?;
 
         self.commit(&mut resource, &format!("could not write {subject}"))
             .await?;
@@ -500,22 +524,20 @@ impl ApplyHost for StoreApplyHost {
 
     async fn remove(&mut self, subject: &str, properties: Vec<String>) -> Result<(), String> {
         self.may_edit(subject).await?;
-        self.refuse_rights_outside_own_data(subject, properties.iter().map(String::as_str), None)
-            .await?;
 
         let mut resource = self
             .store
             .get_resource(&subject.into())
             .await
             .map_err(|e| format!("{subject} could not be read: {e}"))?;
-        self.refuse_app_itself(&resource, properties.iter().map(String::as_str))
-            .await?;
+        let before = as_stored_for_removal(&resource, &properties);
 
         for property in properties {
             resource
                 .remove_propval(&property)
                 .map_err(|e| e.to_string())?;
         }
+        self.may_become(&before, &resource).await?;
 
         self.commit(&mut resource, &format!("could not write {subject}"))
             .await?;
@@ -531,6 +553,7 @@ impl ApplyHost for StoreApplyHost {
             .get_resource(&subject.into())
             .await
             .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        self.refuse_installed(Some(&resource), None).await?;
 
         match self.app_agent()? {
             Some(agent) => resource.destroy_as(&agent, &self.store).await,
@@ -590,6 +613,7 @@ mod installation_tests {
             store: db.clone(),
             for_agent: ForAgent::AgentSubject(agent.subject),
             signing_as: selected,
+            installation: None,
             refusal_code: Default::default(),
         };
         db.delete_app_agent(&key).unwrap();
@@ -805,5 +829,163 @@ mod destroy_identity_tests {
             .unwrap()
             .to_string()
             .contains(&outsider));
+    }
+
+    /// What an Installation may do is changed only by a person, whichever path
+    /// writes as it.
+    #[actix_rt::test]
+    async fn an_installation_does_not_change_what_it_may_do() {
+        use crate::plugins::{
+            host_abi::tests::{
+                install_scoped, share, CALLER_MANIFEST, CALLER_WASM, COUNTER_MANIFEST, COUNTER_WASM,
+            },
+            test_fixture::{fixture, genesis},
+        };
+        use atomic_lib::app_rights::INSTALLATION_PROPERTIES;
+        use serde_json::json;
+        let f = fixture("installation_itself").await;
+        let (db, drive) = (&f.appstate.store, f.drive.clone());
+        let folder = genesis(
+            db,
+            vec![
+                (urls::PARENT, Value::AtomicUrl(drive.as_str().into())),
+                (urls::NAME, Value::String("elsewhere".into())),
+            ],
+        )
+        .await;
+        let app = install_scoped(&f, "counter", COUNTER_MANIFEST, COUNTER_WASM, vec![]).await;
+        let other = install_scoped(&f, "caller", CALLER_MANIFEST, CALLER_WASM, vec![]).await;
+        // Every right the hierarchy can give it, by way of the drive.
+        share(db, &drive, &[&app.agent], &[&app.agent]).await;
+
+        let mut host = StoreApplyHost::for_installation(
+            db,
+            &drive,
+            &app.installation,
+            ForAgent::AgentSubject(db.get_default_agent().unwrap().subject),
+        )
+        .await
+        .unwrap();
+        let value = |property: &str| match property {
+            urls::GRANTS | urls::CALL_SCOPE => json!(["storage", "full-drive-access"]),
+            urls::READ_SCOPE | urls::WRITE_SCOPE | urls::READ | urls::WRITE => json!([folder]),
+            urls::IS_A => json!([urls::FOLDER]),
+            urls::PARENT => json!(folder),
+            urls::INSTALLATION_STATUS => json!("draft"),
+            _ => json!("atomic:other"),
+        };
+        let mut let_through = Vec::new();
+        for subject in [&app.installation, &other.installation] {
+            let whose = if *subject == app.installation {
+                "its own"
+            } else {
+                "another's"
+            };
+            for property in INSTALLATION_PROPERTIES.into_iter().chain([
+                urls::IS_A,
+                urls::READ,
+                urls::WRITE,
+                urls::PARENT,
+            ]) {
+                let was = db.get_resource(&subject.as_str().into()).await.unwrap();
+                let was = was.get(property).ok().cloned();
+                for what in ["set", "remove"] {
+                    let done = if what == "set" {
+                        let values = HashMap::from([(property.to_string(), value(property))]);
+                        host.set(subject, values).await
+                    } else {
+                        host.remove(subject, vec![property.to_string()]).await
+                    };
+                    if done.is_err() {
+                        continue;
+                    }
+                    let_through.push(format!("{what} {whose} {property}"));
+                    // As it was, for the next one.
+                    let mut now = db.get_resource(&subject.as_str().into()).await.unwrap();
+                    match &was {
+                        Some(was) => {
+                            now.set_unsafe(property.into(), was.clone()).unwrap();
+                        }
+                        None => now.remove_propval(property).unwrap(),
+                    }
+                    now.save(db).await.unwrap();
+                }
+            }
+        }
+        for subject in [&other.installation, &app.installation, &drive] {
+            if host.destroy(subject).await.is_ok() {
+                let_through.push(format!("destroy {subject}"));
+            }
+        }
+        let made = host
+            .create(CreateRequest {
+                parent: drive.clone(),
+                is_a: vec![urls::INSTALLATION.into()],
+                prop_vals: HashMap::from([
+                    (urls::NAME.to_string(), json!("third")),
+                    (urls::NAMESPACE.to_string(), json!("example")),
+                    (urls::RELEASE_PROP.to_string(), json!("atomic:none")),
+                    (urls::RELEASE_ID.to_string(), json!("blake3:none")),
+                    (urls::INSTALLATION_STATUS.to_string(), json!("draft")),
+                ]),
+            })
+            .await;
+        if made.is_ok() {
+            let_through.push("create one".into());
+        }
+        assert!(let_through.is_empty(), "let through: {let_through:#?}");
+    }
+
+    /// The same for a folder another app is in. The host refuses it before it
+    /// signs, with the key of the Installation and without.
+    #[actix_rt::test]
+    async fn an_installation_does_not_delete_a_folder_with_another_app() {
+        use crate::plugins::{
+            host_abi::tests::{install_scoped, share, COUNTER_MANIFEST, COUNTER_WASM},
+            test_fixture::{fixture, genesis},
+        };
+        let f = fixture("folder_with_another").await;
+        let (db, drive) = (&f.appstate.store, f.drive.clone());
+        let folder = async |parent: &str| {
+            let is_a = Value::ResourceArray(vec![urls::FOLDER.into()]);
+            genesis(
+                db,
+                vec![
+                    (urls::PARENT, Value::AtomicUrl(parent.into())),
+                    (urls::NAME, Value::String("a folder".into())),
+                    (urls::IS_A, is_a),
+                ],
+            )
+            .await
+        };
+        let (with, without) = (folder(&drive).await, folder(&drive).await);
+        // An Installation is always directly in a drive, an app of the drive
+        // can be anywhere.
+        let other = folder(&with).await;
+        let agent = Agent::new(None).unwrap();
+        db.set_app_agent(
+            &AppAgentKey::new(&drive, &other),
+            &AppAgent::new(agent.subject.to_string(), agent.build_secret().unwrap(), 0),
+        )
+        .unwrap();
+        let app = install_scoped(&f, "counter", COUNTER_MANIFEST, COUNTER_WASM, vec![]).await;
+        share(db, &drive, &[&app.agent], &[&app.agent]).await;
+
+        let owner = ForAgent::AgentSubject(db.get_default_agent().unwrap().subject);
+        let mut host = StoreApplyHost::for_installation(db, &drive, &app.installation, owner)
+            .await
+            .unwrap();
+        for own_key in [true, false] {
+            if !own_key {
+                host.signing_as = None;
+                host.installation = Some(app.installation.clone());
+            }
+            for subject in [&with, &other] {
+                let err = host.destroy(subject).await.unwrap_err();
+                assert_eq!(err, "An app may not change what is installed.");
+                db.get_resource(&subject.as_str().into()).await.unwrap();
+            }
+        }
+        host.destroy(&without).await.unwrap();
     }
 }

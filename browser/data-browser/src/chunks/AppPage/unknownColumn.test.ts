@@ -1,0 +1,185 @@
+// @vitest-environment jsdom
+// @wc-ignore-file
+import { describe, expect, it, vi } from 'vitest';
+import { core, urls } from '@tomic/react';
+import type { CheckedApp } from './checkBridge';
+import { appCheckReport } from './appCheckReport';
+import {
+  checkViewTwice,
+  tryView,
+  useAppPage,
+  type View,
+} from './openApp.testing';
+import SEATING_PLAN from './fixtures/seatingPlan.js?raw';
+
+const { name, shortname, recommends, datatype, classtype } = core.properties;
+const GUESTS = { table: 'atomic:gasten', rowClass: 'atomic:gast' };
+const TABLES = { table: 'atomic:tafels', rowClass: 'atomic:tafel' };
+
+const column = (label: string, type: string) => ({
+  [name]: label,
+  [shortname]: label.toLowerCase(),
+  [datatype]: type,
+});
+
+/** Guests sit at tables, and only a table has a number of seats. */
+const known = (): CheckedApp => ({
+  app: 'atomic:app',
+  data: { ...GUESTS, tables: { gasten: GUESTS, tafels: TABLES } },
+  resources: {
+    'atomic:app': { [name]: 'Tafelschikking' },
+    [GUESTS.table]: { [name]: 'Gasten', [classtype]: GUESTS.rowClass },
+    [GUESTS.rowClass]: {
+      [name]: 'Gast',
+      [recommends]: [name, 'atomic:aan', 'atomic:notities'],
+    },
+    [TABLES.table]: { [name]: 'Tafels', [classtype]: TABLES.rowClass },
+    [TABLES.rowClass]: {
+      [name]: 'Tafel',
+      [recommends]: [name, 'atomic:capaciteit'],
+    },
+    [name]: {
+      [name]: 'Naam',
+      [shortname]: 'name',
+      [datatype]: urls.datatypes.string,
+    },
+    'atomic:aan': column('Tafel', urls.datatypes.atomicUrl),
+    'atomic:notities': column('Notities', urls.datatypes.string),
+    'atomic:capaciteit': column('Capaciteit', urls.datatypes.integer),
+  },
+});
+
+const appOf = async (source: string): Promise<View> =>
+  (
+    await import(
+      /* @vite-ignore */ `data:text/javascript,${encodeURIComponent(source)}`
+    )
+  ).view;
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+useAppPage();
+
+const MESSAGE =
+  'There is no column "Capaciteit" in columns, which has: Naam, Tafel, Notities. Another table has it: tables["tafels"].columns["Capaciteit"], with `tables` from store.getData().';
+
+describe('a column that another table has', () => {
+  it('fails the check of the app that asked for it, and says where it is', async () => {
+    const verdict = await checkViewTwice(known(), await appOf(SEATING_PLAN));
+
+    expect(verdict.verdict).toBe('broken');
+    expect(appCheckReport(verdict)).toMatchObject({
+      ran: 'failed',
+      error: expect.stringContaining(MESSAGE),
+    });
+  });
+
+  it('is found where the message says', async () => {
+    const fixed = SEATING_PLAN.replace(
+      'columns.Capaciteit',
+      'tables["tafels"].columns["Capaciteit"]',
+    );
+    expect(fixed).not.toBe(SEATING_PLAN);
+    const app = await appOf(fixed);
+
+    expect(await checkViewTwice(known(), app)).toMatchObject({
+      verdict: 'renders',
+    });
+    const report = await tryView(known(), app, [
+      { press: 'Voeg een tafel toe' },
+      { type: 'Rond', into: 'Naam' },
+      { type: '8', into: 'Capaciteit' },
+      { press: 'Save' },
+      { see: '0 van 8 plaatsen bezet' },
+    ]);
+    expect(report).toMatchObject({ tried: 'ok' });
+  });
+});
+
+/** Runs `use` with the store of an app that is checked. */
+const inApp = async (use: (store: any, data: any) => unknown) => {
+  let failed: unknown;
+  await checkViewTwice(known(), async ({ root, store }: any) => {
+    root.append('Open', document.createElement('p'));
+
+    try {
+      await use(store, await store.getData());
+    } catch (e) {
+      failed = e;
+    }
+  });
+  if (failed) throw failed;
+};
+
+it('looks up a column that is not there as in any object', async () => {
+  await inApp(async (store, { columns, tables }) => {
+    for (const each of [
+      columns,
+      tables.tafels.columns,
+      await store.getColumns(TABLES.rowClass),
+    ]) {
+      const plain = { ...each };
+
+      expect(each.Kleur).toBeUndefined();
+      expect(each.Kleur?.length ?? 'none').toBe('none');
+      expect('Kleur' in each).toBe(false);
+      expect('Naam' in each).toBe(true);
+      expect(Object.hasOwn(each, 'name')).toBe(true);
+      expect(Object.keys(each)).toEqual(Object.keys(plain));
+      expect(Object.entries(each)).toEqual(Object.entries(plain));
+      const looped = [];
+      for (const key in each) looped.push(key);
+      expect(looped).toEqual(Object.keys(plain));
+      expect(JSON.stringify(each)).toBe(JSON.stringify(plain));
+      expect(structuredClone(each)).toEqual(plain);
+      expect(await each).toBe(each);
+      expect(String(each)).toBe('[object Object]');
+      expect(`${each[Symbol.iterator]}`).toBe('undefined');
+      each.mine = 'x';
+      expect(each.mine).toBe('x');
+    }
+  });
+});
+
+it('names it whatever is done with it, and all that were missed', async () => {
+  await inApp(async (store, { columns, tables }) => {
+    const row = await store.newResource({
+      parent: TABLES.table,
+      isA: [TABLES.rowClass],
+      propVals: { [name]: 'Rond' },
+    });
+    const { Capaciteit } = columns;
+
+    expect(() => row.get(Capaciteit)).toThrow(MESSAGE);
+    expect(() => row.text(Capaciteit)).toThrow(MESSAGE);
+    expect(() => row.set(Capaciteit, 8)).toThrow(MESSAGE);
+    await expect(
+      store.newResource({ propVals: { [Capaciteit]: 8 } }),
+    ).rejects.toThrow(MESSAGE);
+    await expect(
+      store.query({ property: Capaciteit, value: 8 }),
+    ).rejects.toThrow(MESSAGE);
+    // The other way around, and one that no table has.
+    const { Notities, Kleur } = tables.tafels.columns;
+    expect(Notities ?? Kleur).toBeUndefined();
+    expect(() => row.get(Notities)).toThrow(
+      'There is no column "Kleur" in tables["tafels"].columns, which has: Naam, Capaciteit. There is no column "Notities" in tables["tafels"].columns, which has: Naam, Capaciteit. Another table has it: columns["Notities"].',
+    );
+  });
+});
+
+it('only logs it in an app that somebody uses', async () => {
+  const { checkClient } = await import('./appCheck');
+  // As a check without what makes it one.
+  expect(checkClient({} as never)).toContain('\nisCheck = true;\n');
+  const log = vi.spyOn(console, 'error').mockReturnValue(undefined);
+  vi.stubGlobal('__atomicHostPort', undefined);
+  const { default: client } = await import('./viewClient.js?raw');
+  const { makeResource } = await import(
+    /* @vite-ignore */ `data:text/javascript,${encodeURIComponent(`${client}\nexport { makeResource };`)}`
+  );
+  const row = makeResource('atomic:row', {});
+
+  expect(row.get(undefined)).toBeUndefined();
+  expect(row.text(undefined)).toBe('');
+  expect(log).toHaveBeenCalledOnce();
+});

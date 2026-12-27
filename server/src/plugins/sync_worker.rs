@@ -296,6 +296,7 @@ export async function run(ctx) {{
             store: db.clone(),
             for_agent: host.for_agent.clone(),
             signing_as: None,
+            installation: None,
             refusal_code: Default::default(),
         };
         let running = sync_session::advance(
@@ -418,6 +419,7 @@ export async function run(ctx) {{
             store: db.clone(),
             for_agent: host.for_agent.clone(),
             signing_as: None,
+            installation: None,
             refusal_code: Default::default(),
         };
         let done = sync_session::advance(

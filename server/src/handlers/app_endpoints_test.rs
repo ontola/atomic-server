@@ -933,6 +933,18 @@ async fn an_apps_own_rights_and_origin_are_the_persons() {
     assert_eq!(now.get(urls::NAME).unwrap().to_string(), "Renamed");
     assert_eq!(now.get(urls::WRITE).unwrap().to_string(), before);
     assert_eq!(now.get(&origin).unwrap().to_string(), "pets");
+
+    // All of it sent back as it is: nothing to write.
+    let same = [
+        (urls::NAME.to_string(), json!("Renamed")),
+        (origin.clone(), json!("pets")),
+    ];
+    host.set(&app, HashMap::from(same)).await.unwrap();
+    let after = db.get_resource(&app.as_str().into()).await.unwrap();
+    assert_eq!(
+        after.get(urls::LAST_COMMIT).unwrap().to_string(),
+        now.get(urls::LAST_COMMIT).unwrap().to_string()
+    );
 }
 
 /// What a person allows when an app asks to change their table: its rows, not

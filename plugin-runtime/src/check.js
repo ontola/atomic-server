@@ -2174,6 +2174,7 @@ globalThis.__check = (function () {
       // is not there yet: waiting takes no time here, but each look does.
       if (message?.type === '__atomic_check_wait')
         return start(() => tell({ type: '__atomic_check_waited' }), 100, [], false);
+      if (message?.type === '__atomic_check_listed') return hosted().listed(message);
       desk?.hears(stringify(message) ?? 'null');
       if (message?.type !== 'atomic.view.request') return;
       const { id, op, args } = message;
@@ -2191,6 +2192,7 @@ globalThis.__check = (function () {
   let noData = NO_DATA;
   /** The rule of both hosts for a value that was made up (`checkAnswers.js`). */
   let isAboutExample;
+  let isUnknownColumn;
   let source = '';
   let sourceLines = [];
 
@@ -2255,6 +2257,8 @@ globalThis.__check = (function () {
       return could(
         `The app used something the check does not have (${[...missed].join(', ')}), so this error may not happen in a browser.`,
       );
+    // Which columns there are is not made up, and no answer brings one back.
+    if (isUnknownColumn?.(message)) return { verdict: 'broken', message, unknownColumn: true, ...at };
     // As `isCertain` in the browser's check: no answer brings back a name.
     if (host?.limited() && phase !== 'parse' && !/^ReferenceError/.test(message))
       return could('The app asked for something the check does not have, so that may be why it stopped.');
@@ -2268,9 +2272,10 @@ globalThis.__check = (function () {
     root,
     fire,
     /** Before the app's module: forgets what loading the store client touched. */
-    begin(text, noDataMessage, aboutExample) {
+    begin(text, noDataMessage, aboutExample, unknownColumn) {
       source = text;
       isAboutExample = aboutExample;
+      isUnknownColumn = unknownColumn;
       sourceLines = text.split('\n');
       noData = noDataMessage;
       // The driver has one that finds nothing without a layout.

@@ -9,17 +9,23 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - In a long chat the assistant no longer puts notes about its own shortened history in the code of your app.
 - The assistant's instructions are almost a third shorter, and the same from one message to the next. A model on your own computer starts to answer sooner, and has more room for your chat.
 - For app authors: a resource has its subject as `resource['@id']` too. It was `undefined`, so an app that compared rows by it took every row for the same one. `store.query`, `store.getRows` and `store.ui.list` refuse a value that is `undefined`, instead of finding everything.
-- When the assistant tries an app that shows a list and there was never more than one row in it, it hears once to try with two. An app that shows the wrong details from the second row on looked fine.
+- An open app shows a row that was added, changed or deleted outside it, such as by the assistant or by somebody else. It showed a new row only after you opened the app again.
+- Apps the assistant makes show the name of an option instead of an id or nothing. For app authors: `row.text(column)` gives any value as a person reads it, for a select, a relation, a date, a number or yes and no. `store.getData()` has the `options` of each select column.
+- For app authors: reading or setting a column that a table does not have says so by name, with the columns there are and the table that does have it. In the check of the assistant it is an error: an app looked right while it never showed the number of seats of a table.
+- For app authors: a select column also takes the name of an option, and a column for several things also takes one. A form that began with one category opened with an error.
+- For app authors: `onChange` of `store.ui.list` is called again right after the app has started, so a total is right too in an app that begins with an empty screen.
+- The form for a row without a name is called after its table, such as "Edit Recipe", and not after its id.
+- When all styles of an app are for a class that nothing in it has, the check of the assistant fails and names that class. The app looked bare, and the check said it was fine. The assistant also hears when an app shows an id.
 - For app authors: `store.getData()` gives the `columns` of each table, and `tables` also for an app with one table of its own.
 - An app can show the rows of its table with one call, `store.ui.list({ root })`: a list with buttons to add, edit and delete, in light and dark, on a phone too. Apps the assistant makes start from it, so what you can add you can also correct.
 - `store.ui.form` edits a row that is there (`{ subject }`), as well as making a new one. The form shows only the columns of the table, by the names you gave them, with the options of a select column in sight. A file or linked item you add there is kept with the row.
 - An app without a style of its own looks like Atomic instead of like a bare web page. An app with one looks as it did, and can ask for the same look with the class `atomic-ui`.
-- When the assistant tries an app, it can fill in Atomic's form too. When the app works, it hears once what it did not see the app do, such as changing or deleting a row, and to tell you only what it saw.
+- When the assistant tries an app, it can fill in Atomic's form too. When the app works, it hears once what it did not see the app do, such as changing or deleting a row, and to tell you only what it saw. Not for a list that has buttons for that already: it made the same buttons again next to them.
 - `store.search` in an app with several classes gives results of each of them, also when one of them has many.
 - An app you made, yourself or with the assistant, can change a table you already have. Atomic asks you once per table whether the app may add, change and delete rows in it. An app that reads the table as well asks for both at once. This works in drives without a server too.
 - An app that is a tab on a table can change the rows of that table, but no longer the table itself or its other views.
 - What you let an app read and change is in one list under **What it can read and change** in the menu of the app, where you can take it back. When that list cannot be loaded, it says so and you can try again.
-- Only you change who may read and write an app, where it is, and which catalog it came from. The app itself changes the rest of its own data.
+- Only you change what an app may do: who may read and write it, where it is, its grants and scopes, whether it is active, and which release or catalog it came from. Only you delete it. The app itself changes the rest of its own data.
 - For app authors: `propVals` in `store.ui.form` can have a value that is no column: the person sees it in the form. A property that has no field, such as `drive`, `localId` or a calculated column, is refused.
 - Adding a task on a device that is still receiving a drive no longer makes a second task table. When a table is there but its columns are not, the app says that it is still arriving and that you can try again in a moment. It waits for a day at most.
 - `@tomic/lib`: the standard folders and tables of a drive can be [slots](../docs/src/schema/slot-ids.md), which two offline devices cannot make twice: `standardSlots`, `ensureTaskTable`, `aiChatsParent`. With it on, new AI chats go in an AI Chats folder in your personal drive; the list of chats stays the same, and **Space usage** counts them as one entry. Making slots is still off (`setSlotMinting`), so that a release that can read them goes out first. `getOrCreateDriveLocation` now takes one of `standardSlots` and an options object.
@@ -34,6 +40,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - You are asked before an app makes Atomic contact another server, once for each server. The same goes for a plugin that is still being written, by you or by the assistant: you are asked before it runs or gets a schedule. What you allowed is under **What it can read and change** in the menu, where you can take it back.
 - Apps: a form that an app opens (`store.ui.form`) asks before it loads something from another server, such as a linked item or a picture. In the preview of a Markdown file you chose in a form, a picture from another server shows as its address.
 - The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
+- A page or app that was still loading something when it got deleted no longer waits ten seconds to show that.
 
 ## [v0.42.6] - 2026-12-26
 

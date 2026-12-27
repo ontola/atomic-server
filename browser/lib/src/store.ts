@@ -7854,11 +7854,31 @@ export class Store {
       return found;
     }
 
+    /** For this reader only, like the timeout below. */
+    const failed = (message: string, type: ErrorType) => {
+      const failure = new Resource<C>(resolved);
+      failure.setStore(this);
+      failure.setError(new AtomicError(message, type));
+
+      return failure;
+    };
+
+    const deleted = () =>
+      failed('This resource was deleted.', ErrorType.NotFound);
+
+    if (this.isDestroyed(resolved)) return deleted();
+
     // Someone else is loading it, or recovery of missing history is still in
     // flight: wait for the resource to settle.
     const resource = await new Promise<Resource<C>>((resolve, reject) => {
       const defaultTimeout = 10000;
       let timer: ReturnType<typeof setTimeout> | undefined;
+
+      const stop = () => {
+        clearTimeout(timer);
+        this.unsubscribe(subjectRaw, cb);
+        stopRemoved();
+      };
 
       const cb: ResourceCallback<C> = res => {
         // Snapshot notifications can precede hydration. Keep waiting for
@@ -7866,28 +7886,31 @@ export class Store {
         const retired =
           res.loading && res === found && this.getResolved(subjectRaw) !== res;
         if (res.loading && !res.error && !retired) return;
-        if (timer) clearTimeout(timer);
-        this.unsubscribe(subjectRaw, cb);
+        stop();
         if (retired) reject(new RetiredReadError('Resource read interrupted'));
         else resolve(res);
       };
 
       this.subscribe(subjectRaw, cb);
 
+      // Nothing is loaded for a resource that is deleted meanwhile.
+      const stopRemoved = this.on(StoreEvents.ResourceRemoved, removed => {
+        if (this.resolveSubject(removed) !== resolved) return;
+        if (!this.isDestroyed(resolved)) return;
+        stop();
+        resolve(deleted());
+      });
+
       timer = setTimeout(() => {
-        timer = undefined;
-        this.unsubscribe(subjectRaw, cb);
+        stop();
         // Only this reader ran out of time. The shared request can still
         // succeed, so never put this error on the live resource.
-        const timedOut = new Resource<C>(resolved);
-        timedOut.setStore(this);
-        timedOut.setError(
-          new AtomicError(
+        resolve(
+          failed(
             'Timed out waiting for the resource to load.',
             ErrorType.Transport,
           ),
         );
-        resolve(timedOut);
       }, defaultTimeout);
     });
 

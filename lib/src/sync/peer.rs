@@ -1612,6 +1612,8 @@ async fn park_live_update(
     {
         return Ok(false);
     }
+    let stored = store.get_resource(&parked.key.as_str().into()).await.ok();
+    store.refuse_app_state(agent, stored.as_ref(), None).await?;
     super::ws_apply::park_resolved(store, parked)?;
     Ok(true)
 }
@@ -1622,15 +1624,22 @@ async fn park_live_update(
 /// under a destroyed resource goes with it. Any other entry says that the peer
 /// no longer keeps the subject, not that somebody deleted it, so it stays here
 /// (`ws_apply::apply_server_removals` and `browser_peer` have the same rule).
-async fn apply_peer_removals(store: &Db, remove: &[String], envelopes: &HashMap<String, String>) {
+async fn apply_peer_removals(
+    store: &Db,
+    agent: &ForAgent,
+    remove: &[String],
+    envelopes: &HashMap<String, String>,
+) {
     for subject in remove {
         let Some(json) = envelopes.get(subject) else {
             continue;
         };
-        if let Err(e) =
-            super::engine::ingest_commit_json(store, json, &super::engine::CommitIngestOpts::peer())
-                .await
-        {
+        let opts = super::engine::CommitIngestOpts::peer();
+        let applied = super::ws_apply::passed_on(
+            agent.clone(),
+            super::engine::ingest_commit_json(store, json, &opts),
+        );
+        if let Err(e) = applied.await {
             tracing::warn!(
                 "[sync] rejected signed SYNC_DIFF remove for {}: {e}",
                 crate::utils::truncate_string(subject, 30)
@@ -2225,7 +2234,9 @@ fn register_live_peer(
                             super::ws_apply::LiveUpdate::Nothing => None,
                         };
                         if let Some(resolved) = resolved {
-                            if let Err(e) = resolved.check_identity(&store, &decoded.subject).await
+                            if let Err(e) = resolved
+                                .check_identity(&store, &decoded.subject, &agent)
+                                .await
                             {
                                 tracing::warn!(
                                     "[live] rejected UPDATE for {} from {}: {e}",
@@ -3029,7 +3040,8 @@ async fn dial_and_sync(
                         &diff.pull_from,
                     );
                     told_removals = !diff.remove.is_empty();
-                    apply_peer_removals(store, &diff.remove, &diff.remove_commits).await;
+                    apply_peer_removals(store, &remote_agent, &diff.remove, &diff.remove_commits)
+                        .await;
                     pull_subjects = diff.pull;
                     // With no incoming chunks the peer is already waiting for our reply.
                     if diff.push.is_empty() {
@@ -4499,6 +4511,103 @@ mod live_write_admission_tests {
         }
     }
 
+    /// What an app may do is changed only by a person, also over a live link:
+    /// in an UPDATE that applies and in one that waits for its base.
+    #[tokio::test]
+    async fn a_live_update_of_an_app_does_not_change_what_it_may_do() {
+        use super::super::ws_apply::{self, LiveUpdate};
+        use crate::db::app_agent::{AppAgent, AppAgentKey};
+        use crate::{loro::AtomicLoroDoc, urls, Storelike, Value};
+
+        let db = Db::init_temp("live_app").await.unwrap();
+        db.set_node_key([3u8; crate::vault::keys::KEK_LEN]);
+        let (alice, drive) = db.setup("Alice").await.unwrap();
+        let app = crate::agents::Agent::new(Some("The app")).unwrap();
+        let writers = [&alice, &app].map(|a| a.subject.to_string());
+        let list =
+            |all: &[String]| Value::ResourceArray(all.iter().map(|s| s.as_str().into()).collect());
+        let mut root = db.get_resource(&drive.as_str().into()).await.unwrap();
+        root.set_unsafe(urls::WRITE.into(), list(&writers)).unwrap();
+        root.save(&db).await.unwrap();
+        let installed = db
+            .create_resource(urls::FOLDER, &drive, "Installed", None)
+            .await
+            .unwrap();
+        db.set_app_agent(
+            &AppAgentKey::new(&drive, &installed),
+            &AppAgent::new(writers[1].clone(), app.build_secret().unwrap(), 0),
+        )
+        .unwrap();
+        let link = LiveLink {
+            peer_key: "aa".into(),
+            initiated_by_us: false,
+            dialed_drive: None,
+        };
+
+        // The app itself, and what holds it.
+        for (subject, property) in [(&installed, urls::GRANTS), (&drive, urls::WRITE)] {
+            let value = list(&writers[..1]);
+            let stored = || async {
+                let resource = db.get_resource(&subject.as_str().into()).await.unwrap();
+                resource.get_subjects(property)
+            };
+            let before = stored().await;
+            assert_ne!(before, writers[..1]);
+            let key = crate::Subject::from(subject.as_str()).pure_id();
+            let snapshot = db.get_loro_snapshot_bytes(&key).unwrap();
+            let device = AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+            device.use_fresh_peer().unwrap();
+            let synced = device.oplog_vv();
+            let text = Value::String("base".into());
+            device.set_property(urls::DESCRIPTION, &text).unwrap();
+            device.commit_with_message("base");
+            let base = device.export_updates_since(&synced);
+            let after_base = device.oplog_vv();
+            device.set_property(property, &value).unwrap();
+            device.commit_with_message("change");
+            let parked = device.export_updates_since(&after_base);
+            let whole = device.export_updates_since(&synced);
+
+            for (agent, may) in [(&app, false), (&alice, true)] {
+                let agent = ForAgent::from(agent);
+                let LiveUpdate::Update(resolved) =
+                    ws_apply::resolve_live_update(&db, subject, &whole).await
+                else {
+                    panic!("it applies");
+                };
+                let allowed = resolved.check_identity(&db, subject, &agent).await;
+                assert_eq!(allowed.is_ok(), may, "{property}");
+
+                let LiveUpdate::Park(update) =
+                    ws_apply::resolve_live_update(&db, subject, &parked).await
+                else {
+                    panic!("it waits");
+                };
+                let mut cache = HashMap::new();
+                let kept = park_live_update(&db, &agent, update, &link, &mut cache).await;
+                assert_eq!(kept.is_ok_and(|kept| kept), may, "{property}");
+                if !may {
+                    ws_apply::apply_state_update(&db, subject, &base)
+                        .await
+                        .unwrap();
+                    assert_eq!(stored().await, before, "{property}");
+                    // As it was, so that the next one waits for the same.
+                    db.kv
+                        .insert(
+                            crate::db::trees::Tree::LoroSnapshots,
+                            key.as_bytes(),
+                            &snapshot,
+                        )
+                        .unwrap();
+                }
+            }
+            ws_apply::apply_state_update(&db, subject, &base)
+                .await
+                .unwrap();
+            assert_eq!(stored().await, writers[..1], "{property}");
+        }
+    }
+
     #[tokio::test]
     async fn owner_admitted_stranger_rejected() {
         let db = Db::init_temp("live_admission_owner_vs_stranger")
@@ -4888,7 +4997,13 @@ mod initiator_trust_tests {
         db.set_default_agent(alice.clone());
         let (_drive, child) = private_drive_with_child(&db, &alice).await;
 
-        apply_peer_removals(&db, std::slice::from_ref(&child), &HashMap::new()).await;
+        apply_peer_removals(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&child),
+            &HashMap::new(),
+        )
+        .await;
 
         assert!(db.get_resource(&child.as_str().into()).await.is_ok());
         assert!(!crate::sync::tombstones::is_tombstoned(&db, &child));
@@ -4916,7 +5031,13 @@ mod initiator_trust_tests {
             .unwrap();
 
         let envelopes = HashMap::from([(child.clone(), commit_json)]);
-        apply_peer_removals(&db, std::slice::from_ref(&child), &envelopes).await;
+        apply_peer_removals(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&child),
+            &envelopes,
+        )
+        .await;
 
         assert!(
             db.get_resource(&subject).await.is_err(),
@@ -4953,7 +5074,13 @@ mod initiator_trust_tests {
         let tampered = json.to_string();
 
         let envelopes = HashMap::from([(child.clone(), tampered)]);
-        apply_peer_removals(&db, std::slice::from_ref(&child), &envelopes).await;
+        apply_peer_removals(
+            &db,
+            &ForAgent::Public,
+            std::slice::from_ref(&child),
+            &envelopes,
+        )
+        .await;
 
         assert!(
             db.get_resource(&subject).await.is_ok(),

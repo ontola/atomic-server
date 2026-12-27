@@ -13,6 +13,7 @@ import {
   DialogActions,
 } from '../../Dialog/index.js';
 import { ErrorBlock, ErrorLook } from '../../ErrorLook.js';
+import { useNameInForm } from '../hooks/useNameInForm.js';
 import { useSaveResource } from '../hooks/useSaveResource.js';
 import { InlineErrMessage } from '@tomic/ui/components/forms/InputStyles';
 import { ResourceForm, ResourceFormVariant } from '../ResourceForm.js';
@@ -50,7 +51,7 @@ export const NewFormDialog = ({
 }: NewFormDialogProps): JSX.Element => {
   const store = useStore();
   const klass = useResource<Core.Class>(classSubject);
-  const edited = useResource(edits);
+  const editedName = useNameInForm(edits, classSubject);
   const [subject, setSubject] = useState<string>();
   const [isFormValid, setIsFormValid] = useState(false);
   const { subjectErr, subjectValue, setSubjectValue, resource, initialized } =
@@ -120,7 +121,7 @@ export const NewFormDialog = ({
     <>
       <DialogTitle>
         {simple ? (
-          <h1>{edits ? <>Edit {edited.title}</> : <>New {klass.title}</>}</h1>
+          <h1>{edits ? <>Edit {editedName}</> : <>New {klass.title}</>}</h1>
         ) : (
           <NewFormTitle
             classSubject={classSubject}

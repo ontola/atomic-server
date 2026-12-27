@@ -656,6 +656,21 @@ EOF"
         assert_eq!(verdict["verdict"], "ok", "{verdict}");
         assert!(verdict["withRows"].is_null(), "{verdict}");
     }
+    // A column that is not there is not made up. An app may ask whether it is.
+    for (read, wants) in [
+        ("row.get(data.columns.Seats)", "broken"),
+        ("row.text(data.columns.Seats)", "broken"),
+        ("data.columns.Seats && row.get(data.columns.Seats)", "ok"),
+    ] {
+        let verdict = check(&format!("root.append({read});")).await;
+        assert_eq!(verdict["verdict"], wants, "{verdict}");
+        let message = verdict["message"].as_str().unwrap_or_default();
+        assert_eq!(
+            message.contains("There is no column \"Seats\" in columns, which has: "),
+            wants == "broken",
+            "{verdict}"
+        );
+    }
 
     let report = try_source(
         &appstate,
@@ -734,16 +749,45 @@ async fn a_ready_made_list_is_used_as_a_person_does() {
         report["saved"]["Measurements"]["values"],
         json!([{"name": "Oma", "soort": "Taart", "aantal": 3, "lekker": true}])
     );
-    let not_seen = report["notSeen"].as_str().unwrap();
-    assert!(
-        not_seen.contains("in this try: changing or deleting a row of \"Measurements\""),
-        "{not_seen}"
-    );
-    assert!(
-        not_seen.contains("Never two rows in \"Measurements\" at once, in this try."),
-        "{not_seen}"
-    );
+    // The list has buttons for all of it, so there is nothing to build.
+    assert!(report["notSeen"].is_null(), "{report:#}");
     assert!(report["seen"].is_null(), "{report:#}");
+
+    // An app that shows and saves one of the texts a column has.
+    let own = "export async function view({ root, store }) {
+  const { table, rowClass, columns, options } = await store.getData();
+  const kind = options.soort[1];
+  await store.newResource({ parent: table, isA: [rowClass], propVals: { [columns.soort]: 'Soep' } });
+  const [row] = await store.getRows({ table, rowClass });
+  root.innerHTML = '<p></p><button>Swap</button>';
+  const [text, button] = root.children;
+  const draw = () => { text.textContent = `${row.title}: ${row.text(columns.soort)}`; };
+  button.onclick = async () => { row.set(columns.soort, kind.subject); await row.save(); draw(); };
+  draw();
+}";
+    let steps = json!([
+        {"see": "Measurement: Soep"}, {}, {"click": "Swap"}, {"see": "Measurement: Taart"},
+    ]);
+    let report = try_source(&appstate, &grant, app, own, steps).await;
+    assert_eq!(report["tried"], "ok", "{report:#}");
+    assert!(step(&report, 1).contains("it was skipped"), "{report:#}");
+    assert_eq!(step(&report, 2), "3. press \"Swap\": done");
+    assert!(report["showsId"].is_null(), "{report:#}");
+    let report = try_source(
+        &appstate,
+        &grant,
+        app,
+        &own.replace("row.text(columns.soort)", "row.subject"),
+        json!([{"press": "Swap"}]),
+    )
+    .await;
+    assert!(
+        report["showsId"]
+            .as_str()
+            .unwrap()
+            .contains("row.text(column)"),
+        "{report:#}"
+    );
 
     // Editing starts from what the row has, and Cancel changes nothing.
     let mut steps = add.as_array().unwrap().clone();
@@ -1105,9 +1149,9 @@ async fn steps_that_are_wrong_are_explained() {
     let grant = grant(&appstate, true);
     drive(&appstate, &grant.agent, true).await;
     for (steps, says) in [
-        ("[{\"click\": \"Save\"}]", "step 1: there is no \"click\""),
+        ("[{\"hover\": \"Save\"}]", "step 1: there is no \"hover\""),
         (
-            "[{\"see\": \"x\"}, {}]",
+            "[{\"see\": \"x\"}, \"y\"]",
             "step 2: it is not an object that says what to do",
         ),
         ("[{\"press\": [\"Save\"]}]", "\"press\" takes text"),

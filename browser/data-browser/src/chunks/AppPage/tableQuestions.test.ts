@@ -435,6 +435,21 @@ describe.each([
     expect(asked).toEqual([]);
   });
 
+  it.runIf(unhosted)(
+    'says what works for an app without an identity of its own',
+    async () => {
+      const store = storeOf(unhosted);
+      delete records[AGENT];
+      records[APP][p.write] = [];
+      records[APP][p.read] = [];
+      const { ask, asked } = opened(store);
+      await expect(ask('save', water)).rejects.toThrow(
+        'once they add it as a tab',
+      );
+      expect(asked).toEqual([]);
+    },
+  );
+
   it("never changes an app's own rights, place or origin", async () => {
     const store = storeOf(unhosted);
     records[APP]['did:ad:p-catalog'] = 'pets';

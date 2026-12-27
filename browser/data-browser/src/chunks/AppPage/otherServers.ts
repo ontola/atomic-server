@@ -8,6 +8,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { isEmbeddedVocabulary } from '@tomic/lib';
+import { INSTALLED } from '@helpers/extensions/installed';
 import type { HostRequest } from './hostStore';
 
 /** What a store needs to say which server it would ask. */
@@ -161,11 +162,13 @@ const isHttp = (url: URL) =>
   url.protocol === 'https:' || url.protocol === 'http:';
 
 /**
- * Terms of the ontologies in this build. There is a fixed number of them, so
- * asking for one says nothing about the person. Any other id could.
+ * Terms of the ontologies in this build, and those of what is installed. There
+ * is a fixed number of them, so asking for one says nothing about the person.
+ * Any other id could.
  */
 const isShippedSchema = (subject: string) =>
   isEmbeddedVocabulary(subject) ||
+  INSTALLED.includes(subject) ||
   getKnownNameBySubject(subject) !== undefined ||
   getKnownClassDefBySubject(subject) !== undefined;
 
