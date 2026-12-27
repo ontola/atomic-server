@@ -8,7 +8,8 @@ import {
   renderHook,
   screen,
 } from '@testing-library/react';
-import { useHostUI } from './hostUI';
+import { PRESENCE_ACTIVITY_EVENT } from '@tomic/react';
+import { forwardViewKey, useHostUI } from './hostUI';
 import { FrameBridge } from '../../helpers/extensions/FrameBridge';
 import { viewSession } from '../../helpers/extensions/viewSession';
 
@@ -137,4 +138,14 @@ describe('frame-scoped import and export consent', () => {
       }
     },
   );
+});
+
+it('hears from a frame that somebody is using it, which keeps them present', () => {
+  const heard = vi.fn();
+  window.addEventListener(PRESENCE_ACTIVITY_EVENT, heard, { once: true });
+
+  expect(forwardViewKey(null, { type: 'atomic.view.active', version: 1 })).toBe(
+    true,
+  );
+  expect(heard).toHaveBeenCalledOnce();
 });

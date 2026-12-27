@@ -80,7 +80,7 @@ await page.save();
 | `store.getContext()` | `{ subject, agent? }` | The resource this view shows, and the signed-in agent. |
 | `store.getResource(subject)` | `ViewResource` | Asks the person first when it is outside this view's scope (see below). |
 | `store.newResource({ parent?, isA?, propVals? })` | `ViewResource` | Created and saved. `parent` defaults to the current page (to the app, for a drive app). |
-| `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | The subjects of a [collection](../schema/collections.md), not resources: `getMany` reads those, and `getRows` gives all rows of a table. Needs a `property` or a filter. A `value` that is `undefined` is refused: leave it out to find every resource with the `property`. Without `page`: every member, at most 500. With a `pageSize` above 100 it asks the host several times (AtomicServer v0.42.6 and older refuses that), `filters` at most 10 `{ property, value }` pairs. |
+| `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | The subjects of a [collection](../schema/collections.md), not resources: `getMany` reads those, and `getRows` gives all rows of a table. Needs a `property` or a filter. A `value` that is `undefined` is refused: leave it out to find every resource with the `property`. Without `page`: every member, at most 500. A `page` with a `pageSize` above 100 asks the host several times (AtomicServer v0.42.6 and older refuses that), `filters` at most 10 `{ property, value }` pairs. |
 | `store.search(text, { isA?, parents?, limit? })` | `string[]` | Full-text search, `limit` 1 to 50 (default 20). `isA` is one class, or a list to find resources of any of them. |
 | `store.subscribe(subject, resource => ...)` | unsubscribe function | Called with the fresh resource on every change. In a drive app, that of a table is also called when a row in it is added, changed or deleted. |
 
@@ -167,8 +167,13 @@ The person is also asked before an app makes Atomic contact a server that is not
 
 - a resource with an `http(s):` subject on another server, in any call that takes a subject, and also when it is named as a parent, a class or a property
 - `store.files.importFromUrl`
+- saving the address of a file (`downloadURL`), an icon, a picture or a cover, as Atomic loads those wherever it shows the resource
+- saving a relation (a value of the datatype `atomicURL` or `resourceArray`) to a resource on another server, as Atomic looks up its title, and the `value` of a collection
+- saving Markdown with a picture on another server, or a mention of a resource there: in a value, or with `store.documents.setMarkdown`
 
-There is no question for a resource that is already on the device, for an `atomic:` or `did:ad:` subject, or for the classes and properties that ship with Atomic. Any other subject on `atomicdata.dev` is asked about like the rest. A refusal rejects with the code `forbidden`, counts among the three above, and is taken back in the same menu.
+An ordinary link needs no question: in Markdown, in a text or in a `uri` value it is only shown. A value of a property that cannot be found is treated as a relation and as Markdown. When the person refuses, nothing of that call is saved.
+
+There is no question for a resource that is already on the device, for an `atomic:` or `did:ad:` subject, or for the classes, properties, datatypes and column formats that ship with Atomic. Any other subject on `atomicdata.dev` is asked about like the rest. A refusal rejects with the code `forbidden`, counts among the three above, and is taken back in the same menu.
 
 ### Host UI
 

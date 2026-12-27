@@ -242,6 +242,21 @@ class AtomicClient {
   static void noteResourceOpened(String drive, String subject) =>
       assistant.noteResourceOpened(drive: drive, subject: subject);
 
+  /// What is new since the person was last told, for system notifications:
+  /// `{token, agent, items}` (`atomic_lib::host::news`).
+  static Future<Map<String, dynamic>> listNews() async =>
+      jsonDecode(await assistant.listNews()) as Map<String, dynamic>;
+
+  /// The news of [token] was shown.
+  static Future<void> acknowledgeNews(int token) =>
+      assistant.acknowledgeNews(token: token);
+
+  /// Everything on this device counts as told.
+  static Future<void> skipNews() => assistant.skipNews();
+
+  /// What [setAppForeground] said last, in any isolate of this process.
+  static bool isAppInForeground() => ffi.isAppInForeground();
+
   /// My tasks: the open things assigned to this agent, in every drive on
   /// this device, in the web app's order.
   static Future<List<TaskItem>> myTasks() async =>
@@ -508,6 +523,13 @@ class AtomicClient {
 
   static Future<void> closeWsSync() => ffi.closeWsSync();
 
+  /// A number for one background run ([resumeSession]).
+  static int newSyncRun() => ffi.newSyncRun();
+
+  /// Closes the session that the background run [run] opened, unless it is the
+  /// app's by now.
+  static Future<void> closeSyncRun(int run) => ffi.closeSyncRun(run: run);
+
   /// The server signed in to, when it asks for client timings; else null.
   static String? clientTelemetryServer() => ws_ffi.clientTelemetryServer();
 
@@ -528,11 +550,15 @@ class AtomicClient {
   ///
   /// [switching]: to another account, so [drive] is the one to open whatever
   /// is open now. Any other resume does nothing once that account was left.
+  ///
+  /// [run]: for a background run ([newSyncRun]). Returns [inForeground], and
+  /// does nothing, when the app is open.
   static Future<String> resumeSession({
     required String serverUrl,
     required String secret,
     String? drive,
     bool switching = false,
+    int? run,
   }) async {
     final before = getActiveDrive();
     final status = await oneSessionAtATime(() async {
@@ -545,7 +571,9 @@ class AtomicClient {
         serverUrl: serverUrl,
         secret: secret,
         driveHint: switching || now == before ? drive : now,
+        run: run,
       );
+      if (status == inForeground) return status;
       final active = getActiveDrive();
       final server = active == null ? null : driveServer(active);
       if (server != null &&
@@ -555,9 +583,13 @@ class AtomicClient {
       return status;
     });
     // No server in use, but known ones (paired with a code, say): the drive is
-    // very likely on one of them. Looked for in the background.
+    // very likely on one of them. Looked for in the background; not for a
+    // background run, which would not close the session this opens.
     final active = getActiveDrive();
-    if (status == 'ok' && serverUrl.trim().isEmpty && active != null) {
+    if (run == null &&
+        status == 'ok' &&
+        serverUrl.trim().isEmpty &&
+        active != null) {
       unawaited(connectKnownServer(active).catchError((Object e) {
         debugPrint('Known server lookup failed: $e');
         return null;
@@ -565,6 +597,9 @@ class AtomicClient {
     }
     return status;
   }
+
+  /// What [resumeSession] returns to a background run when the app is open.
+  static const inForeground = 'in_foreground';
 
   /// When no server is in use, finds the known server that hosts [drive] (its
   /// genesis verifies against the DID), connects to it and makes it the one in

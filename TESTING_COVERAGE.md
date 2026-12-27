@@ -667,6 +667,39 @@ the retry. `embed/embedStore.test.ts` covers the phone page asking its host agai
 for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
 bridge) the store events the app relies on. No test opens the app during a sync.
 
+System notifications of the Flutter app: `lib/src/host/news.rs` tests decide
+what is new (first look silent, a new phone that gets its drives later, a drive
+that arrives whole, late lines, own and blocked authors, answered chats,
+mentions, replies and comments, the Trash, sealed direct messages, who gave a
+task, a server that does not answer that, one item for an event that is in the
+Inbox too).
+`flutter/test/atomic/notifications_test.dart` covers the words, the stable id,
+acknowledging only after showing, foreground and account rules and taps;
+`flutter/test/screens/notifications_row_test.dart` the question, a refusal and
+the settings row; `background_sync_test.dart` the look at the end of a run.
+Not covered: the plugin on a real phone (lock screen, a cold-start tap, Doze),
+iOS, and a background run against a real server.
+
+Waking phones: `lib/src/host/wake/tests.rs` decides whose phone a commit or a
+synced state wakes (members, public chats, no rights, own changes, edits,
+assignees, the Trash). `server/src/push_devices.rs` tests cover the signature, the rate
+limit, refused endpoints, the cap and a phone that changes account;
+`server/src/wake.rs` the pace, the full queue and the requests per host; `push_gateway.rs` which FCM answer drops a token.
+`server/tests/it/push_wake.rs` runs a real server with a local push service: one
+empty wake-up for the other person, and a device forgotten after `410`. Not
+covered: real FCM, a sync from a peer end to end, and the notifier leaving out a
+push to a phone that was woken.
+
+Push messages of the Flutter app: `flutter/test/atomic/push_test.dart` covers
+which servers get the endpoint and when (off without a Firebase project, a new
+token, a new server, an older server, sign-out with and without a connection,
+another account) with a fake Firebase and fake servers;
+`flutter/test/atomic/push_wake_test.dart` what a push starts (one run for a
+burst, a push during a run, a run that is stopped halfway, one run at a time per
+process, one look for news without compacting the store).
+Not covered: a real Firebase message, WorkManager on a phone, Doze, and
+`/push-devices` of a real server.
+
 First saved-view drafts: `useTableView.debounce.test.tsx` holds initial view
 creation/table linking while later filter edits arrive, then verifies the latest
 owned draft is saved. It also covers coalesced creation, table/view navigation,
@@ -1624,7 +1657,7 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Bridge `peer_sync` to an unreachable node errors rather than hanging | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | |
 | **`POST /iroh-sync` request shape, both sides** | `testdata/pairing-request.json` + `pairing.test.ts` + `iroh_pairing.rs` | shared fixture binds them |
 | Dart pairing-code parser, peer-sync result formatting | `flutter/test/atomic/` | pure parsers |
-| Flutter background sync: one run (no session, unreadable secret, resume, quiet wait with its hard cap, flush, closing only a session it opened, errors never thrown) and the schedule/switch logic, through fakes | `flutter/test/background_sync_test.dart` | not covered: WorkManager / `BGTaskScheduler` timing, the background isolate's `RustLib.init`, iOS Keychain while locked (all need a device) |
+| Flutter background sync: one run (no session, unreadable secret, resume, quiet wait with its hard cap, flush, nothing while the app is open, errors never thrown) and the schedule/switch logic, through fakes. Whose session a run closes, also with an app that signs in, opens or signs out during it, against a real localhost socket | `flutter/test/background_sync_test.dart`, `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | not covered: a run and an app in two isolates of one process, WorkManager / `BGTaskScheduler` timing, the background isolate's `RustLib.init`, iOS Keychain while locked (all need a device) |
 | The User page's status per drive: connecting, syncing with counts, up to date, unreachable, did not finish, waiting; when a failure counts | `lib/src/host/drive_sync.rs` (unit tests), `lib/src/sync/iroh_e2e.rs` (`e2e_the_drive_status_goes_from_syncing_to_up_to_date`), `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` (what the bridge hands over), `packages/atomic_sync_ui/test/drive_sync_status_test.dart`, `flutter/test/screens/drive_sync_screen_test.dart` (360 dp, light and dark, text at 1.3) | Not covered: a server that drops halfway through a catch-up, WebRTC peer links (they report no status) |
 | Rotation does not treat a metrics-change pop as "back to gallery" | `flutter/test/canvas/rotation_pop_test.dart` | |
 | Host layer: chat entries merged across `ChatLog` pages oldest first, AI chats of every drive by last activity, recents/activity index (events, bursts, deletes, persistence), favorites, opened resources, emoji on rows, search (scope, prefix, cross-drive with the hit's drive, synced resources, no full reads), conversations (titles, decrypt both sides, send sealed, unopenable), background agent-name lookup, resource text for an AI, the embed dispatcher (reads, query, search, sign/signBytes policy, applyCommit round trip and push) | `lib/src/host/*.rs` | an in-memory store per test (`host::test_support::Device`) |
@@ -3658,18 +3691,21 @@ app in the browser. Not covered: a permission taken back in another tab, and an
 app whose Installation names an agent in a drive without a server.
 
 Which other servers an app or a draft plugin may contact: `appReads.test.ts` names one
-in every kind of request (subject, parent, class, property, through the own server),
+in every kind of request (subject, parent, class, property, through the own server, the address
+of a file or picture it saves, a relation, and a picture or mention in Markdown),
 hosted and not, and checks that the question comes before any fetch, once per host, and
 not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
 also for host UI, taking it back (also when the tables cannot be loaded), and one
 question at a time when an app needs a server, a table and a page at once.
 `formContacts.test.ts` checks what the host's form for a row looks up (columns, their classes and
 options, relations, files, images in Markdown), and `markdownImages.test.ts` that the images it
-asks for are those the editor shows. `filePreviews.test.tsx` has the files to choose from, in
+asks for are those the editor shows. `markdownContents.test.ts` has what is loaded where Markdown is
+read, and `markdownContents.shown.test.tsx` compares that with what `Markdown` shows, also of a text it cuts off. `filePreviews.test.tsx` has the files to choose from, in
 `store.ui.pickFile` and in such a form: no preview from a server that is not allowed.
 `ImagePicker.test.tsx` has the same for a picture in the editor. `app-read-access.spec.ts` opens
-the form and the file picker in the browser.
-Not covered: a class or column that changes while the form is open.
+the form and the file picker in the browser, and refuses a relation, a Markdown picture and a document.
+Not covered: a class or column that changes while the form is open, a column that gets another
+datatype after a value was saved in it, and links in JSON values, such as the filters of a view.
 `tableQuestions.test.ts` checks that a refused write looks nothing up on another server. `hostStore.test.ts` has the file import.
 `pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the
 person and as the assistant, where no dialog can be shown, and what is sent to the server.
@@ -4685,6 +4721,21 @@ failed key handover losing its only copy, then covers an encrypted browser-local
 queue, retry after reload and resource sync, account/node/lock isolation,
 authenticated metadata, older-node compatibility, cancellation after revocation
 or replacement, failed requests, and the successful recovery notification.
+Since 2026-12-27 the key is kept from before the app names it: the same file covers
+a reload between those rights and the handover, and that a key without its rights is
+not sent. `missingAppKey.test.ts` covers a server that knows the app's identity but not
+its key: this device sends the key it kept, and without one it makes and revokes nothing.
+`plugin-app.test.ts` covers that `createApp` and `createAppShell` give the key away first,
+`instantiate.test.ts` and `useAtomicTools.appSource.test.tsx` that templates and the
+assistant keep it.
+
+A drive with an app that moves from a device to a server (2026-12-27):
+`browser/lib/tests/unhosted-app-hosted.integration.test.ts` copies it to a real server,
+although that never takes the profile of the app's agent, and gives the app a key and a
+first write there. It also checks that a missing ordinary item still stops the move;
+`unhosted-drive.test.ts` does so for more kinds, the person's own profile included.
+`apps.spec.ts` does the move with the button on the Sync page, then lets the app save a
+row on the server and reloads.
 `server/src/handlers/app_endpoints_test.rs` checks the initialization-only protocol
 against a real store: first handover, an idempotent retry after a lost response,
 replacement refusal and a revoked key staying revoked. The existing
@@ -4965,3 +5016,5 @@ What an app or Installation may do is changed only by a person (`planning/app-ta
 An app that changes a table of the person (`planning/app-table-access.md`): `tableQuestions.test.ts` covers, on a drive no server hosts and on a hosted one, one question for writes at once, no and asked again at the next opening, refused after taking it back, `apply` with several rows and undo, and what is never asked for: other resources, the table itself, its columns and views, rights, a row moved elsewhere, a table of another drive, an app from a catalog or made by another app; and who hears why instead of a question. It also covers one question for reading and changing, for an app that was seen changing the table, and that an app that only reads is asked nothing more. That the rights, place and origin of an app are changed only by the person is covered per way of writing: `tableQuestions.test.ts`, `pluginRPC.test.ts` (packaged views), `app_endpoints_test.rs` (background runs) and `embed.rs` (a device host). `appTableAccess.test.ts` covers a refused save, and `AppFrameReads.test.tsx` the list of what an app may do while the tables cannot be loaded. Certificates are faked in `tableQuestions.test.ts`. `embed.rs` (`an_app_granted_a_table_changes_its_rows_not_the_table_or_its_views`) and `app_endpoints_test.rs` (`a_grant_on_a_table_is_for_its_rows`) cover the same limit on the device and on the server. `app-building.spec.ts` does no, yes for reading and changing at once, reload, taking back and refused on both kinds of drive. `formPlace.test.ts` checks that a form asks to read first. Not covered end to end: someone else's app, and a drive that gets a server after a yes.
 
 The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused and the names `getColumns` knows a column by; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit), naming those that stayed hidden or disabled, an id that is shown, and styles for classes that no element has (once in a real frame, in `app-building.spec.ts`), with the one class that all or most rules hang on; not on the server, whose page knows no style rules; `appCheck.test.ts` which errors count against the app. `useAtomicTools.appSource.test.tsx` covers the short refs a model copies into its code (`source`, both sides of `edits`), `sourceEdits.test.ts` what must stay as it is. `hostStoreSelect.test.ts` covers what an app hears that writes something else than an option in a select column, for real, that a refused write leaves no row or half a change, and that nothing is stored under a name that is no property, with a server and without; `checkBridge.test.ts` does so in the check. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, a select option included, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does). Rows of a table outside the app are made up: `checkBridge.test.ts` covers a value per datatype and the refusal to write there, `readCheckedApp.test.ts` that only a table named in the code is described and that no row of it is read. `viewClientForms.test.ts` covers `submit` in a form, and `app-building.spec.ts` both in a real frame. Not covered: such a table on a drive with a server.
+
+Who is shown as present: `browser/lib/src/presence.test.ts` (`a session nobody is using`) covers leaving after a minute hidden or five minutes without input, as a second session sees it over the wire, coming back, a reconnect while away, and staying during a meeting. `viewClient.test.js`, `viewProtocol.test.ts` and `hostUI.session.test.tsx` cover that input inside an app's frame counts. Not covered: a real background tab whose timers the browser slows down.

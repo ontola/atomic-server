@@ -1,7 +1,9 @@
 // @wc-ignore-file
 import {
+  blobSubjectFromDownloadUrl,
   core,
   dataBrowser,
+  Datatype,
   destinationTablesFor,
   server,
   type Resource,
@@ -10,10 +12,14 @@ import {
 import { canonicalizeScheme } from '@tomic/lib';
 import { HostError } from '@tomic/plugin';
 import { canViewAccess } from '@helpers/extensions/viewPolicy';
+import type { HostRequest } from './hostStore';
 import {
+  addressesSaved,
+  idsLookedUp,
   otherServersFor,
   otherServersToLoad,
   readerWithin,
+  valuesSaved,
 } from './otherServers';
 
 /** Its address, and its `blob` and `chunks` when it is an uploaded one. */
@@ -54,6 +60,12 @@ const READABLE_BY_ID: string[] = [
   core.classes.ontology,
   dataBrowser.classes.tag,
 ];
+
+/** A page shows the title of what these name, so it looks that up. */
+const RELATIONS = [Datatype.ATOMIC_URL, Datatype.RESOURCEARRAY];
+
+/** Every way to write a picture or a mention has one of these, or an escape. */
+const MAY_LOAD = /!\[|<|\[[@/]|[&\\]/;
 
 const REFUSED =
   'This app may only read its own data, unless the person allows more. Let them choose with store.ui.pickResource().';
@@ -97,12 +109,50 @@ export class AppReads {
   /** Asks the person about each other server that looking up `ids` contacts. */
   async reach(ids: string[]): Promise<void> {
     for (const id of ids)
-      for (const origin of await otherServersFor(
-        this.store,
-        this.place.drive,
-        id,
-      ))
+      for (const origin of await this.serversFor(id))
         await this.contact(origin);
+  }
+
+  private serversFor(id: string): Promise<string[]> {
+    return otherServersFor(this.store, this.place.drive, id);
+  }
+
+  /** Asks for all that serving `request` contacts, or what it saves later. */
+  async reachFor(request: HostRequest): Promise<void> {
+    await this.reach(idsLookedUp(request));
+    for (const address of addressesSaved(request))
+      await this.reachLoad(address);
+    for (const [property, texts] of valuesSaved(request))
+      await this.reachValue(property, texts);
+    if (typeof request.markdown === 'string')
+      await this.reachMarkdown(request.markdown);
+  }
+
+  /** Asks for what the page looks up or loads where it shows a value. */
+  private async reachValue(property: string, texts: string[]): Promise<void> {
+    const others = await Promise.all(texts.map(text => this.serversFor(text)));
+    if (!others.flat().length && !texts.some(text => MAY_LOAD.test(text)))
+      return;
+
+    // `reachFor` asked for the property itself already.
+    const datatype = await this.store.getProperty(property).then(
+      found => found.datatype,
+      () => undefined,
+    );
+    // One that is not known now can turn out to be either later.
+    if (!datatype || RELATIONS.includes(datatype)) await this.reach(texts);
+    if (!datatype || datatype === Datatype.MARKDOWN)
+      for (const text of texts) await this.reachMarkdown(text);
+  }
+
+  private async reachMarkdown(markdown: string): Promise<void> {
+    if (!MAY_LOAD.test(markdown)) return;
+    const { markdownContents } =
+      await import('@tomic/resource-ui/chunks/RTE/markdownContents');
+    const { images, mentions } = markdownContents(markdown);
+    await this.reach(mentions);
+    for (const image of images)
+      await this.reachLoad(image, blobSubjectFromDownloadUrl(image));
   }
 
   /** Asks as `reach` does, for a picture or file the page itself loads. */

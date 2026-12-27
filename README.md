@@ -8,16 +8,80 @@
 [![MIT licensed](https://img.shields.io/github/license/ontola/atomic-server.svg?color=blue&logo=github&logoColor=blue)](./LICENSE)
 [![github](https://img.shields.io/github/stars/ontola/atomic-server?style=social)](https://github.com/ontola/atomic-server)
 
-**atomic.place is a local-first workspace for documents, tables, files, chat and apps.**
-It works on your device and can sync through a self-hosted AtomicServer or the hosted service at
-[atomic.place](https://atomic.place). It is built on **Atomic Sync**, a local-first data layer for apps
-(storage, identity, permissions and sync in one library) that you can use for your own app, and on
-[Atomic Data](https://docs.atomicdata.dev/atomic-data-overview), the open format that data is written in.
-It comes in three propositions:
+This repository holds two things that share one codebase:
 
-- **[Personal Data Store](https://docs.atomicdata.dev/personal-data-store)**: your identity is a key, your data is encrypted on your own devices, and every edit is signed by you.
-- **[All-in-One Workspace](https://docs.atomicdata.dev/all-in-one-workspace)**: documents, tables, chat, meetings, canvas, websites, AI and apps, with one permission model.
-- **[Atomic Sync](https://docs.atomicdata.dev/atomic-sync/building-on-the-sync-engine)**: the backend that lives inside your app. Build on the same Loro CRDT store, identity, permissions and sync protocol, in JavaScript, Rust or Flutter.
+- **[Atomic Sync](https://atomic.place/sync)**, a local-first data layer for your own app: storage, identity, permissions
+  and sync in one library, for JavaScript, Rust and Flutter. A server is optional.
+- **[atomic.place](https://atomic.place)**, a workspace built on Atomic Sync, with documents, tables, files, chat and apps.
+  It works on your device, and can sync through an AtomicServer you host yourself or through the hosted service.
+
+Both write their data in [Atomic Data](https://docs.atomicdata.dev/atomic-data-overview), an open format. That is why an app you
+build with Atomic Sync can work with the same tasks, contacts and documents that you see in atomic.place.
+
+[Build an app with Atomic Sync](#atomic-sync-build-your-own-app) · [Try atomic.place](#try-atomicplace) · [Documentation](https://docs.atomicdata.dev)
+
+_Status: alpha. [Breaking changes](CHANGELOG.md) are expected until 1.0, so pin your versions._
+
+## Atomic Sync: build your own app
+
+Every device keeps a full copy of the data, and Atomic Sync passes the changes between those copies.
+The app reads and writes its own copy, so it is fast and keeps working without a connection.
+
+```mermaid
+flowchart LR
+  subgraph apps [Native apps]
+    laptop[Laptop] <-->|Iroh| phone[Phone]
+    phone <-->|Iroh| tablet[Tablet]
+    laptop <-->|Iroh| tablet
+  end
+  subgraph browsers [Browsers]
+    b1[Your browser] <-->|WebRTC| b2[Sam's browser]
+  end
+  apps <-. WebSocket or Iroh .-> server[AtomicServer, optional]
+  server <-. WebSocket .-> browsers
+  script[Script] -. HTTP .-> server
+```
+
+- **Works offline, also for changes.** An edit is saved on the device first and sent when another device can be reached.
+- **Edits merge.** Every resource is a [Loro](https://loro.dev) CRDT document, so changes made apart come together.
+- **Identity without a signup.** A user is a key pair made on the device.
+- **Permissions are checked on both sides.** A device only sends what the other may read, and only takes changes from
+  someone who may write. Every edit is signed by its maker.
+- **Devices sync directly.** Native apps connect over [Iroh](https://iroh.computer), browsers over WebRTC.
+  Between a browser and a native app, count on an AtomicServer for now. It also keeps the data reachable when your
+  devices are off.
+
+```sh
+npm install @tomic/lib loro-crdt
+```
+
+```ts
+import { Agent, JSCryptoProvider, Store, core, enableLoro } from '@tomic/lib';
+
+await enableLoro();
+
+// An identity is a key pair. No request is made.
+const keys = await Agent.generateKeyPair();
+const agent = new Agent(new JSCryptoProvider(keys.privateKey), `atomic:agent:${keys.publicKey}`);
+
+// A store and a drive, without a server. In this example the data stays in memory.
+const store = new Store({ agent, inMemory: true });
+const drive = await store.createDrive('Reading list', { unhosted: true });
+store.setDrive(drive.subject);
+
+const book = await store.newResource({
+  parent: drive.subject,
+  propVals: { [core.properties.name]: 'The Dispossessed' },
+});
+await book.save();
+```
+
+Next: [keep the data after a reload](https://docs.atomicdata.dev/local-first-guide/4-persist),
+[add a second device](https://docs.atomicdata.dev/local-first-guide/6-phone), [use Flutter](https://docs.atomicdata.dev/flutter)
+or [let a coding agent build it](https://docs.atomicdata.dev/atomic-sync/build-with-a-coding-agent).
+See also [how it compares to other tools](#alternatives).
+
+## atomic.place: the workspace
 
 ![A board of tasks in atomic.place, with a column per status and cards that show the due date and estimate](docs/src/assets/app/kanban.png)
 
@@ -27,7 +91,7 @@ It comes in three propositions:
 
 The [documentation](https://docs.atomicdata.dev/all-in-one-workspace) shows the rest, such as meetings, canvas, forms and AI chat.
 
-## Try it
+## Try atomic.place
 
 - **In your browser:** open [app.atomic.place](https://app.atomic.place/app/welcome) and press _Get started_. You don't need an account: what you make is stored in your browser.
 - **On your computer:** [download the app](https://atomic.place/app) for macOS, Windows or Linux. The Android and iOS apps are still being tested.
@@ -36,8 +100,6 @@ The [documentation](https://docs.atomicdata.dev/all-in-one-workspace) shows the 
 ```sh
 docker run -p 80:80 -v atomic-storage:/atomic-storage ghcr.io/ontola/atomic-server
 ```
-
-_Status: alpha. [Breaking changes](CHANGELOG.md) are expected until 1.0._
 
 ## What is in this repo
 
@@ -105,6 +167,8 @@ If you are building an app and compare us as a backend:
 | --- | --- | --- |
 | [Supabase](https://supabase.com/docs/guides/self-hosting) | You want PostgreSQL and SQL queries, with a large ecosystem around it. | The data lives in your app and syncs. There is no SQL. |
 | [PocketBase](https://pocketbase.io/docs/) | You want a small backend in one file, with SQLite and a simple REST API. | We also ship as one binary, but the client keeps a full copy, works offline and merges edits. |
+| [Zero](https://zero.rocicorp.dev/docs/introduction) or [Electric](https://electric.ax/sync/postgres-sync) | You have a Postgres database and want its data live in your app. | There is no central database: every device has a full copy, and changes made offline are kept. Compare with [Zero](https://docs.atomicdata.dev/atomic-sync/vs-zero) and [Electric](https://docs.atomicdata.dev/atomic-sync/vs-electric). |
+| [Yjs](https://docs.yjs.dev) or [Automerge](https://automerge.org/docs/hello/) | You want a CRDT library, and to choose storage, login and permissions yourself. | Those parts are included, and work the same on every device. |
 | [Jazz](https://jazz.tools/docs) | You write TypeScript and want a relational database with live queries inside your own backend. | We also have Rust and Flutter libraries, a shared data format, and a finished workspace on the same data. |
 
 **When atomic.place is not the right choice:**

@@ -28,6 +28,7 @@ export type {
 export {
   VIEW_PROTOCOL_VERSION,
   isViewRequest,
+  isViewActiveEvent,
   isViewKeyEvent,
   viewRequest,
   packagedViewOperations,

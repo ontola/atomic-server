@@ -201,6 +201,22 @@ export interface ViewKeyEvent {
   altKey: boolean;
 }
 
+/**
+ * Somebody is using the view. The host cannot see input inside the frame, and
+ * would otherwise take the tab for unused. A notification, like a key.
+ */
+export interface ViewActiveEvent {
+  type: 'atomic.view.active';
+  version: 1;
+}
+
+export function isViewActiveEvent(value: unknown): value is ViewActiveEvent {
+  if (!value || typeof value !== 'object') return false;
+  const event = value as ViewActiveEvent;
+
+  return event.type === 'atomic.view.active' && event.version === 1;
+}
+
 export function isViewKeyEvent(value: unknown): value is ViewKeyEvent {
   if (!value || typeof value !== 'object') return false;
   const event = value as ViewKeyEvent;

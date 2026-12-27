@@ -17,7 +17,10 @@ import { useRealFormulaEngine } from '@tomic/table-page/TablePage/formulaEngine.
 import { readTableColumns } from '@tomic/table-page/TablePage/tableOps';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { handOverAppKey } from '../AppPage/appAgent';
-import { subscribeAppKeyHandover } from '../AppPage/appKeyHandover';
+import {
+  issueKeptAppKey,
+  subscribeAppKeyHandover,
+} from '../AppPage/appKeyHandover';
 // @ts-expect-error A starter's app is plain JS.
 import { view as projectHoursView } from './fixtures/projectHours.js';
 import { testStarter } from './fixtures/testStarter';
@@ -34,6 +37,9 @@ vi.mock('../AppPage/appAgent', async importOriginal => ({
 vi.mock('../AppPage/appKeyHandover', async importOriginal => ({
   ...(await importOriginal<typeof import('../AppPage/appKeyHandover')>()),
   subscribeAppKeyHandover: vi.fn(() => () => {}),
+  issueKeptAppKey: vi.fn(
+    (_store: Store, _drive: string, issue: () => Promise<unknown>) => issue(),
+  ),
 }));
 
 beforeAll(useRealFormulaEngine);
@@ -205,6 +211,28 @@ describe('the key of an app on a hosted drive', () => {
     const handedOver = vi.mocked(handOverAppKey).mock.lastCall![1];
     deliver(handedOver);
     expect((await making).subjects.timesheet).toBe(handedOver.app);
+  });
+
+  it('is kept from before the app names it', async () => {
+    const { store, target } = await hosted();
+    // The node takes the key at once, so nothing waits for it.
+    vi.mocked(subscribeAppKeyHandover).mockImplementation((_, listener) => {
+      vi.mocked(handOverAppKey).mockImplementationOnce(async (_store, key) =>
+        listener(key),
+      );
+
+      return () => {};
+    });
+    const keep = vi.fn(async (_key: { app: string; secret: string }) => {});
+    vi.mocked(issueKeptAppKey).mockImplementationOnce((_store, _drive, issue) =>
+      issue(keep),
+    );
+    const { subjects } = await instantiateTemplate(store, app(), target);
+    expect(keep).toHaveBeenCalledOnce();
+    expect(vi.mocked(handOverAppKey).mock.lastCall![1]).toMatchObject({
+      app: subjects.timesheet,
+      secret: keep.mock.lastCall![0].secret,
+    });
   });
 
   it('stops before the first write when the server cannot be reached', async () => {

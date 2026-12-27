@@ -1032,3 +1032,84 @@ async fn a_page_moved_to_a_drive_on_another_server_arrives() {
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     assert!(arrives(to).await);
 }
+
+/// A phone on a hub that serves its drive, for the background runs below.
+async fn phone_and_hub(name: &str) -> (AtomicStore, Hub) {
+    let phone = open(&temp_dir(name)).await;
+    let drive = phone.setup("Phone".into()).await.unwrap().drive;
+    let hub = Hub::holding(&format!("{name}-hub"), &phone, &[&drive]).await;
+    (phone, hub)
+}
+
+#[tokio::test]
+async fn a_background_run_closes_only_what_it_opened() {
+    let (phone, hub) = phone_and_hub("run-own").await;
+    let away = || false;
+
+    assert!(phone.sync.begin_run(1, away));
+    phone.open_session(&hub.origin, false, Some(1)).await.unwrap();
+    assert!(phone.is_syncing());
+    phone.sync.close_run(1);
+    assert!(!phone.is_syncing());
+
+    // The next one in the same process: the agent is still there, the session
+    // is not.
+    assert!(phone.agent_subject().is_some());
+    assert!(phone.sync.begin_run(2, away));
+    phone.open_session(&hub.origin, false, Some(2)).await.unwrap();
+    // Another run's end is not this one's.
+    phone.sync.close_run(1);
+    assert!(phone.is_syncing());
+
+    // Run 2 was stopped before it could close; run 3 cleans up after it.
+    assert!(phone.sync.begin_run(3, away));
+    phone.open_session(&hub.origin, false, Some(3)).await.unwrap();
+    phone.sync.close_run(3);
+    assert!(!phone.is_syncing());
+
+    // An app in the background had a session: it has one after the run.
+    phone.open_ws_sync(hub.origin.clone(), false).await.unwrap();
+    assert!(phone.sync.begin_run(4, away));
+    phone.open_session(&hub.origin, false, Some(4)).await.unwrap();
+    phone.sync.close_run(4);
+    assert!(phone.is_syncing());
+}
+
+#[tokio::test]
+async fn an_app_that_opens_during_a_background_run_keeps_its_session() {
+    let (phone, hub) = phone_and_hub("run-app").await;
+    let away = || false;
+
+    // It signs in while the run is catching up.
+    assert!(phone.sync.begin_run(1, away));
+    phone.open_session(&hub.origin, false, Some(1)).await.unwrap();
+    phone.open_ws_sync(hub.origin.clone(), false).await.unwrap();
+    phone.sync.close_run(1);
+    assert!(phone.is_syncing());
+
+    // It is open already.
+    assert!(!phone.sync.begin_run(2, || true));
+    assert!(phone.is_syncing());
+
+    // It comes between the start of the run and its connection.
+    phone.close_ws_sync().await;
+    assert!(phone.sync.begin_run(3, away));
+    phone.open_ws_sync(hub.origin.clone(), false).await.unwrap();
+    assert!(phone.open_session(&hub.origin, false, Some(3)).await.is_err());
+    phone.sync.close_run(3);
+    assert!(phone.is_syncing());
+
+    // It is in the foreground, but has not signed in again (yet).
+    phone.close_ws_sync().await;
+    assert!(phone.sync.begin_run(4, away));
+    phone.sync.keep_open();
+    phone.open_session(&hub.origin, false, Some(4)).await.unwrap();
+    phone.sync.close_run(4);
+    assert!(phone.is_syncing());
+
+    // Signed out during a run: the run does not connect again.
+    assert!(phone.sync.begin_run(5, away));
+    phone.sync.leave_account();
+    assert!(phone.open_session(&hub.origin, false, Some(5)).await.is_err());
+    assert!(!phone.is_syncing());
+}

@@ -226,6 +226,22 @@ window.addEventListener('keydown', event => {
 });
 
 /**
+ * Input in here never reaches the host. Tell it now and then that somebody is
+ * using this view, so they stay visible to others as present.
+ */
+const ACTIVE_EVERY_MS = 30_000;
+let toldActive = -Infinity;
+
+function tellActive() {
+  if (Date.now() - toldActive < ACTIVE_EVERY_MS) return;
+  toldActive = Date.now();
+  post({ type: 'atomic.view.active', version: 1 });
+}
+
+for (const type of ['pointermove', 'pointerdown', 'keydown', 'wheel'])
+  window.addEventListener(type, tellActive, { capture: true, passive: true });
+
+/**
  * The sandbox of a frame blocks forms, so a browser never tells the app that
  * one was submitted. This does what comes before that: checks the fields and
  * sends `submit`. Nothing is sent anywhere, with or without `preventDefault()`.
@@ -1411,11 +1427,14 @@ export const store = {
     const { page, pageSize } = args ?? {};
     if (!Number.isInteger(pageSize) || pageSize <= MAX_GET_MANY)
       return send('query', { ...args });
-    if (page !== undefined && !(Number.isInteger(page) && page >= 0))
+    // Without a page it gives every member, whatever the size of a page is.
+    if (page === undefined)
+      return send('query', { ...args, pageSize: undefined });
+    if (!(Number.isInteger(page) && page >= 0))
       return send('query', { ...args, pageSize: MAX_GET_MANY });
 
     // The host gives at most 100 at a time.
-    const from = (page ?? 0) * pageSize;
+    const from = page * pageSize;
     const first = Math.floor(from / MAX_GET_MANY);
     const found = [];
 

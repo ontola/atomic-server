@@ -19507,3 +19507,6 @@ msgstr "met 1 rij"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "met 1 item"
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Deze drive staat niet op een server, dus andere mensen kunnen een openbare link niet openen"

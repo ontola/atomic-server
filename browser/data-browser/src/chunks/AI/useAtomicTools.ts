@@ -34,6 +34,7 @@ import { appCheckReport } from '@chunks/AppPage/appCheckReport';
 import { applySourceEdits, writeOutRefs } from '@chunks/AppPage/sourceEdits';
 import { CREATE_APP_DESCRIPTION } from '@chunks/AppPage/createAppDescription';
 import { handOverAppKey } from '@chunks/AppPage/appAgent';
+import { issueKeptAppKey } from '@chunks/AppPage/appKeyHandover';
 import { tool } from 'ai';
 import { useMemo, useRef, useState } from 'react';
 import {
@@ -1261,15 +1262,24 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
                   `You already made this app in this chat (${shortenSubject(unfinished)}) and it is not finished. Nothing was made now. Go on with update_app on that subject.`,
                 );
 
-              return createApp(store, {
-                drive,
-                name,
-                source: source && writeOutRefs(source),
-                building: true,
-                description,
-                emoji,
-                rowName: { singular: rowNameSingular, plural: rowNamePlural },
-              });
+              return issueKeptAppKey(ownStore, drive, beforeGrant =>
+                createApp(
+                  store,
+                  {
+                    drive,
+                    name,
+                    source: source && writeOutRefs(source),
+                    building: true,
+                    description,
+                    emoji,
+                    rowName: {
+                      singular: rowNameSingular,
+                      plural: rowNamePlural,
+                    },
+                  },
+                  beforeGrant,
+                ),
+              );
             };
 
             const created = await (work ? work.making(make(), drive) : make());
@@ -1290,6 +1300,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
                 drive,
                 app: created.app,
                 secret: created.secret,
+                agent: created.agent,
               });
             } catch (e) {
               unattended = false;
