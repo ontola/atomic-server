@@ -10,6 +10,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - An app keeps its style when it draws over it. White and black chess pieces looked the same in an app that did.
 - When the assistant tries an app, the form for a row has the names and buttons you see, in your language. It can also choose from a list that the app made.
 - For app authors: `store.query` takes a `pageSize` above 100. `column.property` gives the property of a column, for code that expects an object.
+- The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
 - When a try fails and the app saved nothing at all, the assistant hears that. When the same step fails three times in a row, it hears to look somewhere else.
 - In a long chat the assistant no longer puts notes about its own shortened history in the code of your app.
