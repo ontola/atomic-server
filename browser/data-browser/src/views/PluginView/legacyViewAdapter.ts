@@ -1,4 +1,5 @@
 import {
+  isViewActiveEvent,
   isViewKeyEvent,
   isViewRequest,
   packagedViewOperations,
@@ -175,7 +176,7 @@ export class LegacyViewAdapter {
     this.hasReadPermission = hasReadPermission;
     this.requestWritePermission = requestWritePermission;
     this.bridge = new FrameBridge(iFrame, (data, originalSession) => {
-      if (isViewKeyEvent(data)) {
+      if (isViewKeyEvent(data) || isViewActiveEvent(data)) {
         this.forwardKey?.(data);
 
         return;

@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Avatars of people who are no longer there go away. You are shown on a page while you use it, and no longer after your tab has been in the background for a minute, or after five minutes without touching anything. You are back as soon as you return. During a meeting you stay visible.
 - The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
 - When the assistant tries an app and Atomic refuses to save something, the assistant hears it, also when the app keeps the error to itself. It said the app worked while nothing was saved.
 - The check of an app the assistant made fails when most of a drawing or game board is cut off in a window that is not high, and says what to change.

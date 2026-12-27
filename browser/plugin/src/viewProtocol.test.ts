@@ -1,7 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { RPCClient } from './rpc';
-import { isViewKeyEvent, isViewRequest, viewRequest } from './viewProtocol';
+import {
+  isViewActiveEvent,
+  isViewKeyEvent,
+  isViewRequest,
+  viewRequest,
+} from './viewProtocol';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -449,11 +454,14 @@ it('passes up only the keys the host may act on, and none the view handled', () 
   press({});
   press({ ctrlKey: true, defaultPrevented: true });
   press({ metaKey: true, isComposing: true });
-  expect(f.parent.postMessage).not.toHaveBeenCalled();
+  const messages = () => f.parent.postMessage.mock.calls.map(call => call[0]);
+  // Only that somebody is using the view, once for all of them.
+  expect(messages()).toHaveLength(1);
+  expect(isViewActiveEvent(messages()[0])).toBe(true);
 
   press({ ctrlKey: true });
   press({ key: 'Escape', code: 'Escape' });
-  const sent = f.parent.postMessage.mock.calls.map(call => call[0]);
+  const sent = messages().slice(1);
   expect(sent).toHaveLength(2);
   expect(sent.every(isViewKeyEvent)).toBe(true);
   expect(sent[0]).toMatchObject({ key: 'k', ctrlKey: true });
