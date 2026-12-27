@@ -266,6 +266,9 @@ async fn a_device_publishes_its_encryption_keys_at_the_server_it_uses() {
         for key in [urls::ENCRYPTION_KEY, urls::HYBRID_ENCRYPTION_KEY] {
             assert!(profile[key].is_string(), "{profile}");
         }
+        assert_eq!(profile[urls::IS_A], serde_json::json!([urls::AGENT]));
+        assert_eq!(profile[urls::PUBLIC_KEY], agent.public_key.as_str());
+        assert!(profile[urls::READ].is_array(), "{profile}");
         if agent.subject == known.subject {
             assert_eq!(profile[urls::NAME], "Alice");
         }

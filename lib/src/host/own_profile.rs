@@ -407,9 +407,9 @@ pub async fn set_own_profile(
 /// this person a direct message. They follow from the agent's key, so every
 /// device and the web app publish the same ones. Returns whether it did.
 ///
-/// Sent straight to that server and with nothing else of the profile. A
-/// profile edit goes through the outbox, to the server of the private drive,
-/// and most private drives have none.
+/// Sent straight to that server, without the name or anything else the person
+/// filled in. A profile edit goes through the outbox, to the server of the
+/// private drive, and most private drives have none.
 pub async fn publish_encryption_keys(store: &Db, origin: &str) -> AtomicResult<bool> {
     let agent = store.get_default_agent()?;
     let proof = super::conversations::vault_proof(&agent)?;
@@ -428,14 +428,32 @@ pub async fn publish_encryption_keys(store: &Db, origin: &str) -> AtomicResult<b
     let body = crate::client::fetch_body(&url, crate::parse::JSON_AD_MIME, Some(&agent)).await?;
     let on_server: Map<String, Json> = serde_json::from_str(&body)
         .map_err(|e| format!("The profile at {origin} is not JSON-AD: {e}"))?;
-    if keys
-        .iter()
-        .all(|(p, key)| on_server.get(*p).and_then(Json::as_str) == Some(key))
+    // What makes it an Agent that others can read. A server answers this for
+    // every agent, but once it stores something, only what it stores.
+    let bare = [urls::IS_A, urls::PUBLIC_KEY, urls::READ];
+    if bare.iter().all(|p| on_server.contains_key(*p))
+        && keys
+            .iter()
+            .all(|(p, key)| on_server.get(*p).and_then(Json::as_str) == Some(key))
     {
         return Ok(false);
     }
-    // Only these two properties: they merge into what the server has.
+    // Only these properties: they merge into what the server has.
     let mut builder = crate::commit::CommitBuilder::new(agent.subject.clone());
+    let own = agent.to_resource()?;
+    for property in bare {
+        let stored = on_server.get(property).and_then(Json::as_array);
+        let value = match stored {
+            Some(list) => Value::ResourceArray(
+                list.iter()
+                    .filter_map(Json::as_str)
+                    .map(Into::into)
+                    .collect(),
+            ),
+            None => own.get(property)?.clone(),
+        };
+        builder.set(property.into(), value);
+    }
     for (property, key) in keys {
         builder.set(property.into(), Value::String(key));
     }
