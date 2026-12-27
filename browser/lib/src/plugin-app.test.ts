@@ -851,7 +851,15 @@ describe('reissueAppKey', () => {
 
     const ref = { drive: 'drive', app: made.app };
     expect(await appIdentityOf(store, ref)).toBe(made.agent);
-    const key = await reissueAppKey(store, ref);
+    const kept: unknown[] = [];
+    const key = await reissueAppKey(store, ref, async issued => {
+      kept.push(issued);
+      // Not named yet: whoever loses the key now has lost nothing.
+      expect(resources.get(made.app)![core.properties.write]).not.toContain(
+        issued.subject,
+      );
+    });
+    expect(kept).toEqual([{ subject: key!.agent, secret: key!.secret }]);
     expect(await appIdentityOf(store, ref)).toBe(key!.agent);
 
     expect(key!.previous).toEqual([made.agent]);

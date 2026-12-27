@@ -948,9 +948,19 @@ describe('local-first saves', () => {
       for (const part of [app.app, app.entrypoint, app.data, app.rowClass])
         expect(reloaded.store.outbox.hasPending(part)).toBe(true);
 
-      const delivering = app.deliver();
+      let namedBefore: unknown;
+      const kept: unknown[] = [];
+      const delivering = app.deliver(async issued => {
+        kept.push(issued);
+        namedBefore = (await store.getResource(app.app)).get(
+          core.properties.write,
+        );
+      });
       release();
       const key = await delivering;
+      // The key could be stored before the app named it.
+      expect(kept).toEqual([{ subject: key.agent, secret: key.secret }]);
+      expect(namedBefore ?? []).not.toContain(key.agent);
 
       const at = (subject: string) =>
         posted.findIndex(commit => commit.subject === subject);

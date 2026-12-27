@@ -2,7 +2,7 @@ import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
-import { issueAccessAgent } from './issue-access-agent.js';
+import { issueAccessAgent, type BeforeGrant } from './issue-access-agent.js';
 import { getOrCreateDriveLocation } from './drive-location.js';
 import { standardSlots } from './standard-slots.js';
 import type { SaveOptions } from './resource.js';
@@ -152,8 +152,13 @@ export interface LocalFirstApp extends Omit<CreatedApp, 'agent' | 'secret'> {
    * reason when the server refuses a part of the app. Until this resolves, or
    * when it is never called, the app opens and reads but has no identity to
    * write as; {@link reissueAppKey} gives it one later.
+   *
+   * `beforeGrant` gets the key before the app names it, to store it: a page
+   * that closes after the grant and before this resolves would lose it.
    */
-  deliver(): Promise<Pick<CreatedApp, 'agent' | 'secret'>>;
+  deliver(
+    beforeGrant?: BeforeGrant,
+  ): Promise<Pick<CreatedApp, 'agent' | 'secret'>>;
 }
 
 /**
@@ -197,7 +202,7 @@ export async function createLocalFirstApp(
 
   return {
     ...made,
-    deliver: async () => {
+    deliver: async beforeGrant => {
       // An ordinary save of what is still queued ends when the server has it,
       // or throws its refusal. The first one sends all of them.
       for (const subject of [
@@ -216,6 +221,7 @@ export async function createLocalFirstApp(
         options,
         app.subject,
         await folder,
+        beforeGrant,
       );
 
       return { agent: subject, secret };
@@ -564,7 +570,7 @@ async function issueAppKey(
   app: string,
   /** Where the identity is kept, see {@link appIdentitiesFolder}. */
   folder: string,
-  beforeGrant?: () => Promise<void>,
+  beforeGrant?: BeforeGrant,
 ) {
   // The app's own identity, and the only thing that decides what it may
   // write. An Agent already is a token: the DID is the principal, `read` and
@@ -602,11 +608,13 @@ export interface ReissuedAppKey {
  * in a drive no server hosted. The earlier ones keep their rights, so the
  * caller takes those back (`revokeAccessAgent`) once a server holds this key.
  * Undefined for anything but an app of this drive, such as a packaged app's
- * Installation, whose identity the server makes.
+ * Installation, whose identity the server makes. For `beforeGrant` see
+ * {@link LocalFirstApp.deliver}.
  */
 export async function reissueAppKey(
   store: SchemaStore,
   { drive, app }: { drive: string; app: string },
+  beforeGrant?: BeforeGrant,
 ): Promise<ReissuedAppKey | undefined> {
   const found = await readSchema(store, drive);
   const resource = await store.getResource(app);
@@ -628,6 +636,7 @@ export async function reissueAppKey(
     { name: asString(resource.get(core.properties.name)) || 'App' },
     app,
     folder,
+    beforeGrant,
   );
 
   return { agent: subject, secret, previous };

@@ -4682,6 +4682,10 @@ failed key handover losing its only copy, then covers an encrypted browser-local
 queue, retry after reload and resource sync, account/node/lock isolation,
 authenticated metadata, older-node compatibility, cancellation after revocation
 or replacement, failed requests, and the successful recovery notification.
+Since 2026-12-27 the key is kept from before the app names it: the same file covers
+a reload between those rights and the handover, and that a key without its rights is
+not sent. `missingAppKey.test.ts` covers a server that knows the app's identity but not
+its key: this device sends the key it kept, and without one it makes and revokes nothing.
 `server/src/handlers/app_endpoints_test.rs` checks the initialization-only protocol
 against a real store: first handover, an idempotent retry after a lost response,
 replacement refusal and a revoked key staying revoked. The existing
