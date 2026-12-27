@@ -133,7 +133,7 @@ pub fn setup(
   #[cfg(not(target_os = "macos"))]
   let tray = TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone());
 
-  tray
+  let tray = tray
     .tooltip(name)
     .menu(&menu)
     .on_menu_event(move |app, event| match event.id.as_ref() {
@@ -165,6 +165,76 @@ pub fn setup(
       _ => {}
     })
     .build(app)?;
+  #[cfg(target_os = "macos")]
+  tray.with_inner_tray_icon(|tray| {
+    if let Some(item) = tray.ns_status_item() {
+      show_menu_over_full_screen_apps(item);
+    }
+  })?;
+  #[cfg(not(target_os = "macos"))]
+  let _ = tray;
 
   Ok(())
+}
+
+/// Hides the Dock icon while the tray menu is open and another app is in front.
+///
+/// macOS 27 opens the menu of an app with a Dock icon on the desktop. Someone who
+/// looks at a full-screen app then sees nothing happen. How the menu is opened
+/// makes no difference, only the activation policy at that moment does. Main
+/// thread only.
+#[cfg(target_os = "macos")]
+fn show_menu_over_full_screen_apps(
+  item: tauri_nspanel::objc2::rc::Retained<objc2_app_kit::NSStatusItem>,
+) {
+  use objc2_app_kit::{NSApplication, NSApplicationActivationPolicy, NSEvent, NSEventMask};
+  use std::ptr::NonNull;
+  use tauri_nspanel::{
+    objc2::MainThreadMarker,
+    objc2_foundation::{NSArray, NSDefaultRunLoopMode, NSRunLoop},
+  };
+
+  let before_click = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+    let pass_on = event.as_ptr();
+    let Some(main_thread) = MainThreadMarker::new() else {
+      return pass_on;
+    };
+    // SAFETY: AppKit passes a live event for the duration of this call.
+    let clicked = unsafe { event.as_ref() }.window(main_thread);
+    let icon = item.button(main_thread).and_then(|button| button.window());
+    if clicked.is_none() || clicked != icon {
+      return pass_on;
+    }
+    let app = NSApplication::sharedApplication(main_thread);
+    // The active app would lose its own menu bar, and with it this menu.
+    if app.isActive() || app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+      return pass_on;
+    }
+    app.setActivationPolicy(NSApplicationActivationPolicy::Accessory);
+
+    let restore = block2::RcBlock::new(|| {
+      if let Some(main_thread) = MainThreadMarker::new() {
+        NSApplication::sharedApplication(main_thread)
+          .setActivationPolicy(NSApplicationActivationPolicy::Regular);
+      }
+    });
+    // An open menu keeps the run loop in another mode, so this waits until the
+    // menu is closed. It also runs when no menu opened.
+    // SAFETY: the block captures nothing and runs on this thread.
+    unsafe {
+      NSRunLoop::mainRunLoop()
+        .performInModes_block(&NSArray::from_slice(&[NSDefaultRunLoopMode]), &restore);
+    }
+    pass_on
+  });
+  // SAFETY: the block returns the event it got. AppKit calls it on the main
+  // thread, before the click reaches the icon.
+  let monitor = unsafe {
+    NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+      NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown,
+      &before_click,
+    )
+  };
+  // It stays for as long as the app runs.
+  std::mem::forget(monitor);
 }
