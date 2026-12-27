@@ -2,6 +2,8 @@
 // @wc-ignore-file
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  BLOB,
+  CHUNKS,
   core,
   dataBrowser,
   Datatype,
@@ -9,6 +11,8 @@ import {
   server,
   Store,
   type JSONValue,
+  bytesToHex,
+  hexToBytes,
 } from '@tomic/react';
 import { AppReads, readConsent } from '@chunks/AppPage/appReads';
 import { formPlace } from './formPlace';
@@ -218,7 +222,7 @@ describe.each([false, true])('a form of an app, unhosted: %s', without => {
       [parent]: APP,
       [isA]: [server.classes.file],
       [server.properties.downloadUrl]: `${OTHER}/download/files/${HASH}`,
-      'https://atomicdata.dev/properties/blob': `atomic:blob:${HASH}`,
+      [BLOB]: `atomic:blob:${HASH}`,
     });
     const image = `![a](${OTHER}/download/files/${HASH})`;
     await refused({ propVals: { [FILE]: MINE } });
@@ -228,6 +232,37 @@ describe.each([false, true])('a form of an app, unhosted: %s', without => {
     asked = [];
     getBlob.mockResolvedValue(new Uint8Array([1]));
     await form({ propVals: { [FILE]: MINE, [NOTE]: image } });
+    expect(asked).toEqual([]);
+  });
+
+  it('does not ask for a file that is on this device in chunks', async () => {
+    const part = 'b'.repeat(64);
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      getBlob: async (hash: Uint8Array) =>
+        bytesToHex(hash) === part ? new Uint8Array([1]) : null,
+      blake3Hash: async () => hexToBytes(HASH),
+    } as never);
+    add(MINE, {
+      [parent]: APP,
+      [isA]: [server.classes.file],
+      [server.properties.downloadUrl]: `${OTHER}/download/files/${HASH}`,
+      [BLOB]: `atomic:blob:${HASH}`,
+      [CHUNKS]: [`atomic:blob:${part}`],
+    });
+    await form({ propVals: { [FILE]: MINE } });
+    expect(asked).toEqual([]);
+  });
+
+  it('asks for the address in a query of the server of this page', async () => {
+    expect(window.location.origin).not.toBe(OWN);
+    const image = (address: string) => ({
+      propVals: { [NOTE]: `![a](/search?q=${encodeURIComponent(address)})` },
+    });
+    await refused(image(`${OTHER}/a`));
+
+    asked = [];
+    await form(image(`${window.location.origin}/a`));
+    await form(image(`${OWN}/a`));
     expect(asked).toEqual([]);
   });
 

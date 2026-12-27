@@ -602,6 +602,7 @@ msgstr "Denkt nach"
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/TextPreview.tsx
 #: src/views/ResourceRow.tsx
 msgid "Loading..."
@@ -19436,3 +19437,8 @@ msgstr "In diesem Ordner sind auch Drives, die eine neuere Version von Atomic ge
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
 msgstr "<0/> Das letzte Backup hat nicht geklappt, deshalb können deine neuesten Änderungen in diesem Ordner fehlen. Atomic versucht es weiter."
+
+#: src/chunks/RTE/ImagePicker.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
+msgid "This file is on another server"
+msgstr "Diese Datei liegt auf einem anderen Server"

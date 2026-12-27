@@ -602,6 +602,7 @@ msgstr "Berpikir"
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/TextPreview.tsx
 #: src/views/ResourceRow.tsx
 msgid "Loading..."
@@ -19419,3 +19420,8 @@ msgstr "Folder ini juga berisi drive yang dicadangkan oleh versi Atomic yang leb
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
 msgstr "<0/> Pencadangan terakhir gagal, jadi perubahan terbaru Anda mungkin belum ada di folder ini. Atomic terus mencoba."
+
+#: src/chunks/RTE/ImagePicker.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
+msgid "This file is on another server"
+msgstr "File ini ada di server lain"

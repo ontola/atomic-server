@@ -1,6 +1,8 @@
 // @wc-ignore-file
 import {
+  BLOB,
   blobSubjectFromDownloadUrl,
+  CHUNKS,
   core,
   Datatype,
   datatypeFromUrl,
@@ -18,10 +20,9 @@ import { withConstraint } from '@tomic/resource-ui/helpers/withConstraint';
 import type { AppReads } from '@chunks/AppPage/appReads';
 
 /** Asks before another server is contacted, and throws when that is refused. */
-export type Contacts = Pick<AppReads, 'reach' | 'reachLoad'>;
+export type Contacts = Pick<AppReads, 'reach' | 'reachLoad' | 'mayLoad'>;
 
 const DRIVE = 'https://atomicdata.dev/properties/drive';
-const BLOB = 'https://atomicdata.dev/properties/blob';
 /** As far up as `Resource.canWrite` goes. */
 const MAX_DEPTH = 64;
 
@@ -122,8 +123,8 @@ export async function reachFields(
 
   for (const file of await lookUp(store, contacts, files)) {
     const [address] = textsOf([file?.get(server.properties.downloadUrl)]);
-    const [blob] = textsOf([file?.get(BLOB)]);
-    if (address) await contacts.reachLoad(address, blob);
+    if (address)
+      await contacts.reachLoad(address, file?.get(BLOB), file?.get(CHUNKS));
   }
 
   for (const image of images)

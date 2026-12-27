@@ -3642,7 +3642,10 @@ also for host UI, taking it back (also when the tables cannot be loaded), and on
 question at a time when an app needs a server, a table and a page at once.
 `formContacts.test.ts` checks what the host's form for a row looks up (columns, their classes and
 options, relations, files, images in Markdown), and `markdownImages.test.ts` that the images it
-asks for are those the editor shows. `app-read-access.spec.ts` opens such a form in the browser.
+asks for are those the editor shows. `filePreviews.test.tsx` has the files to choose from, in
+`store.ui.pickFile` and in such a form: no preview from a server that is not allowed.
+`ImagePicker.test.tsx` has the same for a picture in the editor. `app-read-access.spec.ts` opens
+the form and the file picker in the browser.
 Not covered: a class or column that changes while the form is open.
 `tableQuestions.test.ts` checks that a refused write looks nothing up on another server. `hostStore.test.ts` has the file import.
 `pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the

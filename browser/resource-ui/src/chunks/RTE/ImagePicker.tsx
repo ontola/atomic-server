@@ -25,6 +25,7 @@ import {
   FilePickerButton,
 } from '../../components/forms/FilePicker/FilePickerButton.js';
 import { imageMimeTypes } from '../../helpers/filetypes.js';
+import { useMayLoadFile } from '../../views/File/MayLoadFileContext.js';
 import { useHTMLFormFieldValidation } from '../../helpers/useHTMLFormFieldValidation.js';
 import { transition } from '@tomic/ui/helpers/transition';
 import { BsTextIndentLeft, BsTextIndentRight, BsJustify } from 'react-icons/bs';
@@ -89,10 +90,9 @@ const MarkdownEditorImage = ({
   // An uploaded image's `src` is its content-addressed download URL. Show the
   // local copy of those bytes when there is one: in a browser-only drive it
   // is the only copy, and no server can answer that URL.
-  const displaySrc = useBlobObjectUrl(
-    src ? blobSubjectFromDownloadUrl(src) : undefined,
-    src,
-  );
+  const blob = src ? blobSubjectFromDownloadUrl(src) : undefined;
+  const displaySrc = useBlobObjectUrl(blob, src);
+  const mayLoad = useMayLoadFile(src, blob);
   // Keyed by the src that failed, so a new src gets its own attempt.
   const [failedSrc, setFailedSrc] = useState<string>();
   const imageError = !!displaySrc && failedSrc === displaySrc;
@@ -154,7 +154,17 @@ const MarkdownEditorImage = ({
     );
   }
 
-  if (src && !displaySrc) {
+  if (mayLoad === false) {
+    return (
+      <NodeViewWrapper>
+        <ImageError selected={selected}>
+          This file is on another server
+        </ImageError>
+      </NodeViewWrapper>
+    );
+  }
+
+  if (src && (!displaySrc || !mayLoad)) {
     // Still looking for a local copy. Rendering the URL meanwhile would ask a
     // server that may never have had the bytes, and flash the error state.
     return <NodeViewWrapper />;
