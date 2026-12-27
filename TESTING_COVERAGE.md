@@ -2484,14 +2484,15 @@ Release is fetched again, and nothing tests that refetch.
 - Rust, `lib/src/host/folder_backup_tests.rs`, real databases and a real folder:
   two drives with nested resources, a file and a chunked file restored with only
   the folder and the secret; an unchanged pass writes nothing; the size of a
-  delta; deletions, also after the folder went back to an older copy; an emptied
+  delta; a chunked file that is here only as a whole, one that goes from a whole
+  to chunks with an edit, and the same bytes in both forms; deletions, also after the folder went back to an older copy; an emptied
   folder; an interrupted write; a wrong secret; pruning; missing bytes; a folder
   that is gone; two devices on one folder; the Cloud Vault's own lane state;
   the list of drives when the app made one at sign-in; a pass that fails before
   the first drive, kept over a restart; a drive that is too large, prepared again
   only after a change; a manifest from a newer version, never overwritten.
 - `server/tests/it/folder_backup.rs`: a hosted drive is brought to the device
-  with its file bytes before it is sealed, and what happens without its server.
+  with its file bytes before it is sealed, chunk by chunk or as a whole, and what happens without its server.
 - `desktop/src/folder_backup.rs`: which folders are refused.
 - Vitest: `FolderBackupSettings.test.tsx` and `folderBackup.test.ts`, with the
   desktop commands stubbed.

@@ -9,7 +9,9 @@ use atomic_lib::{
     host::folder_backup::{self, DriveReport, FolderState, Problem},
     identifiers,
     sync::replicate::merge_drive_with_host,
-    urls, Db, Storelike, Value,
+    urls,
+    values::SubResource,
+    Db, Storelike, Value,
 };
 
 use crate::common::{start_server_with_store, wait_for_server};
@@ -49,9 +51,6 @@ impl Hosted {
 
     /// Add to the drive on the server only, as its owner.
     async fn add_there(&self, class: &str, name: &str, bytes: Option<&[u8]>) -> String {
-        let node = self.host.get_default_agent().unwrap();
-        self.host
-            .set_default_agent(self.here.get_default_agent().unwrap());
         let mut props = Vec::new();
         if let Some(bytes) = bytes {
             let hash = blake3::hash(bytes);
@@ -62,6 +61,33 @@ impl Hosted {
                 (urls::BLOB, Value::AtomicUrl(blob.into())),
             ];
         }
+        self.create_there(class, name, props).await
+    }
+
+    /// The same for a file in chunks. The server gets the bytes of `stored`.
+    async fn add_chunks_there(&self, name: &str, chunks: &[&[u8]], stored: &[&[u8]]) {
+        for bytes in stored {
+            let hash = blake3::hash(bytes);
+            self.host.put_blob(hash.as_bytes(), bytes).await.unwrap();
+        }
+        let blob = |bytes: &[u8]| identifiers::blob_subject(&blake3::hash(bytes).to_hex());
+        let whole = chunks.concat();
+        let refs = chunks.iter().map(|chunk| SubResource::from(blob(chunk)));
+        let props = vec![
+            (
+                urls::INTERNAL_ID,
+                Value::String(blake3::hash(&whole).to_hex().to_string()),
+            ),
+            (urls::BLOB, Value::AtomicUrl(blob(&whole).into())),
+            (urls::CHUNKS, Value::ResourceArray(refs.collect())),
+        ];
+        self.create_there(urls::FILE, name, props).await;
+    }
+
+    async fn create_there(&self, class: &str, name: &str, props: Vec<(&str, Value)>) -> String {
+        let node = self.host.get_default_agent().unwrap();
+        self.host
+            .set_default_agent(self.here.get_default_agent().unwrap());
         let subject = self
             .host
             .create_resource(class, &self.drive, name, Some(props))
@@ -121,6 +147,15 @@ async fn a_hosted_drive_is_backed_up_as_the_server_has_it() {
         .await
         .unwrap();
 
+    // The server has the chunks of one, and of the other only the whole.
+    let cut: [&[u8]; 2] = [b"cut one, ", b"cut two"];
+    hosted.add_chunks_there("cut.mp4", &cut, &cut).await;
+    let halves: [&[u8]; 2] = [b"half one, ", b"half two"];
+    let whole = halves.concat();
+    hosted
+        .add_chunks_there("whole.mp4", &halves, &[&whole])
+        .await;
+
     let report = hosted.back_up(&hosted.origin()).await;
     assert!(report.is_complete(), "{report:?}");
     assert_eq!(name(&hosted.host, &only_here), None);
@@ -133,9 +168,11 @@ async fn a_hosted_drive_is_backed_up_as_the_server_has_it() {
     ] {
         assert_eq!(name(&fresh, subject).as_deref(), Some(expected));
     }
-    let hash = blake3::hash(PLAN);
-    let bytes = fresh.get_blob(hash.as_bytes()).await.unwrap();
-    assert_eq!(bytes.as_deref(), Some(PLAN));
+    for expected in [PLAN, cut[0], cut[1], &whole] {
+        let hash = blake3::hash(expected);
+        let bytes = fresh.get_blob(hash.as_bytes()).await.unwrap();
+        assert_eq!(bytes.as_deref(), Some(expected));
+    }
 }
 
 #[tokio::test]

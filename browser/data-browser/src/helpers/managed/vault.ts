@@ -315,8 +315,11 @@ export type VaultCheckpoint = {
  * different ones.
  */
 export type VaultBlobDb = {
-  vaultFileHashes(driveSubject: string): Promise<string[]> | string[];
-  /** Those of them that are stored in chunks, with the hashes of the chunks. */
+  /**
+   * Every file the drive references, by its hash in lower-case hex, with the
+   * hashes of the chunks it is cut into. None for a file that is one blob.
+   * Reads the whole drive.
+   */
   vaultFileChunks(
     driveSubject: string,
   ): Promise<Map<string, string[]>> | Map<string, string[]>;
@@ -1811,7 +1814,7 @@ export async function backupBlobs(
   const { db } = args;
 
   if (
-    !db.vaultFileHashes ||
+    !db.vaultFileChunks ||
     !db.vaultBlobOpen ||
     !db.vaultBlobChunk ||
     !db.vaultBlobClose
@@ -2711,7 +2714,7 @@ export async function restoreDriveBlobs({
   beforeImport?: () => void | Promise<void>;
 }): Promise<BlobRestoreOutcome | undefined> {
   if (
-    !givenDb.vaultFileHashes ||
+    !givenDb.vaultFileChunks ||
     !givenDb.vaultBlobPresent ||
     !givenDb.vaultBlobRestore
   ) {
@@ -2777,16 +2780,6 @@ export async function restoreDriveBlobs({
       );
       await beforeImport?.();
 
-      if (onlyReferenced) {
-        const referenced = await driveFiles(db, driveSubject);
-
-        for (const file of absent.keys()) {
-          if (!referenced.has(file)) absent.delete(file);
-        }
-
-        wanted = blobsOf(absent);
-      }
-
       const result = await db.vaultBlobRestore(driveKey, keyEpoch, id, bodies, [
         ...wanted,
       ]);
@@ -2819,6 +2812,17 @@ export async function restoreDriveBlobs({
 
   try {
     for (const batch of batchBlobGroups(groups, wanted.size)) {
+      // Reads the whole drive, so once per batch.
+      if (onlyReferenced) {
+        const referenced = await driveFiles(db, driveSubject);
+
+        for (const file of absent.keys()) {
+          if (!referenced.has(file)) absent.delete(file);
+        }
+
+        wanted = blobsOf(absent);
+      }
+
       if (wanted.size === 0) break;
 
       // Settled, not `all`: none may still be storing after this returns.

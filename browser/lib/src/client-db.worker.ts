@@ -321,7 +321,6 @@ export interface ClientDbRpc {
   ];
   // File bytes (`planning/vault-file-blobs.md`): hashing, chunking, sealing
   // and opening are Rust; the main thread only moves sealed chunks.
-  vaultFileHashes: [{ driveSubject: string }, string[]];
   vaultFileChunks: [{ driveSubject: string }, Map<string, string[]>];
   vaultBlobPresent: [{ hash: string }, boolean];
   vaultBlobOpen: [
@@ -697,7 +696,6 @@ const handlers: Handlers = {
     db!.vaultCommitSegment(m.drivePseudonym, m.devicePubkey, m.segment);
     flushNow();
   },
-  vaultFileHashes: m => db!.vaultFileHashes(m.driveSubject),
   vaultFileChunks: m => db!.vaultFileChunks(m.driveSubject),
   vaultBlobPresent: m => db!.vaultBlobPresent(m.hash),
   vaultBlobOpen: m => db!.vaultBlobOpen(m.hash, m.key, m.keyEpoch),

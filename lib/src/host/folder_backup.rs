@@ -46,10 +46,10 @@ use crate::vault::{
     secret_envelope::{SecretEnvelope, Unlock},
     store::{write_whole, FilesystemVaultStore, VaultObjectStore},
     sync::{
-        blob_chunks, blob_id_hex, commit_lane_state, drive_files, drive_versions,
+        blob_chunks, blob_id_hex, blobs_to_store, commit_lane_state, drive_files, drive_versions,
         export_vault_segment_split, import_vault_objects_into, open_blob, plan_pull, read_claims,
         read_lane_state, read_verified_blob, seal_blob_chunk, CheckpointPolicy, Claims, DriveFile,
-        SegmentKind, BLOB_SEAL_OVERHEAD,
+        FileChunks, MissingFiles, SegmentKind, BLOB_SEAL_OVERHEAD,
     },
 };
 use crate::{
@@ -1009,19 +1009,17 @@ impl<'a> Vault<'a> {
 
     async fn prune_files(&mut self, before: u64, newest: u64) -> AtomicResult<()> {
         let mut used = HashSet::new();
-        for file in drive_files(self.store, &self.drive).await {
-            for blob in file.blobs() {
-                if is_empty_file(blob) {
-                    continue;
-                }
-                // One the folder may have under a name this device cannot tell.
-                let Some(stored) = self.known.files.get(blob) else {
-                    return Ok(());
-                };
-                used.insert(stored.id.clone());
-            }
-        }
         let stored = self.stored_files()?;
+        for file in drive_files(self.store, &self.drive).await {
+            // The folder may have it under a name this device cannot tell.
+            if file.blobs().next().is_some() && !file.is_held(|blob| self.is_stored(&stored, blob))
+            {
+                return Ok(());
+            }
+            // As a whole, in chunks, or both: whatever there is stays.
+            let ids = file.blobs().filter_map(|blob| self.known.files.get(blob));
+            used.extend(ids.map(|stored| stored.id.clone()));
+        }
         self.known
             .unused
             .retain(|id, _| stored.contains_key(id) && !used.contains(id));
@@ -1060,37 +1058,75 @@ impl<'a> Vault<'a> {
     /// Says which files are still missing.
     async fn write_files(&mut self, host: Option<&str>) -> AtomicResult<Option<Problem>> {
         let files = drive_files(self.store, &self.drive).await;
+        let by_hash = by_hash(&files);
         let mut stored = self.stored_files()?;
-        let mut missing = BTreeSet::new();
-        for blob in files.iter().flat_map(|file| file.blobs()) {
-            if !is_empty_file(blob)
-                && !self.is_stored(&stored, blob)
-                && !self.write_file(&mut stored, blob).await?
-            {
-                missing.insert(blob.clone());
+        let blobs = blobs_to_store(self.store, &by_hash, |blob| self.is_stored(&stored, blob));
+        for blob in blobs.await? {
+            if !self.is_stored(&stored, &blob) {
+                self.write_file(&mut stored, &blob).await?;
             }
         }
+        let mut missing = MissingFiles::without(by_hash, |blob| self.is_stored(&stored, blob));
         if !missing.is_empty() {
             self.find_in_folder(&stored, &mut missing).await?;
         }
-        for blob in missing.clone() {
-            let Some(host) = host else { break };
-            let hash = blake3::Hash::from_hex(&blob).map_err(|e| e.to_string())?;
-            match crate::client::fetch_file(host, &hash).await {
-                Ok(bytes) => {
-                    self.store.put_blob(hash.as_bytes(), &bytes).await?;
-                    if self.write_file(&mut stored, &blob).await? {
-                        missing.remove(&blob);
-                    }
-                }
-                Err(e) => tracing::warn!("[backup] {e}"),
-            }
+        if let Some(host) = host {
+            self.fetch_files(host, &mut stored, &mut missing).await?;
         }
         self.remember()?;
-        Ok(missing_files(&files, &missing))
+        Ok(missing_files(&files, |blob| self.is_stored(&stored, blob)))
+    }
+
+    /// Take the `missing` files from the drive's server, in chunks where they
+    /// have those. The whole is asked for when a chunk is not there.
+    async fn fetch_files(
+        &mut self,
+        host: &str,
+        stored: &mut BTreeMap<String, BTreeMap<u32, u64>>,
+        missing: &mut MissingFiles,
+    ) -> AtomicResult<()> {
+        for file in missing.files().cloned().collect::<Vec<_>>() {
+            let mut blobs: Vec<String> = missing
+                .chunks_of(&file)
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect();
+            let mut in_chunks = !blobs.is_empty();
+            blobs.push(file.clone());
+            for blob in blobs {
+                if missing.chunks_of(&file).is_none() {
+                    break;
+                }
+                if !in_chunks && blob != file {
+                    continue;
+                }
+                let hash = blake3::Hash::from_hex(&blob).map_err(|e| e.to_string())?;
+                let fetched = match crate::client::fetch_file(host, &hash).await {
+                    Ok(bytes) => {
+                        self.store.put_blob(hash.as_bytes(), &bytes).await?;
+                        self.write_file(stored, &blob).await?
+                    }
+                    Err(e) => {
+                        tracing::warn!("[backup] {e}");
+                        false
+                    }
+                };
+                if fetched {
+                    missing.arrived(&blob);
+                } else {
+                    in_chunks = false;
+                }
+            }
+        }
+        Ok(())
     }
 
     fn is_stored(&self, stored: &BTreeMap<String, BTreeMap<u32, u64>>, blob: &str) -> bool {
+        // Complete without a stored copy.
+        if is_empty_file(blob) {
+            return true;
+        }
         self.known.files.get(blob).is_some_and(|file| {
             let chunks = stored.get(&file.id);
             blob_chunks(file.size).is_some_and(|wanted| {
@@ -1135,21 +1171,22 @@ impl<'a> Vault<'a> {
         Ok(true)
     }
 
-    /// Take the files in `wanted` that are in the folder to this device. What
-    /// a file there is can only be told by opening it, so remember that.
-    /// Returns how many it took and how many did not open.
+    /// Take the `missing` files that are in the folder to this device. What a
+    /// file there is can only be told by opening it, so remember that. Returns
+    /// how many are complete now.
     async fn find_in_folder(
         &mut self,
         stored: &BTreeMap<String, BTreeMap<u32, u64>>,
-        wanted: &mut BTreeSet<String>,
-    ) -> AtomicResult<(usize, usize)> {
+        missing: &mut MissingFiles,
+    ) -> AtomicResult<usize> {
+        let mut wanted = missing.blobs_of(missing.files());
         let recognized: BTreeMap<String, String> = self
             .known
             .files
             .iter()
             .map(|(hash, file)| (file.id.clone(), hash.clone()))
             .collect();
-        let (mut taken, mut damaged) = (0, 0);
+        let mut taken = 0;
         for (id, chunks) in stored {
             if wanted.is_empty() {
                 break;
@@ -1173,14 +1210,13 @@ impl<'a> Vault<'a> {
             let sealed: Vec<&[u8]> = sealed.iter().map(Vec::as_slice).collect();
             // Checks the bytes against the id, so also that none are absent.
             let Ok((bytes, hash)) = open_blob(&self.key, id, &sealed) else {
-                damaged += 1;
                 continue;
             };
             let size = bytes.len() as u64;
-            if wanted.remove(&hash) {
+            if wanted.contains(&hash) {
                 let key = blake3::Hash::from_hex(&hash).map_err(|e| e.to_string())?;
                 self.store.put_blob(key.as_bytes(), &bytes).await?;
-                taken += 1;
+                taken += missing.take(&hash, &mut wanted).len();
             }
             self.known.files.insert(
                 hash,
@@ -1190,7 +1226,7 @@ impl<'a> Vault<'a> {
                 },
             );
         }
-        Ok((taken, damaged))
+        Ok(taken)
     }
 }
 
@@ -1385,14 +1421,41 @@ fn is_empty_file(blob: &str) -> bool {
     blake3::Hash::from_hex(blob).is_ok_and(|hash| hash == blake3::hash(b""))
 }
 
-/// The files that need one of the `missing` blobs, and those that do not say
+/// `files` by the hash of the whole. When two hold the same bytes and are not
+/// cut alike, the whole and the chunks are listed apart, so that each finds its
+/// own. So are the chunks of a file that does not say what the whole is.
+fn by_hash(files: &[DriveFile]) -> FileChunks {
+    let mut found = FileChunks::new();
+    let mut apart = BTreeSet::new();
+    for file in files {
+        let chunks: BTreeSet<String> = file.chunks.iter().cloned().collect();
+        let Some(whole) = &file.whole else {
+            apart.extend(chunks);
+            continue;
+        };
+        match found.get_mut(whole) {
+            None => {
+                found.insert(whole.clone(), chunks);
+            }
+            Some(known) if *known == chunks => {}
+            Some(known) => {
+                apart.append(known);
+                apart.extend(chunks);
+            }
+        }
+    }
+    for chunk in apart {
+        found.entry(chunk).or_default();
+    }
+    found
+}
+
+/// The files of which `has` does not know all bytes, and those that do not say
 /// which bytes they have.
-fn missing_files(files: &[DriveFile], missing: &BTreeSet<String>) -> Option<Problem> {
+fn missing_files(files: &[DriveFile], has: impl Fn(&str) -> bool) -> Option<Problem> {
     let mut names: Vec<String> = files
         .iter()
-        .filter(|file| {
-            file.blobs().is_empty() || file.blobs().iter().any(|blob| missing.contains(blob))
-        })
+        .filter(|file| !file.is_held(&has))
         .map(|file| file.name.clone())
         .collect();
     if names.is_empty() {
@@ -1624,19 +1687,24 @@ async fn restore_drive(
     }
 
     let files = drive_files(store, &vault.drive).await;
-    let mut missing = BTreeSet::new();
-    for blob in files.iter().flat_map(|file| file.blobs()) {
-        let hash = blake3::Hash::from_hex(blob).map_err(|e| e.to_string())?;
-        if is_empty_file(blob) {
-            store.put_blob(hash.as_bytes(), b"").await?;
-        } else if !store.has_blob(hash.as_bytes()).await? {
-            missing.insert(blob.clone());
-        }
+    if files
+        .iter()
+        .any(|file| file.blobs().any(|b| is_empty_file(b)))
+    {
+        store.put_blob(blake3::hash(b"").as_bytes(), b"").await?;
     }
-    let (taken, _) = vault
+    let mut missing = MissingFiles::among(store, by_hash(&files)).await?;
+    let taken = vault
         .find_in_folder(&vault.stored_files()?, &mut missing)
         .await?;
-    problems.extend(missing_files(&files, &missing));
+    let mut here = HashSet::new();
+    for blob in files.iter().flat_map(|file| file.blobs()) {
+        let hash = blake3::Hash::from_hex(blob).map_err(|e| e.to_string())?;
+        if store.has_blob(hash.as_bytes()).await? {
+            here.insert(blob.as_str());
+        }
+    }
+    problems.extend(missing_files(&files, |blob| here.contains(blob)));
     // Otherwise the next backup starts over, with everything this device has.
     if lane.is_some() && as_left {
         vault.known.seen = listing.objects;

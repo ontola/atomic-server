@@ -756,6 +756,137 @@ async fn a_file_that_is_nowhere_is_reported() {
     );
 }
 
+async fn forget(store: &Db, bytes: &[u8]) {
+    let hash = blake3::hash(bytes);
+    store.kv.remove(Tree::Blobs, hash.as_bytes()).unwrap();
+}
+
+/// Edit until the folder no longer needs what is unused now.
+async fn prune(setup: &Setup, subject: &str) {
+    let vault = setup.vault(&setup.drives[1]);
+    let checkpoints = || names_in(&vault.join("checkpoints"));
+    let last = checkpoints().last().cloned();
+    for edit in 0.. {
+        assert!(edit < 500);
+        rename(setup, subject, &format!("Edit {edit}")).await;
+        setup.back_up_all().await;
+        // Past the newest checkpoint of now, and the one that notices.
+        if checkpoints().len() > 1 && checkpoints().iter().all(|n| Some(n) > last.as_ref()) {
+            return;
+        }
+    }
+}
+
+/// A restore writes a file in chunks as one blob when the backup has that.
+#[tokio::test]
+async fn a_file_in_chunks_that_is_here_as_a_whole_is_backed_up_and_restored() {
+    let setup = Setup::new().await;
+    let work = &setup.drives[1];
+    let subject = note(&setup, work, "First").await;
+    let chunks: [&[u8]; 2] = [b"first chunk ", b"second chunk"];
+    let whole = chunks.concat();
+    file(&setup, work, "movie.mp4", &chunks).await;
+    setup
+        .put_blob(blake3::hash(&whole).as_bytes(), &whole)
+        .await
+        .unwrap();
+    // One chunk is not enough.
+    forget(&setup, chunks[1]).await;
+    assert!(setup.back_up_all().await > 0);
+    assert_eq!(setup.back_up_all().await, 0);
+
+    let (fresh, restored) = restore_elsewhere(&setup, setup.dir.path()).await;
+    let of_work = restored.iter().find(|d| same_drive(&d.subject, work));
+    assert_eq!(of_work.unwrap().problems, []);
+    assert_eq!(of_work.unwrap().files, 1);
+    assert_eq!(blob(&fresh, &whole).await, Some(whole.clone()));
+
+    // The folder has the only copy that is left, and keeps it.
+    forget(&setup, &whole).await;
+    prune(&setup, &subject).await;
+    let blobs = setup.vault(work).join("blobs");
+    assert_eq!(names_in(&blobs).len(), 1);
+    assert_eq!(blob(&setup.restored().await, &whole).await, Some(whole));
+
+    // The same bytes in chunks add nothing.
+    for chunk in chunks {
+        let hash = blake3::hash(chunk);
+        setup.put_blob(hash.as_bytes(), chunk).await.unwrap();
+    }
+    setup.back_up_all().await;
+    assert_eq!(names_in(&blobs).len(), 1);
+}
+
+#[tokio::test]
+async fn an_edit_moves_a_file_in_the_folder_from_a_whole_to_chunks() {
+    let setup = Setup::new().await;
+    let work = &setup.drives[1];
+    let subject = note(&setup, work, "First").await;
+    let old: &[u8] = b"first chunk second chunk";
+    let hash = file(&setup, work, "movie.mp4", &[old]).await;
+    setup.back_up_all().await;
+    let blobs = setup.vault(work).join("blobs");
+    assert_eq!(names_in(&blobs).len(), 1);
+
+    // What the virtual drive does with an edit: other bytes, now in chunks.
+    let chunks: [&[u8]; 2] = [b"first chunk ", b"other chunk"];
+    let query = crate::storelike::Query::new_prop_val(urls::INTERNAL_ID, &hash);
+    let found = setup.query(&query).await.unwrap().subjects.remove(0);
+    let made = file(&setup, &setup.drives[0], "example", &chunks).await;
+    let query = crate::storelike::Query::new_prop_val(urls::INTERNAL_ID, &made);
+    let example = setup.query(&query).await.unwrap().subjects.remove(0);
+    let example = setup.get_resource(&example).await.unwrap();
+    let mut edited = setup.get_resource(&found).await.unwrap();
+    for property in [urls::INTERNAL_ID, urls::BLOB, urls::CHUNKS] {
+        let value = example.get(property).unwrap().clone();
+        edited.set_unsafe(property.into(), value).unwrap();
+    }
+    let link = Value::String("https://example.com/movie.mp4".into());
+    edited.set_unsafe(urls::DOWNLOAD_URL.into(), link).unwrap();
+    edited.save_locally(&*setup).await.unwrap();
+    setup.back_up_all().await;
+    // The backup before the edit can still be restored.
+    assert_eq!(names_in(&blobs).len(), 3);
+    for chunk in chunks {
+        assert_eq!(
+            blob(&setup.restored().await, chunk).await.as_deref(),
+            Some(chunk)
+        );
+    }
+
+    prune(&setup, &subject).await;
+    assert_eq!(names_in(&blobs).len(), 2, "the old whole is gone");
+    let fresh = setup.restored().await;
+    for chunk in chunks {
+        assert_eq!(blob(&fresh, chunk).await.as_deref(), Some(chunk));
+    }
+}
+
+/// Two resources with the same bytes, and only one says that they are cut.
+#[tokio::test]
+async fn the_same_bytes_as_a_whole_and_in_chunks_are_told_apart() {
+    let setup = Setup::new().await;
+    let work = &setup.drives[1];
+    let chunks: [&[u8]; 2] = [b"first chunk ", b"second chunk"];
+    let whole = chunks.concat();
+    file(&setup, work, "whole.mp4", &[&whole]).await;
+    file(&setup, work, "cut.mp4", &chunks).await;
+    forget(&setup, &whole).await;
+
+    let missing = Problem::FilesMissing {
+        count: 1,
+        names: vec!["whole.mp4".into()],
+    };
+    let report = setup.back_up().await.remove(1);
+    assert_eq!(report.problems, std::slice::from_ref(&missing));
+    let (fresh, restored) = restore_elsewhere(&setup, setup.dir.path()).await;
+    let of_work = restored.iter().find(|d| same_drive(&d.subject, work));
+    assert_eq!(of_work.unwrap().problems, [missing]);
+    for chunk in chunks {
+        assert_eq!(blob(&fresh, chunk).await.as_deref(), Some(chunk));
+    }
+}
+
 #[tokio::test]
 async fn a_file_cut_short_in_the_folder_is_written_again() {
     let setup = Setup::new().await;

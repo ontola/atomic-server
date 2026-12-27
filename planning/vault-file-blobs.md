@@ -28,9 +28,13 @@ end-to-end encryption as the rest of the vault.
     chunks next to it: `drive_file_chunks` in Rust, `vaultFileChunks` over
     WASM and Tauri, `VaultFiles` in `helpers/managed/vaultFiles.ts`. What a
     person reads counts those files, never the blobs.
+    A file that is one blob is in there with an empty list. Each call reads the
+    whole drive, so a repair makes one per batch of downloads.
   - A file in chunks can also be here, or in the vault, as one blob: from
     before it was cut, say. A backup sends the whole when that is all a device
-    has, and a restore takes either. So every reader of `chunks` falls back to
+    has, and a restore takes either. The backup folder does the same, writes
+    nothing for a file it has complete in one form, and removes neither form
+    while the drive refers to the file. So every reader of `chunks` falls back to
     the whole (`read_blob` in `desktop/src/vfs.rs`, `localFileBytes` in
     `@tomic/lib`).
   - Not the same cut as `blob_chunks`, which splits any vault file into
@@ -56,7 +60,7 @@ end-to-end encryption as the rest of the vault.
   multi-chunk file, same file twice in one vault uploads one blob, two vaults
   with identical bytes have unrelated ids and independent restores, missing and
   corrupt files are counted, chunk swap/reorder/short/wrong-key fail.
-- WASM `ClientDb`: `vaultFileHashes`, `vaultFileChunks`, `vaultBlobPresent`, `vaultBlobOpen(hash,
+- WASM `ClientDb`: `vaultFileChunks`, `vaultBlobPresent`, `vaultBlobOpen(hash,
   key, epoch)` (verifies the bytes against their hash, derives the id, returns
   the plan with sealed sizes), `vaultBlobChunk` (returns the sealed chunk),
   `vaultBlobClose`, `vaultBlobRestore(key, epoch, id, sealedChunks, wanted)`.
