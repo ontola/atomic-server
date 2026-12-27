@@ -892,7 +892,7 @@ async fn a_pull_reports_a_recreated_subject_as_replaced() {
         .await
         .contains("Only in the deleted note"));
 
-    a.remove_resource(note).await.expect("delete");
+    a.remove_resource(note, None).await.expect("delete");
     let deletion = export(&a, drive, &key, 2, true).await;
     let again = AtomicLoroDoc::new();
     again
