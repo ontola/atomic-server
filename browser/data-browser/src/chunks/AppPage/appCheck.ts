@@ -4,9 +4,14 @@ import { isEvalRefusal, NO_EVAL } from '@helpers/evalRefusal';
 import { CHECK_NO_DATA_MESSAGE, newCheckHost } from './checkBridge';
 import type { CheckedApp } from './checkBridge';
 import { brief } from './appTrySteps.js';
-import type { CheckHost } from './checkAnswers.js';
+import {
+  isAboutExample,
+  type CheckHost,
+  type SeenRows,
+} from './checkAnswers.js';
 import type { HostRequest } from './hostStore';
 import CHECK_CLOCK_SOURCE from './checkClock.js?raw';
+import CHECK_FORM_SOURCE from './checkForm.js?raw';
 import CHECK_DRIVER_SOURCE from './checkDriver.js?raw';
 import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
 
@@ -14,9 +19,12 @@ import VIEW_CLIENT_SOURCE from './viewClient.js?raw';
  *  a row the app is opened. */
 export const checkClient = ({
   opening = 1,
+  fillsInForms = false,
 }: FrameCheck) => `${VIEW_CLIENT_SOURCE}
 ${CHECK_CLOCK_SOURCE}
 ${CHECK_DRIVER_SOURCE}
+${CHECK_FORM_SOURCE}
+drawForm = checkForm({ send, fillsIn: ${fillsInForms} });
 driveCheck({
   listen: listener => hostListeners.add(listener),
   post,
@@ -55,11 +63,19 @@ export type AppVerdict = (
 ) & {
   /** Tables whose rows were made up for this check. */
   madeUp?: string[];
+  /** Tables it wrote to that the person is asked about first. */
+  asksFor?: string[];
+  /** What went wrong when it was opened with made-up rows in its own tables. */
+  withRows?: string;
+  /** What it was seen doing with the rows of its tables. */
+  seen?: SeenRows[];
 };
 
 /** Runs an app instead of a person: hears all that its frame says. */
 export interface FrameCheck {
   opening?: number;
+  /** Saves an example in each form of the host, instead of showing the form. */
+  fillsInForms?: boolean;
   /** It never got as far as running, or threw while opening. */
   failed(message: string, stack?: string): void;
   /** `session` answers in the wire format of `data`. */
@@ -81,6 +97,16 @@ export abstract class CheckedFrame implements FrameCheck {
       // After the answer to the write that did it.
       setTimeout(() => this.requests?.post({ __atomicChanged: subject })),
     );
+  }
+
+  /** The tables of the person it changed, had it been for real. */
+  public changes(): string[] {
+    return this.host.changes();
+  }
+
+  /** Whether it looks for rows of its own. */
+  public usesOwn(): boolean {
+    return this.host.usesOwn();
   }
 
   public abstract failed(message: string, stack?: string): void;
@@ -155,6 +181,7 @@ interface AppUse {
 
 /** One check of one app, which comes to a verdict. */
 export class AppCheck extends CheckedFrame {
+  public readonly fillsInForms = true;
   private timer: ReturnType<typeof setTimeout>;
   private children: number | undefined;
   private pressing: string | undefined;
@@ -265,8 +292,50 @@ export class AppCheck extends CheckedFrame {
   private finish(verdict: AppVerdict): void {
     clearTimeout(this.timer);
     const madeUp = this.host.madeUp();
-    this.settle(madeUp.length ? { ...verdict, madeUp } : verdict);
+    const asksFor = this.host.asksFor();
+    this.settle({
+      ...verdict,
+      ...(madeUp.length ? { madeUp } : {}),
+      seen: this.host.seen(),
+      ...(asksFor.length ? { asksFor } : {}),
+    });
   }
+}
+
+/**
+ * Checks an app twice when it has rows of its own: empty, as it is now, and with
+ * made-up rows in its tables. An app that only fails with rows opens today and
+ * not tomorrow. The verdict is that of the first: a made-up value may be one the
+ * app never writes.
+ */
+export async function checkEmptyAndFilled(
+  known: CheckedApp,
+  show: (check: FrameCheck) => void,
+): Promise<{ verdict: AppVerdict; changes: string[] }> {
+  const run = async (what: CheckedApp) => {
+    let check!: AppCheck;
+    const verdict = await new Promise<AppVerdict>(resolve => {
+      check = new AppCheck(what, resolve);
+      show(check);
+    });
+
+    return { check, verdict };
+  };
+
+  const { check, verdict } = await run(known);
+  const changes = check.changes();
+  if (verdict.verdict !== 'renders' || !check.usesOwn())
+    return { verdict, changes };
+
+  const { verdict: filled } = await run({ ...known, filled: true });
+
+  return {
+    verdict:
+      filled.verdict === 'broken' && !isAboutExample(filled.message)
+        ? { ...verdict, withRows: filled.message }
+        : verdict,
+    changes,
+  };
 }
 
 /** What an app that did not open means: broken, unless the check is to blame. */

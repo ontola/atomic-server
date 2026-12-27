@@ -9,12 +9,20 @@ import {
 } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ThemeProvider } from 'styled-components';
-import { core, Resource, server, Store, StoreContext } from '@tomic/react';
+import {
+  core,
+  dataBrowser,
+  Resource,
+  server,
+  Store,
+  StoreContext,
+} from '@tomic/react';
 import type { FrameSession } from '@helpers/extensions/FrameBridge';
 import { DialogGlobalContextProvider } from '@tomic/ui/components/Dialog/DialogGlobalContextProvider';
 import { buildTheme } from '../../styling';
 import { AppFrame } from './AppFrame';
-import { AppReadsDialog } from './AppReadsDialog';
+import { AppAccessDialog } from './AppAccessDialog';
+import * as access from './appTableAccess';
 
 type Handle = (message: unknown, session: FrameSession) => void;
 const bridge = vi.hoisted(() => ({ handle: undefined as Handle | undefined }));
@@ -84,6 +92,8 @@ beforeEach(() => {
     'fetch',
     vi.fn(async () => new Response('{}')),
   );
+  // Asks the server for the agent of the app.
+  vi.spyOn(access, 'tablesOfApp').mockResolvedValue([]);
   localStorage.clear();
   posted.length = 0;
   watched.clear();
@@ -175,11 +185,9 @@ it('tells of changes until the person takes the permission back', async () => {
   await change('Diary 2');
   await waitFor(() => expect(changes()).toBeGreaterThan(0));
 
-  view.rerender(page(<AppReadsDialog app={APP} onClosed={() => {}} />));
-  await press('Remove');
-  await waitFor(() =>
-    expect(text()).toContain('It can only read its own data.'),
-  );
+  view.rerender(page(<AppAccessDialog app={APP} onClosed={() => {}} />));
+  await press('Remove access');
+  await waitFor(() => expect(text()).toContain('Only its own data.'));
   const before = changes();
   await change('Diary 3');
   await waitFor(() => expect(watched.size).toBe(0));
@@ -188,6 +196,27 @@ it('tells of changes until the person takes the permission back', async () => {
   // The next request asks again, since taking it back was not a refusal.
   await request(2, 'get', NOTE);
   await waitFor(() => expect(text()).toContain('wants to read “Diary 3”'));
+});
+
+it('takes nothing away while it cannot tell which tables an app changes', async () => {
+  const view = await open();
+  await request(1, 'get', NOTE);
+  await press('Allow');
+  const tables = vi
+    .spyOn(access, 'tablesOfApp')
+    .mockRejectedValueOnce(new Error('No connection'))
+    .mockResolvedValue([]);
+  view.rerender(page(<AppAccessDialog app={APP} onClosed={() => {}} />));
+  await waitFor(() =>
+    expect(text()).toContain('Could not load what this app can change.'),
+  );
+  expect(text()).toContain('No connection');
+  expect(text()).not.toContain('Remove access');
+
+  await press('Try again');
+  await waitFor(() => expect(text()).toContain('Remove access'));
+  expect(text()).not.toContain('Could not load');
+  expect(tables).toHaveBeenCalledTimes(2);
 });
 
 it('asks before it contacts another server, also to open a page', async () => {
@@ -219,12 +248,49 @@ it('asks before it contacts another server, also to open a page', async () => {
     expect(fetched.mock.calls.flat()).toContain('https://other.example/c'),
   );
 
-  view.rerender(page(<AppReadsDialog app={APP} onClosed={() => {}} />));
-  await waitFor(() =>
-    expect(text()).toContain('You let it contact these servers:'),
-  );
-  await press('Remove');
+  // The servers are known when the tables are not, so they can be taken back.
+  vi.mocked(access.tablesOfApp).mockRejectedValue(new Error('No connection'));
+  view.rerender(page(<AppAccessDialog app={APP} onClosed={() => {}} />));
+  await waitFor(() => expect(text()).toContain('Could not load'));
+  expect(text()).toContain('You let it contact these servers:');
+  await press('Remove access');
   await waitFor(() =>
     expect(text()).not.toContain('You let it contact these servers:'),
   );
+});
+
+it('asks one thing at a time: about a server, a table and a page', async () => {
+  const PLANT = 'atomic:plant';
+  add(PLANT, { [parent]: DRIVE, [isA]: [core.classes.class] });
+  add('atomic:plants', {
+    [parent]: DRIVE,
+    [name]: 'Plants',
+    [isA]: [dataBrowser.classes.table],
+    [core.properties.classtype]: PLANT,
+  });
+  add('atomic:fern', { [parent]: 'atomic:plants', [isA]: [PLANT] });
+  await open();
+  const dialogs = () => [...document.querySelectorAll('dialog[open]')];
+  const asked: string[] = [];
+
+  await request(1, 'get', 'https://api.example.com/a');
+  await request(2, 'destroy', 'atomic:fern');
+  await request(3, 'get', NOTE);
+
+  for (let i = 0; i < 3; i++) {
+    await waitFor(() => expect(dialogs()).toHaveLength(1));
+    // Time for a second one to come, if it did not wait.
+    await act(() => new Promise(resolve => setTimeout(resolve, 100)));
+    expect(dialogs()).toHaveLength(1);
+    const said = dialogs()[0].textContent ?? '';
+    asked.push(said);
+    await press(said.includes('Deny') ? 'Deny' : 'OK');
+    await waitFor(() => expect(dialogs()[0]?.textContent).not.toBe(said));
+  }
+
+  const all = asked.join('\n');
+  expect(all).toContain('contact api.example.com?');
+  expect(all).toContain("Notes can't change Plants");
+  expect(all).toContain('wants to read “Diary”');
+  await waitFor(() => expect([1, 2, 3].map(reply)).not.toContain(undefined));
 });

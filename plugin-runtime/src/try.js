@@ -89,7 +89,12 @@ globalThis.__try = (function () {
     frame,
     words: known.words,
   });
-  steps.run().then(done => (report = done));
+  // What was not seen is only worth a line about an app that does the rest.
+  steps.run().then(({ seen, ...done }) => {
+    const notSeen =
+      done.tried === 'ok' && notSeenNote(neverSeen(seen), 'in this try', oneRowIn(seen));
+    report = notSeen ? { ...done, notSeen } : done;
+  });
 
   /** `verdict`: of `judge` in `check.js`. */
   function reasonOf(verdict, message) {
@@ -109,7 +114,7 @@ globalThis.__try = (function () {
     answered?.();
   }
 
-  const DISMISSED = ['menu', 'pickResource', 'pickFile', 'form'];
+  const DISMISSED = ['menu', 'pickResource', 'pickFile'];
 
   return {
     /** What a new page says goes here, until there is a newer one. */

@@ -1301,6 +1301,10 @@ msgid "Could not load the usage: {why}"
 msgstr "Der Verbrauch konnte nicht geladen werden: {why}"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Changed since, so not undone: {names}"
+msgstr "Seitdem geändert, daher nicht rückgängig gemacht: {names}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Could not keep the changes. Try again."
 msgstr "Die Änderungen konnten nicht behalten werden. Versuche es noch einmal."
 
@@ -1404,6 +1408,15 @@ msgid "AI assistant"
 msgstr "KI-Assistent"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Rückgängig"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Review"
+msgstr "Prüfen"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Attached file"
 msgstr "Angehängte Datei"
 
@@ -1490,15 +1503,6 @@ msgstr "Spracheingabe starten"
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "transcribing…"
 msgstr "wird transkribiert …"
-
-#: ../../atomic_chat/lib/src/chat_screen.dart
-msgid "Review"
-msgstr "Prüfen"
-
-#: ../../atomic_chat/lib/src/chat_screen.dart
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Undo"
-msgstr "Rückgängig"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Keep"
@@ -2807,6 +2811,18 @@ msgstr "Sprache suchen"
 #: ../../atomic_chat/lib/src/voice_settings.dart
 msgid "No languages available."
 msgstr "Keine Sprachen verfügbar."
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Added"
+msgstr "Hinzugefügt"
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Removed"
+msgstr "Entfernt"
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Changed {names}"
+msgstr "Geändert: {names}"
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"

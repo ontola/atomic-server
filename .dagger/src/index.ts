@@ -57,6 +57,7 @@ const SERVER_SHARED_FILES = [
   'browser/data-browser/src/chunks/AppPage/checkAnswers.js',
   'browser/data-browser/src/chunks/AppPage/checkDriver.js',
   'browser/data-browser/src/chunks/AppPage/appTrySteps.js',
+  'browser/data-browser/src/chunks/AppPage/checkForm.js',
   'browser/data-browser/src/chunks/AppPage/appGuide.md',
   'browser/data-browser/src/chunks/Website/websiteGuide.md',
   // Only its tests read this one.
@@ -1022,11 +1023,16 @@ export class AtomicServer {
     // appFrameDocument.test.ts checks the desktop CSP in `desktop/tauri.conf.json`
     // with a plain `readFileSync`, which resolves to `/desktop/` from
     // `/app/data-browser`; mount that one file so the test runs here too.
+    // frameHandles.test.ts runs the script of the desktop app's frames.
     const unitTests = this.testExec(
       prepared
         .withFile(
           '/desktop/tauri.conf.json',
           this.source.file('desktop/tauri.conf.json'),
+        )
+        .withFile(
+          '/desktop/src/frame_handles.js',
+          this.source.file('desktop/src/frame_handles.js'),
         )
         .withWorkdir('/app'),
       ['pnpm', 'run', 'test'],

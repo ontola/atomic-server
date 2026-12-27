@@ -4,6 +4,7 @@
 #[cfg(test)]
 mod tests;
 
+use super::error::AtomicError;
 use super::simple::state::{db, err};
 
 /// Readable text for the resource `subject` from the local store: title, class,
@@ -13,4 +14,17 @@ pub async fn read_resource_text(subject: String, max_chars: u32) -> Result<Strin
     atomic_lib::host::context::read_resource_text(db()?, &subject, max_chars as usize)
         .await
         .map_err(err)
+}
+
+impl super::resources::AtomicStore {
+    /// [`read_resource_text`] from this handle's store.
+    pub async fn read_resource_text(
+        &self,
+        subject: String,
+        max_chars: u32,
+    ) -> Result<String, AtomicError> {
+        atomic_lib::host::context::read_resource_text(&self.db, &subject, max_chars as usize)
+            .await
+            .map_err(AtomicError::from)
+    }
 }

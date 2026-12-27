@@ -9,6 +9,7 @@ import tablesSkillContent from './tables/SKILL.md?raw';
 import creatingTablesContent from './tables/references/creating-tables.md?raw';
 import tableFormulasContent from './table-formulas/SKILL.md?raw';
 import skillCreationContent from './skill-creation/SKILL.md?raw';
+import pluginsSkillContent from './plugins/SKILL.md?raw';
 import ontologiesSkillContent from './ontologies/SKILL.md?raw';
 
 import { stringToSlug } from '@tomic/resource-ui/helpers/stringToSlug';
@@ -69,6 +70,16 @@ export const atomicSkills: AgentSkill[] = [
   },
   {
     meta: {
+      id: 'atomic.skills.plugins',
+      name: 'plugins',
+      description:
+        'Read this before you write or change a plugin or an automation: how its code works, secrets, integrations and what the user has to approve.',
+    },
+    content: pluginsSkillContent,
+    references: [],
+  },
+  {
+    meta: {
       id: 'atomic.skills.skill-creation',
       name: 'skill-creation',
       description:
@@ -99,10 +110,7 @@ export const getSkillsSystemPromptPart = () => {
   const allSkills = getAllEnabledSkills();
 
   return `
-There are a few skills available to use if needed.
-To read a skill, use the \`read_skill\` tool with the skill name from the list (e.g. create-table).
-To load an extra file attached to a skill (paths like filesystem paths), use \`read_skill_reference\` with the skill name and the reference path.
-The following skills are available:
+Skills, which \`read_skill\` reads by their name:
 ${formatSkillsMeta(allSkills)}
 `;
 };
@@ -176,13 +184,9 @@ function normalizeSkillReferencePath(path: string): string {
 /** Tools for reading bundled skills and their references */
 export const skillTools = {
   [TOOL_NAMES.READ_SKILL]: tool({
-    description:
-      'Read the full markdown content of a bundled agent skill. Pass the skill name exactly as listed above (e.g. create-table).',
+    description: 'Read a skill from the list of skills.',
     inputSchema: z.object({
-      name: z
-        .string()
-        .min(1)
-        .describe('Skill name from the list, e.g. create-table.'),
+      name: z.string().min(1).describe('Its name, as in the list.'),
     }),
     execute: async ({ name }: { name: string }) => {
       const found = findSkillByName(name);
@@ -202,18 +206,13 @@ export const skillTools = {
   }),
   [TOOL_NAMES.READ_SKILL_REFERENCE]: tool({
     description:
-      'Read a supplementary markdown or text file bundled with a skill. Paths look like filesystem paths (e.g. docs/setup.md) and are listed in the skill when references exist. Use read_skill first if you need the main skill body.',
+      'Read an extra file of a skill. The skill itself, which you read first, names its files.',
     inputSchema: z.object({
-      skillName: z
-        .string()
-        .min(1)
-        .describe('Skill name from the list, e.g. create-table.'),
+      skillName: z.string().min(1).describe('Its name, as in the list.'),
       path: z
         .string()
         .min(1)
-        .describe(
-          'Reference path as given by the skill, similar to a file path (e.g. /example.json).',
-        ),
+        .describe('Its path, as the skill gives it, e.g. /example.json.'),
     }),
     execute: async ({ skillName, path }) => {
       const found = findSkillByName(skillName);
@@ -250,42 +249,25 @@ export const skillTools = {
   }),
   [TOOL_NAMES.CREATE_SKILL]: tool({
     description:
-      'Create a new agent skill, or set override to update a saved user skill by name. You provide the name, description, content and optional references. Only use this tool when the user explicitly asks you to build or change a skill.',
+      'Create a skill, or change one of the user. Only when the user asks for a skill.',
     inputSchema: z.object({
-      name: z
-        .string()
-        .nonempty()
-        .describe(
-          'The name of the new skill (shown to both the user and the agent).',
-        ),
-      description: z
-        .string()
-        .nonempty()
-        .describe(
-          'The short description of when to use the skill (shown to both the user and the agent).',
-        ),
-      content: z
-        .string()
-        .nonempty()
-        .describe(
-          'The main markdown body of the skill (instructions for the agent).',
-        ),
+      name: z.string().nonempty().describe('What the user and you know it by.'),
+      description: z.string().nonempty().describe('In short, when to use it.'),
+      content: z.string().nonempty().describe('The instructions, in Markdown.'),
       references: z
         .array(
           z.object({
-            path: z.string().describe('The path of the reference.'),
-            content: z.string().describe('The content of the reference.'),
+            path: z.string(),
+            content: z.string(),
           }),
         )
         .optional()
-        .describe(
-          'Optional supplementary files referenced by path from the skill.',
-        ),
+        .describe('Extra files, which the content names by their path.'),
       override: z
         .boolean()
         .optional()
         .describe(
-          'If true, replace the existing user-saved skill with this name. Omit or false to create only when the name is free.',
+          'Replace the skill of the user with this name. Without it, the name has to be free.',
         ),
     }),
     execute: async ({ name, description, content, references, override }) => {

@@ -232,7 +232,7 @@ describe('runCode', () => {
 });
 
 describe('withCodeMode', () => {
-  it('adds run_code listing the executable tools', async () => {
+  it('adds run_code next to the tools it can call', async () => {
     const tools = withCodeMode({
       a: t(() => 1),
       b: t(() => 2),
@@ -240,7 +240,8 @@ describe('withCodeMode', () => {
     });
 
     expect(Object.keys(tools)).toContain('run_code');
-    expect(tools.run_code.description).toContain('a, b.');
+    // They all go along in the same request, so it does not list them.
+    expect(tools.run_code.description).not.toContain('a, b');
   });
 
   it('does not add run_code for fewer than two tools', () => {

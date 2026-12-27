@@ -1,3 +1,4 @@
+mod folder_backup;
 mod kept_agents;
 mod launcher;
 mod mcp_import;
@@ -61,6 +62,7 @@ const PAIR_LINK_RETRY_WINDOW: std::time::Duration = std::time::Duration::from_se
 struct EmbeddedNode {
   store: std::sync::OnceLock<atomic_lib::Db>,
   config_file: std::sync::OnceLock<std::path::PathBuf>,
+  data_dir: std::sync::OnceLock<std::path::PathBuf>,
   /// Why the node is not running, if it isn't: it never came up, or it stopped
   /// later because its database no longer accepts changes. The server runs on
   /// its own thread, so a failure there used to be an unwind into nothing: the
@@ -766,6 +768,7 @@ pub fn run() {
     .manage(PairLinks::default())
     .manage(node)
     .manage(vault_blobs::BlobCache::default())
+    .manage(folder_backup::FolderBackup::default())
     .manage(mcp_stdio);
 
   // The virtual-drive NFS mount is unix-only; register its state + commands
@@ -791,6 +794,13 @@ pub fn run() {
       vault_blobs::vault_blob_chunk,
       vault_blobs::vault_blob_close,
       vault_blobs::vault_blob_restore,
+      folder_backup::folder_backup_status,
+      folder_backup::folder_backup_choose,
+      folder_backup::folder_backup_stop,
+      folder_backup::folder_backup_include,
+      folder_backup::folder_backup_run,
+      folder_backup::folder_backup_open,
+      folder_backup::folder_backup_restore,
       virtual_drive_start,
       virtual_drive_stop,
       virtual_drive_status,
@@ -831,6 +841,13 @@ pub fn run() {
     vault_blobs::vault_blob_chunk,
     vault_blobs::vault_blob_close,
     vault_blobs::vault_blob_restore,
+    folder_backup::folder_backup_status,
+    folder_backup::folder_backup_choose,
+    folder_backup::folder_backup_stop,
+    folder_backup::folder_backup_include,
+    folder_backup::folder_backup_run,
+    folder_backup::folder_backup_open,
+    folder_backup::folder_backup_restore,
     mcp_stdio::mcp_stdio_list,
     mcp_stdio::mcp_stdio_add,
     mcp_stdio::mcp_stdio_add_many,
@@ -909,6 +926,9 @@ pub fn run() {
       let _ = node_for_server
         .config_file
         .set(config.config_file_path.clone());
+      if let Some(data_dir) = config.store_path.parent() {
+        let _ = node_for_server.data_dir.set(data_dir.to_path_buf());
+      }
       let app_handle = app.handle().clone();
       // This is not the cleanest solution, but running actix inside the tauri / tokio runtime is not
       std::thread::spawn(move || {

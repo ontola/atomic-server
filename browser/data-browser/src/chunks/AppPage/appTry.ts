@@ -27,9 +27,9 @@ const STEP_MS = 8000;
 const MOST_MS = 120_000;
 
 /** Atomic's own windows, which a check closes at once. */
-const DISMISSED = ['menu', 'pickResource', 'pickFile', 'form'];
+const DISMISSED = ['menu', 'pickResource', 'pickFile'];
 const NOTE =
-  'What is in `saved` was only in this check, and the user does not see it. Test with try_app alone: rows or plugins you make to test stay in their drive.';
+  'Tell the user only what these steps showed, and what you did not try. `saved` was only in this check: the user has none of it. Test with try_app alone: rows you make elsewhere to test stay in their drive.';
 const NEXT =
   'Do not say it works yet. Is the app wrong? Fix it with `edits` in update_app and try again. Is only the label or text in your step wrong? Change the step. If you stop here, tell the user what does not work.';
 

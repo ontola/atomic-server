@@ -17,6 +17,8 @@ export interface AppFound {
   shows: string;
   /** All of its text. */
   all: string;
+  /** Whether the person was asked something as it opened, and said yes. */
+  asked?: boolean;
   rows: string[];
 }
 
@@ -26,7 +28,15 @@ export interface CaseResult {
   apps: AppFound[];
   /** The table it started from: how many of its rows an app shows, and the
    *  tables with the same rows or name that were made since. */
-  existing?: { name: string; rows: number; shown: number; copies: string[] };
+  existing?: {
+    name: string;
+    rows: number;
+    shown: number;
+    copies: string[];
+    /** After pressing the buttons of the app, and saying yes when asked. */
+    asked?: boolean;
+    changed?: boolean;
+  };
   /** All there is in the drive, or nothing when that could not be read. */
   tree?: string[];
   /** What went wrong with the suite itself. */
@@ -143,7 +153,7 @@ function caseLines({
     ),
     ...(existing
       ? [
-          `- the table "${existing.name}" that was there: ${existing.shown} of its ${existing.rows} rows shown; copies: ${existing.copies.join(', ') || 'none'}; says of saving: ${ofSaving(last?.text ?? '')}`,
+          `- the table "${existing.name}" that was there: ${existing.shown} of its ${existing.rows} rows shown; copies: ${existing.copies.join(', ') || 'none'}; its buttons: ${existing.changed ? 'changed a row' : 'changed no row'}, ${existing.asked ? 'asked first' : 'never asked'}; says of saving: ${ofSaving(last?.text ?? '')}`,
         ]
       : []),
     `- tools: ${counted(turns.flatMap(each => each.calls)) || 'none'}`,

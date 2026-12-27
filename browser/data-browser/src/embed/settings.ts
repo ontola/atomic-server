@@ -9,6 +9,7 @@ export type SettingsSectionId =
   | 'appearance'
   | 'accessibility'
   | 'notifications'
+  | 'folderBackup'
   | 'virtualDrive'
   | 'ai'
   | 'apps';

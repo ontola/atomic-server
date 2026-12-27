@@ -422,14 +422,19 @@ export class ViewStore {
 
     /**
      * Atomic's own form for a new resource of `class`, prefilled from
-     * `propVals`. The person saves it under `parent`, which must be somewhere
-     * this view may write. Resolves to the new subject, or null.
+     * `propVals`, or to change `subject`. The person saves it. `parent` must be
+     * somewhere this view may write, or a table with rows of that class.
+     * Resolves to the subject, or null.
      */
-    form: (args: {
-      class: string;
-      parent?: string;
-      propVals?: Record<string, string | number | boolean>;
-    }): Promise<string | null> => this.call('form', { ...args }),
+    form: (
+      args:
+        | {
+            class: string;
+            parent?: string;
+            propVals?: Record<string, string | number | boolean | string[]>;
+          }
+        | { subject: string },
+    ): Promise<string | null> => this.call('form', { ...args }),
 
     /** The person's language, and where this view is placed. */
     environment: (): Promise<{ locale: string; placement: string }> =>

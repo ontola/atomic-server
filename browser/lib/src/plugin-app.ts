@@ -458,7 +458,7 @@ export async function addAppTable(
   const tables = { ...stored?.tables };
 
   if (only && Object.keys(tables).length === 0)
-    tables[slug(asString(only.get(core.properties.name)) ?? 'main')] = {
+    tables[appTableKey(asString(only.get(core.properties.name)))] = {
       table: only.subject,
       rowClass: asString(only.get(core.properties.classtype)) ?? '',
     };
@@ -659,6 +659,28 @@ async function identitiesOf(
   }
 
   return found;
+}
+
+/**
+ * The agent an app was given when it was made, from the drive alone: for a
+ * drive no server hosts, where no server can be asked. Nobody has its key
+ * there, but its place in a resource's `write` still says what the person let
+ * the app change.
+ */
+export async function appIdentityOf(
+  store: SchemaStore,
+  { drive, app }: { drive: string; app: string },
+): Promise<string | undefined> {
+  const folder = await schemaValue(
+    store,
+    await readSchema(store, drive),
+    await store.getResource(drive),
+    'app-identities',
+  );
+
+  return typeof folder === 'string'
+    ? (await identitiesOf(store, await store.getResource(app), folder)).at(-1)
+    : undefined;
 }
 
 type NewAppOptions = Pick<
@@ -1048,6 +1070,10 @@ export async function addAppColumns(
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
 }
+
+/** The key of a table of an app in `(await store.getData()).tables`. */
+export const appTableKey = (name: string | undefined): string =>
+  slug(name ?? 'main');
 
 /** A shortname an ontology will accept: lowercase, letters, digits, dashes. */
 function slug(name: string): string {

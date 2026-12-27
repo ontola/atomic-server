@@ -8,6 +8,13 @@
 //! the `write` list again cannot undo, or move rows out from under the person
 //! who granted it.
 //!
+//! A grant on a table is for its rows. The table itself (its name, its row
+//! class, deleting it) and its views stay the person's, except the view that is
+//! the app's own tab there ([`refuse_table_itself`]).
+//!
+//! On the app itself, what says who may do what, where it lives and which
+//! catalog entry it came from is the person's too ([`refuse_app_itself`]).
+//!
 //! Every path that writes as an app follows this one rule: the server's
 //! `StoreApplyHost` (`/app-write`, `apply`, triggers, schedules, sync) and the
 //! device's `host::app_write`. Each says what its app's own data is
@@ -17,7 +24,7 @@ use std::future::Future;
 
 use serde_json::Value as Json;
 
-use crate::{urls, Resource, Storelike, Subject};
+use crate::{agents::same_agent, urls, Resource, Storelike, Subject};
 
 /// The properties that decide who may do what, and where a resource sits.
 pub const RIGHTS_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::PARENT];
@@ -97,6 +104,86 @@ pub async fn refuse_rights_outside_own_data<'a>(
             "An app may not change {property} outside its own data"
         ))
     }
+}
+
+/// The shortname of the property that names the catalog entry an app was
+/// installed from. Each drive has its own property for it (`catalog-app.ts`).
+const CATALOG_ID: &str = "app-catalog-id";
+
+/// Refuses a change to `write`, `read`, `parent` or the catalog entry (among
+/// `touched`) of `app` itself: those are changed only by the person. What the
+/// app has under it stays its own.
+pub async fn refuse_app_itself<'a>(
+    store: &impl Storelike,
+    app: &str,
+    resource: &Resource,
+    touched: impl Iterator<Item = &'a str> + Send,
+) -> Result<(), String> {
+    if resource.get_subject().pure_id() != pure(app) {
+        return Ok(());
+    }
+    for property in touched {
+        if RIGHTS_PROPERTIES.contains(&property) {
+            return Err(format!(
+                "An app may not change its own {property}: only the person does"
+            ));
+        }
+        let is_origin = match store.get_resource(&property.into()).await {
+            Ok(term) => term
+                .get(urls::SHORTNAME)
+                .is_ok_and(|name| name.to_string() == CATALOG_ID),
+            Err(_) => false,
+        };
+        if is_origin {
+            return Err("An app may not change what is installed.".into());
+        }
+    }
+    Ok(())
+}
+
+const VIEW: &str = "https://atomicdata.dev/classes/View";
+/// What draws a View: the subject of an app, on that app's tab.
+const VIEW_KIND: &str = "https://atomicdata.dev/properties/view-kind";
+
+/// Refuses a change to, or the deletion of, a table that names the app `agent`
+/// on its own `write`, or of a view of such a table that is not the tab of
+/// `app`. A grant higher up (a connected service) does include its tables.
+pub async fn refuse_table_itself(
+    owner: &(impl AppOwnData + Sync),
+    store: &impl Storelike,
+    resource: &Resource,
+    app: &str,
+    agent: &str,
+) -> Result<(), String> {
+    let own_tab = || {
+        resource
+            .get(VIEW_KIND)
+            .is_ok_and(|kind| Subject::from(kind.to_string()).pure_id() == pure(app))
+    };
+    let table = if resource.has_class(urls::TABLE) {
+        Some(resource.clone())
+    } else if resource.has_class(VIEW) && !own_tab() {
+        resource.get_parent(store).await.ok()
+    } else {
+        None
+    };
+    let granted = table.is_some_and(|table| {
+        table.has_class(urls::TABLE)
+            && table
+                .get(urls::WRITE)
+                .and_then(|writers| writers.to_subjects(None))
+                .is_ok_and(|writers| writers.iter().any(|w| same_agent(w, agent)))
+    });
+    if granted && !owner.is_own_data(&resource.get_subject().to_string()).await {
+        return Err(
+            "An app may change the rows of this table, not the table itself or its views".into(),
+        );
+    }
+    Ok(())
+}
+
+fn pure(subject: &str) -> String {
+    Subject::from(subject).pure_id()
 }
 
 #[cfg(test)]

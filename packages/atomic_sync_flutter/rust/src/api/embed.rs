@@ -12,12 +12,6 @@ impl super::resources::AtomicStore {
     /// and pushing its writes through its own session: for an app that opened
     /// its store with `AtomicStore.open` instead of `open_db`.
     pub async fn embed_call(&self, method: String, args_json: String) -> Result<String, String> {
-        let host = atomic_lib::host::embed::EmbedHost::new(
-            atomic_lib::runtime::AtomicNode::from_db((*self.db).clone()),
-            self.pusher(),
-            self.profiles.clone(),
-        )
-        .with_recents(self.recents.clone());
-        crate::embed::answer(&self.db, host, &method, &args_json).await
+        crate::embed::call_on(self, &method, &args_json).await
     }
 }

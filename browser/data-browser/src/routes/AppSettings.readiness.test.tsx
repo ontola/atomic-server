@@ -46,6 +46,9 @@ vi.mock('@components/Settings/IntegrationSettings', () => ({
   IntegrationSettings: () => null,
 }));
 vi.mock('@components/AI/AISettings', () => ({ default: () => null }));
+vi.mock('@components/Settings/FolderBackupSettings', () => ({
+  FolderBackupSettings: () => null,
+}));
 vi.mock('@components/Settings/VirtualDriveSettings', () => ({
   VirtualDriveSettings: () => null,
 }));

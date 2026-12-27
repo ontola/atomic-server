@@ -1,4 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { core } from '@tomic/react';
+import { PLACE_AND_RIGHTS } from '@chunks/AppPage/checkAnswers.js';
+import {
+  NEVER_EDITABLE_PROPS,
+  NON_ESSENTIAL_PROPS,
+} from '@tomic/resource-ui/helpers/hiddenProperties';
 import {
   parseConfirm,
   parseForm,
@@ -123,18 +129,55 @@ describe('pickers and forms', () => {
     ).toThrow('at most 20');
   });
 
-  it('prefills a form only with scalars keyed by property subjects', () => {
+  it('prefills a form only with plain values keyed by property subjects', () => {
     expect(
       parseForm({
         class: 'https://x.dev/C',
-        propVals: { 'https://x.dev/name': 'Ada', 'https://x.dev/n': 3 },
+        propVals: {
+          'https://x.dev/name': 'Ada',
+          'https://x.dev/n': 3,
+          'https://x.dev/tags': ['https://x.dev/tag'],
+          'https://x.dev/none': undefined,
+        },
       }),
     ).toEqual({
       classSubject: 'https://x.dev/C',
       parent: undefined,
-      propVals: { 'https://x.dev/name': 'Ada', 'https://x.dev/n': 3 },
+      propVals: {
+        'https://x.dev/name': 'Ada',
+        'https://x.dev/n': 3,
+        'https://x.dev/tags': ['https://x.dev/tag'],
+      },
     });
+    // What it is changed to is for the person to say.
+    expect(
+      parseForm({
+        subject: 'https://x.dev/row',
+        propVals: { 'https://x.dev/name': 'Ada' },
+      }),
+    ).toEqual({ subject: 'https://x.dev/row', propVals: {} });
+    expect(() =>
+      parseForm({
+        class: 'https://x.dev/C',
+        propVals: { [core.properties.write]: ['https://x.dev/agent'] },
+      }),
+    ).toThrow('cannot have');
     expect(() => parseForm({})).toThrow();
+
+    // All that the form does not show, so the person sees what they save.
+    for (const property of [
+      ...NON_ESSENTIAL_PROPS,
+      ...NEVER_EDITABLE_PROPS,
+      ...PLACE_AND_RIGHTS,
+    ])
+      expect(
+        () =>
+          parseForm({
+            class: 'https://x.dev/C',
+            propVals: { [property]: 'x' },
+          }),
+        property,
+      ).toThrow(`propVals cannot have ${property}`);
     expect(() =>
       parseForm({ class: 'https://x.dev/C', propVals: { name: 'Ada' } }),
     ).toThrow('not a valid subject');
@@ -143,7 +186,7 @@ describe('pickers and forms', () => {
         class: 'https://x.dev/C',
         propVals: { 'https://x.dev/tags': ['a'] },
       }),
-    ).toThrow('string, number or boolean');
+    ).toThrow('list of subjects');
   });
 });
 

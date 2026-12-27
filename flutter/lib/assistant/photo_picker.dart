@@ -1,3 +1,4 @@
+import 'package:atomic_chat/atomic_chat.dart' show mediaTypeOf;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' show AppColorsExt, tOf;
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
@@ -7,7 +8,6 @@ import 'package:image_picker_android/image_picker_android.dart';
 import 'package:image_picker_platform_interface/image_picker_platform_interface.dart'
     show ImagePickerPlatform;
 
-import 'file_attachment_picker.dart' show mediaTypeOf;
 
 /// Whether the system has a photo picker next to its file picker. On a
 /// computer and on the web `image_picker` only opens the file dialog.

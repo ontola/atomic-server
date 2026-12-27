@@ -1,5 +1,10 @@
 ## Unreleased
 
+* `AtomicStore.runShell` runs a script of an assistant on the handle's own store,
+  as its agent. It was there for the default store only.
+* `AtomicStore.defaultStore()` is the handle of the store that `openDb` opened,
+  with its agent and server session. `AtomicStore.readResourceText` is the text of
+  a resource for an AI, from the handle's store.
 * A shell script or a page's call signs as the agent that began it, also when the
   app switches to another account before it is done.
 * Search, AI chats and the activity feed (`AtomicStore.search`, `listAiChats`,

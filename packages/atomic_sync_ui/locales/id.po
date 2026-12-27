@@ -1301,6 +1301,10 @@ msgid "Could not load the usage: {why}"
 msgstr "Pemakaian tidak dapat dimuat: {why}"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Changed since, so not undone: {names}"
+msgstr "Sudah diubah sejak itu, jadi tidak diurungkan: {names}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Could not keep the changes. Try again."
 msgstr "Tidak dapat mempertahankan perubahan. Coba lagi."
 
@@ -1404,6 +1408,15 @@ msgid "AI assistant"
 msgstr "Asisten AI"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Urungkan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Review"
+msgstr "Tinjau"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Attached file"
 msgstr "File terlampir"
 
@@ -1490,15 +1503,6 @@ msgstr "Mulai input suara"
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "transcribing…"
 msgstr "mentranskripsi…"
-
-#: ../../atomic_chat/lib/src/chat_screen.dart
-msgid "Review"
-msgstr "Tinjau"
-
-#: ../../atomic_chat/lib/src/chat_screen.dart
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Undo"
-msgstr "Urungkan"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Keep"
@@ -2807,6 +2811,18 @@ msgstr "Cari bahasa"
 #: ../../atomic_chat/lib/src/voice_settings.dart
 msgid "No languages available."
 msgstr "Tidak ada bahasa yang tersedia."
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Added"
+msgstr "Ditambahkan"
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Removed"
+msgstr "Dihapus"
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Changed {names}"
+msgstr "Diubah: {names}"
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"

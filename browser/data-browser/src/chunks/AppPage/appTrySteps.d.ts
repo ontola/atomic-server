@@ -1,5 +1,5 @@
 import type { Unsaved } from './appCheck';
-import type { CheckedApp, CheckHost } from './checkAnswers.js';
+import type { CheckedApp, CheckHost, SeenRows } from './checkAnswers.js';
 
 /** One thing a person would do, or look for. */
 export interface TryStep {
@@ -26,8 +26,13 @@ export interface TryReport {
   shows?: string;
   /** What is in its tables then, by name of the table. */
   saved?: Record<string, unknown>;
+  /** What it was seen doing with the rows of its tables. */
+  seen?: SeenRows[];
+  /** It used nothing that saves, while a text was missing. */
+  savedNothing?: string;
   note?: string;
   madeUp?: string;
+  asksUser?: string;
   notSaved?: string;
   couldNotTell?: string[];
   next?: string;
@@ -83,6 +88,15 @@ export class TrySteps {
 export function brief(value: unknown, chars: number): string;
 export function unsavedNote(what: string[]): string;
 export function madeUpNote(tables: string[]): string;
+export function brokenWithRows(message: string): string;
+export function asksNote(tables: string[]): string;
+export function neverSeen(seen: SeenRows[]): string;
+export function oneRowIn(seen: SeenRows[]): string[];
+export function notSeenNote(
+  never: string,
+  where: string,
+  single?: string[],
+): string;
 export function savedIn(
   known: CheckedApp,
   made: Record<string, Record<string, unknown>>,

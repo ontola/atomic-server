@@ -324,8 +324,8 @@ export function ContactDialog({
             <Column>
               <Text>It can send that server what it knows.</Text>
               <Text>
-                You can take this back later: choose “What it can read” in the
-                menu of the app.
+                You can take this back later: choose “What it can read and
+                change” in the menu of the app.
               </Text>
             </Column>
           </Dialog.Content>
@@ -366,8 +366,8 @@ function WholePlace({
       )}
       <ResourceInline subject={subject} />
       <Text>
-        You can take this back later: choose “What it can read” in the menu of
-        the app.
+        You can take this back later: choose “What it can read and change” in
+        the menu of the app.
       </Text>
     </>
   );

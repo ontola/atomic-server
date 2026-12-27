@@ -10,6 +10,7 @@ import type { CheckedApp } from './checkAnswers.js';
 import { entrypointOf } from './appCode';
 import { HostError } from '@tomic/plugin';
 import { handleRequest, isWithinApp } from './hostStore';
+import { questionAbout } from './tableQuestions';
 
 const { properties: p, classes } = core;
 
@@ -34,6 +35,7 @@ const FIELDS = {
     p.datatype,
     p.classtype,
     p.allowsOnly,
+    p.isDynamic,
   ],
   option: [
     p.shortname,
@@ -137,7 +139,12 @@ export async function readCheckedApp(
     const writable = await isWithinApp(store, table, app, drive).catch(
       () => false,
     );
-    outside.push({ table, rowClass, writable });
+    const asks =
+      !writable &&
+      (await questionAbout(store, { drive, app }, table).catch(
+        () => undefined,
+      )) === 'ask';
+    outside.push({ table, rowClass, writable, asks });
   }
 
   return { app, data, resources, outside };

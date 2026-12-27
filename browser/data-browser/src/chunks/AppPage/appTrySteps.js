@@ -41,6 +41,10 @@ const VALUE_CHARS = 80;
 /** What is not the app's fault. */
 const LIMIT = 'This is a limit of the check, not a fault in the app.';
 
+/** For who looks for the mistake in how rows are read. */
+const SAVED_NOTHING =
+  'The app saved nothing during this test: no create, set or delete was called. If a step should have saved something, the code that saves never ran.';
+
 export class TrySteps {
   /** What happened during the step that is being taken. */
   #threwNow = [];
@@ -55,6 +59,9 @@ export class TrySteps {
   /** What was set and not saved when the app was opened again. */
   #lost = [];
   #isWrong = false;
+  /** Whether it was used, and then did not show what was expected. */
+  #wasUsed = false;
+  #missesText = false;
   #looks = 0;
   /** Out of time, or nobody waits for it any more. */
   #stopped = false;
@@ -174,8 +181,12 @@ export class TrySteps {
     }
 
     const now = await this.#ask(step.reopen ? {} : step);
-    if (now && !now.problem)
+
+    if (now && !now.problem) {
+      this.#wasUsed ||= !step.reopen && step.wait === undefined;
+
       return { said: now.note ? `done (${now.note})` : 'done', now };
+    }
 
     this.#blames(
       now && !now.unsure && !this.frame.limited(),
@@ -218,6 +229,7 @@ export class TrySteps {
       ? 'Whether a text would be there with what the app asked for and this check does not have.'
       : this.frame.doubt?.(wanted, false);
     this.#blames(!doubt, doubt);
+    if (!doubt && this.#wasUsed) this.#missesText = true;
 
     return {
       said:
@@ -246,6 +258,7 @@ export class TrySteps {
         : 'ok';
 
     const madeUp = this.host.madeUp();
+    const asksFor = this.host.asksFor();
     const unsaved = [
       ...new Set([
         ...this.#lost,
@@ -258,8 +271,13 @@ export class TrySteps {
       steps,
       ...(last ? { shows: brief(last.text, SHOWS_CHARS) || 'no text' } : {}),
       saved: savedIn(this.known, this.host.made()),
+      seen: this.host.seen(),
+      ...(this.#missesText && this.host.savedNothing()
+        ? { savedNothing: SAVED_NOTHING }
+        : {}),
       note: this.words.note,
       ...(madeUp.length ? { madeUp: madeUpNote(madeUp) } : {}),
+      ...(asksFor.length ? { asksUser: asksNote(asksFor) } : {}),
       ...(unsaved.length
         ? { notSaved: brief(unsavedNote(unsaved), NOTE_CHARS) }
         : {}),
@@ -403,6 +421,51 @@ export const unsavedNote = what =>
 export const madeUpNote = tables =>
   `The rows of ${tables.map(name => `"${name}"`).join(', ')} are made up here, from the columns alone ("Example 1", 1, a date). The user's rows are other ones: do not tell the user what these show, and do not write code for them.`;
 
+/** An app that opens as long as it is empty. */
+export const brokenWithRows = message =>
+  `With rows in its tables the app does NOT work. ${message}\nThe rows are made up from the columns ("Example 1", 1, a date). Fix this, unless the app itself always writes something else in that column.`;
+
+/** That a write went well here, and what comes before it for the user. */
+export const asksNote = tables =>
+  `Writes to ${tables.map(name => `"${name}"`).join(', ')}, which is not the app's own. That works here as if the user said yes. For real Atomic asks them once whether the app may, the first time. Tell the user, and build no question for it.`;
+
+const WORDS = { add: 'adding', change: 'changing', delete: 'deleting' };
+
+/** What the app was not seen doing with the rows of its tables, in words. */
+export const neverSeen = seen =>
+  seen
+    .flatMap(({ table, did }) => {
+      const never = Object.keys(WORDS).filter(what => !did.includes(what));
+
+      return never.length > 0
+        ? [`${never.map(what => WORDS[what]).join(' or ')} a row of "${table}"`]
+        : [];
+    })
+    .join('; ');
+
+/** The tables that the app lists, and never had two rows of. */
+export const oneRowIn = seen =>
+  seen.flatMap(({ table, listed }) => (listed < 2 ? [table] : []));
+
+/**
+ * A model tends to forget that somebody who can add a thing makes mistakes in
+ * it, and says an app is ready without a way to correct them. And with one row
+ * a list with a detail view looks right, also when it takes the wrong one.
+ *
+ * `never` is of `neverSeen`, `single` of `oneRowIn`.
+ */
+export const notSeenNote = (never, where, single = []) =>
+  [
+    never && neverNote(never, where),
+    single.length > 0 &&
+      `Never two rows in ${single.map(name => `"${name}"`).join(', ')} at once, ${where}. One row hides mistakes: try it with two that differ, and check that each shows, changes and deletes only its own data.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+const neverNote = (never, where) =>
+  `Not seen yet, ${where}: ${never}. With store.ui.list it is there, and this is fine. Else, would the user need it to correct a mistake? Then build it, or say that it is not there. Rows that the app writes itself, like scores, need no way to add or change them.`;
+
 const PROPERTIES = 'https://atomicdata.dev/properties/';
 const NAME = `${PROPERTIES}name`;
 const SHORTNAME = `${PROPERTIES}shortname`;
@@ -410,7 +473,7 @@ const PARENT = `${PROPERTIES}parent`;
 const HIDDEN = [PARENT, `${PROPERTIES}isA`, `${PROPERTIES}createdAt`];
 
 /** The rows of each table as a person would read them, the last ones only. */
-export function savedIn({ data, resources }, made) {
+export function savedIn({ data, resources, outside = [] }, made) {
   const all = { ...resources, ...made };
   const titleOf = subject =>
     String(all[subject]?.[NAME] ?? all[subject]?.[SHORTNAME] ?? 'a row');
@@ -449,6 +512,11 @@ export function savedIn({ data, resources }, made) {
     ...(data ? [data.table] : []),
     ...Object.values(data?.tables ?? {}).map(each => each.table),
   ]);
+  // Of a table that was there: only what the app wrote, which is not all of it.
+  const written = outside
+    .map(each => each.table)
+    .filter(table => Object.values(made).some(row => row[PARENT] === table));
+  for (const table of written) tables.add(table);
   const elsewhere = Object.values(made).filter(
     row => !tables.has(String(row[PARENT])),
   ).length;

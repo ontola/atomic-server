@@ -1,6 +1,7 @@
 import { InputProps } from './ResourceField.js';
 import { noNestedSupport, useSubject } from '@tomic/react';
 import { ResourceSelector } from './ResourceSelector/index.js';
+import { useResourceFormContext } from './ResourceFormContext.js';
 import { ErrorLook } from '../ErrorLook.js';
 
 import type { JSX } from 'react';
@@ -18,6 +19,8 @@ export function InputResource({
     commitDebounce: commitDebounceInterval,
   });
 
+  const { edits } = useResourceFormContext();
+
   if (subject === noNestedSupport) {
     return (
       <ErrorLook>
@@ -33,7 +36,7 @@ export function InputResource({
         setSubject={setSubject}
         value={subject}
         allowsOnly={property.allowsOnly}
-        parent={resource.subject}
+        parent={edits ?? resource.subject}
         {...props}
       />
     </div>

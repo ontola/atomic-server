@@ -10,7 +10,14 @@ import { withCreatedBy } from '@helpers/extensions/createdBy';
 import { parseViewSearch, runViewSearch } from '@helpers/extensions/viewSearch';
 import { viewSession } from '@helpers/extensions/viewSession';
 import { storedValues } from '@helpers/extensions/computedValues';
-import { canViewAccess, type ViewPolicy } from '@helpers/extensions/viewPolicy';
+import {
+  canViewAccess,
+  INSTALLED,
+  RIGHTS,
+  type ViewPolicy,
+} from '@helpers/extensions/viewPolicy';
+import { sameSubject } from '@chunks/AppPage/tableQuestions';
+import { PLACE_AND_RIGHTS } from '@chunks/AppPage/checkAnswers.js';
 // @wc-ignore-file
 import {
   FrameBridge,
@@ -118,10 +125,20 @@ export class LegacyViewAdapter {
     this.handleUI = handleUI;
     this.forwardKey = forwardKey;
     this.changes = new ViewChanges(store, {
-      authorize: async subject => {
+      authorize: async (subject, changes = []) => {
         const target = await this.store.getResource(subject);
 
-        if (target.hasClasses(server.classes.plugin))
+        if (
+          target.hasClasses(server.classes.plugin) ||
+          changes.some(
+            ({ op, properties }) =>
+              op !== 'create' &&
+              this.changesInstalled(
+                target,
+                op === 'destroy' ? undefined : properties.map(p => p.property),
+              ),
+          )
+        )
           throw new Error('App cannot edit app resources');
 
         await this.ensureWrite(subject);
@@ -208,6 +225,17 @@ export class LegacyViewAdapter {
     return this.grants().includes('edit-schema') && this.inSchema(subject);
   }
 
+  /** Throws when this view may not read `subject`, after asking the person. */
+  public async requireRead(subject: string): Promise<void> {
+    const resource = await this.store.getResource(subject);
+
+    if (
+      !(await this.canPluginReadResource(resource)) &&
+      !(await this.requestReadPermission(subject))
+    )
+      throw new Error('App does not have access to this resource.');
+  }
+
   private grants(): string[] {
     const grants = this.pluginResource.get(server.properties.grants);
 
@@ -274,7 +302,7 @@ export class LegacyViewAdapter {
 
         const propVals = (args.propVals ?? {}) as Record<string, JSONValue>;
         const reserved = Object.keys(propVals).find(key =>
-          CREATE_RESERVED_PROPERTIES.has(key),
+          PLACE_AND_RIGHTS.includes(key),
         );
 
         // `parent` and `isA` were checked above as arguments; given again as
@@ -663,6 +691,26 @@ export class LegacyViewAdapter {
   }
 
   /**
+   * Whether changing `properties` of `resource` (none: deleting it) changes
+   * what a person installed: this app itself or another one. Its rights and its
+   * agent are among that, and are changed only by the person.
+   */
+  private changesInstalled(resource: Resource, properties?: string[]): boolean {
+    const isInstalled =
+      sameSubject(resource.subject, this.pluginResource.subject) ||
+      resource.hasClasses(server.classes.installation) ||
+      resource.hasClasses(server.classes.release);
+
+    return (
+      isInstalled &&
+      (!properties ||
+        properties.some(property =>
+          [...RIGHTS, ...INSTALLED, core.properties.isA].includes(property),
+        ))
+    );
+  }
+
+  /**
    * Check if the commit changes a plugin resource to prevent plugins from updating themselves or other plugins.
    */
   private commitChangesPlugin(
@@ -670,6 +718,22 @@ export class LegacyViewAdapter {
     resource: Resource,
   ): boolean {
     if (resource.hasClasses(server.classes.plugin)) {
+      return true;
+    }
+
+    const set = commit.set ?? {};
+    const changed = Object.keys(set).filter(
+      property =>
+        JSON.stringify(set[property]) !==
+        JSON.stringify(resource.get(property)),
+    );
+
+    if (
+      this.changesInstalled(
+        resource,
+        commit.destroy ? undefined : [...changed, ...(commit.remove ?? [])],
+      )
+    ) {
       return true;
     }
 
@@ -752,17 +816,6 @@ function storeWrites(store: Store): ApplyHost {
     },
   };
 }
-
-/** Properties `create` refuses in `propVals`: where a resource sits, what it
- * is and who may reach it. */
-const CREATE_RESERVED_PROPERTIES = new Set<string>([
-  core.properties.isA,
-  core.properties.parent,
-  core.properties.read,
-  core.properties.write,
-  'https://atomicdata.dev/properties/append',
-  'https://atomicdata.dev/properties/drive',
-]);
 
 /** Whether any intent would make something a plugin. */
 function makesPlugin(intents: unknown): boolean {

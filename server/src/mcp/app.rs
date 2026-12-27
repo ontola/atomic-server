@@ -117,6 +117,7 @@ const COLUMN: &[&str] = &[
     urls::DATATYPE_PROP,
     urls::CLASSTYPE_PROP,
     urls::ALLOWS_ONLY,
+    urls::IS_DYNAMIC,
 ];
 const OPTION: &[&str] = &[
     urls::SHORTNAME,
@@ -125,6 +126,23 @@ const OPTION: &[&str] = &[
     urls::COLOR,
     urls::EMOJI,
 ];
+
+/// The key of a table in `getData().tables`, as `appTableKey` in
+/// `plugin-app.ts` makes it.
+fn table_key(name: &str) -> String {
+    let parts: Vec<String> = name
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .map(String::from)
+        .collect();
+    let key = parts.join("-");
+    match key.chars().next() {
+        Some(first) if first.is_ascii_alphabetic() => key,
+        Some(_) => format!("app-{key}"),
+        None => "app-unnamed".into(),
+    }
+}
 
 fn text(resource: &Resource, property: &str) -> Option<String> {
     resource.get(property).ok().map(|value| value.to_string())
@@ -571,7 +589,8 @@ impl AppHost<'_> {
         let store = &self.appstate.store;
         let subject = app.subject();
         let main = app.part("app-data")?;
-        let row_class = text(&self.read(&main).await.ok()?, urls::CLASSTYPE_PROP);
+        let table = self.read(&main).await.ok()?;
+        let row_class = text(&table, urls::CLASSTYPE_PROP);
         let mut data = json!({ "table": main, "rowClass": row_class });
         // By name, as `setAppTables` in `plugin-app.ts` stores them.
         let named: Json = app
@@ -585,6 +604,10 @@ impl AppHost<'_> {
             .collect();
         if tables.contains(&main) {
             data["tables"] = Json::Object(named);
+        } else {
+            // One table is found by name too, as the browser does (`hostStore.ts`).
+            let key = table_key(&text(&table, urls::NAME).unwrap_or_else(|| "main".into()));
+            data["tables"] = json!({ key: { "table": main, "rowClass": row_class } });
         }
         tables.insert(main);
 
