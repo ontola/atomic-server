@@ -56,8 +56,7 @@ export function appKeyWork(
 
 /**
  * Registers `work` as {@link appKeyWork}, so an app gets one key however many
- * of its writes ask for it. Those writes wait for it, so a key delivered
- * meanwhile does not reload the open app.
+ * of its writes ask for it. Those writes wait for it.
  */
 export function trackAppKeyWork(
   store: Store,
@@ -355,8 +354,7 @@ async function deliver(
   // It takes no other key for this app now, so the rest is of no use.
   for (const { id } of await pendingKeys(store, pending)) await del(id);
 
-  // Subscribers reload an open app, which is no use while its writes wait.
-  if (!appKeyWork(store, pending) && contextMatches(store, pending)) {
+  if (contextMatches(store, pending)) {
     for (const listener of listeners.get(store) ?? []) listener(pending);
   }
 

@@ -8,7 +8,7 @@ import {
   type LocalFirstApp,
   type Store,
 } from '@tomic/react';
-import { finishNewApp } from './appAgent';
+import { appAgentOf, finishNewApp } from './appAgent';
 import {
   handOverAppKey,
   hasPendingAppKey,
@@ -268,6 +268,21 @@ describe('an app whose identity the server knows, but not its key', () => {
       app: APP,
       drive: DRIVE,
     });
+    untouched();
+  });
+
+  it('is named once the key this device kept is there', async () => {
+    vi.mocked(hasPendingAppKey)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+    vi.mocked(retryPendingAppKeys).mockImplementationOnce(async () => {
+      held = { state: 'active', agent: 'new' };
+
+      return false;
+    });
+    await expect(
+      appAgentOf(fakeStore(), { app: APP, drive: DRIVE }),
+    ).resolves.toBe('new');
     untouched();
   });
 

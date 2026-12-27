@@ -51,7 +51,6 @@ import { appFrameSources } from './appFrameDocument';
 import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
 import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
-import { subscribeAppKeyHandover } from './appKeyHandover';
 import { subscribeWithin } from './subscribeWithin';
 import { ConnectDialog } from './ConnectDialog';
 import type { TableQuestions } from './tableQuestions';
@@ -139,18 +138,9 @@ function FinishedAppFrame(props: AppFrameProps) {
 }
 
 function InstalledAppFrame(props: AppFrameProps) {
-  const store = useStore();
   const [actor] = useCurrentAgent();
-  // Another one starts the app again: with its new key, or its new source.
+  // Another one starts the app again, with its new source.
   const [revision, setRevision] = useState(0);
-  useEffect(
-    () =>
-      subscribeAppKeyHandover(store, recovered => {
-        if (recovered.app === props.app && recovered.drive === props.drive)
-          setRevision(current => current + 1);
-      }),
-    [store, props.app, props.drive],
-  );
 
   return (
     <LoadedAppFrame

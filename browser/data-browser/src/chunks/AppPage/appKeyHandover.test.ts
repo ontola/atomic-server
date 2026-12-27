@@ -299,7 +299,7 @@ it('retries on reconnect after sync and signals only the recovered app', async (
   stop();
 });
 
-it('tells an open app about its key, unless its writes wait for it', async () => {
+it('says that a key is there, also when a write waits for it', async () => {
   responding();
   const { store } = fakeStore();
   const listener = vi.fn();
@@ -307,11 +307,9 @@ it('tells an open app about its key, unless its writes wait for it', async () =>
   const { promise, resolve } = Promise.withResolvers<boolean>();
   const work = trackAppKeyWork(store, options, promise);
   await handOverToServer(store, options);
-  expect(listener).not.toHaveBeenCalled();
+  expect(listener).toHaveBeenCalledTimes(1);
   resolve(true);
   await work;
-  await handOverToServer(store, options);
-  expect(listener).toHaveBeenCalledTimes(1);
 });
 
 it('drops the key of an app that is gone', async () => {

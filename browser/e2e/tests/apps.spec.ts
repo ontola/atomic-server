@@ -234,7 +234,7 @@ test.describe('apps', () => {
       .toBeGreaterThan(beforeReload);
     const frame = page.locator('iframe[title="App"]');
     await expect(frame).toBeVisible();
-    const previousFrame = await frame.elementHandle();
+    const opened = await frame.elementHandle();
     const recovered = page.waitForResponse(
       response =>
         new URL(response.url()).pathname === '/app-agent' &&
@@ -243,14 +243,12 @@ test.describe('apps', () => {
     );
     blocked = false;
     await recovered;
-    await expect
-      .poll(() => previousFrame!.evaluate(element => element.isConnected))
-      .toBe(false);
 
-    // Recovery remounts the affected frame; the user never reinstalls the app.
+    // The user never reinstalls the app, and the open one goes on as it was.
     const app = page.frameLocator('iframe[title="App"]');
     await app.getByRole('button', { name: 'Add an item' }).click();
     await expect(app.getByRole('listitem')).toHaveCount(1);
+    expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
     await waitForSynced(page);
     await page.reload();
     await expect(
