@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 // @wc-ignore-file
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -457,9 +458,50 @@ describe.each([false, true])('another server, unhosted: %s', without => {
     ['query', { class: `${API}/a` }],
     ['search', { text: 'x', parents: [`${API}/a`] }],
     ['create', { isA: [`${API}/a`], propVals: {} }],
+    ['create', { isA: [`${API}/a`] }],
     ['create', { propVals: { [`${API}/a`]: 'x' } }],
     ['save', { subject: MINE, propVals: { [`${API}/a`]: 'x' } }],
     ['apply', { intents: [{ op: 'create', set: { [`${API}/a`]: 'x' } }] }],
+    ...[
+      server.properties.downloadUrl,
+      dataBrowser.properties.icon,
+      dataBrowser.properties.image,
+      dataBrowser.properties.imageUrl,
+      dataBrowser.properties.coverImage,
+      forms.properties.coverImage,
+    ].map((shown): [string, object] => [
+      'create',
+      { propVals: { [shown]: `${API}/a` } },
+    ]),
+    [
+      'save',
+      {
+        subject: MINE,
+        propVals: { [server.properties.downloadUrl]: `${API}/a` },
+      },
+    ],
+    [
+      'apply',
+      {
+        intents: [
+          {
+            op: 'save',
+            subject: MINE,
+            set: { [dataBrowser.properties.icon]: `${API}/a` },
+          },
+        ],
+      },
+    ],
+    // Whichever of the two the write is made from.
+    ...[{ [dataBrowser.properties.icon]: `${API}/a` }, { [`${API}/a`]: 'x' }]
+      .flatMap(set => [
+        { propVals: {}, set },
+        { propVals: set, set: {} },
+      ])
+      .map((values): [string, object] => [
+        'apply',
+        { intents: [{ op: 'set', subject: MINE, ...values }] },
+      ]),
   ])('%s %j asks before anything is fetched', async (op, args) => {
     const { consent, asked } = person();
     const answer = await run(op, args, consent).catch(e => e);
@@ -507,6 +549,33 @@ describe.each([false, true])('another server, unhosted: %s', without => {
       await expect(run(op, args, consent)).rejects.toThrow();
     expect(asked).toEqual([]);
     expect(requested()).toEqual([]);
+  });
+
+  it.each([server.properties.downloadUrl, dataBrowser.properties.imageUrl])(
+    'asks before it saves an address in %s, also of a resource on this device',
+    async property => {
+      const { consent, asked } = person();
+      add(`${API}/stored`, { [parent]: APP });
+
+      await expect(
+        run('create', { propVals: { [property]: `${API}/stored` } }, consent),
+      ).rejects.toMatchObject({ code: 'forbidden' });
+      expect(asked).toEqual([API]);
+    },
+  );
+
+  it('saves a link without a question, as that is only stored', async () => {
+    const { consent, asked } = person();
+    const link = {
+      [core.properties.description]: `${API}/a`,
+      'atomic:link': `${API}/a`,
+    };
+
+    await run('create', { propVals: link }, consent).catch(() => {});
+    await run('save', { subject: MINE, propVals: link }, consent).catch(
+      () => {},
+    );
+    expect(asked).toEqual([]);
   });
 
   it('asks once for each host, and again when it is taken back', async () => {

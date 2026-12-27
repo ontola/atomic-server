@@ -217,6 +217,7 @@ function ShareOverview({
   const isDrive = resource.hasClasses(server.classes.drive);
   const onlyOnDevices = useDriveOnlyOnDevices(resource.subject, isDrive);
   const isUnhostedDrive = canWrite && onlyOnDevices;
+  const noServer = onlyOnDevices || store.isUnhostedSubject(resource.subject);
   const [agent] = useCurrentAgent();
   const [title] = useTitle(resource);
   const [rights, setRole] = useShareRights(resource);
@@ -428,6 +429,7 @@ function ShareOverview({
                   }
                 }
                 classLabel={classLabel}
+                noServer={noServer}
                 onChange={
                   canWrite
                     ? level =>

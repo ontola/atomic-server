@@ -19501,3 +19501,6 @@ msgstr "con 1 fila"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "con 1 elemento"
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Esta unidad no está en un servidor, así que otras personas no pueden abrir un enlace público"

@@ -19507,3 +19507,6 @@ msgstr "1 row in it"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "1 item in it"
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "This drive is not on a server, so other people cannot open a public link"

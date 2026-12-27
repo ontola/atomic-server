@@ -14,6 +14,8 @@ interface PublicAccessProps {
   /** Public access this resource gets from a parent, if any */
   inherited?: { level: ShareRole; setIn: string };
   classLabel: string;
+  /** No server hosts it, so a public link has nowhere to load it from. */
+  noServer?: boolean;
   onChange?: (level: PublicLevel) => Promise<void>;
 }
 
@@ -22,10 +24,11 @@ export function PublicAccess({
   level,
   inherited,
   classLabel,
+  noServer = false,
   onChange,
 }: PublicAccessProps): JSX.Element {
   const [busy, setBusy] = useState(false);
-  const isPublic = level !== 'off' || !!inherited;
+  const isPublic = !noServer && (level !== 'off' || !!inherited);
 
   const handleChange = async (next: PublicLevel) => {
     if (!onChange) return;
@@ -51,6 +54,7 @@ export function PublicAccess({
           level={level}
           inherited={inherited}
           classLabel={classLabel}
+          noServer={noServer}
         />
       </Text>
       <SegmentedControl
@@ -68,9 +72,18 @@ function Description({
   level,
   inherited,
   classLabel,
+  noServer,
 }: Omit<PublicAccessProps, 'onChange'>): JSX.Element {
   const parent = useResource(inherited?.setIn);
   const [parentTitle] = useTitle(parent);
+
+  if (noServer) {
+    return (
+      <Muted>
+        This drive is not on a server, so other people cannot open a public link
+      </Muted>
+    );
+  }
 
   if (level === 'write') {
     return <Muted>Anyone can open and edit it without joining</Muted>;

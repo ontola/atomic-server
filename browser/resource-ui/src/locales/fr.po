@@ -19501,3 +19501,6 @@ msgstr "avec 1 ligne"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "avec 1 élément"
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Ce lecteur n’est pas sur un serveur, donc les autres ne peuvent pas ouvrir un lien public"

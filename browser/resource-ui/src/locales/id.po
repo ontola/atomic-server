@@ -19487,3 +19487,6 @@ msgstr "berisi 1 baris"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "berisi 1 item"
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Drive ini tidak ada di server, jadi orang lain tidak dapat membuka tautan publik"
