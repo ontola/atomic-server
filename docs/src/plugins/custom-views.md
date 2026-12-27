@@ -167,6 +167,7 @@ The person is also asked before an app makes Atomic contact a server that is not
 
 - a resource with an `http(s):` subject on another server, in any call that takes a subject, and also when it is named as a parent, a class or a property
 - `store.files.importFromUrl`
+- saving the address of a file (`downloadURL`), an icon, a picture or a cover, as Atomic loads those wherever it shows the resource
 
 There is no question for a resource that is already on the device, for an `atomic:` or `did:ad:` subject, or for the classes and properties that ship with Atomic. Any other subject on `atomicdata.dev` is asked about like the rest. A refusal rejects with the code `forbidden`, counts among the three above, and is taken back in the same menu.
 

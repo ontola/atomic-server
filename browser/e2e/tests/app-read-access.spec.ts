@@ -397,21 +397,9 @@ test.describe('what an app can read', () => {
 
       if (kind === 'unhosted')
         await openSubject(page, await useUnhostedDrive(page));
-      // A new app opens before the server has its key. A reload in between
-      // makes the server refuse the first write, which is not what this tests.
-      const hasKey =
-        kind === 'hosted' &&
-        page.waitForResponse(
-          response =>
-            response.request().method() === 'POST' &&
-            response.url().endsWith('/app-agent') &&
-            response.ok(),
-          { timeout: 60_000 },
-        );
       await newApp(page);
-      await hasKey;
       await page.evaluate(
-        async parent => {
+        async ({ parent, isA, propVals }) => {
           await window.store.uploadFiles(
             [
               new File(
@@ -424,46 +412,43 @@ test.describe('what an app can read', () => {
             ],
             parent,
           );
+          const made = await window.store.newResource({
+            parent,
+            isA,
+            propVals,
+          });
+          await made.save();
         },
-        await getCurrentSubject(page),
+        {
+          parent: await getCurrentSubject(page),
+          isA: server.classes.file,
+          propVals: {
+            [core.properties.name]: 'Holiday',
+            [server.properties.downloadUrl]:
+              'https://files.example.com/a.png?v=1',
+            [server.properties.mimetype]: 'image/png',
+            [server.properties.filesize]: 10,
+          },
+        },
       );
       await setAppSource(
         page,
         `export async function view({ root, store }) {
           const out = document.createElement('p');
           out.setAttribute('role', 'status');
-          const button = (label, onClick) => {
-            const b = document.createElement('button');
-            b.textContent = label;
-            b.onclick = async () => {
-              out.textContent = await onClick().catch(e => e.code ?? String(e));
-            };
-            root.append(b);
+          const button = document.createElement('button');
+          button.textContent = 'Choose';
+          button.onclick = async () => {
+            const picked = await store.ui.pickFile();
+            out.textContent = (await store.getResource(picked)).title;
           };
-          button('Save', async () => {
-            await store.newResource({
-              isA: ['${server.classes.file}'],
-              propVals: {
-                '${core.properties.name}': 'Holiday',
-                '${server.properties.downloadUrl}':
-                  'https://files.example.com/a.png?v=1',
-                '${server.properties.mimetype}': 'image/png',
-                '${server.properties.filesize}': 10,
-              },
-            });
-            return 'saved';
-          });
-          button('Choose', async () =>
-            (await store.getResource(await store.ui.pickFile())).title);
-          root.append(out);
+          root.append(button, out);
         }`,
       );
       await page.reload();
 
       const app = page.frameLocator('iframe[title="App"]');
       const out = app.getByRole('status');
-      await app.getByRole('button', { name: 'Save' }).click();
-      await expect(out).toHaveText('saved');
       await app.getByRole('button', { name: 'Choose' }).click();
 
       const picker = page.getByRole('dialog').filter({ hasText: 'Asked by' });
@@ -480,6 +465,96 @@ test.describe('what an app can read', () => {
       await card('Holiday').click();
       await expect(out).toHaveText('Holiday');
       expect(requests).toEqual([]);
+    });
+  }
+
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`an app asks before it saves a picture that is on another server, in a drive that is ${kind}`, async ({
+      page,
+    }) => {
+      const requests: string[] = [];
+      // Of the context: a picture is asked for by the service worker.
+      await page.context().route(/files\.example\.com/, route => {
+        requests.push(route.request().url());
+
+        return route.fulfill({
+          contentType: 'image/svg+xml',
+          body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+        });
+      });
+
+      if (kind === 'unhosted')
+        await openSubject(page, await useUnhostedDrive(page));
+      // The app gets its key a moment later, and needs that to write.
+      const hasKey =
+        kind === 'hosted' &&
+        page.waitForResponse(
+          response =>
+            new URL(response.url()).pathname === '/app-agent' &&
+            response.request().method() === 'POST' &&
+            response.ok(),
+          { timeout: 60_000 },
+        );
+      await newApp(page);
+      await hasKey;
+      await setAppSource(
+        page,
+        `export async function view({ root, store }) {
+          const out = document.createElement('p');
+          out.setAttribute('role', 'status');
+          const button = document.createElement('button');
+          button.textContent = 'Save';
+          const save = async () => {
+            const file = await store.newResource({
+              isA: ['${server.classes.file}'],
+              propVals: {
+                '${core.properties.name}': 'Picture',
+                '${server.properties.downloadUrl}':
+                  'https://files.example.com/a.svg',
+                '${server.properties.mimetype}': 'image/svg+xml',
+                '${server.properties.filesize}': 10,
+              },
+            });
+            await store.newResource({
+              isA: ['${dataBrowser.classes.folder}'],
+              propVals: {
+                '${core.properties.name}': 'Folder with a picture',
+                '${dataBrowser.properties.icon}': file.subject,
+              },
+            });
+            return 'saved';
+          };
+          button.onclick = async () => {
+            out.textContent = await save().catch(e => e.code ?? String(e));
+          };
+          root.append(button, out);
+        }`,
+      );
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const out = app.getByRole('status');
+      const save = app.getByRole('button', { name: 'Save' });
+      const question = page
+        .getByRole('dialog')
+        .filter({ hasText: 'contact files.example.com?' });
+      const folder = page
+        .getByTestId('sidebar')
+        .getByText('Folder with a picture');
+
+      await save.click();
+      await question.getByRole('button', { name: 'Deny' }).click();
+      await expect(out).toHaveText('forbidden');
+      await expect(folder).toHaveCount(0);
+      expect(requests).toEqual([]);
+
+      await page.reload();
+      await save.click();
+      await question.getByRole('button', { name: 'Allow' }).click();
+      await expect(out).toHaveText('saved');
+      // The sidebar shows the folder with its icon.
+      await expect(folder).toBeVisible();
+      await expect.poll(() => requests).not.toEqual([]);
     });
   }
 

@@ -1,14 +1,18 @@
 // @wc-ignore-file
 import {
   core,
+  dataBrowser,
+  forms,
   getKnownClassDefBySubject,
   getKnownNameBySubject,
   localFileBytes,
+  server,
   type Store,
 } from '@tomic/react';
 import { isEmbeddedVocabulary } from '@tomic/lib';
 import { INSTALLED } from '@helpers/extensions/installed';
 import { RIGHTS } from '@helpers/extensions/viewPolicy';
+import { atomicArgu } from '@tomic/resource-ui/ontologies/atomic-argu';
 import type { HostRequest } from './hostStore';
 
 /** What a store needs to say which server it would ask. */
@@ -103,7 +107,8 @@ export function readerWithin(
  * Not what `AppReads` is given to read: it asks for that itself. Nor where a
  * write goes: another server is never the app's to write (`isWithinApp`).
  * Values are only stored, so a link in a row is not one either, unless it is
- * the row's class or parent. A form shows values, so it asks (`reachFields`).
+ * the row's class or parent, or what the page loads wherever it shows the row
+ * (`LOADED_WHEN_SHOWN`). A form shows values, so it asks (`reachFields`).
  */
 export function idsLookedUp(request: HostRequest): string[] {
   const args = request as unknown as Record<string, unknown>;
@@ -144,8 +149,20 @@ function schemaIds(write: Record<string, unknown> | undefined): unknown[] {
     Object.keys(values),
     values[core.properties.isA],
     values[core.properties.parent],
+    LOADED_WHEN_SHOWN.map(property => values[property]),
   ];
 }
+
+/** Where a file is, and the pictures of a resource: loaded without a click. */
+const LOADED_WHEN_SHOWN = [
+  server.properties.downloadUrl,
+  dataBrowser.properties.icon,
+  dataBrowser.properties.image,
+  dataBrowser.properties.imageUrl,
+  dataBrowser.properties.coverImage,
+  atomicArgu.properties.coverImage,
+  forms.properties.coverImage,
+];
 
 const ownOrigins = (store: ServerStore, drive: string) =>
   [store.getServerUrl(), store.getServerUrl(drive), drive].map(

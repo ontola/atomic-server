@@ -3655,7 +3655,8 @@ app in the browser. Not covered: a permission taken back in another tab, and an
 app whose Installation names an agent in a drive without a server.
 
 Which other servers an app or a draft plugin may contact: `appReads.test.ts` names one
-in every kind of request (subject, parent, class, property, through the own server),
+in every kind of request (subject, parent, class, property, through the own server, the address
+of a file or picture it saves),
 hosted and not, and checks that the question comes before any fetch, once per host, and
 not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
 also for host UI, taking it back (also when the tables cannot be loaded), and one
