@@ -28,7 +28,8 @@ import {
   NO_PEER_SIGNALING,
   driveSignalingUrl,
   peerSignalingUrlForDrive,
-  parseConnectedPeers,
+  peerLinkStatus,
+  isOnlyOnNode,
 } from './browserPeerSync';
 
 afterEach(() => {
@@ -72,7 +73,10 @@ it('forgets and closes the peer link of a drive under either spelling', () => {
     getItem: (key: string) => saved.get(key) ?? null,
     setItem: (key: string, value: string) => saved.set(key, value),
   });
-  vi.stubGlobal('window', { dispatchEvent: vi.fn() });
+  vi.stubGlobal('window', {
+    location: { hostname: 'app.example' },
+    dispatchEvent: vi.fn(),
+  });
   const store = {
     getAgent: () => ({ subject: 'did:ad:agent:me' }),
     getClientDb: () => ({}),
@@ -587,25 +591,102 @@ it('discovers a drive through its own service with no global one, and dials nobo
   stopPeerLinks(store);
 });
 
-it('parses the connected status of other browsers', () => {
-  expect(parseConnectedPeers('Connected to 1 browser')).toEqual({
-    browsers: 1,
-    relayed: 0,
-  });
-  expect(parseConnectedPeers('Connected to 3 browsers (2 relayed)')).toEqual({
-    browsers: 3,
-    relayed: 2,
-  });
-});
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 
-it('does not parse a status without connected browsers', () => {
-  for (const status of [
-    '',
-    'Not connected',
-    'Disconnected',
-    'Waiting for a peer',
-    'Too many peer sessions',
-    'Connected to browsers',
-  ])
-    expect(parseConnectedPeers(status)).toBeNull();
+it('lets the node of the desktop app sync, and shows how that goes', async () => {
+  const { invoke } = await import('@tauri-apps/api/core');
+  const saved = new Map([
+    [PEER_SIGNALING_SETTING, 'https://rendezvous.example/signal'],
+  ]);
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => saved.get(key) ?? null,
+    setItem: (key: string, value: string) => saved.set(key, value),
+  });
+  vi.stubEnv('VITE_MANAGED_PORTAL_URL', '');
+  vi.stubGlobal('window', {
+    __TAURI_INTERNALS__: {},
+    location: new URL('tauri://localhost/app/sync'),
+    dispatchEvent: vi.fn(),
+  });
+  let agent: { subject: string } | undefined = { subject: 'atomic:agent:me' };
+  const resources = new Map([
+    ['atomic:shown', {}],
+    ['atomic:missing', { error: new Error('Not found') }],
+  ]);
+  const store = {
+    getAgent: () => agent,
+    getClientDb: () => undefined,
+    getServerUrl: (drive: string) =>
+      drive === 'atomic:hosted'
+        ? 'https://node.example'
+        : 'http://localhost:9883',
+    normalizeSubject: (subject: string) => subject,
+    resources,
+  } as unknown as Store;
+  const link = {
+    drive: 'did:ad:invited',
+    room: 'a'.repeat(64),
+    signalingUrl: 'wss://rendezvous.example/signal',
+    expectedPeer: 'atomic:agent:sam',
+    invitation: 'token',
+  };
+  savePeerLink(store, link);
+  vi.mocked(BrowserPeerSync).mockClear();
+  vi.mocked(reopenRestoredDrive).mockClear();
+  const status = (drive: string, connected: number, last_error?: string) => ({
+    drive,
+    connected,
+    discoverable: true,
+    last_error: last_error ?? null,
+  });
+  vi.mocked(invoke).mockResolvedValue([
+    status('atomic:shown', 2),
+    status('atomic:missing', 1),
+    status('atomic:invited', 1),
+    status('atomic:waiting', 0, 'No route'),
+  ]);
+
+  // While the page still loads, the node keeps the connections it has.
+  const me = agent;
+  agent = undefined;
+  resumePeerLinks(store);
+  agent = me;
+  resumePeerLinks(store);
+  await vi.waitFor(() =>
+    expect(vi.mocked(reopenRestoredDrive).mock.calls).toEqual([
+      [store, 'atomic:missing'],
+      [store, 'atomic:invited'],
+    ]),
+  );
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('peer_sync', {
+    plan: {
+      agent: 'atomic:agent:me',
+      signalingUrl: 'wss://rendezvous.example/signal',
+      hosted: [],
+      links: [link],
+    },
+  });
+  expect(BrowserPeerSync).not.toHaveBeenCalled();
+  expect(peerLinkStatus('did:ad:shown').connected).toBe(2);
+  expect(peerLinkStatus('atomic:waiting')).toEqual({
+    text: 'Waiting for a peer (last attempt failed: No route)',
+    connected: 0,
+  });
+  expect(isOnlyOnNode(store, 'atomic:shown')).toBe(true);
+  expect(isOnlyOnNode(store, 'atomic:hosted')).toBe(false);
+
+  // Signed out, or the page has its own database: the node stops.
+  agent = undefined;
+  resumePeerLinks(store);
+  await vi.waitFor(() =>
+    expect(invoke).toHaveBeenLastCalledWith('peer_sync', { plan: null }),
+  );
+  agent = { subject: 'atomic:agent:me' };
+  saved.set('atomic-disable-client-db', '0');
+  vi.mocked(invoke).mockClear();
+  resumePeerLinks(store);
+  await vi.waitFor(() =>
+    expect(invoke).toHaveBeenLastCalledWith('peer_sync', { plan: null }),
+  );
+  expect(isOnlyOnNode(store, 'atomic:shown')).toBe(false);
 });

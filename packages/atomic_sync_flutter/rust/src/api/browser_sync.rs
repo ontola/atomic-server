@@ -1,0 +1,256 @@
+//! Direct sync with web browsers over WebRTC (`atomic_lib::sync::webrtc`), per
+//! store file. Off until [`AtomicStore::start_browser_sync`].
+//!
+//! Native only: a browser has its own WebRTC, and there starting fails.
+
+use super::error::AtomicError;
+use super::resources::AtomicStore;
+use crate::frb_generated::StreamSink;
+use flutter_rust_bridge::frb;
+
+/// A STUN or TURN server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserSyncIceServer {
+    pub urls: Vec<String>,
+    /// Empty for STUN.
+    pub username: String,
+    pub credential: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserSyncOptions {
+    /// The site whose `/webrtc-signal` introduces devices to each other, for
+    /// drives that name no signalling service themselves: `https://…`, or
+    /// `http://` on this machine. Or that service itself: `wss://…`.
+    pub portal: String,
+    /// Most drives to find devices for at the same time (default 24).
+    pub max_drives: Option<u32>,
+    /// STUN and TURN servers to use instead of those the portal names.
+    pub ice_servers: Option<Vec<BrowserSyncIceServer>>,
+}
+
+/// How browser sync is doing for one drive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrowserSyncStatus {
+    pub drive: String,
+    /// Other devices can find this one.
+    pub discoverable: bool,
+    /// Devices connected now. The tabs of one browser are one device.
+    pub connected: u32,
+    /// How many of those are only reached through a relay (TURN).
+    pub relayed: u32,
+    /// Why the last attempt failed; null once one succeeded.
+    pub last_error: Option<String>,
+}
+
+impl AtomicStore {
+    /// Start syncing this store's drives directly with browsers, and with
+    /// other apps that do the same. From now on `options.portal` is told a hash
+    /// of each drive and this device's network address. Follows a change of
+    /// agent by itself. Already running with these options: looks again now.
+    pub async fn start_browser_sync(&self, options: BrowserSyncOptions) -> Result<(), AtomicError> {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = options;
+            Err(AtomicError::invalid("Browser sync needs the native build"))
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        native::start(&self.db, options).await
+    }
+
+    /// Close every connection of browser sync. When this returns nothing of it
+    /// runs any more.
+    pub async fn stop_browser_sync(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        native::stop(&self.db).await
+    }
+
+    /// Look at the drives now, and retry what waits to be retried: the network
+    /// is back, say.
+    #[frb(sync)]
+    pub fn rescan_browser_sync(&self) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(sync) = native::running(&self.db) {
+            sync.rescan();
+        }
+    }
+
+    /// One status per drive that has a room, none while stopped.
+    #[frb(sync)]
+    pub fn browser_sync_statuses(&self) -> Vec<BrowserSyncStatus> {
+        #[cfg(target_arch = "wasm32")]
+        return Vec::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        native::statuses(&self.db)
+    }
+
+    /// [`Self::browser_sync_statuses`] now and after every change, also
+    /// across a stop and a start.
+    pub async fn watch_browser_sync(&self, sink: StreamSink<Vec<BrowserSyncStatus>>) {
+        #[cfg(target_arch = "wasm32")]
+        let _ = sink;
+        #[cfg(not(target_arch = "wasm32"))]
+        tokio::spawn(native::watch(self.db.clone(), move |now| sink.add(now).is_ok()));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use native::{devices_without_id, linked_devices, linked_drives, linked_to};
+
+#[cfg(not(target_arch = "wasm32"))]
+mod native {
+    use super::*;
+    use crate::api::simple::{peer_search, peers::store_key, sync::same_drive};
+    use atomic_lib::sync::webrtc::{signaling_url, DriveStatus, IceServer, Options, WebRtcSync};
+    use atomic_lib::Db;
+    use std::collections::HashMap;
+    use std::sync::{Arc, LazyLock};
+    use tokio::sync::watch;
+
+    type Running = HashMap<usize, (BrowserSyncOptions, Arc<WebRtcSync>)>;
+
+    /// By store file, like everything else that handles on one file share.
+    static RUNNING: LazyLock<watch::Sender<Running>> = LazyLock::new(Default::default);
+
+    /// A start waits for the stop before it: two at once would meet each other.
+    static CHANGING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    pub(super) fn running(db: &Db) -> Option<Arc<WebRtcSync>> {
+        let running = RUNNING.borrow();
+        running.get(&store_key(db)).map(|(_, sync)| sync.clone())
+    }
+
+    pub(super) async fn start(db: &Db, options: BrowserSyncOptions) -> Result<(), AtomicError> {
+        let portal = Some(options.portal.clone());
+        let is_service = options.portal.starts_with("ws");
+        let (portal, service) = if is_service { (None, portal) } else { (portal, None) };
+        if signaling_url(service.as_deref(), portal.as_deref()).is_none() {
+            return Err(AtomicError::invalid(format!(
+                "Browser sync needs an https:// or wss:// address, not {:?}",
+                options.portal
+            )));
+        }
+        let _changing = CHANGING.lock().await;
+        let same = |(earlier, _): &(BrowserSyncOptions, _)| *earlier == options;
+        if RUNNING.borrow().get(&store_key(db)).is_some_and(same) {
+            if let Some(sync) = running(db) {
+                sync.rescan();
+            }
+            return Ok(());
+        }
+        end(db).await;
+        let mut started = Options {
+            portal,
+            signaling_url: service,
+            ice_servers: options.ice_servers.clone().map(|servers| {
+                let server = |s: BrowserSyncIceServer| IceServer {
+                    urls: s.urls,
+                    username: s.username,
+                    credential: s.credential,
+                };
+                servers.into_iter().map(server).collect()
+            }),
+            ..Default::default()
+        };
+        if let Some(max) = options.max_drives {
+            started.max_rooms = max as usize;
+        }
+        // The private drive may arrive this way, and drives wait for it.
+        peer_search::watch_private_drive(db.clone());
+        let sync = Arc::new(WebRtcSync::start(db.clone(), started));
+        RUNNING.send_modify(|all| {
+            all.insert(store_key(db), (options, sync));
+        });
+        Ok(())
+    }
+
+    pub(super) async fn stop(db: &Db) {
+        let _changing = CHANGING.lock().await;
+        end(db).await;
+    }
+
+    async fn end(db: &Db) {
+        let Some(sync) = running(db) else { return };
+        RUNNING.send_modify(|all| {
+            all.remove(&store_key(db));
+        });
+        sync.stop().await;
+    }
+
+    pub(super) fn statuses(db: &Db) -> Vec<BrowserSyncStatus> {
+        let Some(sync) = running(db) else {
+            return Vec::new();
+        };
+        let status = |s: DriveStatus| BrowserSyncStatus {
+            drive: s.drive,
+            discoverable: s.discoverable,
+            connected: s.connected as u32,
+            relayed: s.relayed as u32,
+            last_error: s.last_error,
+        };
+        sync.statuses().into_values().map(status).collect()
+    }
+
+    /// Calls `tell` until it says that nobody listens any more.
+    pub(super) async fn watch(db: Arc<Db>, tell: impl Fn(Vec<BrowserSyncStatus>) -> bool) {
+        let mut started = RUNNING.subscribe();
+        loop {
+            started.mark_unchanged();
+            let mut changes = running(&db).map(|sync| sync.subscribe());
+            loop {
+                if let Some(changes) = &mut changes {
+                    changes.mark_unchanged();
+                }
+                if !tell(statuses(&db)) {
+                    return;
+                }
+                let changed = async {
+                    let news = match &mut changes {
+                        Some(changes) => changes.changed().await.is_ok(),
+                        None => false,
+                    };
+                    if !news {
+                        // Not running, or it ended: only a start is news.
+                        std::future::pending::<()>().await;
+                    }
+                };
+                tokio::select! {
+                    _ = changed => {}
+                    _ = started.changed() => break,
+                }
+            }
+        }
+    }
+
+    /// The drives of `db` that a device is connected for.
+    pub(crate) fn linked_drives(db: &Db) -> Vec<String> {
+        let linked = statuses(db).into_iter().filter(|s| s.connected > 0);
+        linked.map(|s| s.drive).collect()
+    }
+
+    /// How many devices are connected for `drive`.
+    pub(crate) fn linked_to(db: &Db, drive: &str) -> usize {
+        let all = statuses(db);
+        let this = all.iter().find(|s| same_drive(&s.drive, drive));
+        this.map_or(0, |s| s.connected as usize)
+    }
+
+    /// How many devices are connected, at least: who is in the room of one
+    /// drive may be in that of another too, and does not say so.
+    pub(crate) fn linked_devices() -> usize {
+        let running = RUNNING.borrow();
+        let statuses = running.values().flat_map(|(_, sync)| sync.statuses().into_values());
+        statuses.map(|s| s.connected).max().unwrap_or(0)
+    }
+
+    /// The connected devices that cannot all be Iroh peers as well, as rows of
+    /// a node id and a name, which are both unknown.
+    pub(crate) fn devices_without_id() -> impl Iterator<Item = (String, Option<String>)> {
+        let others = linked_devices().saturating_sub(atomic_lib::sync::peer::live_peer_count());
+        std::iter::repeat_n((String::new(), None), others)
+    }
+}
+
+#[cfg(test)]
+#[path = "browser_sync_tests.rs"]
+mod tests;

@@ -18,7 +18,8 @@ Future<String> startPeer() =>
 /// [`start_peer`] opens it again under the same node id.
 Future<void> stopPeer() => RustLib.instance.api.crateApiSimplePeersStopPeer();
 
-/// What the search for this account's other devices is doing, as JSON:
+/// What the search for this account's other devices is doing, as JSON. Devices
+/// that browser sync is connected to count as connected:
 /// `{"state": "starting" | "searching" | "no_peers_yet" | "connected" |
 /// "failed", "message": "…", "detail": "…" | null, "retry_in_secs"?,
 /// "devices"?, "reason"?, "last_checked_ms": …, "attempts": …}`.
@@ -93,5 +94,6 @@ String getKnownPeersJson() =>
 
 /// Devices connected to us right now that are not paired, as JSON
 /// `[{"node_id":"...","name":"..."}]` (name empty when unknown). Display only.
+/// One that only browser sync is connected to has no node id.
 String liveUnsavedPeersJson() =>
     RustLib.instance.api.crateApiSimplePeersLiveUnsavedPeersJson();

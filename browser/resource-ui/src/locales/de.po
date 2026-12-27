@@ -5893,11 +5893,6 @@ msgstr "Laufwerk öffnen"
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Diese Einladung ist ungültig oder abgelaufen. Bitte um eine neue Einladung."
 
-#. 0: status
-#: ../data-browser/src/components/BrowserPeerPanel.tsx
-msgid "Browser sync · {0}"
-msgstr "Browser-Synchronisierung · {0}"
-
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "You're invited to edit this drive"
 msgstr "Du bist eingeladen, dieses Laufwerk zu bearbeiten"
@@ -11260,14 +11255,6 @@ msgstr "Noch nichts hier."
 msgid "Drive settings"
 msgstr "Drive-Einstellungen"
 
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Server members meet through for free browser sync."
-msgstr "Server, über den Mitglieder für die kostenlose Browser-Synchronisierung zusammenfinden."
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Browser sync server"
-msgstr "Browser-Synchronisierungsserver"
-
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View all drives"
@@ -12984,19 +12971,6 @@ msgstr "Laufwerke ohne Server werden in deinem Browser gespeichert, und dieser B
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "This browser can’t store data on this device"
 msgstr "Dieser Browser kann auf diesem Gerät keine Daten speichern"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Other browsers"
-msgstr "Andere Browser"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to 1 browser"
-msgstr "Mit 1 Browser verbunden"
-
-#. 0: browserPeers.browsers
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to {0} browsers"
-msgstr "Mit {0} Browsern verbunden"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -19449,6 +19423,7 @@ msgstr "<0/> Das letzte Backup hat nicht geklappt, deshalb können deine neueste
 #: src/views/File/FilePreviewThumbnail.tsx
 msgid "This file is on another server"
 msgstr "Diese Datei liegt auf einem anderen Server"
+
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "You can restore it from the Trash later."
 msgstr "Du kannst es später aus dem Papierkorb wiederherstellen."
@@ -19504,3 +19479,29 @@ msgstr "mit 1 Zeile"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "mit 1 Element"
+
+#. 0: status.text
+#: ../data-browser/src/components/BrowserPeerPanel.tsx
+msgid "Direct sync · {0}"
+msgstr "Direkte Synchronisierung · {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other devices"
+msgstr "Andere Geräte"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 device"
+msgstr "Mit 1 Gerät verbunden"
+
+#. 0: directPeers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} devices"
+msgstr "Mit {0} Geräten verbunden"
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Helps the devices of members find each other, so that they can sync directly. It does not see your data."
+msgstr "Hilft den Geräten der Mitglieder, einander zu finden, damit sie direkt synchronisieren können. Er sieht deine Daten nicht."
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Direct sync server"
+msgstr "Server für direkte Synchronisierung"

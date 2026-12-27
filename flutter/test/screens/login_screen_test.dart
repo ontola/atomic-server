@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:atomic_app/atomic/get_started.dart';
 import 'package:atomic_app/atomic/account_store.dart';
+import 'package:atomic_app/atomic/peer_sync_host.dart';
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_app/theme.dart';
@@ -14,6 +15,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../accounts_fakes.dart';
+import '../fake_browser_sync.dart';
 
 typedef AccountSignIn = Future<shared.AtomicRecoveredIdentity?> Function(
     BuildContext);
@@ -757,6 +761,65 @@ void main() {
     expect(recoveryAsked, isTrue);
     // No assisted wrapper: the paste field is the way on.
     expect(find.textContaining('Paste your Atomic secret'), findsOneWidget);
+  });
+
+  group('the drive is on another device only', () {
+    late FakeBrowserSync sync;
+    late int loggedIn;
+    String? drive;
+
+    Future<void> signIn(WidgetTester tester) async {
+      sync = FakeBrowserSync();
+      PeerSyncHost.instance.sync = sync;
+      loggedIn = 0;
+      drive = null;
+      await tester.pumpWidget(MaterialApp(
+        theme: ThemeData(extensions: const [AppColors.light]),
+        home: LoginScreen(
+          onLoggedIn: () => loggedIn++,
+          activate: (_, __, ___) async => false,
+          driveHere: () async => drive,
+        ),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sign in with a secret'));
+      await tester.pumpAndSettle();
+      expect(sync.portal, isNull);
+      await tester.enterText(
+          find.byKey(const ValueKey('signin-secret')), testSecret(1));
+      await tester.tap(find.text('Sign in'));
+      await tester.pump(const Duration(seconds: 2));
+    }
+
+    testWidgets('browsers are asked during the sign-in, and it ends with them',
+        (tester) async {
+      await signIn(tester);
+      expect(find.byKey(const ValueKey('needsSync-hero')), findsOneWidget);
+      expect(sync.portal, 'https://atomic.place');
+      expect(loggedIn, 0);
+
+      drive = 'did:ad:from-a-browser';
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 5));
+      expect(loggedIn, 1);
+      expect((await SharedPreferences.getInstance())
+          .getString(AtomicSession.driveKey), drive);
+      expect(sync.portal, isNotNull, reason: 'the app goes on with it');
+    });
+
+    testWidgets('going back ends it', (tester) async {
+      await signIn(tester);
+      await tester.tap(find.byKey(const ValueKey('needsSync-back')));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byKey(const ValueKey('get-started')), findsOneWidget);
+      expect(sync.portal, isNull);
+
+      drive = 'did:ad:too-late';
+      await tester.pump(const Duration(seconds: 5));
+      expect(loggedIn, 0);
+    });
   });
 
   group('signing in with a pasted secret', () {

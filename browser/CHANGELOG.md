@@ -5,6 +5,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 ## UNRELEASED
 
 - Sign in on a new device while another device of yours is open: your drives come over by themselves, also without a server or a backup.
+- A browser and the desktop app sync your drives directly while both are open, without a server. The Sync page says how many devices are connected, no longer how many browsers.
+- For library users: `onStatus` of `BrowserPeerSync` gets the number of connected devices as a second argument. Its text says "device" where it said "browser".
 - Browsers that connect directly also find each other on a computer without IPv6. They kept waiting for a list of addresses that never ended.
 - Two browsers, or a browser and the app, that each made one edit while apart always exchange them. Now and then both thought that they were level.
 - The first edit you make in something that came from another device directly no longer breaks the connection for a few seconds.

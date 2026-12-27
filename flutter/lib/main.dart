@@ -24,7 +24,6 @@ import 'assistant/file_attachment_picker.dart';
 import 'assistant/photo_picker.dart';
 import 'atomic/account_store.dart';
 import 'atomic/accounts.dart';
-import 'atomic/bridge_peer_link_backend.dart';
 import 'atomic/sign_in_link.dart';
 import 'bootstrap.dart';
 import 'perf_seed.dart';
@@ -92,7 +91,6 @@ void main() async {
     startApp: () {
       defaultAttachmentPicker = const FileSelectorAttachmentPicker();
       defaultPageFilePicker = pickFilesForPage;
-      PeerSyncHost.instance.backend = const BridgePeerLinkBackend();
       _runAtomicApp();
     },
     mark: (step) {
@@ -328,6 +326,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     // reason to stop looking for devices.
     if (state == AppLifecycleState.resumed) {
       AtomicClient.setAppForeground(true);
+      unawaited(PeerSyncHost.instance.setForeground(true));
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {
@@ -335,12 +334,11 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
-      unawaited(PeerSyncHost.instance.stop());
+      unawaited(PeerSyncHost.instance.setForeground(false));
     }
     if (state == AppLifecycleState.resumed && _loggedIn) {
       _resumeFromSession();
       _startBackgroundSync();
-      unawaited(PeerSyncHost.instance.start());
     }
   }
 
@@ -452,24 +450,10 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     unawaited(perfSeedIfAsked());
     _storeChanges.start();
     _startBackgroundSync();
-    // Not a restart: coming back from the background signs in again, and a
-    // restart closed the links the resume had just reopened. Sign-out and
-    // account switches stop the rooms themselves.
     unawaited(PeerSyncHost.instance.start());
     VaultBackupHost.instance.start();
     // Keeps the task registered (a no-op when it already is) unless switched off.
     if (BackgroundSync.supported) unawaited(BackgroundSync().schedule());
-  }
-
-  /// WebRTC rooms of the drives, where the browser of the same person meets
-  /// this app. Starts when signed in; a new account gets rooms of its own.
-  Future<void> _restartPeerSync() async {
-    try {
-      await PeerSyncHost.instance.stop();
-      await PeerSyncHost.instance.start();
-    } catch (e) {
-      debugPrint('Starting peer sync failed: $e');
-    }
   }
 
   /// Background sync retries on its own and is nearly always silent: a cold
@@ -565,7 +549,7 @@ class _AtomicAppState extends State<AtomicApp> with WidgetsBindingObserver {
     _syncFailures = 0;
     _syncNotice.reset();
     _startBackgroundSync();
-    unawaited(_restartPeerSync());
+    unawaited(PeerSyncHost.instance.start());
     VaultBackupHost.instance.start();
     setState(() => _accountSwitches++);
     AtomicClient.notifyStoreChanged();

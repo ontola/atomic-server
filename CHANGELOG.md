@@ -8,6 +8,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - `atomic_lib`: a node with the `webrtc` feature syncs drives directly with web browsers. On a device that was only just signed in it gets your private drive, and the drives in it, from your other devices that are open, and from nobody else.
+- Flutter app: a phone that signs in while your account is only in a browser gets your drives from that browser. It stopped at "Couldn't reach your devices". The User page shows that a browser is connected.
+- Flutter app: direct sync with browsers is part of the Rust node now, so the app no longer carries a second WebRTC library. Other apps can use it too: `node.browserSync` in `atomic_sync_flutter`, off until you start it.
+- Desktop app: your drives sync directly with a browser on another computer or phone, with no server in between. Both must be open, but the window may be closed to the tray. Settings > Sync shows how many devices are connected. A drive that is only in the app can be shared with a link too. See the [docs](docs/src/browser-peer-sync.md).
 - `atomic_lib`: someone who accepts your invite while only your app is open gets the drive. The app first sent a change to a drive the other did not have yet, and the browser ended the connection.
 - `atomic_lib`: two devices that each made one edit while apart could look level to a server and keep their edits to themselves. A copy to a server now says who made which edits, when the server can read that.
 - Search: a text with one extremely long word without spaces no longer uses up the memory. Only the first 256 characters of a word are indexed.

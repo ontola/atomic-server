@@ -1,27 +1,44 @@
 # Browser peer sync (WebRTC)
 
-This is the browser-to-browser transport of [Atomic Sync](sync.md): the same signed commits and the same rights checks as over WebSocket or Iroh, carried over a WebRTC data channel because a browser tab cannot be dialed by a peer.
+A browser tab cannot be dialed by another device. WebRTC gets around that, so this is the transport of [Atomic Sync](sync.md) for a browser that syncs directly with another browser or with a native app. It carries the same signed commits and applies the same rights checks as WebSocket and Iroh.
 
-The Sync page can connect up to eight browsers without a server holding the data.
-Create a peer link in the source drive's Sync page, share it with the other person,
-and connect from that link. Give a different agent access through Share first;
-a peer link introduces devices but does not grant read or write permission.
+Up to eight devices can sync a drive this way without a server holding the data.
+Devices signed in with the same agent find each other by themselves. To sync with
+someone else, share the drive with an invite link: it introduces the devices and
+gives the other person access.
 Local browser storage is enabled when connecting so edits survive reloads.
 
-Browsers must be open to exchange changes. Signed edits, presence, document
+Both devices must be open to exchange changes. Signed edits, presence, document
 updates and attachment blobs use an encrypted WebRTC data channel. Offline edits
-remain in local storage and reconcile when the browsers meet again. Closing every
+remain in local storage and reconcile when the devices meet again. Closing every
 replica makes the data unavailable to other people until a replica returns. A
 Cloud Server can provide an always-online replica independently of peer pairing.
+
+## Native apps
+
+A native app takes part with the `webrtc` feature of `atomic_lib`
+(`atomic_lib::sync::webrtc::WebRtcSync`). It joins the same rooms and speaks the
+same protocol, so a browser does not need to know what is on the other side. The
+desktop app and the Flutter SDK use it. A few things differ from two browsers:
+
+- The app keeps its data in its own node, so it syncs every drive that node holds and
+  that no Cloud Server carries. The desktop app keeps syncing while its window is
+  closed to the tray.
+- Saved edits cross right away. In the desktop app, cursors and text that is
+  still being typed do not reach the browser yet; the text does once it is saved.
+- A plain AtomicServer does not join these rooms. Browsers reach it over WebSocket.
+
+Without a signaling service in the build, on the drive or in the app's settings,
+nothing is contacted and nothing syncs this way.
 
 ## Discovery and transport
 
 A random 256-bit room secret in the invitation identifies a rendezvous room at
 the managed signaling service's `/webrtc-signal`. The secret is sent in the WebSocket join message, not its URL.
 The signaling server exchanges offers and answers and keeps no drive data. There
-is no Pkarr lookup. Each room supports up to eight browsers in a full mesh; the app remembers
-one link per drive and agent. Disconnect removes that browser's saved link.
-Each browser maintains up to seven independent authenticated connections. Local
+is no Pkarr lookup. Each room supports up to eight devices in a full mesh; the app remembers
+one link per drive and agent.
+Each device maintains up to seven independent authenticated connections. Local
 edits and presence go directly to each connected peer; incoming frames are not
 rebroadcast. Reconciliation carries persisted state across reconnects. A failed
 connection only retries that peer, and the group continues when the invitation
@@ -48,7 +65,7 @@ storage replica. Browser execution can be suspended in background tabs.
 ## Operator configuration
 
 The signaling endpoint is a small WebSocket service, separate from an AtomicServer data node.
-It only introduces tabs to each other and never stores data. The app on [atomic.place](https://atomic.place)
+It only introduces devices to each other and never stores data. The app on [atomic.place](https://atomic.place)
 uses the one that service runs; a build points elsewhere with `VITE_MANAGED_PORTAL_URL`.
 
 `VITE_ATOMIC_SIGNALING_URL` overrides discovery for self-hosted/community
@@ -106,6 +123,8 @@ ATOMIC_PEER_SIGNALING_URL=ws://127.0.0.1:6791/webrtc-signal node browser/e2e/scr
 ATOMIC_PEER_SIGNALING_URL=ws://127.0.0.1:6791/webrtc-signal node browser/e2e/scripts/verify-peer-sync.mjs
 ```
 
-Neither script starts an AtomicServer process. They use real WASM/OPFS and reject
+`verify-native-peer-sync.mjs` in the same folder checks a browser against a native
+node (`cargo build -p atomic_lib --features webrtc,db-redb --example webrtc_peer`).
+None of these scripts starts an AtomicServer process. They use real WASM/OPFS and reject
 HTTP data requests. Public SaaS deployment and forced-TURN verification remain
 separate release checks.

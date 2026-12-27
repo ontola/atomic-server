@@ -9,6 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
 import 'agent_secrets.dart';
 import 'app_streams.dart';
 import 'bridge_store_backend.dart';
+import 'browser_sync.dart';
 import 'drives.dart';
 import 'identity.dart';
 import 'log.dart';
@@ -299,6 +300,10 @@ class AtomicNode implements AtomicParts {
 
   /// An app's own messages and datagrams to other devices of the drive.
   late final AppStreams apps = AppStreams(handle);
+
+  /// Direct sync with web browsers. Off, and no service is told anything,
+  /// until [BrowserSync.start].
+  late final BrowserSync browserSync = BrowserSync(handle);
 
   /// One vault for all writers of a drive, for devices that are not online
   /// together. The backup of the person's own drives is `VaultBackup`.

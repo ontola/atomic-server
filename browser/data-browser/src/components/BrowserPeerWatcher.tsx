@@ -3,6 +3,7 @@ import { useStore } from '@tomic/react';
 import { useSettings } from '../helpers/AppSettings';
 import {
   discoverPeerDrives,
+  nodeSyncsPeers,
   resumePeerLinks,
   savedPeerLinks,
   stopPeerLinks,
@@ -34,7 +35,8 @@ export function BrowserPeerWatcher() {
     const resume = () => {
       // A background tab nobody is looking at would otherwise hold one of the
       // few places in the room. It rejoins as soon as it is visible again.
-      if (idle()) {
+      // Not in the desktop app: there its node syncs, also behind a hidden window.
+      if (idle() && !nodeSyncsPeers()) {
         stopPeerLinks(store);
 
         return;

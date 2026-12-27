@@ -97,7 +97,7 @@ pub fn signaling_url(named_by_drive: Option<&str>, portal: Option<&str>) -> Opti
 mod tests {
     use super::*;
 
-    // The vectors of `flutter/test/atomic/webrtc/peer_identity_test.dart`.
+    // What `automaticPeerRoom` in the browser makes of the same drive.
     #[test]
     fn the_room_is_the_browsers_hash_of_the_canonical_drive() {
         let expected = "4abc17fc51bfa4247eb16a98fe07a4ce0e018ce9e2536e4ba9c850893f6b4b51";

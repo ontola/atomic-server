@@ -2,6 +2,10 @@ import { canonicalizeScheme, isLoopbackHost } from '@tomic/lib';
 import { paths } from '../routes/paths';
 import { fetchManagedInfo, fetchNodeDriveUsage } from './managedServer';
 import { reopenRestoredDrive } from './driveData';
+import { isClientDbEnabled } from './clientDbMode';
+import { drivesOnServers } from './managed/desktopDrive';
+import { sameOrigin } from './serverUrl';
+import { getLocalServerOrigin, isRunningInTauri } from './tauri';
 import {
   BrowserPeerSync,
   randomPeerToken,
@@ -18,8 +22,16 @@ export interface SavedPeerLink {
   expectedPeer?: string;
   invitation?: string;
 }
+
+export interface PeerLinkStatus {
+  /** What there is to say while no device is connected. */
+  text: string;
+  /** How many devices are connected now, browsers and apps. */
+  connected: number;
+}
+
 const active = new WeakMap<Store, Map<string, BrowserPeerSync>>();
-const statuses = new Map<string, string>();
+const statuses = new Map<string, PeerLinkStatus>();
 
 export const PEER_LINK_CHANGED = 'atomic-peer-link-changed';
 const key = (store: Store) => `atomic.peerLinks.${store.getAgent()?.subject}`;
@@ -44,26 +56,19 @@ export function savedPeerLinks(store: Store): SavedPeerLink[] {
   }
 }
 
-export function peerLinkStatus(drive: string): string {
-  // Compared by its callers, so it stays in English like the other statuses.
-  return statuses.get(drive) ?? /* @wc-ignore */ 'Not connected';
+// Compared by its callers, so it stays in English like the other statuses.
+const NOT_CONNECTED: PeerLinkStatus = {
+  text: /* @wc-ignore */ 'Not connected',
+  connected: 0,
+};
+
+export function peerLinkStatus(drive: string): PeerLinkStatus {
+  return statuses.get(canonicalizeScheme(drive)) ?? NOT_CONNECTED;
 }
 
-/**
- * What `BrowserPeerSync` reports when other browsers are linked ("Connected to
- * 2 browsers (1 relayed)"), or null for every other status. `relayed` counts
- * the browsers reached through a relay rather than directly.
- */
-export function parseConnectedPeers(
-  status: string,
-): { browsers: number; relayed: number } | null {
-  const match = /^Connected to (\d+) browsers?(?: \((\d+) relayed\))?$/.exec(
-    status,
-  );
-
-  return match
-    ? { browsers: Number(match[1]), relayed: Number(match[2] ?? 0) }
-    : null;
+function setStatus(drive: string, text: string, connected: number): void {
+  statuses.set(canonicalizeScheme(drive), { text, connected });
+  window.dispatchEvent(new Event(PEER_LINK_CHANGED));
 }
 
 export function savePeerLink(store: Store, link: SavedPeerLink): void {
@@ -98,7 +103,88 @@ export function forgetPeerLink(store: Store, drive: string): void {
   window.dispatchEvent(new Event(PEER_LINK_CHANGED));
 }
 
+/**
+ * Whether the app's own node syncs with other devices instead of the page: the
+ * desktop app, where the data is in the node and the page has no database.
+ */
+export const nodeSyncsPeers = (): boolean =>
+  isRunningInTauri() && !isClientDbEnabled();
+
+/** Whether `drive` is shown from the desktop app's own node: on no server that
+ * someone else can reach. */
+export const isOnlyOnNode = (store: Store, drive: string): boolean =>
+  nodeSyncsPeers() &&
+  sameOrigin(getLocalServerOrigin(), store.getServerUrl(drive));
+
+/** How the node says a drive is doing. */
+interface NodeDriveStatus {
+  drive: string;
+  discoverable: boolean;
+  connected: number;
+  last_error: string | null;
+}
+
+let seenAgent = false;
+
+/**
+ * Tells the node of the desktop app what to sync with other devices, and reads
+ * how that goes. The sync itself is `atomic_lib::sync::webrtc`, started by
+ * `desktop/src/peer_sync.rs`.
+ */
+async function syncPeersOnNode(store: Store): Promise<void> {
+  seenAgent ||= !!store.getAgent();
+  // The page just loaded. Stopping now would break off every connection.
+  if (!seenAgent) return;
+
+  const agent = nodeSyncsPeers() ? store.getAgent()?.subject : undefined;
+  const { invoke } = await import('@tauri-apps/api/core');
+  const drives = await invoke<NodeDriveStatus[]>('peer_sync', {
+    plan: agent
+      ? {
+          agent,
+          signalingUrl: configuredPeerSignalingUrl(),
+          hosted: drivesOnServers(store),
+          links: savedPeerLinks(store),
+        }
+      : null,
+  });
+  // Another account since: the next call is about that one.
+  if (!agent || store.getAgent()?.subject !== agent) return;
+
+  const before = JSON.stringify([...statuses]);
+  statuses.clear();
+
+  for (const { drive, connected, discoverable, last_error } of drives) {
+    const failed = last_error ? ` (last attempt failed: ${last_error})` : '';
+    statuses.set(drive, {
+      text: !discoverable && last_error ? last_error : nodeWaiting + failed,
+      connected,
+    });
+  }
+
+  if (JSON.stringify([...statuses]) !== before)
+    window.dispatchEvent(new Event(PEER_LINK_CHANGED));
+
+  const invited = savedPeerLinks(store).map(link =>
+    canonicalizeScheme(link.drive),
+  );
+
+  for (const { drive, connected } of drives) {
+    // The node just got a drive that this page could not show, or that it was
+    // invited to and never asked for.
+    const shown = store.resources.get(store.normalizeSubject(drive));
+    if (connected && (shown ? shown.error : invited.includes(drive)))
+      await reopenRestoredDrive(store, drive);
+  }
+}
+
+const nodeWaiting = /* @wc-ignore */ 'Waiting for a peer';
+
+/** The node is still starting, or this is an older app without the command. */
+const nodeNotReady = () => undefined;
+
 export function resumePeerLinks(store: Store): void {
+  if (isRunningInTauri()) void syncPeersOnNode(store).catch(nodeNotReady);
   if (!store.getAgent() || !store.getClientDb()) return;
   let links = active.get(store);
 
@@ -118,14 +204,12 @@ export function resumePeerLinks(store: Store): void {
           iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
             ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
             : undefined,
-          onStatus: status => {
-            statuses.set(link.drive, status);
-            window.dispatchEvent(new Event(PEER_LINK_CHANGED));
-          },
+          onStatus: (status, connected) =>
+            setStatus(link.drive, status, connected),
         }),
       );
     } catch (error) {
-      statuses.set(link.drive, String(error));
+      setStatus(link.drive, String(error), 0);
     }
   }
 }
@@ -283,7 +367,8 @@ export function parsePeerLink(invitation: string): SavedPeerLink {
 }
 
 /** Discovery is not authorization: signed sessions still enforce drive ACLs. */
-export async function automaticPeerRoom(drive: string): Promise<string> {
+export async function automaticPeerRoom(raw: string): Promise<string> {
+  const drive = canonicalizeScheme(raw);
   const digest = await crypto.subtle.digest(
     'SHA-256',
     new TextEncoder().encode(`atomic-browser-drive-v1:${drive}`),
@@ -421,10 +506,8 @@ function openAutomaticLink(
     iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
       ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
       : undefined,
-    onStatus: status => {
-      if (!current()) return;
-      statuses.set(drive, status);
-      window.dispatchEvent(new Event(PEER_LINK_CHANGED));
+    onStatus: (status, connected) => {
+      if (current()) setStatus(drive, status, connected);
     },
   });
 }

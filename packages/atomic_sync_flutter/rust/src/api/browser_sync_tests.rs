@@ -1,0 +1,178 @@
+//! Two devices of one person, the other one a plain `WebRtcSync` as in a
+//! browser, and a signalling service that does what the hosted one does.
+
+use super::super::resources::AtomicStore;
+use super::*;
+use crate::api::simple::{peers, tests::shared_drive, tests::PRIVATE_DRIVE};
+use atomic_lib::sync::webrtc::{Options, WebRtcSync};
+use atomic_lib::urls;
+use futures::{SinkExt, StreamExt};
+use serde_json::{json, Value as Json};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+use tokio_tungstenite::tungstenite::Message;
+
+type Rooms = Arc<Mutex<HashMap<String, HashMap<String, mpsc::UnboundedSender<String>>>>>;
+
+async fn signalling() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let portal = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let rooms = Rooms::default();
+        while let Ok((socket, _)) = listener.accept().await {
+            tokio::spawn(introduce(socket, rooms.clone()));
+        }
+    });
+    portal
+}
+
+async fn introduce(socket: TcpStream, rooms: Rooms) -> Option<()> {
+    let mut socket = tokio_tungstenite::accept_async(socket).await.ok()?;
+    let join: Json = serde_json::from_str(socket.next().await?.ok()?.to_text().ok()?).ok()?;
+    let (room, own) = (join["room"].as_str()?, join["peer"].as_str()?);
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let joined = {
+        let mut rooms = rooms.lock().unwrap();
+        let peers = rooms.entry(room.into()).or_default();
+        for other in peers.values() {
+            let _ = other.send(json!({"type": "peer", "peer": own}).to_string());
+        }
+        let joined = json!({"type": "joined", "peers": peers.keys().collect::<Vec<_>>()});
+        peers.insert(own.into(), tx);
+        joined
+    };
+    socket.send(Message::text(joined.to_string())).await.ok()?;
+    loop {
+        tokio::select! {
+            message = socket.next() => match message {
+                Some(Ok(Message::Text(text))) => {
+                    let mut message: Json = serde_json::from_str(&text).ok()?;
+                    message["from"] = own.into();
+                    let to = message["to"].as_str()?.to_string();
+                    if let Some(peer) = rooms.lock().unwrap()[room].get(&to) {
+                        let _ = peer.send(message.to_string());
+                    }
+                }
+                Some(Ok(_)) => {}
+                _ => break,
+            },
+            Some(text) = rx.recv() => socket.send(Message::text(text)).await.ok()?,
+        }
+    }
+    let mut rooms = rooms.lock().unwrap();
+    let peers = rooms.get_mut(room)?;
+    peers.remove(own);
+    for other in peers.values() {
+        let _ = other.send(json!({"type": "left", "peer": own}).to_string());
+    }
+    Some(())
+}
+
+async fn device(name: &str) -> AtomicStore {
+    let name = format!("atomic-browser-sync-{name}-{}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    AtomicStore::open(dir.to_string_lossy().into(), None, None, None).await.unwrap()
+}
+
+async fn eventually(what: &str, check: impl Fn() -> bool) {
+    for _ in 0..600 {
+        if check() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("never happened: {what}");
+}
+
+fn options(portal: &str) -> BrowserSyncOptions {
+    // No outside address is needed, or contacted.
+    BrowserSyncOptions { portal: portal.into(), max_drives: None, ice_servers: Some(vec![]) }
+}
+
+fn listed(store: &AtomicStore, home: &str) -> Vec<String> {
+    let home = store.db.get_resource_shallow(&home.into()).ok();
+    let drives = home.and_then(|home| home.get(urls::DRIVES).ok()?.to_subjects(None).ok());
+    drives.unwrap_or_default()
+}
+
+/// The account of a new device is only in a browser: the browser's private
+/// drive arrives, and a drive that was made here before it is listed then.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_device_gets_the_account_from_a_browser() {
+    // The app's own store, which tells which devices are connected.
+    shared_drive().await;
+    // No other device connects meanwhile.
+    let _guard = PRIVATE_DRIVE.lock().await;
+    let portal = signalling().await;
+    let other = device("browser").await;
+    let made = other.setup("Alice".into()).await.unwrap();
+    let home = made.drive;
+    let second = other.db.create_drive("Second").await.unwrap();
+
+    let new = device("new").await;
+    assert!(new.load_agent(made.agent_secret).await.unwrap().needs_sync);
+    let waits = new.db.create_drive("Made while waiting").await.unwrap();
+    assert!(listed(&new, &home).is_empty(), "never write a list we do not hold");
+
+    // Nothing runs before it was asked for.
+    assert!(new.browser_sync_statuses().is_empty());
+    let (told, mut heard) = mpsc::unbounded_channel();
+    tokio::spawn(native::watch(new.db.clone(), move |now| told.send(now).is_ok()));
+    assert_eq!(heard.recv().await.unwrap(), []);
+
+    new.start_browser_sync(options(&portal)).await.unwrap();
+    let service = native::running(&new.db).unwrap();
+    new.start_browser_sync(options(&portal)).await.unwrap();
+    assert!(Arc::ptr_eq(&service, &native::running(&new.db).unwrap()));
+
+    let browser = Options {
+        portal: Some(portal.clone()),
+        ice_servers: Some(vec![]),
+        ..Default::default()
+    };
+    let browser = WebRtcSync::start(other.db.as_ref().clone(), browser);
+    let key = |drive: &str| drive.rsplit(':').next().unwrap().to_string();
+    let lists = |store: &AtomicStore, drive: &str| {
+        listed(store, &home).iter().any(|listed| key(listed) == key(drive))
+    };
+    eventually("both drives are listed here", || lists(&new, &second) && lists(&new, &waits)).await;
+    eventually("the other drive is here", || new.db.has_resource_locally(&second)).await;
+    eventually("the browser has it too", || lists(&other, &waits)).await;
+
+    // It counts as a device, everywhere devices are shown.
+    eventually("the browser counts", || linked_to(&new.db, &home) == 1).await;
+    assert!(linked_drives(&new.db).iter().any(|drive| key(drive) == key(&home)));
+    let search: Json = serde_json::from_str(&peers::peer_search_status()).unwrap();
+    assert_eq!((&search["state"], &search["devices"]), (&json!("connected"), &json!(1)));
+    let rows: Json = serde_json::from_str(&peers::live_unsaved_peers_json()).unwrap();
+    assert!(rows.as_array().unwrap().contains(&json!({"node_id": "", "name": ""})));
+
+    new.stop_browser_sync().await;
+    assert!(new.browser_sync_statuses().is_empty());
+    let last = async {
+        let mut connected = false;
+        while let Some(now) = heard.recv().await {
+            connected |= now.iter().any(|status| status.connected > 0);
+            if connected && now.is_empty() {
+                return;
+            }
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), last).await.expect("told of both");
+    browser.stop().await;
+}
+
+#[tokio::test]
+async fn an_address_that_cannot_be_used_is_refused() {
+    let store = device("refused").await;
+    for portal in ["", "atomic.place", "http://atomic.place", "ws://atomic.place/x"] {
+        let refused = store.start_browser_sync(options(portal)).await;
+        assert!(refused.is_err(), "{portal}");
+        assert!(native::running(&store.db).is_none());
+    }
+}

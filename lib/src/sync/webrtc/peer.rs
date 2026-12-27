@@ -26,6 +26,8 @@ pub(super) struct Shared {
     pub agent: String,
     /// The agent to take the drive from while this device does not hold it.
     pub expected_peer: Option<String>,
+    /// Shown to that agent, to be let in.
+    pub invitation: Option<String>,
 }
 
 impl Shared {
@@ -95,9 +97,14 @@ async fn sync(
     // on the drive's own rights do.
     let held = holds(&shared.db, &shared.drive);
     let expected_peer = shared.expected_peer.clone().filter(|_| !held);
+    let invitation = shared
+        .invitation
+        .clone()
+        .filter(|_| expected_peer.is_some());
     let (link, challenge) =
         WebRtcPeerLink::new(shared.db.clone(), &shared.drive, &binding, expected_peer)
             .map_err(|e| e.to_string())?;
+    let link = link.with_invitation(invitation);
     let framed = Framed::new(channel);
     let (queue, frames) = mpsc::unbounded_channel();
     let (ready_tx, ready) = watch::channel(false);

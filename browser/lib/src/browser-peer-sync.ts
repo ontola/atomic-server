@@ -29,7 +29,8 @@ export interface BrowserPeerOptions {
   /** Signed bearer invite; sent only after authenticating expectedPeer. */
   invitation?: string;
   iceServers?: RTCIceServer[];
-  onStatus?: (status: string) => void;
+  /** `connected`: how many devices are connected now, browsers and apps. */
+  onStatus?: (status: string, connected: number) => void;
 }
 
 export function randomPeerToken(): string {
@@ -138,27 +139,37 @@ export class BrowserPeerSync {
     // Closing during the handshake emits a browser network warning. The open
     // handler closes a stopped socket before it can join the discovery room.
     if (this.socket?.readyState !== WebSocket.CONNECTING) this.socket?.close();
-    this.options.onStatus?.('Disconnected');
+    this.report('Disconnected');
   }
 
-  private status(): void {
+  /** Connected devices, and whether each is only reached through a relay. */
+  private devices(): Map<string, boolean> {
     // Several tabs of one remote browser share an id prefix and each has its
-    // own connection; count the browsers, not the connections.
-    const browsers = new Map<string, boolean>();
+    // own connection; count the devices, not the connections.
+    const devices = new Map<string, boolean>();
 
     for (const [id, connection] of this.connections) {
       if (!connection.ready) continue;
       const prefix = id.slice(0, BROWSER_PREFIX_LENGTH);
-      browsers.set(
+      devices.set(
         prefix,
-        (browsers.get(prefix) ?? true) && connection.path === 'relayed',
+        (devices.get(prefix) ?? true) && connection.path === 'relayed',
       );
     }
 
-    const relayed = [...browsers.values()].filter(Boolean).length;
-    this.options.onStatus?.(
-      browsers.size
-        ? `Connected to ${browsers.size} ${browsers.size === 1 ? 'browser' : 'browsers'}${relayed ? ` (${relayed} relayed)` : ''}`
+    return devices;
+  }
+
+  private report(status: string): void {
+    this.options.onStatus?.(status, this.devices().size);
+  }
+
+  private status(): void {
+    const devices = this.devices();
+    const relayed = [...devices.values()].filter(Boolean).length;
+    this.report(
+      devices.size
+        ? `Connected to ${devices.size} ${devices.size === 1 ? 'device' : 'devices'}${relayed ? ` (${relayed} relayed)` : ''}`
         : this.lastError
           ? `Waiting for a peer (last attempt failed: ${this.lastError.slice(0, 120)})`
           : 'Waiting for a peer',
@@ -190,9 +201,7 @@ export class BrowserPeerSync {
         this.store.getServerUrl?.(),
       )
     ) {
-      this.options.onStatus?.(
-        'Waiting for permission to reach the local network',
-      );
+      this.report('Waiting for permission to reach the local network');
       this.unsubLocalNetwork ??= onLocalNetworkChange(() => {
         if (!hasLocalNetworkConsent(this.options.signalingUrl)) return;
         this.unsubLocalNetwork?.();
@@ -220,7 +229,7 @@ export class BrowserPeerSync {
           this.peerId = id;
           this.send({ type: 'join', room: this.options.room, peer: id });
         })
-        .catch(error => this.options.onStatus?.(String(error)));
+        .catch(error => this.report(String(error)));
     });
     socket.addEventListener('message', event => {
       if (this.socket !== socket || this.stopped) return;
@@ -274,7 +283,7 @@ export class BrowserPeerSync {
               .catch(error => this.failed(message.from, connection, error));
         }
       } catch (error) {
-        this.options.onStatus?.(String(error));
+        this.report(String(error));
         socket.close();
       }
     });
@@ -283,7 +292,7 @@ export class BrowserPeerSync {
         this.reconnect = setTimeout(() => this.connect(), 3000);
     });
     socket.addEventListener('error', () =>
-      this.options.onStatus?.('Discovery unavailable; retrying'),
+      this.report('Discovery unavailable; retrying'),
     );
   }
 
@@ -378,7 +387,7 @@ export class BrowserPeerSync {
     // Kept so the next status() does not wipe it with a bare "Waiting".
     this.lastError = message;
     this.remove(id, connection);
-    this.options.onStatus?.(message);
+    this.report(message);
 
     if (this.members.has(id) && id > this.peerId && !this.retries.has(id)) {
       const delay = this.retryDelays.get(id) ?? 3000;

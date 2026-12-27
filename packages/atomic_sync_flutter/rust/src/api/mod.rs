@@ -1,5 +1,6 @@
 pub mod app_stream;
 pub mod assistant;
+pub mod browser_sync;
 pub mod context;
 pub mod embed;
 pub mod error;

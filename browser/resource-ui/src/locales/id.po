@@ -5894,11 +5894,6 @@ msgstr "Buka drive"
 msgid "This invitation is invalid or has expired. Ask for a new invitation."
 msgstr "Undangan ini tidak valid atau sudah kedaluwarsa. Minta undangan baru."
 
-#. 0: status
-#: ../data-browser/src/components/BrowserPeerPanel.tsx
-msgid "Browser sync · {0}"
-msgstr "Sinkronisasi browser · {0}"
-
 #: ../data-browser/src/views/PeerInvitePage.tsx
 msgid "You're invited to edit this drive"
 msgstr "Anda diundang untuk menyunting drive ini"
@@ -11260,14 +11255,6 @@ msgstr "Belum ada apa pun di sini."
 msgid "Drive settings"
 msgstr "Pengaturan drive"
 
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Server members meet through for free browser sync."
-msgstr "Server tempat anggota bertemu untuk sinkronisasi browser gratis."
-
-#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
-msgid "Browser sync server"
-msgstr "Server sinkronisasi browser"
-
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/SideBar/DriveSwitcher.tsx
 msgid "View all drives"
@@ -12976,19 +12963,6 @@ msgstr "Drive tanpa server disimpan di browser-mu, dan browser ini tidak punya p
 #: ../data-browser/src/views/getting-started/chrome.tsx
 msgid "This browser can’t store data on this device"
 msgstr "Browser ini tidak dapat menyimpan data di perangkat ini"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Other browsers"
-msgstr "Browser lain"
-
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to 1 browser"
-msgstr "Terhubung ke 1 browser"
-
-#. 0: browserPeers.browsers
-#: ../data-browser/src/components/Settings/SyncSettings.tsx
-msgid "Connected to {0} browsers"
-msgstr "Terhubung ke {0} browser"
 
 #: ../data-browser/src/components/ConnectDevice.tsx
 msgid "That is a device code. Open the Atomic app on that device to pair it; here you can only add a server address."
@@ -19432,6 +19406,7 @@ msgstr "<0/> Pencadangan terakhir gagal, jadi perubahan terbaru Anda mungkin bel
 #: src/views/File/FilePreviewThumbnail.tsx
 msgid "This file is on another server"
 msgstr "File ini ada di server lain"
+
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "You can restore it from the Trash later."
 msgstr "Anda bisa memulihkannya dari Sampah nanti."
@@ -19487,3 +19462,29 @@ msgstr "berisi 1 baris"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "berisi 1 item"
+
+#. 0: status.text
+#: ../data-browser/src/components/BrowserPeerPanel.tsx
+msgid "Direct sync · {0}"
+msgstr "Sinkronisasi langsung · {0}"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Other devices"
+msgstr "Perangkat lain"
+
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to 1 device"
+msgstr "Terhubung ke 1 perangkat"
+
+#. 0: directPeers
+#: ../data-browser/src/components/Settings/SyncSettings.tsx
+msgid "Connected to {0} devices"
+msgstr "Terhubung ke {0} perangkat"
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Helps the devices of members find each other, so that they can sync directly. It does not see your data."
+msgstr "Membantu perangkat para anggota saling menemukan agar dapat menyinkronkan secara langsung. Server ini tidak melihat data Anda."
+
+#: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
+msgid "Direct sync server"
+msgstr "Server sinkronisasi langsung"

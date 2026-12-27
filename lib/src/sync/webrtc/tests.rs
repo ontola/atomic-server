@@ -58,6 +58,7 @@ impl Signalling {
             room: automatic_room(drive),
             signaling_url: format!("{}/webrtc-signal", self.portal),
             expected_peer: expected_peer.map(|agent| agent.subject.to_string()),
+            invitation: None,
         }
     }
 
@@ -364,6 +365,33 @@ async fn a_stranger_gets_nothing_and_a_member_does() {
     }
 }
 
+/// Someone with an invite, who has nothing yet, is let in by the device of the
+/// person who made it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_invited_device_gets_the_drive() {
+    let signalling = Signalling::start().await;
+    let (a, alice, drive) = with_drive().await;
+    let bob = Agent::new(Some("Bob")).unwrap();
+    let b = empty(&bob).await;
+    let sync_a = WebRtcSync::start(a.clone(), signalling.options());
+    let sync_b = WebRtcSync::start(b.clone(), signalling.options());
+    let expires = crate::utils::now() + 60_000;
+    let invite = crate::invite_token::InviteToken::new_for_peers(&drive, true, expires, &alice)
+        .and_then(|token| token.encode())
+        .unwrap();
+    let room = PeerRoom {
+        invitation: Some(invite),
+        ..signalling.room(&drive, Some(&alice))
+    };
+    sync_b.join(room).unwrap();
+    eventually("the drive arrives", || async { holds(&b, &drive) }).await;
+    let note = folder(&b, &drive, "By Bob").await;
+    has(&a, &note, urls::NAME, "By Bob").await;
+    for sync in [&sync_a, &sync_b] {
+        sync.stop().await;
+    }
+}
+
 /// Which drives get a room, and that this follows the agent.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rooms_follow_the_drives_and_the_agent() {
@@ -373,6 +401,22 @@ async fn rooms_follow_the_drives_and_the_agent() {
     let second = canonical(db.create_drive("Second").await.unwrap());
     let hosted = canonical(db.create_drive("Hosted").await.unwrap());
     let last = canonical(db.create_drive("Last").await.unwrap());
+
+    // The service the person chose goes before the portal.
+    let chosen = WebRtcSync::start(
+        db.clone(),
+        Options {
+            signaling_url: Some(format!("{}/other-path", signalling.portal)),
+            portal: Some("http://127.0.0.1:1".into()),
+            ice_servers: Some(vec![]),
+            ..Default::default()
+        },
+    );
+    eventually("rooms at the chosen service", || async {
+        chosen.statuses().values().any(|status| status.discoverable)
+    })
+    .await;
+    chosen.stop().await;
 
     // Without a portal nobody is contacted.
     let quiet = WebRtcSync::start(db.clone(), Options::default());

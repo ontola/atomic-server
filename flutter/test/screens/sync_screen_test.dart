@@ -212,6 +212,8 @@ void main() {
         ..unsaved = [
           {'node_id': 'abcdef0123456789abcdef', 'name': 'Visitor phone'},
           {'node_id': '0011223344556677889900', 'name': ''},
+          // Connected by browser sync, which knows neither.
+          {'node_id': '', 'name': ''},
         ],
       loadAccount: (_) async => null,
     )));
@@ -221,8 +223,9 @@ void main() {
     expect(find.text('Visitor phone'), findsOneWidget);
     // Nameless: the short node id is the title.
     expect(find.text('001122334455…'), findsOneWidget);
+    expect(find.text('Another device'), findsOneWidget);
     expect(
-        find.textContaining('Connected to you · not saved'), findsNWidgets(2));
+        find.textContaining('Connected to you · not saved'), findsNWidgets(3));
     expect(find.byTooltip('Remove'), findsNothing);
   });
 

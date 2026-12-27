@@ -47,7 +47,7 @@ mod signaling;
 mod tests;
 
 pub use connection::IceServer;
-pub use identity::{automatic_room, random_token};
+pub use identity::{automatic_room, random_token, signaling_url};
 
 use crate::errors::AtomicResult;
 use crate::storelike::Storelike;
@@ -75,6 +75,9 @@ pub struct Options {
     /// The site whose `/webrtc-signal` serves drives that name no signalling
     /// service themselves. Without it only drives that name one are synced.
     pub portal: Option<String>,
+    /// A signalling service to use instead of the portal's, such as one the
+    /// person chose. A drive that names one still uses that.
+    pub signaling_url: Option<String>,
     /// Most rooms to be in. The signalling service allows 32 per address,
     /// shared by all devices behind one router. The active drive goes first,
     /// then the private drive, then those already open. Drives that are listed
@@ -93,6 +96,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             portal: None,
+            signaling_url: None,
             max_rooms: 24,
             skip_drive: None,
             ice_servers: None,
@@ -126,6 +130,9 @@ pub struct PeerRoom {
     /// The agent to take the drive from while this device does not hold it.
     /// Without this an unknown drive is refused.
     pub expected_peer: Option<String>,
+    /// The invite that `expected_peer` made. Its device gives this agent access
+    /// for it. Unused once the drive is here.
+    pub invitation: Option<String>,
 }
 
 impl std::fmt::Debug for PeerRoom {
@@ -246,6 +253,7 @@ struct Plan {
     url: Url,
     room: String,
     expected_peer: Option<String>,
+    invitation: Option<String>,
 }
 
 struct OpenRoom {
@@ -296,6 +304,7 @@ impl Service {
                                 url,
                                 room: room.room,
                                 expected_peer: room.expected_peer,
+                                invitation: room.invitation,
                             };
                             self.joined.insert(room.drive, plan);
                         }
@@ -406,6 +415,7 @@ impl Service {
                     drive: drive.clone(),
                     agent: agent.clone(),
                     expected_peer: plan.expected_peer.clone(),
+                    invitation: plan.invitation.clone(),
                 }),
                 url: plan.url.clone(),
                 room: plan.room.clone(),
@@ -496,7 +506,11 @@ impl Service {
             .as_ref()
             .and_then(|drive| drive.get(urls::SIGNALING_URL).ok())
             .map(|v| v.to_string());
-        let url = identity::signaling_url(named.as_deref(), self.options.portal.as_deref())?;
+        let chosen = self.options.signaling_url.as_deref();
+        let url = named
+            .as_deref()
+            .and_then(identity::acceptable_signaling_url)
+            .or_else(|| identity::signaling_url(chosen, self.options.portal.as_deref()))?;
         Some(Plan {
             url,
             room: identity::automatic_room(drive),
@@ -505,6 +519,7 @@ impl Service {
             // once the drive is here, and set then too: a plan that changed
             // would close the room halfway the first copy.
             expected_peer: self.agent.clone(),
+            invitation: None,
         })
     }
 }

@@ -1,4 +1,5 @@
-//! One end of a WebRTC peer link, for a native node (the Flutter app).
+//! One end of a WebRTC peer link, for a native node such as the desktop app or a
+//! phone app. [`super::webrtc`] opens the connections and moves the frames.
 //!
 //! The browser drives its side of a link from TypeScript (`BrowserPeerSync`):
 //! it opens an ordered data channel, exchanges a channel-bound `CHALLENGE`,
@@ -44,6 +45,9 @@ const MAX_CHALLENGE_FRAME: usize = 256;
 /// An `AUTH`, with or without an invite in it. The session has the same cap.
 const MAX_AUTH_PAYLOAD: usize = 8191;
 
+/// Where an `AUTH` carries an invite.
+const INVITE_FIELD: &str = "browserInvite";
+
 /// What handling one inbound frame produced.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PeerLinkOutput {
@@ -64,6 +68,8 @@ struct LinkState {
     /// The peer accepts `DRIVE_SCHEMA`; cleared once this link sent it.
     send_schema: bool,
     authenticated: bool,
+    /// Our `AUTH` with the invite in it, until the peer proved who it is.
+    held_auth: Option<Vec<u8>>,
 }
 
 impl LinkState {
@@ -90,6 +96,8 @@ pub struct WebRtcPeerLink {
     ephemeral: Mutex<broadcast::Receiver<EphemeralEvent>>,
     /// Wakes a pending [`Self::next_live_frames`] when the host closes the link.
     closed: Notify,
+    /// Sent to the peer that made it, to be let into the drive.
+    invitation: Option<String>,
 }
 
 impl WebRtcPeerLink {
@@ -132,13 +140,23 @@ impl WebRtcPeerLink {
                     accepted: false,
                     send_schema: false,
                     authenticated: false,
+                    held_auth: None,
                 }),
                 events,
                 ephemeral,
                 closed: Notify::new(),
+                invitation: None,
             },
             protocol::encode_challenge(&challenge),
         ))
+    }
+
+    /// Asks to be let in with this invite. Only for a link whose
+    /// `expected_peer` is the invite's issuer: whoever holds the invite can use
+    /// it, so nobody else may see it.
+    pub fn with_invitation(mut self, invitation: Option<String>) -> Self {
+        self.invitation = invitation;
+        self
     }
 
     /// End the link: nothing more is forwarded, and a pending
@@ -176,10 +194,17 @@ impl WebRtcPeerLink {
                     return Err("Invalid peer challenge".into());
                 }
                 state.challenged = true;
-                out.frames.push(protocol::encode_auth(
-                    &self.agent,
-                    &format!("{}#{remote}", self.drive),
-                )?);
+                let auth = protocol::encode_auth(&self.agent, &format!("{}#{remote}", self.drive))?;
+                match &self.invitation {
+                    None => out.frames.push(auth),
+                    Some(invitation) => {
+                        let mut proof: serde_json::Value = serde_json::from_slice(&auth[1..])?;
+                        proof[INVITE_FIELD] = invitation.as_str().into();
+                        let mut auth = vec![protocol::tag::AUTH];
+                        serde_json::to_writer(&mut auth, &proof)?;
+                        state.held_auth = Some(auth);
+                    }
+                }
             }
             protocol::tag::AUTH_OK => {
                 if !state.challenged || state.accepted {
@@ -202,8 +227,9 @@ impl WebRtcPeerLink {
                 self.db.flush()?;
                 if tag == protocol::tag::AUTH {
                     state.authenticated = true;
+                    out.frames.extend(state.held_auth.take());
                 }
-                out.frames = result.frames;
+                out.frames.extend(result.frames);
                 out.changed = result.changed;
                 if joined {
                     // The drive's access list grew: what shows it reads again.
@@ -244,26 +270,23 @@ impl WebRtcPeerLink {
         session: &BrowserPeerSession,
         payload: &[u8],
     ) -> AtomicResult<bool> {
-        #[derive(serde::Deserialize)]
-        struct Invited {
-            #[serde(rename = "browserInvite")]
-            token: Option<String>,
-        }
         if payload.len() > MAX_AUTH_PAYLOAD {
             return Err("Peer authentication is too large".into());
         }
-        let Some(token) = serde_json::from_slice::<Invited>(payload)?.token else {
-            return Ok(false);
+        let proof: serde_json::Value = serde_json::from_slice(payload)?;
+        let token = match &proof[INVITE_FIELD] {
+            serde_json::Value::Null => return Ok(false),
+            token => token.as_str().ok_or("Invalid browser invite")?,
         };
         // Prove who asks before anything is granted to them.
         let ForAgent::AgentSubject(invitee) = session.verify_auth(&self.db, payload).await? else {
             return Err("An invite needs a signed-in peer".into());
         };
-        let target = InviteToken::decode(&token)?.target;
+        let target = InviteToken::decode(token)?.target;
         if crate::identifiers::canonicalize_scheme(target.as_str()) != self.drive {
             return Err("This invite is for another drive".into());
         }
-        super::invite_grant::redeem_here(&token, &self.db, &invitee.to_string()).await?;
+        super::invite_grant::redeem_here(token, &self.db, &invitee.to_string()).await?;
         Ok(true)
     }
 
@@ -293,7 +316,9 @@ impl WebRtcPeerLink {
     }
 
     /// Waits for a local write, or presence announced on this node, that the
-    /// peer may read and returns the frames that carry it. Writes that arrived
+    /// peer may read and returns the frames that carry it. A write by a client
+    /// of this node's own server, such as the window of the desktop app, is a
+    /// local one ([`engine::is_own_client`]). Writes that arrived
     /// from a peer (this link or another) are not forwarded: the next reconcile
     /// carries them, as in the browser. Presence has no reconcile, so it is
     /// relayed instead, except back to where it came from and except between
@@ -364,10 +389,10 @@ impl WebRtcPeerLink {
             DbEvent::Changed {
                 subject,
                 delta,
-                source_id: None,
+                source_id,
                 is_new,
                 ..
-            } => {
+            } if is_local(source_id) => {
                 let subject = subject.pure_id().to_string();
                 if !state.session.can_send(&self.db, &subject).await {
                     return vec![];
@@ -400,10 +425,10 @@ impl WebRtcPeerLink {
             DbEvent::Destroyed {
                 subject,
                 drive: Some(drive),
-                source_id: None,
+                source_id,
                 commit_json: Some(json),
                 ..
-            } => {
+            } if is_local(source_id) => {
                 let drive = crate::identifiers::canonicalize_scheme(&drive.pure_id());
                 // One the peer does not have yet: the reconcile tells it.
                 if drive == self.drive
@@ -418,6 +443,11 @@ impl WebRtcPeerLink {
             _ => vec![],
         }
     }
+}
+
+/// Whether a write was made on this node, not received from a peer.
+fn is_local(source: &Option<String>) -> bool {
+    source.as_deref().is_none_or(engine::is_own_client)
 }
 
 fn is_lower_hex(byte: u8) -> bool {
@@ -736,6 +766,24 @@ mod tests {
         assert!(WebRtcPeerLink::new(db.clone(), &drive, "short", None).is_err());
         let (link, _) = WebRtcPeerLink::new(db, &drive, &"ab".repeat(32), None).unwrap();
         assert!(link.handle(&protocol::encode_auth_ok()).await.is_err());
+    }
+
+    /// The window of the desktop app writes through the server in the same
+    /// process, which names the connection as the source.
+    #[tokio::test]
+    async fn an_edit_by_a_client_of_this_nodes_server_is_forwarded_live() {
+        let (a, _b, db_a, _, _) = ready_pair().await;
+        let mut resource = db_a.get_resource(&a.drive().into()).await.unwrap();
+        for (source, forwarded) in [("webrtc:other", false), ("ws-1", true)] {
+            let name = crate::Value::String(source.into());
+            resource.set_unsafe(crate::urls::NAME.into(), name).unwrap();
+            ws_apply::import_scope(Some(source.into()), db_a.add_resource(&resource))
+                .await
+                .unwrap();
+            let wait = std::time::Duration::from_millis(300);
+            let sent = tokio::time::timeout(wait, a.next_live_frames()).await;
+            assert_eq!(sent.is_ok(), forwarded, "{source}");
+        }
     }
 
     /// Alice's device holds a drive only she may read; Bob has nothing.

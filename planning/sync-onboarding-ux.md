@@ -126,7 +126,7 @@ Keep these in step. A change to one is usually a change to its twin.
 | pairing code, format | `browser/lib/src/pairing.ts` | `pair_screen.dart` (`_parsePairingUri`) |
 | URL rules (scheme, local address) | `data-browser/src/helpers/serverUrl.ts` | `flutter/lib/atomic/server_url.dart` |
 | what a machine says about itself | `data-browser/src/helpers/managedServer.ts` | `flutter/lib/atomic/server_info.dart` |
-| browser peer sync (WebRTC rooms, handshake, reconcile) | `browser/lib/src/browser-peer-sync.ts`, `webrtc-transport.ts`, `data-browser/src/helpers/browserPeerSync.ts` | `flutter/lib/atomic/webrtc/`, `lib/src/sync/webrtc_link.rs`; see [`flutter-webrtc-peer.md`](./flutter-webrtc-peer.md) |
+| browser peer sync (WebRTC rooms, handshake, reconcile) | `browser/lib/src/browser-peer-sync.ts`, `webrtc-transport.ts`, `data-browser/src/helpers/browserPeerSync.ts` | `lib/src/sync/webrtc/`, `lib/src/sync/webrtc_link.rs`, `desktop/src/peer_sync.rs`, `flutter/lib/atomic/peer_sync_host.dart`; see [`flutter-webrtc-peer.md`](./flutter-webrtc-peer.md) |
 
 A FOSS node on a public address must not present **Create account** as if it
 were an open host — that path calls `createDrive` and, under today's

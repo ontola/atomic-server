@@ -359,7 +359,7 @@ pub(crate) async fn sync_connectivity_inner(
     }
 
     let live_ids = peer::live_peer_ids_for_drive(store, &drive);
-    let live = live_ids.len() as u32;
+    let live = live_ids.len().max(browser_sync::linked_to(store, &drive)) as u32;
     let live_names: Vec<_> = peer::get_known_peers(store)
         .into_iter()
         .filter(|p| live_ids.contains(&peer::normalize_node_id(&p.node_id)))

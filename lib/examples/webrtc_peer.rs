@@ -26,7 +26,7 @@ list DRIVE                         list a drive in the private drive
 drive NAME                         make a drive
 share DRIVE AGENT                  let AGENT read and write it
 start | stop                       peer sync, off at first
-join DRIVE AGENT                   take a drive from AGENT
+join DRIVE AGENT [INVITE]          take a drive from AGENT
 invite DRIVE                       an invite to write in it
 has SUBJECT                        whether it is stored here
 status                             how each drive is doing
@@ -151,6 +151,7 @@ impl Node {
                     room: automatic_room(&drive),
                     signaling_url: format!("{}/webrtc-signal", self.portal),
                     expected_peer: Some(word()?.to_string()),
+                    invitation: words.next().map(str::to_string),
                     drive,
                 })?;
                 json!(true)
