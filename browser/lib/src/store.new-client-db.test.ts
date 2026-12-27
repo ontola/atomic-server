@@ -385,7 +385,7 @@ describe('a read on a first visit', () => {
 });
 
 describe('the root list while a write waits to be sent', () => {
-  const listWhilePending = async (drive: string) => {
+  const listWhilePending = async (drive: string, expected: number) => {
     const { store, requests } = await setup({ isNew: true });
     const pending = new Resource('atomic:pending');
     vi.spyOn(pending, 'get').mockImplementation(prop =>
@@ -396,17 +396,19 @@ describe('the root list while a write waits to be sent', () => {
       { subject: pending.subject } as OutboxEntry,
     ]);
     void childrenOf(store, DRIVE).catch(() => undefined);
+    // A busy machine can need longer than `settle` to get to the request.
+    await vi.waitFor(() => expect(requests).toHaveLength(expected), 10_000);
     await settle();
 
     return requests.length;
   };
 
   it('still comes from the server when the write is in another drive', async () => {
-    expect(await listWhilePending('atomic:other-drive')).toBe(1);
+    expect(await listWhilePending('atomic:other-drive', 1)).toBe(1);
   });
 
   it('waits for the local database when the write is in this drive', async () => {
-    expect(await listWhilePending(DRIVE)).toBe(0);
+    expect(await listWhilePending(DRIVE, 0)).toBe(0);
   });
 });
 
