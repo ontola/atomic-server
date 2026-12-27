@@ -45,6 +45,10 @@ const LIMIT = 'This is a limit of the check, not a fault in the app.';
 const SAVED_NOTHING =
   'The app saved nothing during this test: no create, set or delete was called. If a step should have saved something, the code that saves never ran.';
 
+/** A model thinks of the rows of the try before. */
+const STARTS_EMPTY =
+  'A try starts without rows: what an earlier one saved is gone. Does a step need a row? Add it first.';
+
 export class TrySteps {
   /** What happened during the step that is being taken. */
   #threwNow = [];
@@ -62,6 +66,10 @@ export class TrySteps {
   /** Whether it was used, and then did not show what was expected. */
   #wasUsed = false;
   #missesText = false;
+  /** Whether something that a step needs was not there. */
+  #missesThing = false;
+  /** The first id that was shown. */
+  #id;
   #looks = 0;
   /** Out of time, or nobody waits for it any more. */
   #stopped = false;
@@ -74,7 +82,7 @@ export class TrySteps {
    * about a doubt).
    */
   constructor({ steps, known, host, frame, words }) {
-    this.steps = steps;
+    this.steps = steps.map(named);
     this.known = known;
     this.host = host;
     this.frame = frame;
@@ -89,7 +97,10 @@ export class TrySteps {
     if (problem) return problemOpening(problem, 'The app does not open: ');
 
     const steps = this.steps.flatMap((given, nth) =>
-      inOrder(given).map(step => ({ step, nth })),
+      (isEmpty(given) ? [{ nothing: true }] : inOrder(given)).map(step => ({
+        step,
+        nth,
+      })),
     );
     const done = [];
     let last = await this.#ask({});
@@ -163,6 +174,8 @@ export class TrySteps {
 
   /** `stop`: what comes after it would say nothing. */
   async #take(step, last) {
+    if (step.nothing)
+      return { said: 'it says nothing to do, so it was skipped', now: last };
     if (step.see !== undefined) return this.#lookFor(step.see, last);
     this.#told = [];
 
@@ -188,6 +201,7 @@ export class TrySteps {
       return { said: now.note ? `done (${now.note})` : 'done', now };
     }
 
+    this.#missesThing ||= !!now?.missing;
     this.#blames(
       now && !now.unsure && !this.frame.limited(),
       'A step this check could not do.',
@@ -229,6 +243,7 @@ export class TrySteps {
       ? 'Whether a text would be there with what the app asked for and this check does not have.'
       : this.frame.doubt?.(wanted, false);
     this.#blames(!doubt, doubt);
+    if (!doubt) this.#missesThing = true;
     if (!doubt && this.#wasUsed) this.#missesText = true;
 
     return {
@@ -257,6 +272,7 @@ export class TrySteps {
         ? 'unknown'
         : 'ok';
 
+    const savedNothing = tried === 'failed' && this.host.savedNothing();
     const madeUp = this.host.madeUp();
     const asksFor = this.host.asksFor();
     const unsaved = [
@@ -272,9 +288,12 @@ export class TrySteps {
       ...(last ? { shows: brief(last.text, SHOWS_CHARS) || 'no text' } : {}),
       saved: savedIn(this.known, this.host.made()),
       seen: this.host.seen(),
-      ...(this.#missesText && this.host.savedNothing()
+      ...(savedNothing && this.#missesText
         ? { savedNothing: SAVED_NOTHING }
-        : {}),
+        : savedNothing && this.#missesThing
+          ? { startsEmpty: STARTS_EMPTY }
+          : {}),
+      ...(this.#id ? { showsId: idNote(this.#id) } : {}),
       note: this.words.note,
       ...(madeUp.length ? { madeUp: madeUpNote(madeUp) } : {}),
       ...(asksFor.length ? { asksUser: asksNote(asksFor) } : {}),
@@ -317,7 +336,10 @@ export class TrySteps {
   async #ask(step) {
     if (this.#stopped) return undefined;
 
-    return this.#orStopped(this.frame.ask(step));
+    const answer = await this.#orStopped(this.frame.ask(step));
+    this.#id ??= answer?.id;
+
+    return answer;
   }
 
   /** Waits for a text, wherever a person or a screen reader would find it. */
@@ -366,14 +388,44 @@ function problemOpening({ message, stack, certain }, intro) {
   };
 }
 
+/** What a model calls a step that has another name here. */
+const OTHER_NAMES = {
+  press: ['click', 'tap'],
+  type: ['fill', 'enter', 'select', 'choose', 'value'],
+  see: ['expect', 'assert'],
+  reopen: ['reload'],
+};
+
+/** A step by the names used here, where only one thing can be meant. */
+function named(given) {
+  const step = { ...given };
+
+  for (const [name, others] of Object.entries(OTHER_NAMES))
+    for (const other of others) {
+      if (step[name] !== undefined || step[other] === undefined) continue;
+      // Only a field takes a text; `{ "select": "Soup" }` could be a button.
+      if (name === 'type' && step.into === undefined) continue;
+      step[name] = name === 'reopen' ? !!step[other] : String(step[other]);
+      delete step[other];
+    }
+
+  if (step.text === undefined) return step;
+  const { text, ...rest } = step;
+
+  // `"type": "text"` with a `text` next to it is the kind of field, and a text
+  // alone is one to look for.
+  return step.type !== undefined || step.into !== undefined
+    ? { ...rest, type: text }
+    : step.see === undefined && inOrder(rest).length === 0
+      ? { ...rest, see: text }
+      : rest;
+}
+
 /** One step per thing to do: a model may put what it expects with what it
  *  does, which can only mean one order. */
 function inOrder(step) {
-  // `"type": "text"` with a `text` next to it is the kind of field.
-  const type = (step.into !== undefined && step.text) || step.type;
-
   return [
-    ...(type !== undefined ? [{ type, into: step.into }] : []),
+    ...(step.type !== undefined ? [{ type: step.type, into: step.into }] : []),
     ...(step.press !== undefined ? [{ press: step.press }] : []),
     ...(step.key !== undefined ? [{ key: step.key }] : []),
     ...(step.drag !== undefined ? [{ drag: step.drag, to: step.to }] : []),
@@ -383,10 +435,21 @@ function inOrder(step) {
   ];
 }
 
-function mistakeIn(given) {
-  const empty = given.findIndex(step => inOrder(step).length === 0);
-  if (given.length === 0 || empty >= 0)
-    return `Nothing was tried. ${given.length ? `Step ${empty + 1} says nothing to do` : 'There are no steps'}. Example: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`;
+/** `{}`, or one with only `"reopen": false`: nothing is meant with it. */
+const isEmpty = step =>
+  Object.values(step).every(value => !value && value !== 0);
+
+const EXAMPLE =
+  'Example: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]';
+
+function mistakeIn(steps) {
+  if (steps.every(isEmpty))
+    return `Nothing was tried. There are no steps. ${EXAMPLE}`;
+  const wrong = steps.findIndex(
+    step => !isEmpty(step) && inOrder(step).length === 0,
+  );
+  if (wrong >= 0)
+    return `Nothing was tried. Step ${wrong + 1}, ${brief(JSON.stringify(steps[wrong]), VALUE_CHARS)}, does not say what to do: that is \`press\`, \`type\` with \`into\`, \`key\`, \`drag\`, \`wait\`, \`see\` or \`reopen\`. ${EXAMPLE}`;
 }
 
 function nameOf(step) {
@@ -417,6 +480,10 @@ export function brief(value, chars) {
 export const unsavedNote = what =>
   `Set with .set() and not saved: ${what.join(', ')}. That is right for a form that is still open or was cancelled. Otherwise the change is lost: call \`await row.save()\`.`;
 
+/** For an app that shows the value of a column as it is stored. */
+export const idNote = id =>
+  `The app shows an id, "${brief(id, 40)}", where a person needs a name. For what a column has, use row.text(column) instead of row.get(column).`;
+
 /** What a model has to know about rows that nobody typed. */
 export const madeUpNote = tables =>
   `The rows of ${tables.map(name => `"${name}"`).join(', ')} are made up here, from the columns alone ("Example 1", 1, a date). The user's rows are other ones: do not tell the user what these show, and do not write code for them.`;
@@ -443,28 +510,14 @@ export const neverSeen = seen =>
     })
     .join('; ');
 
-/** The tables that the app lists, and never had two rows of. */
-export const oneRowIn = seen =>
-  seen.flatMap(({ table, listed }) => (listed < 2 ? [table] : []));
-
 /**
  * A model tends to forget that somebody who can add a thing makes mistakes in
- * it, and says an app is ready without a way to correct them. And with one row
- * a list with a detail view looks right, also when it takes the wrong one.
- *
- * `never` is of `neverSeen`, `single` of `oneRowIn`.
+ * it, and says an app is ready without a way to correct them. `never` is of
+ * `neverSeen`, and has no table that `store.ui.list` shows with its buttons:
+ * told of one, a model built the same buttons again next to them.
  */
-export const notSeenNote = (never, where, single = []) =>
-  [
-    never && neverNote(never, where),
-    single.length > 0 &&
-      `Never two rows in ${single.map(name => `"${name}"`).join(', ')} at once, ${where}. One row hides mistakes: try it with two that differ, and check that each shows, changes and deletes only its own data.`,
-  ]
-    .filter(Boolean)
-    .join(' ');
-
-const neverNote = (never, where) =>
-  `Not seen yet, ${where}: ${never}. With store.ui.list it is there, and this is fine. Else, would the user need it to correct a mistake? Then build it, or say that it is not there. Rows that the app writes itself, like scores, need no way to add or change them.`;
+export const notSeenNote = (never, where) =>
+  `Not seen yet, ${where}: ${never}. Would the user need it to correct a mistake? Then build it, or say that it is not there. Rows that the app writes itself, like scores, need no way to add or change them.`;
 
 const PROPERTIES = 'https://atomicdata.dev/properties/';
 const NAME = `${PROPERTIES}name`;

@@ -64,7 +64,7 @@ function add(store: Store, subject: string, values: Record<string, unknown>) {
 const ME = `did:ad:agent:${'A'.repeat(43)}`;
 
 /** A recipe with a kind to choose, and what a form of it does. */
-async function edit(writers = [ME]) {
+async function edit(writers = [ME], called: object = { [p.name]: 'Pea soup' }) {
   const store = new Store({ connect: false });
   vi.spyOn(store, 'getAgent').mockReturnValue({ subject: ME } as never);
   const addProperty = (
@@ -105,7 +105,7 @@ async function edit(writers = [ME]) {
       [at('tags')]: { enum: [at('hot'), at('quick')] },
     },
   });
-  const values = { [p.name]: 'Pea soup', [at('kind')]: [at('soup')] };
+  const values = { ...called, [at('kind')]: [at('soup')] };
   const row = add(store, at('row'), {
     [p.isA]: [at('recipe')],
     [p.parent]: at('table'),
@@ -140,6 +140,12 @@ async function edit(writers = [ME]) {
 
   return { store, row, saved, done };
 }
+
+it('calls a row without a name what a row of its table is called', async () => {
+  await edit([ME], {});
+
+  expect(screen.getByRole('heading').textContent).toBe('Edit Recipe');
+});
 
 it('shows the columns of a row by name, and nothing technical', async () => {
   await edit();

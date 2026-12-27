@@ -468,11 +468,49 @@ describe('AppTry', () => {
     expect(frames.map(each => each.opening)).toEqual([1, 2]);
   });
 
-  it('explains a step that says nothing', async () => {
-    expect(await trying([{}], () => ({})).run).toMatchObject({
+  it('names a step that does not say what to do, before it takes any', async () => {
+    const wrong = [{ press: 'Save' }, { into: 'Name' }] as const;
+    expect(await trying([...wrong], () => ({})).run).toMatchObject({
       tried: 'unknown',
-      error: expect.stringContaining('Step 1 says nothing to do'),
+      steps: [],
+      error: expect.stringContaining(
+        'Step 2, {"into":"Name"}, does not say what to do: that is `press`',
+      ),
     });
+    expect(await trying([{}], () => ({})).run).toMatchObject({
+      error: expect.stringContaining('There are no steps'),
+    });
+  });
+
+  it('takes other names for a step, and skips one with nothing in it', async () => {
+    const asked: object[] = [];
+    const steps = [
+      { click: 'New' },
+      { select: 'Soup', into: 'Kind' },
+      { type: 'text', text: 'Oma' },
+      { reopen: false },
+      { reload: true },
+      { text: 'Oma' },
+    ] as TryStep[];
+    const report = await trying(steps, step => {
+      asked.push(step);
+
+      return { text: 'Oma' };
+    }).run;
+
+    expect(report.tried).toBe('ok');
+    expect(asked).toEqual(
+      expect.arrayContaining([
+        { press: 'New' },
+        { type: 'Soup', into: 'Kind' },
+        { type: 'Oma' },
+      ]),
+    );
+    expect(report.steps.slice(3)).toEqual([
+      '4. nothing: it says nothing to do, so it was skipped',
+      '5. reopen: done',
+      '6. see "Oma": there',
+    ]);
   });
 });
 
@@ -575,6 +613,11 @@ describe('an app that saves nothing', () => {
         say({ type: '__atomic_plugin_rendered', children: 1 }),
       ),
     ).not.toHaveProperty('savedNothing');
+    // Nothing was done yet: it may look for what it did in an earlier try.
+    expect(await report([{ see: '8/10' }], undefined)).toMatchObject({
+      startsEmpty: expect.stringContaining('what an earlier one saved is gone'),
+    });
+    expect(await report(played, saves)).not.toHaveProperty('startsEmpty');
     // Nothing was done yet, and then: all is there.
     expect(await report([{ see: '8/10' }], undefined)).not.toHaveProperty(
       'savedNothing',

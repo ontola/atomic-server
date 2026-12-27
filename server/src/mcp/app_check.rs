@@ -37,7 +37,7 @@ pub async fn check(source: String, mut page: Value, left: i64) -> Value {
 
     // Nobody is there to fill in a form: an example of each field is saved.
     page["client"] = json!(format!(
-        "{CLIENT}\n{FORM}\ndrawForm = checkForm({{ send, fillsIn: true }});"
+        "{CLIENT}\nisCheck = true;\n{FORM}\ndrawForm = checkForm({{ send, fillsIn: true }});"
     ));
     let verdict_of = |ran: Result<String, String>| match ran {
         Ok(verdict) => serde_json::from_str(&verdict)
@@ -53,7 +53,10 @@ pub async fn check(source: String, mut page: Value, left: i64) -> Value {
         page["filled"] = json!(true);
         let filled = verdict_of(run(source, page, left).await);
         let message = filled["message"].as_str().unwrap_or_default();
-        if filled["verdict"] == "broken" && filled["aboutExample"] != true {
+        if filled["unknownColumn"] == true {
+            // Which columns there are is not made up.
+            verdict = filled;
+        } else if filled["verdict"] == "broken" && filled["aboutExample"] != true {
             let at = filled["line"]
                 .as_u64()
                 .map_or_else(String::new, |line| format!(" (line {line})"));
@@ -73,7 +76,9 @@ pub async fn try_steps(source: String, mut page: Value, steps: Value, left: i64)
     const DRIVER: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/check-driver.js"));
     const TAKER: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/app-try-steps.js"));
     /// As `checkClient` in `appCheck.ts`, with the clock of the page.
-    const DRIVE: &str = "drawForm = checkForm({ send, fillsIn: false });
+    const DRIVE: &str = "isCheck = true;
+drawForm = checkForm({ send, fillsIn: false });
+onListed = list => post({ type: '__atomic_check_listed', ...list });
 driveCheck({
   listen: listener => hostListeners.add(listener),
   post,
@@ -207,20 +212,25 @@ pub fn steps_of(text: &str) -> Result<Value, String> {
         let wrong = |what: String| wrong(format!("step {}: {what}", at + 1));
         let step = step
             .as_object()
-            .filter(|step| !step.is_empty())
             .ok_or_else(|| wrong("it is not an object that says what to do.".into()))?;
         let mut taken = serde_json::Map::new();
         for (key, value) in step {
             let value = match (key.as_str(), value) {
-                ("press" | "type" | "text" | "into" | "key" | "drag" | "to" | "see", value) => {
-                    match value {
-                        Value::String(_) => value.clone(),
-                        Value::Number(_) | Value::Bool(_) => json!(value.to_string()),
-                        _ => return Err(wrong(format!("\"{key}\" takes text, not {value}."))),
-                    }
+                ("press" | "type" | "text" | "into" | "key" | "drag" | "to" | "see", value)
+                // The other names `appTrySteps.js` knows them by.
+                | (
+                    "click" | "tap" | "fill" | "enter" | "select" | "choose" | "value" | "expect"
+                    | "assert",
+                    value,
+                ) => match value {
+                    Value::String(_) => value.clone(),
+                    Value::Number(_) | Value::Bool(_) => json!(value.to_string()),
+                    _ => return Err(wrong(format!("\"{key}\" takes text, not {value}."))),
+                },
+                ("reopen" | "reload", Value::Bool(_)) => value.clone(),
+                ("reopen" | "reload", _) => {
+                    return Err(wrong(format!("\"{key}\" takes true.")))
                 }
-                ("reopen", Value::Bool(_)) => value.clone(),
-                ("reopen", _) => return Err(wrong("\"reopen\" takes true.".into())),
                 ("wait", value) => value
                     .as_f64()
                     .or_else(|| value.as_str()?.parse().ok())

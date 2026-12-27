@@ -1382,12 +1382,13 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
       }),
       [TOOL_NAMES.TRY_APP]: tool({
         description:
-          'Use an app as a person would, without the user\'s data. Gives what came of each step, the text it shows and the rows it saved. Chance is the same in every try, so the next can answer what you read in this one. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
+          'Use an app as a person would, without the user\'s data or rows of an earlier try. Gives what came of each step, the text it shows and the rows it saved. Chance is the same in every try, so the next can answer what you read in this one. Example: `steps: [{"type":"Oma","into":"Name"},{"press":"Save"},{"reopen":true},{"see":"Oma"}]`.',
         inputSchema: z.object({
           app: z.string().describe('Subject (or #ref) of the app.'),
           steps: z
             .array(
-              z.object({
+              // Loose: `appTrySteps.js` knows what a model means with "click".
+              z.looseObject({
                 press: z
                   .string()
                   .optional()
@@ -1430,7 +1431,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               steps,
               abortSignal,
             );
-            lastPass.saw(app, seen, { tried: true });
+            lastPass.saw(app, seen);
 
             if (report.tried === 'ok') {
               failedTries.passed(app);

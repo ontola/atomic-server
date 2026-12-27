@@ -30,6 +30,10 @@ export interface TryReport {
   seen?: SeenRows[];
   /** It used nothing that saves, while a text was missing. */
   savedNothing?: string;
+  /** Something was not there that an earlier try may have saved. */
+  startsEmpty?: string;
+  /** It showed an id. */
+  showsId?: string;
   note?: string;
   madeUp?: string;
   asksUser?: string;
@@ -42,7 +46,11 @@ export interface TryReport {
 export interface Stepped {
   problem?: string;
   unsure?: boolean;
+  /** Nothing was done, as what the step needs is not there. */
+  missing?: boolean;
   note?: string;
+  /** The first id that the app showed. */
+  id?: string;
   text: string;
   inFields: string;
   inLabels: string;
@@ -91,12 +99,8 @@ export function madeUpNote(tables: string[]): string;
 export function brokenWithRows(message: string): string;
 export function asksNote(tables: string[]): string;
 export function neverSeen(seen: SeenRows[]): string;
-export function oneRowIn(seen: SeenRows[]): string[];
-export function notSeenNote(
-  never: string,
-  where: string,
-  single?: string[],
-): string;
+export function notSeenNote(never: string, where: string): string;
+export function idNote(id: string): string;
 export function savedIn(
   known: CheckedApp,
   made: Record<string, Record<string, unknown>>,

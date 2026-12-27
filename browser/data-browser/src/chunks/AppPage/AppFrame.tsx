@@ -52,6 +52,7 @@ import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
 import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
+import { subscribeWithin } from './subscribeWithin';
 import { ConnectDialog } from './ConnectDialog';
 import type { TableQuestions } from './tableQuestions';
 import { OpenAppGate } from './OpenAppGate';
@@ -671,7 +672,8 @@ function AppFrameSession({
             .then(
               () => {
                 session.watch(subject, () =>
-                  store.subscribe(
+                  subscribeWithin(
+                    store,
                     subject,
                     () => void changed().catch(() => {}),
                   ),

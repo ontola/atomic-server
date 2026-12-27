@@ -2572,7 +2572,7 @@ msgstr "This resource has <0/> children"
 #. 0: label
 #. 0: label
 #. 0: title
-#. 0: edited.title
+#. 0: editedName
 #. 0: property.shortname
 #: ../table-page/src/TablePage/EditorCells/JSONCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MarkdownCell.tsx

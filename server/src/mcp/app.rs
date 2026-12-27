@@ -79,7 +79,7 @@ app check [APP] [< view.js]
 app try APP STEPS   or: app try [APP] STEPS < view.js, for a source that is not saved
   Uses the app as a person does, and says what came of each step, what the app shows and what it saved. Exits with 1 when it failed. Example:
   app try APP '[{\"type\":\"Oma\",\"into\":\"Name\"},{\"press\":\"Save\"},{\"see\":\"Oma\"},{\"reopen\":true},{\"see\":\"Oma\"}]'
-  STEPS is a JSON list, at most 40, or comes from stdin: app try APP < steps.json. A step is one of: press (label of a button; \"Save (2)\" is the second), type with into (label of the field), key (\"Enter\"), drag with to, wait (seconds, which take no time), see (text that must be there), reopen (what was not saved is gone).
+  STEPS is a JSON list, at most 40, or comes from stdin: app try APP < steps.json. A step is one of: press (label of a button; \"Save (2)\" is the second), type with into (label of the field), key (\"Enter\"), drag with to, wait (seconds, which take no time), see (text that must be there), reopen (what was not saved is gone). Every try starts without rows, also without those of an earlier one.
 app update APP [--name NAME] [--emoji EMOJI] [< view.js]
   Replaces the source, the name or the emoji, and checks it. Rows, fields and rights stay.
 app source APP

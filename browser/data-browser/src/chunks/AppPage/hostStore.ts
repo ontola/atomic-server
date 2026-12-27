@@ -120,6 +120,8 @@ export interface HostRequest {
   args?: unknown;
   /** `getMany`: the subjects to read, in order. Checked, since the frame sends it. */
   subjects?: unknown;
+  /** `get`, `getMany`: refuse what the app may not read, without asking the person. */
+  unasked?: unknown;
   /** `execution`: what to do. */
   action?: string;
   ttlMs?: unknown;
@@ -395,7 +397,11 @@ export async function handleRequest(
     }
 
     case 'get':
-      return readForApp(reads, required(request.subject, 'subject'));
+      return readForApp(
+        reads,
+        required(request.subject, 'subject'),
+        !request.unasked,
+      );
 
     case 'readFile': {
       const actor = store.getAgent();
@@ -517,7 +523,11 @@ export async function handleRequest(
       return Promise.all(
         (subjects as string[]).map(async subject => {
           try {
-            const { propVals, ...rest } = await readForApp(reads, subject);
+            const { propVals, ...rest } = await readForApp(
+              reads,
+              subject,
+              !request.unasked,
+            );
 
             return { ...rest, props: propVals, loading: false };
           } catch (e) {
@@ -828,8 +838,8 @@ async function isInside(
 }
 
 /** One resource, as this person's store has it. What `get` answers. */
-async function readForApp(reads: AppReads, subject: string) {
-  return answerOf(await reads.read(subject));
+async function readForApp(reads: AppReads, subject: string, mayAsk = true) {
+  return answerOf(await reads.read(subject, mayAsk));
 }
 
 const answerOf = (resource: Resource) => ({

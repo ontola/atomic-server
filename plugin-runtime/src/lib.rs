@@ -389,6 +389,7 @@ fn open(
     let host: Function = answers.get("checkHost").map_err(ours)?;
     let no_data: String = answers.get("CHECK_NO_DATA_MESSAGE").map_err(ours)?;
     let about_example: Function = answers.get("isAboutExample").map_err(ours)?;
+    let unknown_column: Function = answers.get("isUnknownColumn").map_err(ours)?;
     globals.set("__checkHost", host).map_err(ours)?;
     let store: rquickjs::Value = module(ctx, "store", of_input(ctx, "client")?)?
         .get("store")
@@ -397,7 +398,7 @@ fn open(
     let page: rquickjs::Object = globals.get("__check").map_err(ours)?;
     let begin: Function = page.get("begin").map_err(ours)?;
     begin
-        .call::<_, ()>((source.as_str(), no_data, about_example))
+        .call::<_, ()>((source.as_str(), no_data, about_example, unknown_column))
         .map_err(ours)?;
 
     let judged = |error, phase: &str| judged(ctx, &page, error, phase);
@@ -513,7 +514,6 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
             (&answers, "CHECK_NO_DATA_MESSAGE", "__checkNoData"),
             (&taker, "TrySteps", "TrySteps"),
             (&taker, "neverSeen", "neverSeen"),
-            (&taker, "oneRowIn", "oneRowIn"),
             (&taker, "notSeenNote", "notSeenNote"),
         ] {
             from.get::<_, rquickjs::Value>(name)

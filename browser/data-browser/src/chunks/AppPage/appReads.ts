@@ -132,12 +132,17 @@ export class AppReads {
     return !!agent && (await this.within(subject, { agent }));
   }
 
-  /** The subject's resource. Asks the person if it is not the app's to read. */
-  async read(subject: string): Promise<Resource> {
-    await this.reach([subject]);
-    const resource = await this.store.getResource(subject);
+  /** The subject's resource. Asks the person if it is not the app's to read,
+   *  or refuses it when `mayAsk` is false. */
+  async read(subject: string, mayAsk = true): Promise<Resource> {
+    if (mayAsk) await this.reach([subject]);
+    const from = mayAsk ? this.store : this.quiet;
+    const resource = await from.getResource(subject);
     if (resource.error) throw resource.error;
-    if (!isReadableById(resource)) await this.require(resource.subject);
+    if (isReadableById(resource)) return resource;
+    if (mayAsk) await this.require(resource.subject);
+    else if (!(await this.allows(resource.subject)))
+      throw new HostError('forbidden', REFUSED);
 
     return resource;
   }

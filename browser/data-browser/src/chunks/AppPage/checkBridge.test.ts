@@ -143,7 +143,12 @@ describe('the store an app has while it is checked', () => {
       'zet-nummer': 'atomic:number',
       resultaat: 'atomic:result',
     };
-    expect(moves).toEqual({ ...MOVES, columns });
+    const resultaat = [
+      { subject: 'atomic:white', title: '1-0' },
+      { subject: 'atomic:draw', title: '½-½' },
+    ];
+    expect(moves).toEqual({ ...MOVES, columns, options: { resultaat } });
+    expect(moves.options.Resultaat).toBe(moves.options.resultaat);
     expect(moves.columns.Notatie).toBe('atomic:notation');
     expect(await store.getColumns(moves.rowClass)).toEqual(columns);
     // Of the table it opens with too, and nowhere left out.
@@ -159,10 +164,10 @@ describe('the store an app has while it is checked', () => {
         propVals: { 'atomic:notation': 'e4', 'atomic:result': value },
       });
     const message =
-      '"Resultaat" is a select column: write an array with the subject of one option, ["<subject>"], not "1-0". Its options: "1-0" = atomic:white, "½-½" = atomic:draw';
+      '"Resultaat" is a select column: write an array with the subject of one option, ["<subject>"], not "gewonnen". Its options: "1-0" = atomic:white, "½-½" = atomic:draw';
 
-    await expect(add('1-0')).rejects.toThrow(message);
-    await expect(add(['1-0'])).rejects.toThrow('not ["1-0"]');
+    await expect(add('gewonnen')).rejects.toThrow(message);
+    await expect(add(['1-0', 'x'])).rejects.toThrow('not ["1-0","x"]');
     await expect(
       store.apply([
         {
@@ -170,14 +175,14 @@ describe('the store an app has while it is checked', () => {
           localId: 'a',
           parent: MOVES.table,
           isA: [MOVES.rowClass],
-          set: { 'atomic:result': '1-0' },
+          set: { 'atomic:result': 'gewonnen' },
         },
       ]),
     ).rejects.toThrow(message);
     // Refused is refused: no row with only the notation.
     expect(await store.getRows(MOVES)).toEqual([]);
 
-    // As the instructions say.
+    // As the instructions said before `options`.
     const columns = await store.getColumns(MOVES.rowClass);
     const options = await store.getMany(
       (await store.getResource(MOVES.rowClass)).get(constraints)[
@@ -187,6 +192,25 @@ describe('the store an app has while it is checked', () => {
     const draw = options.find((o: { title: string }) => o.title === '½-½');
     const row = await add([draw.subject]);
     expect(row.get(columns.resultaat)).toEqual(['atomic:draw']);
+  });
+
+  it('takes one option without a list, and an option by its name', async () => {
+    const result = 'atomic:result';
+    const row = await store.newResource({
+      parent: MOVES.table,
+      isA: [MOVES.rowClass],
+      propVals: { [result]: 'atomic:draw' },
+    });
+    expect(row.get(result)).toEqual(['atomic:draw']);
+    expect(row.text(result)).toBe('½-½');
+
+    await row.set(result, '1-0').save();
+    expect(row.get(result)).toEqual(['atomic:white']);
+    await store.apply([
+      { op: 'set', subject: row.subject, set: { [result]: ['½-½'] } },
+    ]);
+    const [saved] = await store.getRows(MOVES);
+    expect(saved.get(result)).toEqual(['atomic:draw']);
   });
 
   it('saves, changes and deletes a row, for as long as the check lasts', async () => {
@@ -230,7 +254,7 @@ describe('the store an app has while it is checked', () => {
   it('names the columns there are when a value is set by one there is not', async () => {
     const columns = await store.getColumns(MOVES.rowClass);
     const message =
-      '"undefined" is not a property: set a value by the subject of its column. store.getColumns gave: Notatie, Zet nummer, Resultaat.';
+      '"undefined" is not a property. There is no column "Tijd" in await store.getColumns("atomic:move"), which has: Notatie, Zet nummer, Resultaat.';
 
     await expect(
       store.newResource({
@@ -254,7 +278,7 @@ describe('the store an app has while it is checked', () => {
     const log = vi.spyOn(console, 'error').mockReturnValue(undefined);
     expect(row.get(columns.Tijd)).toBeUndefined();
     row.get(columns.Tijd);
-    expect(log.mock.calls).toEqual([[message.replace('set', 'read')]]);
+    expect(log.mock.calls).toEqual([[message]]);
   });
 
   it('keeps a preference that is no text, and says what it cannot keep', async () => {
