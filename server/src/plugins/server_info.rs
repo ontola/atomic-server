@@ -183,6 +183,34 @@ fn peer_resources(store: &Db) -> Vec<atomic_lib::values::SubResource> {
         .collect()
 }
 
+/// What `/server` answers to "will you take a new Drive from me".
+///
+/// An open node says yes to everyone. A gated node's honest answer is per
+/// requester: the owner's own Drive is always taken, a stranger's never is —
+/// the same decision the admission policy in [`crate::host_mode`] makes when
+/// a Drive is first synced here. Reporting the public answer ("no") to the
+/// owner would hide from them the one server that would accept their Drive:
+/// the app offers only the servers that say yes, so a gated node went missing
+/// from its owner's own new-drive dialog.
+///
+/// An unsigned probe is [`atomic_lib::agents::ForAgent::Public`] and gets the
+/// public answer, exactly as before — only a probe signed by the owner is
+/// told yes.
+fn accepts_new_drives_for(
+    host_mode: &crate::host_mode::HostModeConfig,
+    agent: &atomic_lib::agents::ForAgent,
+) -> bool {
+    match agent {
+        atomic_lib::agents::ForAgent::AgentSubject(subject) => {
+            host_mode.mode.accepts_new_drives() || host_mode.is_owner(subject.as_str())
+        }
+        // The node asking about itself: initialization, migrations, importing
+        // a backup. Never refused, as in the admission policy.
+        atomic_lib::agents::ForAgent::Sudo => true,
+        atomic_lib::agents::ForAgent::Public => host_mode.mode.accepts_new_drives(),
+    }
+}
+
 fn handle_get(
     context: HandleGetContext<'_>,
     info: ServerInfo,
@@ -240,7 +268,7 @@ fn handle_get(
         )?;
         resource.set_unsafe(
             urls::SERVER_ACCEPTS_NEW_DRIVES.into(),
-            Value::Boolean(info.host_mode.mode.accepts_new_drives()),
+            Value::Boolean(accepts_new_drives_for(&info.host_mode, context.for_agent)),
         )?;
         resource.set_unsafe(
             urls::SERVER_OWNER_SET.into(),
@@ -291,4 +319,64 @@ fn handle_get(
 
         Ok(resource.into())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepts_new_drives_for;
+    use crate::host_mode::{HostMode, HostModeConfig};
+    use atomic_lib::agents::ForAgent;
+
+    const OWNER: &str = "atomic:agent:ownerkey";
+    const STRANGER: &str = "atomic:agent:strangerkey";
+
+    fn agent(subject: &str) -> ForAgent {
+        ForAgent::AgentSubject(atomic_lib::Subject::from_raw(subject, None))
+    }
+
+    fn gated() -> HostModeConfig {
+        HostModeConfig {
+            mode: HostMode::Owner,
+            owner_agent: Some(OWNER.to_string()),
+            member_drive: None,
+        }
+    }
+
+    fn open() -> HostModeConfig {
+        HostModeConfig {
+            mode: HostMode::Open,
+            owner_agent: None,
+            member_drive: None,
+        }
+    }
+
+    #[test]
+    fn an_open_node_takes_a_new_drive_from_anyone() {
+        assert!(accepts_new_drives_for(&open(), &ForAgent::Public));
+        assert!(accepts_new_drives_for(&open(), &agent(STRANGER)));
+    }
+
+    #[test]
+    fn a_gated_node_still_says_no_to_strangers_and_to_anonymous() {
+        assert!(!accepts_new_drives_for(&gated(), &ForAgent::Public));
+        assert!(!accepts_new_drives_for(&gated(), &agent(STRANGER)));
+    }
+
+    #[test]
+    fn a_gated_node_says_yes_to_its_owner() {
+        // The case that was hidden: the owner's own signed probe. The app
+        // offers only servers that say yes, so a "no" here kept the owner
+        // from ever seeing the one server that would take their Drive.
+        assert!(accepts_new_drives_for(&gated(), &agent(OWNER)));
+        // The same owner spelled as a DID is the same owner.
+        assert!(accepts_new_drives_for(
+            &gated(),
+            &agent("did:ad:agent:ownerkey")
+        ));
+    }
+
+    #[test]
+    fn the_node_itself_is_never_refused() {
+        assert!(accepts_new_drives_for(&gated(), &ForAgent::Sudo));
+    }
 }

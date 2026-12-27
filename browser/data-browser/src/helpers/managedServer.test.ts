@@ -34,6 +34,40 @@ describe('public node metadata', () => {
   });
 });
 
+describe('the probe as a person', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('signs the exact URL fetched when an agent is given', async () => {
+    const fetcher = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetcher);
+    const AGENT = { subject: 'did:ad:agent:abc' } as never;
+
+    await fetchManagedInfo('https://node1.example', AGENT);
+
+    const [url, init] = fetcher.mock.calls[0];
+    expect(url).toBe('https://node1.example/server');
+    // Signed over the URL being fetched: the node rebuilds it to verify.
+    expect(init.headers).toEqual({
+      Accept: 'application/ad+json',
+      'x-atomic-signed-url': url,
+    });
+    // Who is asking is said by the signature, not by a cookie.
+    expect(init.credentials).toBe('omit');
+  });
+
+  it('stays anonymous without an agent, headers and all', async () => {
+    const fetcher = vi.fn(async () => new Response('{}'));
+    vi.stubGlobal('fetch', fetcher);
+
+    await fetchManagedInfo('https://node1.example');
+
+    expect(fetcher).toHaveBeenCalledWith('https://node1.example/server', {
+      headers: { Accept: 'application/ad+json' },
+      credentials: 'omit',
+    });
+  });
+});
+
 describe('server name', () => {
   afterEach(() => vi.unstubAllGlobals());
 
