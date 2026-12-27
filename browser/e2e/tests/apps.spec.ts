@@ -2,10 +2,14 @@ import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import {
   before,
+  FRONTEND_URL,
+  getCurrentSubject,
   newApp,
+  openSubject,
   setAppSource,
   sidebarResourceLink,
   sidebarResourceRow,
+  useUnhostedDrive,
   waitForSynced,
 } from './test-utils';
 
@@ -157,6 +161,53 @@ test.describe('apps', () => {
     });
   });
 
+  test('an app keeps working after its drive is moved to the server', async ({
+    page,
+  }) => {
+    const drive = await useUnhostedDrive(page);
+    await openSubject(page, drive);
+    await newApp(page);
+    const subject = (await getCurrentSubject(page))!;
+    const app = page.frameLocator('iframe[title="App"]');
+    await app.getByRole('button', { name: 'Add an item' }).click();
+    await expect(app.getByRole('listitem')).toHaveCount(1);
+
+    const isUnhosted = () =>
+      page.evaluate(d => window.store.isUnhostedDrive(d), drive);
+    expect(await isUnhosted()).toBe(true);
+
+    await page.goto(
+      `${FRONTEND_URL}/app/settings?section=sync&drive=${encodeURIComponent(drive)}`,
+    );
+    const off = page.getByText('Server sync is off', { exact: true });
+    await expect(off).toBeVisible();
+    await page.getByRole('button', { name: 'Sync this drive' }).click();
+    await expect(
+      page.getByRole('button', { name: 'Disconnect', exact: true }),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText('In sync', { exact: true })).toBeVisible();
+    await expect(off).toHaveCount(0);
+    expect(await isUnhosted()).toBe(false);
+
+    // The server got no key for this app with the drive. Its first write there
+    // gives it one, without the person doing anything, also after a reload.
+    await openSubject(page, subject);
+    await page.reload();
+    await expect(app.getByRole('listitem')).toHaveCount(1);
+    const written = page.waitForResponse(
+      response =>
+        new URL(response.url()).pathname === '/app-write' && response.ok(),
+      { timeout: 60_000 },
+    );
+    await app.getByRole('button', { name: 'Add an item' }).click();
+    await written;
+    await expect(app.getByRole('listitem')).toHaveCount(2);
+    await waitForSynced(page);
+
+    await page.reload();
+    await expect(app.getByRole('listitem')).toHaveCount(2, { timeout: 60_000 });
+  });
+
   test('a failed app key handover recovers after reload without reinstalling', async ({
     page,
   }) => {
@@ -183,7 +234,7 @@ test.describe('apps', () => {
       .toBeGreaterThan(beforeReload);
     const frame = page.locator('iframe[title="App"]');
     await expect(frame).toBeVisible();
-    const previousFrame = await frame.elementHandle();
+    const opened = await frame.elementHandle();
     const recovered = page.waitForResponse(
       response =>
         new URL(response.url()).pathname === '/app-agent' &&
@@ -192,14 +243,12 @@ test.describe('apps', () => {
     );
     blocked = false;
     await recovered;
-    await expect
-      .poll(() => previousFrame!.evaluate(element => element.isConnected))
-      .toBe(false);
 
-    // Recovery remounts the affected frame; the user never reinstalls the app.
+    // The user never reinstalls the app, and the open one goes on as it was.
     const app = page.frameLocator('iframe[title="App"]');
     await app.getByRole('button', { name: 'Add an item' }).click();
     await expect(app.getByRole('listitem')).toHaveCount(1);
+    expect(await opened!.evaluate(element => element.isConnected)).toBe(true);
     await waitForSynced(page);
     await page.reload();
     await expect(

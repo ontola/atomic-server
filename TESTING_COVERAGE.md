@@ -4683,6 +4683,21 @@ failed key handover losing its only copy, then covers an encrypted browser-local
 queue, retry after reload and resource sync, account/node/lock isolation,
 authenticated metadata, older-node compatibility, cancellation after revocation
 or replacement, failed requests, and the successful recovery notification.
+Since 2026-12-27 the key is kept from before the app names it: the same file covers
+a reload between those rights and the handover, and that a key without its rights is
+not sent. `missingAppKey.test.ts` covers a server that knows the app's identity but not
+its key: this device sends the key it kept, and without one it makes and revokes nothing.
+`plugin-app.test.ts` covers that `createApp` and `createAppShell` give the key away first,
+`instantiate.test.ts` and `useAtomicTools.appSource.test.tsx` that templates and the
+assistant keep it.
+
+A drive with an app that moves from a device to a server (2026-12-27):
+`browser/lib/tests/unhosted-app-hosted.integration.test.ts` copies it to a real server,
+although that never takes the profile of the app's agent, and gives the app a key and a
+first write there. It also checks that a missing ordinary item still stops the move;
+`unhosted-drive.test.ts` does so for more kinds, the person's own profile included.
+`apps.spec.ts` does the move with the button on the Sync page, then lets the app save a
+row on the server and reloads.
 `server/src/handlers/app_endpoints_test.rs` checks the initialization-only protocol
 against a real store: first handover, an idempotent retry after a lost response,
 replacement refusal and a revoked key staying revoked. The existing

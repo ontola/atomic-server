@@ -1,9 +1,17 @@
 // @wc-ignore-file
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { Agent, JSCryptoProvider, StoreEvents, type Store } from '@tomic/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  Agent,
+  AtomicError,
+  JSCryptoProvider,
+  StoreEvents,
+  type BeforeAppGrant,
+  type Store,
+} from '@tomic/react';
 import { handOverAppKey } from './appAgent';
 import {
   handOverAppKey as handOverToServer,
+  issueKeptAppKey,
   retryPendingAppKeys,
   startAppKeyRecovery,
   subscribeAppKeyHandover,
@@ -33,6 +41,7 @@ const secret = Agent.buildSecret(
   'atomic:agent:O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik',
 );
 const options = { drive: 'atomic:drive', app: 'atomic:app', secret };
+const appAgent = 'atomic:agent:O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik';
 
 function fakeStore() {
   const agent = new Agent(
@@ -46,11 +55,16 @@ function fakeStore() {
     server: 'http://node.test',
     connected: true,
     pending: 0,
+    /** Who the app names in its rights, and whether that is still queued. */
+    writers: [appAgent],
+    queued: false,
   };
   const store = {
     getAgent: () => state.agent,
     isUnhostedDrive: () => false,
     getServerUrl: () => state.server,
+    getResource: async () => ({ get: () => state.writers }),
+    outbox: { hasPending: () => state.queued },
     getSyncStatus: () => ({
       serverConnected: state.connected,
       syncInProgress: false,
@@ -279,7 +293,7 @@ it('retries on reconnect after sync and signals only the recovered app', async (
   stop();
 });
 
-it('tells an open app about its key, unless its writes wait for it', async () => {
+it('says that a key is there, also when a write waits for it', async () => {
   responding();
   const { store } = fakeStore();
   const listener = vi.fn();
@@ -287,9 +301,128 @@ it('tells an open app about its key, unless its writes wait for it', async () =>
   const { promise, resolve } = Promise.withResolvers<boolean>();
   const work = trackAppKeyWork(store, options, promise);
   await handOverToServer(store, options);
-  expect(listener).not.toHaveBeenCalled();
+  expect(listener).toHaveBeenCalledTimes(1);
   resolve(true);
   await work;
-  await handOverToServer(store, options);
-  expect(listener).toHaveBeenCalledTimes(1);
+});
+
+describe('a key that is kept from before its rights', () => {
+  const ref = { drive: options.drive, app: options.app };
+  const key = { app: ref.app, subject: appAgent, secret };
+  const posts = (fetch: ReturnType<typeof responding>) =>
+    fetch.mock.calls.filter(([, init]) => init.method === 'POST');
+
+  /** Issues the key; `grant` is what the server says to its rights. */
+  function issue(
+    { store, state }: ReturnType<typeof fakeStore>,
+    grant: () => Promise<void>,
+  ) {
+    state.writers = [];
+
+    return issueKeptAppKey(
+      store,
+      ref.drive,
+      async (beforeGrant?: BeforeAppGrant) => {
+        await beforeGrant?.(key);
+        state.writers = [appAgent];
+        await grant();
+
+        return { agent: appAgent, secret };
+      },
+    );
+  }
+
+  it('is delivered after a reload between its rights and the handover', async () => {
+    const fetch = responding();
+    // The page closes here: nothing after the grant runs.
+    void issue(fakeStore(), () => new Promise(() => undefined));
+    await vi.waitFor(() => expect(disk.size).toBe(1));
+    expect(JSON.stringify([...disk.values()])).not.toContain(secret);
+
+    vi.resetModules();
+    const reloaded = await import('./appKeyHandover');
+    await reloaded.retryPendingAppKeys(fakeStore().store);
+    expect(posts(fetch)).toHaveLength(1);
+    expect(JSON.parse(posts(fetch)[0][1].body as string).secret).toBe(secret);
+    expect(disk.size).toBe(0);
+  });
+
+  it('is not sent by this page while its rights are on their way', async () => {
+    const fetch = responding();
+    const fixture = fakeStore();
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const issued = issue(fixture, () => promise);
+    await vi.waitFor(() => expect(fixture.state.writers).toHaveLength(1));
+    await retryPendingAppKeys(fixture.store);
+    expect(fetch).not.toHaveBeenCalled();
+    resolve();
+    await handOverToServer(fixture.store, { ...ref, ...(await issued) });
+    expect(posts(fetch)).toHaveLength(1);
+    // One record for one key, so nothing is left of it.
+    expect(disk.size).toBe(0);
+  });
+
+  it.each([
+    ['the app does not name it', { writers: [] }],
+    ['the commit with its rights is queued', { queued: true }],
+  ])('is not sent while %s', async (_, change) => {
+    const { store, state } = await offlineInstall();
+    const fetch = responding();
+    Object.assign(state, change);
+    await retryPendingAppKeys(store);
+    expect(fetch).not.toHaveBeenCalled();
+    expect(disk.size).toBe(1);
+  });
+
+  it('is dropped when the app still does not name it after a day', async () => {
+    const { store, state } = await offlineInstall();
+    state.writers = [];
+    ([...disk.values()][0] as { made: number }).made -= 25 * 60 * 60 * 1000;
+    await retryPendingAppKeys(store);
+    expect(disk.size).toBe(0);
+  });
+
+  it('is dropped when the server refuses its rights', async () => {
+    const refusal = Object.assign(new AtomicError('Not allowed'), {
+      refusal: true,
+    });
+    await expect(
+      issue(fakeStore(), () => Promise.reject(refusal)),
+    ).rejects.toThrow('Not allowed');
+    expect(disk.size).toBe(0);
+  });
+
+  it('is dropped when something fails before it gets rights', async () => {
+    const { store, state } = fakeStore();
+    state.writers = [];
+    await expect(
+      issueKeptAppKey(store, ref.drive, async beforeGrant => {
+        await beforeGrant?.(key);
+        throw new Error('No connection');
+      }),
+    ).rejects.toThrow('No connection');
+    expect(disk.size).toBe(0);
+  });
+
+  it('stays when its rights are only queued, and goes once they landed', async () => {
+    const fetch = responding();
+    const fixture = fakeStore();
+    fixture.state.queued = true;
+    await expect(
+      issue(fixture, () => Promise.reject(new Error('No connection'))),
+    ).rejects.toThrow('No connection');
+    await retryPendingAppKeys(fixture.store);
+    expect(posts(fetch)).toHaveLength(0);
+    fixture.state.queued = false;
+    await retryPendingAppKeys(fixture.store);
+    expect(posts(fetch)).toHaveLength(1);
+  });
+
+  it('is of no use once the server took another key for the app', async () => {
+    const { store, state } = await offlineInstall();
+    state.writers = [];
+    responding();
+    await handOverToServer(store, options);
+    expect(disk.size).toBe(0);
+  });
 });
