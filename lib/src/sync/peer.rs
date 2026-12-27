@@ -5575,7 +5575,7 @@ mod accept_gate_tests {
         let (_ep, mut send, mut recv) = raw_stream(&router, &node_id).await;
         handshake_to_live(&mut send, &mut recv, &alice, &drive, &node_id.to_string()).await;
 
-        write_frame(&mut send, &protocol::encode_destroy(0, &child)).await;
+        write_frame(&mut send, &protocol::encode_destroy(0, &child, None)).await;
         tokio::time::sleep(std::time::Duration::from_millis(700)).await;
 
         let subject = crate::Subject::from_raw(&child, None);

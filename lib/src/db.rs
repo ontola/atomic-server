@@ -3740,15 +3740,17 @@ impl Db {
 
     /// [`Storelike::remove_resource`] for something that was destroyed at `at`
     /// (Unix ms). Only a slot's tombstone keeps a time: without one it is now,
-    /// and the clock of this device may be ahead of who makes it again.
+    /// and the clock of this device may be ahead of who makes it again. A slot
+    /// that was made after `at` is another one than what was destroyed, and stays.
     pub async fn remove_resource_at(&self, subject: &Subject, at: Option<i64>) -> AtomicResult<()> {
         let id = subject.pure_id();
         if let Some(at) = at.filter(|_| crate::identifiers::is_slot_id(&id)) {
-            // The copy that goes is not newer than its own removal.
             let made_at = self
                 .get_loro_snapshot_bytes(&id)
                 .and_then(|copy| crate::slot::made_at_of(&copy));
-            let at = made_at.map_or(at, |made| made.max(at));
+            if made_at.is_some_and(|made| made > at) {
+                return Ok(());
+            }
             let known = crate::sync::tombstones::is_tombstoned(self, &id);
             crate::sync::tombstones::record_tombstone_at(self, &id, at);
             let result = self.remove_resource(subject).await;

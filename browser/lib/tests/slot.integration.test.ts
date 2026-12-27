@@ -25,6 +25,7 @@ import { ensureSlot, setSlotMinting } from '../src/slot-ensure.js';
 import { Store } from '../src/store.js';
 import { ensureTaskTable } from '../src/task-table.js';
 import { moveToTrash } from '../src/trash.js';
+import { Tag } from '../src/ws-v2.js';
 import { startServer, type ServerHandle } from './server-fixture.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -293,6 +294,61 @@ describe('slots with a server', () => {
     await goOnline(a.store);
     const b = await device(ann);
     expect(await items(b.store, id)).toEqual(['https://example.com/new']);
+  });
+
+  // The server's word of the first deletion comes in at the worst moments:
+  // right before the new one is sent, and after the server has it.
+  it('keeps a slot that was made again when word of its deletion comes late', async () => {
+    const ann = await newAgent();
+    const a = await device(ann);
+    const drive = await newDrive(a.store, ann);
+    const { id } = tasks(drive);
+    await ensureSlot(a.store, tasks(drive));
+
+    goOffline(a.store);
+    await (await a.store.getResource(id)).destroy();
+    const { outbox } = a.store;
+    const destroyedAt = outbox.getEntry(id)!.signedDestroy!.createdAt;
+    const frame = new TextEncoder().encode(`___${id}\0${destroyedAt}`);
+    frame.set([Tag.DESTROY, 0, 0]);
+
+    const lateFrame = () => {
+      const socket = a.store.getDefaultWebSocket() as unknown as {
+        handleBinary(data: Uint8Array): void;
+      };
+      socket.handleBinary(frame);
+    };
+
+    await ensureSlot(a.store, tasks(drive));
+    await add(a.store, id, 'https://example.com/new');
+
+    const clearDestroy = outbox.clearDestroy.bind(outbox);
+    let late = 0;
+
+    outbox.clearDestroy = subject => {
+      clearDestroy(subject);
+      late++;
+      lateFrame();
+    };
+
+    await goOnline(a.store);
+    expect(late).toBe(1);
+    lateFrame();
+    expect(await items(a.store, id)).toEqual(['https://example.com/new']);
+    const { jsonAd } = await a.db.getResourceWithSnapshot(id);
+    expect(JSON.parse(jsonAd!)[LIST]).toEqual(['https://example.com/new']);
+    const b = await device(ann);
+    expect(await items(b.store, id)).toEqual(['https://example.com/new']);
+
+    // A later deletion does take it, and a device that follows the drive hears it.
+    b.store.setDrive(drive);
+    await add(a.store, id, 'https://example.com/newer');
+    await until(
+      'the edit on b',
+      async () => (await items(b.store, id)).length === 2,
+    );
+    await (await a.store.getResource(id)).destroy();
+    await until('the deletion on b', () => !b.store.resources.has(id));
   });
 
   it('tells an outsider the same about a slot that is there and one that is not', async () => {

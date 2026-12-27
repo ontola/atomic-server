@@ -330,8 +330,14 @@ pub(crate) async fn moved_to(
 }
 
 /// [`apply_destroy`] for a `DESTROY` of the server at `origin`, only for a
-/// resource in a drive that it hosts.
-pub async fn apply_server_destroy(store: &Db, subject: &str, origin: &str) -> AtomicResult<()> {
+/// resource in a drive that it hosts. A frame can arrive after the slot it is
+/// about was made again: `at` (Unix ms) tells the two apart.
+pub async fn apply_server_destroy(
+    store: &Db,
+    subject: &str,
+    at: Option<i64>,
+    origin: &str,
+) -> AtomicResult<()> {
     let subj = crate::Subject::from_raw(subject, store.get_base_domain().as_deref());
     let _guard = store.subject_locks.lock(&subj.pure_id()).await;
     if let Some(drive) = resolve_destroy_drive(store, subject).await {
@@ -340,6 +346,9 @@ pub async fn apply_server_destroy(store: &Db, subject: &str, origin: &str) -> At
             server.log_skipped(subject);
             return Ok(());
         }
+    }
+    if let Some(at) = at.filter(|_| store.has_stored_resource(&subj)) {
+        return import_scope(None, store.remove_resource_at(&subj, Some(at))).await;
     }
     apply_destroy(store, subject).await
 }

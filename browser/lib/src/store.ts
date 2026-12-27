@@ -9086,6 +9086,18 @@ export class Store {
     return madeAt !== undefined && madeAt > gone;
   }
 
+  /** Whether this device holds a slot, or still has to send one, that was made
+   *  after `destroyedAt` (Unix ms). */
+  private isSlotNewerThan(subject: string, destroyedAt: number): boolean {
+    if (!isSlotSubject(subject)) return false;
+    const doc = this.resources.get(subject)?.getLoroDoc();
+    const madeAt =
+      (doc && slotMadeAt(doc)) ??
+      this.outbox.getEntry(subject)?.signedGenesis?.createdAt;
+
+    return madeAt !== undefined && madeAt > destroyedAt;
+  }
+
   /**
    * The moment a removed slot counts as destroyed. Told by a server without a
    * time, it is when the copy that goes was made: anything stale is as old,
@@ -9123,7 +9135,8 @@ export class Store {
   /**
    * Removes resource from this store, does not delete it from the server, use `resource.destroy()` to delete it from the server.
    * `destroyedAt` is the time of the destroy commit (Unix ms), when there is
-   * one. Only a slot needs it.
+   * one. Only a slot needs it: word of a deletion can come in after the slot was
+   * made again, and that one stays.
    */
   public removeResource(
     subjectRaw: string,
@@ -9131,6 +9144,12 @@ export class Store {
     destroyedAt?: number,
   ): void {
     const resolved = this.resolveSubject(subjectRaw);
+    if (
+      destroyedAt !== undefined &&
+      this.isSlotNewerThan(resolved, destroyedAt)
+    )
+      return;
+
     const slotGoneAt = isSlotSubject(resolved)
       ? this.markSlotDestroyed(resolved, destroyedAt)
       : undefined;
