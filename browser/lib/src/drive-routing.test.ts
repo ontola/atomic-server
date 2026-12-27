@@ -140,6 +140,55 @@ describe('routing in a store with several drives', () => {
     expect(put).toHaveBeenCalledTimes(1);
   });
 
+  it('sends the chunks of a file that the server lacks, and goes on after a rate limit', async () => {
+    const { store } = await testStore({ serverUrl: own });
+    const file = new Resource('atomic:file');
+    file.setStore(store);
+    const hashes = ['01', '02', '03', '04'].map(byte => byte.repeat(32));
+    await file.set(
+      'https://atomicdata.dev/properties/blob',
+      'atomic:blob:' + '00'.repeat(32),
+      false,
+    );
+    await file.set(
+      'https://atomicdata.dev/properties/chunks',
+      hashes.map(hash => 'atomic:blob:' + hash),
+      false,
+    );
+    store.addResource(file);
+    const getBlob = vi.fn(async (hash: Uint8Array) =>
+      hash[0] === 0 ? null : hash,
+    );
+    vi.spyOn(store, 'getClientDb').mockReturnValue({ getBlob } as never);
+
+    const onServer = new Set([hashes[1]]);
+    const sent: string[] = [];
+    let budget = 1;
+    const fetch = vi.fn(async (url: string | URL | Request, init?: object) => {
+      const hash = String(url).slice(-64);
+      if ((init as RequestInit).method === 'HEAD')
+        return new Response(null, { status: onServer.has(hash) ? 200 : 404 });
+      if (budget-- <= 0) return new Response('Too many', { status: 429 });
+      sent.push(hash);
+      onServer.add(hash);
+
+      return new Response(null, { status: 204 });
+    });
+    store.injectFetch(fetch as never);
+
+    await expect(store.maybePushBlobForResource(file)).rejects.toMatchObject({
+      status: 429,
+    });
+    expect(sent).toEqual([hashes[0]]);
+    budget = 10;
+    await store.maybePushBlobForResource(file);
+    expect(sent).toEqual([hashes[0], hashes[2], hashes[3]]);
+
+    fetch.mockClear();
+    await store.maybePushBlobForResource(file);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it('never sends a local file through the multipart fallback without a database', async () => {
     const { store } = await testStore({ serverUrl: cloud });
     store.registerUnhostedDrive(A);

@@ -467,8 +467,6 @@ impl DriveFilters {
 #[cfg(not(target_arch = "wasm32"))]
 pub const DURABLE_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
-type PendingBlobRequests = HashMap<[u8; 32], (String, web_time::Instant)>;
-
 /// Which apps (pure ids) this node knows an agent of.
 #[derive(Default)]
 struct AppIndex {
@@ -585,20 +583,11 @@ pub struct Db {
     /// (`crate::envelopes`). `Latest` by default; a node that wants a signed
     /// audit log runs `All`.
     envelope_retention: Arc<RwLock<crate::envelopes::EnvelopeRetention>>,
-    /// Short-lived hash → (drive-subject, requested-at) map for blob hashes
-    /// the server has asked a peer for (via `BLOB_REQUEST`, emitted from
-    /// `import_sync_push` for an already-admitted drive). Consulted when
-    /// the matching `BLOB_RESPONSE` arrives — a frame with no matching
-    /// entry here was never requested and is rejected outright; one with a
-    /// match is gated through `sync_policy().admit_drive_write` before the
-    /// bytes are stored (planning/unified-sync.md F4). Node-wide rather
-    /// than per-connection: cloning `Db` shares the same `Arc`, so it
-    /// works uniformly whether the response arrives over the WS or Iroh
-    /// transport. Entries are normally consumed (removed) on first use; a
-    /// peer that never responds would otherwise leak one entry per missing
-    /// blob forever, so `note_pending_blob_request` also lazily prunes
-    /// anything older than `PENDING_BLOB_REQUEST_TTL`.
-    pending_blob_requests: Arc<RwLock<PendingBlobRequests>>,
+    /// Bytes of files that this node asked other devices for, or still has to
+    /// (`crate::sync::wanted_blobs`). A `BLOB_RESPONSE` without an entry here
+    /// is refused. Node-wide rather than per connection, so it works the same
+    /// over WebSocket and Iroh.
+    pub(crate) wanted_blobs: Arc<std::sync::Mutex<crate::sync::wanted_blobs::WantedBlobs>>,
     /// How often the full-decode vs propvals-only fetch paths ran. Shared
     /// across clones; used by tests to pin query-path cost to call counts
     /// rather than wall clock (snapshots in a fresh store are too small
@@ -633,12 +622,6 @@ struct FetchCounters {
 fn default_fetch_counters() -> Arc<FetchCounters> {
     Arc::new(FetchCounters::default())
 }
-
-/// How long an unanswered `BLOB_REQUEST` stays in `pending_blob_requests`
-/// before lazy pruning drops it. Generous relative to a realistic peer
-/// round trip (seconds) — this bounds a slow leak from peers that vanish
-/// mid-sync, not a normal-latency budget.
-const PENDING_BLOB_REQUEST_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// How long a remote 404/410 is remembered before the subject is asked for again.
 const REMOTE_NOT_FOUND_TTL: std::time::Duration = std::time::Duration::from_secs(300);
@@ -763,7 +746,7 @@ impl Db {
             base_domain,
             sync_policy: default_sync_policy(),
             envelope_retention: Arc::new(RwLock::new(Default::default())),
-            pending_blob_requests: Arc::new(RwLock::new(HashMap::new())),
+            wanted_blobs: Default::default(),
             fetch_counters: default_fetch_counters(),
             lenses: Default::default(),
             pending_lenses: Default::default(),
@@ -1544,39 +1527,6 @@ impl Db {
             .filter_map(|right| propvals.get(*right)?.to_subjects(None).ok())
             .flatten()
             .any(|named| crate::hierarchy::normalize_agent(self, &named) == agent)
-    }
-
-    /// Record that the server asked a peer for `hash` while importing a
-    /// `SYNC_PUSH` for `drive` (already admission-checked at that point).
-    /// Consulted by the `BLOB_RESPONSE` handler (planning/unified-sync.md
-    /// F4) so it can gate the write against that same drive instead of
-    /// accepting arbitrary blob bytes unconditionally.
-    pub fn note_pending_blob_request(&self, hash: [u8; 32], drive: String) {
-        if let Ok(mut guard) = self.pending_blob_requests.write() {
-            let now = web_time::Instant::now();
-            guard.retain(|_, (_, requested_at)| {
-                now.duration_since(*requested_at) < PENDING_BLOB_REQUEST_TTL
-            });
-            guard.insert(hash, (drive, now));
-        }
-    }
-
-    /// Consume (remove) the drive a pending `BLOB_REQUEST` for `hash` was
-    /// issued for, if any. `None` means this hash was never requested by
-    /// this node (or the request expired — see `PENDING_BLOB_REQUEST_TTL`)
-    /// — the caller should reject the response outright.
-    pub fn take_pending_blob_request(&self, hash: &[u8; 32]) -> Option<String> {
-        let (drive, requested_at) = self
-            .pending_blob_requests
-            .write()
-            .ok()
-            .and_then(|mut guard| guard.remove(hash))?;
-
-        if requested_at.elapsed() < PENDING_BLOB_REQUEST_TTL {
-            Some(drive)
-        } else {
-            None
-        }
     }
 
     /// Creates a new store at the specified path, or opens the store if it already exists.
@@ -7903,61 +7853,6 @@ mod drive_mapping_tests {
         assert_eq!(
             store.list_drive_mappings().unwrap(),
             vec![("good.example.com".to_string(), "did:ad:good".to_string())]
-        );
-    }
-}
-
-#[cfg(test)]
-mod pending_blob_request_ttl_tests {
-    use super::*;
-
-    /// F4 follow-up: a `BLOB_REQUEST` the server issued but the peer never
-    /// answers must not sit in `pending_blob_requests` forever — that's an
-    /// unbounded leak, one entry per missing blob a peer never delivers.
-    /// `note_pending_blob_request` lazily prunes anything older than
-    /// `PENDING_BLOB_REQUEST_TTL` on every insert; this reaches the private
-    /// map directly to backdate an entry past the TTL without an actual
-    /// 300s sleep, then drives the prune through the public API.
-    #[tokio::test]
-    async fn stale_entry_is_pruned_on_next_insert() {
-        let db = Db::init_temp("pending_blob_ttl_prune").await.unwrap();
-
-        let stale_hash = [1u8; 32];
-        let backdated = web_time::Instant::now()
-            .checked_sub(PENDING_BLOB_REQUEST_TTL + std::time::Duration::from_secs(1))
-            .expect("test host must have been up longer than the TTL");
-        db.pending_blob_requests.write().unwrap().insert(
-            stale_hash,
-            ("https://example.com/old-drive".into(), backdated),
-        );
-
-        // Insert a second, fresh entry — this is what triggers the prune.
-        let fresh_hash = [2u8; 32];
-        db.note_pending_blob_request(fresh_hash, "https://example.com/new-drive".into());
-
-        assert!(
-            db.take_pending_blob_request(&stale_hash).is_none(),
-            "an entry older than the TTL must be pruned, not returned"
-        );
-        assert_eq!(
-            db.take_pending_blob_request(&fresh_hash),
-            Some("https://example.com/new-drive".to_string()),
-            "a fresh entry inserted in the same call must survive its own prune"
-        );
-    }
-
-    /// Sanity check for the inverse: a request answered promptly (the
-    /// normal case) is unaffected by the TTL machinery.
-    #[tokio::test]
-    async fn fresh_entry_survives_take() {
-        let db = Db::init_temp("pending_blob_ttl_fresh").await.unwrap();
-
-        let hash = [3u8; 32];
-        db.note_pending_blob_request(hash, "https://example.com/drive".into());
-
-        assert_eq!(
-            db.take_pending_blob_request(&hash),
-            Some("https://example.com/drive".to_string())
         );
     }
 }

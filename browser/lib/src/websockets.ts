@@ -13,7 +13,6 @@ import { createAuthentication } from './authentication.js';
 import { commits } from './ontologies/commits.js';
 import {
   isAgentSubject,
-  isBlobSubject,
   canonicalizeScheme,
   emitSubjectForCaps,
 } from './subject.js';
@@ -77,9 +76,10 @@ import {
   encodeSyncPushChunks,
   debugFrameInfo,
 } from './ws-v2.js';
-import { BLOB } from './urls.js';
+import { BLOB, CHUNKS } from './urls.js';
 import { withDeadline } from './withDeadline.js';
-import { bytesToHex, hexToBytes } from './value.js';
+import { bytesToHex } from './value.js';
+import { chunkHashes, fetchFileBlobs } from './file-bytes.js';
 import {
   livenessAction,
   LIVENESS_CHECK_MS,
@@ -430,6 +430,8 @@ export class WSClient {
   /** Callers of {@link fetchBlobs} waiting for a hash (hex) to arrive. A
    *  `BLOB_RESPONSE` carries no request id, so they are matched by hash. */
   private blobWaiters = new Map<string, Set<(bytes: Uint8Array) => void>>();
+  /** Files in chunks that are complete in a database, by their `blob`. */
+  private filesChecked = new WeakMap<object, Set<string>>();
   /** The nonce the server sent in its `CHALLENGE` (0x42) on this socket.
    *  `authenticate` signs `{origin}#{nonce}` so the proof is good here
    *  only. Reset with every new socket. */
@@ -3002,25 +3004,29 @@ export class WSClient {
   }
 
   private async checkForMissingBlobs(resource: Resource) {
-    const blobDid = resource.get(BLOB) as string | undefined;
-
-    if (!blobDid) return;
-
-    // Extract the hash from atomic:blob:{hash} / did:ad:blob:{hash}
-    const hashStr = isBlobSubject(blobDid)
-      ? blobDid.replace(/^(atomic:blob:|did:ad:blob:)/, '')
-      : blobDid;
-
+    const blob = resource.get(BLOB);
+    const chunks = resource.get(CHUNKS);
     const clientDb = this.store.getClientDb();
 
-    if (clientDb) {
-      const hash = hexToBytes(hashStr);
-      const exists = await clientDb.getBlob(hash);
+    if (typeof blob !== 'string' || !clientDb) return;
 
-      if (!exists && clientDb === this.store.getClientDb()) {
-        await this.fetchBlobs([hash]);
-      }
-    }
+    let known = this.filesChecked.get(clientDb);
+    if (!known) this.filesChecked.set(clientDb, (known = new Set()));
+    // Looking for every chunk reads them all, and each change of the File
+    // comes here.
+    if (chunkHashes(chunks) && known.has(blob)) return;
+    known.add(blob);
+
+    const complete = await fetchFileBlobs(
+      clientDb,
+      blob,
+      chunks,
+      async hashes => {
+        if (clientDb === this.store.getClientDb())
+          await this.fetchBlobs(hashes);
+      },
+    ).catch(() => false);
+    if (!complete) known.delete(blob);
   }
 
   private tagListeners = new Map<number, () => void>();

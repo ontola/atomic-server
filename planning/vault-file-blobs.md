@@ -106,17 +106,16 @@ history only.
 4. Restore opens stored files to learn their plain hash until it has all it
    wants, including files deleted since, unless this device knows the hash. A per-vault index of keyed id to plain hash, sealed in a
    checkpoint, would avoid that.
-5. Files in chunks do not sync between devices or to a server at all: a
-   `BLOB_REQUEST` asks for the whole, which no store holds
-   (`missing_blob_request` in `lib/src/sync/engine.rs`, `checkForMissingBlobs`
-   in `websockets.ts`), and `PUT /blob/<hash>` refuses a chunk because only the
-   `blob` property admits one (`server/src/handlers/blob.rs`). So Cloud Vault
-   and the backup folder are the only ways such a file reaches another device.
-   Copying a drive to or from a server counts it as missing for the same
-   reason (`attachmentHash` in `local-drive-copy.ts`).
-   Reproduced 27 Dec 2026 with local servers and over Iroh: the File arrives,
-   the exchange counts as in sync, and no chunk is asked for, then or later. The
-   server's `/download/files/<whole>` then answers 500. A server that has the
-   chunks does serve the whole there.
+5. Files in chunks sync chunk by chunk since 27 Dec 2026: whoever receives the
+   File asks for each chunk by its own hash (`lib/src/sync/wanted_blobs.rs`,
+   "Blobs" in `docs/src/websockets.md`). Left:
+   - A drive's storage use counts a file in chunks as nothing, because only the
+     size of `blob` is read (`per_drive_usage` and `drive_usage_breakdown` in
+     `lib/src/db.rs`).
+   - The app shows nothing when a synced drive still lacks bytes of files.
+     `ReplicateOutcome::files_missing` knows it; `/replicate-drive` says it in
+     its text, which the app does not read.
+   - The virtual drive reads files from this device only, so one that was taken
+     from a host cannot be opened there, in chunks or not.
 6. Server GC: the control plane's `blob_gc.rs` assumes it owns its bucket
    prefix. Vault objects live under `vault/`, so keep them out of its scope.

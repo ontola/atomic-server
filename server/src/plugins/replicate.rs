@@ -18,7 +18,9 @@ use atomic_lib::{
     errors::AtomicResult,
     hierarchy::check_write,
     storelike::ResourceResponse,
-    sync::replicate::{merge_drive_with_host, replicate_drive_to_remote, ReplicateAuth},
+    sync::replicate::{
+        merge_drive_with_host, replicate_drive_to_remote, ReplicateAuth, ReplicateOutcome,
+    },
     urls, Db, ReplicationTarget, Resource, Storelike, Value,
 };
 use serde::Deserialize;
@@ -86,6 +88,14 @@ async fn local_drive(store: &Db, drive: &str) -> AtomicResult<Resource> {
     Err("This drive is not available locally for replication.".into())
 }
 
+fn missing_files(outcome: &ReplicateOutcome) -> &'static str {
+    if outcome.files_missing {
+        " It still lacks the contents of some files, which a next sync asks for again."
+    } else {
+        ""
+    }
+}
+
 fn unverified_replication(ws_url: &str, pushed: usize) -> String {
     if pushed == 0 {
         format!("No resources were sent to {ws_url}. Could not confirm that both copies match.")
@@ -149,8 +159,10 @@ fn handle_replicate_request<'a>(
             return described(
                 &subject,
                 format!(
-                    "Sent {} resources to {ws_url} and took {}.",
-                    outcome.pushed, outcome.pulled
+                    "Sent {} resources to {ws_url} and took {}.{}",
+                    outcome.pushed,
+                    outcome.pulled,
+                    missing_files(&outcome)
                 ),
             );
         }
@@ -174,8 +186,10 @@ fn handle_replicate_request<'a>(
         described(
             &subject,
             format!(
-                "Replicated {} resources and {} blobs to {ws_url}.",
-                outcome.pushed, outcome.blobs_served
+                "Replicated {} resources and {} blobs to {ws_url}.{}",
+                outcome.pushed,
+                outcome.blobs_served,
+                missing_files(&outcome)
             ),
         )
     })
@@ -200,7 +214,7 @@ async fn run_replication(
     drive: &str,
     ws_url: &str,
     export_as: &atomic_lib::agents::ForAgent,
-) -> AtomicResult<atomic_lib::sync::replicate::ReplicateOutcome> {
+) -> AtomicResult<ReplicateOutcome> {
     let agent = store.get_default_agent()?;
 
     replicate_drive_to_remote(
@@ -247,9 +261,10 @@ pub async fn reconcile_replication_targets(store: &Db) {
 
             match run_replication(store, &drive, &target.url, &export_as).await {
                 Ok(outcome) if outcome.in_sync => tracing::info!(
-                    "[replicate] {drive} is in sync with {} ({} pushed)",
+                    "[replicate] {drive} is in sync with {} ({} pushed){}",
                     target.url,
-                    outcome.pushed
+                    outcome.pushed,
+                    missing_files(&outcome)
                 ),
                 Ok(outcome) => tracing::warn!(
                     "[replicate] {drive}: {}",

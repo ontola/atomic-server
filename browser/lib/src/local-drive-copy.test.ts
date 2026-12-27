@@ -1,6 +1,11 @@
+import { blake3 } from '@noble/hashes/blake3.js';
 import { describe, expect, it, vi } from 'vitest';
 import type { ClientDbWorker } from './client-db.js';
-import { completeLocalDriveCopy } from './local-drive-copy.js';
+import {
+  completeLocalDriveCopy,
+  localAttachmentHashes,
+} from './local-drive-copy.js';
+import { bytesToHex } from './value.js';
 const drive = 'did:ad:drive';
 const inventory = [{ subject: drive, vv: { a: 2 } }];
 
@@ -112,5 +117,59 @@ describe('completing a local drive copy', () => {
       ),
     ).rejects.toThrow('the server no longer has those files');
     expect(blobs).toHaveBeenCalledOnce();
+  });
+});
+
+/** The desktop app's virtual drive stores a large file in chunks, with nothing
+ *  under the hash of the whole. */
+describe('a file in chunks', () => {
+  const hashOf = (bytes: Uint8Array) => bytesToHex(blake3(bytes));
+  const [one, two, whole] = [[1, 2], [3], [1, 2, 3]].map(
+    b => new Uint8Array(b),
+  );
+
+  function withChunks(...here: Uint8Array[]) {
+    const f = fixture();
+    const blobs = new Map(here.map(bytes => [hashOf(bytes), bytes]));
+    const jsonAd = JSON.stringify({
+      'https://atomicdata.dev/properties/blob': `atomic:blob:${hashOf(whole)}`,
+      'https://atomicdata.dev/properties/chunks': [one, two].map(
+        chunk => `atomic:blob:${hashOf(chunk)}`,
+      ),
+    });
+    f.db.getResourceWithSnapshot.mockResolvedValue({
+      jsonAd,
+      snapshot: new Uint8Array([1]),
+    });
+    f.db.getBlob.mockImplementation(
+      async (hash: Uint8Array) => blobs.get(bytesToHex(hash)) ?? null,
+    );
+    f.db.blake3Hash.mockImplementation(async (b: Uint8Array) => blake3(b));
+
+    return { ...f, blobs, client: f.db as unknown as ClientDbWorker };
+  }
+
+  it('is complete when its chunks are here', async () => {
+    const f = withChunks(one, two);
+    await expect(f.verify()).resolves.toBeUndefined();
+    expect(
+      (await localAttachmentHashes(f.client, [drive])).map(bytesToHex),
+    ).toEqual([hashOf(one), hashOf(two)]);
+  });
+
+  it('downloads the chunks that are not, and counts as one file', async () => {
+    const f = withChunks();
+    await expect(f.verify()).rejects.toThrow('could not download 1 file(s)');
+
+    f.blobs.set(hashOf(one), one);
+    const asked: string[] = [];
+    await completeLocalDriveCopy(f.client, drive, inventory, {
+      resources: async () => {},
+      blobs: async hashes => {
+        asked.push(...hashes.map(bytesToHex));
+        f.blobs.set(hashOf(two), two);
+      },
+    });
+    expect(asked).toEqual([hashOf(two)]);
   });
 });

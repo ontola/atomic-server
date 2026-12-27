@@ -728,6 +728,80 @@ async fn e2e_a_file_uploaded_during_a_live_link_arrives_with_its_bytes() {
     assert!(link_arrived, "the document's link to the File arrives");
 }
 
+/// A File of `parts` MiB as the desktop app's virtual drive stores a large one:
+/// in chunks, with nothing under the hash of the whole. Returns the chunks.
+async fn add_file_in_chunks(db: &Db, drive: &str, seed: u8, parts: u8) -> Vec<Vec<u8>> {
+    use crate::{identifiers::blob_subject, urls, values::SubResource, Value};
+    let chunks: Vec<Vec<u8>> = (0..parts).map(|i| vec![seed + i; 1024 * 1024]).collect();
+    let whole = blake3::hash(&chunks.concat()).to_hex().to_string();
+    let mut refs = Vec::new();
+    for chunk in &chunks {
+        let hash = blake3::hash(chunk);
+        db.put_blob(hash.as_bytes(), chunk).await.unwrap();
+        refs.push(SubResource::from(blob_subject(&hash.to_hex())));
+    }
+    let props = vec![
+        (urls::INTERNAL_ID, Value::String(whole.clone())),
+        (urls::BLOB, Value::AtomicUrl(blob_subject(&whole).into())),
+        (urls::CHUNKS, Value::ResourceArray(refs)),
+    ];
+    db.create_resource(urls::FILE, drive, "large", Some(props))
+        .await
+        .unwrap();
+    chunks
+}
+
+async fn chunks_arrive(db: &Db, chunks: &[Vec<u8>]) -> bool {
+    for _ in 0..100 {
+        let mut here = 0;
+        for chunk in chunks {
+            here += db.has_blob(blake3::hash(chunk).as_bytes()).await.unwrap() as usize;
+        }
+        if here == chunks.len() {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    false
+}
+
+/// More chunks than are asked for at once, in the first exchange and over the
+/// live link after it.
+#[tokio::test]
+async fn e2e_a_file_in_chunks_arrives_with_its_bytes() {
+    let pair = setup_pair("chunked_file").await;
+    let first = add_file_in_chunks(&pair.db_a, &pair.drive, 10, 9).await;
+    sync_b_from_a(&pair).await;
+    assert!(chunks_arrive(&pair.db_b, &first).await, "bulk sync");
+    wait_for_live_peers(1, std::time::Duration::from_secs(3)).await;
+    let later = add_file_in_chunks(&pair.db_a, &pair.drive, 40, 9).await;
+    assert!(chunks_arrive(&pair.db_b, &later).await, "live link");
+}
+
+/// Both sides have the same history, so nothing but the bytes is left to ask.
+#[tokio::test]
+async fn e2e_a_level_sync_asks_for_bytes_that_did_not_arrive() {
+    let pair = setup_pair("chunked_file_repair").await;
+    let chunks = add_file_in_chunks(&pair.db_a, &pair.drive, 70, 6).await;
+    let whole = blake3::hash(&chunks.concat());
+    let late = &chunks[2..];
+    for chunk in late {
+        let key = *blake3::hash(chunk).as_bytes();
+        let blobs = crate::db::trees::Tree::Blobs;
+        pair.db_a.kv.remove(blobs, &key).unwrap();
+    }
+    sync_b_from_a(&pair).await;
+    assert!(chunks_arrive(&pair.db_b, &chunks[..2]).await);
+    for chunk in late {
+        let hash = blake3::hash(chunk);
+        pair.db_a.put_blob(hash.as_bytes(), chunk).await.unwrap();
+    }
+    let outcome = sync_b_from_a_outcome(&pair).await;
+    assert!(outcome.in_sync, "the history was level");
+    assert!(chunks_arrive(&pair.db_b, &chunks).await);
+    assert!(!pair.db_b.has_blob(whole.as_bytes()).await.unwrap());
+}
+
 /// Engine pull still works when live is unavailable (documents mobile fallback path).
 #[tokio::test]
 async fn e2e_engine_pull_after_iroh_bulk_sync() {

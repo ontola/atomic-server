@@ -52,6 +52,8 @@ mod tests;
 pub mod tombstones;
 #[cfg(feature = "db")]
 pub mod transport;
+#[cfg(feature = "db")]
+pub(crate) mod wanted_blobs;
 /// Browser `WebSocket` transport (wasm32, no tungstenite).
 #[cfg(all(feature = "db", feature = "wasm", target_arch = "wasm32"))]
 pub mod web_socket_transport;

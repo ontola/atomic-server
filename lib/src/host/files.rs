@@ -97,19 +97,74 @@ pub async fn file_blob(store: &Db, file: &str) -> AtomicResult<Option<Vec<u8>>> 
     let Ok(resource) = store.get_resource_shallow(&file.into()) else {
         return Ok(None);
     };
-    let Some(hash) = resource.blob_hash() else {
+    stored_bytes(store, &resource, MAX_UPLOAD_BYTES).await
+}
+
+/// The bytes of the File `resource`, from one blob or from its chunks, when they
+/// are all in this store, have the hash the File gives and are not more than
+/// `max`. `None` otherwise, and for an empty file.
+pub(crate) async fn stored_bytes(
+    store: &Db,
+    resource: &crate::Resource,
+    max: usize,
+) -> AtomicResult<Option<Vec<u8>>> {
+    let Some(whole) = resource.blob_hash() else {
         return Ok(None);
     };
-    let bytes = store.get_blob(&hash).await?;
-    Ok(bytes.filter(|b| {
-        !b.is_empty() && b.len() <= MAX_UPLOAD_BYTES && blake3::hash(b).as_bytes() == &hash
-    }))
+    let bytes = match store.get_blob(&whole).await? {
+        Some(bytes) => bytes,
+        None => {
+            let mut bytes = Vec::new();
+            for chunk in resource.chunk_hashes() {
+                match store.get_blob(&chunk).await? {
+                    Some(chunk) if bytes.len() + chunk.len() <= max => {
+                        bytes.extend_from_slice(&chunk)
+                    }
+                    _ => return Ok(None),
+                }
+            }
+            bytes
+        }
+    };
+    let right =
+        !bytes.is_empty() && bytes.len() <= max && blake3::hash(&bytes).as_bytes() == &whole;
+    Ok(right.then_some(bytes))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::host::{test_support::Device, NoPush};
+
+    /// The desktop app's virtual drive stores a large file like this.
+    #[tokio::test]
+    async fn a_file_in_chunks_is_read_when_all_of_it_is_here() {
+        let d = Device::new().await;
+        let parts: [&[u8]; 2] = [b"the first half, ", b"and the second"];
+        let whole = parts.concat();
+        let blob =
+            |bytes: &[u8]| crate::identifiers::blob_subject(blake3::hash(bytes).to_hex().as_str());
+        let refs = parts.map(|part| blob(part).into()).to_vec();
+        let props = vec![
+            (urls::BLOB, Value::AtomicUrl(blob(&whole).into())),
+            (urls::CHUNKS, Value::ResourceArray(refs)),
+        ];
+        let file = d
+            .store
+            .create_resource(urls::FILE, &d.drive, "large", Some(props))
+            .await
+            .unwrap();
+
+        for part in parts {
+            assert_eq!(file_blob(&d.store, &file).await.unwrap(), None);
+            let hash = blake3::hash(part);
+            d.store.put_blob(hash.as_bytes(), part).await.unwrap();
+        }
+        assert_eq!(file_blob(&d.store, &file).await.unwrap(), Some(whole));
+        let resource = d.store.get_resource(&file.as_str().into()).await.unwrap();
+        let too_large = stored_bytes(&d.store, &resource, 20).await.unwrap();
+        assert_eq!(too_large, None);
+    }
 
     #[tokio::test]
     async fn an_uploaded_file_is_a_child_with_its_blob() {

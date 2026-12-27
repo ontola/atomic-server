@@ -3550,18 +3550,7 @@ pub(crate) async fn drive_files(store: &Db, drive: &Subject) -> Vec<DriveFile> {
             .ok()
             .map(|id| id.to_string().to_ascii_lowercase())
             .filter(|id| blake3::Hash::from_hex(id).is_ok());
-        let chunks: Vec<String> = match resource.get(crate::urls::CHUNKS) {
-            Ok(crate::Value::ResourceArray(chunks)) => chunks
-                .iter()
-                .filter_map(|chunk| {
-                    let hash = Subject::from(chunk.to_string().as_str())
-                        .blob_hash_hex()?
-                        .to_ascii_lowercase();
-                    blake3::Hash::from_hex(&hash).is_ok().then_some(hash)
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let chunks = resource.chunk_hashes().iter().map(hex::encode).collect();
         files.push(DriveFile {
             name: resource
                 .get(crate::urls::NAME)

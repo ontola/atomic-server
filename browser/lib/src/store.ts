@@ -114,6 +114,7 @@ import {
 } from './search.js';
 import { stringToSlug } from './stringToSlug.js';
 import { bytesToHex, hexToBytes, type JSONValue } from './value.js';
+import { chunkHashes } from './file-bytes.js';
 import {
   isTaskActivityKey,
   makeTaskActivityMessage,
@@ -143,7 +144,13 @@ const LOCAL_READ_DEADLINE_MS = 1_000;
  * reads then share the worker with the database's own start.
  */
 const LOCAL_READ_DEADLINE_DURING_PULL_MS = 150;
-import { BLOB, endpoints, INTERNAL_ID, isLoopbackHost } from './urls.js';
+import {
+  BLOB,
+  CHUNKS,
+  endpoints,
+  INTERNAL_ID,
+  isLoopbackHost,
+} from './urls.js';
 import {
   hasLocalNetworkConsent,
   holdLocalNetworkRequest,
@@ -1767,6 +1774,8 @@ export class Store {
    *  drains, no websocket subscriptions, no server fetches. Persisted
    *  to localStorage so a reload keeps treating them as unhosted. */
   private unhostedDrives = new Set<string>();
+  /** Files in chunks of which a server has every chunk: `<origin> <hash>`. */
+  private deliveredFiles = new Set<string>();
 
   /** Mark a drive as unhosted. Must be called BEFORE the drive's first
    *  `save()` — registration is what routes saves away from the outbox.
@@ -10608,9 +10617,38 @@ export class Store {
 
     if (hashBytes.length !== 32) return;
 
+    const ensureCurrent = () => {
+      if (!current())
+        throw new RequestCancelledError(
+          'The upload destination changed. The file stays on this device.',
+        );
+    };
+
     const bytes = await db.getBlob(hashBytes);
 
-    if (!bytes) return;
+    if (!bytes) {
+      // In chunks, nothing is stored under the hash of the whole. Ask before
+      // sending each: an edit changes few of them, and a retry after a refusal
+      // or a rate limit goes on where it stopped.
+      const delivered = `${origin} ${hashHex}`;
+      const chunks = chunkHashes(resource.get(CHUNKS));
+      if (!chunks || this.deliveredFiles.has(delivered)) return;
+      let complete = true;
+
+      for (const chunk of new Set(chunks)) {
+        const part = await db.getBlob(hexToBytes(chunk));
+        complete &&= !!part;
+        if (!part) continue;
+        ensureCurrent();
+        if (await this.client.hasBlob(origin, chunk)) continue;
+        ensureCurrent();
+        await this.client.putBlob(origin, chunk, part);
+      }
+
+      if (complete) this.deliveredFiles.add(delivered);
+
+      return;
+    }
 
     // HTTP PUT is the source of truth for blob delivery. Storage is content-
     // addressed and idempotent, so re-posting is a no-op. The WS BLOB_RESPONSE
@@ -10620,10 +10658,7 @@ export class Store {
     // that depend on the blob (Plugin install reading the zip) then fail
     // server-side. Use the durable HTTP path; awaiting completion serializes
     // it with downstream commits.
-    if (!current())
-      throw new RequestCancelledError(
-        'The upload destination changed. The file stays on this device.',
-      );
+    ensureCurrent();
     await this.client.putBlob(origin, hashHex, bytes);
   }
 

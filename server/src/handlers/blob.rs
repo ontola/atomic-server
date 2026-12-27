@@ -6,21 +6,26 @@ use crate::{appstate::AppState, errors::AtomicServerResult};
 
 /// F4 follow-up (planning/unified-sync.md): resolve write-admission for a
 /// blob PUT. `Ok(())` iff some resource on this server already references
-/// `did:ad:blob:<hash_hex>` via the `BLOB` property, and that resource's
-/// drive passes `admit_drive_write`. Pulled out of the HTTP handler so it's
-/// unit-testable directly against a `Db` — there's no config-level way to
-/// spin up the actix server with a non-default `SyncPolicy` installed
-/// (policies are installed programmatically by an embedder, not via CLI
-/// flags), so an actix-integration test can't exercise the rejection paths.
+/// `did:ad:blob:<hash_hex>`, via the `BLOB` property or as one of its `CHUNKS`,
+/// and that resource's drive passes `admit_drive_write`. Pulled out of the HTTP
+/// handler so it's unit-testable directly against a `Db` — there's no
+/// config-level way to spin up the actix server with a non-default
+/// `SyncPolicy` installed (policies are installed programmatically by an
+/// embedder, not via CLI flags), so an actix-integration test can't exercise
+/// the rejection paths.
 async fn resolve_blob_write_admission(store: &Db, hash_hex: &str) -> Result<(), String> {
     // Stored values are canonical (`atomic:blob:`): writes canonicalize
     // them and opening a store rewrites older `did:ad:blob:` values.
-    let mut q = Query::new();
-    q.property = Some(urls::BLOB.to_string());
-    q.value = Some(Value::AtomicUrl(
-        atomic_lib::identifiers::blob_subject(hash_hex).into(),
-    ));
-    let resources = store.query(&q).await.map_err(|e| e.to_string())?.resources;
+    let mut resources = Vec::new();
+    // An array is indexed per value, so one chunk finds its Files.
+    for property in [urls::BLOB, urls::CHUNKS] {
+        let mut q = Query::new();
+        q.property = Some(property.to_string());
+        q.value = Some(Value::AtomicUrl(
+            atomic_lib::identifiers::blob_subject(hash_hex).into(),
+        ));
+        resources.extend(store.query(&q).await.map_err(|e| e.to_string())?.resources);
+    }
 
     if resources.is_empty() {
         return Err(format!(
@@ -62,8 +67,9 @@ async fn resolve_blob_write_admission(store: &Db, hash_hex: &str) -> Result<(), 
 /// capability — an attacker choosing their own bytes can always compute a
 /// matching hash for them, so hash-verification alone gates nothing. Bytes
 /// are only accepted when a resource *already on this server* references
-/// `did:ad:blob:<hash>` via the `BLOB` property, and that resource's drive
-/// passes `admit_drive_write` — mirrors the WS `BLOB_RESPONSE` gate
+/// `did:ad:blob:<hash>` via the `BLOB` property or lists it in `CHUNKS` (a file
+/// stored in parts), and that resource's drive passes `admit_drive_write` —
+/// mirrors the WS `BLOB_RESPONSE` gate
 /// (`sync::engine::handle_frame`), just keyed by "a matching commit already
 /// landed" instead of "we issued a matching `BLOB_REQUEST`". The client's
 /// outbox drain POSTs the commit (creating that reference) before pushing
@@ -302,5 +308,42 @@ mod admission_tests {
             "a hash referenced from one admitted drive, among several referencing drives, \
              must be allowed",
         );
+    }
+
+    /// A chunk of a file gets in by the same rule as a whole file: a resource
+    /// here lists it, and the drive of that resource is admitted.
+    #[tokio::test]
+    async fn a_listed_chunk_is_allowed_only_on_an_admitted_drive() {
+        let db = Db::init_temp("blob_admission_chunk").await.unwrap();
+        let (_alice, drive) = db.setup("Alice").await.unwrap();
+        let hash = |bytes: &[u8]| blake3::hash(bytes).to_hex().to_string();
+        let (first, last) = (hash(b"first"), hash(b"last"));
+        let refs = vec![
+            format!("did:ad:blob:{first}").into(),
+            format!("atomic:blob:{last}").into(),
+        ];
+        db.create_resource(
+            urls::FILE,
+            &drive,
+            "large",
+            Some(vec![(urls::CHUNKS, Value::ResourceArray(refs))]),
+        )
+        .await
+        .unwrap();
+
+        for chunk in [&first, &last] {
+            resolve_blob_write_admission(&db, chunk).await.unwrap();
+        }
+        let unlisted = hash(b"in between");
+        let err = resolve_blob_write_admission(&db, &unlisted).await;
+        assert!(err.unwrap_err().contains("No resource references"));
+
+        let policy = Arc::new(AllowlistPolicy::new());
+        policy.set_grace(Duration::ZERO);
+        db.set_sync_policy(policy);
+        let err = resolve_blob_write_admission(&db, &first).await;
+        assert!(err
+            .unwrap_err()
+            .contains("no referencing drive is admitted"));
     }
 }

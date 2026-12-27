@@ -33,7 +33,7 @@ use crate::{
     sync::{engine, protocol},
     Storelike,
 };
-use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::{error::RecvError, Receiver};
 
 /// How to authenticate to the remote server.
 pub enum ReplicateAuth {
@@ -62,6 +62,10 @@ pub struct ReplicateOutcome {
     pub pushed: usize,
     /// Blobs the remote asked for and we served.
     pub blobs_served: usize,
+    /// Whether the remote still asked for bytes of files at the end: this side
+    /// does not have them either, or they did not land. A later exchange asks
+    /// for them again. `in_sync` is about the resources, not about these.
+    pub files_missing: bool,
     /// Resources taken from the remote. Always 0 for a push.
     pub pulled: usize,
     /// The remote's drive hash matched ours on a second probe — i.e. the data
@@ -76,6 +80,14 @@ pub struct ReplicateOutcome {
 /// How long to wait for the remote to say anything before deciding it's done
 /// talking. Blob transfers of large files are the slow case here.
 const IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// The same while bytes of ours are under way: over a slow link the remote has
+/// nothing to say until they are there.
+const UPLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+/// How long the remote gets to store the last blob it received, and to ask for
+/// the next. Then we ask it what is still missing.
+const STORE_TIME: std::time::Duration = std::time::Duration::from_secs(1);
+/// How many times in a row the remote may ask for the same blobs again.
+const SAME_BLOBS_LIMIT: usize = 3;
 /// Ceiling on the whole exchange, so a chatty or malicious remote can't pin
 /// this task open forever.
 const TOTAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30 * 60);
@@ -148,6 +160,32 @@ impl Way {
     }
 }
 
+/// The bytes of files that the remote asked for.
+#[derive(Default)]
+struct Blobs {
+    served: std::collections::HashSet<[u8; 32]>,
+    /// It asked for a blob that is not here.
+    lacking: bool,
+    /// In the last round: whether it asked at all, whether we had some of it,
+    /// and whether that was the first time.
+    asked: bool,
+    sent: bool,
+    new: bool,
+}
+
+impl Blobs {
+    /// Whether the remote still lacks bytes. One that `asks_again` says so in
+    /// each round. An older one asks once, and then we only know what we could
+    /// not give it.
+    fn missing(&self, asks_again: bool) -> bool {
+        if asks_again {
+            self.asked
+        } else {
+            self.lacking
+        }
+    }
+}
+
 /// Whether the drive itself lets `agent` edit it. A node's own agent may do
 /// everything on that node, which says nothing about the host.
 async fn may_write(store: &Db, drive: &str, agent: &ForAgent) -> bool {
@@ -190,9 +228,16 @@ async fn exchange_drive(
     let mut outcome = ReplicateOutcome {
         pushed: 0,
         blobs_served: 0,
+        files_missing: false,
         pulled: 0,
         in_sync: false,
     };
+
+    let mut blobs = Blobs::default();
+    let asks_again = client
+        .server_capabilities()
+        .iter()
+        .any(|c| c == protocol::CAP_MISSING_BLOBS);
 
     // Round 1 — offer our version vector; the remote replies with what it wants.
     client
@@ -206,6 +251,7 @@ async fn exchange_drive(
         export_as,
         way,
         &mut outcome,
+        &mut blobs,
         started,
     )
     .await?;
@@ -223,8 +269,9 @@ async fn exchange_drive(
         0
     };
 
-    if sent == 0 && folded == 0 && (outcome.in_sync || way.takes()) {
+    if sent == 0 && folded == 0 && !blobs.sent && (outcome.in_sync || way.takes()) {
         // We sent nothing that a second probe could verify.
+        outcome.files_missing = blobs.missing(asks_again);
         return Ok(outcome);
     }
 
@@ -232,21 +279,34 @@ async fn exchange_drive(
     // vector: if the push really landed, the remote's hash now matches ours and
     // it answers SYNC_OK. A SYNC_DIFF here means it kept less than we sent
     // (an outright refusal would already have surfaced as an ERROR frame).
-    outcome.in_sync = false;
-    client
-        .send_binary(build_sync_frame(store, drive).await)
+    //
+    // The remote also asks again for bytes of files it still lacks. As long as
+    // that brings it something, look again: the last look says what is missing.
+    let mut same_again = 0;
+    loop {
+        outcome.in_sync = false;
+        client
+            .send_binary(build_sync_frame(store, drive).await)
+            .await?;
+        drive_exchange(
+            &client,
+            &mut rx,
+            store,
+            drive,
+            export_as,
+            way,
+            &mut outcome,
+            &mut blobs,
+            started,
+        )
         .await?;
-    drive_exchange(
-        &client,
-        &mut rx,
-        store,
-        drive,
-        export_as,
-        way,
-        &mut outcome,
-        started,
-    )
-    .await?;
+
+        outcome.files_missing = blobs.missing(asks_again);
+        same_again = if blobs.new { 0 } else { same_again + 1 };
+        if !blobs.sent || same_again == SAME_BLOBS_LIMIT {
+            break;
+        }
+    }
 
     Ok(outcome)
 }
@@ -262,12 +322,15 @@ async fn drive_exchange(
     export_as: &ForAgent,
     way: Way,
     outcome: &mut ReplicateOutcome,
+    blobs: &mut Blobs,
     started: std::time::Instant,
 ) -> AtomicResult<usize> {
     let mut sent_this_round = 0;
     let mut pending_chunks = 0;
     let mut draining = false;
-    let mut requested_blob = false;
+    // Blobs we sent that the remote did not get yet, by its keepalive echoes.
+    let mut uploading = 0;
+    (blobs.asked, blobs.sent, blobs.new) = (false, false, false);
     // The remote announced state that has not all arrived. Only when we take it.
     let mut incoming = false;
     let mut answered = false;
@@ -287,7 +350,21 @@ async fn drive_exchange(
             )));
         }
 
-        let msg = match tokio::time::timeout(IDLE_TIMEOUT, rx.recv()).await {
+        let exchanging = draining || incoming || pending_chunks > 0;
+        let patience = if uploading > 0 {
+            UPLOAD_TIMEOUT
+        } else if answered && blobs.sent && !exchanging && echoes_keepalive {
+            STORE_TIME
+        } else {
+            IDLE_TIMEOUT
+        };
+        let msg = match tokio::time::timeout(patience, rx.recv()).await {
+            // It asked for more files than we could keep up with. Those it
+            // still lacks come back in the next round.
+            Ok(Err(RecvError::Lagged(_))) if blobs.asked && !incoming => {
+                uploading = 0;
+                continue;
+            }
             // Quiet, or the socket closed: the remote has said all it will say.
             Err(_) | Ok(Err(_)) => break,
             Ok(Ok(msg)) => msg,
@@ -298,7 +375,16 @@ async fn drive_exchange(
                 answered = true;
                 if sent_this_round == 0 {
                     outcome.in_sync = true;
-                    break;
+                    if !way.sends() || !echoes_keepalive {
+                        break;
+                    }
+                    // Requests for files it still lacks come after this. One
+                    // that hangs up now has said that it is level.
+                    if client.send_keepalive().await.is_err() {
+                        break;
+                    }
+                    draining = true;
+                    continue;
                 }
                 // Each accepted chunk has its own ack. None proves matching
                 // state: only the separate SYNC probe may set in_sync.
@@ -313,14 +399,19 @@ async fn drive_exchange(
                     }
                 }
             }
-            WsMessage::Keepalive if draining => {
-                draining = false;
-                if !requested_blob {
-                    break;
+            WsMessage::Keepalive if draining || uploading > 0 => {
+                // Echoes come in the order of our keepalives.
+                if draining {
+                    draining = false;
+                    if !blobs.sent {
+                        break;
+                    }
+                } else {
+                    uploading -= 1;
                 }
-                // Blob writes have no completion ack. Preserve the existing
-                // idle grace period (also used for older peers without the
-                // keepalive capability) rather than racing their storage.
+                // Blob writes have no completion ack. Leave the remote some
+                // time to store them (the idle timeout for older peers without
+                // the keepalive capability) rather than racing its storage.
             }
             WsMessage::SyncDiff {
                 drive: d,
@@ -370,9 +461,9 @@ async fn drive_exchange(
                 outcome.pushed += entries.len();
                 tracing::info!("[replicate] pushed {} resources of {drive}", entries.len());
             }
-            WsMessage::BlobRequest { hash } => {
-                requested_blob = true;
-                // The remote imported a resource referencing a blob it lacks.
+            WsMessage::BlobRequest { hash } if way.sends() => {
+                blobs.asked = true;
+                // The remote has a resource referencing a blob it lacks.
                 // Blobs are only ever served on request — it will not accept an
                 // unsolicited one.
                 match store.get_blob(&hash).await {
@@ -380,9 +471,18 @@ async fn drive_exchange(
                         client
                             .send_binary(protocol::encode_blob_response(&hash, &bytes))
                             .await?;
-                        outcome.blobs_served += 1;
+                        if echoes_keepalive {
+                            client.send_keepalive().await?;
+                            uploading += 1;
+                        }
+                        blobs.sent = true;
+                        blobs.new |= blobs.served.insert(hash);
+                        outcome.blobs_served = blobs.served.len();
                     }
-                    _ => tracing::warn!("[replicate] remote asked for a blob we don't have"),
+                    _ => {
+                        blobs.lacking = true;
+                        tracing::warn!("[replicate] remote asked for a blob we don't have");
+                    }
                 }
             }
             WsMessage::SyncPush {
@@ -695,6 +795,8 @@ mod tests {
             let response = protocol::decode_blob_response(&frame[1..]).unwrap();
             assert_eq!(response.hash, hash);
             assert_eq!(response.bytes, b"attachment");
+            // Asks whether the bytes are there yet.
+            receive(&mut peer, protocol::tag::KEEPALIVE).await;
             assert_waiting(&mut peer).await;
             // Asynchronous remote storage failure must still reach the caller.
             send(
@@ -706,6 +808,26 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.to_string().contains("Blob storage failed"));
+    }
+
+    /// An older server asks for the whole of a file in chunks, which is not
+    /// here, and does not ask again when it is level.
+    #[tokio::test]
+    async fn a_blob_an_older_server_did_not_get_is_reported() {
+        let outcome = with_peer(&["keepalive"], |mut peer, drive| async move {
+            send(&mut peer, request(&drive, 1)).await;
+            receive(&mut peer, protocol::tag::SYNC_PUSH).await;
+            send(&mut peer, protocol::encode_sync_ok(&drive)).await;
+            receive(&mut peer, protocol::tag::KEEPALIVE).await;
+            send(&mut peer, protocol::encode_blob_request(&[7; 32])).await;
+            send(&mut peer, protocol::encode_keepalive()).await;
+            receive(&mut peer, protocol::tag::SYNC).await;
+            send(&mut peer, protocol::encode_sync_ok(&drive)).await;
+            drain(&mut peer).await;
+        })
+        .await
+        .unwrap();
+        assert!(outcome.in_sync && outcome.files_missing);
     }
 
     #[tokio::test]
