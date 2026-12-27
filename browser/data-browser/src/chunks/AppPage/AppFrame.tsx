@@ -355,6 +355,7 @@ function AppFrameSession({
     onPicked: allow,
     requireRead: subject =>
       appReads(store, { app, drive, table, pageOf }, consent).read(subject),
+    contacts: appReads(store, { app, drive, table, pageOf }, consent),
     mayWriteUnder: async subject => {
       await refuseInactive(store, { drive, app });
 

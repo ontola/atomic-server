@@ -2,6 +2,7 @@
 import { core, type JSONValue, type Store } from '@tomic/react';
 import { formMistake } from '@chunks/AppPage/checkAnswers.js';
 import { tableOfRow } from '@chunks/AppPage/tableQuestions';
+import { columnsOf, reachFields, reachUp, type Contacts } from './formContacts';
 import type { FormAsk } from './hostUIRequests';
 
 /** Where what a form saves goes, and what is in its fields to begin with. */
@@ -24,6 +25,10 @@ export interface FormPlace {
  * allowed to read the row, or the table a new one goes to: whether there is a
  * form tells what is there, and an app that may not read a row has nothing to
  * show it for.
+ *
+ * With `contacts` the person is asked before each other server that the form or
+ * these checks look something up on. A packaged view has none: it was installed,
+ * and nothing else it does asks that either.
  */
 export async function formPlace(
   store: Store,
@@ -32,14 +37,18 @@ export async function formPlace(
     writeRoot,
     mayWriteUnder,
     requireRead,
+    contacts,
   }: {
     writeRoot: string;
     mayWriteUnder: (subject: string) => Promise<boolean>;
     requireRead: (subject: string) => Promise<unknown>;
+    contacts?: Contacts;
   },
 ): Promise<FormPlace> {
   // Before anything else: also a refusal here says what is there.
-  await requireRead(ask.subject ?? ask.parent ?? writeRoot);
+  const target = ask.subject ?? ask.parent ?? writeRoot;
+  await requireRead(target);
+  if (contacts) await reachUp(store, contacts, [target]);
 
   const edited = ask.subject ? await store.getResource(ask.subject) : undefined;
   if (edited?.error) throw edited.error;
@@ -67,6 +76,8 @@ export async function formPlace(
       'A form is for a resource where this view may write, or a row of a table. Leave parent out to use its default.',
     );
 
+  await contacts?.reach([classSubject, ...Object.keys(ask.propVals)]);
+
   // The rest of what has no field was refused with the ask (`parseForm`).
   for (const property of Object.keys(ask.propVals)) {
     const { isDynamic } = await store.getProperty(property);
@@ -74,10 +85,15 @@ export async function formPlace(
     if (mistake) throw new Error(mistake);
   }
 
+  const values = edited
+    ? await valuesOf(store, classSubject, edited)
+    : ask.propVals;
+  if (contacts) await reachFields(store, contacts, classSubject, values);
+
   return {
     classSubject,
     parent,
-    values: edited ? await valuesOf(store, classSubject, edited) : ask.propVals,
+    values,
     ...(isOwn || !inTable ? {} : { table: inTable.title }),
   };
 }
@@ -91,10 +107,7 @@ async function valuesOf(
   const rowClass = await store.getResource(classSubject);
   const values: Record<string, JSONValue> = {};
 
-  for (const column of [
-    ...rowClass.getSubjects(core.properties.requires),
-    ...rowClass.getSubjects(core.properties.recommends),
-  ]) {
+  for (const column of columnsOf(rowClass)) {
     const value = row.get(column) as JSONValue | Uint8Array | undefined;
     if (value === undefined || value instanceof Uint8Array) continue;
     values[column] = value;

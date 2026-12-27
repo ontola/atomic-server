@@ -25,7 +25,7 @@ export function SelectedFileResource({
       disabled={disabled}
     >
       <Section aria-label={`${resource.title} preview`}>
-        <FilePreviewThumbnail resource={resource} />
+        <FilePreviewThumbnail resource={resource} remoteImages='link' />
       </Section>
     </SelectedFileLayout>
   );
