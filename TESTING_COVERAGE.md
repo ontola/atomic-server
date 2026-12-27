@@ -3692,18 +3692,20 @@ app whose Installation names an agent in a drive without a server.
 
 Which other servers an app or a draft plugin may contact: `appReads.test.ts` names one
 in every kind of request (subject, parent, class, property, through the own server, the address
-of a file or picture it saves),
+of a file or picture it saves, a relation, and a picture or mention in Markdown),
 hosted and not, and checks that the question comes before any fetch, once per host, and
 not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
 also for host UI, taking it back (also when the tables cannot be loaded), and one
 question at a time when an app needs a server, a table and a page at once.
 `formContacts.test.ts` checks what the host's form for a row looks up (columns, their classes and
 options, relations, files, images in Markdown), and `markdownImages.test.ts` that the images it
-asks for are those the editor shows. `filePreviews.test.tsx` has the files to choose from, in
+asks for are those the editor shows. `markdownContents.test.ts` has what is loaded where Markdown is
+read, and `markdownContents.shown.test.tsx` compares that with what `Markdown` shows, also of a text it cuts off. `filePreviews.test.tsx` has the files to choose from, in
 `store.ui.pickFile` and in such a form: no preview from a server that is not allowed.
 `ImagePicker.test.tsx` has the same for a picture in the editor. `app-read-access.spec.ts` opens
-the form and the file picker in the browser.
-Not covered: a class or column that changes while the form is open.
+the form and the file picker in the browser, and refuses a relation, a Markdown picture and a document.
+Not covered: a class or column that changes while the form is open, a column that gets another
+datatype after a value was saved in it, and links in JSON values, such as the filters of a view.
 `tableQuestions.test.ts` checks that a refused write looks nothing up on another server. `hostStore.test.ts` has the file import.
 `pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the
 person and as the assistant, where no dialog can be shown, and what is sent to the server.

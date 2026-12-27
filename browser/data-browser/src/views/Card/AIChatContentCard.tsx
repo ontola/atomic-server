@@ -12,7 +12,6 @@ export const AIChatContentCard: React.FC<CardViewProps> = ({ resource }) => {
       <Markdown
         markExternalLinks
         maxLength={1000}
-        renderGFM
         text={resource.props.description ?? ''}
       />
     </ResourceCardLayout>
