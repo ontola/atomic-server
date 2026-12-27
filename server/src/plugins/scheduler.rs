@@ -1465,63 +1465,6 @@ mod tests {
         assert_ne!(commit.get(urls::SIGNER).unwrap().to_string(), server_agent,);
     }
 
-    /// Gives the fixture's plugin an app agent the way `createApp` does: an
-    /// agent resource in the drive's app-identities folder, granted write on
-    /// the plugin. Everything here is ordinary resource data, so a second node
-    /// that syncs the drive has all of it. It does not get the key.
-    async fn issue_app_identity(fixture: &Fixture) -> atomic_lib::agents::Agent {
-        let store = &fixture.appstate.store;
-        let folder = crate::plugins::test_fixture::genesis(
-            store,
-            vec![
-                (
-                    urls::PARENT,
-                    atomic_lib::Value::AtomicUrl(fixture.drive.as_str().into()),
-                ),
-                (
-                    urls::NAME,
-                    atomic_lib::Value::String("App identities".into()),
-                ),
-            ],
-        )
-        .await;
-        let mut drive = store
-            .get_resource(&fixture.drive.as_str().into())
-            .await
-            .unwrap();
-        drive
-            .set_unsafe(
-                fixture.terms.property("app-identities").unwrap().into(),
-                atomic_lib::Value::AtomicUrl(folder.as_str().into()),
-            )
-            .unwrap();
-        drive.save(store).await.unwrap();
-
-        let app_agent = atomic_lib::agents::Agent::new(Some("the app")).unwrap();
-        let mut agent_resource = app_agent.to_resource().unwrap();
-        agent_resource
-            .set_unsafe(
-                urls::PARENT.into(),
-                atomic_lib::Value::AtomicUrl(folder.as_str().into()),
-            )
-            .unwrap();
-        agent_resource.save_locally(store).await.unwrap();
-
-        let mut plugin = store
-            .get_resource(&fixture.plugin.as_str().into())
-            .await
-            .unwrap();
-        plugin
-            .set_unsafe(
-                urls::WRITE.into(),
-                atomic_lib::Value::ResourceArray(vec![app_agent.subject.to_string().into()]),
-            )
-            .unwrap();
-        plugin.save(store).await.unwrap();
-
-        app_agent
-    }
-
     /// ontola/atomic-plugins#41. A node that received an app by sync has its
     /// agent resource but not its key. The run must refuse, not fall back to
     /// signing as this node's own agent.
@@ -1529,7 +1472,7 @@ mod tests {
     async fn an_app_whose_key_is_not_on_this_node_does_not_run() {
         let mut fixture = fixture("app_key_elsewhere").await;
         write_plugin(&mut fixture, "Must not be written as the server").await;
-        let app_agent = issue_app_identity(&fixture).await;
+        let app_agent = crate::plugins::test_fixture::issue_app_identity(&fixture).await;
         assert!(matches!(
             fixture
                 .appstate
@@ -1572,7 +1515,7 @@ mod tests {
     async fn the_same_app_runs_once_its_key_is_on_this_node() {
         let mut fixture = fixture("app_key_here").await;
         write_plugin(&mut fixture, "Written as the app").await;
-        let app_agent = issue_app_identity(&fixture).await;
+        let app_agent = crate::plugins::test_fixture::issue_app_identity(&fixture).await;
         let store = &fixture.appstate.store;
         store
             .set_app_agent(

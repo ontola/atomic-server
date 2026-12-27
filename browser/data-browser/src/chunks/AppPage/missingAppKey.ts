@@ -80,6 +80,8 @@ async function resume(store: Store, ref: AppRef): Promise<boolean> {
  *
  * Only for someone who may write the app, who could give it a key anyway, and
  * never for a packaged app, whose Installation gets its key from the server.
+ * Nor for an app whose agent the server knows: that one's key may be on another
+ * node, so only a key this device kept is delivered, see {@link resumeAppKey}.
  * The server takes a first key only, so of two devices one wins and the other
  * takes its own key's rights back.
  *
@@ -160,6 +162,7 @@ async function give(store: Store, ref: AppRef): Promise<boolean> {
   await retryPendingAppKeys(store, ref).catch(() => undefined);
   const resumed = await appKeyState(store, ref);
   if (resumed?.state !== 'missing') return resumed?.state === 'active';
+  if (resumed.knownAgent) return resume(store, ref);
 
   const key = await issueKeptAppKey(store, ref.drive, beforeGrant =>
     reissueAppKey(store, ref, beforeGrant),

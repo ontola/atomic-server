@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   Agent,
   AtomicError,
+  ErrorType,
   JSCryptoProvider,
   StoreEvents,
   type BeforeAppGrant,
@@ -58,12 +59,17 @@ function fakeStore() {
     /** Who the app names in its rights, and whether that is still queued. */
     writers: [appAgent],
     queued: false,
+    /** What reading the app fails with. */
+    error: undefined as Error | undefined,
   };
   const store = {
     getAgent: () => state.agent,
     isUnhostedDrive: () => false,
     getServerUrl: () => state.server,
-    getResource: async () => ({ get: () => state.writers }),
+    getResource: async () => ({
+      error: state.error,
+      get: () => state.writers,
+    }),
     outbox: { hasPending: () => state.queued },
     getSyncStatus: () => ({
       serverConnected: state.connected,
@@ -306,6 +312,38 @@ it('tells an open app about its key, unless its writes wait for it', async () =>
   await work;
   await handOverToServer(store, options);
   expect(listener).toHaveBeenCalledTimes(1);
+});
+
+it('drops the key of an app that is gone', async () => {
+  const { store, state } = await offlineInstall();
+  const fetch = responding();
+  state.error = new AtomicError('Resource not found.', ErrorType.NotFound);
+  expect(await retryPendingAppKeys(store)).toBe(false);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(disk.size).toBe(0);
+});
+
+it.each([ErrorType.Transport, ErrorType.Unauthorized, ErrorType.Server])(
+  'keeps the key when reading the app fails with %s',
+  async type => {
+    const { store, state } = await offlineInstall();
+    responding();
+    state.error = new AtomicError('No answer', type);
+    expect(await retryPendingAppKeys(store)).toBe(true);
+    expect(disk.size).toBe(1);
+  },
+);
+
+it('keeps the key when the node changes while the app is read', async () => {
+  const { store, state } = await offlineInstall();
+  responding();
+  store.getResource = (async () => {
+    state.server = 'http://other.test';
+
+    return { error: new AtomicError('Not found', ErrorType.NotFound) };
+  }) as unknown as Store['getResource'];
+  await retryPendingAppKeys(store);
+  expect(disk.size).toBe(1);
 });
 
 describe('a key that is kept from before its rights', () => {

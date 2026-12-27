@@ -14,7 +14,9 @@ import {
   hasPendingAppKey,
   retryPendingAppKeys,
 } from './appKeyHandover';
+import { grantAppTable } from './appTableAccess';
 import { handleRequest } from './hostStore';
+import { giveMissingAppKey } from './missingAppKey';
 
 vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
@@ -31,10 +33,17 @@ vi.mock('./appKeyHandover', async importOriginal => ({
 
 const APP = 'did:ad:app';
 const DRIVE = 'did:ad:drive';
+/** Not in the app. */
+const TABLE = 'did:ad:table';
 const REFUSED = 'This app has no key of its own; connect an identity';
 const ELSEWHERE = `${APP} writes as its own agent new, but this node holds no key for it; connect the app's identity`;
 
-type State = { state: 'missing' | 'active' | 'revoked'; agent?: string };
+type State = {
+  state: 'missing' | 'active' | 'revoked';
+  agent?: string;
+  knownAgent?: string;
+  refusal?: string;
+};
 
 /** What the server holds for the app. */
 let held: State;
@@ -59,6 +68,7 @@ beforeEach(() => {
     secret: 'secret',
     previous: ['old'],
   });
+  vi.mocked(retryPendingAppKeys).mockResolvedValue(false);
   vi.mocked(handOverAppKey).mockImplementation(async () => {
     log.push('key');
     held = { state: 'active', agent: 'new' };
@@ -105,7 +115,9 @@ function fakeStore({ mayWrite = true, isA = 'did:ad:app-class' } = {}) {
     getResource: async (subject: string) => ({
       subject,
       get: (property: string) =>
-        property === core.properties.parent && subject !== APP
+        property === core.properties.parent &&
+        subject !== APP &&
+        subject !== TABLE
           ? APP
           : undefined,
       getPropVals: () => ({}),
@@ -265,6 +277,55 @@ describe('an app whose identity the server knows, but not its key', () => {
     expect(writes).toBe(1);
     expect(retryPendingAppKeys).not.toHaveBeenCalled();
     untouched();
+  });
+});
+
+describe('an app whose agent the server names while it lacks the key', () => {
+  const ref = { app: APP, drive: DRIVE };
+
+  const nothingIssued = () => {
+    expect(reissueAppKey).not.toHaveBeenCalled();
+    expect(handOverAppKey).not.toHaveBeenCalled();
+    expect(revokeAccessAgent).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    held = { state: 'missing', knownAgent: 'other', refusal: ELSEWHERE };
+  });
+
+  it('gets no new key', async () => {
+    await expect(giveMissingAppKey(fakeStore(), ref)).resolves.toBe(false);
+    nothingIssued();
+  });
+
+  it('gets no new key when the agent arrives during the check', async () => {
+    held = { state: 'missing' };
+    vi.mocked(retryPendingAppKeys).mockImplementationOnce(async () => {
+      held = { state: 'missing', knownAgent: 'other' };
+
+      return false;
+    });
+    await expect(giveMissingAppKey(fakeStore(), ref)).resolves.toBe(false);
+    nothingIssued();
+  });
+
+  it('gets the key this device kept', async () => {
+    vi.mocked(hasPendingAppKey).mockResolvedValueOnce(true);
+    let tries = 0;
+    vi.mocked(retryPendingAppKeys).mockImplementation(async () => {
+      if (++tries === 3) held = { state: 'active', agent: 'other' };
+
+      return false;
+    });
+    await expect(giveMissingAppKey(fakeStore(), ref)).resolves.toBe(true);
+    nothingIssued();
+  });
+
+  it('says why when a person lets it change a table', async () => {
+    await expect(
+      grantAppTable(fakeStore(), { ...ref, table: TABLE }),
+    ).rejects.toThrow('holds no key');
+    nothingIssued();
   });
 });
 

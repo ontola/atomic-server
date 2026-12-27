@@ -5,6 +5,7 @@ import {
   core,
   errorMessageFromResponse,
   isDefiniteRefusal,
+  isNotFound,
   signRequest,
   StoreEvents,
   type BeforeAppGrant,
@@ -208,6 +209,12 @@ async function appNames(
   return namesAgent(resource.get(core.properties.write), agent);
 }
 
+/** Whether the app was deleted or is unknown to its server. Any other error, such
+ *  as a lost connection, is no answer. */
+async function isGone(store: Store, app: string): Promise<boolean> {
+  return isNotFound((await store.getResource(app)).error);
+}
+
 /**
  * Resolves to whether the server took the key now; otherwise it is refused for
  * good or `startAppKeyRecovery` tries again.
@@ -231,6 +238,11 @@ interface Handover {
   handover?: string;
   state?: 'missing' | 'active' | 'revoked';
   agent?: string;
+  /** While the key is missing: the agent the app was issued, if the server
+   *  knows one. Its key may be elsewhere. Older servers do not say. */
+  knownAgent?: string;
+  /** What the server says to a write by the app then. */
+  refusal?: string;
 }
 
 async function probe(
@@ -256,7 +268,8 @@ async function probe(
 export async function appKeyState(
   store: Store,
   app: Delivered,
-): Promise<Pick<Handover, 'state' | 'agent'> | undefined> {
+): Promise<Omit<Handover, 'handover'> | undefined> {
+  if (store.noServer || store.isUnhostedDrive(app.drive)) return undefined;
   const answer = await probe(store, app);
 
   return answer?.handover === PROTOCOL ? answer : undefined;
@@ -276,6 +289,12 @@ async function deliver(
   // So one whose rights did not arrive is not sent.
   if (!initial) {
     if (store.outbox.hasPending(pending.app)) return false;
+
+    if (await isGone(store, pending.app)) {
+      if (contextMatches(store, pending)) await del(pending.id);
+
+      return false;
+    }
 
     if (!(await appNames(store, pending.app, appAgent.subject ?? ''))) {
       if (Date.now() - pending.made! > UNNAMED_FOR) await del(pending.id);

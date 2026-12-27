@@ -13,6 +13,7 @@ import { sameAgentKey } from '@helpers/verifyAgentSecret';
 import { canViewAccess, namesAgent } from '@helpers/extensions/viewPolicy';
 import { runViewQuery } from '@helpers/extensions/viewQuery';
 import { appAgentOf, NoAppAgentError } from './appAgent';
+import { appKeyState } from './appKeyHandover';
 import { giveMissingAppKey } from './missingAppKey';
 
 interface AppRef {
@@ -44,7 +45,10 @@ export async function tableAgentOf(
 async function ensureTableAgent(store: Store, ref: AppRef): Promise<string> {
   const found = await tableAgentOf(store, ref).catch(async e => {
     // Made before a server hosted the drive.
-    if (!(await giveMissingAppKey(store, ref).catch(() => false))) throw e;
+    if (!(await giveMissingAppKey(store, ref).catch(() => false))) {
+      const state = await appKeyState(store, ref).catch(() => undefined);
+      throw state?.refusal ? new Error(state.refusal) : e;
+    }
 
     return appAgentOf(store, ref);
   });

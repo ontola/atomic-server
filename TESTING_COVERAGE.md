@@ -4686,6 +4686,9 @@ Since 2026-12-27 the key is kept from before the app names it: the same file cov
 a reload between those rights and the handover, and that a key without its rights is
 not sent. `missingAppKey.test.ts` covers a server that knows the app's identity but not
 its key: this device sends the key it kept, and without one it makes and revokes nothing.
+That holds for a write and for letting the app change a table, which then shows the
+server's reason; `app_endpoints_test.rs` covers `knownAgent` in the server's answer.
+A key of an app that is gone is dropped, one of an app that could not be read is kept.
 `plugin-app.test.ts` covers that `createApp` and `createAppShell` give the key away first,
 `instantiate.test.ts` and `useAtomicTools.appSource.test.tsx` that templates and the
 assistant keep it.
@@ -4697,6 +4700,8 @@ first write there. It also checks that a missing ordinary item still stops the m
 `unhosted-drive.test.ts` does so for more kinds, the person's own profile included.
 `apps.spec.ts` does the move with the button on the Sync page, then lets the app save a
 row on the server and reloads.
+`websockets.test.ts` covers that a sync does not send another agent's profile to a server
+that has none of it, and still sends a newer one to a server that has it.
 `server/src/handlers/app_endpoints_test.rs` checks the initialization-only protocol
 against a real store: first handover, an idempotent retry after a lost response,
 replacement refusal and a revoked key staying revoked. The existing
