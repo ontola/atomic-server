@@ -113,7 +113,9 @@ beforeEach(() => {
   };
 
   localStorage.clear();
-  // There is no server to open a socket to.
+  // There is no server to open a socket to. A real one closes late, and its
+  // log line can then come after the tests are done.
+  vi.stubGlobal('WebSocket', undefined);
   vi.spyOn(console, 'warn').mockReturnValue(undefined);
   vi.spyOn(console, 'error').mockReturnValue(undefined);
   secrets = [];
