@@ -41,7 +41,7 @@ function openingDb() {
     isReady: false,
     isInitialized: false,
     waitForInit: () => ready.promise.then(() => undefined),
-    waitForReady: () => ready.promise,
+    waitForReady: vi.fn(() => ready.promise),
     query: vi.fn(async () => ({ subjects: [CHILD], count: 1 })),
     getResourceWithSnapshot: vi.fn(async () => ({
       jsonAd: JSON.stringify({ '@id': CHILD, [NAME]: 'Local' }),
@@ -63,6 +63,7 @@ function openingDb() {
   return {
     db: db as unknown as ClientDbWorker,
     query: db.query,
+    waitForReady: db.waitForReady,
     open: () => {
       db.isReady = true;
       db.isInitialized = true;
@@ -128,17 +129,6 @@ const childrenOf = (store: Store, parent: string) =>
     .setIncludeNested(parent === DRIVE)
     .buildAndFetch();
 
-/** Until a read waits for the database, and hears when that turns out new. */
-const waitsForDatabase = (store: Store) =>
-  vi.waitFor(
-    () =>
-      expect(
-        (store as unknown as { clientDbNewWaiters: Set<unknown> })
-          .clientDbNewWaiters.size,
-      ).toBeGreaterThan(0),
-    10_000,
-  );
-
 /** Lets everything that is not waiting for the database run. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
@@ -202,9 +192,10 @@ describe('a query on a first visit', () => {
   );
 
   it('releases a query that already waits when the database turns out new', async () => {
-    const { store, requests } = await setup({ isNew: false });
+    const { store, requests, waitForReady } = await setup({ isNew: false });
     const pending = childrenOf(store, DRIVE);
-    await waitsForDatabase(store);
+    // Only from here on it hears that the database is new.
+    await vi.waitFor(() => expect(waitForReady).toHaveBeenCalled(), 10_000);
     expect(requests).toHaveLength(0);
 
     store.setClientDbIsNew(true);
@@ -269,7 +260,7 @@ describe('a read on a first visit', () => {
   it('is released when the database turns out new', async () => {
     const { store } = await setup({ isNew: false });
     const pending = store.getResource(CHILD);
-    await waitsForDatabase(store);
+    await settle();
     store.setClientDbIsNew(true);
 
     expect((await pending).get(NAME)).toBe('Server');
