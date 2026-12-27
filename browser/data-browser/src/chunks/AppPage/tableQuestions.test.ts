@@ -144,6 +144,7 @@ function storeOf(unhosted: boolean, person = ME) {
     getAgent: () => ({ subject: person }),
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => unhosted,
+    wasReadFromServer: () => true,
     isUnhostedSubject: () => unhosted,
     getResource: async (subject: string) => wrap(subject),
     getResourceLoading: wrap,

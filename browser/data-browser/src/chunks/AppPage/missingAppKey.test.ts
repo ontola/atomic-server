@@ -103,6 +103,7 @@ function fakeStore({ mayWrite = true, isA = 'did:ad:app-class' } = {}) {
     getAgent: () => me,
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
+    wasReadFromServer: () => true,
     isUnhostedSubject: () => false,
     resources: new Map(),
     normalizeSubject: (subject: string) => subject,
