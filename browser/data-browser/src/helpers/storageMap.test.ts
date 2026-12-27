@@ -1,4 +1,4 @@
-import { ai, contacts, dataBrowser } from '@tomic/lib';
+import { ai, contacts, dataBrowser, slotId } from '@tomic/lib';
 import { describe, expect, it } from 'vitest';
 import {
   buildStorageTree,
@@ -45,6 +45,35 @@ describe('buildStorageTree bundling', () => {
     expect(tree.totalBytes).toBe(137);
     expect(tree.children.map(c => c.subject)).toContain('m1');
     expect(tree.children.some(c => c.subject === 'c1')).toBe(false);
+  });
+
+  it.each([
+    ['the slot', slotId('atomic:drive', 'ai-chats'), undefined],
+    ['the folder the drive points to', 'atomic:old', 'did:ad:old'],
+  ])('counts %s and loose chats as one entry', (_, folder, pointer) => {
+    const chat = (id: string, parent: string) =>
+      of(row(id, parent, 10), ai.classes.aiChat);
+    const tree = buildStorageTree(
+      [
+        row('atomic:drive', null, 1),
+        row(folder, 'atomic:drive', 5),
+        chat('new1', folder),
+        chat('new2', folder),
+        chat('loose', 'atomic:drive'),
+        row('note', 'atomic:drive', 100),
+      ],
+      'atomic:drive',
+      pointer,
+    );
+
+    expect(tree.children.map(c => c.name)).toEqual(['note', 'AI chats (3)']);
+    expect(tree.children[1].totalBytes).toBe(35);
+    expect(tree.children[1].children.map(c => c.subject).sort()).toEqual([
+      'loose',
+      'new1',
+      'new2',
+    ]);
+    expect(tree.totalBytes).toBe(136);
   });
 
   it('bundles invites under the drive, not the rows of the Contacts table', () => {

@@ -105,6 +105,12 @@ pub mod shell;
 #[cfg(all(test, feature = "shell"))]
 #[global_allocator]
 static ALLOCATOR: shell::Counted<std::alloc::System> = shell::Counted(std::alloc::System);
+/// **Internal:** slot identity helpers; outside the application API contract.
+pub mod slot;
+#[cfg(all(test, feature = "db"))]
+mod slot_tests;
+/// **Internal:** the slots the app makes by itself; outside the application API contract.
+pub mod standard_slots;
 pub mod store;
 pub mod storelike;
 pub mod subject;

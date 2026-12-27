@@ -729,13 +729,26 @@ impl AtomicLoroDoc {
                     .map_err(|e| format!("Loro set error: {e}"))?;
             }
             Value::ResourceArray(arr) => {
+                let items: Vec<String> = arr.iter().map(|item| item.to_string()).collect();
+                // A new container would win from, or lose to, the one that
+                // another device made the same slot with, and take or drop its
+                // items. The browser edits every list of strings in place.
+                if root.get(crate::urls::SLOT_KEY).is_some() {
+                    if let Some(loro::ValueOrContainer::Container(loro::Container::List(list))) =
+                        root.get(property)
+                    {
+                        if patch_string_list(&list, &items)? {
+                            return Ok(());
+                        }
+                    }
+                }
                 // Use native LoroList for arrays — enables per-element CRDT merge.
                 let list = root
                     .insert_container(property, loro::LoroList::new())
                     .map_err(|e| format!("Loro insert_container error: {e}"))?;
 
-                for item in arr {
-                    list.push(item.to_string())
+                for item in items {
+                    list.push(item)
                         .map_err(|e| format!("Loro list push error: {e}"))?;
                 }
             }
@@ -1192,6 +1205,42 @@ pub fn loro_value_to_atomic_value_tagged(lv: &loro::LoroValue, tag: Option<&str>
         // through to the heuristic rather than dropping the value.
     }
     loro_value_to_atomic_value(lv)
+}
+
+/// Turn `list` into `items` by changing only the part that differs. False, and
+/// nothing changed, when it holds anything but strings.
+fn patch_string_list(list: &loro::LoroList, items: &[String]) -> AtomicResult<bool> {
+    let loro::LoroValue::List(current) = list.get_value() else {
+        return Ok(false);
+    };
+    let current: Option<Vec<&str>> = current
+        .iter()
+        .map(|item| match item {
+            loro::LoroValue::String(s) => Some(s.as_str()),
+            _ => None,
+        })
+        .collect();
+    let Some(current) = current else {
+        return Ok(false);
+    };
+    let same = |(a, b): &(&&str, &String)| **a == b.as_str();
+    let start = current.iter().zip(items).take_while(same).count();
+    let end = current[start..]
+        .iter()
+        .rev()
+        .zip(items[start..].iter().rev())
+        .take_while(same)
+        .count();
+    let gone = current.len() - end - start;
+    if gone > 0 {
+        list.delete(start, gone)
+            .map_err(|e| format!("Loro list delete error: {e}"))?;
+    }
+    for (i, item) in items[start..items.len() - end].iter().enumerate() {
+        list.insert(start + i, item.as_str())
+            .map_err(|e| format!("Loro list insert error: {e}"))?;
+    }
+    Ok(true)
 }
 
 /// Reconstruct the exact `Value` variant from a primitive plus its tag.

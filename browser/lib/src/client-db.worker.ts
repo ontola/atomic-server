@@ -209,7 +209,7 @@ export interface ClientDbRpc {
   outboxWrite: [{ durable: boolean } & ClientDbOutboxWrite, void];
   applyCommit: [{ commitJsonAd: string }, void];
   applyPeerCommit: [{ commitJsonAd: string }, void];
-  removeResource: [{ subject: string }, void];
+  removeResource: [{ subject: string; destroyedAt?: number }, void];
   query: [ClientDbQueryOpts, ClientDbQueryResult];
   search: [
     {
@@ -551,7 +551,7 @@ const handlers: Handlers = {
     dirty = true;
   },
   removeResource: async m => {
-    await db!.removeResource(m.subject);
+    await db!.removeResource(m.subject, m.destroyedAt);
     dirty = true;
   },
   query: m =>

@@ -134,7 +134,8 @@ impl AtomicNode {
         Outbox::new(self.db.clone())
     }
 
-    fn local_db(&self) -> AtomicResult<Db> {
+    /// The store as this node writes to it: with its outbox.
+    pub(crate) fn local_db(&self) -> AtomicResult<Db> {
         Ok(self.db.for_local_write(self.db.get_default_agent()?))
     }
 

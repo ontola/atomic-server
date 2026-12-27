@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { createRoute, Link } from '@tanstack/react-router';
-import { useStore } from '@tomic/react';
+import { ai, useStore } from '@tomic/react';
 import { pathNames, paths } from './paths';
 import { appRoute } from './RootRoutes';
 import { constructOpenURL } from '../helpers/navigation';
@@ -48,12 +48,22 @@ function StoragePage() {
         rows =>
           rows ?? (agent ? fetchDriveBreakdown(serverUrl, drive, agent) : null),
       )
-      .then(rows => {
+      .then(async rows => {
+        const resource = await store.getResource(drive);
         if (cancelled) return;
 
         setLoaded(
           rows
-            ? { state: 'ready', root: buildStorageTree(rows, drive) }
+            ? {
+                state: 'ready',
+                root: buildStorageTree(
+                  rows,
+                  drive,
+                  resource.get(ai.properties.aiChatsFolder) as
+                    | string
+                    | undefined,
+                ),
+              }
             : { state: 'failed' },
         );
       });

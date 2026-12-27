@@ -12413,6 +12413,7 @@ msgid "Start here"
 msgstr "Mulai di sini"
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/newTask.ts
 msgid "Tasks"
 msgstr "Tugas"
 
@@ -19268,6 +19269,10 @@ msgstr "<0/> Tidak ada di komputer ini, jadi tidak ada di cadangan:{0} {1}"
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 msgid "Last change {0}"
 msgstr "Perubahan terakhir {0}"
+
+#: ../data-browser/src/hooks/useNewTask.ts
+msgid "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+msgstr "Belum ditambahkan: sebuah tabel di drive ini masih dalam perjalanan ke perangkat ini. Coba lagi sebentar lagi."
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "What is on this website"

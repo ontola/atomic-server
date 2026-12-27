@@ -123,6 +123,7 @@
       - [Classes](schema/classes.md)
       - [Datatypes](schema/datatypes.md)
       - [Property identity](schema/property-identity.md)
+      - [Slot ids](schema/slot-ids.md)
       - [Lenses](schema/lenses.md)
       - [JSON Schema](schema/json-schema.md)
       - [Translations & Localization](schema/translations.md)

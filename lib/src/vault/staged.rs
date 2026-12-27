@@ -338,7 +338,8 @@ pub(super) async fn write_rows(
     if let Some(drive) = drive {
         crate::sync::ws_apply::forget_found(store, drive)?;
     }
-    if let Some(subject) = revived {
+    // Storing a slot lifts its own tombstone, or finds that it stays deleted.
+    if let Some(subject) = revived.filter(|s| !crate::identifiers::is_slot_id(s)) {
         crate::sync::tombstones::clear_tombstone(store, subject);
     }
     // Change notifications may lead to writes of these same subjects.

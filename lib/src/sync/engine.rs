@@ -2174,6 +2174,14 @@ pub async fn handle_sync_vv_reconcile(
                 tracing::warn!("SYNC: {subject} is marked as deleted but still stored here");
                 continue;
             }
+            // A slot may have been made again on the peer, which only its
+            // document says. Ask for it: the import takes it when it is newer
+            // than the deletion. For the same reason an unsigned removal may
+            // not take it from the peer; a signed one is compared there.
+            let is_slot = crate::identifiers::is_slot_id(&subject);
+            if is_slot {
+                request(&subject, HashMap::new());
+            }
             let key = wire.subject(&subject);
             if let Some(json) = super::tombstones::destroy_envelope(store, &subject) {
                 let allowed = match may_read_drive {
@@ -2188,7 +2196,7 @@ pub async fn handle_sync_vv_reconcile(
                     remove_commits.insert(key.clone(), json);
                 }
             }
-            if wire.unsigned_removals || remove_commits.contains_key(&key) {
+            if (wire.unsigned_removals && !is_slot) || remove_commits.contains_key(&key) {
                 remove.push(key);
             } else {
                 left_out += 1;
@@ -2843,7 +2851,7 @@ pub async fn import_sync_push(
         let entry = &push.entries[idx];
         let snapshot_key = entry_keys[idx].as_str();
         'entry: {
-            if super::tombstones::is_tombstoned(store, &entry.subject) {
+            if super::tombstones::refuses(store, &entry.subject, &entry.loro_bytes) {
                 skipped_deleted += 1;
                 skipped_signed += usize::from(
                     super::tombstones::destroy_envelope(store, &entry.subject).is_some(),
@@ -3018,7 +3026,17 @@ pub async fn import_sync_push(
                 }
             }
 
-            if let Err(e) = check_pushed_identity(snapshot_key, &resource, existing_resource) {
+            let mut allowed = check_pushed_identity(snapshot_key, &resource, existing_resource);
+            // Our own pull (`Sudo`) is taken as it is: this clock may be behind.
+            if crate::identifiers::is_slot_id(snapshot_key)
+                && !matches!(for_agent, crate::agents::ForAgent::Sudo)
+            {
+                let limit = crate::utils::now() + crate::commit::ACCEPTABLE_TIME_DIFFERENCE;
+                allowed = allowed.and_then(|()| {
+                    crate::slot::check_new_marks(&resource, existing_resource, limit)
+                });
+            }
+            if let Err(e) = allowed {
                 tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
                 break 'entry;
             }

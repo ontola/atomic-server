@@ -2301,6 +2301,19 @@ async fn an_own_inbox_goes_before_one_that_was_given() {
     );
 }
 
+/// A device that was offline sends the drive before the Inbox it made.
+#[tokio::test]
+async fn an_inbox_that_has_not_arrived_yet_is_not_replaced() {
+    let w = World::new().await;
+    let drive = older_drive(&w).await;
+    let on_its_way = "atomic:inboxThatIsNotHereYet";
+    let link = Value::AtomicUrl(on_its_way.into());
+    edit_as(&w.store, &w.anna, &drive, INBOX, link).await;
+    assert_eq!(ensure_inbox(&w.store, &drive).await.unwrap(), on_its_way);
+    let drive = w.store.get_resource(&drive.into()).await.unwrap();
+    assert_eq!(drive.get(INBOX).unwrap().to_string(), on_its_way);
+}
+
 #[tokio::test]
 async fn addresses_in_an_inbox_the_server_made_keep_working() {
     let w = World::new().await;

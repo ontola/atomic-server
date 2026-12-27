@@ -12421,6 +12421,7 @@ msgid "Start here"
 msgstr "Hier starten"
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/newTask.ts
 msgid "Tasks"
 msgstr "Aufgaben"
 
@@ -19285,6 +19286,10 @@ msgstr "<0/> Nicht auf diesem Computer und daher nicht im Backup:{0} {1}"
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 msgid "Last change {0}"
 msgstr "Letzte Änderung {0}"
+
+#: ../data-browser/src/hooks/useNewTask.ts
+msgid "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+msgstr "Noch nicht hinzugefügt: Eine Tabelle dieses Drives kommt auf diesem Gerät noch an. Versuche es gleich noch einmal."
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "What is on this website"
