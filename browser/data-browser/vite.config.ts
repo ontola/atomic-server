@@ -135,7 +135,7 @@ export default defineConfig(({ mode }) => {
   // apart from released builds.
   if (isTauri && !process.env.VITE_SENTRY_DSN && !env.VITE_SENTRY_DSN) {
     process.env.VITE_SENTRY_DSN =
-      'https://b08842f7f4ac1d5bea3415049eb226c0@o1378995.ingest.us.sentry.io/4512015907291136';
+      'https://6855d3243fba2231a888a6186bdea3ac@o4512674942418944.ingest.de.sentry.io/4512674945892432';
 
     if (!process.env.VITE_SENTRY_ENVIRONMENT && !env.VITE_SENTRY_ENVIRONMENT) {
       process.env.VITE_SENTRY_ENVIRONMENT =
@@ -622,9 +622,9 @@ export default defineConfig(({ mode }) => {
       !isVitest && prismjs(prismjsOptions),
       uploadSourcemaps &&
         sentryVitePlugin({
-          org: 'ontola',
+          org: 'ontola-eu',
           project: 'atomic-browser',
-          url: 'https://us.sentry.io',
+          url: 'https://de.sentry.io',
           authToken: process.env.SENTRY_AUTH_TOKEN,
           telemetry: false,
           // Must equal the `release` that `initSentry` passes to the SDK.
