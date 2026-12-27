@@ -10,6 +10,7 @@ import {
   EMPTY_NODE_INFO,
   type ManagedInfo,
 } from './managedServer';
+import { serverProps } from './serverOntology';
 
 // The real one needs a keypair and WebCrypto; what matters here is that the
 // exact URL being fetched is what gets signed, since the server rebuilds that
@@ -53,6 +54,21 @@ describe('the probe as a person', () => {
     });
     // Who is asking is said by the signature, not by a cookie.
     expect(init?.credentials).toBe('omit');
+  });
+
+  it('asks once more without a signature when that is refused', async () => {
+    const fetcher = vi.fn<typeof fetch>(async (_url, init) =>
+      'x-atomic-signed-url' in (init?.headers ?? {})
+        ? new Response('{}', { status: 401 })
+        : new Response(JSON.stringify({ [serverProps.version]: '0.42.6' })),
+    );
+    vi.stubGlobal('fetch', fetcher);
+    const AGENT = { subject: 'did:ad:agent:abc' } as never;
+
+    const info = await fetchManagedInfo('https://node1.example', AGENT);
+
+    expect(info.version).toBe('0.42.6');
+    expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
   it('stays anonymous without an agent, headers and all', async () => {
