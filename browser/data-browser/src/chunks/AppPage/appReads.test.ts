@@ -460,6 +460,36 @@ describe.each([false, true])('another server, unhosted: %s', without => {
     ['create', { propVals: { [`${API}/a`]: 'x' } }],
     ['save', { subject: MINE, propVals: { [`${API}/a`]: 'x' } }],
     ['apply', { intents: [{ op: 'create', set: { [`${API}/a`]: 'x' } }] }],
+    ...[
+      server.properties.downloadUrl,
+      dataBrowser.properties.icon,
+      dataBrowser.properties.image,
+      dataBrowser.properties.imageUrl,
+      dataBrowser.properties.coverImage,
+      forms.properties.coverImage,
+    ].map((shown): [string, object] => [
+      'create',
+      { propVals: { [shown]: `${API}/a` } },
+    ]),
+    [
+      'save',
+      {
+        subject: MINE,
+        propVals: { [server.properties.downloadUrl]: `${API}/a` },
+      },
+    ],
+    [
+      'apply',
+      {
+        intents: [
+          {
+            op: 'save',
+            subject: MINE,
+            set: { [dataBrowser.properties.icon]: `${API}/a` },
+          },
+        ],
+      },
+    ],
   ])('%s %j asks before anything is fetched', async (op, args) => {
     const { consent, asked } = person();
     const answer = await run(op, args, consent).catch(e => e);
@@ -507,6 +537,20 @@ describe.each([false, true])('another server, unhosted: %s', without => {
       await expect(run(op, args, consent)).rejects.toThrow();
     expect(asked).toEqual([]);
     expect(requested()).toEqual([]);
+  });
+
+  it('saves a link without a question, as that is only stored', async () => {
+    const { consent, asked } = person();
+    const link = {
+      [core.properties.description]: `${API}/a`,
+      'atomic:link': `${API}/a`,
+    };
+
+    await run('create', { propVals: link }, consent).catch(() => {});
+    await run('save', { subject: MINE, propVals: link }, consent).catch(
+      () => {},
+    );
+    expect(asked).toEqual([]);
   });
 
   it('asks once for each host, and again when it is taken back', async () => {
