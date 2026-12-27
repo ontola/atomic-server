@@ -1,12 +1,15 @@
 // @wc-ignore-file
 import {
+  collections,
   core,
   dataBrowser,
+  Datatype,
   forms,
   getKnownClassDefBySubject,
   getKnownNameBySubject,
   localFileBytes,
   server,
+  urls,
   type Store,
 } from '@tomic/react';
 import { isEmbeddedVocabulary } from '@tomic/lib';
@@ -106,10 +109,10 @@ export function readerWithin(
  * The ids in a frame's request that this page or the drive's server looks up.
  * Not what `AppReads` is given to read: it asks for that itself. Nor where a
  * write goes: another server is never the app's to write (`isWithinApp`).
- * Values are only stored, so a link in a row is not one either, unless it is
- * the row's class or parent, or a picture the page loads wherever it shows the
- * row. `addressesSaved` has the addresses it loads there. A form shows values,
- * so it asks (`reachFields`).
+ * Of the values it has the class and parent, what a collection lists, and the
+ * pictures the page loads wherever it shows the row. `addressesSaved` has the
+ * addresses it loads there. For the rest see `valuesSaved`: the datatype says
+ * what the page does with them.
  */
 export function idsLookedUp(request: HostRequest): string[] {
   const args = request as unknown as Record<string, unknown>;
@@ -146,6 +149,8 @@ function schemaIds(write: Record<string, unknown> | undefined): unknown[] {
       Object.keys(values),
       values[core.properties.isA],
       values[core.properties.parent],
+      // The class whose members a collection lists.
+      values[collections.properties.value],
       PICTURES.map(property => values[property]),
     ]),
   ];
@@ -163,6 +168,34 @@ export function addressesSaved(request: HostRequest): string[] {
       .flatMap(valuesIn)
       .map(values => ADDRESSES.map(property => values[property])),
   );
+}
+
+/** Each property that a frame's request saves, with all text in its value. */
+export function valuesSaved(request: HostRequest): [string, string[]][] {
+  const args = request as unknown as Record<string, unknown>;
+
+  return [args, ...listOf(args.intents)]
+    .flatMap(valuesIn)
+    .flatMap(Object.entries)
+    .map(([property, value]) => [property, textsWithin(value)]);
+}
+
+/** Also from a list as JSON, which a server takes too, or a boxed text. */
+function textsWithin(value: unknown): string[] {
+  if (Array.isArray(value)) return value.flatMap(textsWithin);
+  if (value instanceof String) return [value.valueOf()];
+  if (typeof value === 'object' && value !== null)
+    return Object.entries(value).flatMap(textsWithin);
+  if (typeof value !== 'string') return [];
+
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (typeof parsed === 'object') return [value, ...textsWithin(parsed)];
+  } catch {
+    // Not JSON.
+  }
+
+  return [value];
 }
 
 /** The File that is a picture of a resource: loaded without a click. */
@@ -197,23 +230,32 @@ const listOf = (value: unknown): Record<string, unknown>[] =>
 const textsIn = (value: unknown): string[] =>
   Array.isArray(value)
     ? value.flatMap(textsIn)
-    : typeof value === 'string'
-      ? [value]
+    : typeof value === 'string' || value instanceof String
+      ? [value.valueOf()]
       : [];
 
 const isHttp = (url: URL) =>
   url.protocol === 'https:' || url.protocol === 'http:';
 
 /**
- * Terms of the ontologies in this build, of rights and of what is installed.
- * There is a fixed number of them, so asking for one says nothing about the
- * person. Any other id could.
+ * Terms of the ontologies in this build, of rights and of what is installed, and
+ * the datatypes and formats of a column. There is a fixed number of them, so
+ * asking for one says nothing about the person. Any other id could.
  */
 const isShippedSchema = (subject: string) =>
   isEmbeddedVocabulary(subject) ||
-  [...RIGHTS, ...INSTALLED].includes(subject) ||
+  SHIPPED.includes(subject) ||
   getKnownNameBySubject(subject) !== undefined ||
   getKnownClassDefBySubject(subject) !== undefined;
+
+const SHIPPED: string[] = [
+  ...RIGHTS,
+  ...INSTALLED,
+  ...Object.values(Datatype),
+  urls.instances.publicAgent,
+  ...Object.values(urls.instances.numberFormats),
+  ...Object.values(urls.instances.dateFormats),
+];
 
 async function isOnDevice(store: ServerStore, subject: string) {
   try {

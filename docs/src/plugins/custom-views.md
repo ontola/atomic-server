@@ -168,8 +168,12 @@ The person is also asked before an app makes Atomic contact a server that is not
 - a resource with an `http(s):` subject on another server, in any call that takes a subject, and also when it is named as a parent, a class or a property
 - `store.files.importFromUrl`
 - saving the address of a file (`downloadURL`), an icon, a picture or a cover, as Atomic loads those wherever it shows the resource
+- saving a relation (a value of the datatype `atomicURL` or `resourceArray`) to a resource on another server, as Atomic looks up its title, and the `value` of a collection
+- saving Markdown with a picture on another server, or a mention of a resource there: in a value, or with `store.documents.setMarkdown`
 
-There is no question for a resource that is already on the device, for an `atomic:` or `did:ad:` subject, or for the classes and properties that ship with Atomic. Any other subject on `atomicdata.dev` is asked about like the rest. A refusal rejects with the code `forbidden`, counts among the three above, and is taken back in the same menu.
+An ordinary link needs no question: in Markdown, in a text or in a `uri` value it is only shown. A value of a property that cannot be found is treated as a relation and as Markdown. When the person refuses, nothing of that call is saved.
+
+There is no question for a resource that is already on the device, for an `atomic:` or `did:ad:` subject, or for the classes, properties, datatypes and column formats that ship with Atomic. Any other subject on `atomicdata.dev` is asked about like the rest. A refusal rejects with the code `forbidden`, counts among the three above, and is taken back in the same menu.
 
 ### Host UI
 
