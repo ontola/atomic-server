@@ -15,8 +15,6 @@ pub struct BrowserPeerSession {
     agent: ForAgent,
     closed: bool,
     pending_blobs: std::collections::HashSet<[u8; 32]>,
-    /// The File whose bytes this peer last asked for.
-    last_file: Option<String>,
 }
 
 #[derive(Default, serde::Serialize)]
@@ -48,7 +46,6 @@ impl BrowserPeerSession {
             agent: ForAgent::Public,
             closed: false,
             pending_blobs: Default::default(),
-            last_file: None,
         })
     }
 
@@ -73,23 +70,29 @@ impl BrowserPeerSession {
 
     /// Whether the peer may have the blob [hash]: only as the bytes, or some
     /// of the bytes, of a File in this drive that it may read.
-    async fn may_send(&mut self, db: &Db, hash: &[u8; 32]) -> AtomicResult<bool> {
-        // The chunks of one file are asked for one after another.
-        if let Some(file) = &self.last_file {
-            if let Ok(file) = db.get_resource(&file.as_str().into()).await {
-                if self.in_drive(db, &file) && self.readable_with(db, &file, hash).await {
-                    return Ok(true);
-                }
-            }
-        }
-        for subject in engine::collect_drive_subjects(db, &self.drive.as_str().into()).await {
-            let file = db.get_resource(&subject.as_str().into()).await?;
-            if self.readable_with(db, &file, hash).await {
-                self.last_file = Some(subject);
+    async fn may_send(&self, db: &Db, hash: &[u8; 32]) -> AtomicResult<bool> {
+        for file in db.resources_naming_blob(&hex::encode(hash)).await? {
+            if self.is_under_drive(db, &file) && self.readable_with(db, &file, hash).await {
                 return Ok(true);
             }
         }
         Ok(false)
+    }
+
+    /// [`Self::in_drive`], but a `drive` stamp alone is only enough when this
+    /// device does not have the drive itself. The stamp of what is in a folder
+    /// stays behind when that moves to another drive.
+    fn is_under_drive(&self, db: &Db, resource: &Resource) -> bool {
+        let drive = crate::identifiers::canonicalize_scheme(&self.drive);
+        crate::identifiers::canonicalize_scheme(&resource.get_subject().pure_id()) == drive
+            || matches!(
+                engine::parents_in_drive(db, resource, &drive, |_| None),
+                engine::Chain::InDrive
+            )
+            || (db
+                .get_resource_shallow(&self.drive.as_str().into())
+                .is_err()
+                && self.in_drive(db, resource))
     }
 
     fn in_drive(&self, db: &Db, resource: &Resource) -> bool {
@@ -918,5 +921,57 @@ mod tests {
             1
         );
         assert!(session.handle(&db, &request[1]).await.is_err());
+    }
+
+    /// The hash is in a file of this drive that the peer may not read, and in
+    /// one of another drive that everybody may.
+    #[tokio::test]
+    async fn a_chunk_of_a_file_this_peer_may_not_read_is_refused() {
+        use crate::{urls, Value};
+        let (db, _, drive, mut session) = fixture().await;
+        let chunk = b"shared".to_vec();
+        let hash = *blake3::hash(&chunk).as_bytes();
+        db.put_blob(&hash, &chunk).await.unwrap();
+        let other = db.create_drive("Public").await.unwrap();
+        let mut public = db.get_resource(&other.as_str().into()).await.unwrap();
+        let everybody = Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]);
+        public.set_unsafe(urls::READ.into(), everybody).unwrap();
+        public.save_locally(&db).await.unwrap();
+        for drive in [&drive, &other] {
+            file_in_chunks(&db, drive, std::slice::from_ref(&chunk)).await;
+        }
+
+        session.agent = ForAgent::AgentSubject("did:ad:agent:somebody".into());
+        assert!(!session.may_send(&db, &hash).await.unwrap());
+        // In a session about that drive it is theirs to have.
+        session.drive = other;
+        assert!(session.may_send(&db, &hash).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_file_that_moved_away_with_its_folder_is_refused() {
+        use crate::{urls, Value};
+        let (db, agent, drive, mut session) = fixture().await;
+        authenticate(&db, &agent, &mut session).await;
+        let other = db.create_drive("Other").await.unwrap();
+        let folder = db
+            .create_resource(urls::FOLDER, &drive, "Folder", None)
+            .await
+            .unwrap();
+        let chunk = b"in the folder".to_vec();
+        let hash = *blake3::hash(&chunk).as_bytes();
+        file_in_chunks(&db, &folder, std::slice::from_ref(&chunk)).await;
+        assert!(session.may_send(&db, &hash).await.unwrap());
+
+        let mut moved = db.get_resource(&folder.as_str().into()).await.unwrap();
+        for property in [urls::PARENT, urls::DRIVE_PROP] {
+            let to = Value::AtomicUrl(other.as_str().into());
+            moved.set_unsafe(property.into(), to).unwrap();
+        }
+        moved.save_locally(&db).await.unwrap();
+        let name = hex::encode(hash);
+        let file = db.resources_naming_blob(&name).await.unwrap().remove(0);
+        assert!(session.in_drive(&db, &file), "its stamp is still behind");
+        assert!(!session.may_send(&db, &hash).await.unwrap());
     }
 }

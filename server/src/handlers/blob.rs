@@ -1,5 +1,5 @@
 use actix_web::{web, HttpResponse};
-use atomic_lib::{storelike::Query, urls, Db, Storelike, Value};
+use atomic_lib::{urls, Db};
 
 use crate::errors::{AppErrorType, AtomicServerError};
 use crate::{appstate::AppState, errors::AtomicServerResult};
@@ -14,18 +14,10 @@ use crate::{appstate::AppState, errors::AtomicServerResult};
 /// embedder, not via CLI flags), so an actix-integration test can't exercise
 /// the rejection paths.
 async fn resolve_blob_write_admission(store: &Db, hash_hex: &str) -> Result<(), String> {
-    // Stored values are canonical (`atomic:blob:`): writes canonicalize
-    // them and opening a store rewrites older `did:ad:blob:` values.
-    let mut resources = Vec::new();
-    // An array is indexed per value, so one chunk finds its Files.
-    for property in [urls::BLOB, urls::CHUNKS] {
-        let mut q = Query::new();
-        q.property = Some(property.to_string());
-        q.value = Some(Value::AtomicUrl(
-            atomic_lib::identifiers::blob_subject(hash_hex).into(),
-        ));
-        resources.extend(store.query(&q).await.map_err(|e| e.to_string())?.resources);
-    }
+    let resources = store
+        .resources_naming_blob(hash_hex)
+        .await
+        .map_err(|e| e.to_string())?;
 
     if resources.is_empty() {
         return Err(format!(
@@ -129,6 +121,7 @@ pub async fn put_blob(
 mod admission_tests {
     use super::*;
     use atomic_lib::sync::policy::AllowlistPolicy;
+    use atomic_lib::{Storelike, Value};
     use std::sync::Arc;
     use std::time::Duration;
 

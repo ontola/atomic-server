@@ -1277,17 +1277,9 @@ pub async fn collect_drive_subjects(
     // there are not here, so go by the drive each resource is stamped with.
     let origin = store.get_base_domain();
     if store.get_resource_shallow(&drive_subject).is_err() {
-        for value in parent_index_spellings(&drive_str, origin.as_deref()) {
-            if let Ok(stamped) = store
-                .query(&reference_query(crate::urls::DRIVE_PROP, value))
-                .await
-            {
-                for subject in stamped.subjects {
-                    let subject = store.normalize_subject(&subject).pure_id();
-                    if result.insert(subject.clone()) {
-                        queue.push(subject);
-                    }
-                }
+        for subject in subjects_stamped_with(store, &drive_subject).await {
+            if result.insert(subject.clone()) {
+                queue.push(subject);
             }
         }
     }
@@ -1317,6 +1309,44 @@ pub async fn collect_drive_subjects(
     }
 
     result
+}
+
+/// Every resource (`pure_id`) that names this drive as its drive, wherever its
+/// parents lead.
+pub(crate) async fn subjects_stamped_with(
+    store: &Db,
+    drive_subject: &crate::Subject,
+) -> Vec<String> {
+    let drive = store.normalize_subject(drive_subject).pure_id();
+    let mut found = Vec::new();
+    for value in parent_index_spellings(&drive, store.get_base_domain().as_deref()) {
+        let query = reference_query(crate::urls::DRIVE_PROP, value);
+        if let Ok(stamped) = store.query(&query).await {
+            let subjects = stamped.subjects.iter();
+            found.extend(subjects.map(|subject| store.normalize_subject(subject).pure_id()));
+        }
+    }
+    found
+}
+
+/// Whether the parents of a stored resource lead to no drive at all: they end
+/// at one without a parent, or at one that is not here.
+pub(crate) fn is_outside_every_drive(store: &Db, subject: &str) -> bool {
+    let mut key = subject.to_string();
+    for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
+        let Ok(step) = store.get_resource_shallow(&key.as_str().into()) else {
+            return true;
+        };
+        let own_drive = pure_value(store, &step, crate::urls::DRIVE_PROP);
+        if is_drive(&step) || own_drive.as_ref() == Some(&key) {
+            return false;
+        }
+        match pure_value(store, &step, crate::urls::PARENT) {
+            Some(parent) => key = parent,
+            None => return true,
+        }
+    }
+    true
 }
 
 /// How far up the `parent` chain [`drive_owner_chain`] looks.

@@ -3440,7 +3440,10 @@ that answers like an older version. `sync/iroh_e2e.rs`:
 `sync/wanted_blobs.rs` cover how many chunks are asked for at once, when requests
 lapse, the fallback to the whole, what is refused, and the round over files that
 are still missing. `sync/browser_peer.rs`: a peer gets a chunk of a File it may
-read and nothing else. `PUT /blob/<chunk>`: `admission_tests` in
+read and nothing else, not when the same hash is in a file elsewhere, nor for a
+file whose folder moved to another drive. Storage figures (`db/blob_refs_tests.rs`):
+chunks, shared and invalid ones, every form a reference can have, files that only
+name their drive, and how sizes are looked up and remembered. `PUT /blob/<chunk>`: `admission_tests` in
 `server/src/handlers/blob.rs` and `server/tests/it/put_blob.rs`. Browser:
 `file-bytes.test.ts`, `local-drive-copy.test.ts`, `drive-routing.test.ts` (upload,
 also after a 429) and `websockets.test.ts`. Not covered: two real apps, a server

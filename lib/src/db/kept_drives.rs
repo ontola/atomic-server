@@ -306,7 +306,7 @@ impl Db {
             let Some(size) = blobs.size(hash).await? else {
                 continue;
             };
-            blobs.delete(hash).await?;
+            self.delete_blob(hash).await?;
             report.blobs += 1;
             report.blob_bytes += size;
         }
