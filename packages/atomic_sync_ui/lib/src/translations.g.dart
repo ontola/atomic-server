@@ -353,6 +353,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Nog niets gebruikt',
     'Could not load the usage: {why}':
         'Het verbruik kon niet worden geladen: {why}',
+    'Changed since, so not undone: {names}':
+        'Sindsdien gewijzigd, dus niet ongedaan gemaakt: {names}',
     'Could not keep the changes. Try again.':
         'De wijzigingen konden niet worden behouden. Probeer het opnieuw.',
     'Could not undo the changes. Try again.':
@@ -385,6 +387,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled chat': 'Naamloze chat',
     'AI': 'AI',
     'AI assistant': 'AI-assistent',
+    'Undo': 'Ongedaan maken',
+    'Review': 'Bekijken',
     'Attached file': 'Bijgevoegd bestand',
     'Resource': 'Resource',
     'Add context?': 'Context toevoegen?',
@@ -412,8 +416,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stop voice input': 'Spraakinvoer stoppen',
     'Start voice input': 'Spraakinvoer starten',
     'transcribing…': 'uitschrijven…',
-    'Review': 'Bekijken',
-    'Undo': 'Ongedaan maken',
     'Keep': 'Behouden',
     'Jan': 'jan',
     'Feb': 'feb',
@@ -783,6 +785,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Automatisch, Whisper herkent de taal zelf',
     'Search language': 'Taal zoeken',
     'No languages available.': 'Geen talen beschikbaar.',
+    'Added': 'Toegevoegd',
+    'Removed': 'Verwijderd',
+    'Changed {names}': 'Gewijzigd: {names}',
     'Expand call': 'Gesprek vergroten',
     'Minimize call': 'Gesprek verkleinen',
     'Full screen': 'Volledig scherm',
@@ -1652,6 +1657,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Noch nichts verbraucht',
     'Could not load the usage: {why}':
         'Der Verbrauch konnte nicht geladen werden: {why}',
+    'Changed since, so not undone: {names}':
+        'Seitdem geändert, daher nicht rückgängig gemacht: {names}',
     'Could not keep the changes. Try again.':
         'Die Änderungen konnten nicht behalten werden. Versuche es noch einmal.',
     'Could not undo the changes. Try again.':
@@ -1686,6 +1693,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled chat': 'Unbenannter Chat',
     'AI': 'KI',
     'AI assistant': 'KI-Assistent',
+    'Undo': 'Rückgängig',
+    'Review': 'Prüfen',
     'Attached file': 'Angehängte Datei',
     'Resource': 'Ressource',
     'Add context?': 'Kontext hinzufügen?',
@@ -1713,8 +1722,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stop voice input': 'Spracheingabe beenden',
     'Start voice input': 'Spracheingabe starten',
     'transcribing…': 'wird transkribiert …',
-    'Review': 'Prüfen',
-    'Undo': 'Rückgängig',
     'Keep': 'Behalten',
     'Jan': 'Jan.',
     'Feb': 'Feb.',
@@ -2095,6 +2102,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Automatisch, Whisper erkennt die Sprache selbst',
     'Search language': 'Sprache suchen',
     'No languages available.': 'Keine Sprachen verfügbar.',
+    'Added': 'Hinzugefügt',
+    'Removed': 'Entfernt',
+    'Changed {names}': 'Geändert: {names}',
     'Expand call': 'Anruf vergrößern',
     'Minimize call': 'Anruf verkleinern',
     'Full screen': 'Vollbild',
@@ -2974,6 +2984,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Nothing used yet': 'Rien utilisé pour le moment',
     'Could not load the usage: {why}':
         'L’utilisation n’a pas pu être chargée : {why}',
+    'Changed since, so not undone: {names}':
+        'Modifié depuis, donc non annulé : {names}',
     'Could not keep the changes. Try again.':
         'Impossible de conserver les modifications. Réessayez.',
     'Could not undo the changes. Try again.':
@@ -3006,6 +3018,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled chat': 'Chat sans titre',
     'AI': 'IA',
     'AI assistant': 'Assistant IA',
+    'Undo': 'Annuler',
+    'Review': 'Examiner',
     'Attached file': 'Fichier joint',
     'Resource': 'Ressource',
     'Add context?': 'Ajouter du contexte ?',
@@ -3033,8 +3047,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stop voice input': 'Arrêter la saisie vocale',
     'Start voice input': 'Démarrer la saisie vocale',
     'transcribing…': 'transcription…',
-    'Review': 'Examiner',
-    'Undo': 'Annuler',
     'Keep': 'Conserver',
     'Jan': 'janv.',
     'Feb': 'févr.',
@@ -3411,6 +3423,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Automatique, Whisper reconnaît la langue tout seul',
     'Search language': 'Rechercher une langue',
     'No languages available.': 'Aucune langue disponible.',
+    'Added': 'Ajouté',
+    'Removed': 'Supprimé',
+    'Changed {names}': 'Modifié : {names}',
     'Expand call': 'Agrandir l’appel',
     'Minimize call': 'Réduire l’appel',
     'Full screen': 'Plein écran',
@@ -4283,6 +4298,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Join call': 'Unirse a la llamada',
     'Nothing used yet': 'Aún no se ha usado nada',
     'Could not load the usage: {why}': 'No se pudo cargar el uso: {why}',
+    'Changed since, so not undone: {names}':
+        'Modificado desde entonces, por lo que no se ha deshecho: {names}',
     'Could not keep the changes. Try again.':
         'No se pudieron conservar los cambios. Inténtalo de nuevo.',
     'Could not undo the changes. Try again.':
@@ -4314,6 +4331,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled chat': 'Chat sin título',
     'AI': 'IA',
     'AI assistant': 'Asistente de IA',
+    'Undo': 'Deshacer',
+    'Review': 'Revisar',
     'Attached file': 'Archivo adjunto',
     'Resource': 'Recurso',
     'Add context?': '¿Añadir contexto?',
@@ -4341,8 +4360,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stop voice input': 'Detener la entrada de voz',
     'Start voice input': 'Iniciar la entrada de voz',
     'transcribing…': 'transcribiendo…',
-    'Review': 'Revisar',
-    'Undo': 'Deshacer',
     'Keep': 'Conservar',
     'Jan': 'ene',
     'Feb': 'feb',
@@ -4716,6 +4733,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Automático, Whisper reconoce el idioma por sí solo',
     'Search language': 'Buscar idioma',
     'No languages available.': 'No hay idiomas disponibles.',
+    'Added': 'Añadido',
+    'Removed': 'Eliminado',
+    'Changed {names}': 'Modificado: {names}',
     'Expand call': 'Ampliar la llamada',
     'Minimize call': 'Minimizar la llamada',
     'Full screen': 'Pantalla completa',
@@ -5589,6 +5609,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Join call': 'Gabung panggilan',
     'Nothing used yet': 'Belum ada yang dipakai',
     'Could not load the usage: {why}': 'Pemakaian tidak dapat dimuat: {why}',
+    'Changed since, so not undone: {names}':
+        'Sudah diubah sejak itu, jadi tidak diurungkan: {names}',
     'Could not keep the changes. Try again.':
         'Tidak dapat mempertahankan perubahan. Coba lagi.',
     'Could not undo the changes. Try again.':
@@ -5620,6 +5642,8 @@ const Map<String, Map<String, String>> kTranslations = {
     'Untitled chat': 'Obrolan tanpa judul',
     'AI': 'AI',
     'AI assistant': 'Asisten AI',
+    'Undo': 'Urungkan',
+    'Review': 'Tinjau',
     'Attached file': 'File terlampir',
     'Resource': 'Sumber daya',
     'Add context?': 'Tambahkan konteks?',
@@ -5647,8 +5671,6 @@ const Map<String, Map<String, String>> kTranslations = {
     'Stop voice input': 'Hentikan input suara',
     'Start voice input': 'Mulai input suara',
     'transcribing…': 'mentranskripsi…',
-    'Review': 'Tinjau',
-    'Undo': 'Urungkan',
     'Keep': 'Pertahankan',
     'Jan': 'Jan',
     'Feb': 'Feb',
@@ -6020,6 +6042,9 @@ const Map<String, Map<String, String>> kTranslations = {
         'Otomatis, Whisper mengenali bahasanya sendiri',
     'Search language': 'Cari bahasa',
     'No languages available.': 'Tidak ada bahasa yang tersedia.',
+    'Added': 'Ditambahkan',
+    'Removed': 'Dihapus',
+    'Changed {names}': 'Diubah: {names}',
     'Expand call': 'Perbesar panggilan',
     'Minimize call': 'Perkecil panggilan',
     'Full screen': 'Layar penuh',

@@ -110,6 +110,7 @@ msgstr "Agents IA"
 #: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -276,6 +277,7 @@ msgstr "Supprimer"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
@@ -4988,6 +4990,7 @@ msgstr "Serveur cloud"
 msgid "Working…"
 msgstr "Traitement…"
 
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Back up now"
 msgstr "Sauvegarder maintenant"
@@ -5599,6 +5602,7 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "Impossible de préparer le fichier. Sélectionnez-le à nouveau pour réessayer."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -7428,6 +7432,7 @@ msgstr "<0/> Copier le lien"
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
@@ -10034,7 +10039,9 @@ msgstr "Recherche dans tout le contenu"
 msgid "Nothing backed up to {0} yet"
 msgstr "Aucune sauvegarde auprès de {0} pour le moment"
 
+#. 0: ago
 #. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Sauvegardé {0}"
@@ -19154,6 +19161,127 @@ msgstr "ID de nœud de cet appareil"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID of the server"
 msgstr "ID de nœud du serveur"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Backup folder"
+msgstr "Dossier de sauvegarde"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive is not on this computer."
+msgstr "Ce drive n'est pas sur cet ordinateur."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive belongs to a web address and cannot be backed up."
+msgstr "Ce drive est lié à une adresse web et ne peut pas être sauvegardé."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Its server could not be reached, so the newest changes may be missing."
+msgstr "Son serveur était injoignable. Les dernières modifications peuvent manquer."
+
+#. 0: problem.count; 1: problem.names.join(', ')
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "{0} files could not be found, such as: {1}"
+msgstr "{0} fichiers sont introuvables, par exemple : {1}"
+
+#. 0: problem.names.join(', ')
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Files that could not be found: {0}"
+msgstr "Fichiers introuvables : {0}"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive is too large to back up."
+msgstr "Ce drive est trop volumineux pour être sauvegardé."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Part of the backup could not be read."
+msgstr "Une partie de la sauvegarde n'a pas pu être lue."
+
+#. 0: problem.detail
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "The backup failed: {0}"
+msgstr "La sauvegarde a échoué : {0}"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Not backed up yet"
+msgstr "Pas encore sauvegardé"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "These drives are back on this computer:"
+msgstr "Ces drives sont de retour sur cet ordinateur :"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "There is no Atomic backup in this folder."
+msgstr "Il n'y a pas de sauvegarde Atomic dans ce dossier."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Choose the drives to restore. Changes you made since the backup are kept."
+msgstr "Choisissez les drives à restaurer. Les modifications faites depuis la sauvegarde sont conservées."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Another app or computer is using this folder."
+msgstr "Une autre application ou un autre ordinateur utilise ce dossier."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Sign in to back up your drives, or to restore a backup."
+msgstr "Connectez-vous pour sauvegarder vos drives ou restaurer une sauvegarde."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Restoring"
+msgstr "Restauration :"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Backing up"
+msgstr "Sauvegarde :"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Folder: <0/>"
+msgstr "Dossier : <0/>"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> This folder is not available now. The backup continues when it is back."
+msgstr "<0/> Ce dossier n'est pas disponible pour le moment. La sauvegarde reprendra à son retour."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Change folder"
+msgstr "Changer de dossier"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Choose folder"
+msgstr "Choisir un dossier"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Stop backing up"
+msgstr "Arrêter la sauvegarde"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Restore from a folder"
+msgstr "Restaurer depuis un dossier"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made with another secret. Sign in with that secret to restore it."
+msgstr "Cette sauvegarde a été faite avec un autre secret. Connectez-vous avec ce secret pour la restaurer."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that were backed up with another secret."
+msgstr "Ce dossier contient aussi des drives sauvegardés avec un autre secret."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Keep an encrypted copy of your drives in a folder, for example on an external disk. Only your secret opens it, so keep that secret somewhere else."
+msgstr "Gardez une copie chiffrée de vos drives dans un dossier, par exemple sur un disque externe. Seul votre secret l'ouvre, conservez-le donc ailleurs."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Unknown drive"
+msgstr "Drive inconnu"
+
+#. 0: ' '; 1: elsewhere.map((drive, i) => ( <React.Fragment key={drive.subject}> {i > 0 && ', '} <DriveName drive={drive} /> </React.Fragment> ))
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> Not on this computer, so not in the backup:{0} {1}"
+msgstr "<0/> Pas sur cet ordinateur, donc pas dans la sauvegarde :{0} {1}"
+
+#. 0: ago
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Last change {0}"
+msgstr "Dernière modification {0}"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "What is on this website"

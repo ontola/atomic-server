@@ -1440,7 +1440,7 @@ fn sanitize_name(name: &str) -> String {
 
 /// Where the drive is mounted: `~/AtomicDrive`, or `~/AtomicDrive-dev` for a
 /// debug build, which would otherwise unmount the installed app's drive.
-fn mount_point() -> Option<std::path::PathBuf> {
+pub(crate) fn mount_point() -> Option<std::path::PathBuf> {
   let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
   Some(
     std::path::PathBuf::from(home).join(if cfg!(debug_assertions) {

@@ -2,34 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart'
-    show
-        ActivityEntry,
-        BackgroundState,
-        BlockedPerson,
-        AssistantJson,
-        ChatEntry,
-        ChatMessage,
-        ChatPage,
-        ChatPart,
-        ChatRoomMessage,
-        ChatSummary,
-        ConversationMessage,
-        ConversationRow,
-        DriveInfo,
-        NotificationItem,
-        RecentResource,
-        SearchHit,
-        TaskItem,
-        TaskTimer;
+    show AssistantJson, BackgroundState, DriveInfo, TaskItem;
 import 'package:atomic_chat/atomic_chat.dart' as chat show driveKey;
 import 'package:flutter/foundation.dart';
-import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
-    show PlatformInt64Util;
 import 'package:http/http.dart' as http;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart'
     show HomeServerDiscovery;
 import 'package:atomic_sync_flutter/bridge/api/assistant.dart' as assistant;
-import 'package:atomic_sync_flutter/bridge/api/context.dart' as context;
 import 'package:atomic_sync_flutter/bridge/api/embed.dart' as embed;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show
@@ -255,50 +234,18 @@ class AtomicClient {
           String subject, String property, String value) =>
       ffi.setProperty(subject: subject, property: property, value: value);
 
-  // ── 4b. Assistant reads (AI chats, search, web view) ─────────────────────
-  // The JSON of `atomic_lib::host` is read by `AssistantJson` (atomic_chat).
-
-  /// The person's newest AI chats, across all drives. [offset] skips that many newer chats, to page through all of them.
-  static Future<List<ChatSummary>> listAiChats(
-          {int limit = 50, int offset = 0}) async =>
-      AssistantJson.parseChats(
-          await assistant.listAiChats(limit: limit, offset: offset));
+  // ── 4b. Tasks (the watch, the lock screen), chats, new resources ─────────
+  // What the chat screens read and write is `StoreAssistantApi`
+  // (atomic_chat_store).
 
   /// Remember that this device opened [subject]; local, nothing is synced.
   static void noteResourceOpened(String drive, String subject) =>
       assistant.noteResourceOpened(drive: drive, subject: subject);
 
-  static Future<List<RecentResource>> recentResources(String drive,
-          {int limit = 20}) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listRecentResources(drive: drive, limit: limit));
-
-  /// The person's favorites (all drives), newest added first. `openedAt` is 0.
-  static Future<List<RecentResource>> favorites({int limit = 100}) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listFavorites(limit: limit));
-
-  /// The notifications of the Inbox in the private drive, newest first.
-  static Future<List<NotificationItem>> notifications({int limit = 50}) async =>
-      AssistantJson.parseNotifications(
-          await assistant.listNotifications(limit: limit));
-
-  /// Marks a notification read (and its copies), synced like any other edit.
-  static Future<void> markNotificationRead(String subject) =>
-      assistant.markNotificationRead(subject: subject);
-
   /// My tasks: the open things assigned to this agent, in every drive on
   /// this device, in the web app's order.
   static Future<List<TaskItem>> myTasks() async =>
       AssistantJson.parseTasks(await assistant.listMyTasks());
-
-  /// Marks a resource done or open again, synced like any other edit.
-  static Future<void> setTaskDone(String subject, bool done) =>
-      assistant.setTaskDone(subject: subject, done: done);
-
-  /// Adds a subtask to the task [parent], synced like any other edit.
-  static Future<void> addSubtask(String parent, String title) =>
-      assistant.addSubtask(parent: parent, title: title);
 
   /// Marks a task done for a tap at [at] (ms) on the watch, once per [id].
   static Future<bool> checkOffTask(String subject, String id, int at) =>
@@ -331,125 +278,6 @@ class AtomicClient {
   static Future<bool> skipTask(String subject, String id, int at) =>
       assistant.skipTask(subject: subject, id: id, at: at);
 
-  static Future<bool> undoSkipTask(String subject, String id) =>
-      assistant.undoSkipTask(subject: subject, id: id);
-
-  /// The newest interval of the person's Task time table; null without one.
-  static Future<TaskTimer?> taskTimer() async =>
-      AssistantJson.parseTaskTimer(await assistant.taskTimer());
-
-  /// Starts the timer on [subject]; null when there is no Task time table yet.
-  static Future<TaskTimer?> startTaskTimer(String subject) async =>
-      AssistantJson.parseTaskTimer(
-          await assistant.startTaskTimer(subject: subject));
-
-  static Future<void> pauseTaskTimer() => assistant.pauseTaskTimer();
-
-  /// Whether the person has the practice tasks of the getting started board.
-  static Future<bool> hasOnboardingBoard() => assistant.hasOnboardingBoard();
-
-  /// Marks the practice tasks done that the person has done; true when that
-  /// changed any.
-  static Future<bool> syncOnboarding() => assistant.syncOnboarding();
-
-  /// What other people shared with this person, newest first.
-  static Future<List<RecentResource>> sharedWithMe({int limit = 100}) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listSharedWithMe(limit: limit));
-
-  static Future<List<RecentResource>> ontologies(String drive) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listOntologies(drive: drive));
-
-  static Future<List<RecentResource>> apps(String drive) async =>
-      AssistantJson.parseRecentResources(
-          await assistant.listApps(drive: drive));
-
-  /// The person's conversations (DMs and group chats), titled by who is in
-  /// them, newest message first.
-  static Future<List<ConversationRow>> conversations({int limit = 100}) async =>
-      AssistantJson.parseConversations(
-          await assistant.listConversations(limit: limit));
-
-  /// The messages of a conversation, oldest first, read from the local store.
-  static Future<List<ConversationMessage>> readConversation(
-          String subject) async =>
-      AssistantJson.parseConversationMessages(
-          await assistant.readConversation(subject: subject));
-
-  /// Sends [text] in a conversation as this device's agent (sealed, signed,
-  /// synced like any edit); returns the message's subject.
-  static Future<String> sendConversationMessage(String subject, String text) =>
-      assistant.sendConversationMessage(subject: subject, text: text);
-
-  /// The people this person blocked, newest first.
-  static Future<List<BlockedPerson>> blockedPeople() async =>
-      AssistantJson.parseBlockedPeople(await assistant.listBlockedPeople());
-
-  /// Blocks [agent] for this person, on all their devices.
-  static Future<void> blockPerson(String agent) =>
-      assistant.blockPerson(agent: agent);
-
-  static Future<void> unblockPerson(String agent) =>
-      assistant.unblockPerson(agent: agent);
-
-  /// The chat of a meeting or chat room, oldest first, from the local store.
-  static Future<List<ChatRoomMessage>> readChatRoom(String subject) async =>
-      AssistantJson.parseChatRoomMessages(
-          await assistant.readChatRoom(subject: subject));
-
-  /// Sends [text] in a meeting or chat room as this device's agent.
-  static Future<String> sendChatRoomMessage(String subject, String text) =>
-      assistant.sendChatRoomMessage(subject: subject, text: text);
-
-  /// Gets a conversation onto this device and follows its new messages over
-  /// the open sync session. Best effort: throws when there is no session.
-  static Future<void> followConversation(String subject) =>
-      assistant.followConversation(subject: subject);
-
-  /// The emojis (`{subject: emoji}`) of those of [subjects] that have one.
-  static Future<Map<String, String>> resourceIcons(
-          List<String> subjects) async =>
-      AssistantJson.parseIcons(
-          await assistant.resourceIcons(subjects: subjects));
-
-  /// What changed lately in every drive, newest first, by whom.
-  static Future<List<ActivityEntry>> activity(
-          {int limit = 100, bool includeOwn = false}) async =>
-      [
-        for (final a in await assistant.listActivity(
-            limit: limit, includeOwn: includeOwn))
-          _activityEntry(a),
-      ];
-
-  static ActivityEntry _activityEntry(assistant.ActivityEntry a) =>
-      ActivityEntry.withPictures(
-        subject: a.subject,
-        drive: a.drive,
-        kind: a.kind,
-        at: a.at.toInt(),
-        actor: a.actor,
-        name: a.name,
-        className: a.className,
-        classUrl: a.classUrl,
-        pictures: a.pictures,
-      );
-
-  /// One page of the full Activity feed, newest first: the entries after
-  /// [before] (null for the first page).
-  static Future<List<ActivityEntry>> activityPage(
-          {ActivityEntry? before,
-          int limit = 50,
-          bool includeOwn = false}) async =>
-      [
-        for (final a in await assistant.listActivityPage(
-            beforeAt: before == null ? null : PlatformInt64Util.from(before.at),
-            beforeSubject: before?.subject,
-            limit: limit,
-            includeOwn: includeOwn))
-          _activityEntry(a),
-      ];
-
   /// Starts an AI chat named [name] in the private drive; returns its subject.
   static Future<String> createAiChat(String name) =>
       assistant.createAiChat(name: name);
@@ -466,137 +294,6 @@ class AtomicClient {
           String drive, String classUrl, String name) =>
       assistant.createResourceOfClass(
           drive: drive, classUrl: classUrl, name: name);
-
-  /// Adds a text message by [role] (`user` or `assistant`) to [chat]; returns
-  /// the entry's id. Signed here and synced like any other edit.
-  static Future<String> appendChatEntry(
-          String chat, String role, String text) =>
-      assistant.appendChatEntry(
-        chat: chat,
-        role: role,
-        partsJson: AssistantJson.textParts(text),
-      );
-
-  /// Adds a message by [role] with all its [parts] (text, files, tool calls,
-  /// in the web app's format) to [chat]; returns the entry's id.
-  static Future<String> appendChatEntryParts(
-          String chat, String role, List<ChatPart> parts) =>
-      assistant.appendChatEntry(
-        chat: chat,
-        role: role,
-        partsJson: jsonEncode([for (final p in parts) p.toJson()]),
-      );
-
-  /// Readable text of [subject] from the local store (title, class,
-  /// properties, children, document text), at most [maxChars] long.
-  static Future<String> resourceText(String subject, {int maxChars = 4000}) =>
-      context.readResourceText(subject: subject, maxChars: maxChars);
-
-  /// What a model is told about the assistant's `sh` tool; null when the
-  /// store is not open.
-  static String? shellToolDescription() {
-    try {
-      return assistant.shellToolDescription(write: true);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  /// One script of the assistant in the agent shell, as this device's agent
-  /// (`run_shell` in the bridge): what it printed. It runs on a thread of the
-  /// bridge, not on the UI isolate.
-  static Future<String> runShell(String script,
-      {String? drive, List<String> drives = const []}) async {
-    final ran = jsonDecode(await assistant.runShell(
-        script: script, drive: drive, drives: drives, write: true)) as Map;
-    // A resource the script made: the lists read the store again now.
-    if ((ran['changed'] as List? ?? const []).isNotEmpty) notifyStoreChanged();
-    return ran['text'] as String;
-  }
-
-  static Future<List<ChatMessage>> readChat(String subject) async =>
-      AssistantJson.parseChatMessages(
-          await assistant.readChat(subject: subject));
-
-  /// A window of an AI chat: the newest [limit] messages before [before]
-  /// (null: the newest of all), with cursors for the windows around it.
-  static Future<ChatPage<ChatEntry>> readChatEntriesPage(String subject,
-          {String? before, int limit = 50}) async =>
-      AssistantJson.parsePage(
-          await assistant.readChatPage(
-              subject: subject, before: before, limit: limit),
-          'entries',
-          AssistantJson.parseChatEntries);
-
-  /// The messages of an AI chat after the cursor [after].
-  static Future<ChatPage<ChatEntry>> readChatEntriesAfter(
-          String subject, String after, {int limit = 100}) async =>
-      AssistantJson.parsePage(
-          await assistant.readChatAfter(
-              subject: subject, after: after, limit: limit),
-          'entries',
-          AssistantJson.parseChatEntries);
-
-  /// A window of a meeting or chat room (see [readChatEntriesPage]).
-  static Future<ChatPage<ChatRoomMessage>> readChatRoomPage(String subject,
-          {String? before, int limit = 50}) async =>
-      AssistantJson.parsePage(
-          await assistant.readChatRoomPage(
-              subject: subject, before: before, limit: limit),
-          'messages',
-          AssistantJson.parseChatRoomMessages);
-
-  /// The lines of a meeting or chat room after the cursor [after].
-  static Future<ChatPage<ChatRoomMessage>> readChatRoomAfter(
-          String subject, String after, {int limit = 100}) async =>
-      AssistantJson.parsePage(
-          await assistant.readChatRoomAfter(
-              subject: subject, after: after, limit: limit),
-          'messages',
-          AssistantJson.parseChatRoomMessages);
-
-  /// A window of a conversation; only its messages are decrypted.
-  static Future<ChatPage<ConversationMessage>> readConversationPage(
-          String subject,
-          {String? before,
-          int limit = 50}) async =>
-      AssistantJson.parsePage(
-          await assistant.readConversationPage(
-              subject: subject, before: before, limit: limit),
-          'messages',
-          AssistantJson.parseConversationMessages);
-
-  /// The messages of a conversation after the cursor [after].
-  static Future<ChatPage<ConversationMessage>> readConversationAfter(
-          String subject, String after, {int limit = 100}) async =>
-      AssistantJson.parsePage(
-          await assistant.readConversationAfter(
-              subject: subject, after: after, limit: limit),
-          'messages',
-          AssistantJson.parseConversationMessages);
-
-  /// Every message of an AI chat with all its parts, oldest first.
-  static Future<List<ChatEntry>> readChatEntries(String subject) async =>
-      AssistantJson.parseChatEntries(
-          await assistant.readChat(subject: subject));
-
-  /// Searches every drive; only in [drive] when it is given. With [classes]
-  /// (`drive`, `aichat`, `conversation`, `chatroom`) only resources of those
-  /// classes, chosen before the [limit] cuts the list.
-  static Future<List<SearchHit>> search(String query,
-          {String? drive,
-          int limit = 20,
-          List<String> classes = const []}) async =>
-      AssistantJson.parseHits(await assistant.search(
-          drive: drive, query: query, limit: limit, classes: classes));
-
-  /// Reads the search index once so the first keystroke is not cold.
-  static Future<void> warmSearch() => assistant.warmSearch();
-
-  /// Where the connected server's web app shows [subject]. Throws when no
-  /// server is connected.
-  static String resourceWebUrl(String subject) =>
-      assistant.resourceWebUrl(subject: subject);
 
   // ── 6. History ───────────────────────────────────────────────────────────
 
@@ -733,36 +430,8 @@ class AtomicClient {
 
   /// One call from the embedded renderer's page to the store: a method and its
   /// arguments as JSON, answered as JSON (see `planning/flutter-resource-webview.md`).
-  static Future<String> embedCall(String method, String argsJson) async {
-    final answer = await embed.embedCall(method: method, argsJson: argsJson);
-    // A resource the page made or destroyed: the lists (the sidebar's tree,
-    // the home) read the store again now, not on the next 20 s tick. Once for
-    // a page that makes several, like a table with its columns and views: a
-    // refresh for each of them holds up the next one.
-    if (method == 'addTask' ||
-        method == 'applyCommit' && _addsOrRemoves(argsJson)) {
-      _refreshLists ??= Timer(const Duration(milliseconds: 500), () {
-        _refreshLists = null;
-        notifyStoreChanged();
-      });
-    }
-    return answer;
-  }
-
-  static Timer? _refreshLists;
-
-  static bool _addsOrRemoves(String argsJson) {
-    try {
-      final args = jsonDecode(argsJson);
-      final commit = args is List && args.isNotEmpty ? args.first : null;
-      final map = commit is String ? jsonDecode(commit) : commit;
-      if (map is! Map) return false;
-      return map['https://atomicdata.dev/properties/isGenesis'] == true ||
-          map['https://atomicdata.dev/properties/destroy'] == true;
-    } catch (_) {
-      return false;
-    }
-  }
+  static Future<String> embedCall(String method, String argsJson) =>
+      embed.embedCall(method: method, argsJson: argsJson);
 
   // ── 8. Known peers ──────────────────────────────────────────────────────
 

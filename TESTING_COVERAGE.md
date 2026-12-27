@@ -1627,6 +1627,10 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Host layer: chat entries merged across `ChatLog` pages oldest first, AI chats of every drive by last activity, recents/activity index (events, bursts, deletes, persistence), favorites, opened resources, emoji on rows, search (scope, prefix, cross-drive with the hit's drive, synced resources, no full reads), conversations (titles, decrypt both sides, send sealed, unopenable), background agent-name lookup, resource text for an AI, the embed dispatcher (reads, query, search, sign/signBytes policy, applyCommit round trip and push) | `lib/src/host/*.rs` | an in-memory store per test (`host::test_support::Device`) |
 | Bridge end to end: every assistant/home/context/embed function through the process-global store and `push_local_write` | `packages/atomic_sync_flutter/rust/src/api/assistant/tests.rs`, `api/context/tests.rs`, `src/embed.rs` | real temp store shared by the bridge tests |
 | Assistant screens (chats list, chat, type-ahead search) with a fake `AssistantApi`; JSON parsing of chats, text parts and hits | `packages/atomic_chat/test/assistant_screens_test.dart` (and the other `packages/atomic_chat/test/` files) | not covered: `ResourceWebView` (needs a platform webview), the app's `AtomicAssistantApi` over the real FFI, Android/iOS devices |
+| Undo of what an assistant's tools wrote through a `Store`: added, changed and destroyed resources, later edits by others, failed writes | `packages/atomic_sync/test/change_recorder_test.dart`; in the chat `packages/atomic_chat_store/test/recorded_changes_test.dart` and `packages/atomic_chat/test/review_bar_test.dart` | not covered: over the real bridge |
+| The default ontology of a drive made without the web app: made once, not without write rights, the server asked first, two devices that each made one | `lib/src/host/create.rs`; on a handle and the default store `packages/atomic_sync_flutter/rust/src/api/resources.rs`; before the page opens `packages/atomic_chat/test/web_tool_bridge_test.dart` | not covered: a real server that has the pointer already |
+| The web app's tools in a hidden page on macOS go on while a call runs | `packages/atomic_chat/test/web_tool_bridge_test.dart` (the script that keeps the page awake) | not covered: that macOS suspends the page. Checked by hand in a debug app: `create_app`, `create_table` and `try_app` finish |
+| `StoreAssistantApi` over an `AtomicStore` handle: windows, where a new chat goes, scripts that may write or not, refused writes, error text, list refresh | `packages/atomic_chat_store/test/store_assistant_api_test.dart` (a fake handle); the handle itself in `packages/atomic_sync_flutter/rust/src/api` | not covered: Dart over the real FFI |
 | Local writes persist with their outbox entry, survive reopen and preserve newer edits on late replies | `lib/src/runtime/node.rs`, `lib/src/sync/outbox.rs`, `lib/src/host/embed.rs` | Includes a refused database batch and a change of account |
 | `AtomicNode`: `mutate` on one node, `apply_commit(IngestPolicy::Peer)` on another, query + `DbEvent` reflect it | `lib/src/runtime/node.rs` | in-process, no transport; `LocalCache` skips signature check, `Peer` does not |
 
@@ -2474,6 +2478,25 @@ and hashes to the same id. Gap
 ([#3017](https://github.com/ontola/atomic-server/issues/3017)): a restored
 Installation that names its Release by id only cannot show its view until the
 Release is fetched again, and nothing tests that refetch.
+
+### Offline backup to a folder
+
+- Rust, `lib/src/host/folder_backup_tests.rs`, real databases and a real folder:
+  two drives with nested resources, a file and a chunked file restored with only
+  the folder and the secret; an unchanged pass writes nothing; the size of a
+  delta; deletions, also after the folder went back to an older copy; an emptied
+  folder; an interrupted write; a wrong secret; pruning; missing bytes; a folder
+  that is gone; two devices on one folder; the Cloud Vault's own lane state;
+  the list of drives when the app made one at sign-in.
+- `server/tests/it/folder_backup.rs`: a hosted drive is brought to the device
+  with its file bytes before it is sealed, and what happens without its server.
+- `desktop/src/folder_backup.rs`: which folders are refused.
+- Vitest: `FolderBackupSettings.test.tsx` and `folderBackup.test.ts`, with the
+  desktop commands stubbed.
+- Not covered in CI: the native folder dialog, the timer for automatic passes
+  and the Tauri commands themselves. A backup, a wipe and a restore were done by
+  hand in the Linux app. Unplugging a real disk, macOS, Windows and a chunked
+  file written through a mounted virtual drive were not tried.
 
 ### Cloud Vault lanes of copied installs
 

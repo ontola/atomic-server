@@ -100,11 +100,17 @@ vi.mock('@components/Settings/IntegrationSettings', () => ({
 vi.mock('@components/Settings/NotificationSettings', () => ({
   NotificationSettings: () => <p>notification settings</p>,
 }));
+vi.mock('@components/Settings/FolderBackupSettings', () => ({
+  FolderBackupSettings: () => null,
+}));
 vi.mock('@components/Settings/VirtualDriveSettings', () => ({
   VirtualDriveSettings: () => null,
 }));
 vi.mock('@components/AI/AISettings', () => ({
   default: () => <section aria-label='AI' />,
+}));
+vi.mock('../helpers/folderBackup', () => ({
+  isFolderBackupAvailable: () => false,
 }));
 vi.mock('../helpers/virtualDrive', () => ({
   isVirtualDriveAvailable: () => false,
@@ -139,6 +145,7 @@ it('shows every section outside the embed', () => {
     'appearance',
     'accessibility',
     'notifications',
+    'folderBackup',
     'virtualDrive',
     'ai',
     'apps',
@@ -159,6 +166,7 @@ it('shows only the allow-listed sections and options in the embed', () => {
     'sync',
     'accessibility',
     'notifications',
+    'folderBackup',
     'virtualDrive',
     'ai',
     'apps',

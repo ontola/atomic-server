@@ -191,6 +191,12 @@ pub const WEB_SHARING_REFUSED: &str = "A script cannot change the grants of a re
      (read, write, append) or move a drive. \
      Open the share settings for the person instead (open_share_settings).";
 
+/// What a script of an app's assistant is told when it writes the files of a
+/// website, which only the tools for websites do: those check them.
+pub const WEBSITE_REFUSED: &str = "A script cannot change the pages of a website. \
+     Use update_website, or create_website for a new one. \
+     Without those tools, tell the person, who can change them in the app.";
+
 /// Whether a commit changes a grant: `read`, `write` or `append` of any
 /// resource, or where a drive hangs (`parent`, `drive`). A host whose scripts
 /// are written by a model refuses those in its [`CommitGate`], so granting

@@ -18,8 +18,8 @@ use atomic_lib::{
     errors::AtomicResult,
     shell::{Files, Limits, Shell},
     verbs::{
-        changes_sharing, expand_refs, CommitGate, DbBackend, ShellHost, WEB_DESTROY_REFUSED,
-        WEB_SHARING_REFUSED,
+        change_of, expand_refs, CommitGate, DbBackend, ShellHost, WEBSITE_REFUSED,
+        WEB_DESTROY_REFUSED, WEB_SHARING_REFUSED,
     },
     Commit, Db, Storelike,
 };
@@ -73,8 +73,12 @@ impl CommitGate for Gate<'_> {
         if commit.destroy == Some(true) {
             return Err(WEB_DESTROY_REFUSED.into());
         }
-        if changes_sharing(self.db, commit).await? {
+        let change = change_of(self.db, commit).await?;
+        if change.shares {
             return Err(WEB_SHARING_REFUSED.into());
+        }
+        if change.touches(atomic_lib::website::DESIGN) {
+            return Err(WEBSITE_REFUSED.into());
         }
         let json = commit
             .clone()

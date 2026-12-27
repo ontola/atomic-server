@@ -5,6 +5,7 @@ import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_app/main.dart';
 import 'package:atomic_app/screens/login_screen.dart';
 import 'package:atomic_chat/atomic_chat.dart' show AppShell;
+import 'package:atomic_sync_flutter/bridge/api/resources.dart' show AtomicStore;
 import 'package:atomic_sync_flutter/bridge/api/simple/types.dart';
 import 'package:atomic_sync_flutter/bridge/frb_generated.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart' as shared;
@@ -18,6 +19,18 @@ final _a = testSecret(1);
 final _b = testSecret(2);
 final _c = testSecret(3);
 String _subject(String secret) => shared.parsePastedSecret(secret)!.subject;
+
+/// The handle of the store: empty lists, and it refuses the rest.
+class _Store implements AtomicStore {
+  @override
+  dynamic noSuchMethod(Invocation call) => switch (call.memberName) {
+        #hasOnboardingBoard || #syncOnboarding => Future.value(false),
+        #warmSearch => Future<void>.value(),
+        _ when '${call.memberName}'.contains('"list') => Future.value('[]'),
+        _ => Future<Never>.error(UnimplementedError('${call.memberName}'))
+          ..ignore(),
+      };
+}
 
 /// The bridge, as far as signing in needs it.
 class _Bridge implements RustLibApi {
@@ -33,6 +46,8 @@ class _Bridge implements RustLibApi {
   dynamic noSuchMethod(Invocation call) {
     final args = call.namedArguments;
     switch (call.memberName) {
+      case #crateApiResourcesAtomicStoreDefaultStore:
+        return _Store();
       case #crateApiSimpleAgentGetActiveAgent:
         final secret = active;
         return Future<AgentInfo?>.value(secret == null

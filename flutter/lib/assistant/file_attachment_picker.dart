@@ -33,30 +33,3 @@ class FileSelectorAttachmentPicker extends AttachmentPicker {
           ),
       ];
 }
-
-/// The media type of a file by its name's extension; a generic binary type
-/// when unknown.
-String mediaTypeOf(String name) {
-  final dot = name.lastIndexOf('.');
-  final ext = dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
-  return switch (ext) {
-    'jpg' || 'jpeg' => 'image/jpeg',
-    'png' => 'image/png',
-    'gif' => 'image/gif',
-    'webp' => 'image/webp',
-    'heic' => 'image/heic',
-    'heif' => 'image/heif',
-    'avif' => 'image/avif',
-    'bmp' => 'image/bmp',
-    'svg' => 'image/svg+xml',
-    'txt' || 'log' => 'text/plain',
-    'md' || 'markdown' => 'text/markdown',
-    'csv' => 'text/csv',
-    'html' || 'htm' => 'text/html',
-    'json' => 'application/json',
-    'xml' => 'application/xml',
-    'yaml' || 'yml' => 'application/yaml',
-    'pdf' => 'application/pdf',
-    _ => 'application/octet-stream',
-  };
-}
