@@ -397,7 +397,19 @@ test.describe('what an app can read', () => {
 
       if (kind === 'unhosted')
         await openSubject(page, await useUnhostedDrive(page));
+      // A new app opens before the server has its key. A reload in between
+      // makes the server refuse the first write, which is not what this tests.
+      const hasKey =
+        kind === 'hosted' &&
+        page.waitForResponse(
+          response =>
+            response.request().method() === 'POST' &&
+            response.url().endsWith('/app-agent') &&
+            response.ok(),
+          { timeout: 60_000 },
+        );
       await newApp(page);
+      await hasKey;
       await page.evaluate(
         async parent => {
           await window.store.uploadFiles(
