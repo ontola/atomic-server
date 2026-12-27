@@ -21,6 +21,7 @@ use serde_json::Value as Json;
 use crate::plugins::{
     apply::{ApplyHost, CreateRequest},
     installation::{within, Scopes},
+    other_servers::{is_elsewhere, Servers},
     plan::PlanHost,
 };
 
@@ -70,6 +71,9 @@ pub struct StoreApplyHost {
     /// The Installation these writes are for, also when this node holds no key
     /// for it and the server's own agent signs.
     pub installation: Option<String>,
+    /// Nobody is present: the servers a person was shown beforehand, which is
+    /// all that may be named here. No limit when a person is.
+    pub servers: Option<Servers>,
     /// The `error_code` of the last rights refusal. `ApplyHost` reports
     /// failures as plain strings, so the code travels beside them for the
     /// callers that answer a client (`/app-write`).
@@ -91,8 +95,24 @@ impl StoreApplyHost {
             for_agent,
             signing_as: resolved.signing_as,
             installation: resolved.installation,
+            servers: None,
             refusal_code: Default::default(),
         })
+    }
+
+    /// `for_installation` for work that runs without a person: saves only what
+    /// is on `servers`, and contacts no other server itself.
+    pub async fn unattended(
+        store: &Db,
+        drive: &str,
+        plugin: &str,
+        for_agent: ForAgent,
+        servers: Servers,
+    ) -> Result<Self, String> {
+        let store = store.fetching_only_vocabulary();
+        let mut host = Self::for_installation(&store, drive, plugin, for_agent).await?;
+        host.servers = Some(servers);
+        Ok(host)
     }
 
     fn refused(&self, e: atomic_lib::AtomicError) -> String {
@@ -107,6 +127,32 @@ impl StoreApplyHost {
             atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
             std::sync::atomic::Ordering::Relaxed,
         );
+    }
+
+    /// Refuses a subject that only another server has, when nobody is present.
+    fn must_be_here(&self, subject: &str) -> Result<(), String> {
+        if self.servers.is_none() || !is_elsewhere(&self.store, subject) {
+            return Ok(());
+        }
+        self.refuse_write();
+        Err(format!(
+            "{subject} is not on this server, and no other server is asked for it when no person is present"
+        ))
+    }
+
+    /// The rule of [`Servers`] for a value that replaces `before`.
+    fn may_name(
+        &self,
+        property: &str,
+        value: &Value,
+        before: Option<&Value>,
+    ) -> Result<(), String> {
+        let Some(servers) = &self.servers else {
+            return Ok(());
+        };
+        servers
+            .check(&self.store, property, value, before)
+            .inspect_err(|_| self.refuse_write())
     }
 
     /// A selected installation must still have a key at effect time. Only an
@@ -176,6 +222,7 @@ impl StoreApplyHost {
 
     /// Refuses unless `for_agent` and the Installation may write here.
     pub async fn may_write(&self, subject: &str) -> Result<(), String> {
+        self.must_be_here(subject)?;
         let resource = self
             .store
             .get_resource(&subject.into())
@@ -283,7 +330,7 @@ impl StoreApplyHost {
         markdown: &str,
         if_version: Option<&str>,
     ) -> Result<(), String> {
-        use atomic_lib::document_markdown::{body_version, write_document_text};
+        use atomic_lib::document_markdown::{body_version, write_document_text_showing};
         self.may_edit(subject).await?;
 
         let mut resource = self
@@ -292,7 +339,11 @@ impl StoreApplyHost {
             .await
             .map_err(|e| format!("{subject} could not be read: {e}"))?;
         let doc = resource.live_doc().map_err(|e| e.to_string())?;
-        write_document_text(doc.doc(), markdown).map_err(|e| e.to_string())?;
+        let shows = |src: &str| {
+            let servers = self.servers.as_ref();
+            servers.is_none_or(|servers| servers.may_load(&self.store, src))
+        };
+        write_document_text_showing(doc.doc(), markdown, &shows).map_err(|e| e.to_string())?;
 
         let Some(version) = if_version else {
             return self
@@ -318,6 +369,9 @@ impl StoreApplyHost {
     }
 
     async fn value_for(&self, property: &str, value: Json) -> Result<Value, String> {
+        if !Subject::is_published_vocabulary(property) {
+            self.must_be_here(property)?;
+        }
         let full = self
             .store
             .get_property(property)
@@ -387,6 +441,7 @@ impl PlanHost for StoreApplyHost {
         // A subject that could not be fetched is indistinguishable from one
         // that was never created, and both mean the same thing for planning:
         // there is nothing here to change.
+        self.must_be_here(subject).ok()?;
         let resource = self.store.get_resource(&subject.into()).await.ok()?;
         check_effective_read(
             &self.store,
@@ -435,21 +490,18 @@ impl ApplyHost for StoreApplyHost {
             .map_err(|e| e.to_string())?;
 
         if !request.is_a.is_empty() {
+            let classes = Value::ResourceArray(
+                request
+                    .is_a
+                    .iter()
+                    .map(|class| {
+                        atomic_lib::values::SubResource::Subject(Subject::from_raw(class, None))
+                    })
+                    .collect(),
+            );
+            self.may_name(urls::IS_A, &classes, None)?;
             resource
-                .set_unsafe(
-                    urls::IS_A.into(),
-                    Value::ResourceArray(
-                        request
-                            .is_a
-                            .iter()
-                            .map(|class| {
-                                atomic_lib::values::SubResource::Subject(Subject::from_raw(
-                                    class, None,
-                                ))
-                            })
-                            .collect(),
-                    ),
-                )
+                .set_unsafe(urls::IS_A.into(), classes)
                 .map_err(|e| e.to_string())?;
         }
 
@@ -457,6 +509,7 @@ impl ApplyHost for StoreApplyHost {
             let value = self
                 .value_for(&property, stamp_import_approval(&property, value))
                 .await?;
+            self.may_name(&property, &value, None)?;
 
             resource
                 .set_unsafe(property, value)
@@ -505,6 +558,7 @@ impl ApplyHost for StoreApplyHost {
             if sends_back(&before, &property, &value, &agent) {
                 continue;
             }
+            self.may_name(&property, &value, before.get(&property).ok())?;
 
             resource
                 .set_unsafe(property, value)
@@ -614,6 +668,7 @@ mod installation_tests {
             for_agent: ForAgent::AgentSubject(agent.subject),
             signing_as: selected,
             installation: None,
+            servers: None,
             refusal_code: Default::default(),
         };
         db.delete_app_agent(&key).unwrap();

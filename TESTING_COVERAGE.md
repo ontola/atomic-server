@@ -646,8 +646,14 @@ an actor who lost write stop the next call, a write outside the scope or on a
 plugin's own records is `forbidden`, bodies and imported Files are signed by
 the Installation's agent, only the actor gives a run a `request`, `net.fetch`
 is `unsupported` (so it cannot carry the key grant), and a spent write budget
-ends the slice with the run continuing later and no failure recorded. Not
-covered here: two nodes competing for the lease, and the per-slice byte cap
+ends the slice with the run continuing later and no failure recorded. What a
+run may save from another server is tested there too: each kind of value on a
+host that was not shown, one that was, what is held here or was there already, a
+body whose picture becomes a link, and a listener that sees no request.
+`other_servers.rs` has the ways to write a picture in Markdown, `scheduler.rs` a
+run that applies itself, and `app_endpoints_test.rs` that a person is not held to
+it. A trigger and a background sync use the same host, but have no test of their
+own for it. Not covered here: two nodes competing for the lease, and the per-slice byte cap
 for imports with real downloads. Without consent to write, the same
 file checks against a stub proxy that a `POST` goes out only to a proxy that
 advertises `read-only-requests`, always carries `x-atomic-read-only`, that the

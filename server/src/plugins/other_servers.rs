@@ -1,0 +1,371 @@
+//! Which other servers what is saved while no person is present may name.
+//!
+//! What a person opens is shown with its pictures and the titles of what it
+//! links to, and those are read from the server they are on. The person agrees
+//! to each such server beforehand, where they turn on work that runs without
+//! them, so such work saves only what is here or on a server they were shown.
+//! A plain link names a server too, but is opened by a person or not at all.
+
+use std::{collections::HashMap, sync::LazyLock};
+
+use atomic_lib::{urls, values::SubResource, Db, Storelike, Subject, Value};
+use regex::Regex;
+use url::Url;
+
+use super::manifest::Manifest;
+
+/// How a background run gets a server allowed.
+pub const IN_BACKGROUND: &str = "the plugin lists it in background.importHosts of its plugin.json, and a person who is shown it turns background work on";
+/// How a schedule, a trigger or a sync does.
+pub const IN_MANIFEST: &str = "the plugin names it in network.origins of its manifest, and a person who is shown it turns this on again";
+
+/// The servers a person was shown before the work started.
+pub struct Servers {
+    /// Origins, or hosts by name.
+    allowed: Vec<String>,
+    remedy: &'static str,
+}
+
+/// An address in a value, and whether showing the value asks its server for it
+/// also when this node holds a resource by that name.
+type Contact = (String, bool);
+
+/// The File that is a resource's picture, and the class a collection lists.
+/// Looked up whatever datatype the value has.
+const LOOKED_UP: &[&str] = &[
+    "https://atomicdata.dev/properties/icon",
+    "https://atomicdata.dev/ontology/data-browser/property/image",
+    "https://atomicdata.dev/properties/coverImage",
+    "https://atomicdata.dev/Folder/wp8ame4nqf/urHO7G8FKm",
+    urls::COVER_IMAGE,
+    urls::COLLECTION_VALUE,
+];
+/// Addresses that are loaded as they are.
+const LOADED: &[&str] = &[urls::DOWNLOAD_URL, urls::IMAGE_URL];
+/// Names classes and properties, which may be on the public vocabulary site.
+const VOCABULARY: &[&str] = &[
+    urls::IS_A,
+    urls::CLASSTYPE_PROP,
+    urls::REQUIRES,
+    urls::RECOMMENDS,
+    "https://atomicdata.dev/properties/numberFormatting",
+];
+
+impl Servers {
+    pub fn new(mut allowed: Vec<String>, drive: &str, remedy: &'static str) -> Self {
+        allowed.extend(
+            Url::parse(drive)
+                .ok()
+                .filter(is_http)
+                .map(|url| url.origin().ascii_serialization()),
+        );
+        Self { allowed, remedy }
+    }
+
+    /// Those an installed release names: they were shown when it was installed.
+    pub fn of_manifest(manifest: Option<&Manifest>, drive: &str) -> Self {
+        let origins = manifest.into_iter().flat_map(Manifest::origins);
+        Self::new(origins.collect(), drive, IN_MANIFEST)
+    }
+
+    /// Refuses a value that shows something from a server nobody was shown.
+    /// What the stored value (`before`) already showed is not new.
+    pub fn check(
+        &self,
+        store: &Db,
+        property: &str,
+        value: &Value,
+        before: Option<&Value>,
+    ) -> Result<(), String> {
+        if matches!(value, Value::LoroDoc(_)) {
+            return Err(format!("{property} cannot be written directly"));
+        }
+        let before = before.map_or_else(Vec::new, |value| contacts(property, value));
+        for contact in contacts(property, value) {
+            if before.contains(&contact) {
+                continue;
+            }
+            let (address, loads) = contact;
+            if VOCABULARY.contains(&property) && Subject::is_published_vocabulary(&address) {
+                continue;
+            }
+            if let Some(url) = self.not_allowed(store, &address, loads) {
+                return Err(format!(
+                    "Saving what is shown from {} has to be allowed first: {}",
+                    url.host_str().unwrap_or_default(),
+                    self.remedy
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a page may load `address` by itself.
+    pub fn may_load(&self, store: &Db, address: &str) -> bool {
+        self.not_allowed(store, address, true).is_none()
+    }
+
+    fn not_allowed(&self, store: &Db, address: &str, loads: bool) -> Option<Url> {
+        elsewhere(store, address, loads).into_iter().find(|url| {
+            !self.allowed.iter().any(|allowed| {
+                url.host_str() == Some(allowed) || url.origin().ascii_serialization() == *allowed
+            })
+        })
+    }
+}
+
+/// Whether `subject` can only be read from another server.
+pub fn is_elsewhere(store: &Db, subject: &str) -> bool {
+    !elsewhere(store, subject, false).is_empty()
+}
+
+/// The other servers that are asked when `address` is looked up, or loaded.
+fn elsewhere(store: &Db, address: &str, loads: bool) -> Vec<Url> {
+    let base = store
+        .get_base_domain()
+        .unwrap_or_else(|| "http://localhost".into());
+    let own = Url::parse(&base).ok();
+    let url = Url::parse(address)
+        .ok()
+        .or_else(|| own.as_ref()?.join(address).ok());
+    let Some(url) = url.filter(is_http) else {
+        return Vec::new();
+    };
+    let subject = Subject::from_raw(url.as_str(), Some(&base));
+    if subject.is_local() || own.is_some_and(|own| own.origin() == url.origin()) {
+        // An endpoint here can look up what it is given.
+        return url
+            .query_pairs()
+            .flat_map(|(_, value)| {
+                // Without the escapes JSON may have in it.
+                let text = serde_json::from_str::<serde_json::Value>(&value)
+                    .map_or_else(|_| value.to_string(), |json| json.to_string());
+                addresses(&text)
+            })
+            .flat_map(|address| elsewhere(store, &address, false))
+            .collect();
+    }
+    if !loads && store.has_stored_resource(&subject) {
+        return Vec::new();
+    }
+    vec![url]
+}
+
+fn is_http(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
+}
+
+fn contacts(property: &str, value: &Value) -> Vec<Contact> {
+    match value {
+        _ if LOADED.contains(&property) => vec![(value.to_string(), true)],
+        Value::AtomicUrl(subject) => vec![(subject.to_string(), false)],
+        Value::ResourceArray(items) => items.iter().flat_map(contacts_of).collect(),
+        Value::NestedResource(item) => contacts_of(item),
+        Value::Markdown(text) => contacts_in_markdown(text),
+        _ if LOOKED_UP.contains(&property) => vec![(value.to_string(), false)],
+        _ => Vec::new(),
+    }
+}
+
+fn contacts_of(item: &SubResource) -> Vec<Contact> {
+    match item {
+        SubResource::Subject(subject) => vec![(subject.to_string(), false)],
+        SubResource::Nested(values) => contacts_in(values),
+    }
+}
+
+fn contacts_in(values: &HashMap<String, Value>) -> Vec<Contact> {
+    values
+        .iter()
+        .flat_map(|(property, value)| {
+            let mut all = contacts(property, value);
+            all.push((property.clone(), false));
+            all
+        })
+        .collect()
+}
+
+/// An image that every reader of Markdown takes for the same one.
+static IMAGE: LazyLock<Regex> =
+    LazyLock::new(|| regex(r#"!\[[^\[\]`\\<$\n]*\]\(([^\s()<>\\`$]+)(?:[ \t]+"[^"\\\n`$<]*")?\)"#));
+/// `vec![1]`: no image, unless the text defines what `[1]` stands for.
+static NO_IMAGE: LazyLock<Regex> = LazyLock::new(|| regex(r"!\[[^\[\]`\\<$\n]*\](?:[^(\[]|$)"));
+static IMAGE_TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<\s*ima?ge?\b"));
+static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
+    regex(r#"(?i)https?:[/\\]*[^\s"'<>()\[\]{}`\\,]+|[/\\]{2}[^\s"'<>()\[\]{}`\\,/]+"#)
+});
+static MENTION: LazyLock<Regex> = LazyLock::new(|| regex(r"\[[@/]"));
+static MENTIONED: LazyLock<Regex> = LazyLock::new(|| regex(r#"id="([^"]+)""#));
+static ESCAPED: LazyLock<Regex> = LazyLock::new(|| regex(r"\\([[:punct:]])"));
+static ENTITY: LazyLock<Regex> = LazyLock::new(|| regex(r"&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(\w+));"));
+
+fn regex(pattern: &str) -> Regex {
+    Regex::new(pattern).expect("a valid pattern")
+}
+
+fn addresses(text: &str) -> Vec<String> {
+    let found = ADDRESS.find_iter(text);
+    found.map(|address| address.as_str().to_string()).collect()
+}
+
+/// The pictures in a Markdown value, and what it mentions. Not a second
+/// parser: where a text has an image that is not written in the one plain way,
+/// every address in it counts as one.
+fn contacts_in_markdown(text: &str) -> Vec<Contact> {
+    let mut found = Vec::new();
+    for text in [text, &without_escapes(text)] {
+        let images = IMAGE.captures_iter(text).map(|c| c[1].to_string());
+        let plain = if text.contains("]:") {
+            0
+        } else {
+            NO_IMAGE.find_iter(text).count()
+        };
+        let images: Vec<String> = images.collect();
+        let odd = images.len() + plain < text.matches("![").count() || IMAGE_TAG.is_match(text);
+        let loaded = if odd {
+            addresses(&text.replace('\t', ""))
+        } else {
+            images
+        };
+        found.extend(loaded.into_iter().map(|address| (address, true)));
+        if MENTION.is_match(text) {
+            found.extend(
+                MENTIONED
+                    .captures_iter(text)
+                    .map(|c| (c[1].to_string(), false)),
+            );
+        }
+    }
+    found
+}
+
+/// `text` with what its escapes and entities stand for.
+fn without_escapes(text: &str) -> String {
+    let text = ESCAPED.replace_all(text, "$1");
+    let decoded = ENTITY.replace_all(&text, |entity: &regex::Captures| {
+        let number = |group, radix| u32::from_str_radix(&entity[group], radix).ok();
+        let code = if entity.get(1).is_some() {
+            number(1, 10)
+        } else if entity.get(2).is_some() {
+            number(2, 16)
+        } else {
+            let c = match &entity[3] {
+                "colon" => ':',
+                "sol" => '/',
+                "bsol" => '\\',
+                "period" => '.',
+                "amp" | "AMP" => '&',
+                "quot" | "QUOT" => '"',
+                "commat" => '@',
+                "equals" => '=',
+                "lsqb" | "lbrack" => '[',
+                "Tab" | "NewLine" => '\t',
+                _ => return entity[0].to_string(),
+            };
+            Some(c as u32)
+        };
+        match code.and_then(char::from_u32) {
+            // An address is read without them.
+            Some('\t' | '\n' | '\r') => String::new(),
+            Some(c) => c.to_string(),
+            None => entity[0].to_string(),
+        }
+    });
+    decoded.into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hosts(text: &str) -> Vec<String> {
+        contacts_in_markdown(text)
+            .into_iter()
+            .filter_map(|(address, _)| {
+                let base = Url::parse("https://here.example").unwrap();
+                Some(base.join(&address).ok()?.host_str()?.to_string())
+            })
+            .filter(|host| host != "here.example")
+            .collect()
+    }
+
+    #[test]
+    fn a_picture_is_found_however_it_is_written() {
+        for text in [
+            "![a](https://there.example/x.png)",
+            "![](https://there.example/x.png \"title\")",
+            "![a](//there.example/x.png)",
+            "![a](\\\\\\\\there.example/x.png)",
+            "![a](<https://there.example/x y.png>)",
+            "![a](<ht\ttps://there.example/x.png>)",
+            "![a](https://there.example/x.png 'title')",
+            "![a](\nhttps://there.example/x.png)",
+            "![a [b] c](https://there.example/x.png)",
+            "![a\\]](https://there.example/x.png)",
+            "[![a](https://there.example/x.png)](https://here.example)",
+            "![a][b]\n\n[b]: https://there.example/x.png",
+            "![b]\n\n[b]: https://there.example/x.png",
+            "![b][]\n\n[b]: <https://there.example/x.png>",
+            "![a](https&colon;//there.example/x.png)",
+            "![a](&#104;ttps://there.example/x.png)",
+            "![a](ht&#x9;tps&#58;&sol;&sol;there.example/x.png)",
+            "![a](https\\://there.example/x.png)",
+            "a <img src=\"https://there.example/x.png\">",
+            "a <IMAGE href='//there.example/x.png'>",
+            "[@id=\"https://there.example/x\" label=\"a\"]",
+            "[/ type=\"skill\" id=\"https&colon;//there.example/x\" label=\"a\"]",
+        ] {
+            assert!(
+                hosts(text).contains(&"there.example".to_string()),
+                "{text}: {:?}",
+                contacts_in_markdown(text)
+            );
+        }
+    }
+
+    #[test]
+    fn a_link_is_no_picture() {
+        for text in [
+            "[a](https://there.example/x) and https://there.example/x",
+            "<https://there.example/x>",
+            "![a](https://here.example/x.png) [a](https://there.example/x)",
+            "![a](/x.png) [a](https://there.example/x)",
+            "`vec![1]` and `println![\"x\"]` [a](https://there.example/x)",
+            "Look![^1] [a](https://there.example/x)",
+            "[b]: https://there.example/x\n\n[b]",
+            "`id=\"https://there.example/x\"`",
+        ] {
+            assert_eq!(hosts(text), Vec::<String>::new(), "{text}");
+        }
+    }
+
+    #[actix_rt::test]
+    async fn only_what_no_server_here_has_is_elsewhere() {
+        let db = Db::init_temp("other_servers").await.unwrap();
+        let name = urls::NAME;
+        for (address, looked_up, loaded) in [
+            ("https://there.example/x", true, true),
+            (name, false, true),
+            ("//there.example/x", true, true),
+            ("/x", false, false),
+            ("https://localhost/x", false, false),
+            ("internal:/x", false, false),
+            ("did:ad:abc?drive=https://there.example", false, false),
+            ("atomic:abc", false, false),
+            ("data:image/png;base64,AA", false, false),
+            (
+                "/path?path=https%3A%2F%2Fthere.example%2Fx",
+                true,
+                true,
+            ),
+            (
+                "https://localhost/query?q=%7B%22a%22%3A%22https%3A%5Cu002f%5Cu002fthere.example%22%7D",
+                true,
+                true,
+            ),
+        ] {
+            let found = |loads| !elsewhere(&db, address, loads).is_empty();
+            assert_eq!((found(false), found(true)), (looked_up, loaded), "{address}");
+        }
+    }
+}

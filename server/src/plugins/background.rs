@@ -52,6 +52,7 @@ use super::{
     host_abi::{classify, code, error, HostError, JsAbi},
     host_core::{FetchRequest, HostCore, PluginHost, ResourceGrants, Runtime},
     js_runtime::{self, StoreHost},
+    other_servers::{self, Servers},
     store_host::StoreApplyHost,
 };
 use crate::{appstate::AppState, handlers::app_write};
@@ -993,6 +994,9 @@ async fn execute_with(
     budget: &Arc<Budget>,
 ) -> Result<Json, String> {
     let runtime = js_runtime::embedded_runtime().map_err(|e| e.to_string())?;
+    let mut appstate = appstate.clone();
+    // Nobody is present, so the run reads what is here.
+    appstate.store = appstate.store.fetching_only_vocabulary();
     let db = Arc::new(appstate.store.clone());
     let host = BackgroundHost {
         appstate: appstate.clone(),
@@ -1256,11 +1260,16 @@ impl BackgroundHost {
                 "the write budget of the person this run works for is spent",
             ));
         }
-        let mut host = StoreApplyHost::for_installation(
+        let mut host = StoreApplyHost::unattended(
             self.db(),
             &self.key.drive,
             &self.key.app,
             self.actor(),
+            Servers::new(
+                self.grant.import_hosts.clone(),
+                &self.key.drive,
+                other_servers::IN_BACKGROUND,
+            ),
         )
         .await
         .map_err(classify)?;
@@ -1290,7 +1299,8 @@ impl BackgroundHost {
         Err(error(
             code::FORBIDDEN,
             format!(
-                "Importing files from {host} has to be allowed first: the plugin lists it in background.importHosts of its plugin.json, and a person who is shown it turns background work on"
+                "Importing files from {host} has to be allowed first: {}",
+                other_servers::IN_BACKGROUND
             ),
         ))
     }
@@ -1337,21 +1347,21 @@ impl BackgroundHost {
             }
             "save" => {
                 let subject = text(&args, "subject")?;
-                // Removed first, as a frame's host does it: `save` only sets.
-                let removed: Vec<String> =
-                    serde_json::from_value(args["remove"].clone()).unwrap_or_default();
-                if !removed.is_empty() {
-                    let mut body = self.body("remove");
-                    body.subject = Some(subject.clone());
-                    body.properties = removed;
-                    self.write(body).await?;
-                }
+                // Set first: a value that is refused leaves all as it was.
                 let prop_vals: std::collections::HashMap<String, Json> =
                     serde_json::from_value(args["propVals"].clone()).unwrap_or_default();
                 if !prop_vals.is_empty() {
                     let mut body = self.body("save");
                     body.subject = Some(subject.clone());
                     body.prop_vals = prop_vals;
+                    self.write(body).await?;
+                }
+                let removed: Vec<String> =
+                    serde_json::from_value(args["remove"].clone()).unwrap_or_default();
+                if !removed.is_empty() {
+                    let mut body = self.body("remove");
+                    body.subject = Some(subject.clone());
+                    body.properties = removed;
                     self.write(body).await?;
                 }
                 Ok(json!({ "subject": subject }))

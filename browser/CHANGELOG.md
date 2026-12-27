@@ -64,6 +64,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
 - A page or app that was still loading something when it got deleted no longer waits ten seconds to show that.
 - When the server does not have an attachment, you no longer get the red error "Blob not found". Pages that were loading and changes that were being saved at that moment no longer fail along with it.
+- When you let a plugin work in the background, the question says which servers it may show things from, or that it saves nothing that is loaded from other servers.
 
 ## [v0.42.6] - 2026-12-26
 
