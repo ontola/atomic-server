@@ -1,6 +1,7 @@
 import { canonicalizeScheme, isLoopbackHost } from '@tomic/lib';
 import { paths } from '../routes/paths';
 import { fetchManagedInfo, fetchNodeDriveUsage } from './managedServer';
+import { reopenRestoredDrive } from './driveData';
 import {
   BrowserPeerSync,
   randomPeerToken,
@@ -362,6 +363,72 @@ export async function driveUsesCloudServer(
   return agent ? nodeHostsDrive(store, serverUrl, drive, agent) : true;
 }
 
+/** Rooms to be in before one more is opened for a drive that is not here yet.
+ * The signalling service allows 32 per address, for every device behind it. */
+const MAX_ROOMS = 24;
+
+/** How long to leave a drive alone that is not here and that a server has. */
+const HOSTED_RECHECK_MS = 10 * 60_000;
+const foundHosted = new Map<string, number>();
+
+/** Links whose drive was not here yet when they opened. */
+const awaitingFirstCopy = new WeakSet<BrowserPeerSync>();
+
+/**
+ * The person's own private drive, and once that is here the drives it lists:
+ * what a device that was only just signed in has to get from another one.
+ */
+async function ownDrives(store: Store): Promise<string[]> {
+  try {
+    const home = canonicalizeScheme(await store.privateDriveSubject());
+    const loaded = store.resources.get(home);
+    let listed: unknown;
+
+    if (loaded?.isReady() && !loaded.error) {
+      listed = loaded.get(server.properties.drives);
+    } else {
+      const stored = await store.getClientDb()!.getResourceWithSnapshot(home);
+      listed =
+        stored.jsonAd && JSON.parse(stored.jsonAd)[server.properties.drives];
+    }
+
+    const drives = Array.isArray(listed)
+      ? listed.filter(drive => typeof drive === 'string')
+      : [];
+
+    return [home, ...drives.map(canonicalizeScheme)];
+  } catch {
+    // This device cannot tell which drive it is; the loaded drives still sync.
+    return [];
+  }
+}
+
+function openAutomaticLink(
+  store: Store,
+  agent: NonNullable<ReturnType<Store['getAgent']>>,
+  drive: string,
+  room: string,
+  signalingUrl: string,
+  current: () => boolean,
+): BrowserPeerSync {
+  return new BrowserPeerSync(store, {
+    drive,
+    room,
+    signalingUrl,
+    // Only this person's own devices may bring a drive that is not here, never
+    // whoever happens to be in the room. Unused once the drive is here.
+    expectedPeer: agent.subject,
+    iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
+      ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
+      : undefined,
+    onStatus: status => {
+      if (!current()) return;
+      statuses.set(drive, status);
+      window.dispatchEvent(new Event(PEER_LINK_CHANGED));
+    },
+  });
+}
+
 export async function discoverPeerDrives(store: Store): Promise<void> {
   const agent = store.getAgent();
   const db = store.getClientDb();
@@ -380,6 +447,10 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
     store.getAgent() === agent &&
     store.getClientDb() === db &&
     active.get(store) === links;
+
+  const isLinked = (drive: string) =>
+    links.has(`automatic:${drive}`) ||
+    savedPeerLinks(store).some(link => link.drive === drive);
 
   try {
     for (const resource of store.resources.values()) {
@@ -403,8 +474,7 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
         !resource.isReady() ||
         resource.error ||
         !resource.hasClasses(server.classes.drive) ||
-        links.has(id) ||
-        savedPeerLinks(store).some(link => link.drive === drive)
+        isLinked(drive)
       )
         continue;
 
@@ -418,20 +488,64 @@ export async function discoverPeerDrives(store: Store): Promise<void> {
         if (!current()) return;
         links.set(
           id,
-          new BrowserPeerSync(store, {
-            drive,
-            room,
-            signalingUrl,
-            iceServers: import.meta.env.VITE_ATOMIC_ICE_SERVERS
-              ? JSON.parse(import.meta.env.VITE_ATOMIC_ICE_SERVERS)
-              : undefined,
-            onStatus: status => {
-              if (!current()) return;
-              statuses.set(drive, status);
-              window.dispatchEvent(new Event(PEER_LINK_CHANGED));
-            },
-          }),
+          openAutomaticLink(store, agent, drive, room, signalingUrl, current),
         );
+      } catch {
+        /* Retry after local storage becomes ready. */
+      }
+    }
+
+    // The first copy on this device. After the drives that are here, so these
+    // never take their place.
+    const signalingUrl = configuredPeerSignalingUrl();
+    if (!signalingUrl) return;
+
+    for (const drive of await ownDrives(store)) {
+      if (!current()) return;
+      const id = `automatic:${drive}`;
+      const link = links.get(id);
+
+      if (link && awaitingFirstCopy.has(link)) {
+        try {
+          if (!(await db.getResourceWithSnapshot(drive)).snapshot) continue;
+          awaitingFirstCopy.delete(link);
+          // Pages that could not show it look again.
+          await reopenRestoredDrive(store, drive);
+        } catch {
+          /* The drive is stored; the next page load shows it. */
+        }
+
+        continue;
+      }
+
+      if (links.size >= MAX_ROOMS) continue;
+      if (!isAtomicIdentifier(drive) || isLinked(drive)) continue;
+
+      const hostedKey = `${agent.subject} ${drive}`;
+      const hostedAt = foundHosted.get(hostedKey);
+      if (hostedAt && Date.now() - hostedAt < HOSTED_RECHECK_MS) continue;
+
+      try {
+        // One that is here gets its room above, when it is loaded.
+        if ((await db.getResourceWithSnapshot(drive)).snapshot) continue;
+
+        if (await driveUsesCloudServer(store, drive)) {
+          foundHosted.set(hostedKey, Date.now());
+          continue;
+        }
+
+        const room = await automaticPeerRoom(drive);
+        if (!current()) return;
+        const opened = openAutomaticLink(
+          store,
+          agent,
+          drive,
+          room,
+          signalingUrl,
+          current,
+        );
+        links.set(id, opened);
+        awaitingFirstCopy.add(opened);
       } catch {
         /* Retry after local storage becomes ready. */
       }

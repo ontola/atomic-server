@@ -3774,8 +3774,10 @@ export class Store {
       // If VV is empty but resource exists and isn't new, include it with
       // an empty VV so the server knows we have it (even if we can't diff).
       // This happens when Loro state was clobbered by a merge from server
-      // JSON-AD that doesn't include the snapshot.
-      if (!allVVs[subject]) {
+      // JSON-AD that doesn't include the snapshot. A lookup that failed or
+      // still runs is not a resource we have: claiming the drive itself made
+      // a peer link wait for rights that only its first copy brings.
+      if (!allVVs[subject] && resource.isReady()) {
         allVVs[subject] = {};
       }
     }

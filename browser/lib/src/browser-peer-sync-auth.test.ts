@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import { Agent } from './agent.js';
 import { BrowserPeerSync } from './browser-peer-sync.js';
-import { Tag } from './ws-v2.js';
+import { Tag, encodeAuth } from './ws-v2.js';
 import type { Store } from './store.js';
 
 const AUTH_AGENT = 'https://atomicdata.dev/properties/auth/agent';
@@ -10,18 +10,19 @@ const BINDING = 'binding';
 const CHALLENGE = `${BINDING}:${'c'.repeat(64)}`;
 
 const sent = vi.hoisted(() => [] as Uint8Array[]);
+/** What the remote sends after its CHALLENGE, before the channel ends. */
+const later = vi.hoisted(() => [] as Uint8Array[]);
 
 vi.mock('./webrtc-peer.js', () => ({
   WebRtcPeer: class {
     close = vi.fn();
-    // The remote's CHALLENGE is the only frame; then the channel ends.
     transport = Promise.resolve({
       send: async (frame: Uint8Array) => void sent.push(frame),
       recv: (() => {
         let served = false;
 
         return async () => {
-          if (served) return undefined;
+          if (served) return later.shift();
           served = true;
 
           return new Uint8Array([
@@ -31,6 +32,9 @@ vi.mock('./webrtc-peer.js', () => ({
         };
       })(),
     });
+    async connectionPath() {
+      return 'direct';
+    }
     async channelBinding() {
       return BINDING;
     }
@@ -64,6 +68,7 @@ let link: BrowserPeerSync | undefined;
 
 beforeEach(() => {
   sent.length = 0;
+  later.length = 0;
   SignalSocket.instances = [];
   vi.stubGlobal('WebSocket', SignalSocket);
   vi.stubGlobal('crypto', webcrypto);
@@ -109,4 +114,57 @@ it('authenticates to a browser peer with the canonical agent subject', async () 
   const frame = sent.find(candidate => candidate[0] === Tag.AUTH)!;
   const auth = JSON.parse(new TextDecoder().decode(frame.subarray(1)));
   expect(auth[AUTH_AGENT]).toBe(agent.subject);
+});
+
+/**
+ * The hash that goes with this `SYNC` lists counters by position, without
+ * naming their Loro peers. Two devices that each made one edit apart can hash
+ * the same; a peer that got the hash then answers "level" and both edits stay
+ * where they were made.
+ */
+it('sends its version vectors without a drive hash', async () => {
+  const agent = await Agent.generateNonExtractable();
+  const db = {
+    getResourceWithSnapshot: async () => ({ snapshot: undefined }),
+    createPeerSession: async () => 1,
+    closePeerSession: async () => {},
+    canSendPeerFrame: async () => true,
+    handlePeerFrame: async () => ({ frames: [], changed: [] }),
+  };
+  const store = {
+    getAgent: () => agent,
+    getClientDb: () => db,
+    subscribePeerFrames: () => () => {},
+    computeDriveSyncState: async () => ({
+      drive: 'atomic:drive',
+      driveHash: 'the-same-on-both-sides',
+      peers: ['1', '2'],
+      resources: { 'atomic:drive': [3, 1] },
+    }),
+  } as unknown as Store;
+  later.push(encodeAuth('{}'), new Uint8Array([Tag.AUTH_OK]));
+  // The channel stays open until the frame is out.
+  later.shift = () =>
+    (later.length
+      ? Array.prototype.shift.call(later)
+      : new Promise(() => {})) as Uint8Array;
+
+  link = new BrowserPeerSync(store, {
+    drive: 'atomic:drive',
+    room: 'a'.repeat(64),
+    signalingUrl: 'ws://localhost/webrtc-signal',
+  });
+  (link as unknown as { peerId: string }).peerId = '0'.repeat(64);
+  SignalSocket.instances[0].message({
+    type: 'joined',
+    peers: ['f'.repeat(64)],
+  });
+  await vi.waitUntil(() => sent.some(frame => frame[0] === Tag.SYNC));
+
+  const frame = new TextDecoder().decode(
+    sent.find(candidate => candidate[0] === Tag.SYNC)!,
+  );
+  expect(frame).toContain('atomic:drive');
+  expect(frame).toContain('{"peers":["1","2"],"resources"');
+  expect(frame).not.toContain('the-same-on-both-sides');
 });

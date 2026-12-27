@@ -262,6 +262,62 @@ async fn two_devices_keep_a_drive_in_sync() {
     .await;
 }
 
+/// A device that was only signed in gets the private drive and the drives it
+/// lists from the person's other device, and from nobody else.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_device_takes_its_first_copy_from_its_own_agent_only() {
+    let signalling = Signalling::start().await;
+    let (a, alice, home) = with_drive().await;
+    assert_eq!(home, a.private_drive_subject().unwrap());
+    let second = crate::identifiers::canonicalize_scheme(&a.create_drive("Second").await.unwrap());
+    let note = folder(&a, &second, "In the second").await;
+
+    // Eve has a copy in which she may do everything, and waits in the room.
+    let eve = Agent::new(Some("Eve")).unwrap();
+    let e = empty(&eve).await;
+    let mut taken = a.get_resource(&home.as_str().into()).await.unwrap();
+    for right in [urls::READ, urls::WRITE] {
+        let both = vec![alice.subject.to_string(), eve.subject.to_string()];
+        taken.set_unsafe(right.into(), both.into()).unwrap();
+    }
+    taken
+        .set_unsafe(urls::NAME.into(), Value::String("Eve's".into()))
+        .unwrap();
+    e.add_resource(&taken).await.unwrap();
+    assert!(holds(&e, &home));
+    let sync_e = WebRtcSync::start(e.clone(), signalling.options());
+    sync_e.join(signalling.room(&home, None)).unwrap();
+
+    let new = empty(&alice).await;
+    let sync_new = WebRtcSync::start(new.clone(), signalling.options());
+    eventually("Eve is refused", || async {
+        let status = sync_new.statuses().remove(&home);
+        status.is_some_and(|s| s.last_error.is_some())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert!(!holds(&new, &home));
+    assert!(new.get_resource_shallow(&home.as_str().into()).is_err());
+    assert_eq!(connected(&sync_new, &home), 0);
+
+    let sync_a = WebRtcSync::start(a.clone(), signalling.options());
+    eventually("the drives arrive", || async {
+        holds(&new, &home) && holds(&new, &second) && holds(&new, &note)
+    })
+    .await;
+    assert!(new.holds_private_drive(&home));
+    assert_ne!(
+        text(&new, &home, urls::NAME).await.as_deref(),
+        Some("Eve's")
+    );
+    // The rooms stayed open through it, and carry on as ordinary ones.
+    edit(&new, &note, urls::NAME, "From the new device").await;
+    has(&a, &note, urls::NAME, "From the new device").await;
+    for sync in [&sync_a, &sync_new, &sync_e] {
+        sync.stop().await;
+    }
+}
+
 /// Someone who found the room, but has no rights, gets nothing and changes
 /// nothing. A member with rights and another agent does take part.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

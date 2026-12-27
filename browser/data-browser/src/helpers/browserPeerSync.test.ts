@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { reopenRestoredDrive } from './driveData';
 import {
   Agent,
   BrowserPeerSync,
@@ -237,6 +238,102 @@ it('automatically connects stored drives once, without bootstrapping unknown dri
   vi.mocked(BrowserPeerSync).mockClear();
   await discoverPeerDrives(store);
   expect(BrowserPeerSync).not.toHaveBeenCalled();
+  stopPeerLinks(store);
+});
+
+vi.mock('./driveData', () => ({ reopenRestoredDrive: vi.fn() }));
+
+it('fetches the own private drive and what it lists, from the own devices only', async () => {
+  const { discoverPeerDrives, stopPeerLinks } =
+    await import('./browserPeerSync');
+  vi.stubEnv('VITE_ATOMIC_SIGNALING_URL', 'wss://community.example/signal');
+  vi.stubGlobal('window', {
+    location: { hostname: 'localhost' },
+    dispatchEvent: vi.fn(),
+  });
+  const agent = { subject: 'atomic:agent:me' };
+  const stored = new Map<string, object>();
+  const db = {
+    getResourceWithSnapshot: async (drive: string) => ({
+      snapshot: stored.has(drive) ? 'snapshot' : undefined,
+      jsonAd: stored.has(drive) ? JSON.stringify(stored.get(drive)) : undefined,
+    }),
+  };
+  const store = {
+    getAgent: () => agent,
+    getClientDb: () => db,
+    getServerUrl: () => '',
+    isLiveSyncedDrive: () => true,
+    privateDriveSubject: async () => 'did:ad:home',
+    resources: new Map(),
+  } as unknown as Store;
+  vi.mocked(BrowserPeerSync).mockImplementation(function () {
+    return { close: vi.fn() } as unknown as BrowserPeerSync;
+  });
+  vi.mocked(BrowserPeerSync).mockClear();
+
+  const opened = () =>
+    vi
+      .mocked(BrowserPeerSync)
+      .mock.calls.map(([, { drive, expectedPeer }]) => [drive, expectedPeer]);
+
+  await discoverPeerDrives(store);
+  await discoverPeerDrives(store);
+  expect(opened()).toEqual([['atomic:home', agent.subject]]);
+
+  // It arrives, with the drives it lists. One of them is here already.
+  stored.set('atomic:here', {});
+  stored.set('atomic:home', {
+    [server.properties.drives]: [
+      'atomic:home',
+      'did:ad:listed',
+      'atomic:here',
+      'https://old.example/drive',
+    ],
+  });
+  await discoverPeerDrives(store);
+  await discoverPeerDrives(store);
+  expect(opened()).toEqual([
+    ['atomic:home', agent.subject],
+    ['atomic:listed', agent.subject],
+  ]);
+  expect(vi.mocked(reopenRestoredDrive).mock.calls).toEqual([
+    [store, 'atomic:home'],
+  ]);
+  stopPeerLinks(store);
+});
+
+it('leaves room for the drives that are here when many are missing', async () => {
+  const { discoverPeerDrives, stopPeerLinks } =
+    await import('./browserPeerSync');
+  vi.stubEnv('VITE_ATOMIC_SIGNALING_URL', 'wss://community.example/signal');
+  vi.stubGlobal('window', {
+    location: { hostname: 'localhost' },
+    dispatchEvent: vi.fn(),
+  });
+  const agent = { subject: 'atomic:agent:me' };
+  const many = Array.from({ length: 60 }, (_, i) => `atomic:missing${i}`);
+  const db = {
+    getResourceWithSnapshot: async (drive: string) =>
+      drive === 'atomic:home'
+        ? {
+            snapshot: 'snapshot',
+            jsonAd: JSON.stringify({ [server.properties.drives]: many }),
+          }
+        : {},
+  };
+  const store = {
+    getAgent: () => agent,
+    getClientDb: () => db,
+    getServerUrl: () => '',
+    isLiveSyncedDrive: () => true,
+    privateDriveSubject: async () => 'atomic:home',
+    resources: new Map(),
+  } as unknown as Store;
+  vi.mocked(BrowserPeerSync).mockClear();
+  await discoverPeerDrives(store);
+  await discoverPeerDrives(store);
+  expect(BrowserPeerSync).toHaveBeenCalledTimes(24);
   stopPeerLinks(store);
 });
 

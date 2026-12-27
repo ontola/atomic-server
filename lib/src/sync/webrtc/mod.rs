@@ -8,6 +8,11 @@
 //! [`super::webrtc_link::WebRtcPeerLink`], which checks every frame against
 //! the drive's rights. Being in the room proves nothing.
 //!
+//! A device that was just signed in holds none of its agent's drives yet. It
+//! goes to the room of the private drive, and once that is here to those of
+//! the drives it lists, but takes a first copy only from a device that proves
+//! it has the key of the same agent.
+//!
 //! ```no_run
 //! # async fn example(db: atomic_lib::Db) {
 //! use atomic_lib::sync::webrtc::{Options, WebRtcSync};
@@ -72,7 +77,8 @@ pub struct Options {
     pub portal: Option<String>,
     /// Most rooms to be in. The signalling service allows 32 per address,
     /// shared by all devices behind one router. The active drive goes first,
-    /// then the private drive, then those already open.
+    /// then the private drive, then those already open. Drives that are listed
+    /// but not on this device go last.
     pub max_rooms: usize,
     /// Drives that need no peers, say because a Cloud Server carries them to
     /// every member. Asked at every scan, so it has to answer at once.
@@ -441,15 +447,22 @@ impl Service {
         let canonical = |drive: String| crate::identifiers::canonicalize_scheme(&drive);
         let active = self.db.get_active_drive().map(canonical);
         let private = self.db.private_drive_subject().ok().map(canonical);
-        drives.sort_by_key(|drive| {
+        // Listed only once it is here, and this is how it gets here.
+        let missing = private.as_deref().and_then(identity::peer_drive);
+        drives.extend(missing.filter(|drive| seen.insert(drive.clone())));
+        drives.sort_by_cached_key(|drive| {
             if active.as_ref() == Some(drive) {
-                0
-            } else if private.as_ref() == Some(drive) {
-                1
-            } else if self.rooms.contains_key(drive) {
-                2
-            } else {
-                3
+                return 0;
+            }
+            if private.as_ref() == Some(drive) {
+                return 1;
+            }
+            let open = self.rooms.contains_key(drive);
+            match (holds(&self.db, drive), open) {
+                (true, true) => 2,
+                (true, false) => 3,
+                (false, true) => 4,
+                (false, false) => 5,
             }
         });
         for drive in drives {
@@ -478,22 +491,20 @@ impl Service {
         {
             return None;
         }
-        // A drive that is only listed here would have to come from whoever
-        // happens to be in the room.
-        if !holds(&self.db, drive) {
-            return None;
-        }
-        let subject = Subject::from(drive);
-        let resource = self.db.get_resource_shallow(&subject).ok()?;
+        let resource = self.db.get_resource_shallow(&Subject::from(drive)).ok();
         let named = resource
-            .get(urls::SIGNALING_URL)
-            .ok()
+            .as_ref()
+            .and_then(|drive| drive.get(urls::SIGNALING_URL).ok())
             .map(|v| v.to_string());
         let url = identity::signaling_url(named.as_deref(), self.options.portal.as_deref())?;
         Some(Plan {
             url,
             room: identity::automatic_room(drive),
-            expected_peer: None,
+            // A drive that is only listed here may come from this agent's own
+            // devices, never from whoever happens to be in the room. Unused
+            // once the drive is here, and set then too: a plan that changed
+            // would close the room halfway the first copy.
+            expected_peer: self.agent.clone(),
         })
     }
 }

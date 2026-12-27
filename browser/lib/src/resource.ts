@@ -1778,6 +1778,25 @@ export class Resource<C extends OptionalClass = any> {
     return this.get(properties.commit.lastCommit)?.toString();
   }
 
+  /**
+   * Whether the next commit brings this resource into being. Without a
+   * `lastCommit` stamp (server-acked, or set by a local save) it does, unless
+   * the document already holds someone else's changes: what arrived from
+   * another device over a peer link has its history but no stamp, and a second
+   * genesis, signed by whoever edits it first here, is refused there.
+   */
+  private isStillToBeCreated(): boolean {
+    if (this.getLastCommitForChain()) return false;
+    if (this.new || this.subject.startsWith('_new:')) return true;
+    const doc = this._loroDoc;
+    if (!doc) return true;
+    const own = doc.peerIdStr;
+
+    return ![...doc.oplogVersion().toJSON()].some(
+      ([peer, counter]) => peer !== own && counter > 0,
+    );
+  }
+
   /** Compare two Loro VersionVectors by their JSON representation. */
   private versionVectorsEqual(a: VersionVector, b: VersionVector): boolean {
     const aj = a.toJSON();
@@ -3829,11 +3848,7 @@ export class Resource<C extends OptionalClass = any> {
     this.getLoroDoc();
     this.rebuildCacheFromLoro();
 
-    // Genesis detection uses the lastCommit stamp (server-acked). Under
-    // sign-at-drain there's at most one signed-but-unposted commit
-    // per subject (the optional `signedGenesis` in the outbox).
-    const lastCommit = this.getLastCommitForChain();
-    const isFirstCommit = !lastCommit;
+    const isFirstCommit = this.isStillToBeCreated();
 
     // Stamp the resource's `drive` at genesis (mirrors
     // `lib/src/commit.rs::create_did`). This is the genesis chokepoint that
@@ -3925,7 +3940,7 @@ export class Resource<C extends OptionalClass = any> {
     const builder = new CommitBuilder(this.subject);
     builder.setLoroUpdate(loroDelta);
 
-    // Auto-detect genesis: no lastCommit stamp means this is a new resource.
+    // Auto-detect genesis: see `isStillToBeCreated`.
     // The server requires is_genesis=true for DID resources that do not
     // yet exist. Only for DID-eligible subjects (_new: or did:ad:) —
     // HTTP URLs use server-assigned subjects.

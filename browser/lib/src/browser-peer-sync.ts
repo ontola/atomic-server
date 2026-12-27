@@ -606,11 +606,15 @@ class BrowserPeerConnection {
                 !(await this.db.canSendPeerFrame(session, this.options.drive))
               )
                 throw new Error('Peer access removed');
+              // No drive hash, so the peer always compares the vectors. The
+              // hash lists counters by position, without saying whose they
+              // are: two devices that each made one edit apart can hash the
+              // same, and would be told they are level for good.
               if (current())
                 await pipe.send(
                   encodeSync(
                     this.options.drive,
-                    state.driveHash,
+                    '',
                     JSON.stringify({
                       peers: state.peers,
                       resources: state.resources,

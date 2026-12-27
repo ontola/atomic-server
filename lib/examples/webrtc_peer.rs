@@ -12,6 +12,7 @@
 //! `peer_signaling` example of `atomic-saas`.
 
 use atomic_lib::agents::Agent;
+use atomic_lib::invite_token::InviteToken;
 use atomic_lib::sync::webrtc::{automatic_room, Options, PeerRoom, WebRtcSync};
 use atomic_lib::{errors::AtomicResult, urls, Db, Storelike, Value};
 use serde_json::{json, Value as Json};
@@ -19,10 +20,15 @@ use std::time::{Duration, Instant};
 
 const COMMANDS: &str = "\
 agent                              who this node is
+secret | sign-in SECRET            of that agent | be that agent
+home                               make the agent's private drive
+list DRIVE                         list a drive in the private drive
 drive NAME                         make a drive
 share DRIVE AGENT                  let AGENT read and write it
 start | stop                       peer sync, off at first
 join DRIVE AGENT                   take a drive from AGENT
+invite DRIVE                       an invite to write in it
+has SUBJECT                        whether it is stored here
 status                             how each drive is doing
 folder DRIVE NAME                  make a folder
 file DRIVE SIZE                    make a file of SIZE bytes
@@ -84,6 +90,26 @@ impl Node {
         let db = &self.db;
         Ok(match command {
             "agent" => json!(db.get_default_agent()?.subject.to_string()),
+            "secret" => json!(db.get_default_agent()?.build_secret()?),
+            "sign-in" => {
+                db.set_default_agent(Agent::from_secret(word()?)?);
+                json!(true)
+            }
+            "home" => json!(atomic_lib::identifiers::canonicalize_scheme(
+                &db.ensure_private_drive().await?
+            )),
+            "list" => {
+                let mut home = db.get_resource(&db.private_drive_subject()?.into()).await?;
+                home.set_unsafe(urls::DRIVES.into(), vec![word()?.to_string()].into())?;
+                home.save_locally(db).await?;
+                json!(true)
+            }
+            "invite" => {
+                let expires = atomic_lib::utils::now() + 600_000;
+                let agent = db.get_default_agent()?;
+                json!(InviteToken::new_for_peers(word()?, true, expires, &agent)?.encode()?)
+            }
+            "has" => json!(db.get_resource_shallow(&word()?.into()).is_ok()),
             "drive" => json!(atomic_lib::identifiers::canonicalize_scheme(
                 &db.create_drive(word()?).await?
             )),

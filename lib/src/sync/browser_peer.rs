@@ -15,6 +15,21 @@ pub struct BrowserPeerSession {
     agent: ForAgent,
     closed: bool,
     pending_blobs: std::collections::HashSet<[u8; 32]>,
+    /// What the peer said it holds of the drive, in its last `SYNC`.
+    peer_holds: std::collections::HashSet<String>,
+}
+
+/// What a state or update from the peer would do here.
+enum Candidate {
+    /// Make or change this resource.
+    Take(Box<Resource>),
+    /// This device keeps the subject in another drive: the two replicas
+    /// disagree about it, so it is left out and the rest still syncs.
+    OtherDrive,
+    /// Nothing: this device does not have the subject, and what came holds
+    /// only changes to a state it lacks, or none. The next reconcile brings
+    /// the whole resource.
+    NoBase,
 }
 
 #[derive(Default, serde::Serialize)]
@@ -46,7 +61,20 @@ impl BrowserPeerSession {
             agent: ForAgent::Public,
             closed: false,
             pending_blobs: Default::default(),
+            peer_holds: Default::default(),
         })
+    }
+
+    /// Whether the peer can place a change to `subject`: it has that already.
+    pub(crate) fn peer_holds(&self, subject: &str) -> bool {
+        self.peer_holds
+            .contains(&crate::identifiers::canonicalize_scheme(subject))
+    }
+
+    /// The whole of `subject` was sent to the peer, on this ordered channel.
+    pub(crate) fn sent_whole(&mut self, subject: &str) {
+        self.peer_holds
+            .insert(crate::identifiers::canonicalize_scheme(subject));
     }
 
     /// These requests go to this peer, so it may answer them.
@@ -108,17 +136,15 @@ impl BrowserPeerSession {
     }
 
     /// The resource [bytes] would make of [subject], checked to stay in this
-    /// drive. `None` when this device keeps [subject] in another drive: the
-    /// two replicas disagree about it, so it is left out and the rest of the
-    /// drive still syncs. In a push what its drive depends on may be in
-    /// another entry, so there [`engine::import_sync_push`] decides.
+    /// drive. In a push what its drive depends on may be in another entry, so
+    /// there [`engine::import_sync_push`] decides.
     async fn candidate(
         &self,
         db: &Db,
         subject: &str,
         bytes: &[u8],
         in_push: bool,
-    ) -> AtomicResult<Option<Resource>> {
+    ) -> AtomicResult<Candidate> {
         if subject.contains(['#', '?']) {
             return Err("Noncanonical peer subject".into());
         }
@@ -134,7 +160,7 @@ impl BrowserPeerSession {
                     "[browser_peer] skipping {subject}: kept in another drive than {}",
                     self.drive
                 );
-                return Ok(None);
+                return Ok(Candidate::OtherDrive);
             }
         }
         let doc = match db.get_loro_snapshot_bytes(&subject) {
@@ -142,6 +168,9 @@ impl BrowserPeerSession {
             None => AtomicLoroDoc::new(),
         };
         doc.import_update(bytes)?;
+        if existing.is_none() && doc.get_all_properties().is_empty() {
+            return Ok(Candidate::NoBase);
+        }
         let mut resource = Resource::new(subject);
         resource.apply_state_doc(doc)?;
         let left_to_import = in_push
@@ -158,7 +187,7 @@ impl BrowserPeerSession {
         if !left_to_import && !self.in_drive(db, &resource) {
             return Err("Peer frame moves data outside its drive".into());
         }
-        Ok(Some(resource))
+        Ok(Candidate::Take(Box::new(resource)))
     }
 
     pub async fn can_send(&self, db: &Db, subject: &str) -> bool {
@@ -181,10 +210,11 @@ impl BrowserPeerSession {
         if auth.requested_subject != self.proof_subject {
             return Err("Wrong drive or channel challenge".into());
         }
+        let canonical = crate::identifiers::canonicalize_scheme;
         if self
             .expected_peer
             .as_ref()
-            .is_some_and(|expected| expected != &auth.agent_subject)
+            .is_some_and(|expected| canonical(expected) != canonical(&auth.agent_subject))
         {
             return Err("Unexpected peer identity".into());
         }
@@ -238,10 +268,28 @@ impl BrowserPeerSession {
                 if sync.drive != self.drive {
                     return Err("Wrong sync drive".into());
                 }
+                let sparse = sync.vvs.iter().flatten().map(|(subject, _)| subject);
+                self.peer_holds = sync
+                    .resources
+                    .iter()
+                    .filter(|(_, counters)| counters.iter().any(|counter| *counter > 0))
+                    .map(|(subject, _)| subject)
+                    .chain(sparse)
+                    .map(|subject| crate::identifiers::canonicalize_scheme(subject))
+                    .collect();
                 // Unknown local drive has nothing to serve yet. The selected
                 // peer's independent SYNC response will bootstrap it.
                 if db.get_resource(&self.drive.as_str().into()).await.is_ok() {
                     out.frames = engine::handle_frame(frame, db, &mut self.agent).await;
+                    // The answer carries what the peer lacked.
+                    for frame in &out.frames {
+                        if frame.first() == Some(&protocol::tag::SYNC_DIFF) {
+                            let diff = protocol::decode_sync_diff(&frame[1..]);
+                            for subject in diff.iter().flat_map(|diff| &diff.push) {
+                                self.sent_whole(subject);
+                            }
+                        }
+                    }
                     // A mesh neighbor may have the graph before the blob.
                     // Ask every authorized edge again while bytes are missing.
                     let asked = |f: &Vec<u8>| f.first() == Some(&protocol::tag::BLOB_REQUEST);
@@ -268,12 +316,15 @@ impl BrowserPeerSession {
                     if super::tombstones::refuses(db, &entry.subject, &entry.loro_bytes) {
                         continue;
                     }
-                    let Some(candidate) = self
+                    let candidate = match self
                         .candidate(db, &entry.subject, &entry.loro_bytes, true)
                         .await?
-                    else {
-                        skipped.insert(entry.subject.clone());
-                        continue;
+                    {
+                        Candidate::Take(resource) => resource,
+                        Candidate::OtherDrive | Candidate::NoBase => {
+                            skipped.insert(entry.subject.clone());
+                            continue;
+                        }
                     };
                     if entry.subject == self.drive
                         && db.get_resource(&self.drive.as_str().into()).await.is_err()
@@ -285,6 +336,10 @@ impl BrowserPeerSession {
                 if !skipped.is_empty() {
                     push.entries.retain(|e| !skipped.contains(&e.subject));
                     push.envelopes.retain(|e| !skipped.contains(&e.subject));
+                    if push.entries.is_empty() {
+                        out.frames.push(protocol::encode_sync_ok(&self.drive));
+                        return Ok(out);
+                    }
                 }
                 let (_, requests) = engine::import_sync_push(&push, db, &self.agent, false)
                     .await
@@ -340,6 +395,9 @@ impl BrowserPeerSession {
                         entries.push((subject.clone(), bytes));
                     }
                 }
+                for (subject, _) in &entries {
+                    self.sent_whole(subject);
+                }
                 if !entries.is_empty() {
                     let refs: Vec<_> = entries
                         .iter()
@@ -357,7 +415,9 @@ impl BrowserPeerSession {
             }
             protocol::tag::COMMIT => {
                 let commit = protocol::decode_commit(payload).ok_or("Invalid COMMIT")?;
-                self.apply_commit(db, commit.commit_json, &mut out).await?;
+                if !self.apply_commit(db, commit.commit_json, &mut out).await? {
+                    return Ok(out);
+                }
                 out.frames.push(protocol::encode_commit_ok(
                     commit.request_id,
                     commit.commit_json,
@@ -425,12 +485,14 @@ impl BrowserPeerSession {
         Ok(out)
     }
 
+    /// Whether the commit is settled here. Not when it changes something this
+    /// device does not have.
     async fn apply_commit(
         &self,
         db: &Db,
         json: &str,
         out: &mut BrowserPeerOutput,
-    ) -> AtomicResult<()> {
+    ) -> AtomicResult<bool> {
         let value: serde_json::Value = serde_json::from_str(json)?;
         let subject = value[crate::urls::SUBJECT]
             .as_str()
@@ -445,7 +507,7 @@ impl BrowserPeerSession {
                     && previous[crate::urls::SIGNATURE] == value[crate::urls::SIGNATURE]
                 {
                     out.changed.push(subject.into());
-                    return Ok(());
+                    return Ok(true);
                 }
             }
             let resource = db.get_resource(&subject.into()).await?;
@@ -458,7 +520,9 @@ impl BrowserPeerSession {
                     .as_str()
                     .ok_or("Missing Loro update")?,
             )?;
-            self.candidate(db, subject, &bytes, false).await?;
+            if let Candidate::NoBase = self.candidate(db, subject, &bytes, false).await? {
+                return Ok(false);
+            }
         }
         let is_destroy = value[crate::urls::DESTROY].as_bool() == Some(true);
         match engine::ingest_commit_json(db, json, &engine::CommitIngestOpts::peer()).await {
@@ -470,12 +534,12 @@ impl BrowserPeerSession {
             Err(err)
                 if is_destroy && err.code == crate::sync::protocol::error_code::DESTROY_SETTLED =>
             {
-                Ok(())
+                Ok(true)
             }
             result => {
                 result?;
                 out.changed.push(subject.into());
-                Ok(())
+                Ok(true)
             }
         }
     }
@@ -674,6 +738,67 @@ mod tests {
                 .unwrap(),
             bytes
         );
+    }
+
+    /// A session on a device without anything, with `agent` authenticated.
+    async fn bootstrapping(agent: &crate::agents::Agent, drive: &str) -> (Db, BrowserPeerSession) {
+        let (db, _, _, _) = fixture().await;
+        let peer = Some(agent.subject.to_string());
+        let mut session = BrowserPeerSession::new(drive.into(), peer, "d".repeat(64)).unwrap();
+        authenticate(&db, agent, &mut session).await;
+        (db, session)
+    }
+
+    /// What a released app sends right after it accepted an invite: changes to
+    /// a drive this device does not have yet.
+    #[tokio::test]
+    async fn a_change_to_a_drive_that_is_not_here_yet_is_left_out() {
+        let (source, alice, drive, mut sending) = fixture().await;
+        authenticate(&source, &alice, &mut sending).await;
+        let whole = source.get_loro_snapshot_bytes(&drive).unwrap();
+        let doc = AtomicLoroDoc::from_snapshot(&whole).unwrap();
+        let before = doc.oplog_vv();
+        doc.set_property(crate::urls::NAME, &crate::Value::String("Later".into()))
+            .unwrap();
+        let change = doc.export_updates_since(&before);
+        let nothing = AtomicLoroDoc::new().export_all_updates();
+
+        let (db, mut session) = bootstrapping(&alice, &drive).await;
+        for bytes in [&nothing, &change] {
+            let push = protocol::encode_sync_push(&drive, &[(drive.as_str(), bytes)], true);
+            let output = session.handle(&db, &push).await.unwrap();
+            assert!(output.changed.is_empty());
+            assert!(db.get_loro_snapshot_bytes(&drive).is_none());
+            assert!(db.get_resource_shallow(&drive.as_str().into()).is_err());
+        }
+        let commit = serde_json::json!({
+            crate::urls::SUBJECT: drive,
+            crate::urls::SIGNER: alice.subject.to_string(),
+            crate::urls::LORO_UPDATE: crate::agents::encode_base64(&change),
+            crate::urls::SIGNATURE: "never looked at",
+            crate::urls::CREATED_AT: 1,
+        });
+        let commit = protocol::encode_commit(1, &commit.to_string());
+        let output = session.handle(&db, &commit).await.unwrap();
+        assert!(output.changed.is_empty() && output.frames.is_empty());
+
+        // The whole drive then arrives over the same session.
+        let push = protocol::encode_sync_push(&drive, &[(drive.as_str(), &whole)], true);
+        let output = session.handle(&db, &push).await.unwrap();
+        assert_eq!(output.changed, vec![drive.clone()]);
+        assert!(db.get_loro_snapshot_bytes(&drive).is_some());
+    }
+
+    /// The whole of an unknown drive still needs a peer who may write it.
+    #[tokio::test]
+    async fn an_unknown_drive_is_refused_from_someone_who_may_not_write_it() {
+        let (source, _, drive, _) = fixture().await;
+        let whole = source.get_loro_snapshot_bytes(&drive).unwrap();
+        let other = crate::agents::Agent::new(Some("Other")).unwrap();
+        let (db, mut session) = bootstrapping(&other, &drive).await;
+        let push = protocol::encode_sync_push(&drive, &[(drive.as_str(), &whole)], true);
+        assert!(session.handle(&db, &push).await.is_err());
+        assert!(db.get_loro_snapshot_bytes(&drive).is_none());
     }
 
     #[tokio::test]

@@ -14,7 +14,7 @@ import { createServer } from 'vite';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { networkInterfaces, tmpdir } from 'node:os';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -29,6 +29,7 @@ const binary =
   process.env.ATOMIC_NATIVE_PEER ??
   join(root, 'target/debug/examples/webrtc_peer');
 const NAME = 'https://atomicdata.dev/properties/name';
+const DRIVES = 'https://atomicdata.dev/properties/drives';
 const DESCRIPTION = 'https://atomicdata.dev/properties/description';
 const FILE_BYTES = 2_000_000;
 /** Who makes the offer depends on random ids: reconnect until both did. */
@@ -75,45 +76,6 @@ function startNative() {
   };
 }
 
-/**
- * Without any IPv6 on the machine Chromium never finishes gathering (its IPv6
- * socket fails to open and that port is never counted as done), and
- * `WebRtcPeer` waits for the end. Report it a second after the first candidate.
- */
-function endGathering() {
-  const { prototype } = RTCPeerConnection;
-  const { get } = Object.getOwnPropertyDescriptor(
-    prototype,
-    'iceGatheringState',
-  );
-  const done = new WeakSet();
-  Object.defineProperty(prototype, 'iceGatheringState', {
-    get() {
-      return done.has(this) ? 'complete' : get.call(this);
-    },
-  });
-  const Original = RTCPeerConnection;
-  window.RTCPeerConnection = class extends Original {
-    constructor(...args) {
-      super(...args);
-      this.addEventListener(
-        'icecandidate',
-        () =>
-          setTimeout(() => {
-            if (get.call(this) === 'complete') return;
-            done.add(this);
-            this.dispatchEvent(new Event('icegatheringstatechange'));
-          }, 1000),
-        { once: true },
-      );
-    }
-  };
-}
-
-const hasIpv6 = Object.values(networkInterfaces())
-  .flat()
-  .some(address => address.family === 'IPv6');
-
 const roomOf = drive =>
   createHash('sha256').update(`atomic-browser-drive-v1:${drive}`).digest('hex');
 
@@ -131,22 +93,34 @@ vite.middlewares.use((req, res, next) => {
 });
 await vite.listen();
 const native = startNative();
+let second;
 const browser = await chromium.launch({
   executablePath: process.env.ATOMIC_CHROMIUM || undefined,
 });
-const deadline = setTimeout(() => browser.close(), 240_000);
+const deadline = setTimeout(() => browser.close(), 420_000);
+
+async function waitUntil(done) {
+  for (const end = Date.now() + 45_000; !(await done()); ) {
+    if (Date.now() > end) throw new Error('Not within 45 seconds');
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+}
 
 const started = Date.now();
 const log = text =>
   console.log(`${((Date.now() - started) / 1000).toFixed(1)}s ${text}`);
-if (!hasIpv6) log('no IPv6 here: ending candidate gathering for Chromium');
+
+/** A link that a frame closed is only back after its retry: later than this. */
+const NO_RECONNECT_MS = 2000;
 
 /** Runs `action`, then waits for `arrived`; the time covers both. */
-async function timed(label, action, arrived) {
+async function timed(label, action, arrived, limit = Infinity) {
   const from = performance.now();
   const result = await action();
   await arrived(result);
-  log(`PASS ${label} (${Math.round(performance.now() - from)} ms)`);
+  const ms = Math.round(performance.now() - from);
+  if (ms > limit) throw new Error(`${label}: took ${ms} ms`);
+  log(`PASS ${label} (${ms} ms)`);
 
   return result;
 }
@@ -155,10 +129,10 @@ try {
   const offers = { native: 0, browser: 0 };
   const errors = [];
 
-  const open = async label => {
+  const open = async (label, secret) => {
     // Each its own profile, so its own OPFS and browser id.
     const page = await (await browser.newContext()).newPage();
-    if (!hasIpv6) await page.addInitScript(endGathering);
+    const ended = [];
     page.on('pageerror', error => {
       if (!error.message.includes('ws://127.0.0.1:1'))
         errors.push(`${label}: ${error.message}`);
@@ -174,26 +148,33 @@ try {
       socket.on('framereceived', count('native'));
     });
     page.on('console', msg => {
-      if (msg.text().startsWith('PEER_STATUS')) log(`${label}: ${msg.text()}`);
+      const [, status] = msg.text().match(/^PEER_STATUS (.*)/s) ?? [];
+      if (status === undefined) return;
+      log(`${label}: ${status}`);
+      // Anything else is why a link ended.
+      if (!/^(Waiting|Connect)/.test(status)) ended.push(status);
     });
     await page.goto('http://localhost:6772/');
-    await page.evaluate(async () => {
+    await page.evaluate(async secret => {
       window.harness =
         await import('/browser/e2e/scripts/peer-sync-harness.ts');
-      window.state = await window.harness.openPeer();
-    });
+      window.state = await window.harness.openPeer(secret);
+      window.links = [];
+    }, secret);
 
     return {
       page,
+      ended,
       agent: await page.evaluate(() => window.state.agent.subject),
-      connect: (drive, expectedPeer) =>
+      secret: await page.evaluate(() => window.state.secret),
+      connect: (drive, expectedPeer, invitation) =>
         page.evaluate(
           options => {
             const { store } = window.state;
             store.registerUnhostedDrive(options.drive);
             store.setDrive(options.drive);
             window.peerStatus = '';
-            window.link = new window.harness.BrowserPeerSync(store, {
+            const link = new window.harness.BrowserPeerSync(store, {
               ...options,
               iceServers: [],
               onStatus: status => {
@@ -201,10 +182,26 @@ try {
                 console.log('PEER_STATUS', status);
               },
             });
+            window.links.push(link);
           },
-          { drive, expectedPeer, room: roomOf(drive), signalingUrl },
+          {
+            drive,
+            expectedPeer,
+            invitation,
+            room: roomOf(drive),
+            signalingUrl,
+          },
         ),
-      disconnect: () => page.evaluate(() => window.link.close()),
+      disconnect: () =>
+        page.evaluate(() =>
+          Promise.all(window.links.splice(0).map(link => link.close())),
+        ),
+      stored: subject =>
+        page.evaluate(
+          async subject =>
+            !!(await window.state.db.getResourceWithSnapshot(subject)).snapshot,
+          subject,
+        ),
       connected: () =>
         page.waitForFunction(
           () => window.peerStatus?.startsWith('Connected to 1 browser'),
@@ -278,6 +275,7 @@ try {
     'live: an edit in the browser reaches the native node',
     () => b.set(folder, NAME, 'Browser'),
     () => native.run('wait', folder, NAME, 'Browser'),
+    NO_RECONNECT_MS,
   );
   await timed(
     'live: an edit on the native node reaches the browser',
@@ -444,6 +442,120 @@ try {
     throw new Error('A stranger was let in');
   log(`PASS a stranger gets nothing (native: ${refused})`);
 
+  await stranger.disconnect();
+
+  // An invite made on the native node, with nobody else online.
+  const guest = await open('guest');
+  const invited = await native.run('drive', 'Invited');
+  const inside = await native.run('folder', invited, 'Inside');
+  await timed(
+    'an invited browser gets the drive from the native node alone',
+    async () =>
+      guest.connect(invited, nativeAgent, await native.run('invite', invited)),
+    async () => {
+      await guest.has(invited, NAME, 'Invited');
+      await guest.has(inside, NAME, 'Inside');
+    },
+  );
+  if (guest.ended.length)
+    throw new Error(`The invited link ended: ${guest.ended}`);
+  await timed(
+    'live: an edit of the guest reaches the native node',
+    () => guest.set(inside, NAME, 'Guest'),
+    () => native.run('wait', inside, NAME, 'Guest'),
+    NO_RECONNECT_MS,
+  );
+  await guest.disconnect();
+
+  // The person signs in on a new device: it knows the private drive's id from
+  // the key, and has nothing.
+  const home = await native.run('home');
+  await native.run('list', drive);
+  const own2 = await native.run('folder', drive, 'Before');
+  await native.run('stop');
+  const fresh = await open('new browser', await native.run('secret'));
+  if (fresh.agent !== nativeAgent) throw new Error('Not the same agent');
+  await stranger.connect(home, nativeAgent);
+  await fresh.connect(home, nativeAgent);
+  await waitUntil(() => fresh.ended.some(s => s.includes('Unexpected peer')));
+  if (await fresh.stored(home)) throw new Error('Took a drive of a stranger');
+  log('PASS a new browser refuses a stranger in its room');
+  await timed(
+    'first copy: the private drive arrives on a new browser',
+    () => native.run('start'),
+    () => fresh.has(home, NAME, 'My drive'),
+  );
+  const listed = await fresh.page.evaluate(
+    ([home, drives]) => window.state.store.resources.get(home).get(drives),
+    [home, DRIVES],
+  );
+  if (listed?.join() !== drive) throw new Error(`Lists ${listed}`);
+  await timed(
+    'first copy: a drive it lists arrives on the new browser',
+    () => fresh.connect(drive, nativeAgent),
+    () => fresh.has(own2, NAME, 'Before'),
+  );
+  await timed(
+    'an edit on the new browser reaches the native node',
+    () => fresh.set(own2, NAME, 'After'),
+    () => native.run('wait', own2, NAME, 'After'),
+  );
+  await fresh.disconnect();
+  await stranger.disconnect();
+
+  // The other way: a browser holds the data, a native node is new.
+  const person = await open('person');
+  const personal = await person.page.evaluate(async drives => {
+    const { store } = window.state;
+    const listed = await window.harness.createDrive(store);
+    const home = await store.ensurePrivateDrive('Home', { unhosted: true });
+    const subject = home.subject ?? home;
+    const resource = await store.getResource(subject);
+    await resource.set(drives, [listed], false);
+    await resource.save();
+
+    return [subject, listed].map(id => id.replace(/^did:ad:/, 'atomic:'));
+  }, DRIVES);
+  const [personHome, personDrive] = personal;
+  second = startNative();
+  await second.run('sign-in', person.secret);
+  await stranger.connect(personHome, person.agent);
+  await second.run('start');
+  await waitUntil(async () =>
+    (await second.run('status'))[personHome]?.last_error?.includes(
+      'Unexpected peer',
+    ),
+  );
+  if (await second.run('has', personHome))
+    throw new Error('Took a drive of a stranger');
+  log('PASS a new native node refuses a stranger in its room');
+  await timed(
+    'first copy: the private drive and what it lists arrive on a new native node',
+    async () => {
+      for (const id of personal) await person.connect(id, person.agent);
+    },
+    async () => {
+      await second.run('wait', personHome, NAME, 'Home');
+      await second.run('wait', personDrive, NAME, 'Peer workspace');
+    },
+  );
+  const first = await second.run('folder', personDrive, 'From-new-native');
+  await person.has(first, NAME, 'From-new-native');
+  log('PASS a folder made on the new native node reaches the browser');
+  await second.run('stop');
+
+  const other = await open('second browser', person.secret);
+  await timed(
+    'first copy: the private drive arrives on a second browser',
+    () => other.connect(personHome, person.agent),
+    () => other.has(personHome, NAME, 'Home'),
+  );
+  await timed(
+    'first copy: a drive it lists arrives on the second browser',
+    () => other.connect(personDrive, person.agent),
+    () => other.has(first, NAME, 'From-new-native'),
+  );
+
   const { ms } = await native.run('stop');
   log(`native node stopped in ${ms} ms`);
   if (errors.length) throw new Error(errors.join('\n'));
@@ -451,5 +563,6 @@ try {
   clearTimeout(deadline);
   await browser.close();
   await native.close();
+  await second?.close();
   await vite.close();
 }

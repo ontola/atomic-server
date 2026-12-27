@@ -1153,6 +1153,15 @@ late snapshots and delayed pulls after deletion (unknown pulls still fail), and 
 `browserPeerSync.test.ts` checks that another member can mint an invitation for
 the existing room without restarting its connection.
 `verify-peer-ui.mjs` checks invitation creation and disconnect in the Sync page.
+`verify-native-peer-sync.mjs` runs `atomic_lib`'s `webrtc_peer` example against Chromium: the same
+flows between a native node and a browser, an invite while only the native node is online, and the
+first copy on a new device of the same person (native to browser, browser to native, browser to
+browser), each with a stranger in the room who is refused. In Rust `sync/webrtc/tests.rs`,
+`webrtc_link.rs` and `browser_peer.rs` cover that first copy, also from a stranger who holds a changed
+copy, and a change to a drive that is not here yet. `peer-arrived-edit.test.ts` covers the first edit
+of what arrived over a link, `webrtc-peer.test.ts` candidate gathering that never ends, and
+`browserPeerSync.test.ts` which rooms a new device opens. Not automated: the "Bring your data back"
+step that opens the drive when it lands (checked by hand against `webrtc_peer`, December 2026).
 These scripts require built WASM and `ATOMIC_PEER_SIGNALING_URL` pointing to the
 SaaS signaling handler; neither starts an AtomicServer data process. The UI script requires
 a running app at its configured test URL. They are not wired into CI yet.

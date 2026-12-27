@@ -354,8 +354,10 @@ impl WebRtcPeerLink {
     }
 
     async fn frames_for(&self, event: &DbEvent) -> Vec<Vec<u8>> {
-        let state = self.state.lock().await;
-        if !state.ready() {
+        let mut state = self.state.lock().await;
+        // A peer without the drive itself cannot check a write in it, and ends
+        // the link over one. It gets the drive from the reconcile first.
+        if !state.ready() || !state.session.peer_holds(&self.drive) {
             return vec![];
         }
         match event {
@@ -371,12 +373,18 @@ impl WebRtcPeerLink {
                     return vec![];
                 }
                 // A delta is enough for a resource the peer already holds;
-                // a new one travels whole. If the peer lacks the base, the
-                // reconcile repairs it.
+                // any other travels whole.
                 let bytes = match delta {
-                    Some(delta) if !delta.is_empty() && !is_new => delta.clone(),
+                    Some(delta)
+                        if !delta.is_empty() && !is_new && state.session.peer_holds(&subject) =>
+                    {
+                        delta.clone()
+                    }
                     _ => match self.db.get_loro_snapshot_bytes(&subject) {
-                        Some(bytes) if !bytes.is_empty() => bytes,
+                        Some(bytes) if !bytes.is_empty() => {
+                            state.session.sent_whole(&subject);
+                            bytes
+                        }
                         _ => return vec![],
                     },
                 };
@@ -390,13 +398,18 @@ impl WebRtcPeerLink {
             // A deletion crosses as the signed commit that caused it. The
             // resource is gone, so the drive's remaining read grant decides.
             DbEvent::Destroyed {
+                subject,
                 drive: Some(drive),
                 source_id: None,
                 commit_json: Some(json),
                 ..
             } => {
                 let drive = crate::identifiers::canonicalize_scheme(&drive.pure_id());
-                if drive == self.drive && state.session.can_send(&self.db, &self.drive).await {
+                // One the peer does not have yet: the reconcile tells it.
+                if drive == self.drive
+                    && state.session.peer_holds(&subject.pure_id())
+                    && state.session.can_send(&self.db, &self.drive).await
+                {
                     vec![protocol::encode_commit(0, json)]
                 } else {
                     vec![]
@@ -828,6 +841,68 @@ mod tests {
             .get_resource(&s.drive.as_str().into())
             .await
             .is_ok());
+    }
+
+    /// Accepting the invite writes the drive, and so do edits made before the
+    /// guest has its copy. None of that may reach a guest without the drive as
+    /// a change to it: a released browser ends the link over one.
+    #[tokio::test]
+    async fn an_invited_empty_node_first_gets_the_drive_whole() {
+        let s = invited().await;
+        // A guest who has access already: accepting changes nothing, and the
+        // change says so with an empty document.
+        for round in 0..2 {
+            let token = s.token(&s.alice, &s.drive);
+            let (a, b, _) = s.dial(Some(&token), |_| {}).await.unwrap();
+            let folder = s
+                .alice_db
+                .create_resource(crate::urls::FOLDER, &s.drive, "Early", None)
+                .await
+                .unwrap();
+            let live = |a| async move {
+                let wait = std::time::Duration::from_millis(300);
+                let frames = WebRtcPeerLink::next_live_frames(a);
+                tokio::time::timeout(wait, frames).await
+            };
+            if round == 0 {
+                assert!(live(&a).await.is_err(), "nothing before the drive");
+            }
+
+            // Both ways, as the two sides do every two seconds.
+            for _ in 0..2 {
+                let from_a = a.reconcile_frame().await.unwrap().unwrap();
+                let from_b = b.reconcile_frame().await.unwrap().unwrap();
+                let to_a = deliver(&b, vec![from_a]).await;
+                let to_b = deliver(&a, vec![from_b]).await;
+                let to_a = [to_a, deliver(&b, to_b).await].concat();
+                let to_b = deliver(&a, to_a).await;
+                deliver(&b, to_b).await;
+            }
+            for subject in [&s.drive, &folder] {
+                let subject = subject.as_str().into();
+                assert!(s.bob_db.get_resource(&subject).await.is_ok());
+            }
+
+            // From here on edits go live, as changes.
+            let mut resource = s
+                .alice_db
+                .get_resource(&s.drive.as_str().into())
+                .await
+                .unwrap();
+            let name = crate::Value::String(format!("Round {round}"));
+            resource
+                .set_unsafe(crate::urls::NAME.into(), name.clone())
+                .unwrap();
+            resource.save_locally(&s.alice_db).await.unwrap();
+            while let Ok(frames) = live(&a).await {
+                deliver(&b, frames.unwrap()).await;
+            }
+            let arrived = s.bob_db.get_resource(&s.drive.as_str().into()).await;
+            assert_eq!(
+                arrived.unwrap().get(crate::urls::NAME).unwrap().to_string(),
+                name.to_string()
+            );
+        }
     }
 
     #[tokio::test]

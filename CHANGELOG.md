@@ -7,6 +7,10 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- `atomic_lib`: a node with the `webrtc` feature syncs drives directly with web browsers. On a device that was only just signed in it gets your private drive, and the drives in it, from your other devices that are open, and from nobody else.
+- `atomic_lib`: someone who accepts your invite while only your app is open gets the drive. The app first sent a change to a drive the other did not have yet, and the browser ended the connection.
+- `atomic_lib`: two devices that each made one edit while apart could look level to a server and keep their edits to themselves. A copy to a server now says who made which edits, when the server can read that.
+- Search: a text with one extremely long word without spaces no longer uses up the memory. Only the first 256 characters of a word are indexed.
 - For Flutter apps built on Atomic Data: `packages/atomic_chat_store` gives an app with its own store the AI chat, lists and app builder of atomic.place, and the chat can undo what the app's own AI tools changed.
 - Flutter app: the AI can make an app in a drive that was made in the Flutter app. It answered that the drive "has no default ontology".
 - `atomic_lib`: `host::create::ensure_default_ontology` gives a drive the default ontology that the web app makes, when it has none.
