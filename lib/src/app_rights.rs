@@ -21,19 +21,27 @@
 //! Every path that writes as an app follows this one rule: the server's
 //! `StoreApplyHost` (`/app-write`, `apply`, triggers, schedules, sync) and the
 //! device's `host::app_write`. Each says what its app's own data is
-//! ([`AppOwnData`]); the rule is the same. What is installed is also checked on
-//! every commit that is applied and on state a peer sends
-//! (`Db::refuse_app_commit`, `Db::refuse_app_state`), whichever way it came.
+//! ([`AppOwnData`]); the rule is the same. What is installed, and who may do
+//! what outside the app's own data, is also checked on every commit that is
+//! applied and on state a peer sends (`Db::refuse_app_commit`,
+//! `Db::refuse_app_state`), whichever way it came.
 
 use std::{collections::HashSet, future::Future};
 
 use serde_json::Value as Json;
 
-use crate::{agents::same_agent, urls, Resource, Storelike, Subject, Value};
+use crate::{
+    agents::same_agent, hierarchy::StagedParents, urls, Resource, Storelike, Subject, Value,
+};
 
 /// The properties that decide who may do what with a resource and what is in
 /// it, and where all of it sits.
 pub const RIGHTS_PROPERTIES: [&str; 4] = [urls::WRITE, urls::READ, urls::APPEND, urls::PARENT];
+
+/// The ones of [`RIGHTS_PROPERTIES`] that a commit is held to outside the app's
+/// own data. For `parent` the hosts that write as an app decide
+/// (`planning/app-table-access.md`).
+pub(crate) const SHARING_PROPERTIES: [&str; 3] = [urls::WRITE, urls::READ, urls::APPEND];
 
 /// What a person approved when they installed something: what it may do and
 /// which release it is.
@@ -69,6 +77,41 @@ pub async fn within(store: &impl Storelike, resource: &Resource, roots: Option<&
         }
     }
     false
+}
+
+/// The names in a JSON list (or an object's keys), in either encoding a client
+/// may have stored it in.
+pub fn json_names(resource: &Resource, property: &str) -> Option<Vec<String>> {
+    let json = match resource.get(property).ok()? {
+        Value::Json(json) => json.clone(),
+        Value::String(s) => serde_json::from_str(s).ok()?,
+        _ => return None,
+    };
+    match json {
+        Json::Array(items) => Some(
+            items
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_string))
+                .collect(),
+        ),
+        Json::Object(map) => Some(map.keys().cloned().collect()),
+        _ => None,
+    }
+}
+
+/// The subtrees an Installation of `drive` lists in `scope` (its `readScope` or
+/// `writeScope`). `full-drive-access` adds the drive. `None` is no limit.
+pub fn scope_roots(installation: &Resource, scope: &str, drive: &str) -> Option<Vec<String>> {
+    let mut roots = installation
+        .get(scope)
+        .ok()
+        .map(|v| v.to_subjects(None).unwrap_or_default());
+    let wide = json_names(installation, urls::GRANTS)
+        .is_some_and(|names| names.iter().any(|n| n == "full-drive-access"));
+    if wide {
+        roots.get_or_insert_with(Vec::new).push(drive.to_string());
+    }
+    roots
 }
 
 /// The `parent` among a write's values, when it differs from `current`.
@@ -119,9 +162,7 @@ pub async fn refuse_rights_outside_own_data<'a>(
     if own {
         Ok(())
     } else {
-        Err(format!(
-            "An app may not change {property} outside its own data"
-        ))
+        Err(outside_own_data(property))
     }
 }
 
@@ -310,19 +351,113 @@ async fn is_own_data_of(
     apps: &[String],
     resource: &Resource,
 ) -> Result<bool, String> {
+    is_below(store, apps, resource, None).await
+}
+
+/// Whether `resource` is below one of `roots` (pure ids) by its parents. Of
+/// what is about to be written, `staged` says the parent.
+async fn is_below(
+    store: &impl Storelike,
+    roots: &[String],
+    resource: &Resource,
+    staged: Option<&StagedParents<'_>>,
+) -> Result<bool, String> {
     let mut next = place_of(resource, urls::PARENT);
     for _ in 0..=crate::hierarchy::MAX_PARENT_DEPTH {
         let Some(place) = next else {
             return Ok(false);
         };
-        if apps.contains(&place.pure_id()) {
+        let key = place.pure_id();
+        if roots.contains(&key) {
             return Ok(true);
         }
-        next = held(store, &place)
-            .await?
-            .and_then(|place| place_of(&place, urls::PARENT));
+        next = match staged.and_then(|parent_of| parent_of(&key)) {
+            Some(parent) => parent.map(Subject::from),
+            None => held(store, &place)
+                .await?
+                .and_then(|place| place_of(&place, urls::PARENT)),
+        };
     }
     Ok(false)
+}
+
+/// Refuses that the agent of `apps` changes who may do what with something
+/// outside its own data ([`SHARING_PROPERTIES`]), or makes something there that
+/// says so. `before` is absent for something new. A place that is not here is
+/// not known to be the app's own.
+///
+/// Its own data is what is below the app, for an Installation also what its
+/// `writeScope` lists, as for the hosts ([`AppOwnData`]), and the agent's own
+/// resource, which only it signs. Whoever makes something may write it: a node
+/// adds that by itself, so a new resource whose `write` names the agent alone
+/// says nothing about rights. Nothing is read when none of it changes.
+/// `drive_of` says which drive an app is in.
+pub(crate) async fn refuse_sharing(
+    store: &impl Storelike,
+    apps: &[String],
+    agent: &str,
+    (before, after): (Option<&Resource>, &Resource),
+    staged: Option<&StagedParents<'_>>,
+    drive_of: impl Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let of_its_maker = |property: &str| {
+        let names = || after.get(property).ok()?.to_subjects(None).ok();
+        before.is_none()
+            && property == urls::WRITE
+            && names().is_some_and(|names| names.iter().all(|name| same_agent(name, agent)))
+    };
+    let was = |property: &str| before.and_then(|before| before.get(property).ok());
+    let Some(property) = SHARING_PROPERTIES
+        .into_iter()
+        .find(|p| !same_value(was(p), after.get(p).ok()) && !of_its_maker(p))
+    else {
+        return Ok(());
+    };
+    if same_agent(after.get_subject().as_str(), agent) {
+        return Ok(());
+    }
+    // A move says both where it was and where it goes.
+    let moved = before.filter(|before| new_place(before, after).is_some());
+    let mut roots = apps.to_vec();
+    if all_below(store, &roots, moved, after, staged).await? {
+        return Ok(());
+    }
+    for app in apps {
+        let Some(installation) = held(store, &app.as_str().into()).await? else {
+            continue;
+        };
+        if let (true, Some(drive)) = (installation.has_class(urls::INSTALLATION), drive_of(app)) {
+            let scope = scope_roots(&installation, urls::WRITE_SCOPE, &drive);
+            roots.extend(scope.into_iter().flatten().map(|root| pure(&root)));
+        }
+    }
+    if roots.len() > apps.len()
+        && (roots.contains(&after.get_subject().pure_id())
+            || all_below(store, &roots, moved, after, staged).await?)
+    {
+        return Ok(());
+    }
+    Err(outside_own_data(property))
+}
+
+/// Whether `after`, and `moved` where that is something, are below `roots`.
+async fn all_below(
+    store: &impl Storelike,
+    roots: &[String],
+    moved: Option<&Resource>,
+    after: &Resource,
+    staged: Option<&StagedParents<'_>>,
+) -> Result<bool, String> {
+    for place in moved.into_iter().chain([after]) {
+        if !is_below(store, roots, place, staged).await? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn outside_own_data(property: &str) -> String {
+    format!("An app may not change {property} outside its own data")
 }
 
 /// Whether an app deletes `before`, or changes its place or who may do what

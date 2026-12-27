@@ -4270,8 +4270,28 @@ impl Db {
         }
     }
 
+    /// Refuses that an app (`apps`, the pure ids of what `agent` is the agent
+    /// of) changes who may do what with something outside its own data.
+    async fn refuse_sharing(
+        &self,
+        apps: &[String],
+        agent: &str,
+        change: (Option<&Resource>, &Resource),
+        staged: Option<&crate::hierarchy::StagedParents<'_>>,
+    ) -> Result<(), String> {
+        let index = self.app_index().map_err(|e| e.to_string())?;
+        let drive_of = |app: &str| {
+            let mut drives = index.by_drive.iter();
+            drives
+                .find(|(_, known)| known.iter().any(|known| known == app))
+                .map(|(drive, _)| drive.clone())
+        };
+        crate::app_rights::refuse_sharing(self, apps, agent, change, staged, drive_of).await
+    }
+
     /// What an app may do is changed only by a person, whichever way the
-    /// commit came ([`Self::refuse_installed`]). Nothing is read
+    /// commit came ([`Self::refuse_installed`]), and so is who may do what
+    /// outside its own data ([`Self::refuse_sharing`]). Nothing is read
     /// from the store for a commit that is not signed by an app.
     ///
     /// Not asked of a copy of what another node accepted: a local cache, which
@@ -4294,10 +4314,14 @@ impl Db {
             .resource_new
             .as_ref()
             .filter(|_| commit.destroy != Some(true));
-        let Err(refusal) = self
-            .refuse_installed(&apps, commit.signer.as_str(), before, after)
-            .await
-        else {
+        let agent = commit.signer.as_str();
+        let mut judged = self.refuse_installed(&apps, agent, before, after).await;
+        if let (Ok(()), Some(after)) = (&judged, after) {
+            judged = self
+                .refuse_sharing(&apps, agent, (before, after), None)
+                .await;
+        }
+        let Err(refusal) = judged else {
             return Ok(());
         };
         if let (None, Some(before), Some(by)) =
@@ -4324,12 +4348,14 @@ impl Db {
     /// The same for state that `agent` sends without a commit. Such state does
     /// not say who made it, so of what is installed an app's agent sends none.
     /// `after` is absent while it is not known yet, or not all of it: then the
-    /// same goes for what holds an app.
+    /// same goes for what holds an app. `staged` says the parent of what is
+    /// written together with it.
     pub(crate) async fn refuse_app_state(
         &self,
         agent: &ForAgent,
         before: Option<&Resource>,
         after: Option<&Resource>,
+        staged: Option<&crate::hierarchy::StagedParents<'_>>,
     ) -> AtomicResult<()> {
         let ForAgent::AgentSubject(agent) = agent else {
             return Ok(());
@@ -4348,8 +4374,16 @@ impl Db {
             (Some(before), None) => self.refuse_over_apps(&apps, before).await,
             (before, Some(after)) => {
                 let agent = agent.as_str();
-                self.refuse_installed(&apps, agent, before, Some(after))
+                match self
+                    .refuse_installed(&apps, agent, before, Some(after))
                     .await
+                {
+                    Ok(()) => {
+                        self.refuse_sharing(&apps, agent, (before, after), staged)
+                            .await
+                    }
+                    refused => refused,
+                }
             }
         };
         refused.map_err(AtomicError::unauthorized)

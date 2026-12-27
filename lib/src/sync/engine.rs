@@ -2888,7 +2888,7 @@ pub async fn import_sync_push(
 
             // Before anything of it is kept.
             if let Err(e) = store
-                .refuse_app_state(for_agent, existing_resource, None)
+                .refuse_app_state(for_agent, existing_resource, None, None)
                 .await
             {
                 tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
@@ -2999,20 +2999,20 @@ pub async fn import_sync_push(
                 }
             }
 
+            // Entries staged by this frame count as stored.
+            let staged_parent = |key: &str| {
+                staged_by_subject.get(normalize(key).as_str()).map(|index| {
+                    staged[*index]
+                        .0
+                        .get(crate::urls::PARENT)
+                        .ok()
+                        .map(|v| v.to_string())
+                })
+            };
             // Parent chains are finite and bounded, also for state that
-            // arrives without a commit. Entries staged by this frame count as
-            // stored.
+            // arrives without a commit.
             if new_resource || reparented {
                 if let Ok(parent_val) = resource.get(crate::urls::PARENT) {
-                    let staged_parent = |key: &str| {
-                        staged_by_subject.get(normalize(key).as_str()).map(|index| {
-                            staged[*index]
-                                .0
-                                .get(crate::urls::PARENT)
-                                .ok()
-                                .map(|v| v.to_string())
-                        })
-                    };
                     if let Err(e) = crate::hierarchy::check_parent_chain(
                         store,
                         resource.get_subject(),
@@ -3033,7 +3033,12 @@ pub async fn import_sync_push(
             }
 
             if let Err(e) = store
-                .refuse_app_state(for_agent, existing_resource, Some(&resource))
+                .refuse_app_state(
+                    for_agent,
+                    existing_resource,
+                    Some(&resource),
+                    Some(&staged_parent),
+                )
                 .await
             {
                 tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);

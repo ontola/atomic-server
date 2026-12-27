@@ -1613,7 +1613,9 @@ async fn park_live_update(
         return Ok(false);
     }
     let stored = store.get_resource(&parked.key.as_str().into()).await.ok();
-    store.refuse_app_state(agent, stored.as_ref(), None).await?;
+    store
+        .refuse_app_state(agent, stored.as_ref(), None, None)
+        .await?;
     super::ws_apply::park_resolved(store, parked)?;
     Ok(true)
 }
