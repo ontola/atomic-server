@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import toast from 'react-hot-toast';
-import { HostError, isViewKeyEvent } from '@tomic/plugin';
+import { HostError, isViewActiveEvent, isViewKeyEvent } from '@tomic/plugin';
 import {
   ConfirmationDialog,
   ConfirmationDialogTheme,
@@ -18,7 +18,7 @@ import { constructOpenURL } from '../../helpers/navigation';
 import { externalLink, openInNewTab } from '@helpers/extensions/externalLink';
 import { appLaunchInfo, appNoteRoute } from './appLaunchInfo';
 import { appPreferences } from './appPreferences';
-import { useStore } from '@tomic/react';
+import { PRESENCE_ACTIVITY_EVENT, useStore } from '@tomic/react';
 import type { Contacts } from './formContacts';
 import { formPlace, type FormPlace } from './formPlace';
 import { FilePickerDialog } from '@tomic/resource-ui/components/forms/FilePicker/FilePickerDialog';
@@ -71,6 +71,12 @@ export function forwardViewKey(
   frame: HTMLIFrameElement | null,
   message: unknown,
 ): boolean {
+  if (isViewActiveEvent(message)) {
+    window.dispatchEvent(new Event(PRESENCE_ACTIVITY_EVENT));
+
+    return true;
+  }
+
   if (!isViewKeyEvent(message)) return false;
 
   if (shouldForwardKey(message)) {
@@ -128,7 +134,8 @@ export function useHostUI({
     post: (reply: HostReply) => void,
     isActive?: () => boolean,
   ) => boolean;
-  /** Passes a key the frame did not handle to the host's shortcuts. */
+  /** Passes a key the frame did not handle to the host's shortcuts, and that
+   *  somebody is using the frame. */
   forwardKey: (message: unknown) => boolean;
   element: JSX.Element;
 } {
