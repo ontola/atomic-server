@@ -32,6 +32,19 @@ export async function fetchPlugin(
   });
 }
 
+/** How `CODE_CHANGED` in `plugin_schedule.rs` starts. */
+const REFUSED = 'The code of this plugin changed';
+
+/** What went wrong besides new code, which the page shows in its own way. */
+export function otherError(info: {
+  lastError: string | null;
+  codeChanged: boolean;
+}): string | null {
+  return info.codeChanged && info.lastError?.startsWith(REFUSED)
+    ? null
+    : info.lastError;
+}
+
 /** Schedule and secret panels handle errors as values, outside React's render path. */
 export async function requestPlugin<T>(
   store: Store,

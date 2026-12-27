@@ -189,7 +189,7 @@ import type {
   ClientDbQueryOpts,
   ClientDbQueryResult,
 } from './client-db.js';
-import type { StoreDatabase } from './client-db.native.js';
+import { nativeHostOf, type StoreDatabase } from './client-db.native.js';
 import {
   DrivePresenceManager,
   type LocalPresenceListener,
@@ -6405,7 +6405,10 @@ export class Store {
       !this.canFetch(subject) ||
       this.isUnhostedSubject(subject)
     ) {
-      if (!(await checkLocalBeforeFailure())) {
+      if (
+        !(await checkLocalBeforeFailure()) &&
+        !(await this.fetchThroughHost(subject))
+      ) {
         this.failResource(subject, this.missingLocalResource(subject));
       }
 
@@ -6628,6 +6631,20 @@ export class Store {
     return !!row && !row.jsonAd && !row.snapshot;
   }
 
+  /**
+   * A page with no server of its own (`noServer`) cannot fetch a web address,
+   * such as a class of someone's ontology: the host app does, and keeps it.
+   * Not part of a local read, which has to be able to say "not here".
+   */
+  private async fetchThroughHost(subject: string): Promise<Resource | null> {
+    if (!this.noServer || !/^https?:\/\//.test(subject)) return null;
+    const lookup = await nativeHostOf({
+      getClientDb: () => this.clientDb,
+    })?.fetchMissing(subject);
+
+    return lookup === 'found' ? this.fetchResourceFromClientDb(subject) : null;
+  }
+
   private missingLocalResource(subject: string): AtomicError {
     return this.canFetch(subject)
       ? new AtomicError(UNHOSTED_NOT_FOUND_MESSAGE, ErrorType.Transport)
@@ -6832,6 +6849,8 @@ export class Store {
       });
       if (stored) return stored as Resource<C>;
       if (local?.isReady()) return local as Resource<C>;
+      const brought = await this.fetchThroughHost(normalizedSubject);
+      if (brought) return brought as Resource<C>;
       throw this.missingLocalResource(normalizedSubject);
     }
 

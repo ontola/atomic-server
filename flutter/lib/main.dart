@@ -686,7 +686,7 @@ supportedLocales: appLocales,
                       ? null
                       : (
                           subject: _firstRun!.landing!,
-                          title: 'Welcome to Atomic'
+                          title: t('Welcome to Atomic')
                         ),
                   profile: (_) =>
                       SyncScreen(onDeviceDataRemoved: _deviceDataRemoved),

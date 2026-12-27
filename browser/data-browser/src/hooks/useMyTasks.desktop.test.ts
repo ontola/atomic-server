@@ -3,6 +3,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import {
   Agent,
+  canonicalizeScheme,
   collections,
   commits,
   core,
@@ -296,9 +297,12 @@ it('stays bounded for someone with 70 drives, and never sends the list to a reso
     expect(about(drive, 'query').length).toBeLessThanOrEqual(2);
   }
 
-  expect(
-    portal.mock.calls.filter(([url]) => String(url).includes('/drives/host')),
-  ).toEqual([]);
+  // The drive that is open may be looked up again in the meantime.
+  const lookedUp = portal.mock.calls
+    .map(([url]) => new URL(String(url)))
+    .filter(url => url.pathname.endsWith('/drives/host'))
+    .map(url => canonicalizeScheme(url.searchParams.get('drive')!));
+  expect(lookedUp.filter(drive => drive !== open)).toEqual([]);
 });
 
 /** Ticks off a task the way the list does: one edit, one save. */

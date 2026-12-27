@@ -1,3 +1,4 @@
+import 'account/client.dart' show AtomicNoAssistedRecovery;
 import 'error_snack.dart' show cleanError;
 import 'strings.dart';
 
@@ -17,6 +18,11 @@ String _shown(Translate t, String text) {
   final silent = RegExp(r'^(\S+) does not answer\.$').firstMatch(text);
   if (silent != null) {
     return t('{host} does not answer.', {'host': silent[1]});
+  }
+  const advice = AtomicNoAssistedRecovery.advice;
+  if (text.endsWith(' $advice')) {
+    final reason = text.substring(0, text.length - advice.length - 1);
+    return '${t(reason)} ${t(advice)}';
   }
   final colon = text.indexOf(': ');
   if (colon < 0) return text;
@@ -47,6 +53,9 @@ List<String> errorTexts(Translate t) => [
       t('Invalid account response'),
       t('This account has no backup yet.'),
       t('This account has an older backup the app cannot open.'),
+      t("This account's backup was made with a key that is no longer in use."),
+      t("This account's backup can't be opened in the app yet."),
+      t('Paste your Atomic secret, or open your identity once in the web app of your account and try again.'),
       t('Account backup belongs to another account'),
       t('Sign in again in the browser to unlock this device'),
       t('Your account could not unlock this backup'),
@@ -134,5 +143,17 @@ List<String> errorTexts(Translate t) => [
       t('No internet connection for voice input.'),
       t('The account could not transcribe that. Try again.'),
       t('Voice input failed.'),
+      t('The account is not available.'),
+      t('Voice input is not available. Allow the microphone in system settings.'),
+      t('No internet connection for speech recognition.'),
+      t('Microphone permission is needed.'),
+      t('Voice input is busy, try again.'),
+      t('OpenRouter failed'),
+      t('OpenRouter rejected the key'),
+      t('OpenRouter returned no transcript.'),
+      t('Web tools and search are unavailable for this answer.'),
+      t('Some tools are unavailable for this answer.'),
+      t('Something went wrong.'),
+      t('Stopped'),
       t('The welcome drive came back without a document to open'),
     ];

@@ -522,9 +522,14 @@ Website publication state: browser coverage verifies unchanged output after publ
 and reload, pending document edits, and pending changes after rollback. Unit tests
 compare page bytes and image hashes, including removed files and entry ordering.
 
-Website hosting not available: `WebsiteHosting.test.tsx` covers a drive without a
-server (no request at all) and a server without `ATOMIC_WEBSITE_ORIGIN`: no toast,
-and a plain line in place. A 503 still reports an error.
+Website publishing button: `WebsiteHosting.test.tsx` covers Publish (one click, then
+a dialog with the link), Online, Update, a draft that is still being rebuilt, a
+reader without write rights, the conflict refusal, unpublish and a history entry
+for a version the server dropped. For a drive without a server (no request until
+Publish is clicked) and a server without `ATOMIC_WEBSITE_ORIGIN` it checks the
+explanation, and that Cloud Server is offered only when the account service says
+`website_hosting: true`, with a price only when it names one. A 503 still reports
+an error. `accountProviders.test.ts` checks that both come from one request.
 
 Website error recovery: Chromium verifies an unreadable selected image emits the
 Store toast and console error, replaces the loading placeholder, disables publication,
@@ -544,57 +549,56 @@ publishes it, and checks decoded image dimensions and a separate HTTP asset as a
 anonymous visitor. A browser test optimizes a 6.55 MB JPEG without changing its
 source. The object-store adapter test checks blob storage, project isolation and
 publication gating; this is not a live S3 bucket test.
-Unit tests cover gallery/File-cell image packaging, unselected relationship
-exclusion, media limits, reference reload persistence and batch row save failures.
+Unit tests cover image packaging, document pictures, media limits, reference reload persistence and batch row save failures.
 
 Website publishing UX follow-up (2026-09-15): the Chromium publishing E2E now
-uses one-click Publish site / Update site, checks a single primary action and no
-manual status refresh control, and verifies a failed hosting request reaches the
+uses one-click Publish / Update and the link in the dialog, checks a single primary
+action and no manual status refresh control, and verifies a failed hosting request reaches the
 standard Store error pipeline (visible toast plus console error). Desktop/mobile
-screenshots exercise the preview-first layout. Existing document/export and
-Assistant design scenarios retain coverage behind the collapsed export controls.
+screenshots exercise the preview-first layout. The document and
+Assistant design scenarios publish the same way; the Assistant one reads the published
+files back and checks that private rows and fields are not in them. Versions are listed by date.
 
 Self-hosted website publication (2026-09-15): `atomic_lib` website tests cover
 bounded packages, unsafe paths, content identity, private upload, activation,
 stale revisions, rollback and unpublish. The Actix website HTTP test uses a real
 DB and signed requests to check private preview, anonymous refusal, customer
-hosts excluding API routes, and drive-root publication authority. The opt-in
-`website-publishing.spec.ts` ran on an isolated node with WEBSITE_HOSTING_E2E=1:
-Chromium completed private document -> release -> upload/review -> publish,
+hosts excluding API routes, and drive-root publication authority. `website-publishing.spec.ts`
+needs a server with `ATOMIC_WEBSITE_ORIGIN`: Chromium completed private document -> publish,
 an independent signed-out browser read, draft isolation, republish, rollback
 and unpublish (1 passed, 7.7s). No model API or cloud service is mocked into this
 publication path. `hostingClient.test.ts` checks trusted-origin signing, no key
 in the payload and conflict refusal without retry. SaaS deployment, production
 TLS/DNS, load testing and full-suite/CI validation remain outside these checks.
 
-Website composition and snapshot views: the focused website/FrameBridge set has
-16 passing tests, including invalid layout references and a host that refuses
-non-snapshot operations and foreign frames. `website.spec.ts` exercises a two-page
-Assistant-authored document/table site, real FrameBridge search, no-results state,
-navigation, source inline edits and frozen release persistence (2 passed, 19.2s).
-`website-export.spec.ts` takes WEBSITE_EXPORT_URL pointing at the actual extracted
-archive; navigation, search and mobile width pass with non-site requests blocked
-and Atomic stopped (1 passed, 807ms). It skips without that explicit fixture.
-The model is scripted. Third-party plugin loading, production build and public
-SaaS activation are not covered. Runtime assets regenerate via build/dev/start.
+Websites as HTML and CSS files (2026-12-26), vitest in `chunks/Website`:
+`buildWebsite.test.ts` builds from a real `Store` (rows, sorting, filtering, the
+500 row cap, documents, pictures, relative links, what is removed from html, svg
+and css, the problems, edit mode, and the changes that ask for a new build; the
+table query itself is mocked). `websiteSource.test.ts` covers changing one text in
+the source, `convertWebsite.test.ts` and `websiteModel.test.ts` the conversion of
+version 1, limits and the building mark, `websiteTools.test.ts` the Assistant's
+tools, `previewHtml.test.ts` and `websiteExport.test.ts` both renderers.
+`websiteWidth.test.ts` has made-up sizes: the check at 390 pixels has not run in a
+browser.
+`websiteCases.json` has small websites with their expected problems. `buildWebsite.test.ts`
+and `server/src/mcp/website_tests.rs` both read it, so the two checkers cannot drift apart
+on rules that need no live data. `website-errors.spec.ts`: a broken link as one line with
+Fix with AI and Publish off, and the building and stopped screens.
+`website-export.spec.ts` takes WEBSITE_EXPORT_URL pointing at the extracted
+archive of `website.spec.ts`, and skips without it.
 
-Inline website editing (2026-09-13): `websiteInlineEditing.test.ts` adds four
-passing boundary tests (12 website unit tests total): current selection, source
-rights/private ancestry, text type, changed source value and pending-save failure.
-The website Assistant E2E now uses the real shared `@tomic/edit-mode` controls,
-checks original-record writes, field clearing, reload and frozen release output.
-The model is scripted; rich-text inline editing and arbitrary plugin HTML are
-outside this coverage. Source stale-value detection is optimistic client-side.
+Editing a website on its page (2026-12-26): `websiteInlineEditing.test.ts` covers source
+rights/private ancestry, text type, changed source value and pending-save failure,
+`WebsiteFrame.test.tsx` the frame's sandbox. `website-editing.spec.ts` edits a text, a price
+and a document in Chromium and checks the row, a refused change after somebody else's edit,
+Escape, and that links do not navigate. `website-unhosted.spec.ts` edits at 390 pixels in a
+drive without a server, and what Publish says there. WebKit was walked through by hand
+(Playwright's Linux build), not in CI. Not covered: the Mac and iOS apps, a real screen
+reader, and writing with an input method (Chinese, Japanese).
 
-Website prototype (2026-09-12): `chunks/Website/renderWebsite.test.ts` has eight
-focused passing tests for rich-text escaping, rejected media/active links,
-path/CSS validation, portable HTML, grid output, deterministic hashes, inherited
-private permissions and pending-save refusal. `e2e/tests/website.spec.ts` has two
-passing Chromium cases (1 worker, 16.6s): document-to-website preview, release
-review/download, independent drafts and reload; actual Assistant tools with a
-scripted model, existing table binding, design updates and omitted private data.
-This is private authoring/static export coverage, not public SaaS publication or
-live-model quality. See `planning/assistant-websites.md` for limits.
+`renderWebsite.test.ts` covers rich-text escaping, rejected media and links,
+deterministic hashes, inherited private permissions and pending-save refusal.
 
 App runner production regression (2026-09-12): `plugins.spec.ts` exercises
 release publishing, manual preview/apply, missing-target refusal and manifest
@@ -2812,6 +2816,15 @@ selection now includes the sandbox; the updated container gate has not been run.
 
 ### Background sync and independent JS automations (2026-09-06)
 
+- `handlers/plugin_approval_test.rs`, over HTTP: a schedule or trigger runs only the
+  code and schemas it was turned on with, only an explicit approval of the code that
+  was shown approves newer ones (not other settings), one stored before approvals
+  keeps working; an approved sync finishes with its own release; outside requests need a release
+  the plugin uses, and status/confirm still work for an earlier one; an Installation
+  runs only its pinned release, a draft also unsaved code. `plugins/scheduler.rs`
+  covers a run waiting for an integration action, also after approval, `plugins/host_core.rs` that a
+  draft reads only its own drive and what is public, `CodeChanged.test.tsx` the
+  button on the plugin page. Not covered: that button in a browser test.
 - `plugins/triggers.rs`: transactional event backlog while no listener runs or a
   review is pending, preserving a waiting event when auto-execution is enabled,
   and subprocess termination/reopen before notification delivery. A run cut off
@@ -3582,6 +3595,19 @@ a subscription that ends when the permission does. `app-read-access.spec.ts` doe
 app in the browser. Not covered: a permission taken back in another tab, and an
 app whose Installation names an agent in a drive without a server.
 
+Which other servers an app or a draft plugin may contact: `appReads.test.ts` names one
+in every kind of request (subject, parent, class, property, through the own server),
+hosted and not, and checks that the question comes before any fetch, once per host, and
+not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
+also for host UI, and taking it back. `hostStore.test.ts` has the file import.
+`pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the
+person and as the assistant, where no dialog can be shown, and what is sent to the server.
+`plugin_approval_test.rs` holds a draft to that list in a run, a schedule, a trigger and
+automatic writes, also at an unattended run; `host_core.rs` its requests. `lib/src/client/helpers.rs`
+has the redirect rule, `app_background_test.rs` the hosts of a background run. Not covered:
+a redirect over a real connection, `FileImport` and a trigger with a question, and all of
+it in a browser.
+
 `viewPolicy.test.ts` covers host-selected scopes, inherited public/agent grants,
 deep packaged ancestry, bounded app writes, cycles and unavailable ancestors.
 `viewSession.test.ts` checks canonical resource/error replies. The actual packaged
@@ -3809,6 +3835,12 @@ Not covered in CI: the whole way in a browser (connect, create, open in the fram
 ## Agent shell in the desktop app
 
 `a_script_for_the_page_*` in `lib/src/host/shell.rs`: only as the node's own agent, the commits come back and are announced once and queued nowhere, the refusals, and nothing outside the drives the page names. `nodeShell.test.ts` (data-browser) checks the page side with a fake `invoke`, `desktopDrive.test.ts` which drives count as shown from this computer. `browser/lib/tests/shell.integration.test.ts` runs a page without a local database against a real server that already has the script's commits: shown, not sent again, undone. Not covered: the Tauri command `run_script` itself (CI only compiles the desktop app for a release) and the whole route in the app's WebView.
+
+## Websites over MCP (`website` in the `sh` tool)
+
+`server/src/mcp/website_tests.rs` runs the commands as scripts of a connection: made empty, updated from scratch files with a broken page and then a good one, a file by stdin, renamed, removed and read back; tables, columns, options, documents, pictures and somebody else's resource in a page; short refs written out; refused for a stranger, a reader, a read-only connection, a drive that is not hosted here and a public place; no way to publish; version 1 and a drive's own old terms. `server/src/mcp/website_check.rs` has the check itself, and that deeply nested HTML does not outlast the script's time.
+
+The check and the app's build (`buildWebsite.ts`, `cleanWebsite.ts`) are two implementations of the same rules. Both run the cases in `browser/data-browser/src/chunks/Website/websiteCases.json`. Not covered: that they agree on rules that need live data.
 
 ## Agent shell and the `sh` MCP tool (Rust)
 

@@ -207,6 +207,35 @@ pub fn is_trashed(store: &Db, resource: &Resource, drive: &str, deep: bool) -> b
     lookup.parent_in_trash(resource, &trash, deep)
 }
 
+/// Whether a resource, or anything around it, is in the Trash of the drive it
+/// is in now. Finds that drive by its parents: the `drive` stored on a
+/// resource stays behind when a folder around it moves to another drive.
+/// Reads each ancestor once, and only its stored row.
+pub fn is_in_trash(store: &Db, resource: &Resource) -> bool {
+    let mut seen = HashSet::from([pure(resource.get_subject().as_str())]);
+    let mut next = parent_of(resource);
+    let mut trash = None;
+    while let Some(subject) = next.take() {
+        if seen.len() > MAX_TRASH_DEPTH || !seen.insert(subject.clone()) {
+            break;
+        }
+        let Ok(above) = store.get_resource_shallow(&Subject::from(subject.as_str())) else {
+            break;
+        };
+        if above.has_class(urls::DRIVE) {
+            trash = Some(read_trash_folder(&above));
+            break;
+        }
+        next = parent_of(&above);
+    }
+    let trash = trash.unwrap_or_else(|| {
+        let drive = resource.get_drive()?;
+        peek_trash_folder(store, drive.as_str())
+    });
+    seen.remove(&pure(resource.get_subject().as_str()));
+    trash.is_some_and(|trash| seen.contains(&pure(&trash)))
+}
+
 /// [`is_trashed`] for a subject. A subject that cannot be read is not trashed.
 pub fn is_subject_trashed(store: &Db, subject: &str, drive: &str, deep: bool) -> bool {
     store

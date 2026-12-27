@@ -352,6 +352,8 @@ pub struct StoreHost {
     pub drive: String,
     pub for_agent: ForAgent,
     pub manifest: Option<super::manifest::Manifest>,
+    /// The origins the person allowed for this plugin, when they were asked.
+    pub contacts: Option<Vec<String>>,
 }
 
 /// The deadline of a run that has no host to wait for.
@@ -406,6 +408,7 @@ impl StoreHost {
             drive: drive.into(),
             for_agent,
             manifest,
+            contacts: None,
         };
         host.validate_binding().await?;
         Ok(host)
@@ -439,6 +442,7 @@ impl StoreHost {
             self.manifest.clone().map(std::sync::Arc::new),
         )
         .await
+        .map(|core| core.only_contacting(self.contacts.clone()))
     }
 }
 
@@ -625,6 +629,7 @@ mod tests {
             plugin: fixture.plugin,
             for_agent: ForAgent::AgentSubject(author.into()),
             manifest: None,
+            contacts: None,
         };
         assert!(host
             .abi(

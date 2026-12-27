@@ -358,8 +358,14 @@ mod tests {
             .await
             .unwrap()
             .is_none());
-        db.website_activate(&id, state.revision, Some(package.id().unwrap()), "owner")
-            .unwrap();
+        db.website_activate(
+            &id,
+            state.revision,
+            Some(package.id().unwrap()),
+            "owner",
+            "Site",
+        )
+        .unwrap();
         assert_eq!(
             db.website_public_asset(&id, None, &path)
                 .await
@@ -376,7 +382,8 @@ mod tests {
         .unwrap();
         assert!(!manifest.contains("optimized image bytes"));
         let revision = db.website_state(&id).unwrap().unwrap().revision;
-        db.website_activate(&id, revision, None, "owner").unwrap();
+        db.website_activate(&id, revision, None, "owner", "Site")
+            .unwrap();
         assert!(db
             .website_public_asset(&id, None, &path)
             .await

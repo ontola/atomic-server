@@ -2963,6 +2963,26 @@ impl Db {
             .unwrap_or(false)
     }
 
+    /// An error for a subject that only another server could answer, which
+    /// [`Storelike::get_resource`] would fetch from there.
+    fn require_held(&self, subject: &Subject) -> AtomicResult<()> {
+        if self.hosts_subject(subject) || self.has_stored_resource(subject) {
+            return Ok(());
+        }
+        Err(AtomicError::not_found(format!(
+            "{} is not here, and is not fetched from another server.",
+            subject.as_str()
+        )))
+    }
+
+    /// [`Storelike::get_resource`] for a client's own database, where a miss
+    /// says "not on this device". It never contacts another server: whoever
+    /// asks decides that, because the person may have to allow it first.
+    pub async fn get_held_resource(&self, subject: &Subject) -> AtomicResult<Resource> {
+        self.require_held(subject)?;
+        self.get_resource(subject).await
+    }
+
     /// Resolves a subject for a client request (HTTP handlers). Never makes the
     /// server fetch another host on a caller's behalf: an external subject is
     /// answered from the local store or refused.
@@ -2972,15 +2992,7 @@ impl Db {
         origin: &str,
         for_agent: &ForAgent,
     ) -> AtomicResult<ResourceResponse> {
-        if !subject.is_local()
-            && !self.is_own_authority(subject.as_str())
-            && !self.has_stored_resource(subject)
-        {
-            return Err(AtomicError::not_found(format!(
-                "{} is not hosted here. This server does not fetch external resources for requests.",
-                subject.as_str()
-            )));
-        }
+        self.require_held(subject)?;
 
         if subject.is_blob_did() {
             if let Some(hash) = subject.blob_hash_hex() {

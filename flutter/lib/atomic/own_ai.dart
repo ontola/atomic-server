@@ -328,12 +328,12 @@ class OwnKeyUsage {
   const OwnKeyUsage({required this.used, this.thisMonth, this.left});
 
   /// One line for a settings row, such as "\$1.20 this month · \$8.80 left".
-  String get line => [
+  String line(shared.Translate t) => [
         if (thisMonth != null)
-          '${_dollars(thisMonth!)} this month'
+          t('{amount} this month', {'amount': _dollars(thisMonth!)})
         else
-          '${_dollars(used)} used',
-        if (left != null) '${_dollars(left!)} left',
+          t('{amount} used', {'amount': _dollars(used)}),
+        if (left != null) t('{amount} left', {'amount': _dollars(left!)}),
       ].join(' · ');
 
   static String _dollars(double value) => '\$${value.toStringAsFixed(2)}';
