@@ -5,11 +5,15 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { shortenSubject, Store, StoreContext } from '@tomic/react';
 
-const app = vi.hoisted(() => ({ source: '' }));
+const app = vi.hoisted(() => ({ source: '', keep: undefined as unknown }));
 
 vi.mock('@tomic/lib', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/lib')>()),
   describeApp: async () => ({ source: app.source }),
+  createApp: async (_: unknown, __: unknown, beforeGrant: unknown) => {
+    app.keep = beforeGrant;
+    throw new Error('Not made');
+  },
   updateApp: async (_: unknown, __: unknown, to: { source: string }) => {
     app.source = to.source;
 
@@ -45,8 +49,11 @@ const { useAtomicMCPTools, TOOL_NAMES } = await import('./useAtomicTools');
 const RUNNING = `atomic:Ac35fsM6${'x'.repeat(78)}`;
 const DONE = `atomic:Bd46gtN7${'y'.repeat(78)}`;
 
-/** Calls update_app as the model does. */
-async function update(input: object): Promise<{ error?: string }> {
+/** Calls a tool that writes as the model does. */
+async function call(
+  name: 'UPDATE_APP' | 'CREATE_APP',
+  input: object,
+): Promise<{ error?: string }> {
   const store = new Store({ connect: false });
   const { result } = renderHook(
     () => useAtomicMCPTools({ editModel: { id: 'm', provider: 'p' } as never }),
@@ -56,15 +63,15 @@ async function update(input: object): Promise<{ error?: string }> {
       ),
     },
   );
-  const tool = result.current.tools.write[TOOL_NAMES.UPDATE_APP] as unknown as {
+  const tool = result.current.tools.write[TOOL_NAMES[name]] as unknown as {
     execute: (input: unknown, options: unknown) => Promise<{ error?: string }>;
   };
 
-  return tool.execute(
-    { app: 'atomic:app', ...input },
-    { toolCallId: 't', messages: [] },
-  );
+  return tool.execute(input, { toolCallId: 't', messages: [] });
 }
+
+const update = (input: object) =>
+  call('UPDATE_APP', { app: 'atomic:app', ...input });
 
 beforeEach(() => {
   app.source = '';
@@ -98,4 +105,14 @@ it('repairs code that was stored with refs, whichever way it is edited', async (
   await update({ edits: [{ old: 'go(1)', new: 'go(2)' }] });
 
   expect(app.source).toBe(`const now = ["${RUNNING}"]; go(2);`);
+});
+
+it('keeps the key of a new app from before the app names it', async () => {
+  const { error } = await call('CREATE_APP', {
+    name: 'Habits',
+    rowNameSingular: 'Habit',
+    rowNamePlural: 'Habits',
+  });
+  expect(error).toContain('Not made');
+  expect(app.keep).toBeTypeOf('function');
 });

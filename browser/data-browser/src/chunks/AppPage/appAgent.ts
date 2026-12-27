@@ -8,13 +8,16 @@ import {
   type Store,
 } from '@tomic/react';
 import { noServerHost } from './noServer';
-import { handOverAppKey as handOverServerAppKey } from './appKeyHandover';
+import {
+  handOverAppKey as handOverServerAppKey,
+  issueKeptAppKey,
+} from './appKeyHandover';
 import { appDelivered, giveFirstAppKey } from './missingAppKey';
 
 /** Device-only apps keep their key in the host; server apps retain a retryable handover. */
 export async function handOverAppKey(
   store: Store,
-  options: { drive: string; app: string; secret: string },
+  options: { drive: string; app: string; secret: string; agent?: string },
 ): Promise<void> {
   if (store.noServer) {
     await noServerHost(store).setAppAgent(
@@ -56,12 +59,12 @@ export async function finishNewApp(
     store.requireOnlineWrites ||
     !(await mayWrite(store, drive))
   ) {
-    const { secret } = await created.deliver();
+    const key = await issueKeptAppKey(store, drive, created.deliver);
 
     // The app remains usable when handing its identity to the node fails: that
     // stays encrypted here and resumes when the node is reachable.
     try {
-      await handOverAppKey(store, { drive, app, secret });
+      await handOverAppKey(store, { drive, app, ...key });
     } catch (error) {
       store.notifyError(error);
     }

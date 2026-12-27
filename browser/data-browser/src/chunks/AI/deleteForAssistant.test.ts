@@ -216,6 +216,19 @@ describe('what the assistant deletes', () => {
     expect(questions).toHaveLength(1);
   });
 
+  it('asks before it deletes for good what it made', async () => {
+    answers('no');
+    const page = await add('Kladje');
+    made.add(page);
+
+    expect(await run([page])).toContain('now in the Trash');
+    expect(questions).toEqual([]);
+    // The person may have written in it since.
+    expect(await run([page])).toContain('said no');
+    expect(questions).toMatchObject([{ count: 1, forGood: 1 }]);
+    expect(store.isDestroyed(page)).toBe(false);
+  });
+
   it('deletes nothing where nobody can answer, or once it was stopped', async () => {
     const row = await add('Ma');
     expect(await run([row])).toMatch(/^Nothing was deleted: nobody is here/);

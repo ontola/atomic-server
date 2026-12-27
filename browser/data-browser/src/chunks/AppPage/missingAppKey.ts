@@ -11,6 +11,8 @@ import {
   appKeyState,
   appKeyWork,
   handOverAppKey,
+  hasPendingAppKey,
+  issueKeptAppKey,
   retryPendingAppKeys,
   trackAppKeyWork,
 } from './appKeyHandover';
@@ -22,6 +24,54 @@ interface AppRef {
 
 const CHECKS = 30;
 const CHECK_EVERY = 500;
+
+/**
+ * How a server says that it holds no key for an app. There is no code for it,
+ * only this text, which its tests check (`an_app_with_no_key_is_told_so` and
+ * `an_app_whose_key_is_not_on_this_node_does_not_run`).
+ */
+const NO_KEY = 'This app has no key of its own';
+/** The same, for an app whose rights already name an identity. */
+const KEY_NOT_HERE = 'holds no key';
+
+/**
+ * After a refused write by an app: does what this device can so that the
+ * server holds the app's key. Resolves to whether it does, and the write can go
+ * again. Any other refusal is left alone.
+ */
+export async function recoverAppKey(
+  store: Store,
+  ref: AppRef,
+  refusal: unknown,
+): Promise<boolean> {
+  const message = refusal instanceof Error ? refusal.message : '';
+  if (message.includes(KEY_NOT_HERE)) return resumeAppKey(store, ref);
+
+  return message.includes(NO_KEY) && giveMissingAppKey(store, ref);
+}
+
+/**
+ * Delivers the key this device made for the app, when a reload came between
+ * its rights and the server having it. Never makes a key and takes no rights
+ * back: without one of its own here, the key may be on another node, where the
+ * app writes with it.
+ */
+function resumeAppKey(store: Store, ref: AppRef): Promise<boolean> {
+  return (
+    appKeyWork(store, ref) ?? trackAppKeyWork(store, ref, resume(store, ref))
+  );
+}
+
+async function resume(store: Store, ref: AppRef): Promise<boolean> {
+  if (!(await hasPendingAppKey(store, ref)))
+    // Another tab or device may have delivered it meanwhile.
+    return (await appKeyState(store, ref))?.state === 'active';
+
+  // It is sent once this page is in sync, which it may not be just after a load.
+  return !!(await settledKey(store, ref, () =>
+    retryPendingAppKeys(store, ref),
+  ));
+}
 
 /**
  * Gives an app a key when the server that hosts its drive holds none. That is
@@ -49,8 +99,9 @@ export function giveMissingAppKey(store: Store, ref: AppRef): Promise<boolean> {
 /**
  * Gives an app made by `createLocalFirstApp` its key while it is open already.
  * Rejects with the reason when the server refuses the app. When it is cut off
- * (the page closes, the connection drops) the app is as one whose key is gone:
- * its next write gives it one, see {@link giveMissingAppKey}.
+ * (the page closes, the connection drops) the app gets its key later: the same
+ * one when the app names it already, and else a new one at its next write, see
+ * {@link recoverAppKey}.
  */
 export function giveFirstAppKey(
   store: Store,
@@ -62,7 +113,9 @@ export function giveFirstAppKey(
   return trackAppKeyWork(
     store,
     ref,
-    created.deliver().then(key => settle(store, ref, { ...key, previous: [] })),
+    issueKeptAppKey(store, drive, created.deliver).then(key =>
+      settle(store, ref, { ...key, previous: [] }),
+    ),
   );
 }
 
@@ -108,7 +161,9 @@ async function give(store: Store, ref: AppRef): Promise<boolean> {
   const resumed = await appKeyState(store, ref);
   if (resumed?.state !== 'missing') return resumed?.state === 'active';
 
-  const key = await reissueAppKey(store, ref);
+  const key = await issueKeptAppKey(store, ref.drive, beforeGrant =>
+    reissueAppKey(store, ref, beforeGrant),
+  );
 
   return key ? await settle(store, ref, key) : false;
 }
@@ -123,6 +178,7 @@ async function settle(
   const taken = await handOverAppKey(store, {
     ...ref,
     secret: key.secret,
+    agent: key.agent,
   }).catch(() => false);
   const holder = taken ? key.agent : await settledKey(store, ref);
   if (!holder) return false;
@@ -138,9 +194,11 @@ async function settle(
 async function settledKey(
   store: Store,
   ref: AppRef,
+  beforeCheck?: () => Promise<unknown>,
 ): Promise<string | undefined> {
   for (let check = 0; check < CHECKS; check++) {
     if (check) await new Promise(resolve => setTimeout(resolve, CHECK_EVERY));
+    await beforeCheck?.().catch(() => undefined);
     const now = await appKeyState(store, ref).catch(() => undefined);
     if (now?.state === 'active') return now.agent;
     if (now?.state === 'revoked') return undefined;
