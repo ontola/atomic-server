@@ -180,14 +180,17 @@ impl Db {
     /// since when it is quiet: the last request or the last bytes.
     #[cfg(feature = "iroh")]
     pub(crate) fn waits_for_blobs_since(&self, drive: &str) -> Option<Instant> {
+        let key = drive_key(self, drive);
+        let is_it = |other: &str| other == drive || drive_key(self, other) == key;
         self.wanted(|wanted| {
             let last = wanted
                 .asked
                 .values()
-                .filter(|asked| asked.drive == drive && wanted.counts(asked))
+                .filter(|asked| is_it(&asked.drive) && wanted.counts(asked))
                 .map(|asked| asked.at)
                 .max()?;
-            Some(wanted.heard.get(drive).map_or(last, |at| last.max(*at)))
+            let heard = wanted.heard.iter().filter(|(drive, _)| is_it(drive));
+            Some(heard.fold(last, |last, (_, at)| last.max(*at)))
         })
     }
 
@@ -629,5 +632,16 @@ mod tests {
         assert!(wanted.queues.is_empty());
         assert_eq!(wanted.take(&hash(2)).unwrap().drive, "busy");
         assert_eq!(wanted.take(&hash(4)).unwrap().drive, "new");
+    }
+
+    #[cfg(feature = "iroh")]
+    #[tokio::test]
+    async fn a_drive_is_waited_for_whatever_way_it_is_written() {
+        let db = Db::init_redb(None).await.unwrap();
+        db.note_pending_blob_request(hash(1), "did:ad:somedrive".into());
+        for drive in ["did:ad:somedrive", "atomic:somedrive"] {
+            assert!(db.waits_for_blobs_since(drive).is_some(), "{drive}");
+        }
+        assert!(db.waits_for_blobs_since("atomic:other").is_none());
     }
 }

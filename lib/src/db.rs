@@ -8,6 +8,7 @@ pub mod app_agent;
 pub mod app_errors;
 pub mod blob_backend;
 pub mod blob_gc;
+mod blob_refs;
 pub mod bring_along;
 mod canonical_scheme;
 mod chat_migration;
@@ -588,6 +589,8 @@ pub struct Db {
     /// is refused. Node-wide rather than per connection, so it works the same
     /// over WebSocket and Iroh.
     pub(crate) wanted_blobs: Arc<std::sync::Mutex<crate::sync::wanted_blobs::WantedBlobs>>,
+    /// Sizes of blobs, so storage figures ask the backend for each only once.
+    blob_sizes: Arc<std::sync::Mutex<blob_refs::BlobSizes>>,
     /// How often the full-decode vs propvals-only fetch paths ran. Shared
     /// across clones; used by tests to pin query-path cost to call counts
     /// rather than wall clock (snapshots in a fresh store are too small
@@ -747,6 +750,7 @@ impl Db {
             sync_policy: default_sync_policy(),
             envelope_retention: Arc::new(RwLock::new(Default::default())),
             wanted_blobs: Default::default(),
+            blob_sizes: Default::default(),
             fetch_counters: default_fetch_counters(),
             lenses: Default::default(),
             pending_lenses: Default::default(),
@@ -2565,11 +2569,7 @@ impl Db {
                     loro_bytes: 0,
                 },
             );
-            let ds: crate::Subject = drive_subject.as_str().into();
-            // The drive root resource itself is part of the drive;
-            // collect_drive_subjects only walks its children.
-            subject_to_drive.insert(ds.pure_id(), drive_subject.clone());
-            for subject in crate::sync::engine::collect_drive_subjects(self, &ds).await {
+            for subject in self.drive_subjects_for_usage(drive_subject).await {
                 subject_to_drive.insert(subject, drive_subject.clone());
             }
         }
@@ -2579,9 +2579,7 @@ impl Db {
         // drive makes this O(store) rather than O(drive) — measured at ~4s for a
         // 43-resource drive on a multi-GB store, and it is paid on every Sync
         // page load.
-        let mut seen_blobs: HashSet<(&str, [u8; 32])> = HashSet::new();
-        // Share metadata lookups, not quota attribution, across drives.
-        let mut blob_sizes: HashMap<[u8; 32], Option<u64>> = HashMap::new();
+        let mut blobs: HashMap<&str, HashSet<[u8; 32]>> = HashMap::new();
 
         for (subject, drive) in &subject_to_drive {
             let Some(row) = usage.get_mut(drive) else {
@@ -2592,54 +2590,45 @@ impl Db {
                 row.loro_bytes += snapshot.len() as u64;
             }
 
-            // Propvals only — the materialized state carries `blob`, and a Loro
+            // Propvals only — the materialized state names the blobs, and a Loro
             // decode per resource would put the cost right back.
             let Ok(propvals) = self.get_propvals(subject) else {
                 continue;
             };
 
             row.resource_count += 1;
+            blobs
+                .entry(drive)
+                .or_default()
+                .extend(blob_refs::named_blobs(&propvals));
+        }
 
-            let Some(blob_val) = propvals.get(urls::BLOB) else {
-                continue;
-            };
-            let Some(hash) = crate::Subject::from_raw(&blob_val.to_string(), None).blob_hash()
-            else {
-                continue;
-            };
-            if !seen_blobs.insert((drive.as_str(), hash)) {
-                continue;
-            }
-            let size = match blob_sizes.get(&hash) {
-                Some(size) => *size,
-                None => {
-                    let size = self.blob_size_for_usage(&hash).await;
-                    blob_sizes.insert(hash, size);
-                    size
-                }
-            };
-            if let Some(size) = size {
-                row.blob_bytes += size;
+        // Share metadata lookups, not quota attribution, across drives.
+        let all: HashSet<[u8; 32]> = blobs.values().flatten().copied().collect();
+        let sizes = self.sizes_of_blobs(all).await;
+        for (drive, blobs) in blobs {
+            if let Some(row) = usage.get_mut(drive) {
+                row.blob_bytes = blobs.iter().filter_map(|hash| sizes.get(hash)).sum();
             }
         }
 
         Ok(usage.into_values().collect())
     }
 
-    /// A blob's size for usage accounting. A blob whose size cannot be read
-    /// (object storage answering 403 to one HEAD) counts as unknown instead of
-    /// failing the whole usage report; the error is logged so it is still seen.
-    async fn blob_size_for_usage(&self, hash: &[u8; 32]) -> Option<u64> {
-        match self.blob_size(hash).await {
-            Ok(size) => size,
-            Err(e) => {
-                tracing::error!(
-                    blob = %hex::encode(hash),
-                    "Could not read blob size for drive usage, not counting it: {e}"
-                );
-                None
+    /// The resources of a drive (`pure_id`s, the drive itself included), with
+    /// those that only say so themselves: they name the drive, and going up
+    /// from them ends at a resource without a parent or one that is not here.
+    async fn drive_subjects_for_usage(&self, drive_subject: &str) -> HashSet<String> {
+        use crate::sync::engine;
+
+        let drive: Subject = drive_subject.into();
+        let mut subjects = engine::collect_drive_subjects(self, &drive).await;
+        for subject in engine::subjects_stamped_with(self, &drive).await {
+            if !subjects.contains(&subject) && engine::is_outside_every_drive(self, &subject) {
+                subjects.insert(subject);
             }
         }
+        subjects
     }
 
     /// Per-resource storage of one drive: Loro snapshot bytes (history) and the
@@ -2649,10 +2638,8 @@ impl Db {
         &self,
         drive_subject: &str,
     ) -> AtomicResult<Vec<ResourceUsage>> {
-        use std::collections::HashSet;
-
-        let ds: crate::Subject = drive_subject.into();
-        let mut subjects: Vec<String> = crate::sync::engine::collect_drive_subjects(self, &ds)
+        let mut subjects: Vec<String> = self
+            .drive_subjects_for_usage(drive_subject)
             .await
             .into_iter()
             .collect();
@@ -2670,29 +2657,29 @@ impl Db {
                 .map(|s| s.len() as u64)
                 .unwrap_or(0);
 
-            let mut blob_bytes = 0;
-            if let Some(blob_val) = propvals.get(urls::BLOB) {
-                if let Some(hash) =
-                    crate::Subject::from_raw(&blob_val.to_string(), None).blob_hash()
-                {
-                    if seen_blobs.insert(hash) {
-                        blob_bytes = self.blob_size_for_usage(&hash).await.unwrap_or(0);
-                    }
-                }
-            }
+            let mut blobs = blob_refs::named_blobs(&propvals);
+            blobs.retain(|hash| seen_blobs.insert(*hash));
 
             let text = |prop: &str| propvals.get(prop).map(|v| v.to_string());
-            rows.push(ResourceUsage {
+            let row = ResourceUsage {
                 name: text(urls::NAME).or_else(|| text(urls::FILENAME)),
                 parent: text(urls::PARENT),
                 is_a: text(urls::IS_A).and_then(|c| c.split(',').next().map(str::to_string)),
                 subject,
                 loro_bytes,
-                blob_bytes,
-            });
+                blob_bytes: 0,
+            };
+            rows.push((row, blobs));
         }
 
-        Ok(rows)
+        let sizes = self.sizes_of_blobs(seen_blobs).await;
+        Ok(rows
+            .into_iter()
+            .map(|(mut row, blobs)| {
+                row.blob_bytes = blobs.iter().filter_map(|hash| sizes.get(hash)).sum();
+                row
+            })
+            .collect())
     }
 
     /// Get children of a resource, optionally filtered by class.

@@ -113,9 +113,6 @@ history only.
 5. Files in chunks sync chunk by chunk since 27 Dec 2026: whoever receives the
    File asks for each chunk by its own hash (`lib/src/sync/wanted_blobs.rs`,
    "Blobs" in `docs/src/websockets.md`). Left:
-   - A drive's storage use counts a file in chunks as nothing, because only the
-     size of `blob` is read (`per_drive_usage` and `drive_usage_breakdown` in
-     `lib/src/db.rs`).
    - The app shows nothing when a synced drive still lacks bytes of files.
      `ReplicateOutcome::files_missing` knows it; `/replicate-drive` says it in
      its text, which the app does not read.
