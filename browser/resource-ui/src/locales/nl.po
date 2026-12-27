@@ -112,6 +112,7 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -280,6 +281,7 @@ msgstr "Verwijderen"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
@@ -4985,6 +4987,7 @@ msgstr "Cloud Server"
 msgid "Working…"
 msgstr "Bezig…"
 
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Back up now"
 msgstr "Nu een back-up maken"
@@ -5596,6 +5599,7 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "Kan bestand niet voorbereiden. Selecteer het opnieuw om het nogmaals te proberen."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -7572,6 +7576,7 @@ msgstr "<0/> Link kopiëren"
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
@@ -10168,7 +10173,9 @@ msgstr "Alles doorzoeken"
 msgid "Nothing backed up to {0} yet"
 msgstr "Nog geen back-up gemaakt naar {0}"
 
+#. 0: ago
 #. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Back-up gemaakt {0}"
@@ -19167,3 +19174,124 @@ msgstr "Node-ID van dit apparaat"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID of the server"
 msgstr "Node-ID van de server"
+
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Backup folder"
+msgstr "Back-upmap"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive is not on this computer."
+msgstr "Deze drive staat niet op deze computer."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive belongs to a web address and cannot be backed up."
+msgstr "Deze drive hoort bij een webadres. Daar kan geen back-up van worden gemaakt."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Its server could not be reached, so the newest changes may be missing."
+msgstr "De server van deze drive was niet bereikbaar. De nieuwste wijzigingen kunnen ontbreken."
+
+#. 0: problem.count; 1: problem.names.join(', ')
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "{0} files could not be found, such as: {1}"
+msgstr "{0} bestanden zijn niet gevonden, zoals: {1}"
+
+#. 0: problem.names.join(', ')
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Files that could not be found: {0}"
+msgstr "Bestanden die niet zijn gevonden: {0}"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive is too large to back up."
+msgstr "Deze drive is te groot voor een back-up."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Part of the backup could not be read."
+msgstr "Een deel van de back-up kon niet worden gelezen."
+
+#. 0: problem.detail
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "The backup failed: {0}"
+msgstr "De back-up is mislukt: {0}"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Not backed up yet"
+msgstr "Nog geen back-up gemaakt"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "These drives are back on this computer:"
+msgstr "Deze drives staan weer op deze computer:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "There is no Atomic backup in this folder."
+msgstr "Er staat geen back-up van Atomic in deze map."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Choose the drives to restore. Changes you made since the backup are kept."
+msgstr "Kies welke drives je wilt terugzetten. Wijzigingen van na de back-up blijven behouden."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Another app or computer is using this folder."
+msgstr "Een andere app of computer gebruikt deze map."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Sign in to back up your drives, or to restore a backup."
+msgstr "Log in om een back-up van je drives te maken of een back-up terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Restoring"
+msgstr "Terugzetten:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Backing up"
+msgstr "Back-up maken:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Folder: <0/>"
+msgstr "Map: <0/>"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> This folder is not available now. The backup continues when it is back."
+msgstr "<0/> Deze map is nu niet beschikbaar. De back-up gaat verder zodra de map er weer is."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Change folder"
+msgstr "Andere map kiezen"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Choose folder"
+msgstr "Map kiezen"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Stop backing up"
+msgstr "Stoppen met back-ups"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Restore from a folder"
+msgstr "Terugzetten uit een map"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made with another secret. Sign in with that secret to restore it."
+msgstr "Deze back-up is gemaakt met een andere secret. Log in met die secret om hem terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that were backed up with another secret."
+msgstr "In deze map staan ook drives die met een andere secret zijn opgeslagen."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Keep an encrypted copy of your drives in a folder, for example on an external disk. Only your secret opens it, so keep that secret somewhere else."
+msgstr "Bewaar een versleutelde kopie van je drives in een map, bijvoorbeeld op een externe schijf. Alleen je secret opent die kopie, dus bewaar je secret ergens anders."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Unknown drive"
+msgstr "Onbekende drive"
+
+#. 0: ' '; 1: elsewhere.map((drive, i) => ( <React.Fragment key={drive.subject}> {i > 0 && ', '} <DriveName drive={drive} /> </React.Fragment> ))
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> Not on this computer, so not in the backup:{0} {1}"
+msgstr "<0/> Niet op deze computer en dus niet in de back-up:{0} {1}"
+
+#. 0: ago
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Last change {0}"
+msgstr "Laatste wijziging {0}"

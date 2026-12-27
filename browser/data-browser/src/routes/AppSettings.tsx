@@ -15,7 +15,9 @@ import { appRoute } from './RootRoutes';
 import { IntegrationSettings } from '@components/Settings/IntegrationSettings';
 import AISettings from '@components/AI/AISettings';
 import { VirtualDriveSettings } from '@components/Settings/VirtualDriveSettings';
+import { FolderBackupSettings } from '@components/Settings/FolderBackupSettings';
 import { NotificationSettings } from '@components/Settings/NotificationSettings';
+import { isFolderBackupAvailable } from '../helpers/folderBackup';
 import { isVirtualDriveAvailable } from '../helpers/virtualDrive';
 import { useLocale } from '@components/LocaleContext';
 import { SUPPORTED_LOCALES } from '@helpers/preloadLocale';
@@ -342,6 +344,18 @@ const AppSettings: React.FunctionComponent = () => {
                 <NotificationSettings />
               </SettingsSection>
             )}
+            {showSettingsSection('folderBackup') &&
+              isFolderBackupAvailable() && (
+                <SettingsSection
+                  label='Backup folder'
+                  id='backup-folder'
+                  childSearchKeywords={
+                    /* @wc-ignore */ 'back up restore offline external disk usb encrypted copy reservekopie terugzetten herstellen schijf map'
+                  }
+                >
+                  <FolderBackupSettings />
+                </SettingsSection>
+              )}
             {showSettingsSection('virtualDrive') &&
               isVirtualDriveAvailable() && (
                 <SettingsSection label='Virtual drive' id='virtual-drive'>
