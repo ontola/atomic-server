@@ -18,7 +18,11 @@ const ME = 'did:ad:agent:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 type Records = Record<string, Record<string, unknown>>;
 
 /** A store over plain records: `set` and `save` edit them in place. */
-function fakeStore(records: Records, person: string | undefined = ME) {
+function fakeStore(
+  records: Records,
+  person: string | undefined = ME,
+  loadRights: (subject: string) => void = () => undefined,
+) {
   const saved: string[] = [];
   /** What the next saves fail with. */
   const refusals: Error[] = [];
@@ -40,7 +44,6 @@ function fakeStore(records: Records, person: string | undefined = ME) {
     getAgent: () => (person ? { subject: person } : undefined),
     getServerUrl: () => 'https://node.test',
     isUnhostedDrive: () => false,
-    wasReadFromServer: () => true,
     getResource: async (subject: string) => {
       const props = (records[subject] ??= {});
 
@@ -54,6 +57,7 @@ function fakeStore(records: Records, person: string | undefined = ME) {
           classes.every(c =>
             (props[core.properties.isA] as string[] | undefined)?.includes(c),
           ),
+        loadRights: async () => loadRights(subject),
         canWrite: async (agent: string) => [
           canWrite(subject, agent),
           undefined,
@@ -109,13 +113,9 @@ describe('grantAppTable', () => {
       [DRIVE]: { [core.properties.write]: [ME] },
       'did:ad:table': { [core.properties.parent]: DRIVE },
     };
-    const { store } = fakeStore(records);
-    store.wasReadFromServer = () => false;
-    store.fetchResourceFromServer = (async (subject: string) => {
-      records[subject][core.properties.write] = [ME];
-
-      return store.getResource(subject);
-    }) as Store['fetchResourceFromServer'];
+    const { store } = fakeStore(records, ME, subject => {
+      records[subject][core.properties.write] ??= [ME];
+    });
     await grantAppTable(store, {
       drive: DRIVE,
       app: APP,

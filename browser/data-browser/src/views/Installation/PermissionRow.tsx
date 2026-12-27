@@ -27,6 +27,8 @@ export const PermissionRow = ({
   const isWrite = writes.includes(pluginAgent);
 
   const changeRead = async (checked: boolean) => {
+    await resource.loadRights();
+
     if (checked) {
       resource.push(core.properties.read, [pluginAgent], true);
     } else {
@@ -48,6 +50,8 @@ export const PermissionRow = ({
   };
 
   const changeWrite = async (checked: boolean) => {
+    await resource.loadRights();
+
     if (checked) {
       if (!isRead) {
         resource.push(core.properties.read, [pluginAgent], true);
