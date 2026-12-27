@@ -20,7 +20,14 @@ import {
   useTypingPresence,
   unknownSubject,
 } from '@tomic/react';
-import { memo, useRef, useState, useEffect, useLayoutEffect } from 'react';
+import {
+  memo,
+  useRef,
+  useState,
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+} from 'react';
 import {
   appendToChatLog,
   deleteLogEntry,
@@ -146,6 +153,31 @@ interface Draft {
 
 /** Unsent messages by {@link ChatViewProps.draftKey}. */
 const drafts = new Map<string, Draft>();
+
+/** Adds to the composer on screen, by draft key. */
+const openComposers = new Map<string, (text: string) => void>();
+
+/** Puts `text` behind what is already typed under `draftKey`, whether or not
+ *  that composer is on screen. */
+export function addToDraft(draftKey: string, text: string): void {
+  const openComposer = openComposers.get(draftKey);
+
+  if (openComposer) {
+    openComposer(text);
+
+    return;
+  }
+
+  const draft = drafts.get(draftKey);
+  drafts.set(draftKey, {
+    mentions: [],
+    ...draft,
+    text: appendParagraph(draft?.text, text),
+  });
+}
+
+const appendParagraph = (before: string | undefined, text: string) =>
+  before?.trim() ? `${before.trimEnd()}\n\n${text}` : text;
 
 /**
  * Presentational chat: message list, reply state and composer. Data comes in
@@ -322,6 +354,21 @@ export function ChatView({
       inputRef.current?.setSelectionRange(at, at);
     });
   };
+
+  const addText = useEffectEvent((added: string) => {
+    const text = appendParagraph(newMessageVal, added);
+    replaceText(text, text.length);
+  });
+
+  useEffect(() => {
+    if (draftKey === undefined) return;
+    const add = (text: string) => addText(text);
+    openComposers.set(draftKey, add);
+
+    return () => {
+      if (openComposers.get(draftKey) === add) openComposers.delete(draftKey);
+    };
+  }, [draftKey]);
 
   const cancelAssign = () => {
     if (!assignCommand) return;

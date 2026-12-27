@@ -544,6 +544,11 @@ const AISidebar: React.FC = () => {
   useEffect(() => {
     // Avoid re-adding the same subject after the user removes or changes the
     // auto-inserted context item.
+    const isAttached = contextItems.some(
+      item =>
+        item.type === 'atomic-resource' && item.subject === currentSubject,
+    );
+
     // When the user opens the AI sidebar and the chat is completely empty, we add the current subject to the context.
     if (
       !pendingAsk &&
@@ -551,11 +556,26 @@ const AISidebar: React.FC = () => {
       isOpen &&
       currentSubject &&
       messages.length === 0 &&
-      contextItems.length < 2 &&
+      (contextItems.length < 2 || isAttached) &&
       autoContextSubjectRef.current !== currentSubject
     ) {
+      const previous = autoContextSubjectRef.current;
       autoContextSubjectRef.current = currentSubject;
-      setContextItems([
+
+      // "Ask AI…" in a document attaches it itself, with a quote.
+      if (isAttached) {
+        setContextItems(items =>
+          items.filter(
+            item =>
+              item.type !== 'atomic-resource' || item.subject !== previous,
+          ),
+        );
+
+        return;
+      }
+
+      setContextItems(items => [
+        ...items.filter(item => item.type === 'quote'),
         newContextItem<AIAtomicResourceMessageContext>({
           type: 'atomic-resource',
           subject: currentSubject,
@@ -566,7 +586,7 @@ const AISidebar: React.FC = () => {
     isOpen,
     currentSubject,
     messages.length,
-    contextItems.length,
+    contextItems,
     pendingAsk,
     setContextItems,
   ]);

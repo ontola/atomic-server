@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Documents have their own right-click menu; see the [browser changelog](browser/CHANGELOG.md).
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - For Flutter apps built on Atomic Data: `packages/atomic_chat_store` gives an app with its own store the AI chat, lists and app builder of atomic.place, and the chat can undo what the app's own AI tools changed.
 - Flutter app: the AI can make an app in a drive that was made in the Flutter app. It answered that the drive "has no default ontology".

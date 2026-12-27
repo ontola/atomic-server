@@ -1397,6 +1397,7 @@ msgstr "Dieses Gerät"
 msgid "Add"
 msgstr "Hinzufügen"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/PairingCode.tsx
 #: ../data-browser/src/components/Toaster.tsx
 msgid "Copy"
@@ -2441,6 +2442,7 @@ msgid "Open tag page"
 msgstr "Tag-Seite öffnen"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Link in die Zwischenablage kopiert"
@@ -13037,6 +13039,7 @@ msgstr "Kein Kontext für eine installierte App und ein Konto"
 msgid "Open external link"
 msgstr "Externen Link öffnen"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Link öffnen"
@@ -13104,6 +13107,7 @@ msgid "The active collection changed."
 msgstr "Die aktive Sammlung hat sich geändert."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 msgid "Copy link"
 msgstr "Link kopieren"
 
@@ -13456,6 +13460,7 @@ msgid "Something here lives on a server on your own computer or home network. To
 msgstr "Etwas hier liegt auf einem Server auf deinem eigenen Computer oder in deinem Heimnetz. Um es anzuzeigen, fragt dein Browser, ob diese Seite auf andere Apps und Dienste auf diesem Gerät zugreifen darf. Nur {0} wird kontaktiert; sonst wird nichts in deinem Netzwerk durchsucht."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -13558,6 +13563,7 @@ msgstr "Deine Änderungen bleiben auf diesem Gerät, unter der Identität, die s
 msgid "{0} assigned you a comment on {1}"
 msgstr "{0} hat dir einen Kommentar zu {1} zugewiesen"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
@@ -19449,6 +19455,7 @@ msgstr "<0/> Das letzte Backup hat nicht geklappt, deshalb können deine neueste
 #: src/views/File/FilePreviewThumbnail.tsx
 msgid "This file is on another server"
 msgstr "Diese Datei liegt auf einem anderen Server"
+
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "You can restore it from the Trash later."
 msgstr "Du kannst es später aus dem Papierkorb wiederherstellen."
@@ -19504,6 +19511,77 @@ msgstr "mit 1 Zeile"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "mit 1 Element"
+
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
 msgstr "Dieses Laufwerk liegt nicht auf einem Server, daher können andere einen öffentlichen Link nicht öffnen"
+
+#: ../data-browser/src/routes/ShortcutsRoute.tsx
+msgid "Documents"
+msgstr "Dokumente"
+
+#: ../data-browser/src/actions/catalog.ts
+msgid "right-click"
+msgstr "Rechtsklick"
+
+#: ../data-browser/src/actions/catalog.ts
+msgid "Open the menu of your browser, with spelling suggestions"
+msgstr "Das Menü deines Browsers öffnen, mit Rechtschreibvorschlägen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Cut"
+msgstr "Ausschneiden"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Paste"
+msgstr "Einfügen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Paste without formatting"
+msgstr "Ohne Formatierung einfügen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Ask AI…"
+msgstr "KI fragen…"
+
+#. 0: newTasks
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Create {0} tasks"
+msgstr "{0} Aufgaben erstellen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Create task"
+msgstr "Aufgabe erstellen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Assigned to you, so you find it in My tasks"
+msgstr "Dir zugewiesen, du findest es unter Meine Aufgaben"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Open task"
+msgstr "Aufgabe öffnen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Edit link"
+msgstr "Link bearbeiten"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Remove link"
+msgstr "Link entfernen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Add link"
+msgstr "Link hinzufügen"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Clear formatting"
+msgstr "Formatierung löschen"
+
+#. 0: keys
+#: ../data-browser/src/chunks/RTE/editorClipboard.ts
+msgid "Your browser does not let this menu paste. Press {0} instead."
+msgstr "Dein Browser lässt das Einfügen über dieses Menü nicht zu. Drücke stattdessen {0}."
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Delete"
+msgstr "Löschen"

@@ -692,7 +692,9 @@ export function DropdownMenu({
                   data-testid={`menu-item-${id}`}
                   disabled={disabled}
                   key={id}
-                  helper={shortcut ? `${helper} (${shortcut})` : helper}
+                  helper={
+                    helper && shortcut ? `${helper} (${shortcut})` : helper
+                  }
                   label={label}
                   selected={useKeys && effectiveSelectedIndex === i}
                   icon={icon}

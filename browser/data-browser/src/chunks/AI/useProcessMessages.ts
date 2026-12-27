@@ -12,6 +12,7 @@ import { processAtomicResources } from './processAtomicResources';
 import {
   appendTransientContextToLastUser,
   buildIndexingWarningContext,
+  formatQuotes,
 } from './useProcessMessagesHelpers';
 
 /**
@@ -174,6 +175,9 @@ const addContextToMessage = async (
     if (mcpContent) {
       messageWithContext += `\n<context provided-by="user">\n${mcpContent}\n</context>`;
     }
+
+    // The passages the question is about
+    messageWithContext += formatQuotes(userContext);
 
     // Add skill context if the user mentioned any skills with the slash menu
     const skillContent = processSkills(userContext);

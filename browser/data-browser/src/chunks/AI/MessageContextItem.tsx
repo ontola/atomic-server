@@ -1,7 +1,7 @@
 import { useResource } from '@tomic/react';
 import type { AIMessageContext } from './types';
 import { styled } from 'styled-components';
-import { FaXmark } from 'react-icons/fa6';
+import { FaQuoteLeft, FaXmark } from 'react-icons/fa6';
 import { IconButton } from '@tomic/ui/components/IconButton/IconButton';
 
 interface ChatContextItemProps {
@@ -18,6 +18,14 @@ const renderContent = (contextItem: AIMessageContext) => {
     return <span>/{contextItem.name}</span>;
   }
 
+  if (contextItem.type === 'quote') {
+    return (
+      <Quote title={contextItem.text}>
+        <FaQuoteLeft aria-hidden /> {contextItem.text}
+      </Quote>
+    );
+  }
+
   return <span>{contextItem.name}</span>;
 };
 
@@ -26,7 +34,7 @@ export const MessageContextItem = ({
   onRemove,
 }: ChatContextItemProps) => {
   return (
-    <Badge>
+    <Badge data-testid={`message-context-${contextItem.type}`}>
       {renderContent(contextItem)}
       {onRemove && (
         <IconButton title='Remove' onClick={() => onRemove(contextItem)}>
@@ -50,6 +58,13 @@ const ResourceContextItem = ({ subject }: ResourceContextItemProps) => {
 
   return resource.title;
 };
+
+const Quote = styled.span`
+  max-width: 30ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
 
 const Badge = styled.span`
   display: inline-flex;
