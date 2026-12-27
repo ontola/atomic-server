@@ -1,6 +1,6 @@
 // @wc-ignore-file
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LoroDoc } from 'loro-crdt';
+import { LoroDoc, LoroList } from 'loro-crdt';
 import { core, dataBrowser } from '@tomic/react';
 import {
   newTopLevelSubjects,
@@ -23,13 +23,21 @@ const PARENT = core.properties.parent;
 const NAME = core.properties.name;
 const TRASH = dataBrowser.properties.trashFolder;
 
-function docWith(props: Record<string, string>, peer: string) {
+function docWith(props: Record<string, string | string[]>, peer: string) {
   const doc = new LoroDoc();
 
   doc.setPeerId(peer as `${number}`);
   const map = doc.getMap('properties');
 
-  for (const [k, v] of Object.entries(props)) map.set(k, v);
+  for (const [k, v] of Object.entries(props)) {
+    if (typeof v === 'string') {
+      map.set(k, v);
+      continue;
+    }
+
+    const list = map.setContainer(k, new LoroList());
+    for (const item of v) list.push(item);
+  }
 
   doc.commit();
 
@@ -677,6 +685,11 @@ describe('restoreDriveToSnapshot', () => {
     ]);
     const OTHER = 'cd'.repeat(32);
     const BLOB_ID = 'ee'.repeat(32);
+    const WHOLE = '12'.repeat(32);
+    const CHUNK = '34'.repeat(32);
+    const CHUNK_ID = 'ff'.repeat(32);
+    const CHUNKS = 'https://atomicdata.dev/properties/chunks';
+    const chunkKey = `vault/${PSEUDONYM}/blobs/${CHUNK_ID}/000000`;
     const blobKey = `vault/${PSEUDONYM}/blobs/${BLOB_ID}/000000`;
     const BLOB = 'https://atomicdata.dev/properties/blob';
     const INTERNAL_ID = 'https://atomicdata.dev/properties/internalId';
@@ -690,6 +703,17 @@ describe('restoreDriveToSnapshot', () => {
           [INTERNAL_ID]: HASH,
         },
         '2',
+      ),
+      // In chunks, by the virtual drive: the whole is in no vault.
+      film: docWith(
+        {
+          [NAME]: 'film.mov',
+          [PARENT]: 'drive',
+          [BLOB]: `did:ad:blob:${WHOLE}`,
+          [INTERNAL_ID]: WHOLE,
+          [CHUNKS]: [`atomic:blob:${CHUNK}`, `did:ad:blob:${CHUNK}`],
+        },
+        '3',
       ),
     };
     const state = new Map(
@@ -709,7 +733,7 @@ describe('restoreDriveToSnapshot', () => {
       allSubjects: vi
         .fn()
         .mockReturnValueOnce(['builtin'])
-        .mockReturnValue(['builtin', 'drive', 'file']),
+        .mockReturnValue(['builtin', 'drive', 'file', 'film']),
       getLoroSnapshot: (s: string) =>
         state.get(s) ?? (s === 'builtin' ? new Uint8Array([1]) : null),
       vaultReleases: vi.fn(async () => releases),
@@ -719,6 +743,7 @@ describe('restoreDriveToSnapshot', () => {
     const resources = {
       drive: liveResource('drive', snapDocs.drive),
       file: liveResource('file', snapDocs.file),
+      film: liveResource('film', snapDocs.film),
     };
     const store = {
       getResource: async (s: string) => resources[s as never],
@@ -731,7 +756,7 @@ describe('restoreDriveToSnapshot', () => {
       vaultLane,
       vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(),
-      vaultFileHashes: vi.fn(async () => {
+      vaultFileChunks: vi.fn(async () => {
         throw new Error('a snapshot restore wants the snapshot files');
       }),
       vaultBlobPresent: vi.fn(async (h: string) => local.has(h)),
@@ -741,13 +766,15 @@ describe('restoreDriveToSnapshot', () => {
       vaultBlobRestore: vi.fn(
         async (_k, _e, id: string, chunks: Uint8Array[], wanted: string[]) => {
           // Stands for the Rust open + plain-BLAKE3 match.
-          if (id !== BLOB_ID || !wanted.includes(HASH)) {
+          const hash = { [BLOB_ID]: HASH, [CHUNK_ID]: CHUNK }[id];
+
+          if (!hash || !wanted.includes(hash)) {
             return { status: 'unreferenced' as const };
           }
 
-          local.set(HASH, chunks[0]);
+          local.set(hash, chunks[0]);
 
-          return { status: 'restored' as const, hash: HASH };
+          return { status: 'restored' as const, hash };
         },
       ),
     };
@@ -756,6 +783,7 @@ describe('restoreDriveToSnapshot', () => {
       o2: CKPT_KEY,
       b0: `vault/${PSEUDONYM}/blobs/${OTHER}/000000`,
       b1: blobKey,
+      b2: chunkKey,
     };
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -781,6 +809,7 @@ describe('restoreDriveToSnapshot', () => {
               kind: 'blob',
             },
             { object_id: 'b1', object_key: blobKey, kind: 'blob' },
+            { object_id: 'b2', object_key: chunkKey, kind: 'blob' },
           ]),
         );
 
@@ -817,11 +846,11 @@ describe('restoreDriveToSnapshot', () => {
 
         return new Uint8Array([42]);
       },
-      listDriveSubjects: async () => ['drive', 'file'],
+      listDriveSubjects: async () => ['drive', 'file', 'film'],
     });
 
     expect(outcome.blobs).toEqual({
-      restored: 1,
+      restored: 2,
       present: 0,
       // The package: wanted, and not among the stored files here.
       missing: 1,
@@ -835,13 +864,13 @@ describe('restoreDriveToSnapshot', () => {
       [{ objectKey: expect.any(String), sealed: new Uint8Array([42]) }],
     );
     // Ends with the file's bytes on this device.
-    expect(local.get(HASH)).toBeTruthy();
+    expect([...local.keys()].sort()).toEqual([CHUNK, HASH]);
     expect(db.vaultBlobRestore).toHaveBeenCalledWith(
       KEY,
       1,
       BLOB_ID,
       [expect.any(Uint8Array)],
-      [HASH, PACKAGE],
+      [HASH, WHOLE, CHUNK, PACKAGE],
     );
   });
 });

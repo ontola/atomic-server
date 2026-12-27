@@ -99,6 +99,9 @@ export const configureFormPageSchema = z.object({
       'Remove an empty page. Cannot remove the last page or combine with edits.',
     ),
 });
+/** Throws when the resource may not be deleted. */
+type MayRemove = (resource: Resource, title: string) => Promise<void>;
+
 export const configureFormFieldSchema = z.object({
   form: z.string(),
   page: z.string().describe('Containing page subject or unique name.'),
@@ -504,6 +507,7 @@ export async function configureForm(
 export async function configureFormPage(
   store: Store,
   input: z.infer<typeof configureFormPageSchema>,
+  mayRemove?: MayRemove,
 ) {
   const config = configureFormPageSchema.parse(input);
   const graph = await readForm(store, config.form);
@@ -551,6 +555,7 @@ export async function configureFormPage(
       throw new Error(
         'Only an empty page can be removed, and the last page must remain',
       );
+    await mayRemove?.(page, page.title);
     await graph.form.set(
       forms.properties.formPages,
       graph.pages.filter(p => p !== entry).map(p => p.page.subject),
@@ -589,7 +594,11 @@ async function destroyPresentation(store: Store, resource: Resource) {
   await resource.destroy();
 }
 
-export async function configureFormField(store: Store, input: FieldConfig) {
+export async function configureFormField(
+  store: Store,
+  input: FieldConfig,
+  mayRemove?: MayRemove,
+) {
   const config = configureFormFieldSchema.parse(input);
   const graph = await readForm(store, config.form);
   const page = resolve(
@@ -625,6 +634,7 @@ export async function configureFormField(store: Store, input: FieldConfig) {
         p === entry ? { page, fields: p.fields.filter(f => f !== field) } : p,
       ),
     );
+    await mayRemove?.(field, fieldLabel(field));
     await page.set(
       forms.properties.formFields,
       entry.fields.filter(f => f !== field).map(f => f.subject),

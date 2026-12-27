@@ -1772,8 +1772,9 @@ export class ClientDbWorker {
     return this.call('applyCommit', { commitJsonAd });
   }
 
-  removeResource(subject: string): Promise<void> {
-    return this.call('removeResource', { subject });
+  /** `destroyedAt` (Unix ms) only matters for a slot, see `slot.ts`. */
+  removeResource(subject: string, destroyedAt?: number): Promise<void> {
+    return this.call('removeResource', { subject, destroyedAt });
   }
 
   query(opts: ClientDbQueryOpts = {}): Promise<ClientDbQueryResult> {
@@ -2109,9 +2110,12 @@ export class ClientDbWorker {
     });
   }
 
-  /** Hashes of the files this drive's File resources reference. */
-  vaultFileHashes(driveSubject: string): Promise<string[]> {
-    return this.call('vaultFileHashes', { driveSubject });
+  /**
+   * Every file this drive references, by its hash, with the hashes of the
+   * chunks it is cut into. None for a file that is one blob.
+   */
+  vaultFileChunks(driveSubject: string): Promise<Map<string, string[]>> {
+    return this.call('vaultFileChunks', { driveSubject });
   }
 
   /** Whether this device holds the bytes for a file hash. */

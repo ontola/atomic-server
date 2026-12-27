@@ -9,6 +9,7 @@ import { OnboardingFeedback } from './OnboardingFeedback';
 import { SideBar } from './SideBar';
 import { SkipNav } from './SkipNav';
 import { ShareDialogHost } from './Share/ShareDialogHost';
+import { DeleteQuestionHost } from './DeleteQuestion/DeleteQuestionHost';
 import { AssignDialogHost } from './Assign/AssignDialogHost';
 import { SaveWorkDialogHost } from './SaveWork/SaveWorkDialog';
 import { TaskGuideHost } from './MyTasks/TaskGuideHost';
@@ -160,6 +161,9 @@ export function NavWrapper({ children }: NavWrapperProps): JSX.Element {
              * because its items need the AI-sidebar and dialog contexts. */}
             {!launcher && <LauncherRunListener />}
             <ShareDialogHost />
+            {/* Not in the mobile app: the assistant's page is never shown there,
+             * so a question would wait forever. */}
+            {!embedded && <DeleteQuestionHost />}
             <AssignDialogHost />
             <SaveWorkDialogHost />
             <TaskGuideHost />

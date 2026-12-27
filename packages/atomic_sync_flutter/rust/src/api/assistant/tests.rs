@@ -707,12 +707,16 @@ fn the_conversations_endpoint_answer_is_read_as_links_or_nested_resources() {
     assert!(super::conversations_in_json_ad("{}").is_empty());
 }
 
+/// The shell refuses a second script while one runs.
+static SHELL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// The assistant's script through the bridge: it writes as this device's
 /// agent, the store tells the open screens, and the write is queued for sync.
 /// The rights, the refusals and the limits are tested in
 /// `atomic_lib::host::shell`.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync() {
+    let _one_script_at_a_time = SHELL.lock().await;
     let drive = shared_drive().await;
     let mut events = db().unwrap().subscribe_events();
     let script = "id=$(create --class folder name=Shellfolder | jq -r '.\"@id\"')\n\
@@ -759,6 +763,55 @@ async fn a_script_of_the_assistant_writes_as_the_agent_and_is_queued_for_sync() 
     .unwrap();
     assert_ne!(refused["exitCode"], 0, "{refused}");
     assert!(shell_tool_description(true).contains("create --class"));
+}
+
+/// An app that opened its own store (`AtomicStore.open`): a script on the
+/// handle works on that store, not on the default one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_on_a_handle_uses_the_store_and_agent_of_that_handle() {
+    let _one_script_at_a_time = SHELL.lock().await;
+    shared_drive().await;
+    let dir = std::env::temp_dir().join(format!("shell_handle_{}", std::process::id()));
+    std::fs::remove_dir_all(&dir).ok();
+    let path = dir.to_string_lossy().into_owned();
+    let own = AtomicStore::open(path, None, None, None).await.unwrap();
+    let me = own.setup("Alice".into()).await.unwrap();
+    let folder = own
+        .create_resource_of_class(me.drive.clone(), urls::FOLDER.into(), "Handlefolder".into())
+        .await
+        .unwrap();
+    let run = |script: String, write: bool| {
+        let (own, drive) = (&own, me.drive.clone());
+        async move {
+            let ran = own
+                .run_shell(script, Some(drive.clone()), vec![drive], write)
+                .await;
+            serde_json::from_str::<Json>(&ran.unwrap()).unwrap()
+        }
+    };
+
+    let find = "query --class folder --where name=Handlefolder | jq -r .name; echo $AGENT";
+    let read = run(find.into(), false).await;
+    assert_eq!(
+        read["text"],
+        format!("Handlefolder\n{}\n", me.agent_subject),
+        "{read}"
+    );
+    assert!(!db().unwrap().has_resource_locally(&folder));
+
+    let name = || async {
+        let resource = own.db.get_resource(&folder.as_str().into()).await.unwrap();
+        resource.get(urls::NAME).unwrap().to_string()
+    };
+    let refused = run(format!("set {folder} name=No"), false).await;
+    assert_ne!(refused["exitCode"], 0, "{refused}");
+    assert_eq!(refused["changed"], json!([]));
+    assert_eq!(name().await, "Handlefolder");
+
+    let written = run(format!("set {folder} name=Yes"), true).await;
+    assert_eq!(written["exitCode"], 0, "{written}");
+    assert_eq!(name().await, "Yes");
+    std::fs::remove_dir_all(dir).ok();
 }
 
 #[tokio::test]

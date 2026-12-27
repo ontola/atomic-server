@@ -69,5 +69,11 @@ export async function runViewSearch(
     ),
   );
 
-  return [...new Set(found.flat())].slice(0, search.limit);
+  // In turns, so that a class with many matches leaves room for the others.
+  const best = Array.from(
+    { length: Math.max(...found.map(each => each.length)) },
+    (_, rank) => found.flatMap(each => each[rank] ?? []),
+  );
+
+  return [...new Set(best.flat())].slice(0, search.limit);
 }

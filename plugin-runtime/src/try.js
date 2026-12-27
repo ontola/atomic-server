@@ -89,7 +89,11 @@ globalThis.__try = (function () {
     frame,
     words: known.words,
   });
-  steps.run().then(done => (report = done));
+  // What was not seen is only worth a line about an app that does the rest.
+  steps.run().then(({ seen, ...done }) => {
+    const never = done.tried === 'ok' && neverSeen(seen);
+    report = never ? { ...done, notSeen: notSeenNote(never, 'in this try') } : done;
+  });
 
   /** `verdict`: of `judge` in `check.js`. */
   function reasonOf(verdict, message) {
@@ -109,7 +113,7 @@ globalThis.__try = (function () {
     answered?.();
   }
 
-  const DISMISSED = ['menu', 'pickResource', 'pickFile', 'form'];
+  const DISMISSED = ['menu', 'pickResource', 'pickFile'];
 
   return {
     /** What a new page says goes here, until there is a newer one. */
@@ -140,6 +144,8 @@ globalThis.__try = (function () {
           if (type === '__atomic_check_stepped') answered?.(message);
           if (type === '__atomic_check_told') steps.tells(String(message.text));
           if (type === '__atomic_check_dismissed') steps.dismisses(String(message.what));
+          if (type === '__atomic_check_refused' && !message.message.includes(__checkNoData))
+            steps.refused(message.call, message.message);
           if (type === '__atomic_plugin_error') steps.threw(message.message, { certain: true });
           if (type === '__atomic_plugin_console' && !message.message.includes(__checkNoData))
             steps.logs(message.message);

@@ -54,9 +54,17 @@ if (!sameOrigin && skipBuild) {
 }
 
 mkdirSync(join(root, '.e2e-runs'), { recursive: true });
-const output = mkdtempSync(
-  join(root, '.e2e-runs', `${new Date().toISOString().replaceAll(':', '-')}-`),
-);
+// A run that somebody goes back to names its own folder.
+const output =
+  process.env.ATOMIC_E2E_OUTPUT ??
+  mkdtempSync(
+    join(
+      root,
+      '.e2e-runs',
+      `${new Date().toISOString().replaceAll(':', '-')}-`,
+    ),
+  );
+mkdirSync(output, { recursive: true });
 const budget = workerBudget();
 const active = new Set();
 const phases = [];

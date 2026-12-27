@@ -217,6 +217,27 @@ describe.each([false, true])('in a drive, unhosted: %s', without => {
     expect(asked).toEqual([TABLE]);
   });
 
+  it('getMany leaves the rest out, without a question, when it is unasked', async () => {
+    const { consent, granted, asked } = person();
+    const unasked = () =>
+      run(
+        'getMany',
+        { subjects: [MINE, ROW], unasked: true },
+        consent,
+      ) as Promise<Array<Record<string, unknown>>>;
+    const [mine, row] = await unasked();
+
+    expect(mine.error).toBeUndefined();
+    expect(row).toMatchObject({ subject: ROW, error: expect.any(String) });
+    expect(row).not.toHaveProperty('title');
+    expect(row).not.toHaveProperty('props');
+    expect(asked).toEqual([]);
+
+    // Once the person allowed it, it is read.
+    granted.push(TABLE);
+    expect((await unasked())[1].error).toBeUndefined();
+  });
+
   it('query asks for the parent it lists, and leaves other finds out', async () => {
     vi.mocked(runViewQuery).mockResolvedValue([ROW, MINE]);
     const { consent, asked } = person();
@@ -452,6 +473,19 @@ describe.each([false, true])('another server, unhosted: %s', without => {
     expect(asked).toEqual([API]);
     expect(requested()).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('contacts none for what nobody asked for', async () => {
+    const { consent, asked } = person();
+
+    expect(
+      await run('getMany', { subjects: [`${API}/a`], unasked: true }, consent),
+    ).toEqual([expect.objectContaining({ error: expect.any(String) })]);
+    await expect(
+      run('get', { subject: `${API}/a`, unasked: true }, consent),
+    ).rejects.toThrow();
+    expect(asked).toEqual([]);
+    expect(requested()).toEqual([]);
   });
 
   it('takes an address without a scheme for what it is', async () => {

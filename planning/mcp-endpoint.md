@@ -307,6 +307,14 @@ what was not saved. A wait moves the page's own clock and takes no time.
   on the screen), and an error or a missing text after the app used something
   the stand-in lacks, is `unknown`, with the reason. `failed` is only for what
   is certain.
+- The form of the host (`store.ui.form`, and so `store.ui.list`) is drawn in the
+  page by `checkForm.js`, as in the browser's try. While the app only opens it
+  is filled in with an example.
+- A try that went well says in `notSeen` what the app was not seen doing with
+  its rows. Of that one try: a connection keeps nothing between scripts, where
+  the assistant's `lastPass.ts` counts over a whole chat. The buttons of
+  `store.ui.list` count as seen: told of those, a model made them again. A note
+  on lists that never had two rows had no effect in nine apps, and is gone.
 - The report is for the author of the app: the driver lives in the page with it,
   so an app can make its own steps look good. `ok` is no judgement on somebody
   else's app.

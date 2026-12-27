@@ -32,11 +32,7 @@ pub async fn file_bytes(store: &Db, file: &str) -> AtomicResult<Option<Vec<u8>>>
     let Ok(resource) = store.get_resource_shallow(&file.into()) else {
         return Ok(None);
     };
-    let Some(hash) = resource.blob_hash() else {
-        return Ok(None);
-    };
-    let bytes = store.get_blob(&hash).await?;
-    Ok(bytes.filter(|b| !b.is_empty() && b.len() <= MAX_FILE_BYTES))
+    super::files::stored_bytes(store, &resource, MAX_FILE_BYTES).await
 }
 
 /// Whether `bytes` look like a picture: the type the server gave or the

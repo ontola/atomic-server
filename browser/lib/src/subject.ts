@@ -33,6 +33,7 @@ export const ATOMIC_BLOB_PREFIX = 'atomic:blob:';
 export const ATOMIC_NODE_PREFIX = 'atomic:node:';
 export const ATOMIC_PROPERTY_PREFIX = 'atomic:prop:';
 export const ATOMIC_LENS_PREFIX = 'atomic:lens:';
+export const ATOMIC_SLOT_PREFIX = 'atomic:slot:';
 
 /** Legacy scheme, accepted forever. New code emits {@link ATOMIC_PREFIX}. */
 export const DID_AD_PREFIX = 'did:ad:';
@@ -42,6 +43,7 @@ export const DID_AD_BLOB_PREFIX = 'did:ad:blob:';
 export const DID_AD_NODE_PREFIX = 'did:ad:node:';
 export const DID_AD_PROPERTY_PREFIX = 'did:ad:prop:';
 export const DID_AD_LENS_PREFIX = 'did:ad:lens:';
+export const DID_AD_SLOT_PREFIX = 'did:ad:slot:';
 
 const HTTP_RE = /^https?:\/\//;
 
@@ -53,6 +55,7 @@ export type IdentifierKind =
   | 'node'
   | 'property'
   | 'lens'
+  | 'slot'
   | 'other';
 
 export function isLegacyAtomicLink(raw: string): boolean {
@@ -202,6 +205,10 @@ export function identifierKind(raw: string): IdentifierKind | undefined {
     return body.length > 'lens:'.length ? 'lens' : 'other';
   }
 
+  if (body.startsWith('slot:')) {
+    return body.length > 'slot:'.length ? 'slot' : 'other';
+  }
+
   if (body.length > 0 && !body.includes(':')) {
     return 'resource';
   }
@@ -227,6 +234,11 @@ export function isPropertySubject(raw: string): boolean {
 
 export function isLensSubject(raw: string): boolean {
   return identifierKind(raw) === 'lens';
+}
+
+/** A resource made under a fixed ID, see `slot.ts`. */
+export function isSlotSubject(raw: string): boolean {
+  return identifierKind(raw) === 'slot';
 }
 
 export function isResourceSubject(raw: string): boolean {
@@ -309,6 +321,10 @@ export function propertySubject(hashHex: string): string {
 
 export function lensSubject(hashHex: string): string {
   return ATOMIC_LENS_PREFIX + hashHex;
+}
+
+export function slotSubject(hashHex: string): string {
+  return ATOMIC_SLOT_PREFIX + hashHex;
 }
 
 export function agentSubject(pubkey: string): string {

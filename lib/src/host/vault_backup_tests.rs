@@ -561,3 +561,71 @@ async fn an_account_stays_confirmed_until_it_says_otherwise() {
     set(legacy, "two", false);
     assert!(!confirmed(me, "one"));
 }
+
+/// A large file from the virtual drive: its chunks go as files of their own,
+/// and it is one file in every count.
+#[tokio::test]
+async fn a_file_in_chunks_counts_as_one_file() {
+    let Device { store, drive, .. } = Device::new().await;
+    let envelope = new_key_envelope(&store).unwrap();
+    let vault = open(&store, &drive, &envelope);
+    let cloud = Cloud::default();
+    let whole = |chunks: &[&[u8]]| blake3::hash(&chunks.concat()).to_hex().to_string();
+    let files: [&[&[u8]]; 2] = [&[b"one", b"two", b"end"], &[b"other", b"end"]];
+    for chunks in files {
+        let mut refs = Vec::new();
+        for chunk in chunks {
+            let hash = blake3::hash(chunk);
+            store.put_blob(hash.as_bytes(), chunk).await.unwrap();
+            refs.push(crate::values::SubResource::from(identifiers::blob_subject(
+                &hash.to_hex(),
+            )));
+        }
+        let hex = whole(chunks);
+        let props = vec![
+            (urls::INTERNAL_ID, Value::String(hex.clone())),
+            (
+                urls::BLOB,
+                Value::AtomicUrl(identifiers::blob_subject(&hex).into()),
+            ),
+            (urls::CHUNKS, Value::ResourceArray(refs)),
+        ];
+        store
+            .create_resource(urls::FILE, &drive, "film.mov", Some(props))
+            .await
+            .unwrap();
+    }
+    cloud.back_up(&vault).await.unwrap();
+    assert_eq!(back_up_files(&cloud, &vault).await, 4);
+
+    let fresh = second_device(&store).await;
+    let restored = open(&fresh, &drive, &envelope);
+    cloud.pull(&restored).await;
+    let wanted = restored.missing_files().await.unwrap();
+    assert_eq!(wanted.len(), 2);
+    // Backing up from here now: two files are missing, not four or five.
+    let mut missing = 0;
+    for hash in restored.file_hashes().await.unwrap() {
+        missing += usize::from(restored.plan_file(&hash).await.unwrap() == FilePlan::Missing);
+    }
+    assert_eq!(missing, 2);
+
+    let mut complete = 0;
+    for key in cloud.objects.list(&drive_prefix(PSEUDONYM)).unwrap() {
+        if parse_blob_key(&key).is_some() {
+            restored
+                .add_downloaded(&key, cloud.objects.get(&key).unwrap())
+                .unwrap();
+            let done = restored.import_file(&wanted).await.unwrap();
+            complete += usize::from(done.is_some());
+        }
+    }
+    assert!((1..=2).contains(&complete), "a shared chunk can end both");
+    assert!(restored.missing_files().await.unwrap().is_empty());
+    for chunk in files.concat() {
+        assert!(fresh
+            .has_blob(blake3::hash(chunk).as_bytes())
+            .await
+            .unwrap());
+    }
+}

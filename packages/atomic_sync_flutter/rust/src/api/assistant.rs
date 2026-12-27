@@ -1111,6 +1111,37 @@ impl AtomicStore {
             .await
             .map_err(AtomicError::from)
     }
+
+    /// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
+    /// on this handle's store and as its agent. `drive` is `$DRIVE`, where
+    /// commands work unless told otherwise; `drives` is `$DRIVES`. Without
+    /// `write` every change is refused. Answers `{text, exitCode, changed}`:
+    /// `text` is what the model reads. It runs on a thread of its own, within
+    /// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
+    /// is queued and pushed like any other local write. What the model is told
+    /// about it is [`shell_tool_description`].
+    pub async fn run_shell(
+        &self,
+        script: String,
+        drive: Option<String>,
+        drives: Vec<String>,
+        write: bool,
+    ) -> Result<String, String> {
+        let node = super::simple::state::node_as_now(&self.db);
+        let call = shell::Script {
+            script,
+            drive: drive.filter(|d| !d.is_empty()),
+            drives,
+            write,
+        };
+        let ran = shell::run(&node, self.pusher(), call).await?;
+        Ok(serde_json::json!({
+            "text": ran.text(),
+            "exitCode": ran.exit_code,
+            "changed": ran.changed,
+        })
+        .to_string())
+    }
 }
 
 /// Conversations are drives of their own, listed in neither `drives` nor (for
@@ -1575,34 +1606,14 @@ pub async fn import_ai_chat(name: String, entries_json: String) -> Result<String
         .map_err(msg)
 }
 
-/// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
-/// as this device's agent, on the default store. `drive` is `$DRIVE`, where
-/// commands work unless told otherwise; `drives` is `$DRIVES`. Without
-/// `write` every change is refused. Answers `{text, exitCode, changed}`:
-/// `text` is what the model reads. It runs on a thread of its own, within
-/// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
-/// is queued and pushed like any other local write.
+/// [`AtomicStore::run_shell`] on the default store.
 pub async fn run_shell(
     script: String,
     drive: Option<String>,
     drives: Vec<String>,
     write: bool,
 ) -> Result<String, String> {
-    let store = store()?;
-    let node = super::simple::state::node_as_now(&store.db);
-    let call = shell::Script {
-        script,
-        drive: drive.filter(|d| !d.is_empty()),
-        drives,
-        write,
-    };
-    let ran = shell::run(&node, store.pusher(), call).await?;
-    Ok(serde_json::json!({
-        "text": ran.text(),
-        "exitCode": ran.exit_code,
-        "changed": ran.changed,
-    })
-    .to_string())
+    store()?.run_shell(script, drive, drives, write).await
 }
 
 /// What the model is told about the tool that calls [`run_shell`].

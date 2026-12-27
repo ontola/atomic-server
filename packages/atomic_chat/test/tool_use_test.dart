@@ -44,7 +44,8 @@ class _Fake {
   final toolLists = <List<Map<String, dynamic>>?>[];
   _Fake(this.steps);
 
-  HostedAi ai() => HostedAi(
+  HostedAi ai({int maxToolRounds = HostedAi.maxSteps}) => HostedAi(
+        maxToolRounds: maxToolRounds,
         status: {'enabled': true, 'consent': true, 'model': 'm'},
         completions: (messages, model, tools) {
           // Naming a new chat is not one of the steps.
@@ -238,6 +239,20 @@ void main() {
           tools: assistantTools(_Api(fake.ai()))).toList();
       expect(fake.requests.length, HostedAi.maxSteps);
       expect(events.whereType<AiToolFinished>().length, HostedAi.maxSteps);
+    });
+
+    test('the host sets how many rounds of tool calls an answer may take',
+        () async {
+      final fake = _Fake([
+        for (var i = 0; i < 20; i++)
+          () => Stream.fromIterable([
+                _call(0, id: 'c$i', name: 'sh', args: '{"script":"ls"}'),
+              ]),
+      ]);
+      await fake.ai(maxToolRounds: 12).run(
+          [ChatEntry.text((id: 'u', role: 'user', text: 'x', createdAt: 0))],
+          tools: assistantTools(_Api(fake.ai()))).toList();
+      expect(fake.requests.length, 12);
     });
 
     test('an error mid-stream ends the run with it', () async {

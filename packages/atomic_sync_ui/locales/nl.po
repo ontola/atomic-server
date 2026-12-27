@@ -1380,6 +1380,10 @@ msgid "Could not load the usage: {why}"
 msgstr "Het verbruik kon niet worden geladen: {why}"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Changed since, so not undone: {names}"
+msgstr "Sindsdien gewijzigd, dus niet ongedaan gemaakt: {names}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Could not keep the changes. Try again."
 msgstr "De wijzigingen konden niet worden behouden. Probeer het opnieuw."
 
@@ -1483,6 +1487,15 @@ msgid "AI assistant"
 msgstr "AI-assistent"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Ongedaan maken"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Review"
+msgstr "Bekijken"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Attached file"
 msgstr "Bijgevoegd bestand"
 
@@ -1569,15 +1582,6 @@ msgstr "Spraakinvoer starten"
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "transcribing…"
 msgstr "uitschrijven…"
-
-#: ../../atomic_chat/lib/src/chat_screen.dart
-msgid "Review"
-msgstr "Bekijken"
-
-#: ../../atomic_chat/lib/src/chat_screen.dart
-#: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Undo"
-msgstr "Ongedaan maken"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Keep"
@@ -2878,6 +2882,18 @@ msgstr "Taal zoeken"
 #: ../../atomic_chat/lib/src/voice_settings.dart
 msgid "No languages available."
 msgstr "Geen talen beschikbaar."
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Added"
+msgstr "Toegevoegd"
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Removed"
+msgstr "Verwijderd"
+
+#: ../../atomic_chat_store/lib/src/recorded_changes.dart
+msgid "Changed {names}"
+msgstr "Gewijzigd: {names}"
 
 #: ../../atomic_embed/lib/src/meeting_call_overlay.dart
 msgid "Expand call"

@@ -23,12 +23,15 @@
 //! - [`chat_rooms`]: the chat of a meeting or chat room (`ChatLog` entries): read, send.
 //! - [`conversations`]: end-to-end encrypted conversations: list, read, send.
 //! - [`context`]: a resource as plain text, to hand to an AI.
-//! - [`create`]: a new resource of a class in a drive (the "New" buttons).
+//! - [`create`]: a new resource of a class in a drive (the "New" buttons), and
+//!   the drive's default ontology.
 //! - [`move_resource`]: drag and drop in the drive tree: re-parent and reorder.
 //! - [`news`]: what is new for this agent since it was last told, for system
 //!   notifications: messages, comments, mentions and tasks.
 //! - [`notifications`]: the Inbox of the private drive: list, mark read.
 //! - [`files`]: upload a file (a blob and its `File`) and read its bytes.
+//! - [`folder_backup`]: an encrypted copy of the drives in a folder: back up,
+//!   restore. Needs the `ws` feature, to bring hosted drives up to date first.
 //! - [`own_profile`]: this device's agent's profile: read, edit.
 //! - [`presence`]: who is where in a drive: announce this device, list the others.
 //! - [`peer_search`]: looking for this agent's other devices, with retries and
@@ -71,6 +74,8 @@ pub mod create;
 pub mod drive_sync;
 pub mod embed;
 pub mod files;
+#[cfg(feature = "ws")]
+pub mod folder_backup;
 pub mod lists;
 pub mod log;
 pub mod move_resource;
@@ -92,12 +97,15 @@ pub mod vault_backup;
 pub mod wake;
 
 #[cfg(test)]
+mod standard_slot_tests;
+#[cfg(test)]
 pub(crate) mod test_support;
 
 use crate::{
     commit::{CommitOpts, CommitResponse},
     errors::AtomicResult,
     runtime::AtomicNode,
+    standard_slots::{get_or_create_location, Location},
     Commit, Resource,
 };
 use async_trait::async_trait;
@@ -129,6 +137,22 @@ pub async fn apply_and_push(
     let response = node.apply_local_commit(commit, &own_commit_opts()).await?;
     pusher.push(&response).await;
     Ok(())
+}
+
+/// [`get_or_create_location`], signed, queued and delivered like every other
+/// write of this device.
+pub(crate) async fn location(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    drive: &str,
+    pointer: &str,
+    location: &Location,
+) -> AtomicResult<String> {
+    let (id, commits) = get_or_create_location(&node.local_db()?, drive, pointer, location).await?;
+    for commit in &commits {
+        pusher.push(commit).await;
+    }
+    Ok(id)
 }
 
 /// A [`LocalWritePusher`] that sends nothing: the write waits in the outbox.

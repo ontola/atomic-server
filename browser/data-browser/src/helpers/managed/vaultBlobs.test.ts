@@ -7,7 +7,8 @@ import {
   type VaultBlobPlan,
   type VaultCapableDb,
 } from './vault';
-import { repairDriveFiles } from './vaultFileRepair';
+import { missingDriveFiles, repairDriveFiles } from './vaultFileRepair';
+import type { VaultFiles } from './vaultFiles';
 
 /**
  * File bytes through the hosted client, against a mocked control plane.
@@ -52,10 +53,16 @@ const PASS = {
 
 type Call = { url: string; method: string; body?: unknown; headers?: unknown };
 
+const filesOf = (
+  hashes: string[],
+  cutInto: Record<string, string[]> = {},
+): VaultFiles => new Map(hashes.map(hash => [hash, cutInto[hash] ?? []]));
+
 /** A db whose files are cut into 4-byte chunks. Only one file is open at once. */
 function fakeDb(
   files: Record<string, Uint8Array>,
   referenced = Object.keys(files),
+  cutInto: Record<string, string[]> = {},
 ) {
   let open: string | null = null;
   const local = new Map(Object.entries(files));
@@ -73,7 +80,7 @@ function fakeDb(
     vaultCommitSegment: vi.fn(),
     vaultLane,
     vaultPullPlan: vi.fn(),
-    vaultFileHashes: vi.fn(async () => referenced),
+    vaultFileChunks: vi.fn(async () => filesOf(referenced, cutInto)),
     vaultBlobPresent: vi.fn(async (hash: string) => local.has(hash)),
     vaultBlobOpen: vi.fn(
       async (
@@ -664,7 +671,7 @@ describe('restoring file bytes', () => {
     // This device uploaded A, so it knows A's id.
     await backupDrive({ db, ...PASS });
     p.calls.length = 0;
-    db.vaultFileHashes.mockResolvedValue([HASH_A, HASH_B]);
+    db.vaultFileChunks.mockResolvedValue(filesOf([HASH_A, HASH_B]));
 
     expect(await restoreDriveBlobs(args)).toMatchObject({
       restored: 1,
@@ -728,16 +735,39 @@ describe('restoring file bytes', () => {
       expect(p.calls).toHaveLength(0);
     });
 
-    it('leaves out a file that was deleted while it was downloading', async () => {
+    it('leaves out a file that was deleted before its turn came', async () => {
       const db = fakeDb({}, [HASH_A]);
       portal({ objects: objects(HASH_A, 1), downloads: body(HASH_A) });
-      db.vaultFileHashes.mockResolvedValueOnce([HASH_A]).mockResolvedValue([]);
+      db.vaultFileChunks
+        .mockResolvedValueOnce(filesOf([HASH_A]))
+        .mockResolvedValue(new Map());
 
       expect(await repairDriveFiles({ db, ...args })).toEqual({
         recovered: 0,
         missing: 0,
       });
       expect(db.restored.size).toBe(0);
+    });
+
+    it('reads which files the drive has once per batch of downloads', async () => {
+      const hashes = ['a', 'b', 'c', 'd', 'e', 'f'].map(c => c.repeat(64));
+      const db = fakeDb({}, hashes);
+      portal({
+        objects: hashes.flatMap(hash => objects(hash, 1)),
+        downloads: Object.assign({}, ...hashes.map(hash => body(hash))),
+      });
+      // The last one is deleted while the first four come in.
+      db.vaultFileChunks.mockImplementation(async () =>
+        filesOf(db.restored.size === 0 ? hashes : hashes.slice(0, 5)),
+      );
+
+      expect(await repairDriveFiles({ db, ...args })).toEqual({
+        recovered: 5,
+        missing: 0,
+      });
+      expect([...db.restored.keys()]).toEqual(hashes.slice(0, 5));
+      // Before and after, and for the two batches.
+      expect(db.vaultFileChunks).toHaveBeenCalledTimes(4);
     });
 
     it('counts what is still missing on this device, and finds it on a retry', async () => {
@@ -792,9 +822,9 @@ it('seals all chunks when another workspace backs up from the same database', as
     [HASH_A]: new Uint8Array(8),
     [HASH_B]: new Uint8Array(4),
   });
-  db.vaultFileHashes
-    .mockResolvedValueOnce([HASH_A])
-    .mockResolvedValueOnce([HASH_B]);
+  db.vaultFileChunks
+    .mockResolvedValueOnce(filesOf([HASH_A]))
+    .mockResolvedValueOnce(filesOf([HASH_B]));
   portal();
   const started = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
@@ -823,4 +853,115 @@ it('seals all chunks when another workspace backs up from the same database', as
   const results = await Promise.all([first, second]);
 
   expect(results.map(result => result.blobs?.uploaded)).toEqual([1, 1]);
+});
+
+/** What the virtual drive makes of a large file (`vaultFiles.ts`). */
+describe('a file that is stored in chunks', () => {
+  const [ONE, TWO, THREE] = ['bb', 'cc', 'dd'].map(b => b.repeat(32));
+  const FILE = 'ff'.repeat(32);
+  const bytes = () => new Uint8Array(CHUNK);
+  const args = {
+    driveSubject: PASS.driveSubject,
+    drivePseudonym: PSEUDONYM,
+    driveKey: PASS.driveKey,
+    keyEpoch: 1,
+  };
+  const inVault = (...hashes: string[]) => ({
+    objects: hashes.map(hash => stored(hash, 0)),
+    downloads: Object.fromEntries(
+      hashes.map(hash => [key(idOf(hash), 0), new Uint8Array(4).fill(1)]),
+    ),
+  });
+  const sent = (p: Portal) =>
+    p.calls.filter(c => c.method === 'PUT').map(c => c.url.split('/').at(-2));
+
+  it('is backed up by chunk, and counted as one file', async () => {
+    stubStorage();
+    const db = fakeDb(
+      { [HASH_A]: bytes(), [ONE]: bytes(), [TWO]: bytes(), [THREE]: bytes() },
+      [HASH_A, FILE],
+      { [FILE]: [ONE, TWO] },
+    );
+    const p = portal();
+
+    const first = await backupDrive({ db, ...PASS });
+    expect(first.blobs).toMatchObject({ uploaded: 2, missing: 0 });
+    expect(sent(p)).toEqual([HASH_A, ONE, TWO].map(idOf));
+
+    // An edit of the second chunk: the first is not sent again.
+    p.objects.push(...[HASH_A, ONE, TWO].map(hash => stored(hash, 0)));
+    p.calls.length = 0;
+    db.vaultFileChunks.mockResolvedValue(
+      filesOf([HASH_A, FILE], { [FILE]: [ONE, THREE] }),
+    );
+    const edited = await backupDrive({ db, ...PASS });
+    expect(edited.blobs).toMatchObject({ uploaded: 1, alreadyStored: 1 });
+    expect(sent(p)).toEqual([idOf(THREE)]);
+  });
+
+  it('is one missing file when chunks are not here, and as a whole it will do', async () => {
+    const db = fakeDb({ [ONE]: bytes() }, [FILE], {
+      [FILE]: [ONE, TWO, THREE],
+    });
+    const p = portal();
+    const outcome = await backupDrive({ db, ...PASS });
+    expect(outcome.blobs).toMatchObject({ uploaded: 0, missing: 1 });
+    expect(sent(p)).toEqual([idOf(ONE)]);
+
+    const whole = fakeDb({ [FILE]: bytes() }, [FILE], { [FILE]: [ONE, TWO] });
+    const second = portal();
+    expect((await backupDrive({ db: whole, ...PASS })).blobs).toMatchObject({
+      uploaded: 1,
+      missing: 0,
+    });
+    expect(sent(second)).toEqual([idOf(FILE)]);
+  });
+
+  it('comes back from its chunks, or from a whole that was stored before', async () => {
+    for (const hashes of [[ONE, TWO], [HASH_A]]) {
+      const [file, chunks] =
+        hashes.length === 1 ? [HASH_A, [ONE, TWO]] : [FILE, hashes];
+      const db = fakeDb({}, [file], { [file]: chunks });
+      portal(inVault(...hashes));
+
+      expect(await restoreDriveBlobs({ db, ...args })).toEqual({
+        restored: 1,
+        present: 0,
+        missing: 0,
+        unreadable: 0,
+      });
+      expect([...db.restored.keys()]).toEqual(hashes);
+      expect(await missingDriveFiles(db, args.driveSubject)).toEqual(new Map());
+    }
+  });
+
+  it('counts files, not chunks, in what a restore or a repair could not do', async () => {
+    const db = fakeDb({ [ONE]: bytes() }, [FILE], {
+      [FILE]: [ONE, TWO, THREE],
+    });
+    portal();
+    expect(await restoreDriveBlobs({ db, ...args })).toMatchObject({
+      restored: 0,
+      missing: 1,
+    });
+    expect(await repairDriveFiles({ db, ...args })).toEqual({
+      recovered: 0,
+      missing: 1,
+    });
+
+    // Both chunks are damaged.
+    const damaged = inVault(TWO, THREE);
+    for (const body of Object.values(damaged.downloads)) body.fill(0xff);
+    portal(damaged);
+    expect(await restoreDriveBlobs({ db, ...args })).toMatchObject({
+      missing: 0,
+      unreadable: 1,
+    });
+
+    portal(inVault(TWO, THREE));
+    expect(await repairDriveFiles({ db, ...args })).toEqual({
+      recovered: 1,
+      missing: 0,
+    });
+  });
 });

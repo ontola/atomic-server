@@ -765,6 +765,17 @@ impl EmbedHost {
                     _ => Json::Null,
                 }
             }
+            // `ensureDefaultOntology(drive)`: asked by the app before it opens
+            // the page with the AI tools, which put the classes of an app or a
+            // table there. Answers its subject, or null.
+            "ensureDefaultOntology" => json!(super::create::ensure_default_ontology(
+                &self.node,
+                &InBackground(self.pusher.clone()),
+                &self.profiles,
+                str_arg(&args, 0)?,
+            )
+            .await
+            .map_err(err)?),
             // `setAppAgent(drive, app, secret)`: hands the app's key to this
             // node. Answers `{ agent, createdAt }`, never the secret.
             "setAppAgent" => {
@@ -2044,9 +2055,180 @@ mod tests {
             .is_empty());
     }
 
+    #[tokio::test]
+    async fn an_apps_own_rights_and_place_are_the_persons() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let person = d.store.get_default_agent().unwrap().subject.to_string();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+
+        for (property, value) in [
+            (urls::WRITE, json!([person])),
+            (urls::READ, json!([person])),
+            (urls::APPEND, json!([person])),
+        ] {
+            let save = json!({"op": "save", "subject": app.subject, "propVals": {property: value}});
+            let err = write(save).await.unwrap_err();
+            assert!(err.contains("only the person does"), "{err}");
+        }
+        let remove = json!({"op": "remove", "subject": app.subject, "properties": [urls::WRITE]});
+        let err = write(remove).await.unwrap_err();
+        assert!(err.contains("only the person does"), "{err}");
+        write(json!({"op": "remove", "subject": app.subject, "properties": [urls::PARENT]}))
+            .await
+            .unwrap_err();
+        write(json!({"op": "save", "subject": app.subject, "propVals": {urls::NAME: "Renamed"}}))
+            .await
+            .unwrap();
+
+        let now = d
+            .store
+            .get_resource(&app.subject.as_str().into())
+            .await
+            .unwrap();
+        assert_eq!(now.get(urls::NAME).unwrap().to_string(), "Renamed");
+        assert!(now
+            .get(urls::WRITE)
+            .unwrap()
+            .to_string()
+            .contains(&app.agent.subject.to_string()));
+        assert!(now.get(urls::READ).is_err());
+    }
+
+    #[tokio::test]
+    async fn an_installation_on_this_device_does_not_change_what_it_may_do() {
+        use crate::{app_rights::INSTALLATION_PROPERTIES, Value};
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let mut resource = d
+            .store
+            .get_resource(&app.subject.as_str().into())
+            .await
+            .unwrap();
+        let text = |s: &str| Value::String(s.into());
+        for (property, value) in [
+            (
+                urls::IS_A,
+                Value::ResourceArray(vec![urls::INSTALLATION.into()]),
+            ),
+            (urls::RELEASE_PROP, Value::AtomicUrl("atomic:one".into())),
+            (urls::RELEASE_ID, text("blake3:one")),
+            (urls::INSTALLATION_STATUS, text("active")),
+            (urls::GRANTS, Value::Json(json!(["storage"]))),
+        ] {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource.save(&d.store).await.unwrap();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+        let value = |property: &str| match property {
+            urls::GRANTS | urls::CALL_SCOPE => json!(["other"]),
+            urls::READ_SCOPE | urls::WRITE_SCOPE => json!([d.drive]),
+            urls::IS_A => json!([urls::FOLDER]),
+            urls::INSTALLATION_STATUS => json!("draft"),
+            _ => json!("atomic:another"),
+        };
+
+        let mut let_through = Vec::new();
+        for property in INSTALLATION_PROPERTIES.into_iter().chain([urls::IS_A]) {
+            let set = write(json!({
+                "op": "save", "subject": app.subject,
+                "propVals": { property: value(property) },
+            }))
+            .await;
+            let removed = write(json!({
+                "op": "remove", "subject": app.subject, "properties": [property],
+            }))
+            .await;
+            if set.is_ok() {
+                let_through.push(format!("set {property}"));
+            }
+            if removed.is_ok() {
+                let_through.push(format!("remove {property}"));
+            }
+        }
+        if write(json!({"op": "destroy", "subject": app.subject}))
+            .await
+            .is_ok()
+        {
+            let_through.push("destroy".into());
+        }
+        assert!(let_through.is_empty(), "let through: {let_through:#?}");
+    }
+
+    /// A view may send back everything it read. What stayed the same is not
+    /// written, so it does not undo what changes somewhere else meanwhile.
+    #[tokio::test]
+    async fn a_value_an_app_sends_back_is_not_written() {
+        use crate::Value;
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let subject: crate::Subject = app.subject.as_str().into();
+        let mut resource = d.store.get_resource(&subject).await.unwrap();
+        for (property, value) in [
+            (urls::GRANTS, Value::Json(json!(["storage"]))),
+            (urls::DESCRIPTION, Value::Markdown("[1]".into())),
+        ] {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource.save(&d.store).await.unwrap();
+        let writers = d.store.get_resource(&subject).await.unwrap();
+        let writers = json!(writers.get_subjects(urls::WRITE));
+        let person = d.store.get_default_agent().unwrap().subject.to_string();
+
+        let snapshot = d.store.get_loro_snapshot(&subject).unwrap();
+        let elsewhere = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+        elsewhere.use_fresh_peer().unwrap();
+        let only = Value::ResourceArray(vec![person.as_str().into()]);
+        let none = Value::Json(json!([]));
+        elsewhere.set_property(urls::WRITE, &only).unwrap();
+        elsewhere.set_property(urls::GRANTS, &none).unwrap();
+        elsewhere.commit_with_message("elsewhere");
+
+        let same = json!({
+            urls::WRITE: writers, urls::GRANTS: ["storage"], urls::NAME: "An app",
+            // This node knows its agent; it is not stored for being sent back.
+            urls::PLUGIN_AGENT: app.agent.subject.to_string(),
+        });
+        let mut and_more = same.clone();
+        and_more[urls::NAME] = json!("Renamed");
+        // Another text, also where it is the same as JSON.
+        and_more[urls::DESCRIPTION] = json!("[ 1 ]");
+        for (values, changes) in [(same.clone(), 0), (and_more, 2), (same, 1)] {
+            let request = json!({"op": "save", "subject": app.subject, "propVals": values});
+            let written =
+                super::super::app_write::app_write(&d.store, &d.drive, &app.subject, &request)
+                    .await
+                    .unwrap()
+                    .commit;
+            assert_eq!(
+                written.changed_props.len(),
+                changes,
+                "{:?}",
+                written.changed_props
+            );
+            assert_eq!(written.commit.signature.is_some(), changes > 0);
+        }
+
+        let update = elsewhere.export_snapshot();
+        crate::sync::ws_apply::apply_state_update(&d.store, &app.subject, &update)
+            .await
+            .unwrap();
+        let now = d.store.get_resource(&subject).await.unwrap();
+        assert_eq!(now.get_subjects(urls::WRITE), [person]);
+        assert_eq!(now.get(urls::GRANTS).unwrap().to_string(), "[]");
+        assert_eq!(now.get(urls::DESCRIPTION).unwrap().to_string(), "[ 1 ]");
+        assert!(now.get(urls::PLUGIN_AGENT).is_err());
+    }
+
     /// The same rule as the server's `StoreApplyHost`: a table outside the
     /// app that a person granted the app's agent takes the app's data, never
-    /// changes to its `write`, `read` or `parent`, and no rows moved into it.
+    /// changes to its `write`, `read`, `append` or `parent`, and no rows moved into it.
     #[tokio::test]
     async fn an_app_granted_a_table_writes_data_there_but_not_its_rights() {
         let d = Device::new().await;
@@ -2086,7 +2268,22 @@ mod tests {
         );
         // The app's own data stays its own to move and share.
         let own = subject(write(create_request(&app.subject, "Own")).await.unwrap());
-        write(json!({ "op": "save", "subject": own, "propVals": { urls::READ: [outsider] } }))
+        for right in [urls::READ, urls::APPEND] {
+            write(json!({ "op": "save", "subject": own, "propVals": { right: [outsider] } }))
+                .await
+                .unwrap();
+        }
+        // Who may add rows is a person's to say. Sent back, it is no change.
+        let mut stored = d.store.get_resource(&table.as_str().into()).await.unwrap();
+        let person = json!([d.store.get_default_agent().unwrap().subject.to_string()]);
+        stored
+            .set_unsafe(
+                urls::APPEND.into(),
+                crate::Value::ResourceArray(vec![person[0].as_str().unwrap().into()]),
+            )
+            .unwrap();
+        stored.save(&d.store).await.unwrap();
+        write(json!({ "op": "save", "subject": table, "propVals": { urls::APPEND: person } }))
             .await
             .unwrap();
 
@@ -2096,6 +2293,17 @@ mod tests {
             )
             .await,
             write(json!({ "op": "remove", "subject": table, "properties": [urls::READ] })).await,
+            write(
+                json!({ "op": "save", "subject": table, "propVals": { urls::APPEND: [outsider] } }),
+            )
+            .await,
+            write(json!({ "op": "remove", "subject": table, "properties": [urls::APPEND] })).await,
+            write(json!({
+                "op": "create",
+                "parent": table,
+                "propVals": { urls::APPEND: [outsider] },
+            }))
+            .await,
             write(json!({
                 "op": "create",
                 "parent": table,
@@ -2114,11 +2322,69 @@ mod tests {
             assert!(err.contains("outside its own data"), "{err}");
         }
         let now = d.store.get_resource(&table.as_str().into()).await.unwrap();
-        assert!(!now
-            .get(urls::WRITE)
-            .map(|w| w.to_string())
-            .unwrap_or_default()
-            .contains(&outsider));
+        for right in [urls::WRITE, urls::APPEND] {
+            assert!(!now.get_subjects(right).contains(&outsider), "{right}");
+        }
+    }
+
+    /// A grant on a table is for its rows: the app may not rename, retype or
+    /// delete the table, nor touch a view of it other than its own tab.
+    #[tokio::test]
+    async fn an_app_granted_a_table_changes_its_rows_not_the_table_or_its_views() {
+        let d = Device::new().await;
+        let h = host(&d);
+        let app = new_app(&d, true).await;
+        give_key(&h, &d, &app).await;
+        let kind = "https://atomicdata.dev/properties/view-kind";
+        let view = "https://atomicdata.dev/classes/View";
+        let make = |class: &'static str, parent: String, name, extra: Vec<_>| {
+            let store = d.store.clone();
+            async move {
+                store
+                    .create_resource(class, &parent, name, Some(extra))
+                    .await
+                    .unwrap()
+            }
+        };
+        let row_class = crate::Value::AtomicUrl(urls::FOLDER.into());
+        let table = make(
+            urls::TABLE,
+            d.drive.clone(),
+            "A table",
+            vec![(urls::CLASSTYPE_PROP, row_class)],
+        )
+        .await;
+        let theirs = make(view, table.clone(), "Board", vec![]).await;
+        let own_tab = make(
+            view,
+            table.clone(),
+            "The app",
+            vec![(kind, crate::Value::String(app.subject.clone()))],
+        )
+        .await;
+        let row = make(urls::FOLDER, table.clone(), "Row", vec![]).await;
+        crate::invite_token::grant_rights(&app.agent.subject.to_string(), &table, true, &d.store)
+            .await
+            .unwrap();
+        let write = |request: Json| app_write_call(&h, &d.drive, &app.subject, request);
+        let rename =
+            |s: &str| json!({ "op": "save", "subject": s, "propVals": { urls::NAME: "Renamed" } });
+
+        write(rename(&row)).await.unwrap();
+        write(rename(&own_tab)).await.unwrap();
+        for request in [
+            rename(&table),
+            json!({ "op": "remove", "subject": table, "properties": [urls::NAME] }),
+            json!({ "op": "destroy", "subject": table }),
+            rename(&theirs),
+            json!({ "op": "destroy", "subject": theirs }),
+        ] {
+            let err = write(request).await.unwrap_err();
+            assert!(err.contains("not the table itself"), "{err}");
+        }
+        write(json!({ "op": "destroy", "subject": row }))
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

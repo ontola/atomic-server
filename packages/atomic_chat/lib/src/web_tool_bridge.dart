@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show Translate;
 import 'package:flutter/foundation.dart';
 
 import 'assistant_api.dart';
@@ -67,6 +68,9 @@ class PendingChange {
   const PendingChange(
       {required this.subject, required this.title, this.summary = ''});
 
+  /// [summary] in the language of [t]. The web app's page gives its own as it is.
+  String summaryIn(Translate t) => summary;
+
   /// `{subject, title, summary}`; null when [json] is no change.
   static PendingChange? fromJson(Object? json) {
     if (json is! Map || json['subject'] is! String) return null;
@@ -81,9 +85,10 @@ class PendingChange {
   }
 }
 
-/// A [WebToolBridge] whose page shows the model's edits for review, as the
-/// web chat does: each is saved at once and can be undone. Each call answers
-/// the edits still in review.
+/// Holds the model's edits for review, as the web chat does: each is saved at
+/// once and can be undone. A [WebToolBridge] whose page does that is one, and a
+/// host has one for its own tools (`ChatScreen.changes`). Each call answers the
+/// edits still in review.
 abstract class ReviewableBridge {
   /// The edits in review now.
   Future<List<PendingChange>> pendingChanges();
@@ -93,6 +98,13 @@ abstract class ReviewableBridge {
 
   /// Undoes the edits of [subject], or all of them.
   Future<List<PendingChange>> revertChanges([String? subject]);
+}
+
+/// A [ReviewableBridge] whose undo leaves alone what somebody changed after the
+/// model did. The chat says which edits those were.
+abstract interface class PartialUndo implements ReviewableBridge {
+  /// What the last [revertChanges] left as it is now.
+  List<PendingChange> get leftAlone;
 }
 
 List<PendingChange> _parseChanges(String json) {
@@ -132,15 +144,33 @@ class AiCallChannel {
   }) async {
     final id = ++_next;
     final done = _pending[id] = Completer<String>();
+    final awake = _keepAwake();
     try {
       await _ready.timeout(timeout);
       await runScript('window.atomicEmbed.aiCall($id,${jsonEncode(method)},'
           '${jsonEncode(args)})');
       return await done.future.timeout(timeout);
     } finally {
+      awake?.cancel();
       _pending.remove(id);
     }
   }
+
+  /// macOS suspends a web view that is in no window: `create_table` stopped at
+  /// the first timer it waited for and never went on. Any script wakes the
+  /// page for a second or so.
+  ///
+  /// Measured on macOS 27.3: a timer of 100 ms did not run for 8 s, and
+  /// `create_table` (3.2 s) was not done after 40 s. With a script every
+  /// 100, 500, 1000 or 3000 ms it was, as with `WKPreferences`'
+  /// `inactiveSchedulingPolicy` on `none` or `throttle`. That is the setting
+  /// for this, but webview_flutter does not have it, and a plugin cannot reach
+  /// the web view on macOS (flutter/flutter#186911). An iPhone simulator
+  /// (iOS 27.2) only slowed the timers down to one a second, awake or not.
+  Timer? _keepAwake() => defaultTargetPlatform == TargetPlatform.macOS
+      ? Timer.periodic(const Duration(milliseconds: 500),
+          (_) => unawaited(runScript('void 0').catchError((Object _) {})))
+      : null;
 
   /// Hands a message of the page's channel over; true when it was an answer
   /// of this channel.
@@ -226,6 +256,57 @@ class ChannelToolBridge implements WebToolBridge, ReviewableBridge {
       _parseChanges(await channel.call('revert', [subject]));
 }
 
+/// Only the tools [names] of [inner]: for a host that wants some of the web
+/// app's tools (the app builder, say) next to its own. The others are not
+/// listed, and refused when the model calls them all the same.
+///
+/// [prompt] stands in for the web app's system prompt: null keeps the web
+/// app's, an empty one drops it ([HostedAi] then uses its own).
+///
+/// Keep one for as long as [inner]: [HostedAi] remembers what it read per
+/// bridge. Closing [inner] stays with whoever made it.
+class SelectedToolBridge implements WebToolBridge, ReviewableBridge {
+  SelectedToolBridge(this.inner, {required Iterable<String> names, this.prompt})
+      : names = Set.unmodifiable(names);
+
+  final WebToolBridge inner;
+  final Set<String> names;
+  final String? prompt;
+
+  @override
+  Future<List<ToolDef>> listTools() async => [
+        for (final t in await inner.listTools())
+          if (names.contains(t.name)) t,
+      ];
+
+  @override
+  Future<String> systemPrompt() async => prompt ?? await inner.systemPrompt();
+
+  @override
+  Future<String> run(String name, Map<String, dynamic> args) async =>
+      names.contains(name)
+          ? inner.run(name, args)
+          : jsonEncode({'error': 'The tool $name is not available here.'});
+
+  ReviewableBridge? get _reviewer {
+    final bridge = inner;
+    return bridge is ReviewableBridge ? bridge as ReviewableBridge : null;
+  }
+
+  // Nothing is in review on a bridge without reviews.
+  @override
+  Future<List<PendingChange>> pendingChanges() async =>
+      await _reviewer?.pendingChanges() ?? const [];
+
+  @override
+  Future<List<PendingChange>> acceptChanges([String? subject]) async =>
+      await _reviewer?.acceptChanges(subject) ?? const [];
+
+  @override
+  Future<List<PendingChange>> revertChanges([String? subject]) async =>
+      await _reviewer?.revertChanges(subject) ?? const [];
+}
+
 /// The web app's tools in a hidden web view: the embedded page loaded as
 /// `?ai=1&drive=…`, which shows nothing and only offers its tools. It reads
 /// and writes this device's store through [api], like any embedded page. The
@@ -238,6 +319,7 @@ class WebViewToolBridge implements WebToolBridge, ReviewableBridge {
   /// The drive the tools work on (its subject); empty while unknown.
   final Future<String> Function() drive;
 
+  Future<ChannelToolBridge>? _opening;
   ChannelToolBridge? _bridge;
   WarmPage? _page;
   bool _closed = false;
@@ -247,10 +329,26 @@ class WebViewToolBridge implements WebToolBridge, ReviewableBridge {
   static Future<WarmPage> Function(
       Uri url, void Function(String message) onMessage)? pageFactory;
 
-  Future<ChannelToolBridge> _open() async {
-    final started = _bridge;
-    if (started != null) return started;
+  /// One page, also for calls that come while it is made (an answer asks for
+  /// the tools and the prompt at once). A failure is not kept.
+  Future<ChannelToolBridge> _open() =>
+      _opening ??= _openPage().catchError((Object e, StackTrace st) {
+        _opening = null;
+        return Future<ChannelToolBridge>.error(e, st);
+      });
+
+  Future<ChannelToolBridge> _openPage() async {
     final driveSubject = await drive();
+    // The page puts the classes of an app or a table in the drive's default
+    // ontology and does not make one. Before the page reads the drive.
+    if (driveSubject.isNotEmpty) {
+      try {
+        await api.embedCall(
+            'ensureDefaultOntology', jsonEncode([driveSubject]));
+      } catch (e) {
+        debugPrint('[ai] no default ontology for $driveSubject: $e');
+      }
+    }
     final factory = pageFactory;
     final Uri url;
     if (factory == null) {
@@ -349,5 +447,6 @@ class WebViewToolBridge implements WebToolBridge, ReviewableBridge {
     _page?.release();
     _page = null;
     _bridge = null;
+    _opening = null;
   }
 }

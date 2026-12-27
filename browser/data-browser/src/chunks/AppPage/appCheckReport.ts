@@ -1,6 +1,12 @@
 // @wc-ignore-file
 import type { AppVerdict } from './appCheck';
-import { madeUpNote, unsavedNote } from './appTrySteps.js';
+import {
+  asksNote,
+  brokenWithRows,
+  idNote,
+  madeUpNote,
+  unsavedNote,
+} from './appTrySteps.js';
 
 /**
  * Turns the result of running an app into something a model will act on.
@@ -14,9 +20,10 @@ import { madeUpNote, unsavedNote } from './appTrySteps.js';
 export function appCheckReport(
   check: AppVerdict,
 ): Record<string, string | string[]> {
-  const madeUp: Record<string, string> = check.madeUp
-    ? { madeUp: madeUpNote(check.madeUp) }
-    : {};
+  const madeUp: Record<string, string> = {
+    ...(check.madeUp ? { madeUp: madeUpNote(check.madeUp) } : {}),
+    ...(check.asksFor ? { asksUser: asksNote(check.asksFor) } : {}),
+  };
 
   if (check.verdict === 'unknown') {
     return { ran: 'unknown', note: check.message, ...madeUp };
@@ -37,6 +44,7 @@ export function appCheckReport(
     ...madeUp,
     ...(check.unsaved?.length ? { notSaved: unsavedNote(check.unsaved) } : {}),
     ...(check.style ? { style: check.style } : {}),
+    ...(check.id ? { showsId: idNote(check.id) } : {}),
     ...(notPressed.length
       ? {
           notPressed: `${notPressed.join(' ')} That may be right: use try_app to do what makes them available, and press them.`,
@@ -58,7 +66,7 @@ export function appCheckReport(
       error: check.message,
       ...(check.stack ? { stack: check.stack } : {}),
       ...seen,
-      mustFix: `The app you just wrote does NOT work: this is what it threw ${check.pressed === undefined ? 'when opened' : 'when it was used'}. Fix it with \`edits\` in update_app and let it be checked again. Do not tell the user the app is ready until it runs.`,
+      mustFix: `The app you just wrote does NOT work: see \`error\` for what went wrong ${check.pressed === undefined ? 'when opened' : 'when it was used'}. Fix it with \`edits\` in update_app and let it be checked again. Do not tell the user the app is ready until it runs.`,
     };
   }
 
@@ -73,6 +81,7 @@ export function appCheckReport(
   return {
     ran: 'ok',
     checked: `It opened${check.pressed ? `, and pressing ${check.pressed === 1 ? 'its button' : `${check.pressed} buttons`} once threw nothing${check.left ? ` (${check.left} more not pressed)` : ''}` : '; no button was pressed'}. That says little: now do the main thing the user asked with try_app.`,
+    ...(check.withRows ? { withRows: brokenWithRows(check.withRows) } : {}),
     ...seen,
   };
 }

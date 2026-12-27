@@ -11,6 +11,7 @@ import {
 import {
   createAssignedTask,
   newTaskTable,
+  TaskTableArrivingError,
 } from '@tomic/table-page/TablePage/newTask';
 import { useSettings } from '../helpers/AppSettings';
 import { constructOpenURL } from '../helpers/navigation';
@@ -106,6 +107,14 @@ export function useNewTask(inDrive?: string) {
 
       return row;
     } catch (e) {
+      if (e instanceof TaskTableArrivingError) {
+        toast.error(
+          'Not added yet: a table of this drive is still arriving on this device. Try again in a moment.',
+        );
+
+        return undefined;
+      }
+
       toast.error(e instanceof Error ? e.message : 'Could not add the task');
 
       return undefined;

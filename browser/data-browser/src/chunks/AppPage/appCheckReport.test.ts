@@ -47,11 +47,13 @@ describe('appCheckReport', () => {
     const report = appCheckReport({
       ...renders,
       madeUp: ['Mijn planten'],
+      asksFor: ['Mijn planten'],
       unsaved: ['"Basis" of "Soep"'],
     });
 
     expect(report.ran).toBe('ok');
     expect(report.madeUp).toContain('rows of "Mijn planten" are made up');
+    expect(report.asksUser).toContain('Writes to "Mijn planten"');
     expect(report.notSaved).toContain('not saved: "Basis" of "Soep"');
     expect(report.mustFix).toBeUndefined();
     expect(

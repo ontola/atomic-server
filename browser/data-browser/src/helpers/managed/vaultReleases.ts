@@ -125,7 +125,7 @@ export async function fetchPinnedReleases(
     signal?.throwIfAborted();
     await storeReleases(db, fetched, seal);
     // Names the package of every Release that passed the check.
-    const wanted = new Set(await db.vaultFileHashes(driveSubject));
+    const wanted = await db.vaultFileChunks(driveSubject);
 
     for (const [id, json] of fetched) {
       const hash: unknown = JSON.parse(json).package;

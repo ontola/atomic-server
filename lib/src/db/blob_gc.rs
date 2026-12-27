@@ -399,7 +399,7 @@ impl Db {
                     continue;
                 }
             };
-            match backend.delete(&info.key).await {
+            match self.delete_blob(&info.key).await {
                 Ok(()) => {
                     report.deleted += 1;
                     report.deleted_bytes += info.size;

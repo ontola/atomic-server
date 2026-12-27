@@ -1,6 +1,9 @@
 //! Drive-scoped peer ingress for the browser's local node. Transport authentication
 //! is mandatory; cache ingest must never be used for untrusted peer frames.
-use super::{engine, protocol};
+use super::{
+    engine, protocol,
+    wanted_blobs::{self, Arrived},
+};
 use crate::{
     agents::ForAgent, errors::AtomicResult, loro::AtomicLoroDoc, Db, Resource, Storelike, Subject,
 };
@@ -44,6 +47,52 @@ impl BrowserPeerSession {
             closed: false,
             pending_blobs: Default::default(),
         })
+    }
+
+    /// These requests go to this peer, so it may answer them.
+    fn expect_blobs(&mut self, requests: &[Vec<u8>]) {
+        self.pending_blobs.extend(
+            requests
+                .iter()
+                .filter(|frame| frame.first() == Some(&protocol::tag::BLOB_REQUEST))
+                .filter_map(|frame| protocol::decode_blob_request(&frame[1..])),
+        );
+    }
+
+    /// Whether [file] holds the bytes of [hash], as a whole or as a chunk, and
+    /// the peer may read it.
+    async fn readable_with(&self, db: &Db, file: &Resource, hash: &[u8; 32]) -> bool {
+        (file.blob_hash().as_ref() == Some(hash) || file.chunk_hashes().contains(hash))
+            && crate::hierarchy::check_read(db, file, &self.agent)
+                .await
+                .is_ok()
+    }
+
+    /// Whether the peer may have the blob [hash]: only as the bytes, or some
+    /// of the bytes, of a File in this drive that it may read.
+    async fn may_send(&self, db: &Db, hash: &[u8; 32]) -> AtomicResult<bool> {
+        for file in db.resources_naming_blob(&hex::encode(hash)).await? {
+            if self.is_under_drive(db, &file) && self.readable_with(db, &file, hash).await {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// [`Self::in_drive`], but a `drive` stamp alone is only enough when this
+    /// device does not have the drive itself. The stamp of what is in a folder
+    /// stays behind when that moves to another drive.
+    fn is_under_drive(&self, db: &Db, resource: &Resource) -> bool {
+        let drive = crate::identifiers::canonicalize_scheme(&self.drive);
+        crate::identifiers::canonicalize_scheme(&resource.get_subject().pure_id()) == drive
+            || matches!(
+                engine::parents_in_drive(db, resource, &drive, |_| None),
+                engine::Chain::InDrive
+            )
+            || (db
+                .get_resource_shallow(&self.drive.as_str().into())
+                .is_err()
+                && self.in_drive(db, resource))
     }
 
     fn in_drive(&self, db: &Db, resource: &Resource) -> bool {
@@ -195,28 +244,14 @@ impl BrowserPeerSession {
                     out.frames = engine::handle_frame(frame, db, &mut self.agent).await;
                     // A mesh neighbor may have the graph before the blob.
                     // Ask every authorized edge again while bytes are missing.
-                    let mut requested = 0;
-                    for subject in
-                        engine::collect_drive_subjects(db, &self.drive.as_str().into()).await
-                    {
-                        let resource = db.get_resource(&subject.as_str().into()).await?;
-                        if crate::hierarchy::check_read(db, &resource, &self.agent)
-                            .await
-                            .is_err()
-                        {
-                            continue;
-                        }
-                        if let Some(hash) = resource.blob_hash() {
-                            if !db.has_blob(&hash).await? {
-                                self.pending_blobs.insert(hash);
-                                out.frames.push(protocol::encode_blob_request(&hash));
-                                requested += 1;
-                                if requested >= 32 {
-                                    break;
-                                }
-                            }
-                        }
+                    let asked = |f: &Vec<u8>| f.first() == Some(&protocol::tag::BLOB_REQUEST);
+                    if !out.frames.iter().any(asked) {
+                        let requests =
+                            wanted_blobs::request_missing_files(db, &self.drive, Some(&self.agent))
+                                .await;
+                        out.frames.extend(requests);
                     }
+                    self.expect_blobs(&out.frames);
                 }
             }
             protocol::tag::SYNC_PUSH => {
@@ -230,7 +265,7 @@ impl BrowserPeerSession {
                     // Other mesh edges may still be sending a delta when a
                     // signed deletion lands. The shared importer ignores it;
                     // do not reconstruct that delta without its deleted base.
-                    if super::tombstones::is_tombstoned(db, &entry.subject) {
+                    if super::tombstones::refuses(db, &entry.subject, &entry.loro_bytes) {
                         continue;
                     }
                     let Some(candidate) = self
@@ -254,12 +289,8 @@ impl BrowserPeerSession {
                 let (_, requests) = engine::import_sync_push(&push, db, &self.agent, false)
                     .await
                     .map_err(|e| e.to_string())?;
-                for request in requests {
-                    if let Some(hash) = protocol::decode_blob_request(&request[1..]) {
-                        self.pending_blobs.insert(hash);
-                        out.frames.push(request);
-                    }
-                }
+                self.expect_blobs(&requests);
+                out.frames.extend(requests);
                 out.changed = push
                     .entries
                     .iter()
@@ -275,7 +306,11 @@ impl BrowserPeerSession {
                 // Apply signed parents before considering cascaded tombstones.
                 for subject in &diff.remove {
                     if let Some(envelope) = diff.remove_commits.get(subject) {
-                        self.apply_commit(db, envelope, &mut out).await?;
+                        super::ws_apply::passed_on(
+                            self.agent.clone(),
+                            self.apply_commit(db, envelope, &mut out),
+                        )
+                        .await?;
                     }
                 }
                 for subject in &diff.remove {
@@ -330,21 +365,7 @@ impl BrowserPeerSession {
             }
             protocol::tag::BLOB_REQUEST => {
                 let hash = protocol::decode_blob_request(payload).ok_or("Invalid blob request")?;
-                let subjects =
-                    engine::collect_drive_subjects(db, &self.drive.as_str().into()).await;
-                let mut permitted = false;
-                for subject in subjects {
-                    let resource = db.get_resource(&subject.as_str().into()).await?;
-                    if resource.blob_hash() == Some(hash)
-                        && crate::hierarchy::check_read(db, &resource, &self.agent)
-                            .await
-                            .is_ok()
-                    {
-                        permitted = true;
-                        break;
-                    }
-                }
-                if !permitted {
+                if !self.may_send(db, &hash).await? {
                     return Err("Blob is not readable in this drive".into());
                 }
                 // A partial replica may not have the bytes yet. The requester
@@ -371,8 +392,16 @@ impl BrowserPeerSession {
                 if !db.sync_policy().admit_drive_write(&self.drive) {
                     return Err("Drive not admitted for sync".into());
                 }
-                db.take_pending_blob_request(&response.hash);
-                db.put_blob(&response.hash, &response.bytes).await?;
+                match wanted_blobs::blob_arrived(db, &response.hash, &response.bytes).await {
+                    Arrived::Stored(requests) => {
+                        self.expect_blobs(&requests);
+                        out.frames = requests;
+                    }
+                    Arrived::Failed(error) => return Err(error),
+                    // This edge was asked, but so long ago that the node forgot.
+                    Arrived::NotAsked => db.put_blob(&response.hash, &response.bytes).await?,
+                    Arrived::Known | Arrived::Corrupt | Arrived::NotAdmitted(_) => {}
+                }
             }
             protocol::tag::EPHEMERAL => {
                 let message = protocol::decode_ephemeral(payload).ok_or("Invalid EPHEMERAL")?;
@@ -819,5 +848,130 @@ mod tests {
         assert!(first.handle(&db, &frame).await.unwrap().frames.is_empty());
         assert!(second.handle(&db, &frame).await.unwrap().frames.is_empty());
         assert_eq!(db.get_blob(&hash).await.unwrap().unwrap(), bytes);
+    }
+
+    /// A File in `drive` that is stored in these chunks. They are not put here.
+    async fn file_in_chunks(db: &Db, drive: &str, chunks: &[Vec<u8>]) {
+        use crate::{identifiers::blob_subject, urls, Value};
+        let blob = |bytes: &[u8]| blob_subject(blake3::hash(bytes).to_hex().as_str());
+        let refs = chunks.iter().map(|chunk| blob(chunk).into()).collect();
+        let props = vec![
+            (urls::BLOB, Value::AtomicUrl(blob(&chunks.concat()).into())),
+            (urls::CHUNKS, Value::ResourceArray(refs)),
+        ];
+        db.create_resource(urls::FILE, drive, "large", Some(props))
+            .await
+            .unwrap();
+    }
+
+    fn requested(frames: &[Vec<u8>]) -> Vec<[u8; 32]> {
+        frames
+            .iter()
+            .filter(|frame| frame[0] == protocol::tag::BLOB_REQUEST)
+            .map(|frame| protocol::decode_blob_request(&frame[1..]).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_file_in_chunks_is_asked_for_and_given_chunk_by_chunk() {
+        let (db, agent, drive, mut session) = fixture().await;
+        authenticate(&db, &agent, &mut session).await;
+        let chunks: Vec<Vec<u8>> = (0..9u8).map(|n| vec![n; 10]).collect();
+        file_in_chunks(&db, &drive, &chunks).await;
+        let of = |hash: &[u8; 32]| {
+            let is = |chunk: &&Vec<u8>| blake3::hash(chunk).as_bytes() == hash;
+            chunks.iter().find(is).unwrap()
+        };
+
+        let sync = protocol::encode_sync_probe(&drive, "");
+        let mut asked = requested(&session.handle(&db, &sync).await.unwrap().frames);
+        let mut answers = 0;
+        while let Some(hash) = asked.pop() {
+            let answer = protocol::encode_blob_response(&hash, of(&hash));
+            let more = session.handle(&db, &answer).await.unwrap();
+            asked.extend(requested(&more.frames));
+            answers += 1;
+        }
+        assert_eq!(answers, 9);
+
+        for chunk in &chunks {
+            let hash = *blake3::hash(chunk).as_bytes();
+            let request = protocol::encode_blob_request(&hash);
+            let answer = session.handle(&db, &request).await.unwrap().frames;
+            assert_eq!(answer, [protocol::encode_blob_response(&hash, chunk)]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_chunk_of_a_file_in_another_drive_is_refused() {
+        let (db, agent, drive, mut session) = fixture().await;
+        authenticate(&db, &agent, &mut session).await;
+        let other = db.create_drive("Other").await.unwrap();
+        let (mine, theirs) = (b"in this drive".to_vec(), b"in another".to_vec());
+        file_in_chunks(&db, &drive, std::slice::from_ref(&mine)).await;
+        file_in_chunks(&db, &other, std::slice::from_ref(&theirs)).await;
+        let mut request = Vec::new();
+        for bytes in [&mine, &theirs] {
+            let hash = *blake3::hash(bytes).as_bytes();
+            db.put_blob(&hash, bytes).await.unwrap();
+            request.push(protocol::encode_blob_request(&hash));
+        }
+        assert_eq!(
+            session.handle(&db, &request[0]).await.unwrap().frames.len(),
+            1
+        );
+        assert!(session.handle(&db, &request[1]).await.is_err());
+    }
+
+    /// The hash is in a file of this drive that the peer may not read, and in
+    /// one of another drive that everybody may.
+    #[tokio::test]
+    async fn a_chunk_of_a_file_this_peer_may_not_read_is_refused() {
+        use crate::{urls, Value};
+        let (db, _, drive, mut session) = fixture().await;
+        let chunk = b"shared".to_vec();
+        let hash = *blake3::hash(&chunk).as_bytes();
+        db.put_blob(&hash, &chunk).await.unwrap();
+        let other = db.create_drive("Public").await.unwrap();
+        let mut public = db.get_resource(&other.as_str().into()).await.unwrap();
+        let everybody = Value::ResourceArray(vec![urls::PUBLIC_AGENT.into()]);
+        public.set_unsafe(urls::READ.into(), everybody).unwrap();
+        public.save_locally(&db).await.unwrap();
+        for drive in [&drive, &other] {
+            file_in_chunks(&db, drive, std::slice::from_ref(&chunk)).await;
+        }
+
+        session.agent = ForAgent::AgentSubject("did:ad:agent:somebody".into());
+        assert!(!session.may_send(&db, &hash).await.unwrap());
+        // In a session about that drive it is theirs to have.
+        session.drive = other;
+        assert!(session.may_send(&db, &hash).await.unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_file_that_moved_away_with_its_folder_is_refused() {
+        use crate::{urls, Value};
+        let (db, agent, drive, mut session) = fixture().await;
+        authenticate(&db, &agent, &mut session).await;
+        let other = db.create_drive("Other").await.unwrap();
+        let folder = db
+            .create_resource(urls::FOLDER, &drive, "Folder", None)
+            .await
+            .unwrap();
+        let chunk = b"in the folder".to_vec();
+        let hash = *blake3::hash(&chunk).as_bytes();
+        file_in_chunks(&db, &folder, std::slice::from_ref(&chunk)).await;
+        assert!(session.may_send(&db, &hash).await.unwrap());
+
+        let mut moved = db.get_resource(&folder.as_str().into()).await.unwrap();
+        for property in [urls::PARENT, urls::DRIVE_PROP] {
+            let to = Value::AtomicUrl(other.as_str().into());
+            moved.set_unsafe(property.into(), to).unwrap();
+        }
+        moved.save_locally(&db).await.unwrap();
+        let name = hex::encode(hash);
+        let file = db.resources_naming_blob(&name).await.unwrap().remove(0);
+        assert!(session.in_drive(&db, &file), "its stamp is still behind");
+        assert!(!session.may_send(&db, &hash).await.unwrap());
     }
 }

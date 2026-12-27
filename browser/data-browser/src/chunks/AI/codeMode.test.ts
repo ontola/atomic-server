@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { tool, type ToolSet } from 'ai';
 import { z } from 'zod';
 import {
+  codeContext,
   FRAME_SANDBOX,
   runCode,
   withCodeMode,
@@ -65,6 +66,29 @@ describe('runCode', () => {
     );
 
     expect(out).toEqual({ result: [20, 30] });
+  });
+
+  it('collects what its tools want deleted, for one question at the end', async () => {
+    const context = { deletes: [] as string[] };
+    const sh = tool({
+      description: 'x',
+      inputSchema: z.any(),
+      execute: (row: string, { experimental_context }) => {
+        codeContext(experimental_context)?.deletes.push(row);
+
+        return 'later';
+      },
+    });
+    await runCode(
+      `for (const row of ['a', 'b', 'c']) await tools.sh(row);`,
+      { sh },
+      make,
+      undefined,
+      undefined,
+      context,
+    );
+
+    expect(context.deletes).toEqual(['a', 'b', 'c']);
   });
 
   it('validates arguments against the tool schema, with its defaults', async () => {
@@ -232,7 +256,7 @@ describe('runCode', () => {
 });
 
 describe('withCodeMode', () => {
-  it('adds run_code listing the executable tools', async () => {
+  it('adds run_code next to the tools it can call', async () => {
     const tools = withCodeMode({
       a: t(() => 1),
       b: t(() => 2),
@@ -240,7 +264,8 @@ describe('withCodeMode', () => {
     });
 
     expect(Object.keys(tools)).toContain('run_code');
-    expect(tools.run_code.description).toContain('a, b.');
+    // They all go along in the same request, so it does not list them.
+    expect(tools.run_code.description).not.toContain('a, b');
   });
 
   it('does not add run_code for fewer than two tools', () => {

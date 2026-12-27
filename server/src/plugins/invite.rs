@@ -50,6 +50,9 @@ pub fn handle_invite_request<'a>(
         let token = InviteToken::decode(&token_str)?;
         token.check_http_redemption(&store.get_server_url())?;
         token.verify(store).await?;
+        store
+            .refuse_app_invite(token.signer.as_str(), &token.target)
+            .await?;
 
         // GET is preview mode only: return a virtual Invite resource so users can review before accepting
         let mut invite = Resource::new_instance(urls::INVITE, store).await?;
@@ -127,6 +130,9 @@ pub fn handle_invite_post<'a>(
         let token = InviteToken::decode(&token_str)?;
         token.check_http_redemption(&store.get_server_url())?;
         token.verify(store).await?;
+        store
+            .refuse_app_invite(token.signer.as_str(), &token.target)
+            .await?;
 
         let agent = match for_agent {
             atomic_lib::agents::ForAgent::AgentSubject(s) => s.to_owned(),
@@ -242,6 +248,23 @@ mod tests {
         .await
     }
 
+    async fn preview(
+        store: &atomic_lib::Db,
+        token: &InviteToken,
+    ) -> AtomicResult<ResourceResponse> {
+        let mut subject = url::Url::parse("http://localhost/invites").unwrap();
+        subject
+            .query_pairs_mut()
+            .append_pair("token", &token.encode().unwrap());
+
+        handle_invite_request(HandleGetContext {
+            subject,
+            store,
+            for_agent: &atomic_lib::agents::ForAgent::Public,
+        })
+        .await
+    }
+
     #[tokio::test]
     async fn one_use_invite_admits_one_agent() {
         let store = atomic_lib::test_utils::init_store().await;
@@ -278,5 +301,62 @@ mod tests {
             !readers.contains(second.subject.as_str()),
             "a rejected accept must not grant rights"
         );
+    }
+
+    /// An app gives nobody rights outside its own data, also not by invite.
+    #[tokio::test]
+    async fn the_agent_of_an_app_invites_only_to_its_own_data() {
+        use atomic_lib::db::app_agent::{AppAgent, AppAgentKey};
+        let store = atomic_lib::test_utils::init_store().await;
+        store.set_node_key([3u8; atomic_lib::vault::keys::KEK_LEN]);
+        let drive = atomic_lib::test_utils::create_test_drive(&store)
+            .await
+            .unwrap()
+            .to_string();
+        let mut made = Vec::new();
+        for name in ["An app", "A page"] {
+            let page = store.create_resource(urls::FOLDER, &drive, name, None);
+            made.push(page.await.unwrap());
+        }
+        for (parent, name) in [(0, "Its own"), (1, "In a page"), (2, "Deeper")] {
+            let page = store.create_resource(urls::FOLDER, &made[parent], name, None);
+            made.push(page.await.unwrap());
+        }
+        let app = Agent::new(Some("The app")).unwrap();
+        store
+            .set_app_agent(
+                &AppAgentKey::new(&drive, &made[0]),
+                &AppAgent::new(app.subject.to_string(), app.build_secret().unwrap(), 0),
+            )
+            .unwrap();
+        add_rights(app.subject.as_str(), &drive, true, &store)
+            .await
+            .unwrap();
+        let person = store.get_default_agent().unwrap();
+
+        for (target, signer, may) in [
+            (&drive, &app, false),
+            (&made[0], &app, false),
+            (&made[1], &app, false),
+            (&made[3], &app, false),
+            (&made[2], &app, true),
+            (&made[4], &app, true),
+            (&drive, &person, true),
+            (&made[0], &person, true),
+            (&made[1], &person, true),
+            (&made[2], &person, true),
+        ] {
+            for write in [false, true] {
+                let expires = atomic_lib::utils::now() + 100_000;
+                let token = InviteToken::new(target.clone(), write, expires, signer, None).unwrap();
+                let guest = Agent::new(None).unwrap();
+                let accepted = accept(&store, &token, &guest).await;
+                assert_eq!(accepted.is_ok(), may, "{target} {write}");
+                assert_eq!(preview(&store, &token).await.is_ok(), may, "{target}");
+                let shared = store.get_resource(&target.as_str().into()).await.unwrap();
+                let readers = shared.get_subjects(urls::READ);
+                assert_eq!(readers.contains(&guest.subject.to_string()), may);
+            }
+        }
     }
 }

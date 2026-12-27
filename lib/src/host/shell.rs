@@ -41,8 +41,8 @@ use crate::{
     runtime::AtomicNode,
     shell::{Files, Limits, Shell},
     verbs::{
-        changes_sharing, expand_refs, tool_description, CommitGate, DbBackend, LocalStore,
-        ShellHost, WEB_DESTROY_REFUSED, WEB_SHARING_REFUSED,
+        change_of, expand_refs, tool_description, CommitGate, DbBackend, LocalStore, ShellHost,
+        WEBSITE_REFUSED, WEB_SHARING_REFUSED,
     },
     Commit, Db, Resource, Storelike,
 };
@@ -131,6 +131,9 @@ pub struct Ran {
     /// The commits the script made, in order, as JSON-AD. Only for a page
     /// ([`run_for_page`]).
     pub commits: Vec<String>,
+    /// What the script asked to delete. Nothing of it is deleted: the page
+    /// does that, after asking the person. Only for a page.
+    pub deletes: Vec<String>,
 }
 
 impl Ran {
@@ -152,29 +155,41 @@ impl Ran {
 }
 
 /// Refuses a delete and a commit that changes a grant, and keeps what
-/// applying each commit returned, for the outbox and the pusher.
+/// applying each commit returned, for the outbox and the pusher. For a page a
+/// delete is not refused but handed back: the page asks the person.
 struct Gate<'a> {
     db: &'a Db,
     for_page: bool,
+    deletes: Mutex<Vec<String>>,
     applied: Arc<Mutex<Vec<CommitResponse>>>,
 }
 
 #[async_trait::async_trait(?Send)]
 impl CommitGate for Gate<'_> {
+    fn deletes_later(&self, subject: &str) -> bool {
+        if self.for_page {
+            self.deletes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(subject.to_string());
+        }
+        self.for_page
+    }
+
     async fn before(&self, commit: &Commit) -> AtomicResult<()> {
         if commit.destroy == Some(true) {
-            return Err(if self.for_page {
-                WEB_DESTROY_REFUSED.into()
-            } else {
-                DESTROY_REFUSED.into()
-            });
+            return Err(DESTROY_REFUSED.into());
         }
-        if changes_sharing(self.db, commit).await? {
+        let change = change_of(self.db, commit).await?;
+        if change.shares {
             return Err(if self.for_page {
                 WEB_SHARING_REFUSED.into()
             } else {
                 SHARING_REFUSED.into()
             });
+        }
+        if change.touches(crate::website::DESIGN) {
+            return Err(WEBSITE_REFUSED.into());
         }
         // Checked against a view of the store that has no agent of its own,
         // so the grants in the data decide, not "this is my device".
@@ -341,6 +356,7 @@ async fn run_script(
     let gate = Gate {
         db,
         for_page,
+        deletes: Mutex::default(),
         applied,
     };
     // A script's commit lands together with its outbox entry, so an applied
@@ -394,6 +410,7 @@ async fn run_script(
         truncated: result.truncated,
         changed: Vec::new(),
         commits: Vec::new(),
+        deletes: gate.deletes.into_inner().unwrap_or_default(),
     })
 }
 
@@ -557,6 +574,9 @@ mod tests {
             "{}",
             shared.output
         );
+        let pages = format!("set {subject} '{}={{}}'", crate::website::DESIGN);
+        let pages = sh(&device, &pusher, &pages, true).await;
+        assert!(pages.output.contains("update_website"), "{}", pages.output);
         let read_only = sh(&device, &pusher, &format!("set {subject} name=No"), false).await;
         assert_ne!(read_only.exit_code, 0, "{}", read_only.output);
 
@@ -720,7 +740,6 @@ mod tests {
         let other = crate::agents::Agent::new(None).unwrap().subject;
 
         for (script, write, said) in [
-            (format!("destroy {subject}"), true, "Use delete_resource"),
             (
                 format!("share {subject} --read {other}"),
                 true,
@@ -739,6 +758,23 @@ mod tests {
             assert!(ran.stderr.contains(said), "{script}: {}", ran.stderr);
             assert!(ran.commits.is_empty(), "{script}");
         }
+        let deleted = sh(format!("destroy {subject}"), false).await;
+        assert!(deleted.stderr.contains("read-only"), "{}", deleted.stderr);
+        assert!(deleted.deletes.is_empty());
+
+        // Handed back for the page to ask about, in one go; nothing is gone.
+        let other = sh("create --class folder name=Other".into(), true).await;
+        let other = other.changed[0].clone();
+        let deleted = sh(
+            format!("for s in {subject} {other}; do destroy \"$s\"; done; ls | wc -l"),
+            true,
+        )
+        .await;
+        assert_eq!(deleted.exit_code, 0, "{}", deleted.stderr);
+        assert_eq!(deleted.deletes, [subject, other]);
+        assert!(deleted.commits.is_empty());
+        assert!(deleted.stdout.contains("\"toDelete\":true"));
+
         let names = sh("ls | jq -r .name".into(), false).await;
         assert!(names.stdout.contains("Kept"), "{}", names.stdout);
         assert!(!names.stdout.contains("No\n"), "{}", names.stdout);

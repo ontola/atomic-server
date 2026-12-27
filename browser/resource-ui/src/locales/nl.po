@@ -93,6 +93,7 @@ msgstr "AI-agenten"
 
 #: ../data-browser/src/chunks/AI/ConfigEditorDialog.tsx
 #: ../data-browser/src/chunks/AppPage/ConnectDialog.tsx
+#: ../data-browser/src/chunks/AppPage/formTexts.ts
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
@@ -110,6 +111,7 @@ msgstr "AI-agenten"
 #: ../data-browser/src/components/RecoveryCheck.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
 #: ../data-browser/src/components/Settings/DriveSettings.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Settings/GuestSignOutConfirm.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/CreateResourceDialog.tsx
@@ -258,9 +260,6 @@ msgstr "Vat het gesprek automatisch samen wanneer het aantal invoertokens dit pe
 
 #: ../data-browser/src/chunks/AI/MCPConfigTab.tsx
 #: ../data-browser/src/chunks/AI/MessageContextItem.tsx
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
 #: ../data-browser/src/components/KeptAccounts.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
@@ -279,6 +278,7 @@ msgstr "Verwijderen"
 
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/embed/EmbedBack.tsx
 #: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
@@ -602,6 +602,7 @@ msgstr "Nadenken"
 #: ../data-browser/src/components/MyTasks/TaskWork.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/TextPreview.tsx
 #: src/views/ResourceRow.tsx
@@ -1245,6 +1246,7 @@ msgstr "Voeg een bijschrift toe..."
 msgid "Alt text"
 msgstr "Alternatieve tekst"
 
+#: ../data-browser/src/chunks/AppPage/formTexts.ts
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 #: ../data-browser/src/components/Settings/IntegrationSettings.tsx
 #: ../data-browser/src/routes/DataRoute.tsx
@@ -2113,6 +2115,8 @@ msgstr "Schrijfverzoek"
 msgid "Deny"
 msgstr "Weigeren"
 
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
@@ -2250,6 +2254,8 @@ msgstr "Nieuwe eigenschap"
 #: ../table-page/src/TablePage/PropertyForm/PropertyForm.tsx
 #: src/components/forms/FilePicker/FilePicker.tsx
 #: src/components/forms/InputLocalizedText.tsx
+#: src/components/forms/InputOptions.tsx
+#: src/components/forms/InputOptions.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
 #: src/components/forms/InputResourceArray.tsx
@@ -2571,10 +2577,12 @@ msgstr "Deze resource heeft <0/> onderliggende resources"
 #. 0: label
 #. 0: label
 #. 0: title
+#. 0: editedName
 #. 0: property.shortname
 #: ../table-page/src/TablePage/EditorCells/JSONCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MarkdownCell.tsx
 #: src/components/forms/EditFormDialog.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 #: src/components/forms/ValueForm/ValueForm.tsx
 msgid "Edit {0}"
 msgstr "{0} bewerken"
@@ -3780,9 +3788,10 @@ msgid "Pairing device"
 msgstr "Apparaat koppelen"
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
-#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/Settings/SyncActivity.tsx
@@ -4990,6 +4999,7 @@ msgstr "Cloud Server"
 msgid "Working…"
 msgstr "Bezig…"
 
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Back up now"
 msgstr "Nu een back-up maken"
@@ -5601,6 +5611,7 @@ msgid "Could not prepare file. Select it again to retry."
 msgstr "Kan bestand niet voorbereiden. Selecteer het opnieuw om het nogmaals te proberen."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultRestoreDialog.tsx
 #: ../data-browser/src/components/WindowControls.tsx
 #: ../table/src/QuickAddBar.tsx
@@ -7422,7 +7433,7 @@ msgstr "Het geselecteerde model staat niet op de lijst zonder gegevensbewaring. 
 msgid "<0/> Copy link"
 msgstr "<0/> Link kopiëren"
 
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
 #: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
@@ -7430,6 +7441,7 @@ msgstr "<0/> Link kopiëren"
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Share/ShareDialog.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
@@ -7717,6 +7729,10 @@ msgstr "Nog {0} via {1} <0/>"
 msgid "Show"
 msgstr "Tonen"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/components/Share/RoleSelect.tsx
 msgid "Remove access"
 msgstr "Toegang intrekken"
@@ -10032,7 +10048,9 @@ msgstr "Alles doorzoeken"
 msgid "Nothing backed up to {0} yet"
 msgstr "Nog geen back-up gemaakt naar {0}"
 
+#. 0: ago
 #. 0: formatTimeAgo(new Date(enrollment.last_backup_at * 1000)) ?? 'just now'
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 #: ../data-browser/src/components/Vault/VaultPanel.tsx
 msgid "Backed up {0}"
 msgstr "Back-up gemaakt {0}"
@@ -10376,7 +10394,9 @@ msgid "Showing the largest {0} groups"
 msgstr "De {0} grootste groepen worden getoond"
 
 #. 0: rowName.toLowerCase()
+#. 0: klass.title
 #: ../table-page/src/TablePage/Issues/IssuesView.tsx
+#: src/components/forms/NewForm/NewFormDialog.tsx
 msgid "New {0}"
 msgstr "Nieuwe {0}"
 
@@ -10408,7 +10428,9 @@ msgid "<0/> Also delete the results table and its responses"
 msgstr "<0/> Ook de resultatentabel en de reacties verwijderen"
 
 #. 0: hidden
+#. 0: rest
 #: ../data-browser/src/chunks/FormBuilder/FieldPreview.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "and {0} more"
 msgstr "en nog {0}"
 
@@ -11016,6 +11038,7 @@ msgstr "Verplaats deze resource uit de prullenbak terug naar de oorspronkelijke 
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
@@ -11100,6 +11123,7 @@ msgstr "Wacht tot de huidige back-up klaar is."
 msgid "Discard history"
 msgstr "Geschiedenis verwijderen"
 
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Dit kan niet ongedaan worden gemaakt."
@@ -11186,6 +11210,7 @@ msgid "This device hasn't kept a copy of the drive and isn't connected to its se
 msgstr "Dit apparaat heeft geen kopie van de drive bewaard en is nog niet verbonden met de server ervan. De drive opent zodra de server antwoordt."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "Move to Trash"
 msgstr "Naar prullenbak verplaatsen"
 
@@ -12407,6 +12432,7 @@ msgid "Start here"
 msgstr "Begin hier"
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/newTask.ts
 msgid "Tasks"
 msgstr "Taken"
 
@@ -18697,23 +18723,6 @@ msgstr "Een website heeft een server nodig die altijd aanstaat. Deze drive heeft
 msgid "Connect or self-host a server in Sync settings to publish it."
 msgstr "Verbind een server of host er zelf een via Synchronisatie-instellingen om de website te publiceren."
 
-#. 0: title
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-msgid "What “{0}” can read"
-msgstr "Wat “{0}” kan lezen"
-
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-msgid "You let it read everything that you can read."
-msgstr "Je laat deze app alles lezen wat jij kunt lezen."
-
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-msgid "It can only read its own data. It asks you for anything else."
-msgstr "Deze app kan alleen zijn eigen gegevens lezen. Voor al het andere vraagt hij het je eerst."
-
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
-msgid "Besides its own data, you let it read these on this device:"
-msgstr "Naast zijn eigen gegevens mag deze app op dit apparaat ook dit lezen:"
-
 #: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
 msgid "Only open it if you trust who changed it."
 msgstr "Open hem alleen als je vertrouwt wie hem heeft veranderd."
@@ -18735,14 +18744,6 @@ msgstr "De app kan zijn eigen gegevens lezen, en wat je hem al hebt laten lezen.
 msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
 msgstr "De app kan zijn eigen gegevens lezen, “{0}” met alles wat erin staat, en wat je hem al hebt laten lezen. Voor al het andere vraagt hij het je eerst."
 
-#: ../data-browser/src/components/ResourceContextMenu/index.tsx
-msgid "What it can read"
-msgstr "Wat de app kan lezen"
-
-#: ../data-browser/src/components/ResourceContextMenu/index.tsx
-msgid "See and take back what you let this app read"
-msgstr "Bekijk wat je deze app laat lezen en trek het weer in"
-
 #. 0: app; 1: title
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
@@ -18752,11 +18753,6 @@ msgstr "“{0}” wil de hele drive “{1}” lezen, met alles wat erin staat."
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "“{0}” wants to read “{1}” and everything in it."
 msgstr "“{0}” wil “{1}” lezen, met alles wat erin staat."
-
-#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
-#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
-msgid "You can take this back later: choose “What it can read” in the menu of the app."
-msgstr "Je kunt dit later weer intrekken: kies “Wat de app kan lezen” in het menu van de app."
 
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "The app can then read what you choose, and everything in it."
@@ -19100,7 +19096,7 @@ msgstr "Ze konden niet van de server worden gelezen. Controleer je verbinding en
 msgid "Switch to this drive"
 msgstr "Wisselen naar deze drive"
 
-#: ../data-browser/src/chunks/AppPage/AppReadsDialog.tsx
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 msgid "You let it contact these servers:"
 msgstr "Je laat de app verbinding maken met deze servers:"
 
@@ -19181,6 +19177,131 @@ msgstr "Node-ID van dit apparaat"
 msgid "Node ID of the server"
 msgstr "Node-ID van de server"
 
+#: ../data-browser/src/routes/AppSettings.tsx
+msgid "Backup folder"
+msgstr "Back-upmap"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive is not on this computer."
+msgstr "Deze drive staat niet op deze computer."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive belongs to a web address and cannot be backed up."
+msgstr "Deze drive hoort bij een webadres. Daar kan geen back-up van worden gemaakt."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Its server could not be reached, so the newest changes may be missing."
+msgstr "De server van deze drive was niet bereikbaar. De nieuwste wijzigingen kunnen ontbreken."
+
+#. 0: problem.count; 1: problem.names.join(', ')
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "{0} files could not be found, such as: {1}"
+msgstr "{0} bestanden zijn niet gevonden, zoals: {1}"
+
+#. 0: problem.names.join(', ')
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Files that could not be found: {0}"
+msgstr "Bestanden die niet zijn gevonden: {0}"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This drive is too large to back up."
+msgstr "Deze drive is te groot voor een back-up."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Part of the backup could not be read."
+msgstr "Een deel van de back-up kon niet worden gelezen."
+
+#. 0: problem.detail
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "The backup failed: {0}"
+msgstr "De back-up is mislukt: {0}"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Not backed up yet"
+msgstr "Nog geen back-up gemaakt"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "These drives are back on this computer:"
+msgstr "Deze drives staan weer op deze computer:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "There is no Atomic backup in this folder."
+msgstr "Er staat geen back-up van Atomic in deze map."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Choose the drives to restore. Changes you made since the backup are kept."
+msgstr "Kies welke drives je wilt terugzetten. Wijzigingen van na de back-up blijven behouden."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Another app or computer is using this folder."
+msgstr "Een andere app of computer gebruikt deze map."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Sign in to back up your drives, or to restore a backup."
+msgstr "Log in om een back-up van je drives te maken of een back-up terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Restoring"
+msgstr "Terugzetten:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Backing up"
+msgstr "Back-up maken:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Folder: <0/>"
+msgstr "Map: <0/>"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> This folder is not available now. The backup continues when it is back."
+msgstr "<0/> Deze map is nu niet beschikbaar. De back-up gaat verder zodra de map er weer is."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Change folder"
+msgstr "Andere map kiezen"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Choose folder"
+msgstr "Map kiezen"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Stop backing up"
+msgstr "Stoppen met back-ups"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Restore from a folder"
+msgstr "Terugzetten uit een map"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made with another secret. Sign in with that secret to restore it."
+msgstr "Deze back-up is gemaakt met een andere secret. Log in met die secret om hem terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that were backed up with another secret."
+msgstr "In deze map staan ook drives die met een andere secret zijn opgeslagen."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Keep an encrypted copy of your drives in a folder, for example on an external disk. Only your secret opens it, so keep that secret somewhere else."
+msgstr "Bewaar een versleutelde kopie van je drives in een map, bijvoorbeeld op een externe schijf. Alleen je secret opent die kopie, dus bewaar je secret ergens anders."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Unknown drive"
+msgstr "Onbekende drive"
+
+#. 0: ' '; 1: elsewhere.map((drive, i) => ( <React.Fragment key={drive.subject}> {i > 0 && ', '} <DriveName drive={drive} /> </React.Fragment> ))
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> Not on this computer, so not in the backup:{0} {1}"
+msgstr "<0/> Niet op deze computer en dus niet in de back-up:{0} {1}"
+
+#. 0: ago
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "Last change {0}"
+msgstr "Laatste wijziging {0}"
+
+#: ../data-browser/src/hooks/useNewTask.ts
+msgid "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+msgstr "Nog niet toegevoegd: een tabel van deze drive komt nog binnen op dit apparaat. Probeer het zo opnieuw."
+
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "What is on this website"
 msgstr "Wat er op deze website staat"
@@ -19216,3 +19337,173 @@ msgstr "Alleen de naam"
 #: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
 msgid "Some of its fields"
 msgstr "Enkele velden ervan"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "What “{0}” can read and change"
+msgstr "Wat “{0}” kan lezen en wijzigen"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Could not load what this app can change."
+msgstr "Kan niet laden wat deze app kan wijzigen."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Only its own data. When it needs anything else of yours, you are asked first."
+msgstr "Alleen zijn eigen gegevens. Heeft de app iets anders van jou nodig, dan wordt het je eerst gevraagd."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Besides its own data:"
+msgstr "Naast zijn eigen gegevens:"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Everything that you can read"
+msgstr "Alles wat jij kunt lezen"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, and add, change and delete rows"
+msgstr "Mag dit lezen en rijen toevoegen, wijzigen en verwijderen"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, on this device"
+msgstr "Mag dit lezen, op dit apparaat"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can't change {1}"
+msgstr "{0} kan {1} niet wijzigen"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
+msgstr "{0} wil rijen wijzigen in {1} ({2}), maar je mag die tabel zelf niet bewerken. Vraag iemand die dat wel mag om je toegang te geven."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
+msgstr "{0} wil rijen wijzigen in {1} ({2}). Iemand anders heeft deze app gemaakt en alleen die persoon kan dit toestaan. Vraag diegene om de app te openen en dit één keer te doen."
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} read and change {1}?"
+msgstr "Mag {0} {1} lezen en wijzigen?"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} change {1}?"
+msgstr "Mag {0} {1} wijzigen?"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then read everything in {1} ({2}), and also add, change and delete rows in it."
+msgstr "{0} kan dan alles in {1} ({2}) lezen, en er ook rijen in toevoegen, wijzigen en verwijderen."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then add, change and delete rows in {1} ({2})."
+msgstr "{0} kan dan rijen toevoegen, wijzigen en verwijderen in {1} ({2})."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "It can't change the columns of the table or who has access. You can take this back in the menu of the app, under “What it can read and change”."
+msgstr "De kolommen van de tabel en wie er toegang heeft, kan de app niet wijzigen. Je kunt dit weer intrekken in het menu van de app, onder “Wat de app kan lezen en wijzigen”."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Don't allow"
+msgstr "Niet toestaan"
+
+#. 0: appTitle; 1: place.table
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Asked by {0}, for the table {1}"
+msgstr "Gevraagd door {0}, voor de tabel {1}"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read and change"
+msgstr "Wat de app kan lezen en wijzigen"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read and change"
+msgstr "Bekijk wat je deze app laat lezen en wijzigen, en trek het weer in"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
+msgstr "Je kunt dit later weer intrekken: kies “Wat de app kan lezen en wijzigen” in het menu van de app."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+msgstr "Een nieuwere versie van Atomic heeft de back-up van deze drive gemaakt. Werk deze app bij om ermee verder te gaan."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> These drives could not be restored:"
+msgstr "<0/> Deze drives konden niet worden teruggezet:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made by a newer version of Atomic. Update this app to restore it."
+msgstr "Deze back-up is gemaakt met een nieuwere versie van Atomic. Werk deze app bij om hem terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+msgstr "In deze map staan ook drives waarvan een nieuwere versie van Atomic de back-up heeft gemaakt. Werk deze app bij om die terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
+msgstr "<0/> De laatste back-up is niet gelukt. Je nieuwste wijzigingen kunnen in deze map ontbreken. Atomic blijft het proberen."
+
+#: src/chunks/RTE/ImagePicker.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
+msgid "This file is on another server"
+msgstr "Dit bestand staat op een andere server"
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "You can restore it from the Trash later."
+msgstr "Je kunt het later uit de prullenbak terugzetten."
+
+#. 0: forGood
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} of these are in the Trash already and will be gone for good."
+msgstr "{0} hiervan staan al in de prullenbak en zijn daarna voorgoed weg."
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "The assistant wants to delete this:"
+msgstr "De assistent wil dit verwijderen:"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete \"{0}\" permanently?"
+msgstr "\"{0}\" definitief verwijderen?"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move \"{0}\" to the Trash?"
+msgstr "\"{0}\" naar de prullenbak verplaatsen?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete {0} items permanently?"
+msgstr "{0} items definitief verwijderen?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move {0} items to the Trash?"
+msgstr "{0} items naar de prullenbak verplaatsen?"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} rows in it"
+msgstr "met {0} rijen"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} items in it"
+msgstr "met {0} items"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "more than {0} items in it"
+msgstr "met meer dan {0} items"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 row in it"
+msgstr "met 1 rij"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 item in it"
+msgstr "met 1 item"

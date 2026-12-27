@@ -85,7 +85,7 @@ async fn ws_destroy_broadcasts_to_subscriber() -> AtomicResult<()> {
     let outcome = tokio::time::timeout(Duration::from_secs(10), async {
         while let Ok(msg) = rx.recv().await {
             match msg {
-                WsMessage::Destroy { subject: s } if s == subject => {
+                WsMessage::Destroy { subject: s, .. } if s == subject => {
                     return Some(Ok::<(), String>(()));
                 }
                 WsMessage::Update { subject: s, .. } if s == subject => {

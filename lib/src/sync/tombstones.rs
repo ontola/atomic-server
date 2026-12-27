@@ -1,7 +1,8 @@
 //! Tombstones for resources destroyed locally. Used during Iroh/WS bulk sync so
 //! peers delete instead of re-uploading or resurrecting deleted subjects.
 //!
-//! A tombstone is a one-byte marker on the `PluginMeta` tree. The *signed*
+//! A tombstone is a one-byte marker on the `PluginMeta` tree, followed by the
+//! time of the deletion when the subject is a slot. The *signed*
 //! destroy commit, when there is one, is not stored here: it is the subject's
 //! latest row in [`crate::envelopes`] (`Tree::Envelopes`), which
 //! `apply_commit` writes for every signed commit. [`destroy_envelope`] reads
@@ -22,9 +23,58 @@ fn tombstone_key(subject: &str) -> Vec<u8> {
 }
 
 /// Remember that this subject was intentionally destroyed on this device.
+///
+/// A slot's id comes back when the slot is made again, so there the marker also
+/// says when the deletion was: now, unless it says so already.
 pub fn record_tombstone(store: &Db, subject: &str) {
+    if is_slot(subject) {
+        if marked_at(store, subject).is_none() {
+            record_tombstone_at(store, subject, crate::utils::now());
+        }
+        return;
+    }
     let key = tombstone_key(subject);
     let _ = store.kv.insert(Tree::PluginMeta, &key, &[1]);
+}
+
+/// [`record_tombstone`] for a deletion that was made at `at` (Unix ms), like a
+/// signed destroy that arrives later. The newest deletion counts.
+pub fn record_tombstone_at(store: &Db, subject: &str, at: i64) {
+    if !is_slot(subject) {
+        return record_tombstone(store, subject);
+    }
+    let at = marked_at(store, subject).map_or(at, |known| known.max(at));
+    let mut value = vec![1];
+    value.extend_from_slice(&at.to_be_bytes());
+    let _ = store
+        .kv
+        .insert(Tree::PluginMeta, &tombstone_key(subject), &value);
+}
+
+fn is_slot(subject: &str) -> bool {
+    crate::identifiers::is_slot_id(subject)
+}
+
+/// The time kept in a slot's marker.
+fn marked_at(store: &Db, subject: &str) -> Option<i64> {
+    let value = store
+        .kv
+        .get(Tree::PluginMeta, &tombstone_key(subject))
+        .ok()??;
+    Some(i64::from_be_bytes(value.get(1..9)?.try_into().ok()?))
+}
+
+/// Whether `update` (a snapshot or a whole history) is the copy of a subject
+/// that was destroyed here, so it may not come back. Anything tombstoned is,
+/// except a slot that was made again after the deletion.
+pub fn refuses(store: &Db, subject: &str, update: &[u8]) -> bool {
+    is_tombstoned(store, subject)
+        && !(is_slot(subject) && outlives(store, subject, crate::slot::made_at_of(update)))
+}
+
+/// Whether a slot made at `made_at` is newer than its deletion here.
+pub(crate) fn outlives(store: &Db, subject: &str, made_at: Option<i64>) -> bool {
+    made_at.is_some_and(|made| destroyed_at(store, subject).is_none_or(|gone| made > gone))
 }
 
 /// The signed destroy commit JSON for this tombstone, if this node kept it:
@@ -41,14 +91,19 @@ pub fn destroy_envelope(store: &Db, subject: &str) -> Option<String> {
 }
 
 /// `createdAt` of the signed destroy commit kept for this tombstone, if any
-/// (see [`destroy_envelope`] for when there is none).
+/// (see [`destroy_envelope`] for when there is none). For a slot also the time
+/// of a deletion without one, such as that of the folder it was in.
 pub fn destroyed_at(store: &Db, subject: &str) -> Option<i64> {
     if !is_tombstoned(store, subject) {
         return None;
     }
-    crate::envelopes::latest_envelope(store, subject)
+    let signed = crate::envelopes::latest_envelope(store, subject)
         .filter(|envelope| envelope.is_destroy())
-        .map(|envelope| envelope.created_at)
+        .map(|envelope| envelope.created_at);
+    if is_slot(subject) {
+        return signed.max(marked_at(store, subject));
+    }
+    signed
 }
 
 /// True if we previously destroyed this subject here (do not re-import from peers).

@@ -666,6 +666,7 @@ mod tests {
             store: store.clone(),
             for_agent: ForAgent::AgentSubject(author.into()),
             signing_as: None,
+            installation: None,
             refusal_code: Default::default(),
         };
         assert!(planner.read_resource(&hidden).await.is_none());

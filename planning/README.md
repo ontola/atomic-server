@@ -182,6 +182,7 @@ Not top-level plans. Indexed so they do not go missing.
 | [`actions.md`](./actions.md) | **Steps 1–4 shipped.** Registry drives ⌘J, ⌘K (capped prefix match), hotkeys, the shortcuts overlay/page, and simple AI tools. Remaining: MCP projection when a server exists ([`mcp-endpoint.md`](./mcp-endpoint.md), #1347 merged 2026-09-18). |
 | [`silent-failures.md`](./silent-failures.md) | Living log of error-handling failures that reported success (2026-08-21). Carries the two open query-index entries (gap 1), M8 from the pairing field test, the unreproduced Safari fork query and the e2e harness traps from the #1500 pass. |
 | [`app-setup.md`](./app-setup.md) | Typed app setup checklist: shared JSON Schema input contract, generic setup form, assistant handoff. |
+| [`app-table-access.md`](./app-table-access.md) | An app changes a table the person already has, after one question per table: the grant is a right on the table. Built. |
 | [`plugin-secrets.md`](./plugin-secrets.md) | **Built** (2026-08-21, encrypted at rest 2026-08-22). Host-side `secret:<name>` substitution for plugin fetch. |
 | [`plugin-runtime-convergence.md`](./plugin-runtime-convergence.md) | **Proposal** (2026-09-18, #1546). One plugin host across JS and WASM worlds. |
 | [`durable-after-commit.md`](./durable-after-commit.md) | **Design** (2026-09-29, #1851). Durable, queued JS `afterCommit` for user-installed plugins on tables showing their view; reads #1850's change list, writes through #1788's row grant. Nothing built. |

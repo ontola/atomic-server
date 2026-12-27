@@ -38,7 +38,7 @@ import { useActionContext } from '../../actions/useActionContext';
 import { runAction } from '../../actions/runAction';
 import type { ActionDefinition } from '../../actions/types';
 import { hasReadGrants } from '@views/PluginView/grantIdentity';
-import { usePluginClass } from '@chunks/PluginRuns/useDriveClass';
+import { useAppClass, usePluginClass } from '@chunks/PluginRuns/useDriveClass';
 import type { ResourceMenuOptions } from '@tomic/resource-ui/components/ResourceContextMenu/ResourceContextMenuContext';
 import { useCustomContextItemsContext } from '@tomic/resource-ui/components/ResourceContextMenu/CustomContextItemsContext';
 import { MoveResourceDialog } from '../MoveResourceDialog';
@@ -65,9 +65,9 @@ const RunPluginDialog = lazy(() =>
     default: m.RunPluginDialog,
   })),
 );
-const AppReadsDialog = lazy(() =>
-  import('@chunks/AppPage/AppReadsDialog').then(m => ({
-    default: m.AppReadsDialog,
+const AppAccessDialog = lazy(() =>
+  import('@chunks/AppPage/AppAccessDialog').then(m => ({
+    default: m.AppAccessDialog,
   })),
 );
 const ReportAIChatDialog = lazy(() => import('@chunks/AI/ReportAIChatDialog'));
@@ -90,6 +90,7 @@ const PRIMARY_IDS: string[] = [
   'edit',
   'history',
   'share',
+  'appAccess',
   'assign',
   'markDone',
   'copyLink',
@@ -97,7 +98,6 @@ const PRIMARY_IDS: string[] = [
   'comment',
   'favorite',
   'restore',
-  'appReads',
 ];
 const DANGER_IDS: string[] = ['trash', 'delete'];
 
@@ -134,7 +134,7 @@ export const ContextMenuOptions = {
   Assign: 'assign',
   AssignMe: 'assignMe',
   MarkDone: 'markDone',
-  AppReads: 'appReads',
+  AppAccess: 'appAccess',
 } as const;
 
 export type ContextMenuOptionsUnion =
@@ -205,12 +205,13 @@ export function ResourceContextMenu({
   const [moveOpen, setMoveOpen] = useState<boolean>();
   const [pluginRunOpen, setPluginRunOpen] = useState<boolean>();
   const [reportChatOpen, setReportChatOpen] = useState<boolean>();
-  const [appReadsOpen, setAppReadsOpen] = useState(false);
+  const [appAccessOpen, setAppAccessOpen] = useState(false);
   const openMoveDialog = useCallback(() => setMoveOpen(true), []);
   const openPluginRun = useCallback(() => setPluginRunOpen(true), []);
   const [openDrive] = useDrive();
   const currentDrive = drive ?? openDrive;
   const pluginClass = usePluginClass(currentDrive);
+  const appClass = useAppClass(currentDrive);
   const openEmojiPicker = useCallback(() => setEmojiPickerOpen(true), []);
   const openCoverPicker = useCallback(() => setCoverPickerOpen(true), []);
   const ctx = useActionContext(subject, {
@@ -379,13 +380,18 @@ export function ResourceContextMenu({
     });
   }
 
-  if (menuOpen && hasReadGrants(ctx.store.getAgent()?.subject ?? '', subject)) {
+  // An installed package has no such class, and can only have been let to read.
+  if (
+    menuOpen &&
+    ((appClass && resourceClasses.includes(appClass)) ||
+      hasReadGrants(ctx.store.getAgent()?.subject ?? '', subject))
+  ) {
     items.push({
-      id: ContextMenuOptions.AppReads,
-      label: 'What it can read',
-      helper: 'See and take back what you let this app read',
+      id: ContextMenuOptions.AppAccess,
+      label: 'What it can read and change',
+      helper: 'See and take back what you let this app read and change',
       icon: <FaEye />,
-      onClick: () => setAppReadsOpen(true),
+      onClick: () => setAppAccessOpen(true),
     });
   }
 
@@ -607,11 +613,11 @@ export function ResourceContextMenu({
           />
         </Suspense>
       )}
-      {appReadsOpen && (
+      {appAccessOpen && (
         <Suspense fallback={null}>
-          <AppReadsDialog
+          <AppAccessDialog
             app={subject}
-            onClosed={() => setAppReadsOpen(false)}
+            onClosed={() => setAppAccessOpen(false)}
           />
         </Suspense>
       )}

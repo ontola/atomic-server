@@ -1,5 +1,5 @@
 // @wc-ignore-file
-import { isOwnServerUrl, type Store } from '@tomic/react';
+import { isOwnServerUrl, type Resource, type Store } from '@tomic/react';
 
 /**
  * Which hosts the assistant's tools may load a resource from.
@@ -120,6 +120,8 @@ const ASYNC_LOADING_METHODS: ReadonlySet<PropertyKey> = new Set([
 export function guardStoreForTools(
   store: Store,
   getPolicy: () => ToolSubjectPolicy,
+  /** Told every resource the tools make. */
+  onMade?: (subject: string) => void,
 ): Store {
   return new Proxy(store, {
     get(target, key) {
@@ -128,6 +130,14 @@ export function guardStoreForTools(
       if (typeof value !== 'function') return value;
 
       const method = value as (...args: unknown[]) => unknown;
+
+      if (key === 'newResource' && onMade)
+        return async (...args: unknown[]) => {
+          const made = (await method.apply(target, args)) as Resource;
+          onMade(made.subject);
+
+          return made;
+        };
 
       const isAsync = ASYNC_LOADING_METHODS.has(key);
 

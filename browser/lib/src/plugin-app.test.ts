@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addAppTable,
+  appIdentityOf,
   appBuildingSince,
   appSourceOf,
   createApp,
@@ -848,7 +849,10 @@ describe('reissueAppKey', () => {
     const app = await store.getResource(made.app);
     app.push!(core.properties.write, ['did:ad:agent:me', 'did:ad:agent:token']);
 
-    const key = await reissueAppKey(store, { drive: 'drive', app: made.app });
+    const ref = { drive: 'drive', app: made.app };
+    expect(await appIdentityOf(store, ref)).toBe(made.agent);
+    const key = await reissueAppKey(store, ref);
+    expect(await appIdentityOf(store, ref)).toBe(key!.agent);
 
     expect(key!.previous).toEqual([made.agent]);
     expect(key!.agent).not.toBe(made.agent);
@@ -873,6 +877,9 @@ describe('reissueAppKey', () => {
 
     expect(
       await reissueAppKey(store, { drive: 'drive', app: 'packaged' }),
+    ).toBeUndefined();
+    expect(
+      await appIdentityOf(store, { drive: 'drive', app: 'packaged' }),
     ).toBeUndefined();
     expect(resources.size).toBe(before);
   });

@@ -3,15 +3,18 @@ import {
   core,
   getKnownClassDefBySubject,
   getKnownNameBySubject,
+  localFileBytes,
   type Store,
 } from '@tomic/react';
 import { isEmbeddedVocabulary } from '@tomic/lib';
+import { INSTALLED } from '@helpers/extensions/installed';
+import { RIGHTS } from '@helpers/extensions/viewPolicy';
 import type { HostRequest } from './hostStore';
 
 /** What a store needs to say which server it would ask. */
 type ServerStore = Pick<
   Store,
-  'getServerUrl' | 'getLocalResource' | 'getResource'
+  'getServerUrl' | 'getLocalResource' | 'getResource' | 'getClientDb'
 >;
 
 /** A URL anywhere in a value of a query string. */
@@ -28,14 +31,14 @@ export async function otherServersFor(
   store: ServerStore,
   drive: string,
   subject: string,
+  /** Other origins that need no question. */
+  more: string[] = [],
 ): Promise<string[]> {
   // As `Store.normalizeSubject` does, so `//host/x` is another server too.
   const url = URL.parse(subject) ?? URL.parse(subject, store.getServerUrl());
   if (!url || !isHttp(url)) return [];
 
-  const own = [store.getServerUrl(), store.getServerUrl(drive), drive].map(
-    each => URL.parse(each)?.origin,
-  );
+  const own = [...ownOrigins(store, drive), ...more];
   // An endpoint of the person's own server can look up an id it is given.
   const asked = own.includes(url.origin)
     ? [...url.searchParams.values()].flatMap(urlsIn)
@@ -53,6 +56,29 @@ export async function otherServersFor(
   );
 
   return [...new Set(origins.flat())];
+}
+
+/**
+ * As `otherServersFor`, for a picture or file that the page itself loads from
+ * `address`. The browser asks for that one whatever this device knows about the
+ * id. Only the bytes of an uploaded file, its `blob` or `chunks`, are read from
+ * here instead. The server of this page needs no question either.
+ */
+export async function otherServersToLoad(
+  store: ServerStore,
+  drive: string,
+  address: string,
+  blob?: unknown,
+  chunks?: unknown,
+): Promise<string[]> {
+  // Relative to this page, as the browser does.
+  const url = URL.parse(address, document.baseURI);
+  if (!url || !isHttp(url)) return [];
+  const page = window.location.origin;
+  if ([...ownOrigins(store, drive), page].includes(url.origin))
+    return otherServersFor(store, drive, url.href, [page]);
+
+  return (await hasBytes(store, blob, chunks)) ? [] : [url.origin];
 }
 
 /** `store.getResource`, for what no other server than `allowed` is needed for. */
@@ -77,7 +103,7 @@ export function readerWithin(
  * Not what `AppReads` is given to read: it asks for that itself. Nor where a
  * write goes: another server is never the app's to write (`isWithinApp`).
  * Values are only stored, so a link in a row is not one either, unless it is
- * the row's class or parent.
+ * the row's class or parent. A form shows values, so it asks (`reachFields`).
  */
 export function idsLookedUp(request: HostRequest): string[] {
   const args = request as unknown as Record<string, unknown>;
@@ -121,6 +147,11 @@ function schemaIds(write: Record<string, unknown> | undefined): unknown[] {
   ];
 }
 
+const ownOrigins = (store: ServerStore, drive: string) =>
+  [store.getServerUrl(), store.getServerUrl(drive), drive].map(
+    each => URL.parse(each)?.origin,
+  );
+
 const listOf = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value : [];
 
@@ -135,11 +166,13 @@ const isHttp = (url: URL) =>
   url.protocol === 'https:' || url.protocol === 'http:';
 
 /**
- * Terms of the ontologies in this build. There is a fixed number of them, so
- * asking for one says nothing about the person. Any other id could.
+ * Terms of the ontologies in this build, of rights and of what is installed.
+ * There is a fixed number of them, so asking for one says nothing about the
+ * person. Any other id could.
  */
 const isShippedSchema = (subject: string) =>
   isEmbeddedVocabulary(subject) ||
+  [...RIGHTS, ...INSTALLED].includes(subject) ||
   getKnownNameBySubject(subject) !== undefined ||
   getKnownClassDefBySubject(subject) !== undefined;
 
@@ -148,6 +181,14 @@ async function isOnDevice(store: ServerStore, subject: string) {
     await store.getLocalResource(subject);
 
     return true;
+  } catch {
+    return false;
+  }
+}
+
+async function hasBytes(store: ServerStore, blob: unknown, chunks: unknown) {
+  try {
+    return !!(await localFileBytes(store.getClientDb(), blob, chunks));
   } catch {
     return false;
   }

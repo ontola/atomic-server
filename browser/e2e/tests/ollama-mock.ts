@@ -123,7 +123,11 @@ export async function fakeOllama(answers: ((results: string[]) => Reply)[]) {
     waiting: () => waiting.length,
     /** Lets the model give its next answer. */
     next: async () => {
-      await expect.poll(() => waiting.length).toBeGreaterThan(0);
+      // Before it asks again the app does what the last answer said. Making an
+      // app with its tables takes seconds on a drive a server hosts.
+      await expect
+        .poll(() => waiting.length, { timeout: 30_000 })
+        .toBeGreaterThan(0);
       waiting.shift()!();
     },
     close: () => {

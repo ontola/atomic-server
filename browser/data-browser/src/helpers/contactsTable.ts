@@ -6,10 +6,11 @@ import {
   core,
   dataBrowser,
   isNotFound,
+  standardSlots,
   type Resource,
   type Store,
 } from '@tomic/react';
-import { CONTACTS_TABLE_NAME, isContactsTable } from './hiddenFromChildLists';
+import { isContactsTable } from './hiddenFromChildLists';
 import { getOrCreateDriveLocation } from './standardLocations';
 
 /** The table in a private drive that holds the person's Contacts. */
@@ -21,12 +22,8 @@ export const getOrCreateContactsTable = (
     store,
     privateDrive,
     contacts.properties.contactsTable,
-    {
-      isA: dataBrowser.classes.table,
-      name: CONTACTS_TABLE_NAME,
-      propVals: { [core.properties.classtype]: contacts.classes.contact },
-      replaceTrashed: true,
-    },
+    standardSlots.contacts,
+    { replaceTrashed: true },
   );
 
 const childrenOfClass = (

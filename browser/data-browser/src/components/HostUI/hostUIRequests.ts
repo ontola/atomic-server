@@ -9,6 +9,7 @@
  */
 
 import { Client } from '@tomic/react';
+import { formMistake } from '@chunks/AppPage/checkAnswers.js';
 import type { ViewKeyEvent } from '@tomic/plugin';
 
 const MAX_LABEL = 80;
@@ -159,17 +160,23 @@ export function parsePickFile(args: Args): PickFileAsk {
 }
 
 export interface FormAsk {
-  classSubject: string;
+  /** The resource to change, or else `classSubject` for a new one. */
+  subject?: string;
+  classSubject?: string;
   parent?: string;
-  propVals: Record<string, string | number | boolean>;
+  propVals: Record<string, string | number | boolean | string[]>;
 }
 
 /**
- * A form for a new resource of `class`. Initial values are plain scalars keyed
- * by property subject: enough to prefill a field, and nothing a form could
- * misrender as something it is not.
+ * A form for a new resource of `class`, or to change `subject`. Initial values
+ * are plain scalars or lists of subjects, keyed by property subject: enough to
+ * prefill a field, and nothing a form could misrender as something it is not.
  */
 export function parseForm(args: Args): FormAsk {
+  // Filled in by an app, the changes would not be those of the person.
+  if (args.subject !== undefined)
+    return { subject: parseSubject(args), propVals: {} };
+
   const classSubject = parseSubject({ subject: args.class });
   const parent =
     args.parent === undefined
@@ -193,17 +200,23 @@ export function parseForm(args: Args): FormAsk {
     }
 
     for (const [property, value] of entries) {
+      if (value === undefined) continue;
       parseSubject({ subject: property });
+
+      // The person signs what is in the form, so it has a field for all of it.
+      const mistake = formMistake(property);
+      if (mistake) throw new Error(mistake);
 
       if (
         !(
           (typeof value === 'string' && value.length <= 10_000) ||
           typeof value === 'boolean' ||
-          (typeof value === 'number' && Number.isFinite(value))
+          (typeof value === 'number' && Number.isFinite(value)) ||
+          isListOfSubjects(value)
         )
       ) {
         throw new Error(
-          `propVals for ${property} is not a string, number or boolean`,
+          `propVals for ${property} is not a string, number, boolean or list of subjects`,
         );
       }
 
@@ -213,6 +226,11 @@ export function parseForm(args: Args): FormAsk {
 
   return { classSubject, parent, propVals };
 }
+
+const isListOfSubjects = (value: unknown): value is string[] =>
+  Array.isArray(value) &&
+  value.length <= MAX_ITEMS &&
+  value.every(each => typeof each === 'string' && Client.isValidSubject(each));
 
 export function parseSubject(args: Args): string {
   const subject = requiredText(args.subject, 'subject', 2048);

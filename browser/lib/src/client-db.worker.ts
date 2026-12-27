@@ -209,7 +209,7 @@ export interface ClientDbRpc {
   outboxWrite: [{ durable: boolean } & ClientDbOutboxWrite, void];
   applyCommit: [{ commitJsonAd: string }, void];
   applyPeerCommit: [{ commitJsonAd: string }, void];
-  removeResource: [{ subject: string }, void];
+  removeResource: [{ subject: string; destroyedAt?: number }, void];
   query: [ClientDbQueryOpts, ClientDbQueryResult];
   search: [
     {
@@ -321,7 +321,7 @@ export interface ClientDbRpc {
   ];
   // File bytes (`planning/vault-file-blobs.md`): hashing, chunking, sealing
   // and opening are Rust; the main thread only moves sealed chunks.
-  vaultFileHashes: [{ driveSubject: string }, string[]];
+  vaultFileChunks: [{ driveSubject: string }, Map<string, string[]>];
   vaultBlobPresent: [{ hash: string }, boolean];
   vaultBlobOpen: [
     { hash: string; key: Uint8Array; keyEpoch: number },
@@ -551,7 +551,7 @@ const handlers: Handlers = {
     dirty = true;
   },
   removeResource: async m => {
-    await db!.removeResource(m.subject);
+    await db!.removeResource(m.subject, m.destroyedAt);
     dirty = true;
   },
   query: m =>
@@ -696,7 +696,7 @@ const handlers: Handlers = {
     db!.vaultCommitSegment(m.drivePseudonym, m.devicePubkey, m.segment);
     flushNow();
   },
-  vaultFileHashes: m => db!.vaultFileHashes(m.driveSubject),
+  vaultFileChunks: m => db!.vaultFileChunks(m.driveSubject),
   vaultBlobPresent: m => db!.vaultBlobPresent(m.hash),
   vaultBlobOpen: m => db!.vaultBlobOpen(m.hash, m.key, m.keyEpoch),
   vaultBlobChunk: m => db!.vaultBlobChunk(m.hash, m.key, m.keyEpoch, m.index),

@@ -11,6 +11,7 @@ mod common;
 
 mod blob_gc;
 mod blob_sync;
+mod chunked_file_sync;
 mod commit_pacing;
 mod conversations;
 mod drive_audiences;
@@ -18,6 +19,7 @@ mod drive_presence;
 mod drive_presence_shared;
 mod export_csv;
 mod file_search_repro;
+mod folder_backup;
 mod history_attribution;
 mod iroh_pairing;
 mod loro_ephemeral_sync;

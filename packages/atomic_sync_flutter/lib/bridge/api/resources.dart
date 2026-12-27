@@ -206,6 +206,14 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// Returns its subject. `values` should include `isA` and `parent`.
   Future<String> createResourceWithValues({required List<PropValue> values});
 
+  /// The handle of the default store, the one `open_db` opened: the same
+  /// agent (also after the app switched to another account), server session
+  /// and caches as the functions without a handle. [`AtomicStore::open`] on
+  /// that file shares only the data: such a handle signs with an agent of its
+  /// own and has no session until it opens one. Fails before `open_db`.
+  static AtomicStore defaultStore() =>
+      RustLib.instance.api.crateApiResourcesAtomicStoreDefaultStore();
+
   /// Remove this agent's own comment `id`.
   Future<void> deleteComment({required String id});
 
@@ -568,6 +576,10 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// have not arrived.
   Future<Uint8List?> readFile({required String file});
 
+  /// [`read_resource_text`] from this handle's store.
+  Future<String> readResourceText(
+      {required String subject, required int maxChars});
+
   /// The newest `limit` entries of the log of `parent`, oldest first, as a
   /// JSON array of objects (their fields plus `id`).
   Future<String> recentLogEntries({required String parent, required int limit});
@@ -603,6 +615,20 @@ abstract class AtomicStore implements RustOpaqueInterface {
   /// The URL that shows `subject` in the data-browser of the connected server,
   /// for a webview. Errors when no server is connected (`open_ws_sync`).
   String resourceWebUrl({required String subject});
+
+  /// One script of the assistant in the agent shell (`atomic_lib::host::shell`),
+  /// on this handle's store and as its agent. `drive` is `$DRIVE`, where
+  /// commands work unless told otherwise; `drives` is `$DRIVES`. Without
+  /// `write` every change is refused. Answers `{text, exitCode, changed}`:
+  /// `text` is what the model reads. It runs on a thread of its own, within
+  /// the shell's limits (10 s, a 64 KiB script, capped output); what it wrote
+  /// is queued and pushed like any other local write. What the model is told
+  /// about it is [`shell_tool_description`].
+  Future<String> runShell(
+      {required String script,
+      String? drive,
+      required List<String> drives,
+      required bool write});
 
   /// Set the `changes` properties and remove the `remove` ones of an
   /// existing resource, as one signed commit by this handle's agent.

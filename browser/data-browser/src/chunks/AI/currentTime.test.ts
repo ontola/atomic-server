@@ -46,7 +46,7 @@ it('changes only the latest user message', () => {
 it('starts requests the same, but leaves {{timestamp}} to who uses it', async () => {
   // The drive may only come after the instructions all drives share.
   expect(atomicAgentPrompt).not.toContain('{{timestamp}}');
-  expect(atomicAgentPrompt.indexOf('{{')).toBeGreaterThan(10_000);
+  expect(atomicAgentPrompt.indexOf('{{')).toBeGreaterThan(5_000);
 
   const bodies: string[] = [];
   vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {

@@ -1,9 +1,5 @@
 import { EditorContent, useEditor } from '@tiptap/react';
-import { StarterKit } from '@tiptap/starter-kit';
-import { Link } from './Link.js';
 import { Placeholder } from '@tiptap/extension-placeholder';
-import { Typography } from '@tiptap/extension-typography';
-import { Markdown } from '@tiptap/markdown';
 import { EditorEvents } from './EditorEvents.js';
 import { FaCode } from 'react-icons/fa6';
 import { useCallback, useState } from 'react';
@@ -13,15 +9,13 @@ import {
   SlashCommands,
   buildSuggestion,
 } from './SlashMenu/CommandsExtension.js';
-import { TableKit } from '@tiptap/extension-table';
-import { ExtendedImage } from './ImagePicker.js';
+import { markdownExtensions } from './markdownExtensions.js';
 import { usePopoverContainer } from '@tomic/ui/components/Popover';
 import {
   StyledEditorWrapper,
   RawEditor,
   FloatingCodeButton,
 } from './sharedEditorStyles.js';
-import { TaskItem, TaskList } from '@tiptap/extension-list';
 import { FloatingHint } from './FloatingHint.js';
 
 export type AsyncMarkdownEditorProps = {
@@ -46,33 +40,7 @@ export default function AsyncMarkdownEditor({
   const container = usePopoverContainer() ?? document.body;
 
   const [extensions] = useState(() => [
-    StarterKit.configure({
-      link: false,
-    }),
-    Markdown.configure({
-      markedOptions: {
-        gfm: true,
-      },
-    }),
-    Typography,
-    TableKit,
-    Link.configure({
-      HTMLAttributes: {
-        class: 'tiptap-link',
-        rel: 'noopener noreferrer',
-        target: '_blank',
-      },
-    }),
-    TaskList,
-    TaskItem.configure({
-      nested: true,
-    }),
-    ExtendedImage.configure({
-      HTMLAttributes: {
-        class: 'tiptap-image',
-      },
-      markdownCompatible: true,
-    }),
+    ...markdownExtensions(),
     Placeholder.configure({
       placeholder: placeholder ?? 'Start typing...',
     }),

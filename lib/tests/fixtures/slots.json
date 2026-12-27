@@ -1,0 +1,148 @@
+{
+  "ids": [
+    {
+      "origin": "atomic:driveGenesis",
+      "key": "trash",
+      "id": "atomic:slot:1b1934331d59ddb3e528722bcc566eb3a74170ca9743485ce5c53e1433a6657b"
+    },
+    {
+      "origin": "did:ad:driveGenesis",
+      "key": "trash",
+      "id": "atomic:slot:1b1934331d59ddb3e528722bcc566eb3a74170ca9743485ce5c53e1433a6657b"
+    },
+    {
+      "origin": "atomic:driveGenesis",
+      "key": "follow-sessions",
+      "id": "atomic:slot:d464782f473293eb42b4e57e729b768d4edf421705af701317c71e0318045aad"
+    },
+    {
+      "origin": "atomic:driveGenesis",
+      "key": "view/board-2",
+      "id": "atomic:slot:f32d58a3f28833afe49294b4bd0df461e74ac28eb4dfdc70e70f5ac0aaae608b"
+    },
+    {
+      "origin": "atomic:slot:0000000000000000000000000000000000000000000000000000000000000000",
+      "key": "row",
+      "id": "atomic:slot:4c5eda6185f94528df9c03659fbe6d9166955a1901fcc0fd00127c0e2650433c"
+    }
+  ],
+  "badKeys": [
+    "",
+    "Trash",
+    "a b",
+    "-a",
+    "a-",
+    "a--b",
+    "/a",
+    "a/",
+    "a//b",
+    "a_b",
+    "é"
+  ],
+  "badOrigins": [
+    "",
+    "atomic:",
+    "https://example.com/drive",
+    "internal:/drive",
+    "atomic:agent:abc",
+    "atomic:commit:abc",
+    "atomic:prop:abc",
+    "atomic:slot:abc",
+    "atomic:driveGenesis?x=1"
+  ],
+  "seeds": [
+    {
+      "origin": "atomic:driveGenesis",
+      "key": "tasks",
+      "name": "Tasks",
+      "isA": [
+        "https://atomicdata.dev/classes/Folder"
+      ],
+      "extra": {
+        "https://atomicdata.dev/properties/recommends": {
+          "resourceArray": []
+        }
+      },
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/recommends\":\"resourceArray\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\"},\"properties\":{\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Folder\"],\"https://atomicdata.dev/properties/name\":\"Tasks\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/recommends\":[],\"https://atomicdata.dev/properties/slotKey\":\"tasks\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\"}}",
+      "id": "atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6",
+      "peer": "17586929042066323279",
+      "update": "bG9ybwAAAAAAAAAAAAAAAHHuOKoABIAEAAsACwEQAU83XcLIUhH0AQEAAAAAAAUBAAABABADBAEAAAwEAQAADgQAAQAOjwIsaHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3Nsb3RPcmlnaW4paHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3Nsb3RLZXkoaHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3BhcmVudCZodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvbmFtZSVodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvaXNBLGh0dHBzOi8vYXRvbWljZGF0YS5kZXYvcHJvcGVydGllcy9yZWNvbW1lbmRzCWRhdGF0eXBlcwpwcm9wZXJ0aWVzACQBBA0NAAIAAQIAAQQCAwMCDQQABAIBAAQCBwAHCgACFgsCFgEAmQEFCWF0b21pY1VybAUTYXRvbWljOmRyaXZlR2VuZXNpcwUFdGFza3MFCWF0b21pY1VybAUTYXRvbWljOmRyaXZlR2VuZXNpcwUFVGFza3MFDXJlc291cmNlQXJyYXkJAQcBBSVodHRwczovL2F0b21pY2RhdGEuZGV2L2NsYXNzZXMvRm9sZGVyBQ1yZXNvdXJjZUFycmF5CQE="
+    },
+    {
+      "origin": "did:ad:driveGenesis",
+      "key": "view/board",
+      "name": "Boärd 🗂",
+      "isA": [
+        "https://atomicdata.dev/classes/Folder",
+        "atomic:someClass"
+      ],
+      "extra": {
+        "https://example.com/z-string": {
+          "string": "plain"
+        },
+        "https://example.com/a-url-like": {
+          "string": "https://example.com/not-a-reference"
+        },
+        "https://example.com/markdown": {
+          "markdown": "# Title\n\"quoted\" \\ and  "
+        },
+        "https://example.com/slug": {
+          "slug": "a-slug"
+        },
+        "https://example.com/uri": {
+          "uri": "mailto:someone@example.com"
+        },
+        "https://example.com/date": {
+          "date": "2026-01-31"
+        },
+        "https://example.com/yes": {
+          "boolean": true
+        },
+        "https://example.com/no": {
+          "boolean": false
+        },
+        "https://example.com/json": {
+          "json": {
+            "b": [
+              1,
+              2.5,
+              null
+            ],
+            "a": {
+              "é": "x",
+              "Z": false
+            }
+          }
+        },
+        "https://example.com/reference": {
+          "atomicUrl": "did:ad:other"
+        },
+        "https://example.com/list": {
+          "resourceArray": [
+            "did:ad:one",
+            "https://example.com/two"
+          ]
+        },
+        "atomic:prop:0000000000000000000000000000000000000000000000000000000000000000": {
+          "string": "x"
+        }
+      },
+      "canonical": "{\"datatypes\":{\"https://atomicdata.dev/properties/isA\":\"resourceArray\",\"https://atomicdata.dev/properties/parent\":\"atomicUrl\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomicUrl\",\"https://example.com/a-url-like\":\"string\",\"https://example.com/date\":\"date\",\"https://example.com/json\":\"json\",\"https://example.com/list\":\"resourceArray\",\"https://example.com/markdown\":\"markdown\",\"https://example.com/reference\":\"atomicUrl\",\"https://example.com/slug\":\"slug\",\"https://example.com/uri\":\"uri\"},\"properties\":{\"atomic:prop:0000000000000000000000000000000000000000000000000000000000000000\":\"x\",\"https://atomicdata.dev/properties/isA\":[\"https://atomicdata.dev/classes/Folder\",\"atomic:someClass\"],\"https://atomicdata.dev/properties/name\":\"Boärd 🗂\",\"https://atomicdata.dev/properties/parent\":\"atomic:driveGenesis\",\"https://atomicdata.dev/properties/slotKey\":\"view/board\",\"https://atomicdata.dev/properties/slotOrigin\":\"atomic:driveGenesis\",\"https://example.com/a-url-like\":\"https://example.com/not-a-reference\",\"https://example.com/date\":\"2026-01-31\",\"https://example.com/json\":\"{\\\"a\\\":{\\\"Z\\\":false,\\\"é\\\":\\\"x\\\"},\\\"b\\\":[1,2.5,null]}\",\"https://example.com/list\":[\"atomic:one\",\"https://example.com/two\"],\"https://example.com/markdown\":\"# Title\\n\\\"quoted\\\" \\\\ and  \",\"https://example.com/no\":false,\"https://example.com/reference\":\"atomic:other\",\"https://example.com/slug\":\"a-slug\",\"https://example.com/uri\":\"mailto:someone@example.com\",\"https://example.com/yes\":true,\"https://example.com/z-string\":\"plain\"}}",
+      "id": "atomic:slot:cfed912a215103a18194dd0df25b4020951223d6a5c6da2e95746e49a3f5b16e",
+      "peer": "15816080577204022839",
+      "update": "bG9ybwAAAAAAAAAAAAAAACRQYkUABKYJACAAIAEQATduM998AX7bAQEAAAAAAAUBAAABABUEBAEAACIEAQAAJAQAAQAQBAABACTRBCxodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvc2xvdE9yaWdpbilodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvc2xvdEtleShodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvcGFyZW50Jmh0dHBzOi8vYXRvbWljZGF0YS5kZXYvcHJvcGVydGllcy9uYW1lTGF0b21pYzpwcm9wOjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAlaHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL2lzQR5odHRwczovL2V4YW1wbGUuY29tL2EtdXJsLWxpa2UYaHR0cHM6Ly9leGFtcGxlLmNvbS9kYXRlGGh0dHBzOi8vZXhhbXBsZS5jb20vanNvbhhodHRwczovL2V4YW1wbGUuY29tL2xpc3QcaHR0cHM6Ly9leGFtcGxlLmNvbS9tYXJrZG93bhZodHRwczovL2V4YW1wbGUuY29tL25vHWh0dHBzOi8vZXhhbXBsZS5jb20vcmVmZXJlbmNlGGh0dHBzOi8vZXhhbXBsZS5jb20vc2x1ZxdodHRwczovL2V4YW1wbGUuY29tL3VyaRdodHRwczovL2V4YW1wbGUuY29tL3llcxxodHRwczovL2V4YW1wbGUuY29tL3otc3RyaW5nCWRhdGF0eXBlcwpwcm9wZXJ0aWVzAFMBBCEJAAIAAQIEAAEBBAIjAwIBAgECAQIEBQIAAQIBAgECBAAgBAAEAgEABgIZAAkMAAIAAgACABEUAAQCCQACAAIABAICPAsKEgEBAhABAQIWAQDJAwUJYXRvbWljVXJsBRNhdG9taWM6ZHJpdmVHZW5lc2lzBQp2aWV3L2JvYXJkBQlhdG9taWNVcmwFE2F0b21pYzpkcml2ZUdlbmVzaXMFC0Jvw6RyZCDwn5eCBQF4BQ1yZXNvdXJjZUFycmF5CQEHAgUlaHR0cHM6Ly9hdG9taWNkYXRhLmRldi9jbGFzc2VzL0ZvbGRlcgUQYXRvbWljOnNvbWVDbGFzcwUGc3RyaW5nBSNodHRwczovL2V4YW1wbGUuY29tL25vdC1hLXJlZmVyZW5jZQUEZGF0ZQUKMjAyNi0wMS0zMQUEanNvbgUreyJhIjp7IloiOmZhbHNlLCLDqSI6IngifSwiYiI6WzEsMi41LG51bGxdfQUNcmVzb3VyY2VBcnJheQkBBwIFCmF0b21pYzpvbmUFF2h0dHBzOi8vZXhhbXBsZS5jb20vdHdvBQhtYXJrZG93bgUaIyBUaXRsZQoicXVvdGVkIiBcIGFuZCDigKgCBQlhdG9taWNVcmwFDGF0b21pYzpvdGhlcgUEc2x1ZwUGYS1zbHVnBQN1cmkFGm1haWx0bzpzb21lb25lQGV4YW1wbGUuY29tAQUFcGxhaW4="
+    }
+  ],
+  "merge": {
+    "list": "https://atomicdata.dev/properties/recommends",
+    "rust": "bG9ybwAAAAAAAAAAAAAAAPHdJKIABOIBAAMLAwIfAnXUeY9sTDBYTzddwshSEfQCAQEDAQABAQEUAAEWAB0BgKCr/vliAQADEQBhdG9taWM6YWdlbnQ6cnVzdBADBAEAAAIEAQAABAQAAQEUPSdodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvZHJpdmUJZGF0YXR5cGVzCnByb3BlcnRpZXMAEAEEBAEABAICBgACBgsCBgEAPAUJYXRvbWljVXJsBRNhdG9taWM6ZHJpdmVHZW5lc2lzBwEFGGh0dHBzOi8vZXhhbXBsZS5jb20vcnVzdIAEAAsACwEQAU83XcLIUhH0AQEAAAAAAAUBAAABABADBAEAAAwEAQAADgQAAQAOjwIsaHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3Nsb3RPcmlnaW4paHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3Nsb3RLZXkoaHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3BhcmVudCZodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvbmFtZSVodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvaXNBLGh0dHBzOi8vYXRvbWljZGF0YS5kZXYvcHJvcGVydGllcy9yZWNvbW1lbmRzCWRhdGF0eXBlcwpwcm9wZXJ0aWVzACQBBA0NAAIAAQIAAQQCAwMCDQQABAIBAAQCBwAHCgACFgsCFgEAmQEFCWF0b21pY1VybAUTYXRvbWljOmRyaXZlR2VuZXNpcwUFdGFza3MFCWF0b21pY1VybAUTYXRvbWljOmRyaXZlR2VuZXNpcwUFVGFza3MFDXJlc291cmNlQXJyYXkJAQcBBSVodHRwczovL2F0b21pY2RhdGEuZGV2L2NsYXNzZXMvRm9sZGVyBQ1yZXNvdXJjZUFycmF5CQE=",
+    "typescript": "bG9ybwAAAAAAAAAAAAAAAASV+ksABO4BAAMLAwIfAg9jwf3m7wo4TzddwshSEfQCAQEDAQABAQEUAAEWACMB0K+r/vliAQADFwBhdG9taWM6YWdlbnQ6dHlwZXNjcmlwdBADBAEAAAIEAQAABAQAAQEUPSdodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvZHJpdmUJZGF0YXR5cGVzCnByb3BlcnRpZXMAEAEEBAEABAICBgACBgsCBgEAQgUJYXRvbWljVXJsBRNhdG9taWM6ZHJpdmVHZW5lc2lzBwEFHmh0dHBzOi8vZXhhbXBsZS5jb20vdHlwZXNjcmlwdIAEAAsACwEQAU83XcLIUhH0AQEAAAAAAAUBAAABABADBAEAAAwEAQAADgQAAQAOjwIsaHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3Nsb3RPcmlnaW4paHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3Nsb3RLZXkoaHR0cHM6Ly9hdG9taWNkYXRhLmRldi9wcm9wZXJ0aWVzL3BhcmVudCZodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvbmFtZSVodHRwczovL2F0b21pY2RhdGEuZGV2L3Byb3BlcnRpZXMvaXNBLGh0dHBzOi8vYXRvbWljZGF0YS5kZXYvcHJvcGVydGllcy9yZWNvbW1lbmRzCWRhdGF0eXBlcwpwcm9wZXJ0aWVzACQBBA0NAAIAAQIAAQQCAwMCDQQABAIBAAQCBwAHCgACFgsCFgEAmQEFCWF0b21pY1VybAUTYXRvbWljOmRyaXZlR2VuZXNpcwUFdGFza3MFCWF0b21pY1VybAUTYXRvbWljOmRyaXZlR2VuZXNpcwUFVGFza3MFDXJlc291cmNlQXJyYXkJAQcBBSVodHRwczovL2F0b21pY2RhdGEuZGV2L2NsYXNzZXMvRm9sZGVyBQ1yZXNvdXJjZUFycmF5CQE=",
+    "id": "atomic:slot:2325568ceef7f8d740de53b6ef5522635ef81d3c1ca1ff738fd2a7556cc0dcc6",
+    "items": [
+      "https://example.com/rust",
+      "https://example.com/typescript"
+    ],
+    "createdAt": "1700000000000",
+    "createdBy": "atomic:agent:rust"
+  }
+}

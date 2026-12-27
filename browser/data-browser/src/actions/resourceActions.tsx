@@ -618,8 +618,6 @@ export const resourceActions: ActionDefinition[] = [
     keywords: ['delete', 'remove', 'trash'],
     icon: () => <FaTrash />,
     available: ctx => ctx.canWrite && isTrashable(ctx),
-    asTool: true,
-    toolName: 'move_to_trash',
     run: async ctx => {
       const parent = getParent(ctx);
 
@@ -654,8 +652,6 @@ export const resourceActions: ActionDefinition[] = [
     icon: () => <FaTrash />,
     // Members of a conversation can't delete it, see `leave-conversation`.
     available: ctx => ctx.canWrite && !isTrashable(ctx) && !isConversation(ctx),
-    asTool: true,
-    toolName: 'delete_resource',
     danger: true,
     dangerLabel: () => 'Confirm Delete',
     confirmation: {

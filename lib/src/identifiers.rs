@@ -27,6 +27,9 @@ pub const ATOMIC_PROP_PREFIX: &str = "atomic:prop:";
 /// Prefix for Lens identifiers: `atomic:lens:`.
 pub const ATOMIC_LENS_PREFIX: &str = "atomic:lens:";
 
+/// Prefix for Slot identifiers: `atomic:slot:`.
+pub const ATOMIC_SLOT_PREFIX: &str = "atomic:slot:";
+
 /// Prefix for Node identifiers: `atomic:node:`.
 pub const ATOMIC_NODE_PREFIX: &str = "atomic:node:";
 
@@ -181,6 +184,13 @@ pub fn identifier_kind(raw: &str) -> Option<DidKind> {
             DidKind::Lens
         });
     }
+    if let Some(rest) = body.strip_prefix("slot:") {
+        return Some(if rest.is_empty() {
+            DidKind::Other
+        } else {
+            DidKind::Slot
+        });
+    }
     if let Some(rest) = body.strip_prefix("node:") {
         return Some(if rest.is_empty() {
             DidKind::Other
@@ -209,6 +219,10 @@ pub fn is_prop_id(raw: &str) -> bool {
 
 pub fn is_lens_id(raw: &str) -> bool {
     identifier_kind(raw) == Some(DidKind::Lens)
+}
+
+pub fn is_slot_id(raw: &str) -> bool {
+    identifier_kind(raw) == Some(DidKind::Slot)
 }
 
 pub fn is_node_id(raw: &str) -> bool {
@@ -251,6 +265,13 @@ pub fn prop_hash_hex(raw: &str) -> Option<&str> {
 pub fn lens_hash_hex(raw: &str) -> Option<&str> {
     identifier_body(raw)?
         .strip_prefix("lens:")
+        .filter(|s| !s.is_empty())
+}
+
+/// Hex BLAKE3 of an `atomic:slot:` / `did:ad:slot:` identifier.
+pub fn slot_hash_hex(raw: &str) -> Option<&str> {
+    identifier_body(raw)?
+        .strip_prefix("slot:")
         .filter(|s| !s.is_empty())
 }
 
@@ -340,6 +361,9 @@ mod tests {
             ("atomic:node:ff", DidKind::Node),
             ("atomic:prop:ab", DidKind::Property),
             ("did:ad:prop:ab", DidKind::Property),
+            ("atomic:slot:ab", DidKind::Slot),
+            ("did:ad:slot:ab", DidKind::Slot),
+            ("atomic:slot:", DidKind::Other),
             ("atomic:prop:", DidKind::Other),
             ("atomic:future:x", DidKind::Other),
             ("did:ad:future:x", DidKind::Other),

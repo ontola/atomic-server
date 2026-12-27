@@ -47,6 +47,13 @@ packages:
       relative: true
     source: path
     version: "0.1.0"
+  atomic_chat_store:
+    dependency: "direct main"
+    description:
+      path: "../packages/atomic_chat_store"
+      relative: true
+    source: path
+    version: "0.1.0"
   atomic_embed:
     dependency: transitive
     description:

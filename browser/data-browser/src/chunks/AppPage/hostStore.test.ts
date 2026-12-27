@@ -38,6 +38,7 @@ const APP = 'did:ad:app';
 const DRIVE = 'did:ad:drive';
 /** Some property. */
 const P = 'did:ad:p';
+const PROPERTIES = 'https://atomicdata.dev/properties/';
 
 /** Every write the host asked the server to make on the app's behalf. */
 let sent: Array<Record<string, unknown>>;
@@ -290,6 +291,7 @@ describe('writing as the app', () => {
       for (const property of [
         core.properties.write,
         core.properties.read,
+        'https://atomicdata.dev/properties/append',
         core.properties.parent,
       ])
         await expect(
@@ -418,7 +420,7 @@ describe('writing as the app', () => {
     });
 
     it('may not change what the person installed', async () => {
-      const { store, set } = deviceStore();
+      const { store, set, resources } = deviceStore();
       const write = (op: string, extra: Record<string, unknown>) =>
         handleRequest(store, APP, DRIVE, req(op, extra));
 
@@ -427,11 +429,19 @@ describe('writing as the app', () => {
         [server.properties.releaseId, 'sha256-x'],
         [server.properties.grants, ['full-drive-access']],
         [server.properties.installationStatus, 'draft'],
+        [`${PROPERTIES}readScope`, [DRIVE]],
+        [`${PROPERTIES}writeScope`, [DRIVE]],
+        [`${PROPERTIES}callScope`, ['a:b/c@1']],
         [core.properties.isA, []],
-      ] as const)
+      ] as const) {
         await expect(save(store, APP, { [property]: value })).rejects.toThrow(
           'what is installed',
         );
+        resources[APP][property] ??= ['stored'];
+        await expect(
+          write('save', { subject: APP, remove: [property] }),
+        ).rejects.toThrow('what is installed');
+      }
 
       for (const [op, extra] of [
         ['save', { subject: APP, remove: [core.properties.isA] }],
@@ -446,6 +456,11 @@ describe('writing as the app', () => {
       ] as const)
         await expect(write(op, extra), op).rejects.toThrow('what is installed');
 
+      // Nor delete it with the drive it is in, where it may write that.
+      resources[DRIVE][core.properties.write] = [PERSON, AGENT];
+      await expect(write('destroy', { subject: DRIVE })).rejects.toThrow(
+        'what is installed',
+      );
       expect(set).not.toHaveBeenCalled();
       // Its own settings are its own, also next to a value that stays as it was.
       await save(store, APP, {
