@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:atomic_chat/atomic_chat.dart' show LinkedPage, driveKey;
+import 'package:atomic_chat/atomic_chat.dart' show HomeSection, LinkedPage, driveKey;
 import 'package:atomic_sync_flutter/atomic_sync_flutter.dart' show sameAgent;
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
     show AtomicLocale, Translate, tFor;
@@ -29,6 +29,9 @@ typedef ShownNews = ({
   /// The page a tap opens, in one spelling ([driveKey]); what
   /// [Notifications.opened] finds it by.
   String about,
+
+  /// The list of the home it is in; null when it is in none.
+  HomeSection? list,
   NewsChannel channel,
   String title,
   String body,
@@ -187,18 +190,35 @@ class Notifications {
     });
   }
 
-  /// What a tapped notification opens; null for one of another account.
+  /// What a tapped notification opens; null for one of another account, and for
+  /// several at once that no one list has.
   Future<LinkedPage?> pageOf(String payload) async {
     try {
       final p = jsonDecode(payload) as Map<String, dynamic>;
       if (!sameAgent(p['agent'] as String?, await _activeAgent())) return null;
+      if (p.containsKey('list')) {
+        final list = HomeSection.byName(p['list'] as String? ?? '');
+        if (list == null) return null;
+        return (
+          drive: '',
+          subject: '',
+          title: '',
+          classUrl: '',
+          task: null,
+          comment: null,
+          inbox: null,
+          list: list,
+        );
+      }
       return (
         drive: p['drive'] as String? ?? '',
         subject: p['open'] as String,
         title: p['title'] as String? ?? '',
         classUrl: p['class'] as String? ?? '',
         task: p['task'] as String?,
+        comment: p['comment'] as String?,
         inbox: p['inbox'] as String?,
+        list: null,
       );
     } catch (e) {
       debugPrint('Tapped notification not opened: $e');
@@ -284,6 +304,12 @@ ShownNews shownNews(Map<String, dynamic> item, String agent, Translate t) {
   return (
     id: _stableId(field('id')),
     about: driveKey(field('open')),
+    list: switch (kind) {
+      'task' => HomeSection.tasks,
+      'message' => HomeSection.messages,
+      'mention' || 'reply' || 'comment' => HomeSection.notifications,
+      _ => null,
+    },
     channel: kind == 'task' ? NewsChannel.tasks : NewsChannel.messages,
     title: title,
     body: isGroup && who.isNotEmpty ? '$who: $text' : text,
@@ -300,9 +326,38 @@ ShownNews shownNews(Map<String, dynamic> item, String agent, Translate t) {
       'class': field('class_url'),
       'title': place,
       if (item['task'] != null) 'task': item['task'],
+      if (item['comment'] != null) 'comment': item['comment'],
       if (item['inbox'] != null) 'inbox': item['inbox'],
     }),
   );
+}
+
+/// The tag of [news] on Android: its list and page, which is all that can be
+/// read back of one that is shown.
+String newsTag(ShownNews news) => '${news.list?.name ?? ''} ${news.about}';
+
+/// The page of [newsTag] (or of a tag from before it had the list).
+String _aboutOf(String tag) => tag.split(' ').last;
+
+/// What a tap on the group of [news] and the ones with the tags [others] opens:
+/// the page when all are about one, else the list they are in. In a mix the
+/// Notifications go first, as a message or a task is also easy to find on the
+/// home.
+String groupPayload(ShownNews news, Iterable<String> others) {
+  if (others.every((tag) => _aboutOf(tag) == news.about)) return news.payload;
+  final lists = {
+    news.list?.name ?? '',
+    for (final tag in others) tag.split(' ').first,
+  };
+  final list = [
+    HomeSection.notifications,
+    HomeSection.tasks,
+    HomeSection.messages,
+  ].where((l) => lists.contains(l.name)).firstOrNull;
+  return jsonEncode({
+    'agent': (jsonDecode(news.payload) as Map)['agent'],
+    'list': list?.name,
+  });
 }
 
 /// FNV-1a over 31 bits: the same number for [id] in every isolate and run.
@@ -315,8 +370,17 @@ int _stableId(String id) {
 }
 
 /// [NotificationTray] over `flutter_local_notifications`.
+///
+/// On Android all notifications are one group with a summary of our own. The
+/// lines of a folded group are not separate buttons: a tap anywhere on it is a
+/// tap on the summary, and without one Android makes its own, which only starts
+/// the app and takes all of them away.
 class PluginTray implements NotificationTray {
   final _plugin = FlutterLocalNotificationsPlugin();
+
+  static const _group = 'news';
+  static const _summaryId = 0;
+  static const _summaryTag = 'summary';
 
   AndroidFlutterLocalNotificationsPlugin? get _android =>
       _plugin.resolvePlatformSpecificImplementation();
@@ -367,9 +431,9 @@ class PluginTray implements NotificationTray {
   }
 
   @override
-  Future<void> show(ShownNews news, Translate t) {
+  Future<void> show(ShownNews news, Translate t) async {
     final tasks = news.channel == NewsChannel.tasks;
-    return _plugin.show(
+    await _plugin.show(
       id: news.id,
       title: news.title,
       body: news.body,
@@ -378,7 +442,9 @@ class PluginTray implements NotificationTray {
         android: AndroidNotificationDetails(
           tasks ? 'tasks' : 'messages',
           tasks ? t('Tasks') : t('Messages'),
-          tag: news.about,
+          tag: newsTag(news),
+          groupKey: _group,
+          groupAlertBehavior: GroupAlertBehavior.children,
           subText: news.note.isEmpty ? null : news.note,
           when: news.at,
           importance: Importance.high,
@@ -398,21 +464,76 @@ class PluginTray implements NotificationTray {
         ),
       ),
     );
+    if (_android != null) await _showSummary(news, t);
   }
+
+  /// The notification that holds the others together, once there are two. It
+  /// makes no sound, and a tap on it takes nothing away: each one goes when its
+  /// page is opened ([removeAbout]).
+  Future<void> _showSummary(ShownNews news, Translate t) async {
+    final others = <String>[];
+    for (final shown in await _plugin.getActiveNotifications()) {
+      final (id, tag) = (shown.id, shown.tag);
+      if (id == null || tag == null || !_isLine(shown)) continue;
+      if (id != news.id) {
+        others.add(tag);
+      } else if (tag != newsTag(news)) {
+        // The older one of the same chat, which was in another list.
+        await _android?.cancel(id: id, tag: tag);
+      }
+    }
+    if (others.isEmpty) return;
+    final tasks = news.channel == NewsChannel.tasks;
+    await _plugin.show(
+      id: _summaryId,
+      payload: groupPayload(news, others),
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          tasks ? 'tasks' : 'messages',
+          tasks ? t('Tasks') : t('Messages'),
+          tag: _summaryTag,
+          groupKey: _group,
+          setAsGroupSummary: true,
+          groupAlertBehavior: GroupAlertBehavior.children,
+          autoCancel: false,
+          when: news.at,
+          importance: Importance.high,
+          priority: Priority.high,
+          visibility: NotificationVisibility.private,
+        ),
+      ),
+    );
+  }
+
+  /// One of ours that is not the summary.
+  bool _isLine(ActiveNotification shown) =>
+      shown.groupKey == _group && shown.tag != _summaryTag;
 
   @override
   Future<void> removeAbout(String about) async {
+    var left = 0;
+    var summary = false;
     for (final shown in await _plugin.getActiveNotifications()) {
       final id = shown.id;
       if (id == null) continue;
-      if (shown.tag == about) {
-        await _android?.cancel(id: id, tag: about);
+      if (shown.tag == _summaryTag) {
+        summary = true;
+        continue;
+      }
+      if (shown.tag case final tag? when _aboutOf(tag) == about) {
+        await _android?.cancel(id: id, tag: tag);
       } else if (shown.payload case final payload? when _ios != null) {
         final open = (jsonDecode(payload) as Map)['open'];
         if (open is String && driveKey(open) == about) {
           await _plugin.cancel(id: id);
         }
+      } else if (_isLine(shown)) {
+        left++;
       }
+    }
+    // Android keeps an empty group's summary when the app empties it.
+    if (summary && left == 0) {
+      await _android?.cancel(id: _summaryId, tag: _summaryTag);
     }
   }
 

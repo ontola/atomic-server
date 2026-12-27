@@ -228,6 +228,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
       authorName: '',
       mine: true,
       text: text,
+      shown: text,
       createdAt: DateTime.now().millisecondsSinceEpoch,
       about: null,
       aboutTitle: '',
@@ -439,9 +440,9 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
                     onMenu: m.mine ? null : () => _menu(m),
                     // A long press on someone else's opens the menu instead.
                     content: m.mine
-                        ? SelectableText(m.text,
+                        ? SelectableText(m.shown,
                             style: ChatTextStyles.of(context).bodyMine)
-                        : Text(m.text, style: ChatTextStyles.of(context).body),
+                        : Text(m.shown, style: ChatTextStyles.of(context).body),
                   );
                 }
                 final newDay = index == 0 && !_window.hasOlder ||
@@ -502,7 +503,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen>
           ? t('Viewing {title}', {'title': title})
           : t('{name} is viewing {title}', {'name': name, 'title': title});
     }
-    return name.isEmpty ? m.text : '$name · ${m.text}';
+    return name.isEmpty ? m.shown : '$name · ${m.shown}';
   }
 
   Widget _eventRow(AppColors c, ChatRoomMessage m) {

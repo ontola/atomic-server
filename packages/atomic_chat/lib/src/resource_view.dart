@@ -81,6 +81,10 @@ class ResourceView extends StatefulWidget {
   /// that task's bar above the resource.
   final String? task;
 
+  /// The comment on the resource it is opened for: the page shows its
+  /// Comments panel at it.
+  final String? comment;
+
   /// Opened to share it: the page's Share dialog shows over it.
   final bool share;
 
@@ -153,6 +157,7 @@ class ResourceView extends StatefulWidget {
     this.path,
     this.webPage = false,
     this.task,
+    this.comment,
     this.share = false,
     this.typing = false,
     this.call,
@@ -266,9 +271,10 @@ class _ResourceViewState extends State<ResourceView>
 
   /// What the app knows of the resource before the page has read it, for the
   /// page's breadcrumb (`setCrumbHint` in `BreadCrumbs.tsx`): the row's title
-  /// and the drive it was tapped in; and the task it is opened for.
+  /// and the drive it was tapped in; and the task or comment it is opened for.
   Map<String, String> get _crumbHint => {
         if (widget.task case final task?) 'task': task,
+        if (widget.comment case final comment?) 'comment': comment,
         if (widget.share) 'share': 'true',
         if (widget.title.isNotEmpty) 'title': widget.title,
         if (widget.drive.isNotEmpty && widget.subject != widget.drive) ...{

@@ -6,6 +6,7 @@
 
 use super::{
     blocked::BlockList,
+    chat_rooms::with_names,
     create,
     lists::private_drive_list,
     profiles::AgentProfiles,
@@ -235,7 +236,8 @@ impl Conversations {
                         {
                             last_at = m.created_at;
                             if !blocked.contains(&m.author) {
-                                last_text = m.text.unwrap_or_default();
+                                let text = m.text.unwrap_or_default();
+                                last_text = crate::notify::plain_text(&text);
                             }
                         }
                     }
@@ -271,10 +273,11 @@ impl Conversations {
     }
 
     /// The messages of a conversation, oldest first, as `[{id, author,
-    /// author_name, mine, text, c, reply_to?, blocked?}]`: `id` the message's subject,
+    /// author_name, mine, text, c, shown?, reply_to?, blocked?}]`: `id` the message's subject,
     /// `author` who signed it (an agent subject), `author_name` their name
     /// (never waiting on the network), `mine` when this device's agent wrote
-    /// it, `text` the decrypted text (null when this agent cannot open it) and
+    /// it, `text` the decrypted text (null when this agent cannot open it),
+    /// `shown` that text with its mentions as `@Name`, when it has any, and
     /// `c` its time in ms. `blocked` is true for a message by someone this
     /// person blocked: it is still here, for the app to hide until asked.
     /// Read from the local store.
@@ -476,6 +479,9 @@ impl Conversations {
                 "text": m.text,
                 "c": m.created_at,
             });
+            if let Some(shown) = m.text.as_deref().and_then(with_names) {
+                row["shown"] = json!(shown);
+            }
             if let Some(reply) = m.reply_to {
                 row["reply_to"] = json!(reply);
             }
@@ -1110,7 +1116,8 @@ pub(super) mod tests {
         tick().await;
         busy.say_as_other(&d, "first").await;
         tick().await;
-        busy.say_as_other(&d, "latest word").await;
+        let latest = r#"latest [@ id="atomic:agent:x" label="Word"]"#;
+        busy.say_as_other(&d, latest).await;
         // The one with the older message is listed first in the private drive.
         d.set_home_list(
             urls::CONVERSATIONS,
@@ -1120,7 +1127,12 @@ pub(super) mod tests {
 
         let list = conversations().list(&d.store, 10).await.unwrap();
         assert_eq!(list[0]["subject"], busy.conversation.as_str());
-        assert_eq!(list[0]["last_message"], "latest word");
+        assert_eq!(list[0]["last_message"], "latest @Word");
+        let read = conversations().read(&d.store, &busy.conversation).await;
+        let read = read.unwrap();
+        assert!(read[0].get("shown").is_none());
+        assert_eq!(read[1]["text"], latest);
+        assert_eq!(read[1]["shown"], "latest @Word");
         assert_eq!(list[0]["title"], "Busy");
         assert_eq!(list[0]["class_name"], "conversation");
         assert_eq!(list[1]["last_message"], "old news");
