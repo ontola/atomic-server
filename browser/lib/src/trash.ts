@@ -2,6 +2,8 @@ import { getOrCreateDriveLocation } from './drive-location.js';
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import type { Resource, SaveOptions } from './resource.js';
+import { isSlotOrigin, slotId } from './slot.js';
+import { standardSlots } from './standard-slots.js';
 import type { Store } from './store.js';
 import { isPropertySubject } from './subject.js';
 
@@ -23,7 +25,15 @@ export const peekTrashFolder = (
       store.resources.get(store.normalizeSubject(drive)))
     : undefined;
 
-  return loaded ? readTrashFolder(loaded) : undefined;
+  if (!loaded) return undefined;
+
+  const pointer = readTrashFolder(loaded);
+  if (pointer || !isSlotOrigin(loaded.subject)) return pointer;
+
+  // Made by someone who may add to the drive but not change it.
+  const slot = slotId(loaded.subject, standardSlots.trash.key);
+
+  return store.resources.get(slot)?.isReady() ? slot : undefined;
 };
 
 /** The drive's Trash folder, created on first use. */
@@ -36,8 +46,8 @@ export const getOrCreateTrashFolder = (
     store,
     drive,
     dataBrowser.properties.trashFolder,
-    { isA: dataBrowser.classes.folder, name: 'Trash' },
-    save,
+    standardSlots.trash,
+    { save },
   );
 
 export type IsTrashedOptions = {

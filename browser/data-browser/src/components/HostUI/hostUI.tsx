@@ -19,6 +19,7 @@ import { externalLink, openInNewTab } from '@helpers/extensions/externalLink';
 import { appLaunchInfo, appNoteRoute } from './appLaunchInfo';
 import { appPreferences } from './appPreferences';
 import { useStore } from '@tomic/react';
+import type { Contacts } from './formContacts';
 import { formPlace, type FormPlace } from './formPlace';
 import { FilePickerDialog } from '@tomic/resource-ui/components/forms/FilePicker/FilePickerDialog';
 import type { HostReply } from '@chunks/AppPage/hostStore';
@@ -90,6 +91,7 @@ export function useHostUI({
   writeRoot,
   mayWriteUnder,
   requireRead,
+  contacts,
   onPicked,
   appTitle,
   frame,
@@ -103,6 +105,8 @@ export function useHostUI({
   mayWriteUnder: (subject: string) => Promise<boolean>;
   /** Rejects when this view may not read `subject`, after asking the person. */
   requireRead: (subject: string) => Promise<unknown>;
+  /** Set when the person is asked before another server is contacted. */
+  contacts?: Contacts;
   /** The person chose this resource for the view. */
   onPicked?: (subject: string) => void;
   /** The app or plugin's name, shown on everything it asks for. */
@@ -143,6 +147,7 @@ export function useHostUI({
     writeRoot,
     mayWriteUnder,
     requireRead,
+    contacts,
     app,
     account,
   });
@@ -156,6 +161,7 @@ export function useHostUI({
       writeRoot,
       mayWriteUnder,
       requireRead,
+      contacts,
       app,
       account,
     };

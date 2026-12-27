@@ -46,6 +46,7 @@ const drive = (
 const off: FolderBackupStatus = {
   folder: null,
   state: 'off',
+  failed: null,
   drives: [drive('Home')],
   progress: null,
 };
@@ -158,6 +159,28 @@ it('waits for a disk that is not connected', async () => {
   expect((await button('Change folder')).disabled).toBe(false);
 });
 
+it('says why the last pass did not get through, until one does', async () => {
+  const detail = 'Could not write to /media/disk: read-only';
+  await show({ ...on, failed: detail });
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toContain('The last backup did not work');
+  expect(alert.textContent).toContain(detail);
+  expect((await button('Back up now')).disabled).toBe(false);
+
+  // A missing disk explains itself.
+  vi.mocked(getFolderBackup).mockResolvedValue({
+    ...on,
+    state: 'away',
+    failed: detail,
+  });
+  changed();
+  await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  vi.mocked(getFolderBackup).mockResolvedValue(on);
+  changed();
+  await screen.findByRole('checkbox', { name: /Work/ });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 it('shows a pass that the app started by itself', async () => {
   await show(on);
   await click('Back up now');
@@ -207,6 +230,7 @@ it('restores the drives that were chosen and says what is missing', async () => 
       lastBackup: Date.now(),
     })),
     otherIdentity: 1,
+    newerVersion: 0,
   });
   vi.mocked(restoreFolderBackup).mockResolvedValue([
     {
@@ -231,20 +255,68 @@ it('restores the drives that were chosen and says what is missing', async () => 
   await button('Choose folder');
 });
 
-it.each([
-  [2, /made with another secret/],
-  [0, /no Atomic backup in this folder/],
-])('explains a folder with nothing to restore (%i)', async (other, text) => {
+it('does not say that a drive is back when its restore failed', async () => {
   await show(off);
+  const drives = ['Home', 'Work'].map(name => ({
+    subject: `atomic:${name}`,
+    name,
+    lastBackup: null,
+  }));
   vi.mocked(openFolderBackup).mockResolvedValue({
-    folder: other ? '/x' : null,
-    drives: [],
-    otherIdentity: other,
+    folder: '/x',
+    drives,
+    otherIdentity: 0,
+    newerVersion: 1,
   });
+  const result = (name: string, problems: BackupProblem[]) => ({
+    subject: `atomic:${name}`,
+    name,
+    resources: 0,
+    files: 0,
+    problems,
+  });
+  const failure = result('Work', [{ kind: 'failed', detail: 'No key.' }]);
+  vi.mocked(restoreFolderBackup)
+    .mockResolvedValueOnce([result('Home', []), failure])
+    .mockResolvedValueOnce([failure]);
+
   await click('Restore from a folder');
-  await screen.findByText(text);
-  expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+  await screen.findByText(/a newer version of Atomic backed up/);
+  await click('Restore');
+  const failed = await screen.findByRole('alert');
+  expect(failed.textContent).toContain('could not be restored');
+  expect(failed.textContent).toContain('WorkNo key.');
+  const back = screen.getByRole('status').textContent;
+  expect(back).toContain('Home');
+  expect(back).not.toContain('Work');
+  expect(screen.queryByText(/The backup failed/)).toBeNull();
+  await click('Done');
+
+  await click('Restore from a folder');
+  await click('Restore');
+  await screen.findByRole('alert');
+  expect(screen.queryByText(/are back on this computer/)).toBeNull();
 });
+
+it.each([
+  [2, 0, /made with another secret/],
+  [0, 1, /made by a newer version/],
+  [0, 0, /no Atomic backup in this folder/],
+])(
+  'explains a folder with nothing to restore (%i, %i)',
+  async (other, newer, text) => {
+    await show(off);
+    vi.mocked(openFolderBackup).mockResolvedValue({
+      folder: other || newer ? '/x' : null,
+      drives: [],
+      otherIdentity: other,
+      newerVersion: newer,
+    });
+    await click('Restore from a folder');
+    await screen.findByText(text);
+    expect(screen.queryByRole('button', { name: 'Restore' })).toBeNull();
+  },
+);
 
 it('keeps the choice of drives when a restore fails', async () => {
   await show(off);
@@ -252,6 +324,7 @@ it('keeps the choice of drives when a restore fails', async () => {
     folder: '/x',
     drives: [{ subject: 'atomic:Work', name: 'Work', lastBackup: null }],
     otherIdentity: 0,
+    newerVersion: 0,
   });
   vi.mocked(restoreFolderBackup).mockRejectedValue('The disk is gone.');
   await click('Restore from a folder');

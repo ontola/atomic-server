@@ -27,9 +27,12 @@ use atomic_lib::{
         ImportOptions, OntologyPlan,
     },
     shell::{Clock, Files, Host, Output, Stdin},
+    slot::{is_slot_origin, minting_enabled},
+    standard_slots::{Location, APP_IDENTITIES},
+    sync::tombstones::destroyed_at,
     urls,
     verbs::{iso_time, Backend, DbBackend, ShellHost},
-    Resource, Storelike, Subject, Value,
+    Commit, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Map, Value as Json};
 
@@ -1173,16 +1176,40 @@ impl Edits<'_> {
                 return Ok(folder);
             }
         }
-        let folder = self
-            .create(
-                urls::FOLDER,
-                drive,
-                vec![(urls::NAME, Value::String("App identities".into()))],
-            )
-            .await?;
+        let folder = match self.make_slot(drive, &APP_IDENTITIES).await? {
+            Some(slot) => slot,
+            None => {
+                self.create(
+                    APP_IDENTITIES.class,
+                    drive,
+                    vec![(urls::NAME, Value::String(APP_IDENTITIES.name.into()))],
+                )
+                .await?
+            }
+        };
         self.set(&mut resource, vec![(pointer, json!(folder))])
             .await?;
         Ok(folder)
+    }
+
+    /// Makes a standard location, unless it is there. `None` while slots are not
+    /// made yet, and in a drive with an address instead of an Atomic ID.
+    async fn make_slot(&self, drive: &str, slot: &Location) -> Result<Option<String>, String> {
+        if !minting_enabled() || !is_slot_origin(drive) {
+            return Ok(None);
+        }
+        let store = self.store();
+        let seed = slot.seed(drive).map_err(|e| e.to_string())?;
+        let id = seed.id().map_err(|e| e.to_string())?;
+        if store.get_resource(&id.as_str().into()).await.is_err() {
+            let after_deletion = destroyed_at(store, &id).map_or(0, |gone| gone + 1);
+            let at = atomic_lib::utils::now().max(after_deletion);
+            let commit = Commit::create_slot(&seed, drive, &self.writer.agent, at, store)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.submit(commit).await?;
+        }
+        Ok(Some(id))
     }
 
     /// Gives the row class its fields, after `name`, which every row has.

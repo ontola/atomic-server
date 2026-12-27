@@ -124,7 +124,7 @@ async fn commits_do_not_leak_across_drives() -> AtomicResult<()> {
                         return true;
                     }
                 }
-                Ok(WsMessage::Destroy { subject }) => seen.push(subject),
+                Ok(WsMessage::Destroy { subject, .. }) => seen.push(subject),
                 Ok(_) => {}
                 Err(_) => return false,
             }

@@ -56,10 +56,17 @@ import { isOriginBackoffError, noteOriginReachable } from './origin-backoff.js';
 import {
   CommitBuilder,
   commitIdOf,
+  getTimestampNow,
   isCommitSubject,
   type Commit,
 } from './commit.js';
 import { datatypeFromUrl, type Datatype } from './datatypes.js';
+import {
+  createSlotSeed,
+  isSlotOrigin,
+  slotMadeAt,
+  slotMadeAtOf,
+} from './slot.js';
 import {
   AtomicError,
   OutboxPermissionError,
@@ -81,7 +88,8 @@ import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import * as trashOps from './trash.js';
-import { DEFAULT_ONTOLOGY_DESCRIPTION } from './drive-location.js';
+import { ensureSlot, isSlotMintingEnabled } from './slot-ensure.js';
+import { slotValues, standardSlots } from './standard-slots.js';
 import { server, type Server } from './ontologies/server.js';
 import { notifications } from './ontologies/notifications.js';
 import { calendar } from './ontologies/calendar.js';
@@ -154,6 +162,7 @@ import {
   isMangledLegacySubject,
   isBlobSubject,
   isLensSubject,
+  isSlotSubject,
   isPropertySubject,
   commitSubject,
   blobSubject,
@@ -193,6 +202,7 @@ import {
   refusalCode,
   isDefiniteRefusal,
   isOutboxDatabase,
+  isMadeAgain,
   isSettledDestroyRefusal,
   runBounded,
   isTerminalCommitError,
@@ -1118,6 +1128,12 @@ export class Store {
    * long-lived tab is its own bug.
    */
   private _destroyed: Set<string> = new Set();
+
+  /**
+   * When each slot in {@link _destroyed} was destroyed (Unix ms). Its ID comes
+   * back when it is made again, so there state is only stale up to then.
+   */
+  private _slotDestroyedAt = new Map<string, number>();
 
   /** How many destroyed subjects {@link _destroyed} keeps. */
   private static readonly DESTROYED_LIMIT = 10_000;
@@ -3189,7 +3205,7 @@ export class Store {
     // the (server-side still existing) resource and resurrect it locally.
     if (entry.signedDestroy) {
       await this.drainDestroy(subject, entry.signedDestroy, endpoint, {
-        neverSynced: !!entry.signedGenesis,
+        neverSynced: !!entry.signedGenesis && !isMadeAgain(entry),
       });
 
       return;
@@ -3647,8 +3663,10 @@ export class Store {
     // syncing. Then make sure the resource is gone locally too — `destroy()`
     // already removed it optimistically, but a cold drain after a reload
     // (or a fetch that raced the delete) may have brought it back.
+    // A slot that was made again stays; its genesis goes out next.
+    const madeAgain = isMadeAgain(original);
     this.outbox.clearDestroy(subject);
-    this.removeResource(subject);
+    if (!madeAgain) this.removeResource(subject, true, destroy.createdAt);
     this.emitSyncStatus();
   }
 
@@ -4557,6 +4575,13 @@ export class Store {
   public applyIncoming(
     change: IncomingChange,
   ): 'applied' | 'deduped' | 'invalid' {
+    if (
+      change.loroBytes &&
+      !this.hasPendingDestroy(change.subject) &&
+      this.isSlotMadeAgain(change.subject, change.loroBytes)
+    )
+      this.clearDestroyed(change.subject);
+
     // A destroyed resource must not come back. Before the drain POSTs the
     // envelope the server still holds it, and after the ack an answer that
     // was computed before the destroy landed can still be in flight, so a SUB
@@ -5680,22 +5705,32 @@ export class Store {
    * of directly under the drive.
    */
   public async createDefaultOntology(drive: Resource): Promise<Resource> {
+    const pointer = server.properties.defaultOntology;
+
+    // One device makes a drive, but every device can find the private drive
+    // without one.
+    if (isSlotMintingEnabled() && isSlotOrigin(drive.subject)) {
+      const seed = createSlotSeed({
+        origin: drive.subject,
+        ...standardSlots.ontology,
+      });
+
+      return this.getResource((await ensureSlot(this, seed, { pointer }))!);
+    }
+
+    const { isA, name, extra } = standardSlots.ontology;
     const ontology = await this.newResource({
-      isA: core.classes.ontology,
+      isA,
       parent: drive.subject,
       propVals: {
-        [core.properties.shortname]: 'ontology',
-        [core.properties.name]: 'Ontology',
-        [core.properties.description]: DEFAULT_ONTOLOGY_DESCRIPTION,
-        [core.properties.classes]: [],
-        [core.properties.properties]: [],
-        [core.properties.instances]: [],
+        [core.properties.name]: name,
+        ...slotValues(extra),
       },
     });
 
     await ontology.save();
 
-    await drive.set(server.properties.defaultOntology, ontology.subject);
+    await drive.set(pointer, ontology.subject);
     await drive.save();
 
     return ontology;
@@ -9030,9 +9065,9 @@ export class Store {
    *  definition and must not resurrect it. */
   public hasPendingDestroy(subjectRaw: string): boolean {
     const subject = this.normalizeSubject(subjectRaw);
+    const entry = this.outbox.getEntry(this.aliases.get(subject) ?? subject);
 
-    return !!this.outbox.getEntry(this.aliases.get(subject) ?? subject)
-      ?.signedDestroy;
+    return !!entry?.signedDestroy && !isMadeAgain(entry);
   }
 
   /**
@@ -9055,7 +9090,53 @@ export class Store {
    * because that is the resurrection this set exists to stop.
    */
   public clearDestroyed(subjectRaw: string): void {
-    this._destroyed.delete(this.resolveSubject(subjectRaw));
+    const subject = this.resolveSubject(subjectRaw);
+    this._destroyed.delete(subject);
+    this._slotDestroyedAt.delete(subject);
+  }
+
+  /** When this store destroyed a slot (Unix ms), `undefined` if it did not. */
+  public slotDestroyedAt(subjectRaw: string): number | undefined {
+    return this._slotDestroyedAt.get(this.resolveSubject(subjectRaw));
+  }
+
+  /** Whether `update` is a slot this store destroyed, made again since. */
+  private isSlotMadeAgain(subject: string, update: Uint8Array): boolean {
+    const gone = this.slotDestroyedAt(subject);
+    if (gone === undefined || !LoroLoader.isLoaded()) return false;
+    const madeAt = slotMadeAtOf(update);
+
+    return madeAt !== undefined && madeAt > gone;
+  }
+
+  /** Whether this device holds a slot, or still has to send one, that was made
+   *  after `destroyedAt` (Unix ms). */
+  private isSlotNewerThan(subject: string, destroyedAt: number): boolean {
+    if (!isSlotSubject(subject)) return false;
+    const doc = this.resources.get(subject)?.getLoroDoc();
+    const madeAt =
+      (doc && slotMadeAt(doc)) ??
+      this.outbox.getEntry(subject)?.signedGenesis?.createdAt;
+
+    return madeAt !== undefined && madeAt > destroyedAt;
+  }
+
+  /**
+   * The moment a removed slot counts as destroyed. Told by a server without a
+   * time, it is when the copy that goes was made: anything stale is as old,
+   * and no clock of this device can be ahead of whoever makes it again.
+   */
+  private markSlotDestroyed(
+    subject: string,
+    destroyedAt?: number,
+  ): number | undefined {
+    const doc = this.resources.get(subject)?.getLoroDoc();
+    const at = destroyedAt ?? (doc && slotMadeAt(doc));
+    const known = this._slotDestroyedAt.get(subject);
+    const latest = Math.max(known ?? 0, at ?? (known ? 0 : getTimestampNow()));
+    this._slotDestroyedAt.set(subject, latest);
+
+    return at === undefined && known === undefined ? undefined : latest;
   }
 
   /** Records the tombstone, evicting the oldest once the cap is reached. */
@@ -9070,12 +9151,31 @@ export class Store {
 
       if (oldest === undefined) break;
       this._destroyed.delete(oldest);
+      this._slotDestroyedAt.delete(oldest);
     }
   }
 
-  /** Removes resource from this store, does not delete it from the server, use `resource.destroy()` to delete it from the server. */
-  public removeResource(subjectRaw: string, shouldNotify = true): void {
+  /**
+   * Removes resource from this store, does not delete it from the server, use `resource.destroy()` to delete it from the server.
+   * `destroyedAt` is the time of the destroy commit (Unix ms), when there is
+   * one. Only a slot needs it: word of a deletion can come in after the slot was
+   * made again, and that one stays.
+   */
+  public removeResource(
+    subjectRaw: string,
+    shouldNotify = true,
+    destroyedAt?: number,
+  ): void {
     const resolved = this.resolveSubject(subjectRaw);
+    if (
+      destroyedAt !== undefined &&
+      this.isSlotNewerThan(resolved, destroyedAt)
+    )
+      return;
+
+    const slotGoneAt = isSlotSubject(resolved)
+      ? this.markSlotDestroyed(resolved, destroyedAt)
+      : undefined;
 
     // The in-memory half of the tombstone below. Recorded before the eviction
     // notifies, so a listener that reacts by re-reading a query already sees
@@ -9104,7 +9204,7 @@ export class Store {
     if (this.clientDb) {
       this.startScheduledSave();
       void this.clientDb
-        .removeResource(resolved)
+        .removeResource(resolved, slotGoneAt)
         .catch(() => undefined)
         .then(() => this.finishScheduledSave());
     }
@@ -10318,7 +10418,7 @@ export class Store {
       serializePeerCommit({ ...commit }, true),
     );
     this.publishPeerCommit(commit);
-    this.removeResource(commit.subject);
+    this.removeResource(commit.subject, true, commit.createdAt);
   }
 
   public publishPeerCommit(commit: Commit): void {

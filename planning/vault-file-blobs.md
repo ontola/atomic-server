@@ -18,6 +18,24 @@ end-to-end encryption as the rest of the vault.
   growing in whole MiB past 64 chunks (`blob_chunks`, a pure function of the
   length; at most 63 MiB per chunk, so about 4 GiB per file). A sealed chunk is
   `BLOB_SEAL_OVERHEAD` (46) bytes larger.
+- **A file in chunks goes chunk by chunk.** The desktop app's virtual drive
+  cuts a file over 4 MiB with FastCDC (`chunks` on the File) and stores nothing
+  under the hash of the whole. Each chunk is a vault file of its own, addressed
+  by its own hash, as in the backup folder (`host/folder_backup.rs`). An edit
+  uploads the chunks it changed, and a restore checks each chunk by its hash.
+  The envelope, the layout and the control plane do not know about this.
+  - A File resource is named by the hash of its whole everywhere, with its
+    chunks next to it: `drive_file_chunks` in Rust, `vaultFileChunks` over
+    WASM and Tauri, `VaultFiles` in `helpers/managed/vaultFiles.ts`. What a
+    person reads counts those files, never the blobs.
+  - A file in chunks can also be here, or in the vault, as one blob: from
+    before it was cut, say. A backup sends the whole when that is all a device
+    has, and a restore takes either. So every reader of `chunks` falls back to
+    the whole (`read_blob` in `desktop/src/vfs.rs`, `localFileBytes` in
+    `@tomic/lib`).
+  - Not the same cut as `blob_chunks`, which splits any vault file into
+    objects of 8 MiB by position; a FastCDC chunk is at most 4 MiB, so one
+    object.
 - **Control plane (atomic-saas `main`).** Objects of kind `blob` with
   `content_hash` = the keyed id and `chunk_index`; `size_bytes` is the sealed
   size and is what the vault is charged. `upload-urls` answers `already_stored`
@@ -38,7 +56,7 @@ end-to-end encryption as the rest of the vault.
   multi-chunk file, same file twice in one vault uploads one blob, two vaults
   with identical bytes have unrelated ids and independent restores, missing and
   corrupt files are counted, chunk swap/reorder/short/wrong-key fail.
-- WASM `ClientDb`: `vaultFileHashes`, `vaultBlobPresent`, `vaultBlobOpen(hash,
+- WASM `ClientDb`: `vaultFileHashes`, `vaultFileChunks`, `vaultBlobPresent`, `vaultBlobOpen(hash,
   key, epoch)` (verifies the bytes against their hash, derives the id, returns
   the plan with sealed sizes), `vaultBlobChunk` (returns the sealed chunk),
   `vaultBlobClose`, `vaultBlobRestore(key, epoch, id, sealedChunks, wanted)`.
@@ -46,8 +64,8 @@ end-to-end encryption as the rest of the vault.
 - Browser (`helpers/managed/vault.ts`): `backupDrive` runs `backupBlobs` after
   the history pass (and when the history had nothing new). `restoreDrive` and
   `restoreDriveToSnapshot` (the snapshot picker) run `restoreDriveBlobs`; the
-  snapshot path wants the snapshot's own files (read from `internalId` in its
-  resources), not the drive's current ones. Outcomes are reported as restored /
+  snapshot path wants the snapshot's own files (read from `internalId` and
+  `chunks` in its resources), not the drive's current ones. Outcomes are reported as restored /
   present / missing / unreadable. The desktop app also runs it by itself for the
   files it lacks (`fetchMissingFiles`).
 - A drive opens once its documents are in; the files follow
@@ -88,5 +106,17 @@ history only.
 4. Restore opens stored files to learn their plain hash until it has all it
    wants, including files deleted since, unless this device knows the hash. A per-vault index of keyed id to plain hash, sealed in a
    checkpoint, would avoid that.
-5. Server GC: the control plane's `blob_gc.rs` assumes it owns its bucket
+5. Files in chunks do not sync between devices or to a server at all: a
+   `BLOB_REQUEST` asks for the whole, which no store holds
+   (`missing_blob_request` in `lib/src/sync/engine.rs`, `checkForMissingBlobs`
+   in `websockets.ts`), and `PUT /blob/<hash>` refuses a chunk because only the
+   `blob` property admits one (`server/src/handlers/blob.rs`). So Cloud Vault
+   and the backup folder are the only ways such a file reaches another device.
+   Copying a drive to or from a server counts it as missing for the same
+   reason (`attachmentHash` in `local-drive-copy.ts`).
+   Reproduced 27 Dec 2026 with local servers and over Iroh: the File arrives,
+   the exchange counts as in sync, and no chunk is asked for, then or later. The
+   server's `/download/files/<whole>` then answers 500. A server that has the
+   chunks does serve the whole there.
+6. Server GC: the control plane's `blob_gc.rs` assumes it owns its bucket
    prefix. Vault objects live under `vault/`, so keep them out of its scope.

@@ -668,7 +668,10 @@ impl SyncSession {
         use futures::StreamExt;
         // The server may not know yet that something was deleted here.
         wanted.retain(|s| {
-            asked.insert(s.clone()) && !atomic_lib::sync::tombstones::is_tombstoned(store, s)
+            // A slot can be made again: storing it compares the two times.
+            asked.insert(s.clone())
+                && (atomic_lib::identifiers::is_slot_id(s)
+                    || !atomic_lib::sync::tombstones::is_tombstoned(store, s))
         });
         let mut fetching = futures::stream::iter(wanted)
             .map(|subject| Self::fetch_hit(client, subject))

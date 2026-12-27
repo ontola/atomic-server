@@ -76,6 +76,7 @@ export function fakeSchemaStore(
     notifyResourceManuallyCreated: () => undefined,
     serverConnected: false,
     isUnhostedSubject: () => true,
+    isDestroyed: () => false,
     getResource: async (subject: string) => wrap(subject),
     newResource: async ({
       subject: given,

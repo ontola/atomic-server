@@ -83,6 +83,8 @@ pub const CONSTRAINTS: &str = "https://atomicdata.dev/properties/constraints";
 pub const LENS_FROM: &str = "https://atomicdata.dev/properties/lensFrom";
 pub const LENS_TO: &str = "https://atomicdata.dev/properties/lensTo";
 pub const LENS_TRANSFORM: &str = "https://atomicdata.dev/properties/lensTransform";
+pub const SLOT_ORIGIN: &str = "https://atomicdata.dev/properties/slotOrigin";
+pub const SLOT_KEY: &str = "https://atomicdata.dev/properties/slotKey";
 pub const RECOMMENDS: &str = "https://atomicdata.dev/properties/recommends";
 // ... for Drives
 pub const DEFAULT_ONTOLOGY: &str =

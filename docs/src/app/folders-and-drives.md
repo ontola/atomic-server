@@ -30,6 +30,7 @@ Your documents, tables and other resources are encrypted on your device first, s
 
 Files (uploads, images, attachments) are included and are encrypted on your device the same way, so only you can read them.
 A file that appears several times in one backup is stored once.
+A large file that you save in the virtual drive of the desktop app is stored in parts, so after a change only the parts that changed are uploaded again.
 Files count toward the storage of the backup that holds them.
 Two backups that happen to hold the same file store it separately, and nothing in the cloud links them.
 Files you delete from your drive stay in the Cloud Vault, and keep counting toward its storage, until a later version can safely reclaim them. *Compress now* and *Discard history* free old history, not files.

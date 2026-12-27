@@ -12,7 +12,7 @@ import {
   useStore,
   useString,
 } from '@tomic/react';
-import { canonicalizeScheme } from '@tomic/lib';
+import { canonicalizeScheme, hiddenSlotIds } from '@tomic/lib';
 import { useEffect, useMemo, useState } from 'react';
 import { useAppIdentitiesFolder } from './useAppIdentitiesFolder';
 import {
@@ -116,7 +116,8 @@ export function useVisibleChildSubjects(
 /**
  * The standard locations a drive page leaves out (canonical subjects): the
  * default ontology, Comments folder, AI Chats folder, Inbox, Trash, Contacts and the
- * app identities folder (listed in Drive settings).
+ * app identities folder (listed in Drive settings). Also the slots of these: the
+ * pointer can lag behind, or stay unset by someone who may not edit the drive.
  */
 export function useHiddenDriveSubjects(drive: string): Set<string> {
   const driveResource = useResource(drive);
@@ -151,11 +152,13 @@ export function useHiddenDriveSubjects(drive: string): Set<string> {
           trashFolder,
           contactsTable,
           appIdentities,
+          ...hiddenSlotIds(drive),
         ]
           .filter((subject): subject is string => !!subject)
           .map(canonicalizeScheme),
       ),
     [
+      drive,
       defaultOntology,
       commentsFolder,
       aiChatsFolder,

@@ -2,8 +2,8 @@
 //! sealed bytes cross the WebView boundary on their way to object storage.
 use crate::{vault_ipc, EmbeddedNode};
 use atomic_lib::vault::sync::{
-  blob_chunks, blob_id_hex, drive_file_hashes, read_verified_blob, restore_blob_group,
-  seal_blob_chunk, BlobGroupOutcome, BLOB_SEAL_OVERHEAD,
+  blob_chunks, blob_id_hex, drive_file_chunks, drive_file_hashes, read_verified_blob,
+  restore_blob_group, seal_blob_chunk, BlobGroupOutcome, FileChunks, BLOB_SEAL_OVERHEAD,
 };
 use atomic_lib::{Db, Storelike, Subject};
 use base64::Engine as _;
@@ -82,6 +82,21 @@ pub(crate) async fn vault_file_hashes(
   let subject = Subject::from_raw(&drive_subject, store.get_base_domain().as_deref());
 
   Ok(drive_file_hashes(&store, &subject).await)
+}
+
+/// The files among `vault_file_hashes` that are stored in chunks, with the
+/// hashes of those. The vault holds each chunk as a file of its own.
+#[tauri::command]
+pub(crate) async fn vault_file_chunks(
+  drive_subject: String,
+  node: tauri::State<'_, Arc<EmbeddedNode>>,
+) -> Result<FileChunks, String> {
+  let store = vault_ipc::store_of(&node)?;
+  let subject = Subject::from_raw(&drive_subject, store.get_base_domain().as_deref());
+  let mut files = drive_file_chunks(&store, &subject).await;
+  files.retain(|_, chunks| !chunks.is_empty());
+
+  Ok(files)
 }
 
 #[tauri::command]

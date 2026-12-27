@@ -357,6 +357,20 @@ impl Resource {
             }
         }
 
+        // A slot starts with a seed that is the same on every device. Who made
+        // it and when is in the marks that follow, and only there: a value in
+        // the document would depend on which device saved last.
+        if propvals.contains_key(urls::SLOT_ORIGIN) && propvals.contains_key(urls::SLOT_KEY) {
+            if let Some(first) = crate::slot::marks(doc).into_iter().next() {
+                propvals.insert(urls::CREATED_AT.into(), Value::Timestamp(first.made_at));
+                propvals.insert(
+                    urls::CREATED_BY.into(),
+                    Value::AtomicUrl(first.agent.into()),
+                );
+                return;
+            }
+        }
+
         let Some(genesis) = doc.genesis_change() else {
             return;
         };

@@ -12431,6 +12431,7 @@ msgid "Start here"
 msgstr "Begin hier"
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/newTask.ts
 msgid "Tasks"
 msgstr "Taken"
 
@@ -19296,6 +19297,10 @@ msgstr "<0/> Niet op deze computer en dus niet in de back-up:{0} {1}"
 msgid "Last change {0}"
 msgstr "Laatste wijziging {0}"
 
+#: ../data-browser/src/hooks/useNewTask.ts
+msgid "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+msgstr "Nog niet toegevoegd: een tabel van deze drive komt nog binnen op dit apparaat. Probeer het zo opnieuw."
+
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "What is on this website"
 msgstr "Wat er op deze website staat"
@@ -19421,6 +19426,26 @@ msgstr "Bekijk wat je deze app laat lezen en wijzigen, en trek het weer in"
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
 msgstr "Je kunt dit later weer intrekken: kies “Wat de app kan lezen en wijzigen” in het menu van de app."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+msgstr "Een nieuwere versie van Atomic heeft de back-up van deze drive gemaakt. Werk deze app bij om ermee verder te gaan."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> These drives could not be restored:"
+msgstr "<0/> Deze drives konden niet worden teruggezet:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made by a newer version of Atomic. Update this app to restore it."
+msgstr "Deze back-up is gemaakt met een nieuwere versie van Atomic. Werk deze app bij om hem terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+msgstr "In deze map staan ook drives waarvan een nieuwere versie van Atomic de back-up heeft gemaakt. Werk deze app bij om die terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
+msgstr "<0/> De laatste back-up is niet gelukt. Je nieuwste wijzigingen kunnen in deze map ontbreken. Atomic blijft het proberen."
 
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "You can restore it from the Trash later."

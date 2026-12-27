@@ -919,6 +919,20 @@ export function decodeSubject(data: Uint8Array): string {
   return decoder.decode(data);
 }
 
+/**
+ * A DESTROY payload (after the tag byte): `[request_id: u16] [subject]`, and for
+ * a slot `[0x00] [deleted at, decimal Unix ms]`. A slot can be made again under
+ * its ID, and the time tells which copy went.
+ */
+export function decodeDestroy(data: Uint8Array): {
+  subject: string;
+  destroyedAt?: number;
+} {
+  const [subject, at] = decodeSubject(data.subarray(2)).split('\0');
+
+  return { subject, destroyedAt: at ? Number(at) : undefined };
+}
+
 /** The drive named by a SYNC_RESEND payload (after the tag byte). */
 export function decodeSyncResend(data: Uint8Array): string | undefined {
   if (data.length === 0) return undefined;
@@ -1167,11 +1181,11 @@ export function debugFrameInfo(
     }
 
     case Tag.DESTROY: {
-      const subject = decoder.decode(payload.subarray(2));
+      const { subject, destroyedAt } = decodeDestroy(payload);
 
       return {
         headline: `${direction} DESTROY ${subject}`,
-        details: () => ({ subject }),
+        details: () => ({ subject, destroyedAt }),
       };
     }
 

@@ -2731,3 +2731,57 @@ async fn app_stream_refuses_an_agent_without_read_rights_and_unknown_channels() 
     assert!(err.to_string().contains("Nobody listens"), "{err}");
     app_stream::unlisten("test/private");
 }
+
+/// Two devices make the same slot (`crate::slot`) before they meet, and each
+/// adds something to its list. One peer sync later both have one slot with
+/// both items, and agree on when it was made.
+#[tokio::test]
+async fn e2e_a_slot_made_on_both_peers_merges() {
+    let pair = setup_pair("e2e_slot").await;
+    let list = crate::urls::RECOMMENDS;
+    let seed = crate::slot::SlotSeed::new(
+        &pair.drive,
+        "tasks",
+        "Tasks",
+        &[crate::urls::FOLDER],
+        vec![(list, crate::Value::ResourceArray(vec![]))],
+    )
+    .unwrap();
+    // B has the drive, not what is in it.
+    sync_b_from_a(&pair).await;
+    for peer in crate::sync::peer::live_peer_ids() {
+        crate::sync::peer::remove_live_peer_any(&peer);
+    }
+
+    let id = seed.id().unwrap();
+    for (db, item) in [(&pair.db_a, "atomic:a"), (&pair.db_b, "atomic:b")] {
+        let made = crate::slot::ensure_slot_if(db, &seed, None, true).await;
+        assert_eq!(made.unwrap().as_ref(), Some(&id));
+        let mut slot = db.get_resource(&id.as_str().into()).await.unwrap();
+        slot.push(list, item.into(), true).unwrap();
+        slot.save_locally(db).await.unwrap();
+    }
+    sync_b_from_a(&pair).await;
+
+    let merged = |db: Db| {
+        let id = id.clone();
+        async move {
+            let slot = db.get_resource(&id.as_str().into()).await.unwrap();
+            let mut items = slot.get_subjects(list);
+            items.sort();
+            let made = slot.get(crate::urls::CREATED_AT).unwrap().to_string();
+            (items, made)
+        }
+    };
+    let both = ["atomic:a", "atomic:b"].map(String::from).to_vec();
+    let ok = wait_until(std::time::Duration::from_secs(10), || async {
+        merged(pair.db_a.clone()).await.0 == both && merged(pair.db_b.clone()).await.0 == both
+    })
+    .await;
+    assert!(ok, "A: {:?}", merged(pair.db_a.clone()).await);
+    let (a, b) = (
+        merged(pair.db_a.clone()).await,
+        merged(pair.db_b.clone()).await,
+    );
+    assert_eq!(a.1, b.1);
+}

@@ -10,7 +10,11 @@ import {
 import { canonicalizeScheme } from '@tomic/lib';
 import { HostError } from '@tomic/plugin';
 import { canViewAccess } from '@helpers/extensions/viewPolicy';
-import { otherServersFor, readerWithin } from './otherServers';
+import {
+  otherServersFor,
+  otherServersToLoad,
+  readerWithin,
+} from './otherServers';
 
 /** What the person lets an app read outside its own data, and contact. */
 export interface ReadConsent {
@@ -96,6 +100,17 @@ export class AppReads {
         id,
       ))
         await this.contact(origin);
+  }
+
+  /** Asks as `reach` does, for a picture or file the page itself loads. */
+  async reachLoad(address: string, blob?: string): Promise<void> {
+    for (const origin of await otherServersToLoad(
+      this.store,
+      this.place.drive,
+      address,
+      blob,
+    ))
+      await this.contact(origin);
   }
 
   /** Before an app makes Atomic contact another server, the person allows it. */

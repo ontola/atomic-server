@@ -17,11 +17,11 @@ use atomic_lib::{
     vault::secret_envelope::{NewWrapper, SecretEnvelope, Unlock},
     vault::store::{MemoryVaultStore, VaultObjectStore},
     vault::sync::{
-        blob_chunks, blob_id_hex, commit_lane_state, drive_file_hashes, drive_prefix,
-        drive_releases, export_vault_segment_split, import_vault_batch_into, merge_into_stored,
-        plan_pull, read_lane_state, read_verified_blob, restore_blob_group, seal_blob_chunk,
-        seal_releases, stored_holds_ops_missing_from, BlobGroupOutcome, CheckpointPolicy,
-        HistoryKeep, SegmentKind, BLOB_SEAL_OVERHEAD,
+        blob_chunks, blob_id_hex, commit_lane_state, drive_file_chunks, drive_file_hashes,
+        drive_prefix, drive_releases, export_vault_segment_split, import_vault_batch_into,
+        merge_into_stored, plan_pull, read_lane_state, read_verified_blob, restore_blob_group,
+        seal_blob_chunk, seal_releases, stored_holds_ops_missing_from, BlobGroupOutcome,
+        CheckpointPolicy, HistoryKeep, SegmentKind, BLOB_SEAL_OVERHEAD,
     },
     Db, Resource, Subject, Value,
 };
@@ -645,15 +645,19 @@ impl ClientDb {
         self.db().flush().map_err(to_js_err)
     }
 
-    /// Remove a resource by its subject URL.
+    /// Remove a resource by its subject URL. `destroyed_at` (Unix ms) is when
+    /// it was destroyed, which only a slot's tombstone keeps; without it that
+    /// is now.
     #[wasm_bindgen(js_name = "removeResource")]
-    pub async fn remove_resource(&self, subject: &str) -> Result<(), JsError> {
-        let subject = Subject::from(subject);
+    pub async fn remove_resource(
+        &self,
+        subject: &str,
+        destroyed_at: Option<f64>,
+    ) -> Result<(), JsError> {
         self.db()
-            .remove_resource(&subject)
+            .remove_resource_at(&Subject::from(subject), destroyed_at.map(|at| at as i64))
             .await
-            .map_err(to_js_err)?;
-        Ok(())
+            .map_err(to_js_err)
     }
 
     /// Query the local database.
@@ -2318,6 +2322,18 @@ impl ClientDb {
         let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
 
         drive_file_hashes(self.db(), &subject).await
+    }
+
+    /// The files among `vaultFileHashes` that are stored in chunks: a `Map` of
+    /// file hash to the hashes of its chunks. The vault holds each chunk as a
+    /// file of its own.
+    #[wasm_bindgen(js_name = "vaultFileChunks")]
+    pub async fn vault_file_chunks(&self, drive_subject: &str) -> Result<JsValue, JsError> {
+        let subject = Subject::from_raw(drive_subject, self.db().get_base_domain().as_deref());
+        let mut files = drive_file_chunks(self.db(), &subject).await;
+        files.retain(|_, chunks| !chunks.is_empty());
+
+        serde_wasm_bindgen::to_value(&files).map_err(to_js_err)
     }
 
     /// The plugin Releases the drive's Installations pin and this store holds,

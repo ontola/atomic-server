@@ -2487,7 +2487,9 @@ Release is fetched again, and nothing tests that refetch.
   delta; deletions, also after the folder went back to an older copy; an emptied
   folder; an interrupted write; a wrong secret; pruning; missing bytes; a folder
   that is gone; two devices on one folder; the Cloud Vault's own lane state;
-  the list of drives when the app made one at sign-in.
+  the list of drives when the app made one at sign-in; a pass that fails before
+  the first drive, kept over a restart; a drive that is too large, prepared again
+  only after a change; a manifest from a newer version, never overwritten.
 - `server/tests/it/folder_backup.rs`: a hosted drive is brought to the device
   with its file bytes before it is sealed, and what happens without its server.
 - `desktop/src/folder_backup.rs`: which folders are refused.
@@ -3413,6 +3415,20 @@ picking a snapshot restores the file bytes its resources name and reports
 files left behind. `helpers/managed/vaultBlobs.test.ts` (`repairing files that
 are missing on this device`) covers getting back only missing file contents.
 
+A file over 4 MiB from the virtual drive is stored in chunks, each a vault file
+of its own. `desktop/src/vfs.rs` (`a_large_file_comes_back_from_the_vault`) puts
+what the real chunker makes through a vault into an empty store, and an edit
+sends one chunk. `vault/sync.rs`: `a_file_in_chunks_is_backed_up_by_chunk_and_restored`,
+`a_file_that_lacks_chunks_is_one_missing_file` (also damaged chunks and a chunk
+two files share) and `a_file_in_chunks_also_comes_back_as_a_whole`.
+`host/vault_backup_tests.rs`: `a_file_in_chunks_counts_as_one_file`, for
+Flutter. `wasm/tests/vault.rs`: `the_chunks_of_a_file_cross_as_a_map`.
+`vaultBlobs.test.ts` (`a file that is stored in chunks`) has the browser side
+with the counts a person reads, `vaultRestore.test.ts` the snapshot,
+`driveCarryOver.test.ts` a switch of identity. Opening one:
+`browser/lib/src/file-bytes.test.ts` and `useFileObjectUrl.test.tsx`. Not
+covered: a real browser with a real vault, and a mounted virtual drive.
+
 A restore in the browser: `helpers/managed/vaultRestoreJoin.test.ts` has several
 callers join one restore of a drive (one import, progress for all, one session
 that ends, a failure), says once that documents are incomplete, and fetches
@@ -3624,6 +3640,10 @@ hosted and not, and checks that the question comes before any fetch, once per ho
 not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
 also for host UI, taking it back (also when the tables cannot be loaded), and one
 question at a time when an app needs a server, a table and a page at once.
+`formContacts.test.ts` checks what the host's form for a row looks up (columns, their classes and
+options, relations, files, images in Markdown), and `markdownImages.test.ts` that the images it
+asks for are those the editor shows. `app-read-access.spec.ts` opens such a form in the browser.
+Not covered: a class or column that changes while the form is open.
 `tableQuestions.test.ts` checks that a refused write looks nothing up on another server. `hostStore.test.ts` has the file import.
 `pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the
 person and as the assistant, where no dialog can be shown, and what is sent to the server.
@@ -4483,6 +4503,33 @@ tamper rejection, and closing during a pending request. Atomic Audio additionall
 checks isolated native identity installation and actual bidirectional iroh/Loro
 with BLAKE3 files introduced after pairing. Production account approval, Vault
 transport and recovery on a physical device are not covered by these tests.
+
+## Slots (`planning/slot-ids.md`)
+
+IDs, seed peers and the bytes of a seed are fixed in
+`lib/tests/fixtures/slots.json`, read by `slot::tests` in `lib/src/slot.rs` and
+`browser/lib/src/slot.test.ts`, with a merge of one slot made by each language.
+`lib/src/slot_tests.rs` covers rights, repeat genesis, deletion and re-creation,
+what an outsider can learn, and two devices or agents meeting at a server or in
+a reconcile. `e2e_a_slot_made_on_both_peers_merges` does it over Iroh, and
+`vault::multi_device_tests` through the Vault in both lane orders.
+`slot-ensure.test.ts` covers `ensureSlot` and the outbox, and
+`browser/lib/tests/slot.integration.test.ts` two offline devices with the real
+WASM database and a real server.
+
+What the app makes with them has its keys and seeds in
+`lib/tests/fixtures/standard-slots.json`, read by `standard_slots::tests` and
+`standard-slots.test.ts`. Two devices that both make and use each of them, with
+minting on (one) and off (two): `lib/src/host/standard_slot_tests.rs` (also
+through a server, with two agents, and with only append rights),
+`standard-slots.devices.test.ts` (every location, the task table, app tables) and
+`newTask.devices.test.ts` in table-page (quick add, and waiting for a row class
+that has not arrived). The task table that each language made is a fixture
+(`task-table-by-rust.json`, `task-table-by-ts.json`) that the other one merges.
+`browser/e2e/tests/standard-slots.spec.ts` adds a first task and a first AI chat
+in two offline browsers, on a hosted and an unhosted drive; for the unhosted
+drive the test carries the updates over itself. Not covered: the Flutter app,
+browser to browser sync over WebRTC, and MCP's App identities folder in Rust.
 
 ## Lenses (`docs/src/schema/lenses.md`)
 

@@ -10,10 +10,15 @@ use crate::{
     agents::{Agent, ForAgent},
     hierarchy::check_write,
     host::{onboarding::BOARD_ID, save_and_push},
+    identifiers::canonicalize_scheme,
+    slot::{self, SlotSeed},
+    standard_slots::{mine_filter, task_table_seeds, MINE},
+    sync::tombstones,
     urls,
     verbs::{row_defaults, typed_values, LocalStore, ROW_DEFAULTS},
 };
 use serde_json::json;
+use std::collections::HashMap;
 
 const BODY: &str = "https://atomicdata.dev/task/v1/body";
 const MAX_TITLE: usize = 200;
@@ -86,6 +91,11 @@ pub struct NewTable {
     /// The values of each view, by property. The first is the default view.
     #[serde(default)]
     pub views: Vec<serde_json::Value>,
+    /// What the parts of the standard task table are called, by slot key
+    /// (`tasks`, `row`, `view/board`, ...), where that is not the English name.
+    /// That table comes instead of the one above once slots are made.
+    #[serde(default)]
+    pub names: HashMap<String, String>,
 }
 
 impl Default for NewTable {
@@ -94,6 +104,7 @@ impl Default for NewTable {
             name: "Tasks".into(),
             row: "Task".into(),
             views: Vec::new(),
+            names: HashMap::new(),
         }
     }
 }
@@ -160,16 +171,20 @@ pub async fn add_to_drive(
     if held(store, drive).await?.is_none() {
         return Err("The drive for new tasks is not on this device yet.".into());
     }
-    let table = match task_table(store, drive).await? {
-        Found::Table(table) => {
+    let own = match task_table(store, drive).await? {
+        Found::Table(table) if !is_standard(&table, drive) => Some(*table),
+        Found::Arriving if now - at < DAY_MS => return Ok(Added::TablesArriving),
+        _ => standard_task_table(node, pusher, drive, &new_table.names).await?,
+    };
+    let table = match own {
+        Some(table) => {
             // Never a reason not to add the task.
             if let Err(e) = show_assignees(node, pusher, &agent, &table).await {
                 tracing::warn!("The task table got no Assignees column: {e}");
             }
-            *table
+            table
         }
-        Found::Arriving if now - at < DAY_MS => return Ok(Added::TablesArriving),
-        _ => create_task_table(node, pusher, &agent, drive, new_table).await?,
+        None => create_task_table(node, pusher, &agent, drive, new_table).await?,
     };
 
     // Never fetched: what is not on this device is left out.
@@ -300,7 +315,8 @@ enum Found {
 }
 
 /// The table of `drive` whose rows have the shared task status, preferably one
-/// that also has Assignees; never the practice board (`pickTaskTable`).
+/// that also has Assignees; never the practice board, and the standard table
+/// only when there is no other (`pickTaskTable`).
 /// Tells apart a drive where a table is still arriving: a second task table
 /// would be worse than a later task.
 async fn task_table(store: &Db, drive: &str) -> AtomicResult<Found> {
@@ -309,6 +325,7 @@ async fn task_table(store: &Db, drive: &str) -> AtomicResult<Found> {
     query.include_nested = false;
     query.exclude_trashed = true;
     let mut without_assignees = None;
+    let mut standard = None;
     let mut arriving = false;
     for subject in store.query(&query).await?.subjects {
         let Some(table) = held(store, subject.as_str()).await? else {
@@ -319,10 +336,16 @@ async fn task_table(store: &Db, drive: &str) -> AtomicResult<Found> {
             continue;
         }
         let row_class = text(&table, urls::CLASSTYPE_PROP);
+        let is_standard = is_standard(&table, drive);
         let Some(class) = held(store, &row_class).await? else {
-            arriving |= !row_class.is_empty();
+            // The standard class can be made here too: it is the same one.
+            arriving |= !row_class.is_empty() && !(is_standard && slot::minting_enabled());
             continue;
         };
+        if is_standard {
+            standard = Some(table);
+            continue;
+        }
         let has = |property: &str| {
             [urls::RECOMMENDS, urls::REQUIRES]
                 .iter()
@@ -335,11 +358,75 @@ async fn task_table(store: &Db, drive: &str) -> AtomicResult<Found> {
             without_assignees = Some(table);
         }
     }
-    Ok(match without_assignees {
+    Ok(match without_assignees.or(standard) {
         Some(table) => Found::Table(Box::new(table)),
         None if arriving => Found::Arriving,
         None => Found::Nothing,
     })
+}
+
+/// Is `table` the one the app makes by itself?
+fn is_standard(table: &Resource, drive: &str) -> bool {
+    slot::slot_id(drive, "tasks")
+        .is_ok_and(|id| canonicalize_scheme(table.get_subject().as_str()) == id)
+}
+
+/// The standard task table of `drive`, with what is still missing of it made
+/// (`ensureTaskTable` on the web). `None` when it is not there and may not be
+/// made: while slots are not made yet, and in a drive with an address instead
+/// of an Atomic ID.
+async fn standard_task_table(
+    node: &AtomicNode,
+    pusher: &dyn LocalWritePusher,
+    drive: &str,
+    names: &HashMap<String, String>,
+) -> AtomicResult<Option<Resource>> {
+    if !slot::is_slot_origin(drive) {
+        return Ok(None);
+    }
+    let store = node.local_db()?;
+    let store = &store;
+    let make = |seed: SlotSeed, mut edits: Vec<(&'static str, Value)>| async move {
+        if let Some(name) = names.get(seed.key()).filter(|name| *name != seed.name()) {
+            edits.push((urls::NAME, Value::String(name.clone())));
+        }
+        let done = slot::find_or_make(store, &seed, None, edits, slot::minting_enabled()).await?;
+        for commit in &done.commits {
+            pusher.push(commit).await;
+        }
+        AtomicResult::Ok(done.id)
+    };
+
+    let seeds = task_table_seeds(drive)?;
+    let Some(table) = make(seeds.table, vec![]).await? else {
+        return Ok(None);
+    };
+    if make(seeds.row, vec![]).await?.is_none() {
+        return Ok(None);
+    }
+    let table = store.get_resource(&table.into()).await?;
+    // A view that a person took away stays away.
+    let wanted = table.get_subjects(urls::TABLE_VIEWS);
+    for seed in seeds.views {
+        let id = seed.id()?;
+        if !wanted.contains(&id) || tombstones::is_tombstoned(store, &id) {
+            continue;
+        }
+        let mut edits = vec![];
+        if seed.key() == MINE {
+            // Without write rights it would get no filter and show everything,
+            // so it is left for someone who has them.
+            if !slot::may_write(store, &table).await {
+                continue;
+            }
+            edits.push(mine_filter());
+        }
+        // The table works without it, so it is no reason not to add the task.
+        if let Err(e) = make(seed, edits).await {
+            tracing::warn!("The task table got no view {id}: {e}");
+        }
+    }
+    Ok(Some(table))
 }
 
 /// Gives a task table without an Assignees column one, so that the assignment

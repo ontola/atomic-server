@@ -1155,6 +1155,10 @@ impl Db {
                     },
                     ..ProjectionOptions::REPLICA
                 };
+                if self.is_deleted_slot(&resource, snapshot.as_deref())? {
+                    tracing::debug!("not storing {key}: deleted here after it was made");
+                    continue;
+                }
                 let mut resource = Cow::Owned(resource);
                 let changed = self
                     .build_projection_tx(
@@ -1181,6 +1185,9 @@ impl Db {
             }
             if !batched.is_empty() {
                 self.apply_transaction_with_source(&mut transaction, None, events, false)?;
+                for resource in &batched {
+                    self.lift_slot_tombstone(resource);
+                }
             }
             batched
         };
@@ -1217,8 +1224,42 @@ impl Db {
         } else {
             None
         };
+        if self.is_deleted_slot(resource, snapshot.as_deref())? {
+            tracing::debug!(
+                "not storing {}: deleted here after it was made",
+                resource.get_subject()
+            );
+            return Ok(());
+        }
         self.persist_resource_projection(resource, false, true, true, snapshot)
-            .await
+            .await?;
+        self.lift_slot_tombstone(resource);
+        Ok(())
+    }
+
+    /// Whether replicated state is a stale copy of a slot that was destroyed
+    /// here. Unlike other ids, a slot's comes back when it is made again, so
+    /// both an old copy and a new one can arrive under a tombstone.
+    fn is_deleted_slot(&self, resource: &Resource, snapshot: Option<&[u8]>) -> AtomicResult<bool> {
+        let subject = resource.get_subject().pure_id();
+        if !crate::identifiers::is_slot_id(&subject)
+            || !crate::sync::tombstones::is_tombstoned(self, &subject)
+        {
+            return Ok(false);
+        }
+        let made_at = match snapshot {
+            Some(snapshot) => crate::slot::made_at_of(snapshot),
+            None => crate::slot::made_at(&resource.build_state_doc()?),
+        };
+        Ok(!crate::sync::tombstones::outlives(self, &subject, made_at))
+    }
+
+    /// A slot that is stored again is not deleted any more.
+    fn lift_slot_tombstone(&self, resource: &Resource) {
+        let subject = resource.get_subject().pure_id();
+        if crate::identifiers::is_slot_id(&subject) {
+            crate::sync::tombstones::clear_tombstone(self, &subject);
+        }
     }
 
     async fn persist_resource_projection(
@@ -2085,6 +2126,11 @@ impl Db {
     pub(crate) fn for_local_write(&self, agent: crate::agents::Agent) -> Db {
         self.with_own_agent(Some(agent.clone()))
             .with_outbox_for(agent)
+    }
+
+    /// Whether what is written through this handle goes on to a server.
+    pub(crate) fn delivers_writes(&self) -> bool {
+        self.local_signer.is_some()
     }
 
     /// An embedded app signs explicitly. Keep the node's identity for rights
@@ -3710,6 +3756,30 @@ impl Db {
             crate::sync::tombstones::record_tombstone(self, &r.subject.pure_id());
         }
         Ok(removed)
+    }
+
+    /// [`Storelike::remove_resource`] for something that was destroyed at `at`
+    /// (Unix ms). Only a slot's tombstone keeps a time: without one it is now,
+    /// and the clock of this device may be ahead of who makes it again. A slot
+    /// that was made after `at` is another one than what was destroyed, and stays.
+    pub async fn remove_resource_at(&self, subject: &Subject, at: Option<i64>) -> AtomicResult<()> {
+        let id = subject.pure_id();
+        if let Some(at) = at.filter(|_| crate::identifiers::is_slot_id(&id)) {
+            let made_at = self
+                .get_loro_snapshot_bytes(&id)
+                .and_then(|copy| crate::slot::made_at_of(&copy));
+            if made_at.is_some_and(|made| made > at) {
+                return Ok(());
+            }
+            let known = crate::sync::tombstones::is_tombstoned(self, &id);
+            crate::sync::tombstones::record_tombstone_at(self, &id, at);
+            let result = self.remove_resource(subject).await;
+            if result.is_err() && !known {
+                crate::sync::tombstones::clear_tombstone(self, &id);
+            }
+            return result;
+        }
+        self.remove_resource(subject).await
     }
 
     /// Subscribe to all DB events (changes, deletions).
@@ -6534,7 +6604,11 @@ impl Db {
         // stale copy. Only after the transaction above succeeded: a tombstone
         // for a resource that is still present would suppress it forever.
         for r in &removed {
-            crate::sync::tombstones::record_tombstone(store, &r.subject.pure_id());
+            crate::sync::tombstones::record_tombstone_at(
+                store,
+                &r.subject.pure_id(),
+                commit_response.commit.created_at,
+            );
         }
 
         // Announce the cascade-deleted children now that the removal has
@@ -6975,6 +7049,9 @@ impl Storelike for Db {
                     || crate::identifiers::is_identifier_path_form(&resolved_url)
                     || crate::identifiers::is_atomic_identifier(&resolved_url)
                 {
+                    if crate::identifiers::is_slot_id(&resolved_url) {
+                        return Err(crate::slot::not_found(&resolved_url));
+                    }
                     return Err(AtomicError::not_found(format!(
                         "DID Resource {} not found locally",
                         resolved_url

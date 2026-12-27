@@ -230,7 +230,7 @@ impl BrowserPeerSession {
                     // Other mesh edges may still be sending a delta when a
                     // signed deletion lands. The shared importer ignores it;
                     // do not reconstruct that delta without its deleted base.
-                    if super::tombstones::is_tombstoned(db, &entry.subject) {
+                    if super::tombstones::refuses(db, &entry.subject, &entry.loro_bytes) {
                         continue;
                     }
                     let Some(candidate) = self

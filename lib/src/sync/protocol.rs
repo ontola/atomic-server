@@ -690,12 +690,31 @@ pub fn encode_get(request_id: u16, subject: &str) -> Vec<u8> {
 }
 
 /// Encode a DESTROY message.
-pub fn encode_destroy(request_id: u16, subject: &str) -> Vec<u8> {
+///
+/// Format: `[0x12] [request_id: u16] [subject_utf8]`, and for a slot
+/// `[0x00] [deleted_at, decimal Unix ms]` when `at` is known. Only a slot can be
+/// made again under its id, so only there the time says which copy went. Clients
+/// from before slot ids get the frame they know for everything they know.
+pub fn encode_destroy(request_id: u16, subject: &str, at: Option<i64>) -> Vec<u8> {
     let mut buf = Vec::with_capacity(3 + subject.len());
     buf.push(tag::DESTROY);
     buf.extend_from_slice(&request_id.to_be_bytes());
     buf.extend_from_slice(subject.as_bytes());
+    if let Some(at) = at.filter(|_| crate::identifiers::is_slot_id(subject)) {
+        buf.push(0);
+        buf.extend_from_slice(at.to_string().as_bytes());
+    }
     buf
+}
+
+/// The subject of a DESTROY payload (after the tag byte), and when it was
+/// deleted, for a slot. See [`encode_destroy`].
+pub fn decode_destroy(data: &[u8]) -> Option<(&str, Option<i64>)> {
+    let text = std::str::from_utf8(data.get(2..)?).ok()?;
+    Some(match text.split_once('\0') {
+        Some((subject, at)) => (subject, Some(at.parse().ok()?)),
+        None => (text, None),
+    })
 }
 
 /// Encode a COMMIT message.
@@ -2296,7 +2315,11 @@ mod wire_vectors {
                 "update_snapshot",
                 encode_update(flags::SNAPSHOT, 5, "did:ad:x", None, &[0xff]),
             ),
-            ("destroy", encode_destroy(0, "did:ad:x")),
+            ("destroy", encode_destroy(0, "did:ad:x", Some(1))),
+            (
+                "destroy_slot",
+                encode_destroy(0, "atomic:slot:x", Some(1_700_000_000_000)),
+            ),
             ("commit", encode_commit(9, "{\"a\":1}")),
             ("commit_ok", encode_commit_ok(9, "{\"a\":1}")),
             (
@@ -2414,6 +2437,14 @@ mod wire_vectors {
             vec!["keepalive", "unsub"]
         );
         assert!(decode_auth_ok(&hex_of("auth_ok_bare")[1..]).is_empty());
+        assert_eq!(
+            decode_destroy(&hex_of("destroy")[1..]),
+            Some(("did:ad:x", None))
+        );
+        assert_eq!(
+            decode_destroy(&hex_of("destroy_slot")[1..]),
+            Some(("atomic:slot:x", Some(1_700_000_000_000)))
+        );
         let u = decode_update(&hex_of("update_delta_push")[1..]).unwrap();
         assert_eq!(u.commit_id.as_deref(), Some("did:ad:commit:abc"));
         assert_eq!(u.loro_bytes, &[1, 2, 3]);
