@@ -193,5 +193,10 @@ someone else.
   same service.
 - An unhosted drive that gets a server: the app gets a new key there, so it asks
   once more. The old agent stays in `write` and has no key.
+- A drive that moves from one server to another: the profiles of its app agents do
+  not come along, so the second server cannot tell that the app had an identity.
+  The app gets a new key there and the old identity loses its rights. That is
+  right when the first server is given up, and wrong when it keeps running the
+  app on the same drive.
 - Whether apps from the catalog, and apps by a person's own connected agent,
   should get the question too.

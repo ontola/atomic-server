@@ -4695,6 +4695,8 @@ A drive with an app that moves from a device to a server (2026-12-27):
 although that never takes the profile of the app's agent, and gives the app a key and a
 first write there. It also checks that a missing ordinary item still stops the move;
 `unhosted-drive.test.ts` does so for more kinds, the person's own profile included.
+`apps.spec.ts` does the move with the button on the Sync page, then lets the app save a
+row on the server and reloads.
 `server/src/handlers/app_endpoints_test.rs` checks the initialization-only protocol
 against a real store: first handover, an idempotent retry after a lost response,
 replacement refusal and a revoked key staying revoked. The existing
