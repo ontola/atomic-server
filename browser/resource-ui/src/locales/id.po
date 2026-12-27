@@ -1397,6 +1397,7 @@ msgstr "Perangkat ini"
 msgid "Add"
 msgstr "Tambahkan"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/PairingCode.tsx
 #: ../data-browser/src/components/Toaster.tsx
 msgid "Copy"
@@ -2440,6 +2441,7 @@ msgid "Open tag page"
 msgstr "Buka halaman tag"
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/ShareLink.tsx
 msgid "Link copied to clipboard"
 msgstr "Tautan disalin ke papan klip"
@@ -13029,6 +13031,7 @@ msgstr "Tidak ada konteks aplikasi terpasang dan akun"
 msgid "Open external link"
 msgstr "Buka tautan eksternal"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
 msgid "Open link"
 msgstr "Buka tautan"
@@ -13096,6 +13099,7 @@ msgid "The active collection changed."
 msgstr "Koleksi aktif telah berubah."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 msgid "Copy link"
 msgstr "Salin tautan"
 
@@ -13448,6 +13452,7 @@ msgid "Something here lives on a server on your own computer or home network. To
 msgstr "Sesuatu di sini berada di server pada komputer Anda sendiri atau jaringan rumah Anda. Untuk menampilkannya, browser Anda akan bertanya apakah situs ini boleh mengakses aplikasi dan layanan lain di perangkat ini. Hanya {0} yang akan dihubungi; tidak ada hal lain di jaringan Anda yang dipindai."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/components/CommentsPanel/CommentsPanelContainer.tsx
 #: ../data-browser/src/views/ChatRoom/CommentTask.tsx
@@ -13550,6 +13555,7 @@ msgstr "Perubahan Anda tetap di perangkat ini dengan identitas yang menandatanga
 msgid "{0} assigned you a comment on {1}"
 msgstr "{0} menugaskan komentar di {1} kepada Anda"
 
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/MyTasks/TaskBar.tsx
 #: ../data-browser/src/components/MyTasks/useTaskLink.ts
@@ -19432,6 +19438,7 @@ msgstr "<0/> Pencadangan terakhir gagal, jadi perubahan terbaru Anda mungkin bel
 #: src/views/File/FilePreviewThumbnail.tsx
 msgid "This file is on another server"
 msgstr "File ini ada di server lain"
+
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "You can restore it from the Trash later."
 msgstr "Anda bisa memulihkannya dari Sampah nanti."
@@ -19487,6 +19494,77 @@ msgstr "berisi 1 baris"
 #: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "1 item in it"
 msgstr "berisi 1 item"
+
 #: ../data-browser/src/components/Share/PublicAccess.tsx
 msgid "This drive is not on a server, so other people cannot open a public link"
 msgstr "Drive ini tidak ada di server, jadi orang lain tidak dapat membuka tautan publik"
+
+#: ../data-browser/src/routes/ShortcutsRoute.tsx
+msgid "Documents"
+msgstr "Dokumen"
+
+#: ../data-browser/src/actions/catalog.ts
+msgid "right-click"
+msgstr "klik kanan"
+
+#: ../data-browser/src/actions/catalog.ts
+msgid "Open the menu of your browser, with spelling suggestions"
+msgstr "Buka menu browser Anda, dengan saran ejaan"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Cut"
+msgstr "Potong"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Paste"
+msgstr "Tempel"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Paste without formatting"
+msgstr "Tempel tanpa pemformatan"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Ask AI…"
+msgstr "Tanya AI…"
+
+#. 0: newTasks
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Create {0} tasks"
+msgstr "Buat {0} tugas"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Create task"
+msgstr "Buat tugas"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Assigned to you, so you find it in My tasks"
+msgstr "Ditugaskan kepada Anda, jadi ada di Tugas saya"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Open task"
+msgstr "Buka tugas"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Edit link"
+msgstr "Edit tautan"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Remove link"
+msgstr "Hapus tautan"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Add link"
+msgstr "Tambahkan tautan"
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Clear formatting"
+msgstr "Hapus pemformatan"
+
+#. 0: keys
+#: ../data-browser/src/chunks/RTE/editorClipboard.ts
+msgid "Your browser does not let this menu paste. Press {0} instead."
+msgstr "Browser Anda tidak mengizinkan menu ini menempel. Tekan {0} sebagai gantinya."
+
+#: ../data-browser/src/chunks/RTE/EditorContextMenu.tsx
+msgid "Delete"
+msgstr "Hapus"

@@ -8,6 +8,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
+- Documents have their own right-click menu; see the [browser changelog](browser/CHANGELOG.md).
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - Avatars in the sidebar and at the top of a page go away when someone no longer uses that tab. See the [browser changelog](browser/CHANGELOG.md).
 - Search: among similar matches, what is directly in your drive or close to the top comes first, and a long description no longer pushes a page with a matching name down. Your search index is not rebuilt.

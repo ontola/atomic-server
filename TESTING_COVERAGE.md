@@ -347,6 +347,8 @@ Collection alias indexing: `sorted_parent_query_deduplicates_legacy_and_canonica
 
 New-drive sync: WebSocket unit coverage verifies SUB and SYNC wait for a pending genesis acknowledgement, then resume on ResourceSaved. The Local DB-off rendering E2E exercises this ordering with real server persistence.
 
+Document context menu: `document-context-menu.spec.ts` right-clicks a selection in a browser-only drive and goes through Escape, Shift, copy and paste, Create task (shows in My tasks), Ask AI (the quote reaches the model) and Comment (adds to a draft). `EditorContextMenu.test.tsx` covers which items show in which state, and `editorTarget.test.ts` what a click is about and one task per selected line. Not covered: pasting an image or a refused paste through the menu, the keyboard's menu key, the menu in the website editor, copying in a document you can only read, and browsers other than Chromium.
+
 Document images: `document-image.spec.ts` uploads a freshly generated PNG through the editor's image picker in a browser-only drive, whose bytes never reach a server, and verifies the image renders from the local blob store before and after a reload instead of showing "Failed to load image". `subject.test.ts` covers mapping a content-addressed `/download/files/<hash>` URL back to its blob. An image in a server-synced drive on a device that has not got the bytes still loads from the server URL; that path is not separately covered.
 
 Cover repositioning: `cover-reposition.spec.ts` uploads a real image and verifies multiple pointer movements update its framing before release (native image dragging previously interrupted the gesture).

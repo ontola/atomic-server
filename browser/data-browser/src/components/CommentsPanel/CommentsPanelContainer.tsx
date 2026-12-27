@@ -104,6 +104,10 @@ export function RowComments({ subject }: { subject: string }) {
   );
 }
 
+/** Per agent: someone who signs in next must not see this draft. */
+export const commentDraftKey = (agent: string | undefined, subject: string) =>
+  `${agent} ${subject}`;
+
 function Comments({
   subject,
   inline = false,
@@ -128,8 +132,7 @@ function Comments({
     void refreshBlockedPeople();
   }, [subject]);
 
-  // Per agent: someone who signs in next must not see this draft.
-  const draftKey = `${agent?.subject} ${subject}`;
+  const draftKey = commentDraftKey(agent?.subject, subject);
 
   const seenCount = messages.length + olderCount;
   useEffect(() => {

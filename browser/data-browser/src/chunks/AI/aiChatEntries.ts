@@ -10,6 +10,7 @@ import type {
   AIAtomicResourceMessageContext,
   AIMCPResourceMessageContext,
   AIMessageContext,
+  AIQuoteMessageContext,
   AtomicUIMessage,
 } from './types';
 
@@ -64,6 +65,10 @@ function contextToJson(context: AIMessageContext): object | undefined {
 
   if (context.type === 'atomic-resource') {
     return { type: 'atomic-resource', subject: context.subject };
+  }
+
+  if (context.type === 'quote') {
+    return { type: 'quote', subject: context.subject, text: context.text };
   }
 
   return {
@@ -127,6 +132,14 @@ function restoreContext(raw: unknown): AIMessageContext | undefined {
     return newContextItem<AIAtomicResourceMessageContext>({
       type: 'atomic-resource',
       subject: item.subject,
+    });
+  }
+
+  if (item?.type === 'quote' && typeof item.text === 'string') {
+    return newContextItem<AIQuoteMessageContext>({
+      type: 'quote',
+      subject: String(item.subject ?? ''),
+      text: item.text,
     });
   }
 

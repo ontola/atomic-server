@@ -73,10 +73,19 @@ export type AISkillMessageContext = {
   name: string;
 };
 
+/** A passage the person pointed at, from the resource `subject`. */
+export type AIQuoteMessageContext = {
+  type: 'quote';
+  id: string;
+  subject: string;
+  text: string;
+};
+
 export type AIMessageContext =
   | AIAtomicResourceMessageContext
   | AIMCPResourceMessageContext
-  | AISkillMessageContext;
+  | AISkillMessageContext
+  | AIQuoteMessageContext;
 
 export type MessageMetadata = {
   liveVoice?: boolean;
