@@ -18,6 +18,7 @@ use atomic_lib::{
 use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
+    plugins::installation::known_agent_without_key,
 };
 
 #[derive(serde::Deserialize)]
@@ -116,9 +117,20 @@ pub async fn handle_get_app_agent(
             AppAgentState::Active(info) => ("active", Some(info.agent)),
             AppAgentState::Revoked => ("revoked", None),
         };
-        return Ok(HttpResponse::Ok().json(serde_json::json!({
+        let mut answer = serde_json::json!({
             "handover": "initialize-only-v1", "state": state, "agent": agent
-        })));
+        });
+        // The key of an agent this node knows may be on another node or device,
+        // so the app must not get another one.
+        if state == "missing" {
+            if let Some((agent, refusal)) =
+                known_agent_without_key(&appstate.store, &query.drive, &query.app).await
+            {
+                answer["knownAgent"] = agent.into();
+                answer["refusal"] = refusal.into();
+            }
+        }
+        return Ok(HttpResponse::Ok().json(answer));
     }
 
     Ok(HttpResponse::Ok().json(

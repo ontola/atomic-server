@@ -8,6 +8,8 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 ## UNRELEASED
 
 - The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
+- When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
+- A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.
 - For Flutter apps built on Atomic Data: `packages/atomic_chat_store` gives an app with its own store the AI chat, lists and app builder of atomic.place, and the chat can undo what the app's own AI tools changed.
 - Flutter app: the AI can make an app in a drive that was made in the Flutter app. It answered that the drive "has no default ontology".
 - `atomic_lib`: `host::create::ensure_default_ontology` gives a drive the default ontology that the web app makes, when it has none.

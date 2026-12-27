@@ -20,6 +20,11 @@ export const EditorWrapperBase = styled.div<{ hideEditor: boolean }>`
     :first-child {
       margin-top: 0;
     }
+    /* As in Tiptap's own style tag, which all editors share: an editor that
+     * closes just before another is in the page takes that tag away. Without
+     * this, several spaces in a row then show as one. */
+    white-space: break-spaces;
+    word-wrap: break-word;
     display: ${p => (p.hideEditor ? 'none' : 'block')};
     outline: none;
     caret-color: ${p => resourceTheme(p.theme).colors.text};

@@ -51,7 +51,8 @@
          service worker answering them: ERR_ABORTED on the entry script, a few
          times in a hundred reloads). Nothing then runs, and the splash would
          stay for good. Ask for the page once more. The timestamp keeps a page
-         that really cannot load from reloading in a loop. -->
+         that really cannot load from reloading in a loop. `src/index.tsx`
+         removes it once the script runs, so the next reload can retry too. -->
     <script>
       window.addEventListener(
         'error',
