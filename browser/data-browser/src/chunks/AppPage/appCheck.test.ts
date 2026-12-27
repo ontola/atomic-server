@@ -207,10 +207,11 @@ describe('AppCheck', () => {
     expect(check.verdict()).toMatchObject({ verdict: 'renders', pressed: 1 });
   });
 
-  it('presses nothing in an app that drew nothing', () => {
+  it('says that an app drew nothing when it still has not after its requests', () => {
     const check = newCheck();
     check.open(0);
-    expect(check.posted).toEqual([]);
+    check.hear({ type: '__atomic_check_shows', text: '', children: 0 });
+    check.done();
     expect(check.verdict()).toMatchObject({ verdict: 'renders', children: 0 });
   });
 

@@ -19502,3 +19502,7 @@ msgstr "Aide les appareils des membres à se trouver pour qu’ils puissent se s
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Direct sync server"
 msgstr "Serveur de synchronisation directe"
+
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Ce lecteur n’est pas sur un serveur, donc les autres ne peuvent pas ouvrir un lien public"

@@ -19508,3 +19508,7 @@ msgstr "Helpt de apparaten van leden elkaar te vinden, zodat ze direct met elkaa
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Direct sync server"
 msgstr "Server voor directe synchronisatie"
+
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Deze drive staat niet op een server, dus andere mensen kunnen een openbare link niet openen"

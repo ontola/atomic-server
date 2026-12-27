@@ -2512,6 +2512,10 @@ export class Store {
       const missing = Object.entries(local).filter(([subject, vv]) => {
         const have = remote.get(this.normalizeSubject(subject));
 
+        // The profile of an app or access key in this drive. The server takes
+        // it from that agent alone, so nothing this person sends can add it.
+        if (this.isOtherAgent(subject, this.getAgent())) return false;
+
         return (
           !have ||
           Object.entries(vv).some(
@@ -3123,9 +3127,16 @@ export class Store {
    * released is held, never sent signed by the issuer.
    */
   private signsForeignAgentResource(resource: Resource, agent: Agent): boolean {
-    if (!isAgentSubject(resource.subject) || !agent.subject) return false;
+    return this.isOtherAgent(resource.subject, agent);
+  }
 
-    return agentKeyOf(resource.subject) !== agentKeyOf(agent.subject);
+  /** Whether `subject` is an Agent resource, and not that of `agent`. */
+  private isOtherAgent(subject: string, agent?: Agent): boolean {
+    return (
+      isAgentSubject(subject) &&
+      !!agent?.subject &&
+      agentKeyOf(subject) !== agentKeyOf(agent.subject)
+    );
   }
 
   /** Subjects of Agent resources with edits waiting for their own agent, by

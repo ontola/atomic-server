@@ -44,11 +44,11 @@ import {
   propertyMistake,
   selectMistake,
 } from './checkAnswers.js';
-import { idsLookedUp, otherServersFor, readerWithin } from './otherServers';
+import { otherServersFor, readerWithin } from './otherServers';
 import { storedValues } from '@helpers/extensions/computedValues';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
-import { appDelivered, giveMissingAppKey } from './missingAppKey';
+import { appDelivered, recoverAppKey } from './missingAppKey';
 import { appUploadFile, readViewFile } from './viewFiles';
 import { ViewChanges } from '@helpers/extensions/viewApply';
 import { isOnDevice, tableAgentOf } from './appTableAccess';
@@ -324,7 +324,7 @@ export async function handleRequest(
 ): Promise<unknown> {
   await refuseInactive(store, { drive, app });
   const reads = appReads(store, { app, drive, table, pageOf }, consent);
-  await reads.reach(idsLookedUp(request));
+  await reads.reachFor(request);
 
   switch (request.op) {
     case 'apply': {
@@ -1008,16 +1008,13 @@ async function refuseAppItself(
     throw new Error(INSTALLED_MESSAGE);
 }
 
-/** From the server's `app_write.rs`, for an app it holds no key for. */
-const NO_KEY = 'This app has no key of its own';
-
 /**
  * Every write the drive's node performs as the app goes through here.
  *
- * An app made before a server hosted this drive has no key there. The node
- * refuses before it writes anything, so once the app has a key the same write
- * can go again, still as this person. A new app opens before the node has it;
- * its writes wait until it does.
+ * An app made before a server hosted this drive has no key there, nor has one
+ * whose key a reload held up. The node refuses before it writes anything, so
+ * once it has the key the same write can go again, still as this person. A new
+ * app opens before the node has it; its writes wait until it does.
  */
 async function sendAppWrite(
   store: Store,
@@ -1038,9 +1035,7 @@ async function sendAppWrite(
     return await send();
   } catch (e) {
     if (
-      e instanceof Error &&
-      e.message.includes(NO_KEY) &&
-      (await giveMissingAppKey(store, { drive, app }).catch(() => false)) &&
+      (await recoverAppKey(store, { drive, app }, e).catch(() => false)) &&
       store.getAgent() === agent
     ) {
       return await send();

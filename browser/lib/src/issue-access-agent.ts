@@ -40,9 +40,10 @@ export interface IssueAccessAgentOpts {
   /**
    * Runs when the new key's own resource is published, before it gets any
    * rights. What it changes on a target without saving goes out in the same
-   * commit as the grant.
+   * commit as the grant. It gets the key, so that a caller who must not lose it
+   * can store it first. When it throws, the key gets no rights.
    */
-  beforeGrant?: () => Promise<void>;
+  beforeGrant?: (issued: IssuedAccessAgent) => Promise<void>;
 }
 
 export interface IssuedAccessAgent {
@@ -115,7 +116,7 @@ export async function issueAccessAgent(
     });
 
     try {
-      await opts.beforeGrant?.();
+      await opts.beforeGrant?.({ subject, secret });
     } catch (e) {
       // Nothing names this key yet, so its published profile can go again.
       await store

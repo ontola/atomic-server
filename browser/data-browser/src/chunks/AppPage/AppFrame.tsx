@@ -51,7 +51,6 @@ import { appFrameSources } from './appFrameDocument';
 import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
 import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
-import { subscribeAppKeyHandover } from './appKeyHandover';
 import { subscribeWithin } from './subscribeWithin';
 import { ConnectDialog } from './ConnectDialog';
 import type { TableQuestions } from './tableQuestions';
@@ -65,7 +64,7 @@ import {
 import { checkClient, type FrameCheck } from './appCheck';
 import { appErrorReporter } from './appErrorReporter';
 import { useAppAccess } from './useAppAccess';
-import { idsLookedUp } from './otherServers';
+import { addressesSaved, idsLookedUp } from './otherServers';
 import { isReadableById, type AppPlace, type ReadConsent } from './appReads';
 import { useHostUI } from '@components/HostUI/hostUI';
 import type { ViewChanges } from '@helpers/extensions/viewApply';
@@ -139,18 +138,9 @@ function FinishedAppFrame(props: AppFrameProps) {
 }
 
 function InstalledAppFrame(props: AppFrameProps) {
-  const store = useStore();
   const [actor] = useCurrentAgent();
-  // Another one starts the app again: with its new key, or its new source.
+  // Another one starts the app again, with its new source.
   const [revision, setRevision] = useState(0);
-  useEffect(
-    () =>
-      subscribeAppKeyHandover(store, recovered => {
-        if (recovered.app === props.app && recovered.drive === props.drive)
-          setRevision(current => current + 1);
-      }),
-    [store, props.app, props.drive],
-  );
 
   return (
     <LoadedAppFrame
@@ -711,12 +701,12 @@ function AppFrameSession({
 
       // The host's own UI loads what the app names too, so nothing of a request
       // is served before the person allowed the servers it is on.
-      const ids = idsLookedUp(data);
+      const contacts = [...idsLookedUp(data), ...addressesSaved(data)];
 
-      if (ids.length === 0) serve();
+      if (contacts.length === 0) serve();
       else
         appReads(store, place, asking)
-          .reach(ids)
+          .reachFor(data)
           .then(serve)
           .catch((e: Error) => session.post(failure(data.id, e)));
     };

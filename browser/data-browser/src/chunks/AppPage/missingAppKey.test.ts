@@ -8,8 +8,12 @@ import {
   type LocalFirstApp,
   type Store,
 } from '@tomic/react';
-import { finishNewApp } from './appAgent';
-import { handOverAppKey } from './appKeyHandover';
+import { appAgentOf, finishNewApp } from './appAgent';
+import {
+  handOverAppKey,
+  hasPendingAppKey,
+  retryPendingAppKeys,
+} from './appKeyHandover';
 import { handleRequest } from './hostStore';
 
 vi.mock('@tomic/react', async importOriginal => ({
@@ -21,17 +25,22 @@ vi.mock('@tomic/react', async importOriginal => ({
 vi.mock('./appKeyHandover', async importOriginal => ({
   ...(await importOriginal<typeof import('./appKeyHandover')>()),
   handOverAppKey: vi.fn(),
+  hasPendingAppKey: vi.fn(async () => false),
+  retryPendingAppKeys: vi.fn(async () => false),
 }));
 
 const APP = 'did:ad:app';
 const DRIVE = 'did:ad:drive';
 const REFUSED = 'This app has no key of its own; connect an identity';
+const ELSEWHERE = `${APP} writes as its own agent new, but this node holds no key for it; connect the app's identity`;
 
 type State = { state: 'missing' | 'active' | 'revoked'; agent?: string };
 
 /** What the server holds for the app. */
 let held: State;
 let writes: number;
+/** What it says to a write as long as it holds no key. */
+let refused: string;
 /** What this device made and the server has not seen, and until when. */
 let unsent: Set<string>;
 let delivery: Promise<void>;
@@ -41,6 +50,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 500 });
   held = { state: 'missing' };
   writes = 0;
+  refused = REFUSED;
   unsent = new Set();
   delivery = Promise.resolve();
   log = [];
@@ -65,7 +75,7 @@ beforeEach(() => {
 
       return held.state === 'active'
         ? Response.json({ subject: 'did:ad:row' })
-        : new Response(REFUSED, { status: 400 });
+        : new Response(refused, { status: 400 });
     }),
   );
 });
@@ -128,6 +138,7 @@ describe('an app the server holds no key for', () => {
       app: APP,
       drive: DRIVE,
       secret: 'secret',
+      agent: 'new',
     });
     // The identity whose key is gone loses its rights, and only that one.
     expect(vi.mocked(revokeAccessAgent).mock.calls).toEqual([
@@ -218,6 +229,60 @@ describe('an app the server holds no key for', () => {
   });
 });
 
+describe('an app whose identity the server knows, but not its key', () => {
+  beforeEach(() => {
+    refused = ELSEWHERE;
+  });
+
+  const untouched = () => {
+    expect(reissueAppKey).not.toHaveBeenCalled();
+    expect(handOverAppKey).not.toHaveBeenCalled();
+    expect(revokeAccessAgent).not.toHaveBeenCalled();
+  };
+
+  it('gets the key this device still has, and the write lands', async () => {
+    vi.mocked(hasPendingAppKey).mockResolvedValueOnce(true);
+    let tries = 0;
+    // Not in sync yet, just after a load: the first tries send nothing.
+    vi.mocked(retryPendingAppKeys).mockImplementation(async () => {
+      if (++tries === 3) held = { state: 'active', agent: 'new' };
+
+      return false;
+    });
+    const store = fakeStore();
+    await expect(save(store)).resolves.toEqual({ subject: 'did:ad:row' });
+    expect(writes).toBe(2);
+    expect(retryPendingAppKeys).toHaveBeenLastCalledWith(store, {
+      app: APP,
+      drive: DRIVE,
+    });
+    untouched();
+  });
+
+  it('is named once the key this device kept is there', async () => {
+    vi.mocked(hasPendingAppKey)
+      .mockResolvedValueOnce(true)
+      .mockResolvedValueOnce(true);
+    vi.mocked(retryPendingAppKeys).mockImplementationOnce(async () => {
+      held = { state: 'active', agent: 'new' };
+
+      return false;
+    });
+    await expect(
+      appAgentOf(fakeStore(), { app: APP, drive: DRIVE }),
+    ).resolves.toBe('new');
+    untouched();
+  });
+
+  // Another node may hold the key, and the app writes there with it.
+  it('keeps its identity when this device has no key for it', async () => {
+    await expect(save(fakeStore())).rejects.toThrow('holds no key');
+    expect(writes).toBe(1);
+    expect(retryPendingAppKeys).not.toHaveBeenCalled();
+    untouched();
+  });
+});
+
 describe('an app that is opened before the server has it', () => {
   const ROW = 'did:ad:row';
 
@@ -265,6 +330,14 @@ describe('an app that is opened before the server has it', () => {
     expect(deliver).toHaveBeenCalledTimes(1);
     expect(reissueAppKey).not.toHaveBeenCalled();
     expect(revokeAccessAgent).not.toHaveBeenCalled();
+  });
+
+  it('keeps its key from before the app names it', async () => {
+    const { app, deliver, release } = made();
+    const finishing = finishNewApp(fakeStore(), DRIVE, app);
+    release();
+    await finishing;
+    expect(deliver).toHaveBeenCalledWith(expect.any(Function));
   });
 
   it('delivers itself first when a reload cut that off, then gets a key', async () => {

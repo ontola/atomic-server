@@ -19488,3 +19488,7 @@ msgstr "Membantu perangkat para anggota saling menemukan agar dapat menyinkronka
 #: ../data-browser/src/views/Drive/DriveSettingsDialog.tsx
 msgid "Direct sync server"
 msgstr "Server sinkronisasi langsung"
+
+#: ../data-browser/src/components/Share/PublicAccess.tsx
+msgid "This drive is not on a server, so other people cannot open a public link"
+msgstr "Drive ini tidak ada di server, jadi orang lain tidak dapat membuka tautan publik"

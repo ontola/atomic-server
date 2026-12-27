@@ -14,6 +14,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - `atomic_lib`: someone who accepts your invite while only your app is open gets the drive. The app first sent a change to a drive the other did not have yet, and the browser ended the connection.
 - `atomic_lib`: two devices that each made one edit while apart could look level to a server and keep their edits to themselves. A copy to a server now says who made which edits, when the server can read that.
 - Search: a text with one extremely long word without spaces no longer uses up the memory. Only the first 256 characters of a word are indexed.
+- The Share dialog no longer says that anyone can open something public when its drive is not on a server. It says that other people cannot open a public link to it.
 - For Flutter apps built on Atomic Data: `packages/atomic_chat_store` gives an app with its own store the AI chat, lists and app builder of atomic.place, and the chat can undo what the app's own AI tools changed.
 - Flutter app: the AI can make an app in a drive that was made in the Flutter app. It answered that the drive "has no default ontology".
 - `atomic_lib`: `host::create::ensure_default_ontology` gives a drive the default ontology that the web app makes, when it has none.
@@ -42,12 +43,13 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 - Flutter app: search and the AI chat are now fully in your language. Some buttons, notices and errors there, and on the home screen, were still in English.
 - Connected AI agents (MCP): an agent such as Claude or ChatGPT can make a website in your drive, with `website create` and `website update`: pages in HTML and CSS that show your tables, documents and pictures. It is told about links that lead nowhere and columns that do not exist. Only you can put it online, with the Publish button.
 - You are asked before an app, or a plugin the assistant wrote, contacts another server. See the [browser changelog](browser/CHANGELOG.md).
-- Apps: a form that an app opens asks before it loads something from another server. Where an app lets you choose a file, one on another server shows no preview until you allowed that server. See the [browser changelog](browser/CHANGELOG.md).
+- Apps: a form that an app opens asks before it loads something from another server. Where an app lets you choose a file, one on another server shows no preview until you allowed that server. An app also asks before it saves a picture that is on another server. See the [browser changelog](browser/CHANGELOG.md).
 - Looking something up in the database on your device only looks there. The app itself decides when it asks another server. `atomic_lib`: `Db::get_held_resource`.
 - `/plugin-run`, `/plugin-schedule`, `/plugin-trigger` and `/plugin-auto-apply` accept `contacts`, the origins you allowed for a plugin that is still being written. The server refuses one that names another origin. Without the field they work as before.
 - For plugin developers: a background run downloads files (`store.files.importFromUrl`) only from the hosts in `background.importHosts` of `plugin.json`, which the person sees when they turn it on. A plugin that was already on has none: add the hosts to a new release and let people turn it on again. An import follows a redirect to another host only when that host was allowed too. Servers 0.42.3 to 0.42.6 refuse a package with this field, so update your server before you install or update such a plugin.
 - Published websites (self-hosted): a website gets a readable address with its name in it, such as `my-bakery-3fa91c.sites.example.net`. It stays the same when you rename the website, and addresses you shared before keep working. You can also keep updating a website: after 20 versions the oldest one that is not live is removed, where publishing used to stop. A website that you delete or move to the Trash goes offline; restoring it from the Trash puts it back online.
 - Websites are ordinary HTML and CSS pages, which the Assistant writes and which show your tables and documents. See the [browser changelog](browser/CHANGELOG.md).
+- An attachment that the server does not have no longer shows a red error "Blob not found" in the web app, and no longer makes other pages and changes fail. See the [browser changelog](browser/CHANGELOG.md).
 
 ## [v0.42.6] - 2026-12-26
 

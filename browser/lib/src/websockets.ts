@@ -1603,6 +1603,14 @@ export class WSClient {
           )
             this.subscribeToDrive();
           console.warn('[WS] refused:', msg.message);
+        } else if (
+          msg.code === ErrorCode.UNKNOWN &&
+          msg.message === 'Blob not found'
+        ) {
+          // Answers one BLOB_REQUEST. It names no hash, so `fetchBlobs`
+          // ends by timeout and its caller sees what is missing. Everything
+          // else pending on the socket is unaffected.
+          console.warn('[WS]', msg.message);
         } else {
           this.rejectAllPending(msg.message);
           this.store.notifyError(msg.message);

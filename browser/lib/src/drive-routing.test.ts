@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CollectionBuilder } from './collectionBuilder.js';
 import { ErrorType } from './error.js';
 import { collections } from './ontologies/collections.js';
@@ -12,6 +12,23 @@ const A = 'atomic:drive-a';
 const B = 'atomic:drive-b';
 const own = 'https://own.example';
 const cloud = 'https://cloud.example';
+
+/** Stays "connecting". A real one fails, retries and logs after the last test. */
+class IdleWebSocket extends EventTarget {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  readyState = IdleWebSocket.CONNECTING;
+  close() {
+    this.readyState = IdleWebSocket.CLOSED;
+  }
+  send() {}
+}
+
+beforeEach(() => {
+  vi.stubGlobal('WebSocket', IdleWebSocket);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -663,7 +680,11 @@ describe('routing in a store with several drives', () => {
       localStorage.setItem(
         'atomic.outbox.' + agentDID,
         JSON.stringify(
-          subjects.map(subject => ({ subject, drive: subject, enqueuedAt: 1 })),
+          subjects.map(subject => ({
+            subject,
+            drive: subject,
+            enqueuedAt: 1,
+          })),
         ),
       );
       const restored = new Store({
