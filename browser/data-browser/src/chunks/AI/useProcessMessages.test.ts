@@ -4,7 +4,7 @@ import {
   buildIndexingWarningContext,
   formatQuotes,
 } from './useProcessMessagesHelpers';
-import type { AtomicUIMessage } from './types';
+import type { AIQuoteMessageContext, AtomicUIMessage } from './types';
 
 const message = (
   id: string,
@@ -29,6 +29,11 @@ it('gives the model each quote with the document it is from', () => {
       `\n<quote provided-by="user" from="${subject}">\nSecond\n</quote>`,
   );
   expect(formatQuotes([])).toBe('');
+
+  const long = { type: 'quote', id: 'c', subject, text: 'a'.repeat(100_000) };
+  expect(formatQuotes([long as AIQuoteMessageContext]).length).toBeLessThan(
+    10_000,
+  );
 });
 
 describe('appendTransientContextToLastUser', () => {

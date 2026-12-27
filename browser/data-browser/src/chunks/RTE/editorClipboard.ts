@@ -19,20 +19,25 @@ export async function paste(view: EditorView, plain = false): Promise<void> {
       return;
     }
 
-    const clipboardData = await readClipboard();
-    view.dom.dispatchEvent(
-      new ClipboardEvent('paste', {
-        clipboardData,
-        bubbles: true,
-        cancelable: true,
-      }),
-    );
+    view.dom.dispatchEvent(pasteEvent(await readClipboard()));
   } catch {
     const keys = displayShortcut(shortcuts.paste).toUpperCase();
     toast.error(
       `Your browser does not let this menu paste. Press ${keys} instead.`,
     );
   }
+}
+
+function pasteEvent(clipboardData: DataTransfer): ClipboardEvent {
+  const event = new ClipboardEvent('paste', {
+    bubbles: true,
+    cancelable: true,
+  });
+
+  // Firefox ignores `clipboardData` in the options above.
+  return Object.defineProperty(event, 'clipboardData', {
+    value: clipboardData,
+  });
 }
 
 async function readClipboard(): Promise<DataTransfer> {

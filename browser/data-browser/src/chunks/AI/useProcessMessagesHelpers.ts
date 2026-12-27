@@ -1,3 +1,4 @@
+import { MAX_QUOTE_CHARS, truncateText } from './prepareConversationForSummary';
 import type { AIMessageContext, AtomicUIMessage } from './types';
 
 const indexingWarningContext = `<atomic-indexing-state status="indexing">
@@ -12,7 +13,7 @@ export const formatQuotes = (context: AIMessageContext[]): string =>
     .filter(item => item.type === 'quote')
     .map(
       quote =>
-        `\n<quote provided-by="user" from="${quote.subject}">\n${quote.text}\n</quote>`,
+        `\n<quote provided-by="user" from="${quote.subject}">\n${truncateText(quote.text, MAX_QUOTE_CHARS)}\n</quote>`,
     )
     .join('');
 
