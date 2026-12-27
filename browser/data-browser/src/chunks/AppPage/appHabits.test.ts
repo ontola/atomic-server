@@ -172,6 +172,32 @@ it('says it in the automatic check too, without calling the app broken', async (
   });
 });
 
+it('waits for a first draw that view() does not await', async () => {
+  const app: Uses = async ({ root, store }) => {
+    const draw = async () => {
+      await store.query({ property: PARENT, value: PLANTS.table });
+      await store.getColumns(PLANTS.rowClass);
+      root.innerHTML = '<h1>Memory</h1><button>Start</button>';
+    };
+
+    void draw();
+  };
+
+  const verdict = await checkView(known(), app as View);
+
+  expect(verdict).toMatchObject({
+    verdict: 'renders',
+    children: 2,
+    pressed: 1,
+  });
+});
+
+it('still says so when an app draws nothing at all', async () => {
+  const verdict = await checkView(known(), (async () => undefined) as View);
+
+  expect(verdict).toMatchObject({ verdict: 'renders', children: 0 });
+});
+
 it('says a refusal once when the app does not catch it', async () => {
   const report = await tryApp(
     async ({ root, store }) => {
