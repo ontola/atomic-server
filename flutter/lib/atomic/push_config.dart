@@ -1,8 +1,8 @@
 import 'package:firebase_core/firebase_core.dart' show FirebaseOptions;
 import 'package:flutter/foundation.dart';
 
-/// Where push messages come from, given to the build with `--dart-define`.
-/// Without the Firebase values push is off: nothing of Firebase starts, and the
+/// Where push messages come from, given to the build with
+/// `--dart-define-from-file=push.json`. Without the Firebase values push is off: nothing of Firebase starts, and the
 /// background task (`background_sync.dart`) is all there is.
 ///
 /// Read here and not by the google-services Gradle plugin, so the app builds
