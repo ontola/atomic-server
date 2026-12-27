@@ -56,7 +56,7 @@ export async function recoverAppKey(
  * back: without one of its own here, the key may be on another node, where the
  * app writes with it.
  */
-function resumeAppKey(store: Store, ref: AppRef): Promise<boolean> {
+export function resumeAppKey(store: Store, ref: AppRef): Promise<boolean> {
   return (
     appKeyWork(store, ref) ?? trackAppKeyWork(store, ref, resume(store, ref))
   );
@@ -86,7 +86,7 @@ async function resume(store: Store, ref: AppRef): Promise<boolean> {
  * The earlier identity loses its rights only when the server takes the new key
  * while this waits for it. A key that arrives later (`startAppKeyRecovery`)
  * leaves that identity in the app's rights: its secret was never kept, so
- * nobody can use it. An app that is open then reloads once.
+ * nobody can use it.
  *
  * Resolves to whether the server holds a key now.
  */

@@ -10,9 +10,10 @@ import {
 import { noServerHost } from './noServer';
 import {
   handOverAppKey as handOverServerAppKey,
+  hasPendingAppKey,
   issueKeptAppKey,
 } from './appKeyHandover';
-import { appDelivered, giveFirstAppKey } from './missingAppKey';
+import { appDelivered, giveFirstAppKey, resumeAppKey } from './missingAppKey';
 
 /** Device-only apps keep their key in the host; server apps retain a retryable handover. */
 export async function handOverAppKey(
@@ -166,19 +167,31 @@ export async function appAgentOf(
     // Its key may still be on its way. What went wrong with that shows below.
     await appDelivered(store, options).catch(() => undefined);
 
-    const url = new URL('/app-agent', store.getServerUrl());
-    url.searchParams.set('drive', options.drive);
-    url.searchParams.set('app', options.app);
-    const headers = await signRequest(url.href, agent, {});
-    const response = await fetch(url.href, { headers });
+    const ask = async (): Promise<{ agent?: unknown } | null> => {
+      const url = new URL('/app-agent', store.getServerUrl());
+      url.searchParams.set('drive', options.drive);
+      url.searchParams.set('app', options.app);
+      const headers = await signRequest(url.href, agent, {});
+      const response = await fetch(url.href, { headers });
 
-    if (!response.ok) {
-      throw new Error(
-        errorMessageFromResponse(await response.text(), response.status),
-      );
-    }
+      if (!response.ok) {
+        throw new Error(
+          errorMessageFromResponse(await response.text(), response.status),
+        );
+      }
 
-    info = (await response.json()) as { agent?: unknown } | null;
+      return await response.json();
+    };
+
+    info = await ask();
+
+    // A reload held its key up: this device still has it.
+    if (
+      !info?.agent &&
+      (await hasPendingAppKey(store, options)) &&
+      (await resumeAppKey(store, options))
+    )
+      info = await ask();
   }
 
   if (typeof info?.agent !== 'string' || !info.agent) {
