@@ -3624,6 +3624,10 @@ hosted and not, and checks that the question comes before any fetch, once per ho
 not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
 also for host UI, taking it back (also when the tables cannot be loaded), and one
 question at a time when an app needs a server, a table and a page at once.
+`formContacts.test.ts` checks what the host's form for a row looks up (columns, their classes and
+options, relations, files, images in Markdown), and `markdownImages.test.ts` that the images it
+asks for are those the editor shows. `app-read-access.spec.ts` opens such a form in the browser.
+Not covered: a class or column that changes while the form is open.
 `tableQuestions.test.ts` checks that a refused write looks nothing up on another server. `hostStore.test.ts` has the file import.
 `pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the
 person and as the assistant, where no dialog can be shown, and what is sent to the server.

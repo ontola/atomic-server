@@ -16,6 +16,8 @@ import type { JSX } from 'react';
 
 interface FilePreviewThumbnailProps {
   resource: Resource;
+  /** For a Markdown file, see `Markdown`. */
+  remoteImages?: 'load' | 'link';
 }
 
 export function FilePreviewThumbnail(
@@ -40,6 +42,7 @@ export function FilePreviewThumbnail(
 
 function FilePreviewThumbnailInner({
   resource,
+  remoteImages,
 }: FilePreviewThumbnailProps): JSX.Element {
   const file = useFileInfo(resource);
   const previewSizeLimit = useFilePreviewSizeLimit();
@@ -78,6 +81,7 @@ function FilePreviewThumbnailInner({
     return (
       <StyledTextPreview
         nestedInLink
+        remoteImages={remoteImages}
         downloadUrl={downloadUrl}
         mimeType={mimeType}
       />

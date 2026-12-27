@@ -1,8 +1,10 @@
 // @wc-ignore-file
 import {
+  blobHashHex,
   core,
   getKnownClassDefBySubject,
   getKnownNameBySubject,
+  hexToBytes,
   type Store,
 } from '@tomic/react';
 import { isEmbeddedVocabulary } from '@tomic/lib';
@@ -11,7 +13,7 @@ import type { HostRequest } from './hostStore';
 /** What a store needs to say which server it would ask. */
 type ServerStore = Pick<
   Store,
-  'getServerUrl' | 'getLocalResource' | 'getResource'
+  'getServerUrl' | 'getLocalResource' | 'getResource' | 'getClientDb'
 >;
 
 /** A URL anywhere in a value of a query string. */
@@ -33,9 +35,7 @@ export async function otherServersFor(
   const url = URL.parse(subject) ?? URL.parse(subject, store.getServerUrl());
   if (!url || !isHttp(url)) return [];
 
-  const own = [store.getServerUrl(), store.getServerUrl(drive), drive].map(
-    each => URL.parse(each)?.origin,
-  );
+  const own = ownOrigins(store, drive);
   // An endpoint of the person's own server can look up an id it is given.
   const asked = own.includes(url.origin)
     ? [...url.searchParams.values()].flatMap(urlsIn)
@@ -53,6 +53,27 @@ export async function otherServersFor(
   );
 
   return [...new Set(origins.flat())];
+}
+
+/**
+ * As `otherServersFor`, for a picture or file that the page itself loads from
+ * `address`. The browser asks for that one whatever this device knows about the
+ * id. Only the bytes of an uploaded file, `blob`, are read from here instead.
+ */
+export async function otherServersToLoad(
+  store: ServerStore,
+  drive: string,
+  address: string,
+  blob?: string,
+): Promise<string[]> {
+  // Relative to this page, as the browser does.
+  const url = URL.parse(address, document.baseURI);
+  if (!url || !isHttp(url)) return [];
+  if (ownOrigins(store, drive).includes(url.origin))
+    return otherServersFor(store, drive, url.href);
+  if (url.origin === window.location.origin) return [];
+
+  return (await hasBytes(store, blob)) ? [] : [url.origin];
 }
 
 /** `store.getResource`, for what no other server than `allowed` is needed for. */
@@ -77,7 +98,7 @@ export function readerWithin(
  * Not what `AppReads` is given to read: it asks for that itself. Nor where a
  * write goes: another server is never the app's to write (`isWithinApp`).
  * Values are only stored, so a link in a row is not one either, unless it is
- * the row's class or parent.
+ * the row's class or parent. A form shows values, so it asks (`reachFields`).
  */
 export function idsLookedUp(request: HostRequest): string[] {
   const args = request as unknown as Record<string, unknown>;
@@ -121,6 +142,11 @@ function schemaIds(write: Record<string, unknown> | undefined): unknown[] {
   ];
 }
 
+const ownOrigins = (store: ServerStore, drive: string) =>
+  [store.getServerUrl(), store.getServerUrl(drive), drive].map(
+    each => URL.parse(each)?.origin,
+  );
+
 const listOf = (value: unknown): Record<string, unknown>[] =>
   Array.isArray(value) ? value : [];
 
@@ -148,6 +174,17 @@ async function isOnDevice(store: ServerStore, subject: string) {
     await store.getLocalResource(subject);
 
     return true;
+  } catch {
+    return false;
+  }
+}
+
+async function hasBytes(store: ServerStore, blob?: string) {
+  const hash = blob && blobHashHex(blob);
+  if (!hash) return false;
+
+  try {
+    return !!(await store.getClientDb()?.getBlob(hexToBytes(hash)));
   } catch {
     return false;
   }

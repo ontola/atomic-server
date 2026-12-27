@@ -308,6 +308,81 @@ test.describe('what an app can read', () => {
     });
   }
 
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`a form loads nothing from another server before the person allows it, in a drive that is ${kind}`, async ({
+      page,
+      browserDiagnostics,
+    }) => {
+      browserDiagnostics.expect(
+        'error',
+        /404/,
+        'The other server has nothing at the address of the relation.',
+        2,
+      );
+      const requests: string[] = [];
+      // Of the context: a picture is asked for by the service worker.
+      await page.context().route(/\/\/\w+\.example\.com/, route => {
+        const { host } = new URL(route.request().url());
+        requests.push(host);
+
+        return host.startsWith('images')
+          ? route.fulfill({
+              contentType: 'image/svg+xml',
+              body: '<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>',
+            })
+          : route.fulfill({ status: 404, body: '' });
+      });
+
+      if (kind === 'unhosted')
+        await openSubject(page, await useUnhostedDrive(page));
+      await newApp(page);
+      await setAppSource(
+        page,
+        `export async function view({ root, store }) {
+          const { rowClass } = await store.getData();
+          const out = document.createElement('p');
+          out.setAttribute('role', 'status');
+          const button = document.createElement('button');
+          button.textContent = 'New';
+          button.onclick = async () => {
+            const propVals = {
+              '${core.properties.classtype}': 'https://api.example.com/a?q=secret',
+              '${core.properties.description}':
+                '![A picture](https://images.example.com/b.svg?q=secret)',
+            };
+            out.textContent = await store.ui.form({ class: rowClass, propVals })
+              .then(() => 'closed', e => e.code ?? String(e));
+          };
+          root.append(button, out);
+        }`,
+      );
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const open = app.getByRole('button', { name: 'New' });
+      const question = (host: string) =>
+        page
+          .getByRole('dialog')
+          .filter({ hasText: `contact ${host}.example.com?` });
+      const form = page.getByRole('dialog').filter({ hasText: 'Asked by' });
+
+      await open.click();
+      await question('api').getByRole('button', { name: 'Deny' }).click();
+      await expect(app.getByRole('status')).toHaveText('forbidden');
+      await expect(form).toBeHidden();
+      expect(requests).toEqual([]);
+
+      await page.reload();
+      await open.click();
+      await question('api').getByRole('button', { name: 'Allow' }).click();
+      await expect(question('images')).toBeVisible();
+      expect(requests).not.toContain('images.example.com');
+      await question('images').getByRole('button', { name: 'Allow' }).click();
+      await expect(form.getByAltText('A picture')).toBeVisible();
+      expect(requests).toContain('images.example.com');
+    });
+  }
+
   test('an app asks for the drive before it calls another app', async ({
     page,
   }) => {

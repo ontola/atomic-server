@@ -8,6 +8,8 @@ interface TextPreviewProps {
   mimeType: string;
   className?: string;
   nestedInLink?: boolean;
+  /** For Markdown, see `Markdown`. */
+  remoteImages?: 'load' | 'link';
 }
 
 export function TextPreview(props: TextPreviewProps): JSX.Element {
@@ -21,6 +23,7 @@ function TextContent({
   mimeType,
   className,
   nestedInLink = false,
+  remoteImages,
 }: TextPreviewProps) {
   const [data, setData] = useState<string | null>();
 
@@ -63,7 +66,11 @@ function TextContent({
   if (normalizedMimeType(mimeType) === 'text/markdown') {
     return (
       <div className={className}>
-        <Markdown text={text} nestedInLink={nestedInLink} />
+        <Markdown
+          text={text}
+          nestedInLink={nestedInLink}
+          remoteImages={remoteImages}
+        />
       </div>
     );
   }
