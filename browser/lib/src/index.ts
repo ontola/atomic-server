@@ -108,6 +108,7 @@ export { readTrashFolder, type IsTrashedOptions } from './trash.js';
 export * from './lens.js';
 export * from './lens-ensure.js';
 export * from './subject.js';
+export { chunkHashes, localFileBytes } from './file-bytes.js';
 export * from './value.js';
 export * from './urls.js';
 export * from './local-network.js';

@@ -147,6 +147,16 @@ export const nodeVault = {
     return invoke<string[]>('vault_file_hashes', { driveSubject });
   },
 
+  async vaultFileChunks(driveSubject) {
+    return new Map(
+      Object.entries(
+        await invoke<Record<string, string[]>>('vault_file_chunks', {
+          driveSubject,
+        }),
+      ),
+    );
+  },
+
   vaultBlobPresent(hash) {
     return invoke<boolean>('vault_blob_present', { hash });
   },

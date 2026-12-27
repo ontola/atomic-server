@@ -1,29 +1,25 @@
 // @wc-ignore-file
 import {
   server,
-  hexToBytes,
-  blobHashHex,
+  BLOB,
+  CHUNKS,
+  localFileBytes,
   blobSubjectFromDownloadUrl,
-  isBlobSubject,
   resolveDownloadUrl,
   type Store,
 } from '@tomic/lib';
 import { optimizeWebsiteImage } from './optimizeWebsiteImage';
 
 const MAX_SOURCE_BYTES = 50_000_000;
-const BLOB = 'https://atomicdata.dev/properties/blob';
 
 /** The bytes of an uploaded file, from this device or else its server. */
 async function readBytes(
   store: Store,
   blob: unknown,
   downloadUrl: unknown,
+  fileChunks?: unknown,
 ): Promise<Uint8Array> {
-  const hash =
-    typeof blob === 'string' && isBlobSubject(blob)
-      ? blobHashHex(blob)
-      : undefined;
-  const local = hash && (await store.getClientDb()?.getBlob(hexToBytes(hash)));
+  const local = await localFileBytes(store.getClientDb(), blob, fileChunks);
 
   if (local) {
     if (local.length > MAX_SOURCE_BYTES) throw tooLarge();
@@ -89,6 +85,7 @@ export async function snapshotWebsiteImage(
       store,
       file.get(BLOB),
       file.get(server.properties.downloadUrl),
+      file.get(CHUNKS),
     );
 
     return await optimizeWebsiteImage(

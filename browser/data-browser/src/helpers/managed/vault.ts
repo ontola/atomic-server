@@ -6,6 +6,13 @@ import {
 import { managedFetch } from './api';
 import { formatBytes } from '../formatBytes';
 import { reportIncompleteRestore } from './incompleteRestore';
+import {
+  blobArrived,
+  blobsOf,
+  driveFiles,
+  filesNotHere,
+  type VaultFiles,
+} from './vaultFiles';
 
 /**
  * Cloud Vault client: encrypted, blind backup of a drive.
@@ -162,7 +169,7 @@ export type VaultEnrollment = {
 /**
  * What a backup pass did about file bytes. Files are sealed on this device
  * like everything else and stored once per vault, by a keyed hash of their
- * contents.
+ * contents. A file in chunks is one file here, whatever is stored for it.
  */
 export type BlobBackupOutcome = {
   /** Files whose sealed bytes this pass uploaded. */
@@ -269,7 +276,10 @@ export async function mergeImportedIntoStore(
   }
 }
 
-/** What restoring file bytes did. Every referenced file lands in one bucket. */
+/**
+ * What restoring file bytes did. Every referenced file lands in one bucket,
+ * and one stored in chunks is one file.
+ */
 export type BlobRestoreOutcome = {
   restored: number;
   /** Already on this device. */
@@ -306,6 +316,10 @@ export type VaultCheckpoint = {
  */
 export type VaultBlobDb = {
   vaultFileHashes(driveSubject: string): Promise<string[]> | string[];
+  /** Those of them that are stored in chunks, with the hashes of the chunks. */
+  vaultFileChunks(
+    driveSubject: string,
+  ): Promise<Map<string, string[]>> | Map<string, string[]>;
   vaultBlobPresent(hash: string): Promise<boolean> | boolean;
   /**
    * Load a local file (verified against its hash), derive its id in this vault
@@ -1659,6 +1673,16 @@ export async function backupDrive(
 /** Objects per `upload-urls` call. A file's chunks always go in one call. */
 const BLOB_URL_BATCH_OBJECTS = 16;
 
+/** What a pass did about one blob, the worst first. */
+const BLOB_PASSES = [
+  'missing',
+  'tooLarge',
+  'uploaded',
+  'alreadyStored',
+] as const;
+
+type BlobPass = (typeof BLOB_PASSES)[number];
+
 type ReadyFile = { hash: string; plan: VaultBlobPlan };
 
 type StoredBlobs = Map<string, Set<number>>;
@@ -1765,6 +1789,9 @@ const fileBackupQueues = new WeakMap<VaultBlobDb, Promise<void>>();
  * identical files in two vaults share nothing. The control plane charges the
  * sealed size of each stored chunk to this vault.
  *
+ * A file that is itself in chunks (`vaultFiles.ts`) goes chunk by chunk, each
+ * as a file of its own, so an edit sends only the chunks it changed.
+ *
  * Chunking, hashing and sealing are `atomic_lib::vault::sync`, reached through
  * the db. Memory: the store returns a file as one value, so the db holds one
  * whole file at a time; JS only ever holds one sealed chunk (8 MiB, at most
@@ -1831,10 +1858,32 @@ async function backupFileBytes({
   const cache = idCache(drivePseudonym, keyEpoch);
 
   signal?.throwIfAborted();
-  const hashes = (await blobDb.vaultFileHashes(driveSubject)).map(h =>
-    h.toLowerCase(),
-  );
+  const referenced = await driveFiles(blobDb, driveSubject);
   const stored = storedBlobs(await listVaultObjects(drivePseudonym, signal));
+  /** What this pass did about each blob. */
+  const done = new Map<string, BlobPass>();
+
+  // This device already knows the id and the vault holds all of it: nothing to
+  // read, seal or send. Also covers a device that has no copy of the bytes but
+  // did upload them before.
+  const isStored = (hash: string) => {
+    const known = cache.get(hash);
+
+    return !!known && hasAllChunks(stored.get(known.id), known.chunks);
+  };
+
+  /** The chunks of a file, or the whole when that is all this device has. */
+  const blobsToSend = async (hash: string, chunks: string[]) => {
+    const canGo = async (blob: string) =>
+      isStored(blob) || blobDb.vaultBlobPresent(blob);
+
+    for (const chunk of chunks) {
+      if (!(await canGo(chunk))) return (await canGo(hash)) ? [hash] : chunks;
+    }
+
+    return chunks.length > 0 ? chunks : [hash];
+  };
+
   const batch: ReadyFile[] = [];
   let batchObjects = 0;
 
@@ -1851,6 +1900,7 @@ async function backupFileBytes({
       driveKey,
       keyEpoch,
       files,
+      done,
       outcome,
       cache,
       beforeNetworkWrite,
@@ -1858,28 +1908,24 @@ async function backupFileBytes({
   };
 
   try {
-    for (const hash of hashes) {
+    const blobsByFile: string[][] = [];
+
+    for (const [hash, chunks] of referenced) {
+      blobsByFile.push(await blobsToSend(hash, chunks));
+    }
+
+    for (const hash of new Set(blobsByFile.flat())) {
       signal?.throwIfAborted();
 
-      // This device already knows the id and the vault holds all of it:
-      // nothing to read, seal or send. Also covers a device that has no copy
-      // of the bytes but did upload them before.
-      const known = cache.get(hash);
-
-      if (known && hasAllChunks(stored.get(known.id), known.chunks)) {
-        outcome.alreadyStored++;
+      if (isStored(hash)) {
+        done.set(hash, 'alreadyStored');
         continue;
       }
 
       const plan = await blobDb.vaultBlobOpen(hash, driveKey, keyEpoch);
 
-      if (plan.status === 'missing') {
-        outcome.missing++;
-        continue;
-      }
-
-      if (plan.status === 'tooLarge') {
-        outcome.tooLarge++;
+      if (plan.status !== 'ready') {
+        done.set(hash, plan.status);
         continue;
       }
 
@@ -1887,7 +1933,7 @@ async function backupFileBytes({
       const have = stored.get(plan.blobId);
 
       if (plan.chunks.every(c => have?.has(c.index))) {
-        outcome.alreadyStored++;
+        done.set(hash, 'alreadyStored');
         continue;
       }
 
@@ -1900,6 +1946,13 @@ async function backupFileBytes({
     }
 
     await flush();
+
+    for (const blobs of blobsByFile) {
+      const passes = new Set(blobs.map(blob => done.get(blob)));
+
+      // A file is as good as the worst of its blobs.
+      outcome[BLOB_PASSES.find(pass => passes.has(pass)) ?? 'missing']++;
+    }
   } finally {
     await blobDb.vaultBlobClose();
     cache.save();
@@ -1915,6 +1968,7 @@ async function uploadBlobBatch({
   driveKey,
   keyEpoch,
   files,
+  done,
   outcome,
   cache,
   beforeNetworkWrite,
@@ -1925,7 +1979,8 @@ async function uploadBlobBatch({
   driveKey: Uint8Array;
   keyEpoch: number;
   files: ReadyFile[];
-  outcome: BlobBackupOutcome;
+  done: Map<string, BlobPass>;
+  outcome: Pick<BlobBackupOutcome, 'bytesUploaded'>;
   cache: ReturnType<typeof idCache>;
   beforeNetworkWrite?: () => Promise<void>;
 }): Promise<void> {
@@ -2004,9 +2059,9 @@ async function uploadBlobBatch({
         signal,
         body: JSON.stringify({ confirmations }),
       });
-      outcome.uploaded++;
+      done.set(hash, 'uploaded');
     } else {
-      outcome.alreadyStored++;
+      done.set(hash, 'alreadyStored');
     }
 
     cache.set(hash, plan);
@@ -2615,15 +2670,16 @@ export function warnOutOfScope(
  * resource a stored file belongs to. So each stored file is downloaded and
  * handed to the db, which opens it with the drive key, hashes the result with
  * plain BLAKE3 and stores it only if that hash is the `File.internalId` of a
- * wanted file. Nothing unverified reaches the file store. A file in the vault
- * that no wanted File names (deleted since) is opened and dropped. Memory: one
- * file's chunks in JS, or at most four files of a single chunk (8 MiB each),
- * then a copy in the db, because the file store takes whole values.
+ * wanted file, or one of its `chunks` (`vaultFiles.ts`). Nothing unverified
+ * reaches the file store. A file in the vault that no wanted File names
+ * (deleted since) is opened and dropped. Memory: one file's chunks in JS, or at
+ * most four files of a single chunk (8 MiB each), then a copy in the db,
+ * because the file store takes whole values.
  *
  * A stored file this device opened or uploaded before is known by its hash
  * (`idCache`) and is not downloaded when that hash is not wanted.
  *
- * `hashes` overrides which files are wanted (a snapshot restore wants the
+ * `files` overrides which files are wanted (a snapshot restore wants the
  * snapshot's files, not the drive's current ones). `onlyReferenced` checks right
  * before storing one that the drive still references it.
  *
@@ -2639,7 +2695,7 @@ export async function restoreDriveBlobs({
   drivePseudonym,
   driveKey,
   keyEpoch = 1,
-  hashes: explicitHashes,
+  files,
   onlyReferenced = false,
   onProgress,
   beforeImport,
@@ -2649,7 +2705,7 @@ export async function restoreDriveBlobs({
   drivePseudonym: string;
   driveKey: Uint8Array;
   keyEpoch?: number;
-  hashes?: string[];
+  files?: VaultFiles;
   onlyReferenced?: boolean;
   onProgress?: (done: number, total: number) => void;
   beforeImport?: () => void | Promise<void>;
@@ -2664,27 +2720,19 @@ export async function restoreDriveBlobs({
 
   const db = givenDb as VaultBlobDb;
 
-  const hashes = [
-    ...new Set(
-      (explicitHashes ?? (await db.vaultFileHashes(driveSubject))).map(h =>
-        h.toLowerCase(),
-      ),
-    ),
-  ];
+  const asked = files ?? (await driveFiles(db, driveSubject));
+  const absent = await filesNotHere(db, asked);
   const outcome: BlobRestoreOutcome = {
     restored: 0,
-    present: 0,
+    present: asked.size - absent.size,
     missing: 0,
     unreadable: 0,
   };
-  const wanted = new Set<string>();
 
-  for (const hash of hashes) {
-    if (await db.vaultBlobPresent(hash)) outcome.present++;
-    else wanted.add(hash);
-  }
+  if (absent.size === 0) return outcome;
 
-  if (wanted.size === 0) return outcome;
+  // The blobs that would complete the files in `absent`.
+  let wanted = blobsOf(absent);
 
   // Which stored file is which, as far as this device knows. A restore that
   // goes on after an interruption then skips what it already brought back, and
@@ -2730,13 +2778,13 @@ export async function restoreDriveBlobs({
       await beforeImport?.();
 
       if (onlyReferenced) {
-        const referenced = new Set(
-          (await db.vaultFileHashes(driveSubject)).map(h => h.toLowerCase()),
-        );
+        const referenced = await driveFiles(db, driveSubject);
 
-        for (const asked of wanted) {
-          if (!referenced.has(asked)) wanted.delete(asked);
+        for (const file of absent.keys()) {
+          if (!referenced.has(file)) absent.delete(file);
         }
+
+        wanted = blobsOf(absent);
       }
 
       const result = await db.vaultBlobRestore(driveKey, keyEpoch, id, bodies, [
@@ -2751,8 +2799,8 @@ export async function restoreDriveBlobs({
       }
 
       if (result.status === 'restored') {
-        outcome.restored++;
-        if (hash) wanted.delete(hash);
+        if (hash) outcome.restored += blobArrived(absent, hash);
+        wanted = blobsOf(absent);
       } else if (result.status === 'unreadable') {
         outcome.unreadable++;
       }
@@ -2790,7 +2838,9 @@ export async function restoreDriveBlobs({
   }
 
   onProgress?.(groups.size, groups.size);
-  outcome.missing = Math.max(0, wanted.size - outcome.unreadable);
+  // Several unreadable blobs can be chunks of one file.
+  outcome.unreadable = Math.min(outcome.unreadable, absent.size);
+  outcome.missing = absent.size - outcome.unreadable;
 
   return outcome;
 }

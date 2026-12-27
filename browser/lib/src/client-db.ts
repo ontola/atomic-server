@@ -2114,6 +2114,11 @@ export class ClientDbWorker {
     return this.call('vaultFileHashes', { driveSubject });
   }
 
+  /** Those of them that are stored in chunks, with the hashes of the chunks. */
+  vaultFileChunks(driveSubject: string): Promise<Map<string, string[]>> {
+    return this.call('vaultFileChunks', { driveSubject });
+  }
+
   /** Whether this device holds the bytes for a file hash. */
   vaultBlobPresent(hash: string): Promise<boolean> {
     return this.call('vaultBlobPresent', { hash });
