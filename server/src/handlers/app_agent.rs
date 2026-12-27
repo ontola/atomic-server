@@ -15,10 +15,11 @@ use atomic_lib::{
     db::app_agent::{AppAgent, AppAgentKey, AppAgentState},
 };
 
+#[cfg(feature = "wasm-plugins")]
+use crate::plugins::installation::known_agent_without_key;
 use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
-    plugins::installation::known_agent_without_key,
 };
 
 #[derive(serde::Deserialize)]
@@ -117,11 +118,14 @@ pub async fn handle_get_app_agent(
             AppAgentState::Active(info) => ("active", Some(info.agent)),
             AppAgentState::Revoked => ("revoked", None),
         };
+        #[cfg_attr(not(feature = "wasm-plugins"), allow(unused_mut))]
         let mut answer = serde_json::json!({
             "handover": "initialize-only-v1", "state": state, "agent": agent
         });
         // The key of an agent this node knows may be on another node or device,
-        // so the app must not get another one.
+        // so the app must not get another one. A server built without plugins
+        // runs no apps and leaves this to the node that does.
+        #[cfg(feature = "wasm-plugins")]
         if state == "missing" {
             if let Some((agent, refusal)) =
                 known_agent_without_key(&appstate.store, &query.drive, &query.app).await
