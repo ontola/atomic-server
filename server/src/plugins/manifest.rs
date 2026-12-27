@@ -749,6 +749,28 @@ impl Manifest {
         self.capabilities.iter().any(|c| c.name == name)
     }
 
+    /// Every origin this manifest names: in its operations, secrets and network.
+    fn origins(&self) -> impl Iterator<Item = String> + '_ {
+        let operations = self.operations.iter().map(|o| &o.url);
+        let secrets = self.secrets.iter().map(|s| &s.origin);
+        operations
+            .chain(secrets)
+            .chain(&self.network.origins)
+            .map(|url| {
+                url::Url::parse(url)
+                    .map_or_else(|_| url.clone(), |url| url.origin().ascii_serialization())
+            })
+    }
+
+    /// Holds a plugin's manifest against `contacts`, the origins the person
+    /// allowed for it: naming any other one is refused.
+    pub fn check_contacts(manifest: Option<&Self>, contacts: &[String]) -> Result<(), String> {
+        manifest
+            .into_iter()
+            .flat_map(Self::origins)
+            .try_for_each(|origin| check_contact(&origin, contacts))
+    }
+
     /// Whether the coarse `network.origins` allowance covers this URL.
     /// Orthogonal to [`Self::allows_effect`]: an operation is never implied by an origin.
     pub fn allows_origin(&self, url: &url::Url) -> bool {
@@ -779,6 +801,17 @@ impl Manifest {
                 && matches_path(endpoint.path(), url.path())
         })
     }
+}
+
+/// Refuses an origin that is not among those the person allowed.
+pub fn check_contact(origin: &str, contacts: &[String]) -> Result<(), String> {
+    if contacts.iter().any(|allowed| allowed == origin) {
+        return Ok(());
+    }
+    let host = origin.split_once("://").map_or(origin, |(_, host)| host);
+    Err(format!(
+        "This plugin contacts {host}, and that has not been allowed"
+    ))
 }
 
 /// Translates a WASM zip's `plugin.json` into the version-two manifest.

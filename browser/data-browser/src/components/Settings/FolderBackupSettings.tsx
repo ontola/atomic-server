@@ -100,7 +100,11 @@ function DriveRow({
       >
         <DriveName drive={drive} />
       </SettingCheckbox>
-      {drive.included && <Problems problems={drive.report.problems} />}
+      {drive.included && (
+        <UnderCheckbox>
+          <Problems problems={drive.report.problems} />
+        </UnderCheckbox>
+      )}
     </div>
   );
 }
@@ -391,8 +395,15 @@ const Muted = styled.p`
   color: ${p => p.theme.colors.textLight};
 `;
 
+const UnderCheckbox = styled.div`
+  padding-inline-start: 26px;
+`;
+
 const Problem = styled.p`
-  margin-bottom: 0;
+  && {
+    margin-bottom: 0;
+  }
+
   overflow-wrap: anywhere;
 
   svg {

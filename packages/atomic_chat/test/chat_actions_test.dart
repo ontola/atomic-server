@@ -139,7 +139,7 @@ void main() {
         for (final m in asked.single)
           if (m['role'] != 'system') m['content'],
       ];
-      expect(sent, ['What is Atomic?']);
+      expect(sent, [startsWith('What is Atomic?\n')]);
     });
 
     testWidgets('only the last reply can be regenerated', (tester) async {

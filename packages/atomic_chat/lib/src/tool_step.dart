@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 import 'package:atomic_sync_ui/atomic_sync_ui.dart'
-    show AppColors, AppColorsExt, AtomicSpinner, Translate, tEn, tOf;
+    show AppColors, AppColorsExt, AtomicSpinner, Translate, shownError, tEn, tOf;
 import 'package:flutter/material.dart';
 
 import 'chat_parts.dart';
@@ -160,7 +160,10 @@ IconData _toolIcon(String name) => switch (name) {
 /// what was read, else the start of its result.
 String toolResultSummary(ToolPart p,
     {Map<String, String> titles = const {}, Translate t = tEn}) {
-  if (p.state == ToolState.outputError) return p.errorText ?? t('Failed');
+  if (p.state == ToolState.outputError) {
+    final why = p.errorText;
+    return why == null ? t('Failed') : shownError(t, why);
+  }
   final out = p.output;
   if (p.toolName == 'semantic_search' && out is List) {
     if (out.isEmpty) return t('No results');

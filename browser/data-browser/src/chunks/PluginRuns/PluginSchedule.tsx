@@ -3,12 +3,13 @@ import { styled } from 'styled-components';
 import toast from 'react-hot-toast';
 import { FaClock } from 'react-icons/fa6';
 import { useStore } from '@tomic/react';
-import { setPluginSchedule } from './runScript';
+import { requirePluginContacts, setPluginSchedule } from './runScript';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { BasicSelect } from '@tomic/ui/components/forms/BasicSelect';
 import { Checkbox } from '@tomic/ui/components/forms/Checkbox';
-import { pluginUrl, requestPlugin } from './pluginRequest';
+import { CodeChanged } from './CodeChanged';
+import { otherError, pluginUrl, requestPlugin } from './pluginRequest';
 
 const request = requestPlugin<ScheduleInfo | null>;
 
@@ -26,6 +27,12 @@ interface ScheduleInfo {
   lastRunAt: number | null;
   pendingVerdict: string | null;
   lastError: string | null;
+  /** Identifies the code the plugin has now. */
+  codeHash: string;
+  /** That is not the code that was approved, so runs wait. */
+  codeChanged: boolean;
+  /** `pendingVerdict` is a run that waits for an integration action. */
+  waitsForAction: boolean;
   /** Present once someone has allowed background runs to write. */
   autoApply: { agent: string; grantedAt: number } | null;
 }
@@ -73,19 +80,17 @@ export function PluginSchedule({
   }, [load]);
 
   const set = useCallback(
-    async (intervalSeconds: number | null) => {
+    async (intervalSeconds: number | null, approveCode?: string) => {
       const result = await attemptSchedule(
         store,
         { plugin, drive },
         intervalSeconds,
+        approveCode,
       );
 
-      if (!result.ok) {
-        toast.error(result.error);
+      if (!result.ok) toast.error(result.error);
 
-        return;
-      }
-
+      // Also when it was refused: the code may have changed meanwhile.
       await load();
     },
     [store, drive, plugin, load],
@@ -93,14 +98,7 @@ export function PluginSchedule({
 
   const setAutoApply = useCallback(
     async (enabled: boolean) => {
-      const result = await request(
-        store,
-        `${store.getServerUrl()}/plugin-auto-apply`,
-        {
-          method: 'POST',
-          body: JSON.stringify({ drive, plugin, enabled }),
-        },
-      );
+      const result = await attemptAutoApply(store, { drive, plugin }, enabled);
 
       if (!result.ok) {
         toast.error(result.error);
@@ -147,6 +145,7 @@ export function PluginSchedule({
   };
 
   const pending = schedule?.pendingVerdict ?? undefined;
+  const failure = schedule && otherError(schedule);
 
   // A schedule set elsewhere — by an earlier version, or through the endpoint —
   // may not be one of the offered intervals. Showing it as "off" would be a lie,
@@ -206,9 +205,20 @@ export function PluginSchedule({
         </Checkbox.Label>
       )}
 
-      {schedule?.lastError && (
-        <Failed>The last background run failed: {schedule.lastError}</Failed>
+      {schedule?.codeChanged && (
+        <CodeChanged
+          codeHash={schedule.codeHash}
+          onApprove={hash => set(schedule.intervalSeconds, hash)}
+        >
+          {schedule.waitsForAction && (
+            <p>
+              A run with the earlier code is waiting for an integration action.
+              It cannot continue with the new code. Discard that run first.
+            </p>
+          )}
+        </CodeChanged>
       )}
+      {failure && <Failed>The last background run failed: {failure}</Failed>}
 
       {pending && (
         <Pending>
@@ -255,11 +265,32 @@ async function attemptSchedule(
   store: ReturnType<typeof useStore>,
   target: { plugin: string; drive: string },
   intervalSeconds: number | null,
+  approveCode?: string,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    await setPluginSchedule(store, target, intervalSeconds);
+    await setPluginSchedule(store, target, intervalSeconds, approveCode);
 
     return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** The same for automatic writes, which also approve the code. */
+async function attemptAutoApply(
+  store: ReturnType<typeof useStore>,
+  target: { plugin: string; drive: string },
+  enabled: boolean,
+): ReturnType<typeof request> {
+  try {
+    const contacts = enabled
+      ? await requirePluginContacts(store, target)
+      : undefined;
+
+    return await request(store, `${store.getServerUrl()}/plugin-auto-apply`, {
+      method: 'POST',
+      body: JSON.stringify({ ...target, enabled, contacts }),
+    });
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }

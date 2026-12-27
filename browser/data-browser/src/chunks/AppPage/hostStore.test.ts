@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, server, signRequest } from '@tomic/react';
-import type { Store } from '@tomic/react';
+import { core, server, signRequest, Store } from '@tomic/react';
 import type { ProxyHost } from '@helpers/proxyConnections';
 import { appAgentOf } from './appAgent';
 import {
@@ -59,6 +58,9 @@ beforeEach(() => {
   );
 });
 
+// Making one tells which terms this build ships with.
+new Store();
+
 /** A store with a parent chain, which is what the write rule is about. */
 function fakeStore(parents: Record<string, string | undefined> = {}) {
   return {
@@ -85,6 +87,15 @@ function fakeStore(parents: Record<string, string | undefined> = {}) {
     search: async () => ['did:ad:found'],
   } as unknown as Store;
 }
+
+/** A person who let the app contact `origins`, and answers `ask` about others. */
+const contacting = (origins: string[], ask = async (_: string) => false) => ({
+  granted: () => [],
+  ask: async () => false,
+  contacts: () => origins,
+  askContact: ask,
+  leftOut: () => undefined,
+});
 
 const req = (op: string, extra: Record<string, unknown> = {}) =>
   ({ __atomic: true as const, id: 1, op, ...extra }) as never;
@@ -931,6 +942,24 @@ describe('a document body as Markdown', () => {
 });
 
 describe('importing a file from a URL', () => {
+  const importing = (
+    store: Store,
+    extra: Record<string, unknown>,
+    consent = contacting(['https://files.example', 'https://e.example']),
+  ) =>
+    handleRequest(
+      store,
+      APP,
+      DRIVE,
+      req('importFile', extra),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      consent,
+    );
+
   it('has the node download it into the app, and answers the new File', async () => {
     const fetchResourceFromServer = vi.fn(async () => undefined);
     const store = {
@@ -939,16 +968,11 @@ describe('importing a file from a URL', () => {
     } as unknown as Store;
 
     expect(
-      await handleRequest(
-        store,
-        APP,
-        DRIVE,
-        req('importFile', {
-          url: 'https://files.example/a%20b.png?sig=1',
-          filename: 'a b.png',
-          mimeType: 'image/png',
-        }),
-      ),
+      await importing(store, {
+        url: 'https://files.example/a%20b.png?sig=1',
+        filename: 'a b.png',
+        mimeType: 'image/png',
+      }),
     ).toEqual({ subject: 'did:ad:written' });
     expect(sent).toEqual([
       {
@@ -959,6 +983,7 @@ describe('importing a file from a URL', () => {
         url: 'https://files.example/a%20b.png?sig=1',
         filename: 'a b.png',
         mimeType: 'image/png',
+        importHosts: ['files.example', 'e.example'],
       },
     ]);
     // Only the node fetched; this page asked the node and nothing else.
@@ -974,24 +999,17 @@ describe('importing a file from a URL', () => {
   it('puts it under a parent the app may write, and nowhere else', async () => {
     const store = fakeStore({ 'did:ad:mine': APP, 'did:ad:theirs': DRIVE });
 
-    await handleRequest(
-      store,
-      APP,
-      DRIVE,
-      req('importFile', { url: 'https://e.example/x', parent: 'did:ad:mine' }),
-    );
+    await importing(store, {
+      url: 'https://e.example/x',
+      parent: 'did:ad:mine',
+    });
     expect(sent[0]).toMatchObject({ op: 'importFile', parent: 'did:ad:mine' });
 
     await expect(
-      handleRequest(
-        store,
-        APP,
-        DRIVE,
-        req('importFile', {
-          url: 'https://e.example/x',
-          parent: 'did:ad:theirs',
-        }),
-      ),
+      importing(store, {
+        url: 'https://e.example/x',
+        parent: 'did:ad:theirs',
+      }),
     ).rejects.toThrow('only write its own data');
     expect(sent).toHaveLength(1);
   });
@@ -1029,14 +1047,35 @@ describe('importing a file from a URL', () => {
     } as unknown as Store;
 
     await expect(
-      handleRequest(
-        store,
-        APP,
-        DRIVE,
-        req('importFile', { url: 'https://e.example/x' }),
-      ),
+      importing(store, { url: 'https://e.example/x' }),
     ).rejects.toMatchObject({ code: 'unsupported' });
     expect(sent).toEqual([]);
+  });
+
+  it('asks about the host first, and sends nothing when refused', async () => {
+    const ask = vi.fn(async (_: string) => false);
+
+    await expect(
+      importing(
+        fakeStore(),
+        { url: 'https://files.example/a.png' },
+        contacting(['https://e.example'], ask),
+      ),
+    ).rejects.toMatchObject({
+      code: 'forbidden',
+      message: expect.stringContaining('files.example'),
+    });
+    expect(ask).toHaveBeenCalledExactlyOnceWith('https://files.example');
+    expect(sent).toEqual([]);
+
+    // The drive's own server is no other server.
+    await importing(
+      fakeStore(),
+      { url: 'https://node.test/download/files/a.png' },
+      contacting([], ask),
+    );
+    expect(ask).toHaveBeenCalledOnce();
+    expect(sent).toHaveLength(1);
   });
 });
 
@@ -1650,9 +1689,9 @@ describe('getMany', () => {
 describe('call', () => {
   /** A person who lets the app read the whole drive, or `granted`. */
   const allows = (granted = [DRIVE], ask = async () => false) => ({
+    ...contacting([]),
     granted: () => granted,
     ask,
-    leftOut: () => undefined,
   });
   const call = (extra: Record<string, unknown> = {}, consent = allows()) =>
     handleRequest(

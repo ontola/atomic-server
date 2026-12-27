@@ -3,8 +3,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Store } from '@tomic/react';
 import { ChatWork, type FollowHost } from './chatWork';
 
-/** `building-since` per app. */
+/** `building-since` per app, and per website. */
 const since = new Map<string, number>();
+const sites = new Map<string, number>();
 
 vi.mock('@tomic/lib', () => ({
   appBuildingSince: async (_s: unknown, _d: string, app: string) =>
@@ -15,6 +16,19 @@ vi.mock('@tomic/lib', () => ({
     else since.set(app, at);
 
     return true;
+  },
+}));
+
+vi.mock('@chunks/Website/websiteModel', () => ({
+  websiteBuildingSince: async (_s: unknown, _d: string, site: string) =>
+    sites.get(site),
+  setWebsiteBuilding: async (
+    _s: unknown,
+    _d: string,
+    site: string,
+    at?: number,
+  ) => {
+    if (sites.has(site) && at !== undefined) sites.set(site, at);
   },
 }));
 
@@ -32,6 +46,7 @@ const personGoesTo = (subject: string) => {
 
 beforeEach(() => {
   since.clear();
+  sites.clear();
   opened.length = 0;
   shown = 'home';
   following = true;
@@ -151,4 +166,24 @@ it('keeps saying that it works on the app while a slow model writes', async () =
   work.end();
   await vi.advanceTimersByTimeAsync(60 * 60_000);
   expect(since.get('app')).toBe(0);
+});
+
+it('follows a website and keeps its mark in the same way', async () => {
+  const work = chat();
+  work.begin(DRIVE);
+  sites.set('site', 1);
+  work.worksOn('site', DRIVE, 'website');
+
+  expect(opened).toEqual(['site']);
+  expect(await work.unfinished('website')).toBe('site');
+  // A table made meanwhile does not go under it, as it would with an app.
+  expect(await work.appForNewTable()).toBeUndefined();
+
+  work.end();
+  await vi.waitFor(() => expect(sites.get('site')).toBe(0));
+
+  const other = chat();
+  other.begin(DRIVE, ['site']);
+  await vi.waitFor(() => expect(sites.get('site')).toBeGreaterThan(0));
+  other.end();
 });

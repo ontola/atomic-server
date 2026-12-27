@@ -27,6 +27,10 @@ pub struct AppBackgroundBody {
     pub op: String,
     /// `enable`: the integration-proxy access to hand over.
     pub proxy: Option<EnableProxy>,
+    /// `enable`: the declared hosts, as shown to the person, that a run may
+    /// import files from.
+    #[serde(default)]
+    pub import_hosts: Vec<String>,
     /// `start`: handed to the run as `ctx.request`. Only from the person who
     /// turned background work on.
     pub request: Option<serde_json::Value>,
@@ -79,7 +83,7 @@ pub async fn handle_app_background(
         "state" => {}
         "enable" => {
             crate::helpers::enforce_write_rate_limit(&appstate, &req, &agent)?;
-            background::enable(&appstate, &key, &agent, body.proxy)
+            background::enable(&appstate, &key, &agent, body.proxy, body.import_hosts)
                 .await
                 .map_err(bad)?;
         }

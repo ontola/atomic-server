@@ -238,7 +238,7 @@ class LiveCallBar extends StatelessWidget {
           tooltip: t('Hang up'),
           style: IconButton.styleFrom(
               backgroundColor: c.alert, foregroundColor: Colors.white),
-          onPressed: call.hangUp,
+          onPressed: call.tapHangUp,
           icon: const Icon(Icons.call_end),
         ),
       ],

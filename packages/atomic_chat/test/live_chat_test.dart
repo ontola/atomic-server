@@ -179,7 +179,8 @@ Future<void> _call(WidgetTester tester, _Rig r) async {
   await tester.pumpWidget(_app(r.screen));
   await _pass(tester);
   await tester.tap(_start);
-  await _pass(tester);
+  // Past the moment in which the hang-up button does nothing.
+  await _pass(tester, 1000);
   r.socket.started();
   await _pass(tester, 100);
   expect(_state(tester), 'Listening…');
@@ -375,7 +376,7 @@ void main() {
     await tester.tap(_start);
     await _pass(tester);
     r.socket.started();
-    await _pass(tester);
+    await _pass(tester, 1000);
     expect(field, findsNothing);
     await tester.tap(_stop);
     await _pass(tester);
@@ -393,6 +394,31 @@ void main() {
     await _pass(tester, 11000);
   });
 
+  testWidgets('a second tap does not end the call that just began',
+      (tester) async {
+    final r = _Rig();
+    await tester.pumpWidget(_app(r.screen));
+    await _pass(tester);
+    await tester.tap(_start);
+    await _pass(tester, 800);
+    await tester.tap(_stop);
+    await _pass(tester, 100);
+    expect(r.audio.on, isTrue);
+    expect(_state(tester), 'Connecting…');
+    await _pass(tester, 200);
+    await tester.tap(_stop);
+    await _pass(tester, 100);
+    expect(r.audio.on, isFalse);
+
+    // Leaving ends it at any time.
+    await tester.tap(_start);
+    await _pass(tester);
+    expect(r.audio.on, isTrue);
+    await tester.pumpWidget(const SizedBox());
+    expect(r.audio.on, isFalse);
+    await _pass(tester, 21000);
+  });
+
   testWidgets('what was typed is still there after another call',
       (tester) async {
     final r = _Rig();
@@ -403,7 +429,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Nog niet verstuurd');
     await _pass(tester);
     await tester.tap(_start);
-    await _pass(tester);
+    await _pass(tester, 1000);
     expect(find.byType(TextField), findsNothing);
     await tester.tap(_stop);
     await _pass(tester);
@@ -654,7 +680,7 @@ void main() {
     expect(find.byKey(const Key('chat-queued')), findsNothing);
     final typed = [
       for (final q in r.requests)
-        if ('${q.last['content']}' == 'Zoek ook de trein') q,
+        if ('${q.last['content']}'.startsWith('Zoek ook de trein\n')) q,
     ];
     expect(typed, hasLength(1));
     expect('${typed.single}', contains('Hotel Lisboa.'));
