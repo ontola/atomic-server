@@ -225,8 +225,8 @@ impl ServerReplica {
                 self.progress(store, &drive, 0, true);
                 Self::arrived(store, origin, &drive);
             }
-            WsMessage::Destroy { subject } => {
-                ws_apply::apply_server_destroy(store, &subject, origin).await?;
+            WsMessage::Destroy { subject, at } => {
+                ws_apply::apply_server_destroy(store, &subject, at, origin).await?;
             }
             WsMessage::PresenceUpdate { subject, update } => {
                 let agent = store
@@ -357,6 +357,35 @@ mod tests {
         }
     }
 
+    /// Word of a deletion can come in after the slot was made again here.
+    #[tokio::test]
+    async fn a_late_destroy_leaves_a_slot_that_was_made_again() {
+        let Drives { db, here, .. } = drives("replica_late_destroy").await;
+        let me = db.get_default_agent().unwrap().subject.to_string();
+        let seed = crate::slot::SlotSeed::new(&here, "tasks", "Tasks", &[urls::FOLDER], vec![]);
+        let seed = seed.unwrap();
+        let id = seed.id().unwrap();
+        let made = crate::utils::now() - 5000;
+        let copy = seed.build_marked_doc(&here, &me, made).unwrap();
+        db.persist_replicated_loro_snapshot(&id, copy.export_snapshot(), None)
+            .await
+            .unwrap();
+        let replica = ServerReplica::default();
+        for (at, stays) in [(made - 1000, true), (made + 1000, false)] {
+            let subject = id.clone();
+            let msg = WsMessage::Destroy {
+                subject,
+                at: Some(at),
+            };
+            replica.apply(&db, HERE, msg).await.unwrap();
+            assert_eq!(db.has_resource_locally(&id), stays);
+            assert_eq!(
+                crate::sync::tombstones::destroyed_at(&db, &id),
+                (!stays).then_some(at)
+            );
+        }
+    }
+
     #[tokio::test]
     async fn updates_are_applied_only_to_the_drives_the_server_hosts() {
         let Drives {
@@ -396,7 +425,7 @@ mod tests {
 
         for subject in [mine, theirs, kept] {
             let subject = subject.clone();
-            let msg = WsMessage::Destroy { subject };
+            let msg = WsMessage::Destroy { subject, at: None };
             replica.apply(&db, HERE, msg).await.unwrap();
         }
         assert!(!db.has_resource_locally(mine));

@@ -163,6 +163,7 @@ the end of the frame.
 [0x15] [request_id: u16] [count: u16] ([subject_len: u16] [subject_utf8])*   // GET_MANY
 [0x16] [request_id: u16] [count: u16] ([frame_len: u32] [frame])*             // GET_MANY_RESULT
 [0x12] [request_id: u16] [subject_utf8]                  // DESTROY
+[0x12] [request_id: u16] [subject_utf8] [0x00] [deleted_at] // DESTROY of a slot
 [0x13] [request_id: u16] [signed_commit_json_ad_utf8]    // COMMIT
 [0x14] [request_id: u16] [created_commit_json_ad_utf8]   // COMMIT_OK, full form
 [0x14] [request_id: u16] [commit_id_utf8]                 // COMMIT_OK, slim form (client HELLO lists commit-ok-slim)
@@ -1079,6 +1080,12 @@ There are three separate paths and they do not share a mechanism.
 The server validates and applies it, then fans a `DESTROY (0x12)` out to
 every subscriber of that subject and to every drive-wide subscriber of the
 drive it lived under, skipping the originating connection.
+
+A [slot](schema/slot-ids.md) can be made again under the same ID, and the frame
+can arrive after that. So for a slot it also says when the deletion was, in
+Unix milliseconds as decimal text after a zero byte. A client keeps a slot that
+was made later than that. A server sends no `DESTROY` for a cascade-deleted slot
+that already exists again.
 
 **Live, over an Iroh peer link.** A destroy crosses as the signed
 `COMMIT (0x13)` that caused it, so the peer validates signature, rights and

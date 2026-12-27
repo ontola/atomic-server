@@ -104,6 +104,8 @@ both directions, including a merge of one made by each.
   seconds, and an allowance would then let the old deletion take the new slot.
 - So a tombstone of a slot keeps the time of the deletion, also when it was
   deleted along with its folder.
+- A `DESTROY` frame for a slot says when the deletion was. It can come in after
+  the slot was made again, and must not take the new one.
 - After a deletion, a device that still held the old copy merges it with the new
   slot. Old list items can come back that way; nothing new is ever lost.
 - Knowing a drive's id lets anyone compute its slot ids. Reads stay

@@ -498,7 +498,16 @@ impl Handler<ExternalChange> for CommitMonitor {
         // `external_change` reads the payload straight out of
         // `Tree::LoroSnapshots`: full state, so a SNAPSHOT.
         let change = if msg.destroyed {
-            ws_v2::Change::Destroyed
+            use atomic_lib::sync::tombstones;
+            let id = subject.pure_id();
+            // Made again since: its own update tells that.
+            if atomic_lib::identifiers::is_slot_id(&id)
+                && !tombstones::is_tombstoned(&self.store, &id)
+            {
+                return;
+            }
+            let at = tombstones::destroyed_at(&self.store, &id);
+            ws_v2::Change::Destroyed { at }
         } else {
             let Some(snapshot) = msg.loro_snapshot.as_ref() else {
                 return;
@@ -1382,15 +1391,12 @@ fn encode_commit_frames<'a>(store: &'a Db, msg: &'a CommitMessage) -> Option<Sch
 
     // First: a signed destroy may carry a `loroUpdate` as well.
     if commit.destroy.unwrap_or(false) {
-        let change = ws_v2::Change::Destroyed;
+        let change = ws_v2::Change::Destroyed {
+            at: Some(commit.created_at),
+        };
         let canonical = ws_v2::encode_change_frame(store, &commit.subject, change);
         Some(SchemeFrames::new(canonical, move || {
-            ws_v2::encode_change_frame_for_caps(
-                store,
-                &commit.subject,
-                ws_v2::Change::Destroyed,
-                &[] as &[&str],
-            )
+            ws_v2::encode_change_frame_for_caps(store, &commit.subject, change, &[] as &[&str])
         }))
     } else if let Some(loro_update) = msg.commit_response.fanout_delta() {
         // The wire `commit_id` becomes the client's `lastCommit`

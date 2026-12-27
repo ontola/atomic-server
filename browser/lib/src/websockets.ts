@@ -10,11 +10,9 @@ import {
   canonicalDriveHashV2,
 } from './canonical-drive-hash.js';
 import { createAuthentication } from './authentication.js';
-import { slotMadeAt } from './slot.js';
 import { commits } from './ontologies/commits.js';
 import {
   isAgentSubject,
-  isSlotSubject,
   isBlobSubject,
   canonicalizeScheme,
   emitSubjectForCaps,
@@ -73,7 +71,7 @@ import {
   decodeSyncPush,
   decodeBlobRequest,
   decodeBlobResponse,
-  decodeSubject,
+  decodeDestroy,
   encodeBlobResponse,
   encodeBlobRequest,
   encodeSyncPushChunks,
@@ -1766,10 +1764,10 @@ export class WSClient {
       }
 
       case Tag.DESTROY: {
-        const subject = decodeSubject(payload.subarray(2));
+        const { subject, destroyedAt } = decodeDestroy(payload);
 
         if (subject) {
-          this.store.removeResource(subject);
+          this.store.removeResource(subject, true, destroyedAt);
         }
 
         break;
@@ -2896,14 +2894,6 @@ export class WSClient {
 
       if (!current()) return;
       const destroyedAt = envelope ? parseDestroyedAt(envelope) : undefined;
-
-      // This device made the slot again after that deletion: keep it. The
-      // server gets it in the next exchange.
-      if (destroyedAt !== undefined && isSlotSubject(subject)) {
-        const doc = this.store.resources.get(subject)?.getLoroDoc();
-        const madeAt = doc && slotMadeAt(doc);
-        if (madeAt !== undefined && madeAt > destroyedAt) continue;
-      }
 
       this.store.removeResource(subject, true, destroyedAt);
     }
