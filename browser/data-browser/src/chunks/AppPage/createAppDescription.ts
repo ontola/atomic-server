@@ -32,7 +32,7 @@ export const CREATE_APP_DESCRIPTION =
   'Use create_plugin instead when the job is importing or changing data on a schedule.\n\n' +
   'DO IT IN THIS ORDER:\n' +
   '  1. create_app, without `source`. `columns` are the fields of its rows. It returns the app, its own table as `data`, and the subject of every column.\n' +
-  '  2. create_table for each FURTHER table the app needs, after create_app has returned. Leave out `parent`: the table goes under the app, the only place the app can write to. Never make a table before the app.\n' +
+  '  2. create_table for each FURTHER table the app needs, after create_app has returned. Leave out `parent`: the table goes under the app. Never make a table before the app.\n' +
   '  3. update_app with the full `source`, using the subjects from 1 and 2.\n' +
   "  4. The code is RUN without the user's data: the app is opened and its buttons are pressed. `ran` says how that went. 'failed' or 'blank': fix it with `edits` in update_app. 'unknown' or `couldNotTell`: no reason to change code. The app opens for the user once it runs.\n" +
   '  5. try_app: do the main thing the user asked, also saving, then `reopen` and `see` that it is back. Does `saved` have the right rows in the right tables? Never put test code in the app. Only say it is ready once this works.\n' +

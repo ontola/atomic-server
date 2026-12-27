@@ -95,6 +95,14 @@ impl StoreApplyHost {
         e.to_string()
     }
 
+    /// The refusal that follows is one of rights.
+    fn refuse_write(&self) {
+        self.refusal_code.store(
+            atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
     /// A selected installation must still have a key at effect time. Only an
     /// explicitly legacy host may use the default signer.
     fn app_agent(&self) -> Result<Option<atomic_lib::agents::Agent>, String> {
@@ -189,16 +197,49 @@ impl StoreApplyHost {
     ) -> Result<(), String> {
         atomic_lib::app_rights::refuse_rights_outside_own_data(self, place, touched, new_parent)
             .await
-            .inspect_err(|_| {
-                self.refusal_code.store(
-                    atomic_lib::sync::protocol::error_code::UNAUTHORIZED_WRITE,
-                    std::sync::atomic::Ordering::Relaxed,
-                )
-            })?;
+            .inspect_err(|_| self.refuse_write())?;
         match new_parent {
             Some(parent) => self.may_write(parent).await,
             None => Ok(()),
         }
+    }
+
+    /// `may_write` for a change to an existing resource, or its deletion: a
+    /// grant on a table is for its rows (`atomic_lib::app_rights`).
+    async fn may_edit(&self, subject: &str) -> Result<(), String> {
+        self.may_write(subject).await?;
+        let (Some(key), Some(agent)) = (&self.signing_as, self.app_agent()?) else {
+            return Ok(());
+        };
+        let resource = self
+            .store
+            .get_resource(&subject.into())
+            .await
+            .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        atomic_lib::app_rights::refuse_table_itself(
+            self,
+            &self.store,
+            &resource,
+            &key.app,
+            agent.subject.as_str(),
+        )
+        .await
+        .inspect_err(|_| self.refuse_write())
+    }
+
+    /// The shared rule for the app itself (`atomic_lib::app_rights`): only the
+    /// person changes its rights, its place and where it came from.
+    async fn refuse_app_itself<'a>(
+        &self,
+        resource: &Resource,
+        touched: impl Iterator<Item = &'a str> + Send,
+    ) -> Result<(), String> {
+        let Some(key) = &self.signing_as else {
+            return Ok(());
+        };
+        atomic_lib::app_rights::refuse_app_itself(&self.store, &key.app, resource, touched)
+            .await
+            .inspect_err(|_| self.refuse_write())
     }
 
     /// Replaces the rich-text body of `subject` with `markdown`, under the
@@ -217,7 +258,7 @@ impl StoreApplyHost {
         if_version: Option<&str>,
     ) -> Result<(), String> {
         use atomic_lib::document_markdown::{body_version, write_document_text};
-        self.may_write(subject).await?;
+        self.may_edit(subject).await?;
 
         let mut resource = self
             .store
@@ -417,7 +458,7 @@ impl ApplyHost for StoreApplyHost {
     }
 
     async fn set(&mut self, subject: &str, prop_vals: HashMap<String, Json>) -> Result<(), String> {
-        self.may_write(subject).await?;
+        self.may_edit(subject).await?;
 
         let mut resource = self
             .store
@@ -433,6 +474,11 @@ impl ApplyHost for StoreApplyHost {
             subject,
             changed_properties(prop_vals.keys().map(String::as_str), moved.is_some()),
             moved,
+        )
+        .await?;
+        self.refuse_app_itself(
+            &resource,
+            changed_properties(prop_vals.keys().map(String::as_str), moved.is_some()),
         )
         .await?;
 
@@ -453,7 +499,7 @@ impl ApplyHost for StoreApplyHost {
     }
 
     async fn remove(&mut self, subject: &str, properties: Vec<String>) -> Result<(), String> {
-        self.may_write(subject).await?;
+        self.may_edit(subject).await?;
         self.refuse_rights_outside_own_data(subject, properties.iter().map(String::as_str), None)
             .await?;
 
@@ -462,6 +508,8 @@ impl ApplyHost for StoreApplyHost {
             .get_resource(&subject.into())
             .await
             .map_err(|e| format!("{subject} could not be read: {e}"))?;
+        self.refuse_app_itself(&resource, properties.iter().map(String::as_str))
+            .await?;
 
         for property in properties {
             resource
@@ -476,7 +524,7 @@ impl ApplyHost for StoreApplyHost {
     }
 
     async fn destroy(&mut self, subject: &str) -> Result<(), String> {
-        self.may_write(subject).await?;
+        self.may_edit(subject).await?;
 
         let mut resource = self
             .store

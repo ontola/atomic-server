@@ -218,11 +218,11 @@ test.describe('what an app can read', () => {
       await expect(changes).not.toHaveText('changes 0');
 
       // Taken back, it ends in the app that is still open.
-      await contextMenuClick('appReads', page);
+      await contextMenuClick('appAccess', page);
       const list = page.getByRole('dialog');
       await expect(list.getByRole('listitem')).toHaveText(/Diary/);
-      await list.getByRole('button', { name: 'Remove' }).click();
-      await expect(list).toContainText('It can only read its own data.');
+      await list.getByRole('button', { name: 'Remove access' }).click();
+      await expect(list).toContainText('Only its own data.');
       await list.getByRole('button', { name: 'Done' }).click();
 
       const seen = await changes.textContent();
@@ -296,10 +296,10 @@ test.describe('what an app can read', () => {
       await expect.poll(() => requests).not.toEqual([]);
       await expect(out).toHaveText(/ 1$/);
 
-      await contextMenuClick('appReads', page);
+      await contextMenuClick('appAccess', page);
       const list = page.getByRole('dialog');
       await expect(list.getByRole('listitem')).toHaveText(/api\.example\.com/);
-      await list.getByRole('button', { name: 'Remove' }).click();
+      await list.getByRole('button', { name: 'Remove access' }).click();
       await list.getByRole('button', { name: 'Done' }).click();
       const sent = requests.length;
       await load.click();

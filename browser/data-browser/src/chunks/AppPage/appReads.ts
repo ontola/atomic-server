@@ -218,7 +218,7 @@ export class AppReads {
 }
 
 /** A person who refused this often is not asked again until the app reopens. */
-const MAX_REFUSALS = 3;
+export const MAX_REFUSALS = 3;
 
 interface Answers {
   granted: () => string[];

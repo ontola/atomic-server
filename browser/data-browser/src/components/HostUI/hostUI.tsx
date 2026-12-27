@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import toast from 'react-hot-toast';
-import { isViewKeyEvent } from '@tomic/plugin';
+import { HostError, isViewKeyEvent } from '@tomic/plugin';
 import {
   ConfirmationDialog,
   ConfirmationDialogTheme,
@@ -19,6 +19,7 @@ import { externalLink, openInNewTab } from '@helpers/extensions/externalLink';
 import { appLaunchInfo, appNoteRoute } from './appLaunchInfo';
 import { appPreferences } from './appPreferences';
 import { useStore } from '@tomic/react';
+import { formPlace, type FormPlace } from './formPlace';
 import { FilePickerDialog } from '@tomic/resource-ui/components/forms/FilePicker/FilePickerDialog';
 import type { HostReply } from '@chunks/AppPage/hostStore';
 import {
@@ -50,7 +51,7 @@ import {
 /**
  * The host UI an app's view can ask for: a confirm, a toast, a menu at a
  * point, the resource menu, the share dialog, opening a resource, the
- * resource and file pickers, and a form for a new resource of a class.
+ * resource and file pickers, and a form for a resource.
  *
  * Drawn here rather than in the frame for two reasons. A frame cannot draw
  * outside its own box, so its menus would be cut off at the edge. And these
@@ -88,6 +89,7 @@ export function forwardViewKey(
 export function useHostUI({
   writeRoot,
   mayWriteUnder,
+  requireRead,
   onPicked,
   appTitle,
   frame,
@@ -99,6 +101,8 @@ export function useHostUI({
   writeRoot: string;
   /** Whether this view may write under `subject`, by its own write policy. */
   mayWriteUnder: (subject: string) => Promise<boolean>;
+  /** Rejects when this view may not read `subject`, after asking the person. */
+  requireRead: (subject: string) => Promise<unknown>;
   /** The person chose this resource for the view. */
   onPicked?: (subject: string) => void;
   /** The app or plugin's name, shown on everything it asks for. */
@@ -138,6 +142,7 @@ export function useHostUI({
     table,
     writeRoot,
     mayWriteUnder,
+    requireRead,
     app,
     account,
   });
@@ -150,6 +155,7 @@ export function useHostUI({
       table,
       writeRoot,
       mayWriteUnder,
+      requireRead,
       app,
       account,
     };
@@ -360,32 +366,23 @@ export function useHostUI({
 
           case 'form': {
             const form = parseForm(request);
-            const parent = form.parent ?? now.writeRoot;
-
             // Checked before anything is shown: the person sees the fields,
-            // not where the result goes, so a view may only aim it where it
-            // could write itself.
-            void now.mayWriteUnder(parent).then(
-              within => {
-                if (!within) {
-                  post({
-                    id: request.id,
-                    error:
-                      /* @wc-ignore */ 'A form may only create resources where this view may write. Leave parent out to use its default.',
-                  });
-
-                  return;
-                }
-
+            // not where the result goes.
+            void formPlace(store, form, now).then(
+              place =>
                 open({
                   kind: 'form',
                   id: request.id,
                   reply: post,
                   form,
-                  parent,
-                });
-              },
-              (e: Error) => post({ id: request.id, error: e.message }),
+                  place,
+                }),
+              (e: Error) =>
+                post({
+                  id: request.id,
+                  error: e.message,
+                  ...(e instanceof HostError ? { code: e.code } : {}),
+                }),
             );
             break;
           }
@@ -403,7 +400,7 @@ export function useHostUI({
 
       return true;
     },
-    [open, frame],
+    [open, frame, store],
   );
 
   /** A new file from disk, uploaded under the app, answers the ask. */
@@ -565,7 +562,7 @@ export function useHostUI({
             key={String(ask.id)}
             appTitle={appTitle}
             ask={ask.form}
-            parent={ask.parent}
+            place={ask.place}
             onSaved={subject => finish(ask, subject)}
             onClosed={() => setTimeout(() => finish(ask, null))}
           />
@@ -600,7 +597,7 @@ type UIAsk = {
   | { kind: 'share'; subject: string }
   | { kind: 'pickResource'; pick: PickResourceAsk }
   | { kind: 'pickFile'; accept?: string[]; uploading: boolean }
-  | { kind: 'form'; form: FormAsk; parent: string }
+  | { kind: 'form'; form: FormAsk; place: FormPlace }
 );
 
 const UI_OPS = new Set([

@@ -228,5 +228,10 @@ it('finds the app’s table on a device that has not read the drive’s schema',
     op: 'data',
   });
 
-  expect(data).toEqual({ table, rowClass });
+  expect(data).toEqual({
+    table,
+    rowClass,
+    // By name, as when there are more.
+    tables: { main: { table, rowClass } },
+  });
 });

@@ -66,6 +66,35 @@ const newHost = (of = known(), changed?: (subject: string) => void) => {
   };
 };
 
+it('has made-up rows in the tables of the app when it is used before', () => {
+  const rows = (host: ReturnType<typeof newHost>) =>
+    host.ask('query', { property: parent, value: MOVES.table })
+      .result as string[];
+  expect(rows(newHost())).toEqual([]);
+
+  const host = newHost({ ...known(), filled: true });
+  const [first] = rows(host);
+  expect(rows(host)).toHaveLength(3);
+  expect(host.ask('get', { subject: first }).result).toMatchObject({
+    props: {
+      'atomic:notation': 'Example 1',
+      'atomic:number': 1,
+      'atomic:result': ['atomic:white'],
+    },
+  });
+  expect(host.made()).toEqual({});
+});
+
+it('knows whether an app looked for its rows and asked to write any', () => {
+  const host = newHost();
+  expect([host.usesOwn(), host.savedNothing()]).toEqual([false, false]);
+  host.ask('data');
+  expect([host.usesOwn(), host.savedNothing()]).toEqual([true, true]);
+  // Refused, but it did ask.
+  host.ask('create', { parent: 'atomic:nowhere', isA: [] });
+  expect(host.savedNothing()).toBe(false);
+});
+
 describe('the store an app has while it is checked', () => {
   /** The app's own store client, talking to the check instead of a page. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -109,12 +138,16 @@ describe('the store an app has while it is checked', () => {
     // that was right.
     const moves = (await store.getData()).tables['zetten'];
 
-    expect(moves).toEqual(MOVES);
-    expect(await store.getColumns(moves.rowClass)).toEqual({
+    const columns = {
       notatie: 'atomic:notation',
       'zet-nummer': 'atomic:number',
       resultaat: 'atomic:result',
-    });
+    };
+    expect(moves).toEqual({ ...MOVES, columns });
+    expect(moves.columns.Notatie).toBe('atomic:notation');
+    expect(await store.getColumns(moves.rowClass)).toEqual(columns);
+    // Of the table it opens with too, and nowhere left out.
+    expect(await store.getData()).toMatchObject({ ...GAMES, columns: {} });
     expect(await store.getRows(moves)).toEqual([]);
   });
 
@@ -373,12 +406,42 @@ describe("a table that is not the app's", () => {
     expect(host.made()).toEqual({});
   });
 
+  it('takes a write of a row that the person is asked about, and nothing else', () => {
+    const of = withPlants();
+    of.outside![1] = { ...of.outside![1], asks: true };
+    const host = newHost(of);
+    const [{ subject }, second] = rowsIn(host, PLANTS);
+    expect(host.asksFor()).toEqual([]);
+
+    for (const [op, extra] of [
+      ['save', { subject: PLANTS.table, propVals: { [name]: 'x' } }],
+      ['destroy', { subject: PLANTS.table }],
+      ['save', { subject, propVals: { [parent]: APP } }],
+      ['create', { parent: PLANTS.table, isA: ['atomic:other'] }],
+      ['save', { subject: rowsIn(host, ROOMS)[0].subject, propVals: {} }],
+    ] as const)
+      expect(host.ask(op, extra).error, op).toContain(OUTSIDE_APP_MESSAGE);
+    expect(host.asksFor()).toEqual([]);
+
+    host.ask('save', { subject, propVals: { 'atomic:days': 9 } });
+    host.ask('destroy', { subject: second.subject });
+    const { result } = host.ask('create', {
+      parent: PLANTS.table,
+      isA: [PLANTS.rowClass],
+    }) as { result: { subject: string } };
+
+    expect(rowsIn(host, PLANTS)[0].props['atomic:days']).toBe(9);
+    expect(host.asksFor()).toEqual(['Mijn planten']);
+    expect(Object.keys(host.made())).toEqual([subject, result.subject]);
+  });
+
   it('takes a write where a person let the app write', () => {
     const host = newHost(withPlants(true));
     const [{ subject }] = rowsIn(host, PLANTS);
     host.ask('save', { subject, propVals: { 'atomic:days': 9 } });
 
     expect(rowsIn(host, PLANTS)[0].props['atomic:days']).toBe(9);
+    expect(host.asksFor()).toEqual([]);
   });
 });
 

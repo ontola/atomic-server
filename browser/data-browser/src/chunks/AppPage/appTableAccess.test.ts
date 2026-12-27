@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, server, type Store } from '@tomic/react';
-import { grantAppTable, revokeAppTable } from './appTableAccess';
+import { core, SaveQueuedError, server, type Store } from '@tomic/react';
+import { NoAppAgentError } from './appAgent';
+import { grantAppTable, revokeAppTable, tablesOfApp } from './appTableAccess';
 import { isWithinApp } from './hostStore';
 
 const appAgentOf = vi.hoisted(() => vi.fn());
-vi.mock('./appAgent', () => ({ appAgentOf }));
+vi.mock('./appAgent', async importOriginal => ({
+  ...(await importOriginal<typeof import('./appAgent')>()),
+  appAgentOf,
+}));
 
 const APP = 'did:ad:app';
 const DRIVE = 'did:ad:drive';
@@ -13,9 +17,11 @@ const ME = 'did:ad:agent:BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
 
 type Records = Record<string, Record<string, unknown>>;
 
-/** A store over plain records: `push`, `set` and `save` edit them in place. */
+/** A store over plain records: `set` and `save` edit them in place. */
 function fakeStore(records: Records, person: string | undefined = ME) {
   const saved: string[] = [];
+  /** What the next saves fail with. */
+  const refusals: Error[] = [];
 
   // Write rights by the parent walk, as `Resource.canWrite` does.
   const canWrite = (subject: string, agent: string): boolean => {
@@ -41,6 +47,8 @@ function fakeStore(records: Records, person: string | undefined = ME) {
         subject,
         error: undefined,
         get: (property: string) => props[property],
+        getSubjects: (property: string) => props[property] ?? [],
+        remove: (property: string) => delete props[property],
         hasClasses: (...classes: string[]) =>
           classes.every(c =>
             (props[core.properties.isA] as string[] | undefined)?.includes(c),
@@ -49,23 +57,18 @@ function fakeStore(records: Records, person: string | undefined = ME) {
           canWrite(subject, agent),
           undefined,
         ],
-        push: (property: string, values: unknown[]) => {
-          props[property] = [
-            ...((props[property] as unknown[] | undefined) ?? []),
-            ...values,
-          ];
-        },
         set: async (property: string, value: unknown) => {
           props[property] = value;
         },
         save: async () => {
+          if (refusals.length > 0) throw refusals.pop();
           saved.push(subject);
         },
       };
     },
   } as unknown as Store;
 
-  return { store, saved };
+  return { store, saved, refusals };
 }
 
 beforeEach(() => {
@@ -125,6 +128,71 @@ describe('revokeAppTable', () => {
 
     expect(records['did:ad:table'][core.properties.write]).toEqual([ME]);
     expect(saved).toEqual(['did:ad:table']);
+  });
+});
+
+describe('a save that is refused', () => {
+  const ref = { drive: DRIVE, app: APP, table: 'did:ad:table' };
+
+  it.each([
+    ['grant', grantAppTable, [ME], [ME, AGENT]],
+    ['revoke', revokeAppTable, [ME, AGENT], [ME]],
+  ] as const)(
+    'leaves the rights as they were, so that a second %s does it',
+    async (_name, change, before, after) => {
+      const records: Records = {
+        'did:ad:table': { [core.properties.write]: [...before] },
+      };
+      const { store, saved, refusals } = fakeStore(records);
+      refusals.push(new Error('refused'));
+
+      await expect(change(store, ref)).rejects.toThrow('refused');
+      expect(records['did:ad:table'][core.properties.write]).toEqual(before);
+
+      await change(store, ref);
+      expect(records['did:ad:table'][core.properties.write]).toEqual(after);
+      expect(saved).toEqual(['did:ad:table']);
+    },
+  );
+
+  it('keeps what waits to be sent', async () => {
+    const records: Records = {
+      'did:ad:table': { [core.properties.write]: [ME] },
+    };
+    const { store, refusals } = fakeStore(records);
+    refusals.push(new SaveQueuedError('did:ad:table'));
+
+    await expect(grantAppTable(store, ref)).rejects.toThrow();
+    expect(records['did:ad:table'][core.properties.write]).toEqual([ME, AGENT]);
+  });
+
+  it('is told of when the agent of the app is not known', async () => {
+    appAgentOf.mockResolvedValue(undefined);
+    const records: Records = {
+      'did:ad:table': { [core.properties.write]: [ME, AGENT] },
+    };
+    const { store } = fakeStore(records);
+
+    await expect(revokeAppTable(store, ref)).rejects.toThrow('not taken back');
+    expect(records['did:ad:table'][core.properties.write]).toEqual([ME, AGENT]);
+  });
+});
+
+describe('the tables an app changes', () => {
+  const ref = { drive: DRIVE, app: APP };
+
+  it('are none for an app that never got an agent', async () => {
+    appAgentOf.mockRejectedValue(new NoAppAgentError('none'));
+
+    expect(await tablesOfApp(fakeStore({}).store, ref)).toEqual([]);
+  });
+
+  it('are unknown when the server does not answer', async () => {
+    appAgentOf.mockRejectedValue(new Error('No connection'));
+
+    await expect(tablesOfApp(fakeStore({}).store, ref)).rejects.toThrow(
+      'No connection',
+    );
   });
 });
 

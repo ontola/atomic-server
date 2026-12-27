@@ -57,6 +57,7 @@ const SERVER_SHARED_FILES = [
   'browser/data-browser/src/chunks/AppPage/checkAnswers.js',
   'browser/data-browser/src/chunks/AppPage/checkDriver.js',
   'browser/data-browser/src/chunks/AppPage/appTrySteps.js',
+  'browser/data-browser/src/chunks/AppPage/checkForm.js',
   'browser/data-browser/src/chunks/AppPage/appGuide.md',
   'browser/data-browser/src/chunks/Website/websiteGuide.md',
   // Only its tests read this one.

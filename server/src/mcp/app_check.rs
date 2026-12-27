@@ -24,17 +24,42 @@ pub fn has_failed(report: &str) -> bool {
 const CLIENT: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/view-client.js"));
 #[cfg(feature = "wasm-plugins")]
 const ANSWERS: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/check-answers.js"));
+/// The form of the host, for a page without a host around it.
+#[cfg(feature = "wasm-plugins")]
+const FORM: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/check-form.js"));
 
 /// Opens `source`. `page` has the app's subject and what is known of its
 /// table; `left` is what remains of the script's time, in milliseconds.
 #[cfg(feature = "wasm-plugins")]
 pub async fn check(source: String, mut page: Value, left: i64) -> Value {
-    page["client"] = json!(CLIENT);
-    let mut verdict = match run(source, page, left).await {
+    /// For a second run, in milliseconds: the script may have more to do.
+    const ENOUGH: i64 = 4000;
+
+    // Nobody is there to fill in a form: an example of each field is saved.
+    page["client"] = json!(format!(
+        "{CLIENT}\n{FORM}\ndrawForm = checkForm({{ send, fillsIn: true }});"
+    ));
+    let verdict_of = |ran: Result<String, String>| match ran {
         Ok(verdict) => serde_json::from_str(&verdict)
             .unwrap_or_else(|e| could_not_tell(&format!("The check gave no verdict: {e}"))),
         Err(why) => could_not_tell(&why),
     };
+    let began = std::time::Instant::now();
+    let mut verdict: Value = verdict_of(run(source.clone(), page.clone(), left).await);
+    // Once more with rows, as `checkEmptyAndFilled` in the browser: an app that
+    // only fails with rows opens today and not tomorrow.
+    let left = left - i64::try_from(began.elapsed().as_millis()).unwrap_or(i64::MAX);
+    if verdict["verdict"] == "ok" && page["data"].is_object() && left > ENOUGH {
+        page["filled"] = json!(true);
+        let filled = verdict_of(run(source, page, left).await);
+        let message = filled["message"].as_str().unwrap_or_default();
+        if filled["verdict"] == "broken" && filled["aboutExample"] != true {
+            let at = filled["line"]
+                .as_u64()
+                .map_or_else(String::new, |line| format!(" (line {line})"));
+            verdict["withRows"] = json!(format!("With rows in its tables the app does NOT work: {message}{at}. The rows are made up from the columns (\"Example 1\", 1, a date). Fix this, unless the app itself always writes something else in that column."));
+        }
+    }
     verdict["note"] = json!(NOT_A_BROWSER);
     verdict
 }
@@ -48,7 +73,8 @@ pub async fn try_steps(source: String, mut page: Value, steps: Value, left: i64)
     const DRIVER: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/check-driver.js"));
     const TAKER: &str = include_str!(concat!(env!("ATOMIC_ASSETS_DIR"), "/app-try-steps.js"));
     /// As `checkClient` in `appCheck.ts`, with the clock of the page.
-    const DRIVE: &str = "driveCheck({
+    const DRIVE: &str = "drawForm = checkForm({ send, fillsIn: false });
+driveCheck({
   listen: listener => hostListeners.add(listener),
   post,
   isWaiting: () => pending.size > 0,
@@ -63,7 +89,7 @@ pub async fn try_steps(source: String, mut page: Value, steps: Value, left: i64)
     if most < 1000 {
         return no_try(NO_TIME);
     }
-    page["client"] = json!(format!("{CLIENT}\n{DRIVER}\n{DRIVE}"));
+    page["client"] = json!(format!("{CLIENT}\n{DRIVER}\n{FORM}\n{DRIVE}"));
     page["taker"] = json!(TAKER);
     page["steps"] = steps;
     page["most"] = json!(most);

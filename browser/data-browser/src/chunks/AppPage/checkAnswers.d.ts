@@ -3,20 +3,39 @@ import type { HostReply, HostRequest } from './hostStore';
 export const CHECK_NO_DATA_MESSAGE: string;
 export const OUTSIDE_APP_MESSAGE: string;
 
+/** Where a resource is, what it is and who may reach it. */
+export const PLACE_AND_RIGHTS: readonly string[];
+
+export function ownRightsMistake(property: string): string;
+export function formMistake(
+  property: string,
+  isComputed?: boolean,
+): string | undefined;
+export function isAboutExample(message: string): boolean;
+
 /** All a checked app can see. See `readCheckedApp`. */
 export interface CheckedApp {
   app: string;
+  /** The language the person has Atomic in. */
+  locale?: string;
   /** What `getData()` answers. */
   data?: {
     table: string;
     rowClass?: string;
     tables?: Record<string, { table: string; rowClass: string }>;
   };
+  /** Whether its own tables have made-up rows too. */
+  filled?: boolean;
   /** Definitions by subject: values by property. */
   resources: Record<string, Record<string, unknown>>;
   /** Tables that are not the app's, which get made-up rows. `writable`: a
-   *  person let the app write there. */
-  outside?: { table: string; rowClass: string; writable: boolean }[];
+   *  person let the app write there. `asks`: they are asked when it does. */
+  outside?: {
+    table: string;
+    rowClass: string;
+    writable: boolean;
+    asks?: boolean;
+  }[];
 }
 
 export function selectMistake(
@@ -38,11 +57,25 @@ export function propertyMistake(property: string): string | undefined;
 
 export function preferenceMistake(value: unknown): string | undefined;
 
+/** What an app was seen doing with the rows of one of its tables. */
+export interface SeenRows {
+  /** Its name. */
+  table: string;
+  did: ('add' | 'change' | 'delete')[];
+  /** When the app listed its rows: the most that the app had made at once. */
+  listed?: number;
+}
+
 export interface CheckHost {
   answer: (request: HostRequest) => HostReply;
   limited: () => boolean;
   madeUp: () => string[];
+  asksFor: () => string[];
+  changes: () => string[];
+  usesOwn: () => boolean;
+  savedNothing: () => boolean;
   made: () => Record<string, Record<string, unknown>>;
+  seen: () => SeenRows[];
 }
 
 export function checkHost(

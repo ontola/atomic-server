@@ -26,6 +26,7 @@ that no server hosts.
 | `STOP_FILE`     | none                     | no case starts while this file is there        |
 | `CHROME`        | downloads Chromium       | path of an installed Chrome or Chromium to use |
 | `THINK`         | what the app asks for    | `1` makes the model think, `0` stops it        |
+| `KEEP`          | nothing is kept          | `1` keeps the drives, see below                |
 | `OUT`           | `.e2e-runs/live-<time>`  | where the results go                           |
 | `OLLAMA`        | `http://127.0.0.1:11434` |                                                |
 
@@ -33,7 +34,15 @@ that no server hosts.
 run the second as well: a change that only helps the first says little. A case
 with a `table` starts in a drive that already has that table. The summary says
 how many of its rows the app shows, and whether they were copied to a table of
-the app instead.
+the app instead. It also presses the buttons of that app, says yes when Atomic
+asks whether the app may change the table, and tells whether a row did change.
+
+With `KEEP=1` you can use the apps yourself afterwards. The run ends with the
+command: `sh <OUT>/open.sh planten` starts the server of that run and a browser
+with the profile of that case. The server stops when you close the browser.
+Without the model running, everything but the assistant works. It keeps
+about 700 MB in `OUT` (`server/` and a `profile/` per case); delete the folder
+when you are done.
 
 `TOTAL_MINUTES` counts from the command on, so building is part of it. After
 that no case starts and a running one is cut off. What it made is still opened

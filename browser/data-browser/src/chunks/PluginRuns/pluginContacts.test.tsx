@@ -19,7 +19,8 @@ import {
   StoreContext,
 } from '@tomic/react';
 import { DialogGlobalContextProvider } from '@tomic/ui/components/Dialog/DialogGlobalContextProvider';
-import { AppReadsDialog } from '@chunks/AppPage/AppReadsDialog';
+import { AppAccessDialog } from '@chunks/AppPage/AppAccessDialog';
+import * as access from '@chunks/AppPage/appTableAccess';
 import { buildTheme } from '../../styling';
 import { fetchPlugin } from './pluginRequest';
 import { PluginContactQuestion } from './PluginContactQuestion';
@@ -253,13 +254,14 @@ it('tells the assistant of a refusal, and asks again only for the person', async
 
 it('can be taken back where the answers for apps are', async () => {
   const plugin = newPlugin();
-  show(<AppReadsDialog app={plugin} onClosed={() => {}} />);
+  vi.spyOn(access, 'tablesOfApp').mockResolvedValue([]);
+  show(<AppAccessDialog app={plugin} onClosed={() => {}} />);
   const started = run(plugin);
   await asks('api.example.com');
   await press('Allow');
   await started;
   await waitFor(() => expect(text()).toContain('contact these servers'));
-  await press('Remove');
+  await press('Remove access');
 
   const again = run(plugin).catch(e => e.message);
   await asks('api.example.com');

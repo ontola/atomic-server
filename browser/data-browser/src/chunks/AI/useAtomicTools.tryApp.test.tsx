@@ -5,7 +5,11 @@ import { renderHook } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { Store, StoreContext } from '@tomic/react';
 
-const report = vi.hoisted(() => ({ tried: 'failed', next: 'Fix it.' }));
+const report = vi.hoisted(() => ({
+  tried: 'failed',
+  next: 'Fix it.',
+  steps: [] as string[],
+}));
 const order = vi.hoisted(() => [] as string[]);
 const signals = vi.hoisted(() => [] as unknown[]);
 
@@ -87,4 +91,16 @@ it('says that trying the same code again does not help, until it changes', async
   ]);
   expect(order).toEqual(['checked', 'tried']);
   expect(again).toBe('Fix it.');
+
+  // Of the same step it hears that too, whatever the code.
+  report.steps = ['1. see "8/10": NOT there. The app shows: 0'];
+
+  const stuck = async () => {
+    await call(TOOL_NAMES.UPDATE_APP, { source: 'newer' });
+
+    return ((await call(TOOL_NAMES.TRY_APP, {})) as { stuck?: string }).stuck;
+  };
+
+  expect([await stuck(), await stuck()]).toEqual([undefined, undefined]);
+  expect(await stuck()).toContain('failed 3 times in a row');
 });
