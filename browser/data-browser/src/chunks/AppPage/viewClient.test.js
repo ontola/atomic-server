@@ -66,6 +66,34 @@ describe('viewClient host transport', () => {
     }
   });
 
+  it.each(['window', 'port'])(
+    'says at once what cannot be sent over the %s',
+    async over => {
+      const win = fakeWindow();
+      const postMessage = message => void structuredClone(message);
+      win.parent = { postMessage };
+      vi.stubGlobal('window', win);
+      vi.stubGlobal('__atomicCollectionPort', undefined);
+      vi.stubGlobal(
+        '__atomicHostPort',
+        over === 'port'
+          ? Promise.resolve({ postMessage, addEventListener() {}, start() {} })
+          : undefined,
+      );
+      const { store } = await import('./viewClient.js');
+      const row = { subject: 'did:ad:row', save() {} };
+
+      await expect(store.search(row)).rejects.toThrow(
+        'store.search: `text` is a whole resource: give its `.subject`.',
+      );
+      await expect(
+        store.ui.setPreference('sort', { by: () => 1 }),
+      ).rejects.toThrow(
+        'store.ui.setPreference: `value.by` is a function, which cannot be sent.',
+      );
+    },
+  );
+
   it('stops reading host messages from the window once the port is in use', async () => {
     const win = fakeWindow();
     const port = {

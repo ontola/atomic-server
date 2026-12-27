@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Apps: `store.getRows`, `store.query`, `store.newResource` and `store.apply` take a whole table or resource where its subject is meant, a new row in a table without `isA` gets the class of that table, and `columns.Name` finds `columns.name`. What cannot be sent to Atomic is refused at once, with what to give instead.
 - When you share a page or give an app key access right after opening the page, that access could get lost, or yours could. Both are now kept. `@tomic/lib`: call `resource.loadRights()` before you change `read`, `append` or `write` yourself.
 - When you let an app change a table right after opening the page, that permission could get lost. It is now kept.
 - A page that did not load twice within 30 seconds stayed on "Loading AtomicServer…". It now tries again each time.

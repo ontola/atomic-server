@@ -56,7 +56,7 @@ hostPort?.then(port => {
 
 function post(message) {
   if (collectionPort) collectionPort.postMessage(message);
-  else if (hostPort) hostPort.then(port => port.postMessage(message));
+  else if (hostPort) return hostPort.then(port => port.postMessage(message));
   else window.parent.postMessage(message, '*');
 }
 
@@ -343,13 +343,61 @@ function send(op, payload) {
           }
         }, 60000);
     pending.set(id, { resolve, reject, timer });
-    post({ type: 'atomic.view.request', version: 1, id, op, args: payload });
+
+    const failed = error => {
+      if (!pending.delete(id)) return;
+      clearTimeout(timer);
+      reject(notSendable(op, payload) ?? error);
+    };
+
+    try {
+      post({
+        type: 'atomic.view.request',
+        version: 1,
+        id,
+        op,
+        args: payload,
+      })?.catch(failed);
+    } catch (error) {
+      failed(error);
+    }
   });
 
   // What anything is called may have changed with it.
   return ASKS_THE_PERSON.has(op)
     ? answer.finally(() => freshTitles.clear())
     : answer;
+}
+
+/**
+ * Why a request cannot be sent to the host, or undefined: it has a function in
+ * it. Mostly a whole resource where its subject is meant. The browser's own
+ * message only quotes some code of this file.
+ */
+function notSendable(op, payload) {
+  const find = (value, path, depth) => {
+    if (typeof value === 'function') return { path };
+    if (typeof value !== 'object' || value === null || depth === 0) return;
+
+    for (const [key, each] of Object.entries(value)) {
+      const found = find(
+        each,
+        `${path}${Array.isArray(value) ? `[${key}]` : `${path && '.'}${key}`}`,
+        depth - 1,
+      );
+      if (found)
+        return typeof value.subject === 'string' && !found.of && path
+          ? { path, of: value.subject }
+          : found;
+    }
+  };
+
+  const found = find(payload, '', 5);
+  if (!found) return;
+
+  return new Error(
+    `${CALLS[op] ?? `store.${op}`}: \`${found.path}\` is ${found.of ? 'a whole resource: give its `.subject`' : 'a function, which cannot be sent'}.`,
+  );
 }
 
 /** What an app calls for these. */
@@ -471,6 +519,13 @@ const isSubject = value =>
   typeof value === 'string' &&
   /^(https?:\/\/|atomic:|did:|internal:|local:|\/)/.test(value);
 
+/** The class of the rows of each table that `getData()` gave. */
+const rowClasses = new Map();
+
+/** The subject of what may be a whole resource, or a table of `getData()`. */
+const subjectOf = value =>
+  [value?.table, value?.subject].find(isSubject) ?? value;
+
 /**
  * `value` in the form its column takes, where only one thing can be meant: one
  * subject for a list of them, a list of one for a single subject, and the name
@@ -479,7 +534,8 @@ const isSubject = value =>
 function fit(property, value) {
   const { type, options = [] } = columnKinds.get(property) ?? {};
 
-  const optionOf = each => {
+  const optionOf = given => {
+    const each = subjectOf(given);
     const called = options.filter(({ title }) => title === each);
 
     return called.length === 1 ? called[0].subject : each;
@@ -514,16 +570,20 @@ const missed = new Map();
 /**
  * Columns by name that remember which names they do not have. Looking one up
  * stays `undefined`, as apps ask that way whether a column is there; what is
- * done with that `undefined` next can then say what went wrong. In the
+ * done with that `undefined` next can then say what went wrong. A name that
+ * only differs in capitals, spaces or dashes is found (`alike`). In the
  * prototype, so that listing, copying and `in` are those of a plain object.
  */
-function rememberMissed(columns, rowClass) {
+function rememberMissed(columns, rowClass, alike) {
   const names = new Proxy(
     {},
     {
       get(target, name, receiver) {
         if (typeof name === 'symbol' || name in target)
           return Reflect.get(target, name, receiver);
+
+        const meant = alike.get(bareName(name));
+        if (meant) return meant;
 
         // `await` and `JSON.stringify` look for these.
         if (name !== 'then' && name !== 'toJSON') {
@@ -537,6 +597,26 @@ function rememberMissed(columns, rowClass) {
   );
 
   return Object.setPrototypeOf(columns, names);
+}
+
+const bareName = name => name.toLowerCase().replace(/[\s_-]+/g, '');
+
+/** What the column for the name of a row is called in a table, by language. */
+const NAME_COLUMN = ['name', 'naam', 'nombre', 'nom', 'nama'];
+
+/** The columns by their bare name, `undefined` when two could be meant. */
+function alikeOf(columns) {
+  const alike = new Map();
+
+  for (const { key, name, value } of columns)
+    for (const bare of new Set([key, name].map(bareName)))
+      alike.set(bare, alike.has(bare) ? undefined : value);
+
+  if (columns.some(({ value }) => value === `${PROPERTIES}name`))
+    for (const bare of NAME_COLUMN)
+      if (!alike.has(bare)) alike.set(bare, `${PROPERTIES}name`);
+
+  return alike;
 }
 
 const inBrackets = how => (how.startsWith('await') ? `(${how})` : how);
@@ -607,6 +687,37 @@ function refuseUndefined(call, given, keys = ['property', 'value']) {
         `${call}: \`${key}\`${of} is undefined, which would match everything. The subject of a resource is its \`.subject\`; tables and columns are in store.getData().${why}`,
       );
     }
+}
+
+/** The class of the rows of a table, or a mistake in how it was named. */
+function rowClassOf(table) {
+  const rowClass = rowClasses.get(table);
+  if (rowClass) return rowClass;
+
+  throw refusal(
+    'store.getRows',
+    'store.getRows takes `{ table, rowClass }`, two subjects, as store.getData() has them: `store.getRows(await store.getData())`, or one of its `tables`.',
+  );
+}
+
+/** What a new resource is. In a table without saying so it is a row of it: as
+ *  anything else no list of rows would ever have it. */
+function classesOfNew(parent, isA) {
+  const classes = [isA ?? []].flat();
+  const rowClass = rowClasses.get(parent);
+
+  return classes.length === 0 && rowClass ? [rowClass] : classes;
+}
+
+/** A query with the subject of each resource that was given as a whole. */
+function plainQuery(query) {
+  if (typeof query !== 'object' || query === null) return query;
+  const { filters } = query;
+  const plain = { ...query };
+  if ('value' in query) plain.value = subjectOf(query.value);
+  if (Array.isArray(filters)) plain.filters = filters.map(plainQuery);
+
+  return plain;
 }
 
 /** Mistakes in reading that were logged. An app may read a column that is not
@@ -835,7 +946,7 @@ async function columnsOf(
   }
 
   rowNames.set(cls.subject, cls.title);
-  const found = rememberMissed(byName(columns), cls.subject);
+  const found = rememberMissed(byName(columns), cls.subject, alikeOf(columns));
   if (!(columnsAt.get(cls.subject)?.rank > rank))
     columnsAt.set(cls.subject, { how, rank, columns: found });
 
@@ -928,6 +1039,7 @@ const isLink = property =>
 async function withColumns(each, how, rank) {
   const { rowClass } = each;
   if (!rowClass) return { ...each, columns: {}, options: {} };
+  rowClasses.set(each.table, rowClass);
 
   try {
     return {
@@ -1424,6 +1536,7 @@ export const store = {
     for (const each of [args, ...[args?.filters ?? []].flat()])
       refuseUndefined('store.query', each);
 
+    args = plainQuery(args);
     const { page, pageSize } = args ?? {};
     if (!Number.isInteger(pageSize) || pageSize <= MAX_GET_MANY)
       return send('query', { ...args });
@@ -1513,7 +1626,8 @@ export const store = {
   /** Every row of a table, given as `getData()` names it, without its views. */
   async getRows(of) {
     refuseUndefined('store.getRows', of, ['table', 'rowClass']);
-    const { table, rowClass } = of;
+    const table = subjectOf(of?.table ?? of);
+    const rowClass = subjectOf(of?.rowClass) ?? rowClassOf(table);
     const rows = [];
 
     // In pages: a query without one stops at 500.
@@ -1537,9 +1651,11 @@ export const store = {
    * Creates a resource. `parent` defaults to the app, which is the one place
    * a view may always write.
    */
-  async newResource({ parent, isA = [], propVals = {} } = {}) {
+  async newResource({ parent: given, isA: classes, propVals = {} } = {}) {
     refuseUnknown(propVals);
-    await learn([isA].flat());
+    const parent = subjectOf(given);
+    const isA = classesOfNew(parent, classes);
+    await learn(isA);
     const { subject, props, title } = await send('create', {
       parent,
       isA,
@@ -1562,6 +1678,12 @@ export const store = {
     for (const intent of Array.isArray(intents) ? intents : [])
       refuseUnknown(intent?.set);
     if (!Array.isArray(intents)) return send('apply', { intents });
+    intents = intents.map(intent => {
+      if (intent?.op !== 'create') return intent;
+      const parent = subjectOf(intent.parent);
+
+      return { ...intent, parent, isA: classesOfNew(parent, intent.isA) };
+    });
     await learn([...new Set(intents.flatMap(intent => intent?.isA ?? []))]);
 
     return send('apply', {

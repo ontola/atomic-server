@@ -183,3 +183,50 @@ it('only logs it in an app that somebody uses', async () => {
   expect(row.text(undefined)).toBe('');
   expect(log).toHaveBeenCalledOnce();
 });
+
+it('finds a column whose name is written a little differently', async () => {
+  await inApp(async (store, { columns, tables }) => {
+    expect(columns.Name).toBe(name);
+    expect(columns.NAAM).toBe(name);
+    expect(columns.notiTies).toBe('atomic:notities');
+    expect(tables.tafels.columns['capa-citeit']).toBe('atomic:capaciteit');
+    expect((await store.getColumns(GUESTS.rowClass)).nom).toBe(name);
+  });
+});
+
+it('takes a whole table or row where its subject is meant', async () => {
+  await inApp(async (store, data) => {
+    const { tafels } = data.tables;
+    // The second time it runs there are made-up rows.
+    const before = (await store.getRows(tafels)).length;
+    const table = await store.newResource({
+      parent: tafels,
+      propVals: { [name]: 'Rond' },
+    });
+    // Without a class no list of rows would have it.
+    expect(table.getClasses()).toEqual([TABLES.rowClass]);
+    await store.newResource({
+      parent: data.table,
+      propVals: { [name]: 'Oma', [data.columns.Tafel]: table },
+    });
+
+    for (const of of [
+      tafels,
+      TABLES.table,
+      { table: tafels },
+      { table: tafels, rowClass: TABLES.rowClass },
+      { table: await store.getResource(TABLES.table) },
+    ])
+      expect(await store.getRows(of)).toHaveLength(before + 1);
+    expect(
+      await store.query({ property: 'atomic:aan', value: table }),
+    ).toHaveLength(1);
+    await expect(store.getRows('tafels')).rejects.toThrow(
+      'store.getRows takes `{ table, rowClass }`',
+    );
+    await store.apply([
+      { op: 'create', parent: tafels, set: { [name]: 'Lang' } },
+    ]);
+    expect(await store.getRows(tafels)).toHaveLength(before + 2);
+  });
+});

@@ -885,9 +885,17 @@ function pick(wanted, named) {
         };
 
   const partly = having(name => low(name).includes(low(whole)));
-  if (whole.length > 2 && partly.length === 1)
+  if (whole.length > 2 && partly.length === 1 && !deletesInstead(partly[0]))
     return { ...partly[0], note: `it is called "${partly[0].label}"` };
+
+  /** "Delete Bram" is not what is meant by "Bram". */
+  function deletesInstead({ label }) {
+    return DELETES.test(label) && !DELETES.test(whole);
+  }
 }
+
+const DELETES =
+  /delete|remove|verwijder|wissen|löschen|entfernen|eliminar|borrar|supprimer|effacer|hapus|^×|×$|[✕✖🗑]/iu;
 
 /** A button, or else anything that is called or says exactly that. */
 function findPressable(label) {

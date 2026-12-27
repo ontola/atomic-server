@@ -517,9 +517,24 @@ describe('newCheckHost', () => {
     });
   });
 
-  it('refuses files, other services and what it does not know', () => {
+  it('keeps a file that the app stores, and has none of the person', () => {
+    const { ask, limited } = newHost();
+    const file = new File(['png'], 'drawing.png', { type: 'image/png' });
+    const subject = ask('uploadFile', { file }).result as string;
+
+    expect(ask('readFile', { subject }).result).toBe(file);
+    expect(ask('get', { subject }).result).toMatchObject({
+      title: 'drawing.png',
+    });
+    expect(ask('uploadFile', { file: 'drawing' }).error).toBe(
+      'Select a file to upload',
+    );
+    expect(limited()).toBe(false);
+    expect(ask('readFile', { subject: APP }).error).toBe(CHECK_NO_DATA_MESSAGE);
+  });
+
+  it('refuses other services and what it does not know', () => {
     for (const op of [
-      'uploadFile',
       'proxyFetch',
       'proxyCapability',
       'proxyConnect',
