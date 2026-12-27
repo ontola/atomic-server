@@ -959,7 +959,9 @@ describe('local-first saves', () => {
       release();
       const key = await delivering;
       // The key could be stored before the app named it.
-      expect(kept).toEqual([{ subject: key.agent, secret: key.secret }]);
+      expect(kept).toEqual([
+        { subject: key.agent, secret: key.secret, app: app.app },
+      ]);
       expect(namedBefore ?? []).not.toContain(key.agent);
 
       const at = (subject: string) =>

@@ -7,7 +7,7 @@ import {
   isDefiniteRefusal,
   signRequest,
   StoreEvents,
-  type BeforeGrant,
+  type BeforeAppGrant,
   type Store,
 } from '@tomic/react';
 import { namesAgent } from '@helpers/extensions/viewPolicy';
@@ -161,37 +161,38 @@ async function keepAppKey(store: Store, options: NewKey): Promise<PendingKey> {
 }
 
 /**
- * Runs `issue`, which makes a key for the app and gives it rights on the app,
- * and keeps that key here from before it has any. So when the server knows the
- * key, this device still has it, also after a reload halfway: then
+ * Every key of an app that a server is to hold is made in here. Runs `issue`,
+ * which makes the key (with or without the app) and gives it rights on the
+ * app, and keeps that key here from before it has any. So when the server
+ * knows the key, this device still has it, also after a reload halfway: then
  * `startAppKeyRecovery` delivers it. `handOverAppKey` is still the next step.
  */
 export async function issueKeptAppKey<K>(
   store: Store,
-  ref: Delivered,
-  issue: (beforeGrant?: BeforeGrant) => Promise<K>,
+  drive: string,
+  issue: (beforeGrant?: BeforeAppGrant) => Promise<K>,
 ): Promise<K> {
   // No server takes a key from here, see `handOverAppKey` in `appAgent.ts`.
-  if (store.noServer || store.isUnhostedDrive(ref.drive)) return issue();
-  let agent: string | undefined;
+  if (store.noServer || store.isUnhostedDrive(drive)) return issue();
+  let kept: { app: string; agent: string } | undefined;
 
   try {
-    return await issue(async ({ subject, secret }) => {
-      agent = subject;
+    return await issue(async ({ app, subject, secret }) => {
+      kept = { app, agent: subject };
       issuing.add(recordId(subject));
-      await keepAppKey(store, { ...ref, secret, agent });
+      await keepAppKey(store, { ...kept, drive, secret });
     });
   } catch (error) {
     // A grant that is only queued still goes out later, and needs the key then.
     if (
-      agent &&
+      kept &&
       (isDefiniteRefusal(error) ||
-        !(await appNames(store, ref.app, agent).catch(() => false)))
+        !(await appNames(store, kept.app, kept.agent).catch(() => false)))
     )
-      await del(recordId(agent));
+      await del(recordId(kept.agent));
     throw error;
   } finally {
-    if (agent) issuing.delete(recordId(agent));
+    if (kept) issuing.delete(recordId(kept.agent));
   }
 }
 

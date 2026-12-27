@@ -113,7 +113,7 @@ export function giveFirstAppKey(
   return trackAppKeyWork(
     store,
     ref,
-    issueKeptAppKey(store, ref, created.deliver).then(key =>
+    issueKeptAppKey(store, drive, created.deliver).then(key =>
       settle(store, ref, { ...key, previous: [] }),
     ),
   );
@@ -161,7 +161,7 @@ async function give(store: Store, ref: AppRef): Promise<boolean> {
   const resumed = await appKeyState(store, ref);
   if (resumed?.state !== 'missing') return resumed?.state === 'active';
 
-  const key = await issueKeptAppKey(store, ref, beforeGrant =>
+  const key = await issueKeptAppKey(store, ref.drive, beforeGrant =>
     reissueAppKey(store, ref, beforeGrant),
   );
 

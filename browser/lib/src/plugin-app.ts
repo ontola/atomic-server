@@ -2,7 +2,10 @@ import { commits } from './ontologies/commits.js';
 import { core } from './ontologies/core.js';
 import { server } from './ontologies/server.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
-import { issueAccessAgent, type BeforeGrant } from './issue-access-agent.js';
+import {
+  issueAccessAgent,
+  type IssuedAccessAgent,
+} from './issue-access-agent.js';
 import { getOrCreateDriveLocation } from './drive-location.js';
 import { standardSlots } from './standard-slots.js';
 import type { SaveOptions } from './resource.js';
@@ -103,6 +106,14 @@ export interface CreatedApp {
   secret: string;
 }
 
+/**
+ * Gets the new key of an app before the app names it, to store it: a page that
+ * closes after the grant and before the key is returned would lose it.
+ */
+export type BeforeAppGrant = (
+  key: IssuedAccessAgent & { app: string },
+) => Promise<void>;
+
 export type CreatedAppShell = Omit<CreatedApp, 'data' | 'rowClass'>;
 
 /**
@@ -119,6 +130,7 @@ export type CreatedAppShell = Omit<CreatedApp, 'data' | 'rowClass'>;
 export async function createApp(
   store: SchemaStore,
   options: CreateAppOptions,
+  beforeGrant?: BeforeAppGrant,
 ): Promise<CreatedApp> {
   const rows = await rowSource(store, options);
   const base = await createBase(store, options);
@@ -131,6 +143,7 @@ export async function createApp(
     base,
     saveParts(parts),
     parts.values,
+    beforeGrant,
   );
 
   return {
@@ -152,12 +165,9 @@ export interface LocalFirstApp extends Omit<CreatedApp, 'agent' | 'secret'> {
    * reason when the server refuses a part of the app. Until this resolves, or
    * when it is never called, the app opens and reads but has no identity to
    * write as; {@link reissueAppKey} gives it one later.
-   *
-   * `beforeGrant` gets the key before the app names it, to store it: a page
-   * that closes after the grant and before this resolves would lose it.
    */
   deliver(
-    beforeGrant?: BeforeGrant,
+    beforeGrant?: BeforeAppGrant,
   ): Promise<Pick<CreatedApp, 'agent' | 'secret'>>;
 }
 
@@ -385,6 +395,7 @@ export async function createAppShell(
     CreateAppOptions,
     'drive' | 'name' | 'source' | 'description' | 'emoji'
   >,
+  beforeGrant?: BeforeAppGrant,
 ): Promise<CreatedAppShell> {
   const base = await createBase(store, options);
   const { schema, app } = base;
@@ -398,6 +409,7 @@ export async function createAppShell(
       [server.properties.defaultOntology]: ontology.subject,
       [schema.properties.entrypoint]: entrypoint.subject,
     },
+    beforeGrant,
   );
 
   return {
@@ -570,7 +582,7 @@ async function issueAppKey(
   app: string,
   /** Where the identity is kept, see {@link appIdentitiesFolder}. */
   folder: string,
-  beforeGrant?: BeforeGrant,
+  beforeGrant?: BeforeAppGrant,
 ) {
   // The app's own identity, and the only thing that decides what it may
   // write. An Agent already is a token: the DID is the principal, `read` and
@@ -591,7 +603,7 @@ async function issueAppKey(
     // resource kept there would be a public key the app could replace.
     // A folder beside the apps instead — see appIdentitiesFolder.
     parent: folder,
-    beforeGrant,
+    beforeGrant: beforeGrant && (key => beforeGrant({ ...key, app })),
   });
 }
 
@@ -608,13 +620,12 @@ export interface ReissuedAppKey {
  * in a drive no server hosted. The earlier ones keep their rights, so the
  * caller takes those back (`revokeAccessAgent`) once a server holds this key.
  * Undefined for anything but an app of this drive, such as a packaged app's
- * Installation, whose identity the server makes. For `beforeGrant` see
- * {@link LocalFirstApp.deliver}.
+ * Installation, whose identity the server makes.
  */
 export async function reissueAppKey(
   store: SchemaStore,
   { drive, app }: { drive: string; app: string },
-  beforeGrant?: BeforeGrant,
+  beforeGrant?: BeforeAppGrant,
 ): Promise<ReissuedAppKey | undefined> {
   const found = await readSchema(store, drive);
   const resource = await store.getResource(app);
@@ -800,6 +811,7 @@ async function finishApp(
   { app, folder }: AppBase,
   parts: Promise<unknown>,
   values: Record<string, JSONValue>,
+  beforeGrant?: BeforeAppGrant,
 ) {
   // Reported where it is awaited, below.
   parts.catch(() => undefined);
@@ -824,7 +836,10 @@ async function finishApp(
       options,
       app.subject,
       await folder,
-      async () => void (await point()),
+      async key => {
+        await beforeGrant?.(key);
+        await point();
+      },
     );
   } catch (error) {
     // An app without a key still opens, and can be given one later. One that

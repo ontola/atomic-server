@@ -59,7 +59,7 @@ export async function finishNewApp(
     store.requireOnlineWrites ||
     !(await mayWrite(store, drive))
   ) {
-    const key = await issueKeptAppKey(store, { drive, app }, created.deliver);
+    const key = await issueKeptAppKey(store, drive, created.deliver);
 
     // The app remains usable when handing its identity to the node fails: that
     // stays encrypted here and resumes when the node is reachable.

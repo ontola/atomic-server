@@ -5,7 +5,7 @@ import {
   AtomicError,
   JSCryptoProvider,
   StoreEvents,
-  type BeforeGrant,
+  type BeforeAppGrant,
   type Store,
 } from '@tomic/react';
 import { handOverAppKey } from './appAgent';
@@ -310,7 +310,7 @@ it('tells an open app about its key, unless its writes wait for it', async () =>
 
 describe('a key that is kept from before its rights', () => {
   const ref = { drive: options.drive, app: options.app };
-  const key = { subject: appAgent, secret };
+  const key = { app: ref.app, subject: appAgent, secret };
   const posts = (fetch: ReturnType<typeof responding>) =>
     fetch.mock.calls.filter(([, init]) => init.method === 'POST');
 
@@ -321,13 +321,17 @@ describe('a key that is kept from before its rights', () => {
   ) {
     state.writers = [];
 
-    return issueKeptAppKey(store, ref, async (beforeGrant?: BeforeGrant) => {
-      await beforeGrant?.(key);
-      state.writers = [appAgent];
-      await grant();
+    return issueKeptAppKey(
+      store,
+      ref.drive,
+      async (beforeGrant?: BeforeAppGrant) => {
+        await beforeGrant?.(key);
+        state.writers = [appAgent];
+        await grant();
 
-      return { agent: appAgent, secret };
-    });
+        return { agent: appAgent, secret };
+      },
+    );
   }
 
   it('is delivered after a reload between its rights and the handover', async () => {
@@ -394,7 +398,7 @@ describe('a key that is kept from before its rights', () => {
     const { store, state } = fakeStore();
     state.writers = [];
     await expect(
-      issueKeptAppKey(store, ref, async beforeGrant => {
+      issueKeptAppKey(store, ref.drive, async beforeGrant => {
         await beforeGrant?.(key);
         throw new Error('No connection');
       }),

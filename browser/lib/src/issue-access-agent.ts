@@ -43,10 +43,8 @@ export interface IssueAccessAgentOpts {
    * commit as the grant. It gets the key, so that a caller who must not lose it
    * can store it first. When it throws, the key gets no rights.
    */
-  beforeGrant?: BeforeGrant;
+  beforeGrant?: (issued: IssuedAccessAgent) => Promise<void>;
 }
-
-export type BeforeGrant = (issued: IssuedAccessAgent) => Promise<void>;
 
 export interface IssuedAccessAgent {
   subject: string;

@@ -469,6 +469,34 @@ describe('saving a new app', () => {
     ).toEqual([]);
   });
 
+  it.each([
+    ['createApp', createApp],
+    ['createAppShell', createAppShell],
+  ])('gives its key away before it names it, with %s', async (_, create) => {
+    const { store, resources } = fakeStore();
+    const kept: unknown[] = [];
+    const made = await create(store, app, async key => {
+      kept.push(key);
+      expect(resources.get(key.app)![core.properties.write]).toBeUndefined();
+    });
+    expect(kept).toEqual([
+      { subject: made.agent, secret: made.secret, app: made.app },
+    ]);
+  });
+
+  it('gets no rights for a key that could not be stored, and still opens', async () => {
+    const { store, resources } = fakeStore();
+    let subject = '';
+    await expect(
+      createApp(store, app, async key => {
+        subject = key.app;
+        throw new Error('storage is full');
+      }),
+    ).rejects.toThrow('storage is full');
+    expect(resources.get(subject)![core.properties.write]).toBeUndefined();
+    expect((await describeApp(store, 'drive', subject)).source).toBe(SOURCE);
+  });
+
   it('still opens when only its key could not be made', async () => {
     const { store, resources } = fakeStore(async subject => {
       if (subject.startsWith('atomic:agent:')) throw new Error('refused');
@@ -859,7 +887,9 @@ describe('reissueAppKey', () => {
         issued.subject,
       );
     });
-    expect(kept).toEqual([{ subject: key!.agent, secret: key!.secret }]);
+    expect(kept).toEqual([
+      { subject: key!.agent, secret: key!.secret, app: made.app },
+    ]);
     expect(await appIdentityOf(store, ref)).toBe(key!.agent);
 
     expect(key!.previous).toEqual([made.agent]);
