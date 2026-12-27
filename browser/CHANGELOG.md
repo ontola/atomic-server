@@ -35,6 +35,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - The Assistant changes the pages of a website only with its website tools, which check them. A script it runs can no longer write them.
 - You are asked before an app makes Atomic contact another server, once for each server. The same goes for a plugin that is still being written, by you or by the assistant: you are asked before it runs or gets a schedule. What you allowed is under **What it can read and change** in the menu, where you can take it back.
 - The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
+- A page or app that was still loading something when it got deleted no longer waits ten seconds to show that.
 
 ## [v0.42.6] - 2026-12-26
 

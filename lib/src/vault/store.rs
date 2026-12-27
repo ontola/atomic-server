@@ -427,9 +427,12 @@ mod tests {
             ["vault/p/lanes/d/seg-000001.pack"]
         );
 
-        store.remove_unfinished().unwrap();
-        assert!(!lane.join(".unfinished-0a-seg-000002.pack").exists());
-        assert!(lane.join(".DS_Store").exists(), "not ours to remove");
+        #[cfg(feature = "ws")]
+        {
+            store.remove_unfinished().unwrap();
+            assert!(!lane.join(".unfinished-0a-seg-000002.pack").exists());
+            assert!(lane.join(".DS_Store").exists(), "not ours to remove");
+        }
     }
 
     /// The object that was there stays whole when writing over it fails.
