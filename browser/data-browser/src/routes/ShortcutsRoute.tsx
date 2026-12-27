@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { styled } from 'styled-components';
 import { ContainerNarrow } from '../components/Containers';
-import { listShortcutHelp } from '../actions/catalog';
+import { browserMenuHelp, listShortcutHelp } from '../actions/catalog';
 import { Shortcut } from '../components/Shortcut';
 import { Main } from '../components/Main';
 import { createRoute } from '@tanstack/react-router';
@@ -17,6 +17,7 @@ export const ShortcutsRoute = createRoute({
 /** List of all the keyboard shortcuts, rendered from the action registry. */
 const Shortcuts: React.FunctionComponent = () => {
   const entries = listShortcutHelp();
+  const browserMenu = browserMenuHelp();
 
   return (
     <Main>
@@ -28,6 +29,10 @@ const Shortcuts: React.FunctionComponent = () => {
             <Key shortcut={entry.shortcut} /> {entry.label}
           </p>
         ))}
+        <h3>Documents</h3>
+        <p>
+          <Key shortcut={browserMenu.shortcut} /> {browserMenu.label}
+        </p>
       </ContainerNarrow>
     </Main>
   );

@@ -183,6 +183,24 @@ fn peer_resources(store: &Db) -> Vec<atomic_lib::values::SubResource> {
         .collect()
 }
 
+/// What `/server` answers to "will you take a new Drive from me".
+///
+/// An open node says yes to everyone. A gated node says yes to its owner and
+/// to the members of its member drive, by asking the same question a new Drive
+/// is admitted with. The app offers only the servers that say yes, so the
+/// public answer would hide this one from the people whose Drive it takes.
+fn accepts_new_drives_for(
+    store: &Db,
+    host_mode: &crate::host_mode::HostModeConfig,
+    agent: &atomic_lib::agents::ForAgent,
+) -> bool {
+    use atomic_lib::Storelike;
+
+    // The Drive does not exist yet, and an owner's node does not look at its
+    // name: who is asking decides.
+    host_mode.mode.accepts_new_drives() || store.may_enroll_drive("", agent)
+}
+
 fn handle_get(
     context: HandleGetContext<'_>,
     info: ServerInfo,
@@ -240,7 +258,11 @@ fn handle_get(
         )?;
         resource.set_unsafe(
             urls::SERVER_ACCEPTS_NEW_DRIVES.into(),
-            Value::Boolean(info.host_mode.mode.accepts_new_drives()),
+            Value::Boolean(accepts_new_drives_for(
+                context.store,
+                &info.host_mode,
+                context.for_agent,
+            )),
         )?;
         resource.set_unsafe(
             urls::SERVER_OWNER_SET.into(),
@@ -291,4 +313,71 @@ fn handle_get(
 
         Ok(resource.into())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::accepts_new_drives_for;
+    use crate::host_mode::{install_policy, resolve, with_member_drive};
+    use atomic_lib::{agents::ForAgent, urls, Db, Resource, Storelike};
+
+    const OWNER: &str = "atomic:agent:RqPwpgHv-PK7Pnz_dVab8hmHjYnvTL1YrlVa6L9G9Zg";
+    const MEMBER: &str = "atomic:agent:memberkey";
+    const STRANGER: &str = "atomic:agent:strangerkey";
+    const MEMBER_DRIVE: &str = "atomic:drivekey";
+
+    fn agent(subject: &str) -> ForAgent {
+        ForAgent::AgentSubject(atomic_lib::Subject::from_raw(subject, None))
+    }
+
+    #[tokio::test]
+    async fn an_open_node_takes_a_new_drive_from_anyone() {
+        let db = Db::init_temp("server_info_open").await.unwrap();
+        let open = resolve(None, None).unwrap();
+        install_policy(&db, &open).await;
+
+        assert!(accepts_new_drives_for(&db, &open, &ForAgent::Public));
+        assert!(accepts_new_drives_for(&db, &open, &agent(STRANGER)));
+    }
+
+    #[tokio::test]
+    async fn a_gated_node_says_yes_to_its_owner_only() {
+        let db = Db::init_temp("server_info_owner").await.unwrap();
+        let gated = resolve(None, Some(OWNER)).unwrap();
+        install_policy(&db, &gated).await;
+
+        assert!(accepts_new_drives_for(&db, &gated, &agent(OWNER)));
+        // The same owner in the older spelling is the same owner.
+        let did = OWNER.replace("atomic:", "did:ad:");
+        assert!(accepts_new_drives_for(&db, &gated, &agent(&did)));
+        assert!(!accepts_new_drives_for(&db, &gated, &agent(STRANGER)));
+        assert!(!accepts_new_drives_for(&db, &gated, &ForAgent::Public));
+    }
+
+    #[tokio::test]
+    async fn a_gated_node_says_yes_to_the_members_of_its_member_drive() {
+        let db = Db::init_temp("server_info_members").await.unwrap();
+        let gated = with_member_drive(
+            resolve(None, Some(OWNER)).unwrap(),
+            None,
+            Some(MEMBER_DRIVE),
+        )
+        .unwrap();
+        install_policy(&db, &gated).await;
+        // Public as well, which must not make everyone a member.
+        let mut drive = Resource::new(MEMBER_DRIVE.to_string());
+        for (right, who) in [(urls::READ, urls::PUBLIC_AGENT), (urls::WRITE, MEMBER)] {
+            drive
+                .set_unsafe(right.into(), vec![who.to_string()].into())
+                .unwrap();
+        }
+        db.add_resource_opts(&drive, false, true, true)
+            .await
+            .unwrap();
+
+        assert!(accepts_new_drives_for(&db, &gated, &agent(MEMBER)));
+        assert!(accepts_new_drives_for(&db, &gated, &agent(OWNER)));
+        assert!(!accepts_new_drives_for(&db, &gated, &agent(STRANGER)));
+        assert!(!accepts_new_drives_for(&db, &gated, &ForAgent::Public));
+    }
 }

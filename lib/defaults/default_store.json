@@ -1802,7 +1802,7 @@
   {
     "@id": "https://atomicdata.dev/properties/server/acceptsNewDrives",
     "https://atomicdata.dev/properties/datatype": "https://atomicdata.dev/datatypes/boolean",
-    "https://atomicdata.dev/properties/description": "True if this node accepts a new Drive from whoever asks. False in owner mode, where new Drives are the owner's alone. Reading shared data and using an invited Drive are unaffected either way.",
+    "https://atomicdata.dev/properties/description": "Whether this node accepts a new Drive from the agent that asks. In owner mode only a request signed by the owner, or by a member of the drive the owner chose for that, gets true. Reading shared data and using an invited Drive are unaffected either way.",
     "https://atomicdata.dev/properties/isA": [
       "https://atomicdata.dev/classes/Property"
     ],

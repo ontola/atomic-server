@@ -17,6 +17,9 @@ export const MAX_TOOL_OUTPUT_CHARS = 6_000;
 /** Max characters of RAG / server context embedded per message. */
 export const MAX_SERVER_CONTEXT_CHARS = 8_000;
 
+/** Max characters of a quote. The document it is from is attached as well. */
+export const MAX_QUOTE_CHARS = 8_000;
+
 /** Max JSON length for the full conversation payload sent to the summarizer. */
 export const MAX_CONVERSATION_JSON_CHARS = 120_000;
 
@@ -164,6 +167,8 @@ function formatContextItem(ctx: AIMessageContext): string {
       return `mcp-resource: ${ctx.name} (${ctx.uri})`;
     case 'skill':
       return `skill: ${ctx.name}`;
+    case 'quote':
+      return `quote from ${ctx.subject}: ${truncateText(ctx.text, MAX_QUOTE_CHARS)}`;
     default:
       return 'unknown-context-item';
   }

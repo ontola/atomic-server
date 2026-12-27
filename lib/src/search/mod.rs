@@ -10,7 +10,7 @@
 //!
 //! See `planning/local-search.md`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 
 use futures::FutureExt;
 
@@ -53,6 +53,12 @@ const BM25_B: f32 = 0.75;
 /// Typical title+description length in tokens. Used as avgdl; per-doc `dl`
 /// still length-normalizes. Good enough that we don't need a `SearchMeta` tree.
 const AVGDL: f32 = 32.0;
+/// How much a document directly in the drive gains (half its score); one level
+/// deeper gains half of that, then a third. Enough to put a project above the
+/// items in it that carry its name. The whole range (1.5) stays below the gap
+/// between an exact title and a prefix (10 to 6, see [`Field::boost`]), so on
+/// title alone a better match far down still beats a lesser one at the top.
+const DEPTH_BOOST: f32 = 0.5;
 const DEFAULT_LIMIT: u32 = 30;
 /// Stored texts one query reads to check words in a row. A read decodes the
 /// whole document, about 0.8 ms at 1650 words, so this many take a quarter of
@@ -521,7 +527,7 @@ pub struct QueryTimings {
     pub score: std::time::Duration,
     /// Loading candidate docs and checking scope / existence.
     pub scope: std::time::Duration,
-    /// Combining tokens, sorting and truncating.
+    /// Combining tokens, weighing depth, sorting and truncating.
     pub rank: std::time::Duration,
     /// Distinct documents that matched a token (before scoping).
     pub candidates: usize,
@@ -611,6 +617,7 @@ pub fn query_timed(
                 };
                 score += add;
             }
+            score *= candidates.depth_boost(*id)?;
             scored.push((score, alternative, *id));
         }
         ranking += combining.elapsed();
@@ -778,7 +785,21 @@ impl StoredText {
 /// A candidate document that passed scoping.
 struct Candidate {
     subject: String,
+    parent: DocId,
+    title_len: f32,
+    /// Of all fields together.
     len: f32,
+}
+
+impl Candidate {
+    /// The length a match in `field` is weighed by. A title only by its own:
+    /// a long description does not make the name a lesser match.
+    fn len_for(&self, field: Field) -> f32 {
+        match field {
+            Field::Title => self.title_len,
+            Field::Description | Field::Body => self.len,
+        }
+    }
 }
 
 /// Decides, once per document, whether a posting hit may be returned:
@@ -797,6 +818,8 @@ struct Candidates<'a> {
     doc_cache: HashMap<DocId, SearchDoc>,
     /// Outcome of either ancestor walk, per (drive, parent).
     walk_cache: HashMap<(DocId, DocId), bool>,
+    /// See [`Candidates::levels`].
+    levels: HashMap<DocId, Option<u32>>,
     /// Hides what sits in the Trash; `None` when trashed items are wanted.
     trash: Option<TrashScreen<'a>>,
     spent: std::time::Duration,
@@ -821,26 +844,79 @@ impl<'a> Candidates<'a> {
             seen: HashMap::new(),
             doc_cache: HashMap::new(),
             walk_cache: HashMap::new(),
+            levels: HashMap::new(),
             trash,
             spent: std::time::Duration::ZERO,
         }
     }
 
-    /// The document length when `id` may be returned.
-    fn len_of(&mut self, id: DocId) -> AtomicResult<Option<f32>> {
+    /// The length to weigh a match in `field` by, when `id` may be returned.
+    fn len_of(&mut self, id: DocId, field: Field) -> AtomicResult<Option<f32>> {
         if let Some(known) = self.seen.get(&id) {
-            return Ok(known.as_ref().map(|c| c.len));
+            return Ok(known.as_ref().map(|c| c.len_for(field)));
         }
         let started = web_time::Instant::now();
         let verdict = self.judge(id)?;
         self.spent += started.elapsed();
-        let len = verdict.as_ref().map(|c| c.len);
+        let len = verdict.as_ref().map(|c| c.len_for(field));
         self.seen.insert(id, verdict);
         Ok(len)
     }
 
     fn subject(&self, id: DocId) -> Option<&str> {
         self.seen.get(&id)?.as_ref().map(|c| c.subject.as_str())
+    }
+
+    /// What the score of a returned document is multiplied by for being near
+    /// the top of its drive: 1.5 directly in it, 1.25 one level deeper.
+    fn depth_boost(&mut self, id: DocId) -> AtomicResult<f32> {
+        let Some(Some(candidate)) = self.seen.get(&id) else {
+            return Ok(1.0);
+        };
+        Ok(match self.levels(candidate.parent)? {
+            Some(depth) => 1.0 + DEPTH_BOOST / depth.max(1) as f32,
+            None => 1.0,
+        })
+    }
+
+    /// The number of rows from `id` up to and including the drive, so the
+    /// depth of what is in `id`; 0 for no parent. `None` when unknown: a row is
+    /// missing, or the chain loops or is too long. Remembered for each row
+    /// passed, so siblings cost one lookup.
+    fn levels(&mut self, id: DocId) -> AtomicResult<Option<u32>> {
+        let mut passed = Vec::new();
+        let mut node = id;
+        let mut levels = loop {
+            if node == 0 {
+                break Some(0);
+            }
+            if let Some(known) = self.levels.get(&node) {
+                break *known;
+            }
+            if passed.len() == MAX_PARENT_WALK {
+                break None;
+            }
+            // Unknown until the walk is done, which also ends a loop.
+            self.levels.insert(node, None);
+            passed.push(node);
+            let doc = match self.doc_cache.entry(node) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(free) => free.insert(
+                    (self.read_doc)(&node.to_be_bytes())?
+                        .map(|bytes| decode_doc(&bytes, false))
+                        .unwrap_or_default(),
+                ),
+            };
+            if doc.subject.is_empty() {
+                break None;
+            }
+            node = doc.parent;
+        };
+        for node in passed.into_iter().rev() {
+            levels = levels.map(|n| n + 1);
+            self.levels.insert(node, levels);
+        }
+        Ok(levels)
     }
 
     fn judge(&mut self, id: DocId) -> AtomicResult<Option<Candidate>> {
@@ -877,6 +953,8 @@ impl<'a> Candidates<'a> {
         }
         let len = doc.field_lens.iter().sum::<u32>();
         Ok(Some(Candidate {
+            parent: doc.parent,
+            title_len: doc.field_lens[Field::Title as usize] as f32,
             len: if len == 0 { AVGDL } else { len as f32 },
             subject: doc.subject,
         }))
@@ -1288,7 +1366,7 @@ fn score_token(
         let df = postings.len() as u32;
         let idf = ((n_docs - df as f32 + 0.5) / (df as f32 + 0.5) + 1.0).ln();
         for &(id, tf) in postings {
-            let Some(dl) = candidates.len_of(id)? else {
+            let Some(dl) = candidates.len_of(id, field)? else {
                 continue;
             };
             let tf_norm = (tf as f32 * (BM25_K1 + 1.0))

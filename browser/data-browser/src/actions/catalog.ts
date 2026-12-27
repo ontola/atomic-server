@@ -36,6 +36,15 @@ export function listShortcutHelp(): ShortcutHelpEntry[] {
     }));
 }
 
+/** Not an action: a document has its own right-click menu, and this skips it. */
+export function browserMenuHelp(): ShortcutHelpEntry {
+  return {
+    id: 'browserMenu',
+    shortcut: `shift+${/* @wc-include */ 'right-click'}`,
+    label: 'Open the menu of your browser, with spelling suggestions',
+  };
+}
+
 export const allActions: ActionDefinition[] = [
   ...appActions,
   ...resourceActions,

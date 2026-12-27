@@ -1,4 +1,4 @@
-import type { Store } from '@tomic/react';
+import type { Agent, Store } from '@tomic/react';
 import { newDriveServersOnHost, type ServerAnswer } from '../embed/hostActions';
 import { isClientDbEnabled } from './clientDbMode';
 import { getCloudServerPrice } from './managed/accountProviders';
@@ -59,11 +59,14 @@ function lastChoice(): string | null {
 }
 
 /** Whether a server takes a new drive from this person, or did not say. */
-async function askServer(server: string): Promise<ServerAnswer> {
+async function askServer(server: string, agent?: Agent): Promise<ServerAnswer> {
   if (isOriginWithoutNode(server) || isAccountServiceNode(server))
     return 'closed';
   const info = await withDeadline(
-    fetchManagedInfo(server),
+    // Signed as this person where there is one: a node with an owner answers
+    // yes to its own owner's probe, and that is the server this person is
+    // most likely to want for a new drive.
+    fetchManagedInfo(server, agent),
     PROBE_MS,
     undefined,
   );
@@ -99,7 +102,7 @@ async function askApp(): Promise<FoundServers> {
   };
 }
 
-async function askKnownServers(): Promise<FoundServers> {
+async function askKnownServers(agent?: Agent): Promise<FoundServers> {
   const native = isRunningInTauri();
   const appServer = getAppServerUrl();
   const servers = [
@@ -111,7 +114,10 @@ async function askKnownServers(): Promise<FoundServers> {
     ),
   ];
 
-  return { servers, answers: await Promise.all(servers.map(askServer)) };
+  return {
+    servers,
+    answers: await Promise.all(servers.map(s => askServer(s, agent))),
+  };
 }
 
 /**
@@ -138,13 +144,16 @@ async function askCloudPrice(): Promise<string | undefined> {
  * Server is only first for someone who picked it last time.
  */
 export async function getNewDrivePlaces(
-  store: Pick<Store, 'noServer' | 'getClientDb'>,
+  store: Pick<Store, 'noServer' | 'getClientDb' | 'getAgent'>,
 ): Promise<NewDrivePlaces> {
   // The Flutter app's page has no Cloud Server: selling one inside an app
   // from a store has rules of its own.
   const native = store.noServer || isRunningInTauri();
+  // Servers are asked as this person, so a node with an owner can answer
+  // yes to the one person whose drive it would take.
+  const agent = store.getAgent();
   const [{ servers, answers, inUse }, price] = await Promise.all([
-    store.noServer ? askApp() : askKnownServers(),
+    store.noServer ? askApp() : askKnownServers(agent),
     store.noServer ? undefined : askCloudPrice(),
   ]);
   const open = servers.filter((_, i) => answers[i] === 'open');

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:atomic_app/atomic/account_store.dart';
 import 'package:atomic_app/atomic/device_data.dart';
+import 'package:atomic_app/atomic/push.dart';
 import 'package:atomic_app/atomic/session.dart';
 import 'package:atomic_sync_ui/atomic_sync_ui.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -98,6 +99,16 @@ void main() {
     expect(prefs.getKeys(), isEmpty);
     expect(await AtomicSession.load(), isNull);
     expect(AtomicSession.lastLoadProblem, isNull);
+  });
+
+  test('the address at Firebase that still has to go is not forgotten',
+      () async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(Push.forgetKey, true);
+    await remove();
+    await DeviceData.finishRemoval(dir.path,
+        storeIsOpen: () async => false, legacy: noLegacy);
+    expect(prefs.getKeys(), {Push.forgetKey});
   });
 
   test('finishing also empties the watch, once', () async {

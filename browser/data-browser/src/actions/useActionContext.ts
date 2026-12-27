@@ -124,7 +124,7 @@ export function useActionContext(
   const addToChat = () => {
     setContextItems(prev => [
       ...prev.filter(
-        x => x.type === 'atomic-resource' && x.subject !== subject,
+        x => x.type !== 'atomic-resource' || x.subject !== subject,
       ),
       newContextItem({
         type: 'atomic-resource',

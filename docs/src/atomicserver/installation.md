@@ -30,6 +30,9 @@ The only exceptions are [error reporting](#error-reporting-opt-in) and
 [performance telemetry](#performance-telemetry-opt-in), which are off unless
 you configure them yourself, and then go only where you point them.
 
+A phone or push service that one of your users registers does get
+[messages from your server](./API.md#waking-a-phone), because they asked for it.
+
 ## Error reporting (opt-in)
 
 AtomicServer can report crashes and `error`-level log events to a

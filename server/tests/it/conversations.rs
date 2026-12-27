@@ -11,7 +11,7 @@ use atomic_lib::{
     client::connected::Client,
     conversation::{encryption_public_key, Keyring, Member},
     errors::AtomicResult,
-    urls, Resource, Value,
+    urls, Resource, Storelike, Value,
 };
 
 use crate::common::{start_server, wait_for_server};
@@ -227,4 +227,50 @@ async fn members_post_and_outsiders_cannot() -> AtomicResult<()> {
     );
 
     Ok(())
+}
+
+/// The phone app's own route: its private drive is on no server, so a profile
+/// edit would wait in the outbox there.
+#[tokio::test]
+async fn a_device_publishes_its_encryption_keys_at_the_server_it_uses() {
+    use atomic_lib::host::own_profile::publish_encryption_keys;
+
+    let port = start_server("publish_keys");
+    wait_for_server(port).await;
+    let origin = format!("http://localhost:{port}");
+    let client = Client::new(&origin).await.unwrap();
+    let known = client.new_agent("Alice").await.unwrap();
+    let mut name = atomic_lib::commit::CommitBuilder::new(known.subject.clone());
+    name.set(urls::NAME.into(), Value::String("Alice".into()));
+    let blank = Resource::new(known.subject.to_string());
+    let name = name.sign(&known, client.store(), &blank).await.unwrap();
+    atomic_lib::client::post_commit_to(&origin, &name, client.store())
+        .await
+        .unwrap();
+    let unknown = atomic_lib::agents::Agent::new(None).unwrap();
+    for agent in [known.clone(), unknown] {
+        let phone = atomic_lib::Db::init_redb(None).await.unwrap();
+        phone.set_default_agent(agent.clone());
+        assert!(publish_encryption_keys(&phone, &origin).await.unwrap());
+        assert!(!publish_encryption_keys(&phone, &origin).await.unwrap());
+
+        // As someone else reads it.
+        let profile = atomic_lib::client::fetch_body(
+            &format!("{origin}/{}", agent.subject),
+            atomic_lib::parse::JSON_AD_MIME,
+            None,
+        )
+        .await
+        .unwrap();
+        let profile: serde_json::Value = serde_json::from_str(&profile).unwrap();
+        for key in [urls::ENCRYPTION_KEY, urls::HYBRID_ENCRYPTION_KEY] {
+            assert!(profile[key].is_string(), "{profile}");
+        }
+        assert_eq!(profile[urls::IS_A], serde_json::json!([urls::AGENT]));
+        assert_eq!(profile[urls::PUBLIC_KEY], agent.public_key.as_str());
+        assert!(profile[urls::READ].is_array(), "{profile}");
+        if agent.subject == known.subject {
+            assert_eq!(profile[urls::NAME], "Alice");
+        }
+    }
 }

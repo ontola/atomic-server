@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -14,7 +15,7 @@ import { ThemeProvider, type DefaultTheme } from 'styled-components';
 import { afterEach, expect, it, vi } from 'vitest';
 import { setActionsHost } from '../../embed/hostActions';
 import { refreshBlockedPeople } from '../../embed/hostPeople';
-import { ChatView } from './ChatRoomView';
+import { addToDraft, ChatView } from './ChatRoomView';
 import { CommentsAboutContext } from './commentPeople';
 
 const BOB = 'did:ad:agent:Bob';
@@ -124,6 +125,39 @@ it('keeps an unsent message per draft key until it is sent (#2009)', async () =>
 
   open('a');
   expect(input().value).toBe('');
+});
+
+it('puts a quote behind an unsent message, on screen or not', async () => {
+  const store = new Store({ serverUrl: 'https://example.com', connect: false });
+  const open = () =>
+    render(
+      <StoreContext value={store}>
+        <ThemeProvider theme={defaultUITheme as unknown as DefaultTheme}>
+          <ChatView
+            draftKey='quoted'
+            messages={['atomic:log#1-12345678']}
+            loading={false}
+            onSend={vi.fn()}
+          />
+        </ThemeProvider>
+      </StoreContext>,
+    );
+  const input = () => screen.getByLabelText<HTMLTextAreaElement>('Chat input');
+
+  addToDraft('quoted', '> One\n\n');
+  open();
+  expect(input().value).toBe('> One\n\n');
+  expect(input().selectionStart).toBe('> One\n\n'.length);
+
+  fireEvent.change(input(), { target: { value: 'Unsent' } });
+  act(() => addToDraft('quoted', '> Two\n\n'));
+  expect(input().value).toBe('Unsent\n\n> Two\n\n');
+  await waitFor(() => expect(document.activeElement).toBe(input()));
+  cleanup();
+
+  addToDraft('quoted', '> Three\n\n');
+  open();
+  expect(input().value).toBe('Unsent\n\n> Two\n\n> Three\n\n');
 });
 
 /** Bob's comment on a document, or the same message in a chat. */

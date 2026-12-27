@@ -52,8 +52,14 @@ document (`AtomicLoroDoc::extract_document_plain_text`) or a File's
 this repo writes it yet). Commits are skipped.
 
 Query: tokenize, AND tokens, BM25 with title exact 10 / prefix 6 / fuzzy 4,
-description/body lower. Parent/drive scope walks `SearchDocs.parent` /
-`drive`, falling back to the resource when it has no searchable text.
+description/body lower. A title match is normalised by the length of the title
+alone, a description or body match by that of all fields together. The total is
+multiplied by `1 + 0.5 / depth`: 1.5 directly in the drive (or without a
+parent), 1.25 one level deeper. The depth comes from `SearchDocs.parent` at
+query time, only for documents that match every token, and is remembered per
+parent. An ancestor without a row, or a loop, gives no boost. Parent/drive
+scope walks `SearchDocs.parent` / `drive`, falling back to the resource when it
+has no searchable text.
 
 Filters: AND of exact property-value pairs, served from the existing
 `PropValSub` index (same `{property}-{value}-{subject}` collections already
