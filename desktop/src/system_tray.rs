@@ -133,7 +133,7 @@ pub fn setup(
   #[cfg(not(target_os = "macos"))]
   let tray = TrayIconBuilder::new().icon(app.default_window_icon().unwrap().clone());
 
-  tray
+  let tray = tray
     .tooltip(name)
     .menu(&menu)
     .on_menu_event(move |app, event| match event.id.as_ref() {
@@ -165,6 +165,140 @@ pub fn setup(
       _ => {}
     })
     .build(app)?;
+  #[cfg(target_os = "macos")]
+  tray.with_inner_tray_icon(|tray| {
+    if let Some(item) = tray.ns_status_item() {
+      show_menu_over_full_screen_apps(item);
+    }
+  })?;
+  #[cfg(not(target_os = "macos"))]
+  let _ = tray;
 
   Ok(())
+}
+
+/// Lets the tray menu open over another app's full-screen window.
+///
+/// macOS 27 puts the menu of an app with a Dock icon on the desktop. Someone who
+/// looks at a full-screen app then sees nothing happen. How the menu is opened
+/// makes no difference. Dropping the Dock icon meanwhile does help, but that
+/// throws our own full-screen window back to the desktop. So the menu becomes a
+/// child of a panel that is on every Space, and goes where the panel is. Main
+/// thread only.
+#[cfg(target_os = "macos")]
+fn show_menu_over_full_screen_apps(
+  item: tauri_nspanel::objc2::rc::Retained<objc2_app_kit::NSStatusItem>,
+) {
+  use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSBackingStoreType, NSColor, NSEvent,
+    NSEventMask, NSPanel, NSPopUpMenuWindowLevel, NSWindowCollectionBehavior, NSWindowOrderingMode,
+    NSWindowStyleMask, NSWorkspace,
+  };
+  use std::{cell::Cell, ptr::NonNull};
+  use tauri_nspanel::{
+    objc2::{MainThreadMarker, MainThreadOnly},
+    objc2_foundation::{
+      NSArray, NSDefaultRunLoopMode, NSPoint, NSRect, NSRunLoop, NSRunLoopCommonModes, NSSize,
+      NSTimer,
+    },
+  };
+
+  let Some(main_thread) = MainThreadMarker::new() else {
+    return;
+  };
+  // Invisible, and never takes focus or clicks.
+  let panel = NSPanel::initWithContentRect_styleMask_backing_defer(
+    NSPanel::alloc(main_thread),
+    NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1.0, 1.0)),
+    NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+    NSBackingStoreType::Buffered,
+    false,
+  );
+  panel.setCollectionBehavior(
+    NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::FullScreenAuxiliary,
+  );
+  // A child window gets the level of its parent.
+  panel.setLevel(NSPopUpMenuWindowLevel);
+  panel.setOpaque(false);
+  panel.setBackgroundColor(Some(&NSColor::clearColor()));
+  panel.setHasShadow(false);
+  panel.setIgnoresMouseEvents(true);
+  panel.setHidesOnDeactivate(false);
+
+  let before_click = block2::RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
+    let pass_on = event.as_ptr();
+    // SAFETY: AppKit passes a live event for the duration of this call.
+    let clicked = unsafe { event.as_ref() }.window(main_thread);
+    let icon = item.button(main_thread).and_then(|button| button.window());
+    let Some(icon) = icon.filter(|icon| clicked.as_ref() == Some(icon)) else {
+      return pass_on;
+    };
+    let app = NSApplication::sharedApplication(main_thread);
+    // Not `isActive`, which can be true while the launcher floats over another app.
+    let in_front = NSWorkspace::sharedWorkspace()
+      .frontmostApplication()
+      .is_some_and(|app| app.processIdentifier() == std::process::id() as i32);
+    // The menu already shows in both cases.
+    if in_front || app.activationPolicy() != NSApplicationActivationPolicy::Regular {
+      return pass_on;
+    }
+
+    panel.setFrameOrigin(icon.frame().origin);
+    panel.orderFrontRegardless();
+
+    // AppKit has no event for a new menu window, so look for it while the menu
+    // opens. The common modes include the one of an open menu.
+    let menu_panel = panel.clone();
+    let looks_left = Cell::new(20);
+    let adopt = block2::RcBlock::new(move |timer: NonNull<NSTimer>| {
+      for window in NSApplication::sharedApplication(main_thread).windows() {
+        if window.level() == NSPopUpMenuWindowLevel
+          && window.isVisible()
+          && window.parentWindow().is_none()
+          && window.windowNumber() != menu_panel.windowNumber()
+        {
+          // SAFETY: both windows are alive, and the menu window is no ancestor
+          // of the panel. `clean_up` takes it out again.
+          unsafe { menu_panel.addChildWindow_ordered(&window, NSWindowOrderingMode::Above) };
+        }
+      }
+      looks_left.set(looks_left.get() - 1);
+      if looks_left.get() == 0 {
+        // SAFETY: the timer is alive while it fires.
+        unsafe { timer.as_ref() }.invalidate();
+      }
+    });
+    // SAFETY: the timer fires on the main thread, where it is added.
+    let timer = unsafe { NSTimer::timerWithTimeInterval_repeats_block(0.01, true, &adopt) };
+    // SAFETY: the mode is a constant of AppKit.
+    unsafe { NSRunLoop::mainRunLoop().addTimer_forMode(&timer, NSRunLoopCommonModes) };
+
+    // An open menu keeps the run loop in another mode, so this waits until the
+    // menu is closed. It also runs when no menu opened.
+    let menu_panel = panel.clone();
+    let clean_up = block2::RcBlock::new(move || {
+      timer.invalidate();
+      // AppKit can use a menu window again for another menu.
+      for window in menu_panel.childWindows().iter().flatten() {
+        menu_panel.removeChildWindow(&window);
+      }
+      menu_panel.orderOut(None);
+    });
+    // SAFETY: the block runs on this thread.
+    unsafe {
+      NSRunLoop::mainRunLoop()
+        .performInModes_block(&NSArray::from_slice(&[NSDefaultRunLoopMode]), &clean_up);
+    }
+    pass_on
+  });
+  // SAFETY: the block returns the event it got. AppKit calls it on the main
+  // thread, before the click reaches the icon.
+  let monitor = unsafe {
+    NSEvent::addLocalMonitorForEventsMatchingMask_handler(
+      NSEventMask::LeftMouseDown | NSEventMask::RightMouseDown,
+      &before_click,
+    )
+  };
+  // It stays for as long as the app runs.
+  std::mem::forget(monitor);
 }
