@@ -128,6 +128,17 @@ const childrenOf = (store: Store, parent: string) =>
     .setIncludeNested(parent === DRIVE)
     .buildAndFetch();
 
+/** Until a read waits for the database, and hears when that turns out new. */
+const waitsForDatabase = (store: Store) =>
+  vi.waitFor(
+    () =>
+      expect(
+        (store as unknown as { clientDbNewWaiters: Set<unknown> })
+          .clientDbNewWaiters.size,
+      ).toBeGreaterThan(0),
+    10_000,
+  );
+
 /** Lets everything that is not waiting for the database run. */
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
@@ -193,7 +204,7 @@ describe('a query on a first visit', () => {
   it('releases a query that already waits when the database turns out new', async () => {
     const { store, requests } = await setup({ isNew: false });
     const pending = childrenOf(store, DRIVE);
-    await settle();
+    await waitsForDatabase(store);
     expect(requests).toHaveLength(0);
 
     store.setClientDbIsNew(true);
@@ -258,7 +269,7 @@ describe('a read on a first visit', () => {
   it('is released when the database turns out new', async () => {
     const { store } = await setup({ isNew: false });
     const pending = store.getResource(CHILD);
-    await settle();
+    await waitsForDatabase(store);
     store.setClientDbIsNew(true);
 
     expect((await pending).get(NAME)).toBe('Server');
