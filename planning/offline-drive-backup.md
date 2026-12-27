@@ -48,11 +48,38 @@ Cloud Vault or server is needed for either.
 Browsing older versions in the backup, phones and browsers, a readable export
 (see closed PR #1279), backups to S3 or another remote store.
 
+## Decided while building
+
+- The app takes a hosted drive one way (`replicate::take_drive_from_host`): a
+  backup never pushes to the host. The private drive comes first, because its
+  list of drives may be older on this device.
+- A pass runs a minute after start and then every 15 minutes, while the app is
+  open. It runs from the webview, which knows each drive's host.
+- The restore list shows when a drive last changed in the folder. The folder
+  does not record passes that wrote nothing.
+- When the folder is an older copy, this device drops its own lane row and
+  counts the deletions stored only in a lost checkpoint as not stored
+  (`distrust_vault`). Without that they came back.
+- A file that has only a web address, or only a `chunks` list, has no `blob`.
+  Chunks are backed up here; a file with neither is reported as missing. The
+  Cloud Vault still cannot back up chunked files. That needs its own fix.
+
+## Known limits
+
+- Damage to a file object on the disk is noticed at restore, not by a pass:
+  a pass checks only that the object is there with the right size.
+- A merge with a host never applies its deletions, so something deleted
+  there by another device can stay in the backup.
+- One file up to 4 GB and one drive's history up to 1 GB. A file is held in
+  memory while it is sealed.
+
 ## Progress
 
-- [ ] Core: manifest, backup pass, prune, restore, tests
-- [ ] Fetch missing drives and file bytes
-- [ ] Desktop commands and automatic passes
-- [ ] Settings UI, translations
-- [ ] Check in the real desktop app, screenshots
-- [ ] Docs, CHANGELOG, TESTING_COVERAGE
+- [x] Core: manifest, backup pass, prune, restore, tests
+- [x] Fetch missing drives and file bytes
+- [x] Desktop commands and automatic passes
+- [x] Settings UI, translations
+- [x] Check in the real desktop app on Linux, screenshots
+- [x] Docs, CHANGELOG, TESTING_COVERAGE
+- [ ] Check on macOS and Windows, with a real external disk
+- [ ] Cloud Vault: back up files stored in chunks

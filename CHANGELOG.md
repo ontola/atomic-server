@@ -7,6 +7,9 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Desktop app: **Settings > Backup folder** keeps an encrypted copy of all your drives, with their files, in a folder you choose, such as an external disk. It updates by itself and writes only what changed. On a new computer you restore from that folder with only your secret: no account or server needed. See the [docs](docs/src/app/backup-folder.md).
+- `atomic_lib`: `host::folder_backup` (feature `ws`) makes and restores that backup. `FilesystemVaultStore` writes an object in one step, so a disk that is unplugged halfway leaves no damaged one.
+
 ## [v0.42.6] - 2026-12-26
 
 - **Sync & devices** has much less text, and offers Cloud Server once, with what it adds and the price. See the [browser changelog](browser/CHANGELOG.md).

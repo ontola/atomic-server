@@ -4,6 +4,8 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop app: **Settings > Backup folder** keeps an encrypted copy of your drives in a folder you choose and says per drive when it was last backed up and what is missing. **Restore from a folder** brings them back, also on a new computer.
+
 ## [v0.42.6] - 2026-12-26
 
 - **Sync & devices** has much less text. A drive that is not on Cloud Server gets one clear offer on the page, with what it adds and the price. Each device says only whether it is connected and when it last synced. The line at the top is gone, unless the drive has no backup. Node IDs moved to **Developer**.
