@@ -1,5 +1,8 @@
 import type { StoreDatabase } from './client-db.native.js';
+import { chunkHashes, fetchFileBlobs, fileBlobHashes } from './file-bytes.js';
 import { blobHashHex, isBlobSubject } from './subject.js';
+import { BLOB, CHUNKS } from './urls.js';
+import { bytesToHex, hexToBytes } from './value.js';
 
 /** One drive inventory entry: a subject and its version vector (peer id →
  *  counter), as the server's `RBSR_ITEMS` answer lists them. */
@@ -11,8 +14,9 @@ export type LocalDriveCopyGaps = {
   /** Subjects held here not at all, at an older version, or without their
    *  history. */
   behind: string[];
-  /** Attachments (BLAKE3 hashes) the resources point at that are not here. */
-  missingBlobs: Uint8Array[];
+  /** Attachments the resources point at that are not (completely) here, by the
+   *  BLAKE3 hash of the whole. */
+  missingFiles: Map<string, Attachment>;
 };
 
 /** How {@link completeLocalDriveCopy} downloads what is missing. Each only has
@@ -25,19 +29,23 @@ export type LocalDriveCopyFetchers = {
 const NOT_PORTABLE =
   'An attachment is not stored as a portable blob. Keep the server connected.';
 
-function attachmentHash(jsonAd: string): string | undefined {
-  const blob = JSON.parse(jsonAd)['https://atomicdata.dev/properties/blob'];
+/** The File values that name its bytes. */
+type Attachment = { blob: string; chunks: unknown };
+
+function attachmentOf(jsonAd: string): Attachment | undefined {
+  const file = JSON.parse(jsonAd);
+  const blob = file[BLOB];
   if (blob === undefined || blob === null) return;
   if (typeof blob !== 'string' || !isBlobSubject(blob))
     throw new Error(NOT_PORTABLE);
   const hash = blobHashHex(blob);
   if (!hash || !/^[0-9a-f]{64}$/i.test(hash)) throw new Error(NOT_PORTABLE);
 
-  return hash.toLowerCase();
+  return { blob, chunks: file[CHUNKS] };
 }
 
-/** The local rows an upload or a refusal must preserve. The document's
- * version vector covers the file reference, never its bytes. */
+/** The blobs an upload or a refusal must preserve: of a file in chunks, those.
+ * The document's version vector covers the file reference, never its bytes. */
 export async function localAttachmentHashes(
   db: StoreDatabase,
   subjects: string[],
@@ -58,14 +66,14 @@ export async function localAttachmentHashes(
         throw new Error(
           'The local copy is incomplete. Your pending changes are still queued.',
         );
-      const hash = attachmentHash(jsonAd);
-      if (hash) hashes.add(hash);
+      const file = attachmentOf(jsonAd);
+      if (!file) continue;
+      const blobs = await fileBlobHashes(db, file.blob, file.chunks);
+      for (const hash of blobs) hashes.add(hash);
     }
   }
 
-  return [...hashes].map(hash =>
-    Uint8Array.from(hash.match(/../g)!, part => parseInt(part, 16)),
-  );
+  return [...hashes].map(hexToBytes);
 }
 
 /** Compare this device's copy against the server's inventory of `drive`.
@@ -81,8 +89,7 @@ async function inspectLocalDriveCopy(
     throw new Error('The server did not provide a complete drive inventory.');
   await db.flush();
   const local = await db.getVersionVectorsForDrive(drive);
-  const gaps: LocalDriveCopyGaps = { behind: [], missingBlobs: [] };
-  const seenBlobs = new Set<string>();
+  const gaps: LocalDriveCopyGaps = { behind: [], missingFiles: new Map() };
 
   for (const item of remote) {
     if (
@@ -111,30 +118,22 @@ async function inspectLocalDriveCopy(
       continue;
     }
 
-    const hashHex = attachmentHash(jsonAd);
-    if (!hashHex) continue;
-    const hash = Uint8Array.from(hashHex.match(/../g)!, part =>
-      parseInt(part, 16),
-    );
-    const bytes = await db.getBlob(hash);
+    const file = attachmentOf(jsonAd);
+    if (!file) continue;
 
-    if (!bytes) {
-      if (!seenBlobs.has(hashHex.toLowerCase())) {
-        seenBlobs.add(hashHex.toLowerCase());
-        gaps.missingBlobs.push(hash);
+    for (const hash of await fileBlobHashes(db, file.blob, file.chunks)) {
+      const bytes = await db.getBlob(hexToBytes(hash));
+
+      if (!bytes) {
+        gaps.missingFiles.set(blobHashHex(file.blob)!.toLowerCase(), file);
+        break;
       }
 
-      continue;
+      if (bytesToHex(await db.blake3Hash(bytes)) !== hash)
+        throw new Error(
+          'An attachment could not be verified. Keep the server connected.',
+        );
     }
-
-    const actual = await db.blake3Hash(bytes);
-    if (
-      actual.length !== hash.length ||
-      actual.some((byte, index) => byte !== hash[index])
-    )
-      throw new Error(
-        'An attachment could not be verified. Keep the server connected.',
-      );
   }
 
   return gaps;
@@ -146,9 +145,9 @@ function failOnGaps(gaps: LocalDriveCopyGaps): void {
       `This device could not download ${gaps.behind.length} item(s) of this drive from the server, so it cannot keep the drive on its own yet. Check the connection and try again.`,
     );
 
-  if (gaps.missingBlobs.length > 0)
+  if (gaps.missingFiles.size > 0)
     throw new Error(
-      `This device could not download ${gaps.missingBlobs.length} file(s) of this drive from the server, so it cannot keep the drive on its own yet. Check the connection and try again. If it keeps failing, the server no longer has those files: remove or upload them again.`,
+      `This device could not download ${gaps.missingFiles.size} file(s) of this drive from the server, so it cannot keep the drive on its own yet. Check the connection and try again. If it keeps failing, the server no longer has those files: remove or upload them again.`,
     );
 }
 
@@ -174,8 +173,14 @@ export async function completeLocalDriveCopy(
   }
 
   // After the resources: a pulled file resource names its blob only now.
-  if (gaps.behind.length === 0 && gaps.missingBlobs.length > 0) {
-    await fetchers.blobs(gaps.missingBlobs);
+  if (gaps.behind.length === 0 && gaps.missingFiles.size > 0) {
+    const files = [...gaps.missingFiles];
+    const inChunks = files.filter(([, file]) => chunkHashes(file.chunks));
+    const whole = files.filter(([, file]) => !chunkHashes(file.chunks));
+    if (whole.length > 0)
+      await fetchers.blobs(whole.map(([hash]) => hexToBytes(hash)));
+    for (const [, { blob, chunks }] of inChunks)
+      await fetchFileBlobs(db, blob, chunks, fetchers.blobs);
     gaps = await inspectLocalDriveCopy(db, drive, remote);
   }
 

@@ -11,6 +11,7 @@ mod common;
 
 mod blob_gc;
 mod blob_sync;
+mod chunked_file_sync;
 mod commit_pacing;
 mod conversations;
 mod drive_audiences;

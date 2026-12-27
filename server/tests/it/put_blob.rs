@@ -96,6 +96,55 @@ async fn put_blob_rejects_unreferenced_hash() -> AtomicResult<()> {
     Ok(())
 }
 
+/// A chunk of a file is admitted like a whole file: when a resource here lists
+/// it, and only with the bytes of that hash.
+#[tokio::test]
+async fn put_blob_takes_the_chunks_a_file_lists() -> AtomicResult<()> {
+    let port = start_server("put_blob");
+    wait_for_server(port).await;
+    let server_url = format!("http://localhost:{}", port);
+    let client = Client::new(&server_url).await?;
+    let agent = client.new_agent("Alice").await?;
+    let drive = client.new_public_drive(&agent, "Blob Drive").await?;
+
+    let chunks: [&[u8]; 3] = [b"the first chunk", b"the second", b"and the last"];
+    let hash = |bytes: &[u8]| blake3::hash(bytes).to_hex().to_string();
+    let put = |hash: String, body: Vec<u8>| {
+        let url = format!("{server_url}/blob/{hash}");
+        async move {
+            let sent = reqwest::Client::new().put(url).body(body).send().await;
+            sent.unwrap().status().as_u16()
+        }
+    };
+    assert_eq!(put(hash(chunks[1]), chunks[1].to_vec()).await, 401);
+
+    let mut resource = client.new_resource(&drive)?;
+    resource
+        .set_string(urls::NAME.into(), "a large file", client.store())
+        .await?;
+    // One in the older spelling, which clients still send.
+    let refs = [
+        format!("did:ad:blob:{}", hash(chunks[0])),
+        format!("atomic:blob:{}", hash(chunks[1])),
+        format!("atomic:blob:{}", hash(chunks[2])),
+    ];
+    resource.set_unsafe(
+        urls::CHUNKS.into(),
+        Value::ResourceArray(refs.map(|r| r.into()).to_vec()),
+    )?;
+    resource.save_remote(client.store()).await?;
+
+    for chunk in chunks {
+        assert_eq!(put(hash(chunk), chunk.to_vec()).await, 204);
+    }
+    let wrong = put(hash(chunks[0]), b"other bytes".to_vec()).await;
+    assert!(wrong >= 400, "bytes with another hash: {wrong}");
+    let unlisted = b"not a chunk of any file".to_vec();
+    assert_eq!(put(hash(&unlisted), unlisted).await, 401);
+
+    Ok(())
+}
+
 fn urlencoding_encode(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for b in s.bytes() {

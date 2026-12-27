@@ -57,3 +57,69 @@ export async function localFileBytes(
 
   return bytesToHex(await db.blake3Hash(bytes)) === whole ? bytes : undefined;
 }
+
+/** The blobs of a File that a copy of it needs: its chunks when it is stored
+ *  in those, and otherwise the whole. A backup can bring a file in chunks back
+ *  as one blob; when that is here, it is the whole. */
+export async function fileBlobHashes(
+  db: Pick<StoreDatabase, 'getBlob'>,
+  blob: unknown,
+  chunks: unknown,
+): Promise<string[]> {
+  const whole = hashOf(blob);
+  if (!whole) return [];
+
+  const parts = chunkHashes(chunks);
+  if (!parts || (await db.getBlob(hexToBytes(whole)))) return [whole];
+
+  return [...new Set(parts)];
+}
+
+/** Chunks of one file that are fetched together. */
+const CHUNKS_AT_ONCE = 8;
+
+/**
+ * Fetch the bytes of a File that are not on this device. A file in chunks is
+ * fetched chunk by chunk, a few at a time, so only those are in memory. When
+ * that brings nothing the other side may have it as one blob, so that is tried
+ * once instead of waiting for every other chunk. Resolves to whether all of it
+ * is here.
+ */
+export async function fetchFileBlobs(
+  db: Pick<StoreDatabase, 'getBlob'>,
+  blob: unknown,
+  chunks: unknown,
+  fetch: (hashes: Uint8Array[]) => Promise<void>,
+): Promise<boolean> {
+  const has = async (hash: string) => !!(await db.getBlob(hexToBytes(hash)));
+
+  const deliver = async (hashes: string[]) => {
+    if (hashes.length === 0) return true;
+    await fetch(hashes.map(hexToBytes));
+
+    for (const hash of hashes) if (await has(hash)) return true;
+
+    return false;
+  };
+
+  const hashes = await fileBlobHashes(db, blob, chunks);
+  let missing: string[] = [];
+  let complete = true;
+
+  for (const [i, hash] of hashes.entries()) {
+    if (!(await has(hash))) missing.push(hash);
+
+    if (missing.length < CHUNKS_AT_ONCE && i < hashes.length - 1) continue;
+
+    if (!(await deliver(missing))) {
+      const whole = hashOf(blob)!;
+
+      return hashes[0] !== whole && (await deliver([whole]));
+    }
+
+    for (const asked of missing) complete &&= await has(asked);
+    missing = [];
+  }
+
+  return complete;
+}

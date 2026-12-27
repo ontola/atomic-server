@@ -920,6 +920,24 @@ impl Resource {
         Subject::from_raw(&value.to_string(), None).blob_hash()
     }
 
+    /// Hashes of the blobs this File's bytes are cut into, in order. Empty
+    /// when it is not in chunks. The desktop app's virtual drive stores a large
+    /// file like that, and then nothing is stored under [`Self::blob_hash`],
+    /// which is that of the whole.
+    ///
+    /// Also empty when an entry is no blob reference: the bytes cannot be put
+    /// together from such a list.
+    pub fn chunk_hashes(&self) -> Vec<[u8; 32]> {
+        match self.propvals.get(urls::CHUNKS) {
+            Some(Value::ResourceArray(chunks)) => chunks
+                .iter()
+                .map(|chunk| Subject::from_raw(&chunk.to_string(), None).blob_hash())
+                .collect::<Option<_>>()
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Get a value by property URL
     pub fn get(&self, property_url: &str) -> AtomicResult<&Value> {
         Ok(self.propvals.get(property_url).ok_or(format!(

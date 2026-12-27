@@ -1,6 +1,9 @@
 //! Drive-scoped peer ingress for the browser's local node. Transport authentication
 //! is mandatory; cache ingest must never be used for untrusted peer frames.
-use super::{engine, protocol};
+use super::{
+    engine, protocol,
+    wanted_blobs::{self, Arrived},
+};
 use crate::{
     agents::ForAgent, errors::AtomicResult, loro::AtomicLoroDoc, Db, Resource, Storelike, Subject,
 };
@@ -12,6 +15,8 @@ pub struct BrowserPeerSession {
     agent: ForAgent,
     closed: bool,
     pending_blobs: std::collections::HashSet<[u8; 32]>,
+    /// The File whose bytes this peer last asked for.
+    last_file: Option<String>,
 }
 
 #[derive(Default, serde::Serialize)]
@@ -43,7 +48,48 @@ impl BrowserPeerSession {
             agent: ForAgent::Public,
             closed: false,
             pending_blobs: Default::default(),
+            last_file: None,
         })
+    }
+
+    /// These requests go to this peer, so it may answer them.
+    fn expect_blobs(&mut self, requests: &[Vec<u8>]) {
+        self.pending_blobs.extend(
+            requests
+                .iter()
+                .filter(|frame| frame.first() == Some(&protocol::tag::BLOB_REQUEST))
+                .filter_map(|frame| protocol::decode_blob_request(&frame[1..])),
+        );
+    }
+
+    /// Whether [file] holds the bytes of [hash], as a whole or as a chunk, and
+    /// the peer may read it.
+    async fn readable_with(&self, db: &Db, file: &Resource, hash: &[u8; 32]) -> bool {
+        (file.blob_hash().as_ref() == Some(hash) || file.chunk_hashes().contains(hash))
+            && crate::hierarchy::check_read(db, file, &self.agent)
+                .await
+                .is_ok()
+    }
+
+    /// Whether the peer may have the blob [hash]: only as the bytes, or some
+    /// of the bytes, of a File in this drive that it may read.
+    async fn may_send(&mut self, db: &Db, hash: &[u8; 32]) -> AtomicResult<bool> {
+        // The chunks of one file are asked for one after another.
+        if let Some(file) = &self.last_file {
+            if let Ok(file) = db.get_resource(&file.as_str().into()).await {
+                if self.in_drive(db, &file) && self.readable_with(db, &file, hash).await {
+                    return Ok(true);
+                }
+            }
+        }
+        for subject in engine::collect_drive_subjects(db, &self.drive.as_str().into()).await {
+            let file = db.get_resource(&subject.as_str().into()).await?;
+            if self.readable_with(db, &file, hash).await {
+                self.last_file = Some(subject);
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn in_drive(&self, db: &Db, resource: &Resource) -> bool {
@@ -195,28 +241,14 @@ impl BrowserPeerSession {
                     out.frames = engine::handle_frame(frame, db, &mut self.agent).await;
                     // A mesh neighbor may have the graph before the blob.
                     // Ask every authorized edge again while bytes are missing.
-                    let mut requested = 0;
-                    for subject in
-                        engine::collect_drive_subjects(db, &self.drive.as_str().into()).await
-                    {
-                        let resource = db.get_resource(&subject.as_str().into()).await?;
-                        if crate::hierarchy::check_read(db, &resource, &self.agent)
-                            .await
-                            .is_err()
-                        {
-                            continue;
-                        }
-                        if let Some(hash) = resource.blob_hash() {
-                            if !db.has_blob(&hash).await? {
-                                self.pending_blobs.insert(hash);
-                                out.frames.push(protocol::encode_blob_request(&hash));
-                                requested += 1;
-                                if requested >= 32 {
-                                    break;
-                                }
-                            }
-                        }
+                    let asked = |f: &Vec<u8>| f.first() == Some(&protocol::tag::BLOB_REQUEST);
+                    if !out.frames.iter().any(asked) {
+                        let requests =
+                            wanted_blobs::request_missing_files(db, &self.drive, Some(&self.agent))
+                                .await;
+                        out.frames.extend(requests);
                     }
+                    self.expect_blobs(&out.frames);
                 }
             }
             protocol::tag::SYNC_PUSH => {
@@ -254,12 +286,8 @@ impl BrowserPeerSession {
                 let (_, requests) = engine::import_sync_push(&push, db, &self.agent, false)
                     .await
                     .map_err(|e| e.to_string())?;
-                for request in requests {
-                    if let Some(hash) = protocol::decode_blob_request(&request[1..]) {
-                        self.pending_blobs.insert(hash);
-                        out.frames.push(request);
-                    }
-                }
+                self.expect_blobs(&requests);
+                out.frames.extend(requests);
                 out.changed = push
                     .entries
                     .iter()
@@ -334,21 +362,7 @@ impl BrowserPeerSession {
             }
             protocol::tag::BLOB_REQUEST => {
                 let hash = protocol::decode_blob_request(payload).ok_or("Invalid blob request")?;
-                let subjects =
-                    engine::collect_drive_subjects(db, &self.drive.as_str().into()).await;
-                let mut permitted = false;
-                for subject in subjects {
-                    let resource = db.get_resource(&subject.as_str().into()).await?;
-                    if resource.blob_hash() == Some(hash)
-                        && crate::hierarchy::check_read(db, &resource, &self.agent)
-                            .await
-                            .is_ok()
-                    {
-                        permitted = true;
-                        break;
-                    }
-                }
-                if !permitted {
+                if !self.may_send(db, &hash).await? {
                     return Err("Blob is not readable in this drive".into());
                 }
                 // A partial replica may not have the bytes yet. The requester
@@ -375,8 +389,16 @@ impl BrowserPeerSession {
                 if !db.sync_policy().admit_drive_write(&self.drive) {
                     return Err("Drive not admitted for sync".into());
                 }
-                db.take_pending_blob_request(&response.hash);
-                db.put_blob(&response.hash, &response.bytes).await?;
+                match wanted_blobs::blob_arrived(db, &response.hash, &response.bytes).await {
+                    Arrived::Stored(requests) => {
+                        self.expect_blobs(&requests);
+                        out.frames = requests;
+                    }
+                    Arrived::Failed(error) => return Err(error),
+                    // This edge was asked, but so long ago that the node forgot.
+                    Arrived::NotAsked => db.put_blob(&response.hash, &response.bytes).await?,
+                    Arrived::Known | Arrived::Corrupt | Arrived::NotAdmitted(_) => {}
+                }
             }
             protocol::tag::EPHEMERAL => {
                 let message = protocol::decode_ephemeral(payload).ok_or("Invalid EPHEMERAL")?;
@@ -823,5 +845,78 @@ mod tests {
         assert!(first.handle(&db, &frame).await.unwrap().frames.is_empty());
         assert!(second.handle(&db, &frame).await.unwrap().frames.is_empty());
         assert_eq!(db.get_blob(&hash).await.unwrap().unwrap(), bytes);
+    }
+
+    /// A File in `drive` that is stored in these chunks. They are not put here.
+    async fn file_in_chunks(db: &Db, drive: &str, chunks: &[Vec<u8>]) {
+        use crate::{identifiers::blob_subject, urls, Value};
+        let blob = |bytes: &[u8]| blob_subject(blake3::hash(bytes).to_hex().as_str());
+        let refs = chunks.iter().map(|chunk| blob(chunk).into()).collect();
+        let props = vec![
+            (urls::BLOB, Value::AtomicUrl(blob(&chunks.concat()).into())),
+            (urls::CHUNKS, Value::ResourceArray(refs)),
+        ];
+        db.create_resource(urls::FILE, drive, "large", Some(props))
+            .await
+            .unwrap();
+    }
+
+    fn requested(frames: &[Vec<u8>]) -> Vec<[u8; 32]> {
+        frames
+            .iter()
+            .filter(|frame| frame[0] == protocol::tag::BLOB_REQUEST)
+            .map(|frame| protocol::decode_blob_request(&frame[1..]).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_file_in_chunks_is_asked_for_and_given_chunk_by_chunk() {
+        let (db, agent, drive, mut session) = fixture().await;
+        authenticate(&db, &agent, &mut session).await;
+        let chunks: Vec<Vec<u8>> = (0..9u8).map(|n| vec![n; 10]).collect();
+        file_in_chunks(&db, &drive, &chunks).await;
+        let of = |hash: &[u8; 32]| {
+            let is = |chunk: &&Vec<u8>| blake3::hash(chunk).as_bytes() == hash;
+            chunks.iter().find(is).unwrap()
+        };
+
+        let sync = protocol::encode_sync_probe(&drive, "");
+        let mut asked = requested(&session.handle(&db, &sync).await.unwrap().frames);
+        let mut answers = 0;
+        while let Some(hash) = asked.pop() {
+            let answer = protocol::encode_blob_response(&hash, of(&hash));
+            let more = session.handle(&db, &answer).await.unwrap();
+            asked.extend(requested(&more.frames));
+            answers += 1;
+        }
+        assert_eq!(answers, 9);
+
+        for chunk in &chunks {
+            let hash = *blake3::hash(chunk).as_bytes();
+            let request = protocol::encode_blob_request(&hash);
+            let answer = session.handle(&db, &request).await.unwrap().frames;
+            assert_eq!(answer, [protocol::encode_blob_response(&hash, chunk)]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_chunk_of_a_file_in_another_drive_is_refused() {
+        let (db, agent, drive, mut session) = fixture().await;
+        authenticate(&db, &agent, &mut session).await;
+        let other = db.create_drive("Other").await.unwrap();
+        let (mine, theirs) = (b"in this drive".to_vec(), b"in another".to_vec());
+        file_in_chunks(&db, &drive, std::slice::from_ref(&mine)).await;
+        file_in_chunks(&db, &other, std::slice::from_ref(&theirs)).await;
+        let mut request = Vec::new();
+        for bytes in [&mine, &theirs] {
+            let hash = *blake3::hash(bytes).as_bytes();
+            db.put_blob(&hash, bytes).await.unwrap();
+            request.push(protocol::encode_blob_request(&hash));
+        }
+        assert_eq!(
+            session.handle(&db, &request[0]).await.unwrap().frames.len(),
+            1
+        );
+        assert!(session.handle(&db, &request[1]).await.is_err());
     }
 }

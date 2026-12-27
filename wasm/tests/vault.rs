@@ -482,14 +482,18 @@ async fn the_chunks_of_a_file_cross_as_a_map() {
         db.put_resource(&row).await.expect("seed the drive");
     }
 
-    assert_eq!(db.vault_file_hashes(drive).await, [&whole[..], &chunk[..]]);
     let files = js_sys::Map::from(db.vault_file_chunks(drive).await.expect("read"));
-    assert_eq!(files.size(), 1);
-    let found: Vec<_> = js_sys::Array::from(&files.get(&JsValue::from_str(&whole)))
-        .iter()
-        .filter_map(|hash| hash.as_string())
-        .collect();
-    assert_eq!(found, [chunk, other]);
+    assert_eq!(files.size(), 2);
+    let chunks_of = |file: &str| -> Vec<_> {
+        let chunks = files.get(&JsValue::from_str(file));
+        assert!(js_sys::Array::is_array(&chunks));
+        js_sys::Array::from(&chunks)
+            .iter()
+            .filter_map(|hash| hash.as_string())
+            .collect()
+    };
+    assert_eq!(chunks_of(&chunk), Vec::<String>::new());
+    assert_eq!(chunks_of(&whole), [chunk, other]);
 }
 
 /// One sealed object as JS hands it to `vaultImport`.

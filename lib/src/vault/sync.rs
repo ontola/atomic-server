@@ -3393,12 +3393,6 @@ pub async fn drive_file_chunks(store: &Db, drive: &Subject) -> FileChunks {
     files
 }
 
-/// The hashes of [`drive_file_chunks`]: one per distinct file, however it is
-/// stored.
-pub async fn drive_file_hashes(store: &Db, drive: &Subject) -> Vec<String> {
-    drive_file_chunks(store, drive).await.into_keys().collect()
-}
-
 /// The blobs a backup of `drive` has to store: the chunks of a file that is in
 /// chunks here, and otherwise the whole.
 ///
@@ -3406,23 +3400,39 @@ pub async fn drive_file_hashes(store: &Db, drive: &Subject) -> Vec<String> {
 /// has no bytes either, next to the chunks that are here. So the entries
 /// without bytes are exactly the files that cannot be backed up.
 pub async fn blobs_to_back_up(store: &Db, drive: &Subject) -> AtomicResult<Vec<String>> {
+    let files = drive_file_chunks(store, drive).await;
+    let blobs = blobs_to_store(store, &files, |_| false).await?;
+    Ok(blobs.into_iter().collect())
+}
+
+/// See [`blobs_to_back_up`]. What the backup already has counts as here, and
+/// a file it has as a whole needs nothing else.
+pub(crate) async fn blobs_to_store(
+    store: &Db,
+    files: &FileChunks,
+    is_stored: impl Fn(&str) -> bool,
+) -> AtomicResult<BTreeSet<String>> {
     let mut blobs = BTreeSet::new();
-    for (whole, chunks) in drive_file_chunks(store, drive).await {
+    for (whole, chunks) in files {
+        if is_stored(whole) {
+            blobs.insert(whole.clone());
+            continue;
+        }
         let mut here = BTreeSet::new();
-        for chunk in &chunks {
-            if has_blob_hex(store, chunk).await? {
+        for chunk in chunks {
+            if is_stored(chunk) || has_blob_hex(store, chunk).await? {
                 here.insert(chunk.clone());
             }
         }
         if chunks.is_empty() || here.len() < chunks.len() {
-            if has_blob_hex(store, &whole).await? {
+            if has_blob_hex(store, whole).await? {
                 here.clear();
             }
-            here.insert(whole);
+            here.insert(whole.clone());
         }
         blobs.extend(here);
     }
-    Ok(blobs.into_iter().collect())
+    Ok(blobs)
 }
 
 async fn has_blob_hex(store: &Db, hash_hex: &str) -> AtomicResult<bool> {
@@ -3455,6 +3465,17 @@ impl MissingFiles {
             }
         }
         Ok(Self(missing))
+    }
+
+    /// Those among `files` of which `has` does not know all bytes.
+    #[cfg(feature = "ws")]
+    pub(crate) fn without(mut files: FileChunks, has: impl Fn(&str) -> bool) -> Self {
+        files.retain(|whole, chunks| {
+            let in_chunks = !chunks.is_empty();
+            chunks.retain(|chunk| !has(chunk));
+            !has(whole) && !(in_chunks && chunks.is_empty())
+        });
+        Self(files)
     }
 
     pub fn len(&self) -> usize {
@@ -3493,6 +3514,25 @@ impl MissingFiles {
         });
         complete
     }
+
+    /// [`Self::arrived`], which also keeps `wanted` equal to the blobs of all
+    /// files that are still missing.
+    pub(crate) fn take(&mut self, blob: &str, wanted: &mut HashSet<String>) -> Vec<String> {
+        let had_chunks = self.0.get(blob).is_some_and(|absent| !absent.is_empty());
+        let complete = self.arrived(blob);
+        if had_chunks || complete.iter().any(|file| file != blob) {
+            *wanted = self.blobs_of(self.files());
+        } else {
+            wanted.remove(blob);
+        }
+        complete
+    }
+
+    /// The chunks of `file` that are not here yet. `None` once it is complete.
+    #[cfg(feature = "ws")]
+    pub(crate) fn chunks_of(&self, file: &str) -> Option<&BTreeSet<String>> {
+        self.0.get(file)
+    }
 }
 
 /// A file the drive refers to, and which blobs hold its bytes.
@@ -3501,8 +3541,8 @@ pub(crate) struct DriveFile {
     pub name: String,
     /// Hash of all its bytes.
     pub whole: Option<String>,
-    /// The blobs its bytes are cut into, in order. Such a file is not stored
-    /// under `whole`, so these are what a backup needs.
+    /// The blobs its bytes are cut into, in order. Such a file is normally not
+    /// stored under `whole`.
     pub chunks: Vec<String>,
     /// Whether the resource says that its bytes are blobs. A file from before
     /// that, or one that only links to an address elsewhere, does not.
@@ -3510,14 +3550,19 @@ pub(crate) struct DriveFile {
 }
 
 impl DriveFile {
-    /// The blobs a copy of this file needs. None when nothing says which.
+    /// Every blob that can hold bytes of this file: the whole and the chunks.
+    /// None when nothing says which.
     #[cfg(feature = "ws")]
-    pub fn blobs(&self) -> &[String] {
-        if self.chunks.is_empty() {
-            self.whole.as_slice()
-        } else {
-            &self.chunks
-        }
+    pub fn blobs(&self) -> impl Iterator<Item = &String> {
+        self.whole.iter().chain(&self.chunks)
+    }
+
+    /// Whether the blobs that `has` knows make up all of it: the whole, or
+    /// every chunk.
+    #[cfg(feature = "ws")]
+    pub fn is_held(&self, has: impl Fn(&str) -> bool) -> bool {
+        self.whole.as_deref().is_some_and(&has)
+            || (!self.chunks.is_empty() && self.chunks.iter().all(|chunk| has(chunk)))
     }
 }
 
@@ -3550,18 +3595,7 @@ pub(crate) async fn drive_files(store: &Db, drive: &Subject) -> Vec<DriveFile> {
             .ok()
             .map(|id| id.to_string().to_ascii_lowercase())
             .filter(|id| blake3::Hash::from_hex(id).is_ok());
-        let chunks: Vec<String> = match resource.get(crate::urls::CHUNKS) {
-            Ok(crate::Value::ResourceArray(chunks)) => chunks
-                .iter()
-                .filter_map(|chunk| {
-                    let hash = Subject::from(chunk.to_string().as_str())
-                        .blob_hash_hex()?
-                        .to_ascii_lowercase();
-                    blake3::Hash::from_hex(&hash).is_ok().then_some(hash)
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
+        let chunks = resource.chunk_hashes().iter().map(hex::encode).collect();
         files.push(DriveFile {
             name: resource
                 .get(crate::urls::NAME)
@@ -3712,8 +3746,7 @@ pub async fn import_vault_blobs(
         };
         match outcome {
             BlobGroupOutcome::Restored(hash) => {
-                summary.blobs_restored += missing.arrived(&hash).len();
-                wanted = missing.blobs_of(missing.files());
+                summary.blobs_restored += missing.take(&hash, &mut wanted).len();
             }
             BlobGroupOutcome::Unreferenced(_) => {}
             BlobGroupOutcome::Unreadable => summary.blobs_unreadable += 1,

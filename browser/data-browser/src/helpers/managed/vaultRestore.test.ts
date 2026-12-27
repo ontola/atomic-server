@@ -756,10 +756,9 @@ describe('restoreDriveToSnapshot', () => {
       vaultLane,
       vaultPullPlan: vi.fn(),
       vaultImport: vi.fn(),
-      vaultFileHashes: vi.fn(async () => {
+      vaultFileChunks: vi.fn(async () => {
         throw new Error('a snapshot restore wants the snapshot files');
       }),
-      vaultFileChunks: vi.fn(),
       vaultBlobPresent: vi.fn(async (h: string) => local.has(h)),
       vaultBlobOpen: vi.fn(),
       vaultBlobChunk: vi.fn(),

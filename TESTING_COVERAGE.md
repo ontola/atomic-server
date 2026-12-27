@@ -2484,14 +2484,15 @@ Release is fetched again, and nothing tests that refetch.
 - Rust, `lib/src/host/folder_backup_tests.rs`, real databases and a real folder:
   two drives with nested resources, a file and a chunked file restored with only
   the folder and the secret; an unchanged pass writes nothing; the size of a
-  delta; deletions, also after the folder went back to an older copy; an emptied
+  delta; a chunked file that is here only as a whole, one that goes from a whole
+  to chunks with an edit, and the same bytes in both forms; deletions, also after the folder went back to an older copy; an emptied
   folder; an interrupted write; a wrong secret; pruning; missing bytes; a folder
   that is gone; two devices on one folder; the Cloud Vault's own lane state;
   the list of drives when the app made one at sign-in; a pass that fails before
   the first drive, kept over a restart; a drive that is too large, prepared again
   only after a change; a manifest from a newer version, never overwritten.
 - `server/tests/it/folder_backup.rs`: a hosted drive is brought to the device
-  with its file bytes before it is sealed, and what happens without its server.
+  with its file bytes before it is sealed, chunk by chunk or as a whole, and what happens without its server.
 - `desktop/src/folder_backup.rs`: which folders are refused.
 - Vitest: `FolderBackupSettings.test.tsx` and `folderBackup.test.ts`, with the
   desktop commands stubbed.
@@ -3429,6 +3430,22 @@ with the counts a person reads, `vaultRestore.test.ts` the snapshot,
 `browser/lib/src/file-bytes.test.ts` and `useFileObjectUrl.test.tsx`. Not
 covered: a real browser with a real vault, and a mounted virtual drive.
 
+Such a file also syncs. `server/tests/it/chunked_file_sync.rs` runs two real
+servers: a push and an edit that sends one chunk, a file on the host that is
+opened from there and pushed from there, bytes that were missing at the first
+merge and follow at a level one, a sender that only has the whole, and a sender
+that answers like an older version. `sync/iroh_e2e.rs`:
+`e2e_a_file_in_chunks_arrives_with_its_bytes` (first exchange and live link) and
+`e2e_a_level_sync_asks_for_bytes_that_did_not_arrive`. The unit tests of
+`sync/wanted_blobs.rs` cover how many chunks are asked for at once, when requests
+lapse, the fallback to the whole, what is refused, and the round over files that
+are still missing. `sync/browser_peer.rs`: a peer gets a chunk of a File it may
+read and nothing else. `PUT /blob/<chunk>`: `admission_tests` in
+`server/src/handlers/blob.rs` and `server/tests/it/put_blob.rs`. Browser:
+`file-bytes.test.ts`, `local-drive-copy.test.ts`, `drive-routing.test.ts` (upload,
+also after a 429) and `websockets.test.ts`. Not covered: two real apps, a server
+with S3 storage, and a transfer that lasts longer than five minutes.
+
 A restore in the browser: `helpers/managed/vaultRestoreJoin.test.ts` has several
 callers join one restore of a drive (one import, progress for all, one session
 that ends, a failure), says once that documents are incomplete, and fetches
@@ -3929,10 +3946,11 @@ failure checks also pass. Actual staging phone restore latency remains unmeasure
 
 ## Replication completion and CI tool installation
 
-`lib/src/sync/replicate.rs` has five scripted WebSocket peer tests covering
+`lib/src/sync/replicate.rs` has scripted WebSocket peer tests covering
 resource-only completion without the idle timeout, acknowledgement of every
 chunk, unrelated-drive acknowledgements, an independently mismatching hash,
-trailing blob requests and asynchronous storage errors, and the fallback for
+trailing blob requests and asynchronous storage errors, a blob that an older
+server asked for and did not get, and the fallback for
 peers without keepalive support. They exercise the real Rust WebSocket client
 and snapshot/chunk encoding with an isolated in-memory source; the peer scripts
 simulate replies and do not validate authentication or remote import policy.

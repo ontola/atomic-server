@@ -2110,12 +2110,10 @@ export class ClientDbWorker {
     });
   }
 
-  /** Hashes of the files this drive's File resources reference. */
-  vaultFileHashes(driveSubject: string): Promise<string[]> {
-    return this.call('vaultFileHashes', { driveSubject });
-  }
-
-  /** Those of them that are stored in chunks, with the hashes of the chunks. */
+  /**
+   * Every file this drive references, by its hash, with the hashes of the
+   * chunks it is cut into. None for a file that is one blob.
+   */
   vaultFileChunks(driveSubject: string): Promise<Map<string, string[]>> {
     return this.call('vaultFileChunks', { driveSubject });
   }
