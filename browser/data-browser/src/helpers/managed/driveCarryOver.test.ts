@@ -29,7 +29,9 @@ const BLOB = 'https://atomicdata.dev/properties/blob';
  * whose bytes are `file`. `vaultExport` seals the drive's subject, and
  * `vaultImport` records what it received, so a round trip is visible.
  */
-function fakeDb(options: { sealedSize?: number; file?: Uint8Array } = {}) {
+function fakeDb(
+  options: { sealedSize?: number; file?: Uint8Array; chunks?: string[] } = {},
+) {
   const blobs = new Map<string, Uint8Array>();
 
   if (options.file) blobs.set(hashHex, options.file);
@@ -87,7 +89,11 @@ function fakeDb(options: { sealedSize?: number; file?: Uint8Array } = {}) {
       subjects.map(subject => ({
         jsonAd: JSON.stringify(
           subject.endsWith('/file')
-            ? { '@id': subject, [BLOB]: `did:ad:blob:${hashHex}` }
+            ? {
+                '@id': subject,
+                [BLOB]: `did:ad:blob:${options.chunks ? 'ff'.repeat(32) : hashHex}`,
+                'https://atomicdata.dev/properties/chunks': options.chunks,
+              }
             : { '@id': subject },
         ),
       })),
@@ -151,6 +157,20 @@ describe('staging unhosted drives before the switch', () => {
     expect(record?.drives[0].blobs).toEqual([
       { hash: expect.any(Uint8Array), data: file },
     ]);
+  });
+
+  it('takes the chunks of a file that is stored in those', async () => {
+    const file = new Uint8Array([1, 2, 3]);
+    const db = fakeDb({ file, chunks: [`atomic:blob:${hashHex}`] });
+
+    await stageDriveCarryOver(fakeStore(guest, db), {
+      from: guest,
+      to: account,
+      drives: ['did:ad:home'],
+    });
+
+    const [staged] = (await readDriveCarryOver())!.drives;
+    expect(staged.blobs.map(blob => blob.data)).toEqual([file]);
   });
 
   it('refuses without the old identity database attached', async () => {

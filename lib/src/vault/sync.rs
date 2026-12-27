@@ -45,7 +45,7 @@ use crate::sync::engine::{parents_in_drive, Chain};
 use crate::Subject;
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{btree_map::Entry, BTreeMap, BTreeSet, HashSet};
 use tokio::sync::OwnedMutexGuard;
 
 /// A resource's Loro oplog version vector, as peer-id string → counter.
@@ -1169,6 +1169,22 @@ fn cheap_version_vector(store: &Db, subject: &str) -> Option<VersionVectorMap> {
         .flatten()?;
     let vv = AtomicLoroDoc::vv_map_from_snapshot(&snapshot).ok()?;
     Some(vv.into_iter().collect())
+}
+
+/// Which version of what a whole export of `drive` would hold, for telling
+/// whether it changed. `None` for a resource that cannot be read cheaply.
+#[cfg(feature = "ws")]
+pub(crate) async fn drive_versions(
+    store: &Db,
+    drive: &Subject,
+) -> BTreeMap<String, Option<VersionVectorMap>> {
+    let mut subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
+    subjects.extend(drive_agent_subjects(store, drive).await);
+    let versions = subjects.into_iter().map(|subject| {
+        let version = cheap_version_vector(store, &subject);
+        (subject, version)
+    });
+    versions.collect()
 }
 
 /// One resource's contribution to this pass.
@@ -3279,9 +3295,9 @@ pub async fn read_verified_blob(store: &Db, hash_hex: &str) -> AtomicResult<Opti
 /// Outcome of uploading a drive's files.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BlobBackupSummary {
-    /// Distinct files written this pass.
+    /// Distinct blobs (a file, or a chunk of one) written this pass.
     pub blobs_uploaded: usize,
-    /// Distinct files already in this vault, not written again.
+    /// Distinct blobs already in this vault, not written again.
     pub blobs_already_stored: usize,
     /// Referenced files whose bytes this device does not have (or that do not
     /// match their hash). They cannot be backed up from here.
@@ -3295,6 +3311,7 @@ pub struct BlobBackupSummary {
 /// Outcome of restoring a drive's files.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BlobRestoreSummary {
+    /// Files, not chunks, like the other counts here.
     pub blobs_restored: usize,
     /// Already in the local blob store, nothing to fetch.
     pub blobs_present: usize,
@@ -3322,6 +3339,7 @@ pub enum BlobGroupOutcome {
 /// in the blob store. `wanted` holds plain BLAKE3 hashes (lower-case hex), the
 /// `File.internalId` values: the match is made by computing the hash of the
 /// decrypted bytes, since the vault id says nothing about it.
+/// For a file in chunks these are the hashes of its chunks ([`MissingFiles`]).
 pub async fn restore_blob_group(
     store: &Db,
     key: &DriveVaultKey,
@@ -3340,20 +3358,141 @@ pub async fn restore_blob_group(
     Ok(BlobGroupOutcome::Restored(plain))
 }
 
-/// Distinct `File.internalId` hashes (lower-case hex BLAKE3) referenced by
-/// File resources under `drive`, and the packages of the plugin Releases its
-/// Installations pin.
+/// Files by the hash of all their bytes (lower-case hex BLAKE3), each with the
+/// blobs it is cut into. None: the whole is one blob.
 ///
-/// A file stored in chunks (the desktop app's virtual drive) is listed by the
-/// hash of the whole, which no store holds. [`drive_files`] tells its chunks.
+/// A file in chunks (the desktop app's virtual drive) is normally stored
+/// nowhere under its own hash, so a vault holds its chunks, each as a file of
+/// its own. It can also be here or in a vault as one blob, and everything that
+/// reads a file in chunks takes that too.
+pub type FileChunks = BTreeMap<String, BTreeSet<String>>;
+
+/// The files that File resources under `drive` name by `internalId`, and the
+/// packages of the plugin Releases its Installations pin.
+pub async fn drive_file_chunks(store: &Db, drive: &Subject) -> FileChunks {
+    let mut files = FileChunks::new();
+    for file in drive_files(store, drive).await {
+        let (true, Some(whole)) = (file.in_blobs, file.whole) else {
+            continue;
+        };
+        match files.entry(whole) {
+            Entry::Vacant(new) => {
+                new.insert(file.chunks.into_iter().collect());
+            }
+            // The same bytes in two resources. One without chunks can only be
+            // read from the whole.
+            Entry::Occupied(mut known) => {
+                if known.get().is_empty() || file.chunks.is_empty() {
+                    known.get_mut().clear();
+                } else {
+                    known.get_mut().extend(file.chunks);
+                }
+            }
+        }
+    }
+    files
+}
+
+/// The hashes of [`drive_file_chunks`]: one per distinct file, however it is
+/// stored.
 pub async fn drive_file_hashes(store: &Db, drive: &Subject) -> Vec<String> {
-    let hashes: BTreeSet<String> = drive_files(store, drive)
-        .await
-        .into_iter()
-        .filter(|file| file.in_blobs)
-        .filter_map(|file| file.whole)
-        .collect();
-    hashes.into_iter().collect()
+    drive_file_chunks(store, drive).await.into_keys().collect()
+}
+
+/// The blobs a backup of `drive` has to store: the chunks of a file that is in
+/// chunks here, and otherwise the whole.
+///
+/// A file that is not completely here is listed by its own hash, which then
+/// has no bytes either, next to the chunks that are here. So the entries
+/// without bytes are exactly the files that cannot be backed up.
+pub async fn blobs_to_back_up(store: &Db, drive: &Subject) -> AtomicResult<Vec<String>> {
+    let mut blobs = BTreeSet::new();
+    for (whole, chunks) in drive_file_chunks(store, drive).await {
+        let mut here = BTreeSet::new();
+        for chunk in &chunks {
+            if has_blob_hex(store, chunk).await? {
+                here.insert(chunk.clone());
+            }
+        }
+        if chunks.is_empty() || here.len() < chunks.len() {
+            if has_blob_hex(store, &whole).await? {
+                here.clear();
+            }
+            here.insert(whole);
+        }
+        blobs.extend(here);
+    }
+    Ok(blobs.into_iter().collect())
+}
+
+async fn has_blob_hex(store: &Db, hash_hex: &str) -> AtomicResult<bool> {
+    let hash = blake3::Hash::from_hex(hash_hex).map_err(|e| e.to_string())?;
+    store.has_blob(hash.as_bytes()).await
+}
+
+/// The files of a drive whose bytes are not all on this device, each with the
+/// chunks that are not.
+#[derive(Debug, Default)]
+pub struct MissingFiles(FileChunks);
+
+impl MissingFiles {
+    /// Those among `files`.
+    pub async fn among(store: &Db, files: FileChunks) -> AtomicResult<Self> {
+        let mut missing = FileChunks::new();
+        for (whole, chunks) in files {
+            if has_blob_hex(store, &whole).await? {
+                continue;
+            }
+            let in_chunks = !chunks.is_empty();
+            let mut absent = BTreeSet::new();
+            for chunk in chunks {
+                if !has_blob_hex(store, &chunk).await? {
+                    absent.insert(chunk);
+                }
+            }
+            if !in_chunks || !absent.is_empty() {
+                missing.insert(whole, absent);
+            }
+        }
+        Ok(Self(missing))
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    /// The hashes of the files.
+    pub fn files(&self) -> impl Iterator<Item = &String> {
+        self.0.keys()
+    }
+
+    /// Every blob that helps to complete one of `files`: the whole, or a chunk.
+    pub fn blobs_of<'a>(&self, files: impl IntoIterator<Item = &'a String>) -> HashSet<String> {
+        let mut blobs = HashSet::new();
+        for file in files {
+            blobs.extend(self.0.get(file).into_iter().flatten().cloned());
+            blobs.insert(file.clone());
+        }
+        blobs
+    }
+
+    /// This blob is here now. Returns the files that it completes, which are
+    /// no longer missing.
+    pub fn arrived(&mut self, blob: &str) -> Vec<String> {
+        let mut complete = Vec::new();
+        self.0.retain(|file, chunks| {
+            let done = file == blob || (chunks.remove(blob) && chunks.is_empty());
+            if done {
+                complete.push(file.clone());
+            }
+            !done
+        });
+        complete
+    }
 }
 
 /// A file the drive refers to, and which blobs hold its bytes.
@@ -3474,9 +3613,10 @@ impl Claims {
 }
 
 /// Upload the sealed bytes of every File in `drive` that this vault does not
-/// hold yet.
+/// hold yet. Each chunk of a file in chunks goes as a file of its own, so an
+/// edit uploads only the chunks it changed.
 ///
-/// Each distinct file is written once, however many File resources point at
+/// Each distinct blob is written once, however many File resources point at
 /// it: the id is the keyed hash of its bytes, so identical files collapse to
 /// one object set. Existing objects are found by listing, so a second pass or
 /// a second device never re-uploads.
@@ -3488,7 +3628,7 @@ pub async fn export_vault_blobs(
     vault: &dyn VaultObjectStore,
 ) -> AtomicResult<BlobBackupSummary> {
     let mut summary = BlobBackupSummary::default();
-    for hash_hex in drive_file_hashes(store, drive).await {
+    for hash_hex in blobs_to_back_up(store, drive).await? {
         let Some(bytes) = read_verified_blob(store, &hash_hex).await? else {
             summary.blobs_missing += 1;
             continue;
@@ -3519,8 +3659,9 @@ pub async fn export_vault_blobs(
 /// Fetch the bytes of every File in `drive` that this store lacks.
 ///
 /// Run after the resources are restored. Stored files are opened, reassembled
-/// per keyed id and matched to File resources by their plain BLAKE3 hash; a
-/// file is stored only when it hashes to the `File.internalId` that names it.
+/// per keyed id and matched to File resources by their plain BLAKE3 hash; one is
+/// stored only when it hashes to the `File.internalId` that names it, or to one
+/// of a File's `chunks`.
 pub async fn import_vault_blobs(
     store: &Db,
     drive: &Subject,
@@ -3529,15 +3670,11 @@ pub async fn import_vault_blobs(
     vault: &dyn VaultObjectStore,
 ) -> AtomicResult<BlobRestoreSummary> {
     let mut summary = BlobRestoreSummary::default();
-    let mut wanted = HashSet::new();
-    for hash_hex in drive_file_hashes(store, drive).await {
-        let hash = blake3::Hash::from_hex(&hash_hex).map_err(|e| e.to_string())?;
-        if store.has_blob(hash.as_bytes()).await? {
-            summary.blobs_present += 1;
-        } else {
-            wanted.insert(hash_hex);
-        }
-    }
+    let files = drive_file_chunks(store, drive).await;
+    let total = files.len();
+    let mut missing = MissingFiles::among(store, files).await?;
+    summary.blobs_present = total - missing.len();
+    let mut wanted = missing.blobs_of(missing.files());
 
     // Listing is sorted, so one file's chunks are adjacent and in order.
     let mut groups: Vec<(String, Vec<(u32, String)>)> = Vec::new();
@@ -3575,16 +3712,17 @@ pub async fn import_vault_blobs(
         };
         match outcome {
             BlobGroupOutcome::Restored(hash) => {
-                wanted.remove(&hash);
-                summary.blobs_restored += 1;
+                summary.blobs_restored += missing.arrived(&hash).len();
+                wanted = missing.blobs_of(missing.files());
             }
             BlobGroupOutcome::Unreferenced(_) => {}
             BlobGroupOutcome::Unreadable => summary.blobs_unreadable += 1,
         }
     }
     // A file that failed to open is one wanted file we know about; do not
-    // count it twice.
-    summary.blobs_missing = wanted.len().saturating_sub(summary.blobs_unreadable);
+    // count it twice. Several can be chunks of one file.
+    summary.blobs_unreadable = summary.blobs_unreadable.min(missing.len());
+    summary.blobs_missing = missing.len() - summary.blobs_unreadable;
     Ok(summary)
 }
 
@@ -6485,6 +6623,46 @@ mod tests {
         Subject::from_raw(&file, store.get_base_domain().as_deref())
     }
 
+    /// Make `file` hold these chunks, as the virtual drive stores a large file:
+    /// the whole is named by its hash and stored nowhere.
+    async fn cut_file(store: &Db, file: &Subject, chunks: &[&[u8]]) {
+        use crate::{identifiers::blob_subject, urls, values::SubResource, Value};
+        let whole = blake3::hash(&chunks.concat()).to_hex().to_string();
+        let mut refs = Vec::new();
+        for chunk in chunks {
+            let hash = blake3::hash(chunk);
+            store.put_blob(hash.as_bytes(), chunk).await.unwrap();
+            refs.push(SubResource::from(blob_subject(&hash.to_hex())));
+        }
+        let mut resource = store.get_resource(file).await.unwrap();
+        for (property, value) in [
+            (urls::INTERNAL_ID, Value::String(whole.clone())),
+            (urls::BLOB, Value::AtomicUrl(blob_subject(&whole).into())),
+            (urls::CHUNKS, Value::ResourceArray(refs)),
+            (urls::DOWNLOAD_URL, Value::String("/download".into())),
+        ] {
+            resource.set_unsafe(property.into(), value).unwrap();
+        }
+        resource.save_locally(store).await.unwrap();
+    }
+
+    async fn add_cut_file(store: &Db, drive: &str, name: &str, chunks: &[&[u8]]) -> Subject {
+        let file = store
+            .create_resource(crate::urls::FILE, drive, name, None)
+            .await
+            .unwrap();
+        let file = Subject::from_raw(&file, store.get_base_domain().as_deref());
+        cut_file(store, &file, chunks).await;
+        file
+    }
+
+    async fn has(store: &Db, bytes: &[u8]) -> bool {
+        store
+            .has_blob(blake3::hash(bytes).as_bytes())
+            .await
+            .unwrap()
+    }
+
     fn blob_keys(vault: &MemoryVaultStore) -> Vec<String> {
         vault.list(&blob_prefix(PSEUDONYM)).unwrap()
     }
@@ -6796,5 +6974,124 @@ mod tests {
                 .unwrap(),
             b"identical bytes"
         );
+    }
+
+    /// A file the virtual drive stored in chunks: each chunk is a file of its
+    /// own in the vault, and an edit sends only the chunks it changed.
+    #[tokio::test]
+    async fn a_file_in_chunks_is_backed_up_by_chunk_and_restored() {
+        let source = Db::init_temp("vault_blob_cut").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let file = add_cut_file(&source, &drive, "film.mov", &[b"one", b"two", b"three"]).await;
+        add_file(&source, &drive, "small.txt", b"one blob").await;
+        let (key, vault) = (key(), MemoryVaultStore::new());
+
+        let up = export_blobs(&source, &drive_subject, &key, &vault).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_missing), (4, 0));
+        cut_file(&source, &file, &[b"one", b"2", b"three"]).await;
+        let up = export_blobs(&source, &drive_subject, &key, &vault).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_already_stored), (1, 3));
+        assert_eq!(up.bytes_uploaded as usize, 1 + BLOB_SEAL_OVERHEAD);
+
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let target = Db::init_temp("vault_blob_cut_restored").await.unwrap();
+        restore(&target, &key, &vault).await;
+        let done = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!(
+            done,
+            BlobRestoreSummary {
+                blobs_restored: 2,
+                ..Default::default()
+            },
+            "two files, however many chunks"
+        );
+        for chunk in [b"one".as_slice(), b"2", b"three", b"one blob"] {
+            assert!(has(&target, chunk).await);
+        }
+        assert!(!has(&target, b"two").await, "of the version before");
+        let again = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!((again.blobs_present, again.blobs_missing), (2, 0));
+    }
+
+    /// One file is reported once, whichever and however many chunks lack. The
+    /// chunks that are here still go: another device may have the others.
+    #[tokio::test]
+    async fn a_file_that_lacks_chunks_is_one_missing_file() {
+        let source = Db::init_temp("vault_blob_cut_gap").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        add_cut_file(&source, &drive, "a", &[b"a1", b"shared", b"a3", b"a4"]).await;
+        add_cut_file(&source, &drive, "b", &[b"b1", b"shared"]).await;
+        for gone in [b"a3", b"a4"] {
+            let hash = blake3::hash(gone);
+            source
+                .kv
+                .remove(crate::db::trees::Tree::Blobs, hash.as_bytes())
+                .unwrap();
+        }
+        let (key, vault) = (key(), MemoryVaultStore::new());
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+        let up = export_blobs(&source, &drive_subject, &key, &vault).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_missing), (3, 1));
+
+        let target = Db::init_temp("vault_blob_cut_gap_dst").await.unwrap();
+        restore(&target, &key, &vault).await;
+        let done = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!((done.blobs_restored, done.blobs_missing), (1, 1));
+
+        // Three damaged chunks are two files that cannot be read.
+        for chunk in [b"a1".as_slice(), b"shared", b"b1"] {
+            let object = blob_object_key(PSEUDONYM, &blob_id_hex(&key, chunk), 0);
+            vault.put(&object, b"damaged").unwrap();
+        }
+        let target = Db::init_temp("vault_blob_cut_bad_dst").await.unwrap();
+        restore(&target, &key, &vault).await;
+        let done = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!(
+            (
+                done.blobs_restored,
+                done.blobs_missing,
+                done.blobs_unreadable
+            ),
+            (0, 0, 2)
+        );
+    }
+
+    /// A vault can hold a file in chunks as one blob, from before it was cut
+    /// or from a device that has it that way. That is just as good.
+    #[tokio::test]
+    async fn a_file_in_chunks_also_comes_back_as_a_whole() {
+        let source = Db::init_temp("vault_blob_cut_whole").await.unwrap();
+        let (_, drive) = source.setup("alice").await.unwrap();
+        let drive_subject = Subject::from_raw(&drive, source.get_base_domain().as_deref());
+        let file = add_file(&source, &drive, "film.mov", b"onetwo").await;
+        let (key, vault) = (key(), MemoryVaultStore::new());
+        export_blobs(&source, &drive_subject, &key, &vault).await;
+        cut_file(&source, &file, &[b"one", b"two"]).await;
+        backup(&source, &drive_subject, &key, &vault, DEVICE)
+            .await
+            .unwrap();
+
+        let target = Db::init_temp("vault_blob_cut_whole_dst").await.unwrap();
+        restore(&target, &key, &vault).await;
+        let done = import_blobs(&target, &drive_subject, &key, &vault).await;
+        assert_eq!((done.blobs_restored, done.blobs_missing), (1, 0));
+        assert!(has(&target, b"onetwo").await);
+
+        // And from there it can be backed up again.
+        let empty = MemoryVaultStore::new();
+        let up = export_blobs(&target, &drive_subject, &key, &empty).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_missing), (1, 0));
+
+        // The same bytes in a resource without chunks: that one needs the
+        // whole, also when another resource has it in chunks.
+        add_file(&source, &drive, "copy.mov", b"onetwo").await;
+        let up = export_blobs(&source, &drive_subject, &key, &empty).await;
+        assert_eq!((up.blobs_uploaded, up.blobs_already_stored), (0, 1));
     }
 }

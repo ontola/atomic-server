@@ -19419,3 +19419,23 @@ msgstr "See and take back what you let this app read and change"
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
 msgstr "You can take this back later: choose “What it can read and change” in the menu of the app."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+msgstr "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> These drives could not be restored:"
+msgstr "<0/> These drives could not be restored:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made by a newer version of Atomic. Update this app to restore it."
+msgstr "This backup was made by a newer version of Atomic. Update this app to restore it."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+msgstr "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
+msgstr "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."

@@ -730,7 +730,7 @@ export function useVaultBackup({
       driveSubject &&
       local &&
       !isFetchingVaultFiles(driveSubject, agentSubject ?? undefined)
-        ? (await missingDriveFiles(db, driveSubject)).length
+        ? (await missingDriveFiles(db, driveSubject)).size
         : 0;
 
     if (activeScope.current === scope) setMissingFiles({ scope, count });

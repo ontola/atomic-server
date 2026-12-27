@@ -43,6 +43,7 @@ export const classes = {
 };
 
 export const BLOB = 'https://atomicdata.dev/properties/blob';
+export const CHUNKS = 'https://atomicdata.dev/properties/chunks';
 export const INTERNAL_ID = 'https://atomicdata.dev/properties/internalId';
 export const GENESIS = 'https://atomicdata.dev/properties/genesis';
 

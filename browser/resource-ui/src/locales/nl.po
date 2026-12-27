@@ -19419,3 +19419,23 @@ msgstr "Bekijk wat je deze app laat lezen en wijzigen, en trek het weer in"
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
 msgstr "Je kunt dit later weer intrekken: kies “Wat de app kan lezen en wijzigen” in het menu van de app."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+msgstr "Een nieuwere versie van Atomic heeft de back-up van deze drive gemaakt. Werk deze app bij om ermee verder te gaan."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> These drives could not be restored:"
+msgstr "<0/> Deze drives konden niet worden teruggezet:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made by a newer version of Atomic. Update this app to restore it."
+msgstr "Deze back-up is gemaakt met een nieuwere versie van Atomic. Werk deze app bij om hem terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+msgstr "In deze map staan ook drives waarvan een nieuwere versie van Atomic de back-up heeft gemaakt. Werk deze app bij om die terug te zetten."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
+msgstr "<0/> De laatste back-up is niet gelukt. Je nieuwste wijzigingen kunnen in deze map ontbreken. Atomic blijft het proberen."

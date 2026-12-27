@@ -109,6 +109,7 @@ export * from './slot-ensure.js';
 export * from './standard-slots.js';
 export * from './task-table.js';
 export * from './subject.js';
+export { chunkHashes, localFileBytes } from './file-bytes.js';
 export * from './value.js';
 export * from './urls.js';
 export * from './local-network.js';
