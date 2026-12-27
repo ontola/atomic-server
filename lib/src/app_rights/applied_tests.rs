@@ -1490,6 +1490,13 @@ async fn an_app_does_not_move_a_page_into_its_own_data() {
         .await
         .unwrap();
     let listed = folder_in(&f, &here).await;
+    // So nothing moves from elsewhere into that either.
+    let outside = folder_in(&f, &there).await;
+    for to in [&here, &listed] {
+        let json = moved_by(&f, &f.app, &outside, to).await;
+        let refused = ingest_commit_json(&f.db, &json, &opts).await.unwrap_err();
+        assert_eq!(refused.code, error_code::UNAUTHORIZED_WRITE, "{refused}");
+    }
     for subject in [&listed, &here] {
         let json = moved_by(&f, &f.app, subject, &own).await;
         ingest_commit_json(&f.db, &json, &opts).await.unwrap();

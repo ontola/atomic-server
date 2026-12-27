@@ -247,6 +247,8 @@ export class AppCheck extends CheckedFrame {
     switch (data.type) {
       case '__atomic_check_shows':
         this.use.shows = brief(data.text, SHOWS_CHARS);
+        // It may draw after view() is done, as when it does not await that.
+        this.children ||= Number(data.children) || 0;
 
         return;
 
@@ -280,8 +282,7 @@ export class AppCheck extends CheckedFrame {
     clearTimeout(this.timer);
     // It may stop answering, as when a button takes it to another page.
     this.timer = setTimeout(() => this.finishUse(), USE_MS);
-    if (children === 0) this.finishUse();
-    else session.post({ type: '__atomic_check_use' });
+    session.post({ type: '__atomic_check_use' });
   }
 
   protected threw(message: string, stack?: string): void {

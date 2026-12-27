@@ -8,13 +8,17 @@ import {
   type Store,
 } from '@tomic/react';
 import { noServerHost } from './noServer';
-import { handOverAppKey as handOverServerAppKey } from './appKeyHandover';
-import { appDelivered, giveFirstAppKey } from './missingAppKey';
+import {
+  handOverAppKey as handOverServerAppKey,
+  hasPendingAppKey,
+  issueKeptAppKey,
+} from './appKeyHandover';
+import { appDelivered, giveFirstAppKey, resumeAppKey } from './missingAppKey';
 
 /** Device-only apps keep their key in the host; server apps retain a retryable handover. */
 export async function handOverAppKey(
   store: Store,
-  options: { drive: string; app: string; secret: string },
+  options: { drive: string; app: string; secret: string; agent?: string },
 ): Promise<void> {
   if (store.noServer) {
     await noServerHost(store).setAppAgent(
@@ -56,12 +60,12 @@ export async function finishNewApp(
     store.requireOnlineWrites ||
     !(await mayWrite(store, drive))
   ) {
-    const { secret } = await created.deliver();
+    const key = await issueKeptAppKey(store, drive, created.deliver);
 
     // The app remains usable when handing its identity to the node fails: that
     // stays encrypted here and resumes when the node is reachable.
     try {
-      await handOverAppKey(store, { drive, app, secret });
+      await handOverAppKey(store, { drive, app, ...key });
     } catch (error) {
       store.notifyError(error);
     }
@@ -163,19 +167,31 @@ export async function appAgentOf(
     // Its key may still be on its way. What went wrong with that shows below.
     await appDelivered(store, options).catch(() => undefined);
 
-    const url = new URL('/app-agent', store.getServerUrl());
-    url.searchParams.set('drive', options.drive);
-    url.searchParams.set('app', options.app);
-    const headers = await signRequest(url.href, agent, {});
-    const response = await fetch(url.href, { headers });
+    const ask = async (): Promise<{ agent?: unknown } | null> => {
+      const url = new URL('/app-agent', store.getServerUrl());
+      url.searchParams.set('drive', options.drive);
+      url.searchParams.set('app', options.app);
+      const headers = await signRequest(url.href, agent, {});
+      const response = await fetch(url.href, { headers });
 
-    if (!response.ok) {
-      throw new Error(
-        errorMessageFromResponse(await response.text(), response.status),
-      );
-    }
+      if (!response.ok) {
+        throw new Error(
+          errorMessageFromResponse(await response.text(), response.status),
+        );
+      }
 
-    info = (await response.json()) as { agent?: unknown } | null;
+      return await response.json();
+    };
+
+    info = await ask();
+
+    // A reload held its key up: this device still has it.
+    if (
+      !info?.agent &&
+      (await hasPendingAppKey(store, options)) &&
+      (await resumeAppKey(store, options))
+    )
+      info = await ask();
   }
 
   if (typeof info?.agent !== 'string' || !info.agent) {

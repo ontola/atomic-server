@@ -38,7 +38,7 @@ const NOTHING = 'Nothing was deleted';
  * Moves what the assistant wants gone to the Trash, after one question to the
  * person that names it and counts it. No question for what this conversation
  * made, with nothing of somebody else in it. What is in the Trash already is
- * destroyed.
+ * destroyed, so that always asks: the person may have written in it since.
  *
  * Returns what a model reads about it.
  */
@@ -64,6 +64,7 @@ export async function deleteForAssistant({
   if (
     !counted.every(
       ({ target, inside, more }) =>
+        !target.inTrash &&
         [target.resource.subject, ...inside].every(each => made.has(each)) &&
         !more,
     )

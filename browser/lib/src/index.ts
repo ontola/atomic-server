@@ -318,6 +318,7 @@ export {
   setAppTables,
   updateApp,
   type AppDescription,
+  type BeforeAppGrant,
   type CreateAppOptions,
   type CreatedApp,
   type CreatedAppShell,

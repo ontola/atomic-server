@@ -539,7 +539,7 @@ async fn place_of_both(
 }
 
 /// Refuses that the agent of `apps` moves something from outside its own data
-/// to below the app itself: there it would be the app's own. A move between two
+/// into it: there it would be the app's own. A move between two
 /// places outside it, and one of its own data, is not refused here. Something
 /// new is no move, and nothing is read for a change that is none.
 ///
@@ -561,11 +561,11 @@ pub(crate) async fn refuse_moving_in(
     if same_agent(subject.as_str(), agent) {
         return Ok(());
     }
-    let to = place_among(store, apps, after, staged).await?;
+    let roots = own_roots(store, apps, drive_of).await?;
+    let to = place_among(store, &roots, after, staged).await?;
     if to == Place::Elsewhere {
         return Ok(());
     }
-    let roots = own_roots(store, apps, drive_of).await?;
     if roots.contains(&subject.pure_id()) {
         return Ok(());
     }

@@ -4,8 +4,11 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
+- You can move a drive with an app in it from your device to a server or to Cloud Server. It stopped with "The server is still missing 1 item(s)", and the drive stayed on your device only.
+- An app you just made can save right away, also when you reload the page before the server is done setting it up. Now and then such an app could not save anything, and said that the server holds no key for it.
+- The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat, except when that is in the Trash already and would be gone for good. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
 - When the assistant tries an app and Atomic refuses to save something, the assistant hears it, also when the app keeps the error to itself. It said the app worked while nothing was saved.
+- The check of an app the assistant made waits until the app has drawn its first screen. It called an app empty that was still reading its rows.
 - The check of an app the assistant made fails when most of a drawing or game board is cut off in a window that is not high, and says what to change.
 - An app keeps its style when it draws over it. White and black chess pieces looked the same in an app that did.
 - When the assistant tries an app, the form for a row has the names and buttons you see, in your language. It can also choose from a list that the app made.
@@ -51,6 +54,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - Apps: a form that an app opens (`store.ui.form`) asks before it loads something from another server, such as a linked item or a picture. In the preview of a Markdown file you chose in a form, a picture from another server shows as its address. The same goes when an app lets you choose a file (`store.ui.pickFile`), and a file on a server you did not allow shows no preview there. You can still choose it. An app also asks before it saves a file, icon or cover that is on another server, as Atomic loads those wherever it shows them.
 - The built-in Atomic Data Agent gets the date and time in your own time zone, at the end of your message instead of at the start of its instructions. AI providers can then reuse what they read before, which makes a first answer faster and cheaper. `{{timestamp}}` in your own prompts works as before.
 - A page or app that was still loading something when it got deleted no longer waits ten seconds to show that.
+- When the server does not have an attachment, you no longer get the red error "Blob not found". Pages that were loading and changes that were being saved at that moment no longer fail along with it.
 
 ## [v0.42.6] - 2026-12-26
 

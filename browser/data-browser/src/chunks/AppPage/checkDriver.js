@@ -297,7 +297,11 @@ export function driveCheck({
     await settle();
     noteStates();
     lookAtCanvases();
-    post({ type: '__atomic_check_shows', text: document.body.innerText });
+    post({
+      type: '__atomic_check_shows',
+      text: document.body.innerText,
+      children: document.getElementById('root')?.childElementCount,
+    });
     const until = performance.now() + MAX_MS;
     let next;
 
