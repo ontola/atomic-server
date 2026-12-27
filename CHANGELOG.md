@@ -7,6 +7,7 @@ See [STATUS.md](server/STATUS.md) to learn more about which features will remain
 
 ## UNRELEASED
 
+- Flutter app: the new-drive page asks servers as you, signed: a server with an owner offers itself to you instead of looking closed. One that refuses the signature is asked again without it.
 - Error reports and feedback from the atomic.place apps are now stored in the EU. Versions you installed earlier keep sending them to the United States until you update. A server you host yourself still reports nothing by default.
 - Documents have their own right-click menu; see the [browser changelog](browser/CHANGELOG.md).
 - Desktop app on macOS: a click on the menu bar icon shows its menu over a full-screen app too. The menu opened out of sight, on the desktop.

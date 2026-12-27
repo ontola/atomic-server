@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:atomic_app/atomic/atomic_auth.dart';
 import 'package:atomic_app/atomic/drive_server.dart';
 import 'package:atomic_app/atomic/new_drive_server.dart';
 import 'package:atomic_app/atomic/server_info.dart';
@@ -18,7 +20,7 @@ void main() {
         newDriveServers(
           known: () async => infos.keys.toList(),
           active: () async => active,
-          info: (server) => infos[server]!,
+          info: (server, _) => infos[server]!,
           timeout: const Duration(milliseconds: 20),
         );
 
@@ -52,6 +54,27 @@ void main() {
       expect(
           ServerInfo.fromJsonAd({ServerProps.version: '1'}).acceptsNewDrives,
           isTrue);
+    });
+
+    test('asks each server as the signed-in agent', () async {
+      final asked = <String, AtomicAgent?>{};
+      final agent = AtomicAgent.fromSecret(base64Encode(utf8.encode(
+          jsonEncode({
+        'privateKey': base64Encode(List<int>.filled(32, 7)),
+        'subject': 'atomic:agent:me',
+      }))));
+      await newDriveServers(
+        known: () async => ['https://owned.example'],
+        active: () async => null,
+        info: (server, asker) async {
+          asked[server] = asker;
+          return const ServerInfo(version: '1');
+        },
+        agentOf: () async => agent,
+        timeout: const Duration(milliseconds: 20),
+      );
+
+      expect(asked['https://owned.example']?.subject, 'atomic:agent:me');
     });
   });
 
