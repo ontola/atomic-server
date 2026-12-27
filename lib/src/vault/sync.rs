@@ -3280,6 +3280,7 @@ pub async fn drive_file_hashes(store: &Db, drive: &Subject) -> Vec<String> {
     let hashes: BTreeSet<String> = drive_files(store, drive)
         .await
         .into_iter()
+        .filter(|file| file.in_blobs)
         .filter_map(|file| file.whole)
         .collect();
     hashes.into_iter().collect()
@@ -3294,10 +3295,13 @@ pub(crate) struct DriveFile {
     /// The blobs its bytes are cut into, in order. Such a file is not stored
     /// under `whole`, so these are what a backup needs.
     pub chunks: Vec<String>,
+    /// Whether the resource says that its bytes are blobs. A file from before
+    /// that, or one that only links to an address elsewhere, does not.
+    pub in_blobs: bool,
 }
 
 impl DriveFile {
-    /// The blobs a copy of this file needs.
+    /// The blobs a copy of this file needs. None when nothing says which.
     #[cfg(feature = "ws")]
     pub fn blobs(&self) -> &[String] {
         if self.chunks.is_empty() {
@@ -3317,9 +3321,10 @@ pub(crate) async fn drive_files(store: &Db, drive: &Subject) -> Vec<DriveFile> {
         .into_values()
         .filter_map(|release| release.package)
         .map(|package| DriveFile {
-            name: String::new(),
+            name: "App".into(),
             whole: Some(package.to_ascii_lowercase()),
             chunks: Vec::new(),
+            in_blobs: true,
         })
         .collect();
     for subject_str in subjects {
@@ -3327,7 +3332,8 @@ pub(crate) async fn drive_files(store: &Db, drive: &Subject) -> Vec<DriveFile> {
         let Ok(resource) = store.get_resource(&subject).await else {
             continue;
         };
-        if resource.get(crate::urls::BLOB).is_err() {
+        let in_blobs = resource.get(crate::urls::BLOB).is_ok();
+        if !in_blobs && resource.get(crate::urls::DOWNLOAD_URL).is_err() {
             continue;
         }
         let whole = resource
@@ -3347,16 +3353,15 @@ pub(crate) async fn drive_files(store: &Db, drive: &Subject) -> Vec<DriveFile> {
                 .collect(),
             _ => Vec::new(),
         };
-        if whole.is_some() || !chunks.is_empty() {
-            files.push(DriveFile {
-                name: resource
-                    .get(crate::urls::NAME)
-                    .map(|name| name.to_string())
-                    .unwrap_or_default(),
-                whole,
-                chunks,
-            });
-        }
+        files.push(DriveFile {
+            name: resource
+                .get(crate::urls::NAME)
+                .map(|name| name.to_string())
+                .unwrap_or_default(),
+            whole,
+            chunks,
+            in_blobs,
+        });
     }
     files
 }

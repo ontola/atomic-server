@@ -48,7 +48,7 @@ use crate::vault::{
     sync::{
         blob_chunks, blob_id_hex, commit_lane_state, drive_files, export_vault_segment_split,
         import_vault_objects_into, open_blob, plan_pull, read_claims, read_lane_state,
-        read_verified_blob, seal_blob_chunk, CheckpointPolicy, Claims, SegmentKind,
+        read_verified_blob, seal_blob_chunk, CheckpointPolicy, Claims, DriveFile, SegmentKind,
         BLOB_SEAL_OVERHEAD,
     },
 };
@@ -590,13 +590,6 @@ struct CaughtUp {
     unreadable: usize,
 }
 
-#[derive(Default)]
-struct Files {
-    missing: Vec<String>,
-    /// Blobs that belong to the missing files.
-    missing_blobs: usize,
-}
-
 impl<'a> Vault<'a> {
     fn open(store: &'a Db, root: &'a Path, manifest: OpenManifest) -> AtomicResult<Self> {
         let mut known = Known::read(store, &manifest.pseudonym)?;
@@ -965,7 +958,8 @@ impl<'a> Vault<'a> {
 
     /// Write every file of the drive that the folder lacks. Bytes that are not
     /// on this device are looked for in the folder and on the drive's server.
-    async fn write_files(&mut self, host: Option<&str>) -> AtomicResult<Files> {
+    /// Says which files are still missing.
+    async fn write_files(&mut self, host: Option<&str>) -> AtomicResult<Option<Problem>> {
         let files = drive_files(self.store, &self.drive).await;
         let mut stored = self.stored_files()?;
         let mut missing = BTreeSet::new();
@@ -994,15 +988,7 @@ impl<'a> Vault<'a> {
             }
         }
         self.remember()?;
-        let names: Vec<String> = files
-            .iter()
-            .filter(|file| file.blobs().iter().any(|blob| missing.contains(blob)))
-            .map(|file| file.name.clone())
-            .collect();
-        Ok(Files {
-            missing: names,
-            missing_blobs: missing.len(),
-        })
+        Ok(missing_files(&files, &missing))
     }
 
     fn is_stored(&self, stored: &BTreeMap<String, BTreeMap<u32, u64>>, blob: &str) -> bool {
@@ -1237,10 +1223,7 @@ async fn back_up(
         report.last_backup = Some(crate::utils::now());
     }
     // And those that were added meanwhile.
-    let files = vault.write_files(None).await?;
-    if files.missing_blobs > 0 {
-        report.problems.push(files_missing(files.missing));
-    }
+    report.problems.extend(vault.write_files(None).await?);
     if caught_up.unreadable > 0 {
         report.problems.push(Problem::Unreadable {
             count: caught_up.unreadable,
@@ -1255,11 +1238,23 @@ fn is_empty_file(blob: &str) -> bool {
     blake3::Hash::from_hex(blob).is_ok_and(|hash| hash == blake3::hash(b""))
 }
 
-fn files_missing(mut names: Vec<String>) -> Problem {
+/// The files that need one of the `missing` blobs, and those that do not say
+/// which bytes they have.
+fn missing_files(files: &[DriveFile], missing: &BTreeSet<String>) -> Option<Problem> {
+    let mut names: Vec<String> = files
+        .iter()
+        .filter(|file| {
+            file.blobs().is_empty() || file.blobs().iter().any(|blob| missing.contains(blob))
+        })
+        .map(|file| file.name.clone())
+        .collect();
+    if names.is_empty() {
+        return None;
+    }
     names.sort();
     let count = names.len();
     names.truncate(NAMES_SHOWN);
-    Problem::FilesMissing { count, names }
+    Some(Problem::FilesMissing { count, names })
 }
 
 /// Bring this device's copy of `drive` up to date with its server. Sends the
@@ -1430,15 +1425,7 @@ async fn restore_drive(
     let (taken, _) = vault
         .find_in_folder(&vault.stored_files()?, &mut missing)
         .await?;
-    if !missing.is_empty() {
-        problems.push(files_missing(
-            files
-                .iter()
-                .filter(|file| file.blobs().iter().any(|blob| missing.contains(blob)))
-                .map(|file| file.name.clone())
-                .collect(),
-        ));
-    }
+    problems.extend(missing_files(&files, &missing));
     // Otherwise the next backup starts over, with everything this device has.
     if lane.is_some() && as_left {
         vault.known.seen = listing.objects;

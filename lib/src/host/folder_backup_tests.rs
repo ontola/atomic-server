@@ -661,6 +661,13 @@ async fn a_file_that_is_nowhere_is_reported() {
     file(&setup, work, "here.txt", &[b"here"]).await;
     let hash = file(&setup, work, "gone.txt", &[FILE]).await;
     file(&setup, work, "partly.mp4", &[b"one", b"two"]).await;
+    // Its bytes are only at an address, or it is from before files were blobs.
+    let link = Value::String("https://example.com/linked.pdf".into());
+    let props = Some(vec![(urls::DOWNLOAD_URL, link)]);
+    let linked = setup
+        .create_resource(urls::FILE, work, "linked.pdf", props)
+        .await
+        .unwrap();
     let forget = |hash: blake3::Hash| setup.kv.remove(Tree::Blobs, hash.as_bytes()).unwrap();
     forget(blake3::Hash::from_hex(&hash).unwrap());
     forget(blake3::hash(b"two"));
@@ -668,8 +675,10 @@ async fn a_file_that_is_nowhere_is_reported() {
     let report = setup.back_up().await.remove(1);
     assert!(!report.is_complete());
     let missing = Problem::FilesMissing {
-        count: 2,
-        names: vec!["gone.txt".into(), "partly.mp4".into()],
+        count: 3,
+        names: ["gone.txt", "linked.pdf", "partly.mp4"]
+            .map(String::from)
+            .into(),
     };
     assert_eq!(report.problems, std::slice::from_ref(&missing));
     let (_, restored) = restore_elsewhere(&setup, setup.dir.path()).await;
@@ -677,6 +686,10 @@ async fn a_file_that_is_nowhere_is_reported() {
     assert_eq!(found.unwrap().problems, [missing]);
 
     // Complete once the bytes turn up.
+    setup
+        .remove_resource(&linked.as_str().into())
+        .await
+        .unwrap();
     for bytes in [FILE, b"two"] {
         let hash = blake3::hash(bytes);
         setup.put_blob(hash.as_bytes(), bytes).await.unwrap();

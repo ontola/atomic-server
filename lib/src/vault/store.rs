@@ -152,16 +152,6 @@ impl FilesystemVaultStore {
         }
     }
 
-    /// Never makes `root` itself: where a disk was, that would fill the disk
-    /// below it.
-    #[cfg(feature = "ws")]
-    pub(crate) fn existing(root: impl Into<std::path::PathBuf>) -> Self {
-        Self {
-            root: root.into(),
-            must_exist: true,
-        }
-    }
-
     /// Reject keys that would escape the vault root. These keys come from a
     /// pack index or a server listing, neither of which a restoring client
     /// should trust with the ability to write outside the directory it was
@@ -174,6 +164,19 @@ impl FilesystemVaultStore {
             return Err(format!("refusing unsafe vault object key: {key}").into());
         }
         Ok(self.root.join(key))
+    }
+}
+
+/// What a backup folder needs on top of storing objects.
+#[cfg(feature = "ws")]
+impl FilesystemVaultStore {
+    /// Never makes `root` itself: where a disk was, that would fill the disk
+    /// below it.
+    pub(crate) fn existing(root: impl Into<std::path::PathBuf>) -> Self {
+        Self {
+            root: root.into(),
+            must_exist: true,
+        }
     }
 
     /// The size of an object and the start of its bytes. Every sealed object
@@ -229,10 +232,10 @@ impl FilesystemVaultStore {
 #[cfg(feature = "ws")]
 const FINGERPRINT_BYTES: usize = 30;
 
-#[cfg(feature = "ws")]
+#[cfg(not(target_arch = "wasm32"))]
 const UNFINISHED_PREFIX: &str = ".unfinished-";
 
-#[cfg(feature = "ws")]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn write_whole(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
