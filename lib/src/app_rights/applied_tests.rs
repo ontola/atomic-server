@@ -777,3 +777,199 @@ async fn a_named_agent_does_not_pass_on_a_deletion() {
         assert_eq!(applied.await.is_ok(), may);
     }
 }
+
+/// Another Installation under `parent`, with a key on this node.
+async fn install_under(f: &Fixture, parent: &str) -> String {
+    let mut resource = Resource::new("did:ad:placeholder".into());
+    for (property, value) in [
+        (urls::IS_A, subjects(&[urls::INSTALLATION])),
+        (urls::PARENT, Value::AtomicUrl(parent.into())),
+        (urls::NAME, Value::String("Other".into())),
+        (urls::RELEASE_PROP, Value::String("blake3:two".into())),
+        (urls::RELEASE_ID, Value::String("blake3:two".into())),
+        (urls::INSTALLATION_STATUS, Value::String("active".into())),
+        (urls::GRANTS, Value::Json(json!(["storage"]))),
+    ] {
+        resource.set_unsafe(property.into(), value).unwrap();
+    }
+    resource.save_as_genesis(&f.db).await.unwrap();
+    let installation = resource.get_subject().to_string();
+    give_key(f, &installation);
+    installation
+}
+
+fn give_key(f: &Fixture, app: &str) {
+    let agent = Agent::new(Some("Its agent")).unwrap();
+    f.db.set_app_agent(
+        &AppAgentKey::new(&f.drive, app),
+        &AppAgent::new(agent.subject.to_string(), agent.build_secret().unwrap(), 0),
+    )
+    .unwrap();
+}
+
+async fn folder_in(f: &Fixture, parent: &str) -> String {
+    f.db.create_resource(urls::FOLDER, parent, "Folder", None)
+        .await
+        .unwrap()
+}
+
+/// What holds another app is the person's as much as that app is: who may do
+/// what with it, where it is, and whether it is there.
+#[tokio::test]
+async fn a_folder_with_another_app_is_a_persons() {
+    let f = fixture("folder_other").await;
+    let folder = folder_in(&f, &f.drive).await;
+    let nested = folder_in(&f, &folder).await;
+    let other = install_under(&f, &nested).await;
+    // One that is no Installation, as the assistant makes them.
+    let holds_page = folder_in(&f, &f.drive).await;
+    let page = folder_in(&f, &holds_page).await;
+    give_key(&f, &page);
+    let elsewhere = folder_in(&f, &f.drive).await;
+    let fresh = Agent::new(Some("Another key")).unwrap();
+    let all = [&f.person, &f.app, &fresh].map(|a| a.subject.to_string());
+    let more = subjects(&all.each_ref().map(String::as_str));
+    let changes = [
+        (urls::WRITE, more.clone()),
+        (urls::READ, more.clone()),
+        (urls::APPEND, more.clone()),
+        (urls::PARENT, Value::AtomicUrl(elsewhere.as_str().into())),
+    ];
+
+    let mut let_through = Vec::new();
+    for (door, opts) in doors() {
+        for subject in [&folder, &nested, &holds_page, &page] {
+            for (property, value) in &changes {
+                let set = |r: &mut Resource| {
+                    r.set_unsafe((*property).into(), value.clone()).unwrap();
+                };
+                let json = signed_for(&f, &f.app, subject, Some(&set)).await;
+                if ingest_commit_json(&f.db, &json, &opts).await.is_ok() {
+                    let_through.push(format!("{door} {property} {subject}"));
+                }
+            }
+        }
+        for subject in [&page, &holds_page, &nested, &folder] {
+            if f.db.get_resource(&subject.as_str().into()).await.is_err() {
+                continue;
+            }
+            let json = signed_for(&f, &f.app, subject, None).await;
+            if ingest_commit_json(&f.db, &json, &opts).await.is_ok() {
+                let_through.push(format!("{door} destroy {subject}"));
+            }
+        }
+    }
+    assert!(let_through.is_empty(), "let through: {let_through:#?}");
+    let grants = Value::Json(json!(["storage", "other"]));
+    set_as(&f, &fresh, &other, urls::GRANTS, grants)
+        .await
+        .unwrap_err();
+    // Nor by state, or by inviting someone.
+    let snapshot = f.db.get_loro_snapshot_bytes(&folder).unwrap();
+    let doc = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+    doc.use_fresh_peer().unwrap();
+    doc.set_property(urls::WRITE, &more).unwrap();
+    doc.commit_with_message("elsewhere");
+    push_of(&f, &f.app, &folder, &doc.export_snapshot()).await;
+    let now = f.db.get_resource(&folder.as_str().into()).await.unwrap();
+    assert!(now.get(urls::WRITE).is_err());
+    let app = f.app.subject.to_string();
+    f.db.refuse_app_invite(&app, &folder.as_str().into())
+        .await
+        .unwrap_err();
+    f.db.refuse_app_invite(&app, &elsewhere.as_str().into())
+        .await
+        .unwrap();
+
+    // The rest of it, and a folder without an app, are as they were.
+    let name = Value::String("Renamed".into());
+    set_as(&f, &f.app, &folder, urls::NAME, name).await.unwrap();
+    set_as(&f, &f.app, &elsewhere, urls::WRITE, more.clone())
+        .await
+        .unwrap();
+    commit_as(&f, &f.app, &elsewhere, None).await.unwrap();
+    // The person does all of it.
+    let elsewhere = folder_in(&f, &f.drive).await;
+    for (property, value) in changes {
+        let value = match property {
+            urls::PARENT => Value::AtomicUrl(elsewhere.as_str().into()),
+            _ => value,
+        };
+        set_as(&f, &f.person, &folder, property, value)
+            .await
+            .unwrap();
+    }
+    commit_as(&f, &f.person, &folder, None).await.unwrap();
+}
+
+/// What an app made in its own data it also cleans up, an app included.
+#[tokio::test]
+async fn an_app_cleans_up_its_own_data_with_an_app_in_it() {
+    let f = fixture("own_data").await;
+    let folder = folder_in(&f, &f.installation).await;
+    let page = folder_in(&f, &folder).await;
+    give_key(&f, &page);
+    let other = install_under(&f, &folder).await;
+    // Next to one that is not in its data.
+    let theirs = folder_in(&f, &f.drive).await;
+    install_under(&f, &theirs).await;
+
+    let write = subjects(&[&f.app.subject.to_string()]);
+    set_as(&f, &f.app, &folder, urls::WRITE, write)
+        .await
+        .unwrap();
+    commit_as(&f, &f.app, &page, None).await.unwrap();
+    // An Installation itself stays the person's, wherever it is.
+    commit_as(&f, &f.app, &other, None).await.unwrap_err();
+    commit_as(&f, &f.app, &folder, None).await.unwrap();
+    commit_as(&f, &f.app, &theirs, None).await.unwrap_err();
+}
+
+/// An app that writes data, or cleans up its own, pays nothing for the other
+/// apps in the drive. For the rest each place is read once.
+#[tokio::test]
+async fn the_other_apps_in_a_drive_cost_an_ordinary_commit_nothing() {
+    const MORE: usize = 20;
+    let f = fixture("cost").await;
+    let shared = folder_in(&f, &f.drive).await;
+    let mut counts: Vec<[usize; 4]> = Vec::new();
+    for others in [0, MORE] {
+        for _ in 0..others {
+            let app = folder_in(&f, &shared).await;
+            give_key(&f, &app);
+        }
+        let own = folder_in(&f, &f.installation).await;
+        let elsewhere = folder_in(&f, &f.drive).await;
+        // So that reading the names of the apps is not counted.
+        f.db.apps_of_agent("did:ad:agent:nobody").unwrap();
+        let name = |r: &mut Resource| {
+            r.set_unsafe(urls::NAME.into(), Value::String(format!("{others}")))
+                .unwrap();
+        };
+        let mut reads = Vec::new();
+        for (subject, change) in [
+            (&own, Some(&name as &(dyn Fn(&mut Resource) + Sync))),
+            (&elsewhere, Some(&name)),
+            (&own, None),
+            (&elsewhere, None),
+        ] {
+            let json = signed_for(&f, &f.app, subject, change).await;
+            f.db.reset_fetch_counters();
+            ingest_commit_json(&f.db, &json, &CommitIngestOpts::peer())
+                .await
+                .unwrap();
+            reads.push(f.db.get_resource_call_count() + f.db.get_resource_shallow_call_count());
+        }
+        counts.push(reads.try_into().unwrap());
+    }
+    let [alone, among] = counts[..] else {
+        unreachable!()
+    };
+    assert_eq!(alone[..3], among[..3]);
+    // Each app, what they share (a folder and the drive), and once where
+    // the deleted resource is.
+    assert!(
+        among[3] <= alone[3] + MORE + 3,
+        "{alone:?} became {among:?}"
+    );
+}

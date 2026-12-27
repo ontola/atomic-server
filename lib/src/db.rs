@@ -4159,9 +4159,8 @@ impl Db {
         Ok(index.by_agent.get(&agent).cloned().unwrap_or_default())
     }
 
-    /// The apps to judge a change of `resource` by `agent` by: those it is the
-    /// agent of, and those in `resource` when that is a drive. Empty for a
-    /// person.
+    /// The apps that `agent` is the agent of, to judge a change of `resource`
+    /// by. Empty for a person.
     ///
     /// This node knows the agents of the apps it holds a key of. For another
     /// Installation it goes by the `pluginAgent` stored on it, unless that
@@ -4171,22 +4170,81 @@ impl Db {
         let Some(resource) = resource else {
             return Ok(apps);
         };
-        let subject = resource.get_subject().pure_id();
         let named = resource
             .get(urls::PLUGIN_AGENT)
             .is_ok_and(|named| crate::agents::same_agent(&named.to_string(), agent));
         if named
             && resource.has_class(urls::INSTALLATION)
-            && !self.app_index()?.knows(&subject)
+            && !self.app_index()?.knows(&resource.get_subject().pure_id())
             && !self.is_maker(agent, resource).await
         {
-            apps.push(subject.clone());
-        }
-        if !apps.is_empty() {
-            let index = self.app_index()?;
-            apps.extend(index.by_drive.get(&subject).into_iter().flatten().cloned());
+            apps.push(resource.get_subject().pure_id());
         }
         Ok(apps)
+    }
+
+    /// The other apps this node knows in the drives of `apps` and of
+    /// `resource`. The names come from memory; the drive of `resource` is read.
+    async fn other_apps(&self, apps: &[String], resource: &Resource) -> AtomicResult<Vec<String>> {
+        let index = self.app_index()?;
+        let mut drives = vec![resource.get_subject().pure_id()];
+        for drive in [
+            resource.get_drive(),
+            crate::hierarchy::current_drive(self, resource).await,
+        ] {
+            drives.extend(drive.map(|drive| drive.pure_id()));
+        }
+        let mut others: Vec<String> = index
+            .by_drive
+            .iter()
+            .filter(|(drive, known)| {
+                drives.contains(drive) || known.iter().any(|app| apps.contains(app))
+            })
+            .flat_map(|(_, known)| known)
+            .filter(|app| !apps.contains(app))
+            .cloned()
+            .collect();
+        others.sort_unstable();
+        others.dedup();
+        Ok(others)
+    }
+
+    /// Refuses a change by an app (`apps`, the pure ids of what `agent` is the
+    /// agent of) that only a person makes: to an app or Installation, or to who
+    /// may do what with one, where it is and whether it is there by way of what
+    /// holds it. `before` is absent for something new, `after` for a deletion.
+    ///
+    /// Which other apps there are is only asked when something is deleted or
+    /// moved, or its rights change.
+    pub async fn refuse_installed(
+        &self,
+        apps: &[String],
+        agent: &str,
+        before: Option<&Resource>,
+        after: Option<&Resource>,
+    ) -> Result<(), String> {
+        crate::app_rights::refuse_installed(self, apps, agent, before, after).await?;
+        match before {
+            Some(before) if crate::app_rights::changes_what_it_holds(before, after) => {
+                self.refuse_over_others(apps, before).await
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn refuse_over_others(&self, apps: &[String], resource: &Resource) -> Result<(), String> {
+        let others = self
+            .other_apps(apps, resource)
+            .await
+            .map_err(|e| e.to_string())?;
+        crate::app_rights::refuse_over_others(self, apps, &others, resource).await
+    }
+
+    /// Refuses what gives an app a say over what is installed by way of
+    /// `resource`: that itself, or what holds an app.
+    async fn refuse_over_apps(&self, apps: &[String], resource: &Resource) -> Result<(), String> {
+        crate::app_rights::refuse_over_installed(self, apps, resource).await?;
+        self.refuse_over_others(apps, resource).await
     }
 
     /// Whether `agent` is this node's own, or signed the genesis of
@@ -4213,7 +4271,7 @@ impl Db {
     }
 
     /// What an app may do is changed only by a person, whichever way the
-    /// commit came ([`crate::app_rights::refuse_installed`]). Nothing is read
+    /// commit came ([`Self::refuse_installed`]). Nothing is read
     /// from the store for a commit that is not signed by an app.
     ///
     /// Not asked of a copy of what another node accepted: a local cache, which
@@ -4236,9 +4294,9 @@ impl Db {
             .resource_new
             .as_ref()
             .filter(|_| commit.destroy != Some(true));
-        let Err(refusal) =
-            crate::app_rights::refuse_installed(self, &apps, commit.signer.as_str(), before, after)
-                .await
+        let Err(refusal) = self
+            .refuse_installed(&apps, commit.signer.as_str(), before, after)
+            .await
         else {
             return Ok(());
         };
@@ -4287,12 +4345,11 @@ impl Db {
         }
         let refused = match (before, after) {
             (None, None) => Ok(()),
-            (Some(before), None) => {
-                crate::app_rights::refuse_over_installed(self, &apps, before).await
-            }
+            (Some(before), None) => self.refuse_over_apps(&apps, before).await,
             (before, Some(after)) => {
                 let agent = agent.as_str();
-                crate::app_rights::refuse_installed(self, &apps, agent, before, Some(after)).await
+                self.refuse_installed(&apps, agent, before, Some(after))
+                    .await
             }
         };
         refused.map_err(AtomicError::unauthorized)
@@ -4306,7 +4363,7 @@ impl Db {
         if apps.is_empty() {
             return Ok(());
         }
-        crate::app_rights::refuse_over_installed(self, &apps, &target)
+        self.refuse_over_apps(&apps, &target)
             .await
             .map_err(AtomicError::unauthorized)
     }

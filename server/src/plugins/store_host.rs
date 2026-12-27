@@ -245,15 +245,15 @@ impl StoreApplyHost {
             return Ok(());
         };
         let agent = self.app_agent()?.map(|agent| agent.subject.to_string());
-        atomic_lib::app_rights::refuse_installed(
-            &self.store,
-            &[Subject::from(app.as_str()).pure_id()],
-            agent.as_deref().unwrap_or_default(),
-            before,
-            after,
-        )
-        .await
-        .inspect_err(|_| self.refuse_write())
+        self.store
+            .refuse_installed(
+                &[Subject::from(app.as_str()).pure_id()],
+                agent.as_deref().unwrap_or_default(),
+                before,
+                after,
+            )
+            .await
+            .inspect_err(|_| self.refuse_write())
     }
 
     /// The shared rules for `before` becoming `after`.
@@ -934,5 +934,58 @@ mod destroy_identity_tests {
             let_through.push("create one".into());
         }
         assert!(let_through.is_empty(), "let through: {let_through:#?}");
+    }
+
+    /// The same for a folder another app is in. The host refuses it before it
+    /// signs, with the key of the Installation and without.
+    #[actix_rt::test]
+    async fn an_installation_does_not_delete_a_folder_with_another_app() {
+        use crate::plugins::{
+            host_abi::tests::{install_scoped, share, COUNTER_MANIFEST, COUNTER_WASM},
+            test_fixture::{fixture, genesis},
+        };
+        let f = fixture("folder_with_another").await;
+        let (db, drive) = (&f.appstate.store, f.drive.clone());
+        let folder = async |parent: &str| {
+            let is_a = Value::ResourceArray(vec![urls::FOLDER.into()]);
+            genesis(
+                db,
+                vec![
+                    (urls::PARENT, Value::AtomicUrl(parent.into())),
+                    (urls::NAME, Value::String("a folder".into())),
+                    (urls::IS_A, is_a),
+                ],
+            )
+            .await
+        };
+        let (with, without) = (folder(&drive).await, folder(&drive).await);
+        // An Installation is always directly in a drive, an app of the drive
+        // can be anywhere.
+        let other = folder(&with).await;
+        let agent = Agent::new(None).unwrap();
+        db.set_app_agent(
+            &AppAgentKey::new(&drive, &other),
+            &AppAgent::new(agent.subject.to_string(), agent.build_secret().unwrap(), 0),
+        )
+        .unwrap();
+        let app = install_scoped(&f, "counter", COUNTER_MANIFEST, COUNTER_WASM, vec![]).await;
+        share(db, &drive, &[&app.agent], &[&app.agent]).await;
+
+        let owner = ForAgent::AgentSubject(db.get_default_agent().unwrap().subject);
+        let mut host = StoreApplyHost::for_installation(db, &drive, &app.installation, owner)
+            .await
+            .unwrap();
+        for own_key in [true, false] {
+            if !own_key {
+                host.signing_as = None;
+                host.installation = Some(app.installation.clone());
+            }
+            for subject in [&with, &other] {
+                let err = host.destroy(subject).await.unwrap_err();
+                assert_eq!(err, "An app may not change what is installed.");
+                db.get_resource(&subject.as_str().into()).await.unwrap();
+            }
+        }
+        host.destroy(&without).await.unwrap();
     }
 }

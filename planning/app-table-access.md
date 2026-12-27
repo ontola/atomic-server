@@ -39,7 +39,7 @@ owner decided: it may, after one question per table, and it can be taken back.
   changing the rights (`read`, `write`, `append`) of what holds it. The same
   value sent back is no change. The rest, such as its name or settings, is its
   own.
-  - One rule: `refuse_installed` (`lib/src/app_rights.rs`). It compares the
+  - One rule: `Db::refuse_installed` (`lib/src/app_rights.rs`). It compares the
     resource before and after, so neither the operation nor the right that
     allowed it matters. `StoreApplyHost` and the device host ask it before they
     sign, `Db::refuse_app_commit` on every commit that is applied, and
@@ -53,12 +53,20 @@ owner decided: it may, after one question per table, and it can be taken back.
     its `pluginAgent`. A node that knows an agent of the app does not use it.
     The node's own agent, and whoever signed the genesis of the Installation or
     of its drive, is a person whatever is stored. Such a node judges changes to
-    the Installation; for what holds it the app's key has to be known.
+    the Installation; for what holds it, or another app, that app's key has to
+    be known.
     Activation does not store `pluginAgent`.
   - What holds an app: its parents, or the `drive` it names where a parent is
-    not here (the walk of `hierarchy::check_rights`), and the drive of any app
-    this node knows. An invite signed by an app's agent follows the same rule
-    (`Db::refuse_app_invite`).
+    not here (the walk of `hierarchy::check_rights`). That goes for the other
+    apps in the drive too, also in a folder: deleting, moving or changing the
+    rights of what one is in is for a person. An app cleans up its own data,
+    whatever is in it, but not an Installation itself. An invite signed by an
+    app's agent follows the same rule (`Db::refuse_app_invite`).
+  - What that costs: the other apps are looked up only when an app's agent
+    deletes or moves something outside its own data, or changes its rights. Then
+    each app this node knows in the drive is read once, and each folder they are
+    in. A person's commit, an app writing data and an app deleting its own data
+    read nothing for it.
   - The origin properties belong to the drive and are looked up in this store
     only. One that is not here counts as an origin when the app already has it,
     because installing may have put it there. One that the app adds is its own

@@ -14,7 +14,8 @@
 //!
 //! What an app or Installation may do is changed only by a person: its rights,
 //! its place, what was approved when it was installed and which release it is
-//! ([`refuse_installed`]). Deleting it is such a change too.
+//! (`Db::refuse_installed`). Deleting it is such a change too, and so is
+//! deleting, moving or sharing what holds it.
 //!
 //! Every path that writes as an app follows this one rule: the server's
 //! `StoreApplyHost` (`/app-write`, `apply`, triggers, schedules, sync) and the
@@ -23,7 +24,7 @@
 //! every commit that is applied and on state a peer sends
 //! (`Db::refuse_app_commit`, `Db::refuse_app_state`), whichever way it came.
 
-use std::future::Future;
+use std::{collections::HashSet, future::Future};
 
 use serde_json::Value as Json;
 
@@ -230,43 +231,115 @@ pub(crate) fn is_installed(apps: &[String], resource: &Resource) -> bool {
     apps.contains(&resource.get_subject().pure_id()) || resource.has_class(urls::INSTALLATION)
 }
 
-/// Whether `app` is in `holder` (a pure id): below it by its parents or, where
-/// one of those is not here, by the `drive` it names. The same walk that finds
-/// who has rights on it. Reads this store only.
-async fn is_in(store: &impl Storelike, app: &str, holder: &str) -> Result<bool, String> {
-    use crate::errors::AtomicErrorType::NotFoundError;
-    let held = |subject: Subject| async move {
-        match store.get_resource_shallow(&subject).await {
-            Ok(resource) => Ok(Some(resource)),
-            Err(e) if e.error_type == NotFoundError => Ok(None),
-            Err(e) => Err(format!("{subject} could not be read: {e}")),
-        }
-    };
-    // An app that is gone is in nothing.
-    let mut current = held(app.into()).await?;
-    for _ in 0..=crate::hierarchy::MAX_PARENT_DEPTH {
-        let Some(resource) = current else {
-            return Ok(false);
-        };
-        let up = |property: &str| {
-            let subject = Subject::from(resource.get(property).ok()?.to_string());
-            (subject.pure_id() != resource.get_subject().pure_id()).then_some(subject)
-        };
-        current = None;
-        for next in [up(urls::PARENT), up(urls::DRIVE_PROP)]
-            .into_iter()
-            .flatten()
-        {
-            if next.pure_id() == holder {
-                return Ok(true);
-            }
-            current = held(next).await?;
-            if current.is_some() {
+/// Whether one of `apps` is in `holder` (a pure id): below it by its parents
+/// or, where one of those is not here, by the `drive` it names. The same walk
+/// that finds who has rights on it. Reads this store only, and what several of
+/// them are in once.
+pub(crate) async fn holds_one_of(
+    store: &impl Storelike,
+    holder: &str,
+    apps: &[String],
+) -> Result<bool, String> {
+    // Of these it is known that they are not in it.
+    let mut seen = HashSet::new();
+    for app in apps {
+        let mut path = Vec::new();
+        // An app that is gone is in nothing.
+        let mut current = held(store, &app.as_str().into()).await?;
+        while let Some(resource) = current {
+            path.push(resource.get_subject().pure_id());
+            current = None;
+            if path.len() > crate::hierarchy::MAX_PARENT_DEPTH {
                 break;
             }
+            for next in [urls::PARENT, urls::DRIVE_PROP]
+                .into_iter()
+                .filter_map(|property| place_of(&resource, property))
+            {
+                if next.pure_id() == holder {
+                    return Ok(true);
+                }
+                if seen.contains(&next.pure_id()) {
+                    break;
+                }
+                current = held(store, &next).await?;
+                if current.is_some() {
+                    break;
+                }
+            }
+        }
+        // Where the walk was cut short, another may come further.
+        if path.len() <= crate::hierarchy::MAX_PARENT_DEPTH {
+            seen.extend(path);
         }
     }
     Ok(false)
+}
+
+/// What this store has of `subject`, or `None` when that is nothing.
+async fn held(store: &impl Storelike, subject: &Subject) -> Result<Option<Resource>, String> {
+    match store.get_resource_shallow(subject).await {
+        Ok(resource) => Ok(Some(resource)),
+        Err(e) if e.error_type == crate::errors::AtomicErrorType::NotFoundError => Ok(None),
+        Err(e) => Err(format!("{subject} could not be read: {e}")),
+    }
+}
+
+/// The `parent` or `drive` that `resource` names, unless that is itself.
+fn place_of(resource: &Resource, property: &str) -> Option<Subject> {
+    let subject = Subject::from(resource.get(property).ok()?.to_string());
+    (subject.pure_id() != resource.get_subject().pure_id()).then_some(subject)
+}
+
+/// Whether `resource` is below one of `apps` by its parents: that app's own
+/// data. A `drive` it names says nothing about that.
+async fn is_own_data_of(
+    store: &impl Storelike,
+    apps: &[String],
+    resource: &Resource,
+) -> Result<bool, String> {
+    let mut next = place_of(resource, urls::PARENT);
+    for _ in 0..=crate::hierarchy::MAX_PARENT_DEPTH {
+        let Some(place) = next else {
+            return Ok(false);
+        };
+        if apps.contains(&place.pure_id()) {
+            return Ok(true);
+        }
+        next = held(store, &place)
+            .await?
+            .and_then(|place| place_of(&place, urls::PARENT));
+    }
+    Ok(false)
+}
+
+/// Whether an app deletes `before`, or changes its place or who may do what
+/// with it: that goes for everything in it.
+pub(crate) fn changes_what_it_holds(before: &Resource, after: Option<&Resource>) -> bool {
+    !after.is_some_and(|after| {
+        HOLDER_PROPERTIES
+            .into_iter()
+            .all(|p| same_value(before.get(p).ok(), after.get(p).ok()))
+    })
+}
+
+/// Refuses it for `resource` when one of `others` (apps that the agent of
+/// `apps` is not the agent of) is that, or is in it. What an app has in its own
+/// data it may clean up, whatever that is.
+pub(crate) async fn refuse_over_others(
+    store: &impl Storelike,
+    apps: &[String],
+    others: &[String],
+    resource: &Resource,
+) -> Result<(), String> {
+    if others.is_empty() || is_own_data_of(store, apps, resource).await? {
+        return Ok(());
+    }
+    let holder = resource.get_subject().pure_id();
+    if others.contains(&holder) || holds_one_of(store, &holder, others).await? {
+        return Err(NOT_INSTALLED_BY_AN_APP.to_string());
+    }
+    Ok(())
 }
 
 /// Refuses what gives an app's agent a say over an app or Installation by way
@@ -280,11 +353,8 @@ pub(crate) async fn refuse_over_installed(
     if is_installed(apps, resource) {
         return refused();
     }
-    let holder = resource.get_subject().pure_id();
-    for app in apps {
-        if is_in(store, app, &holder).await? {
-            return refused();
-        }
+    if holds_one_of(store, &resource.get_subject().pure_id(), apps).await? {
+        return refused();
     }
     Ok(())
 }
@@ -315,7 +385,10 @@ async fn is_origin(store: &impl Storelike, property: &str, stored: bool) -> bool
 /// `before` is absent for something new, `after` for a deletion. Only the two
 /// are compared, so it does not matter how the change was made or which right
 /// allowed it.
-pub async fn refuse_installed(
+///
+/// This is about `apps` and what they are in. Every path asks
+/// `Db::refuse_installed`, which also knows the other apps in the drive.
+pub(crate) async fn refuse_installed(
     store: &impl Storelike,
     apps: &[String],
     agent: &str,
@@ -331,15 +404,10 @@ pub async fn refuse_installed(
     let itself = apps.contains(&before.get_subject().pure_id());
 
     if !itself && !installation {
-        let stays = after.is_some_and(|after| {
-            HOLDER_PROPERTIES
-                .into_iter()
-                .all(|p| same_value(before.get(p).ok(), after.get(p).ok()))
-        });
-        return if stays {
-            Ok(())
-        } else {
+        return if changes_what_it_holds(before, after) {
             refuse_over_installed(store, apps, before).await
+        } else {
+            Ok(())
         };
     }
     let Some(after) = after else {

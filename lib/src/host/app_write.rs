@@ -30,8 +30,7 @@ use crate::{
     agents::{Agent, ForAgent},
     app_rights::{
         as_stored, as_stored_for_removal, changed_properties, changes, moved_to, new_place,
-        refuse_installed, refuse_rights_outside_own_data, refuse_table_itself, sends_back, within,
-        AppOwnData,
+        refuse_rights_outside_own_data, refuse_table_itself, sends_back, within, AppOwnData,
     },
     commit::CommitResponse,
     db::app_agent::AppAgentKey,
@@ -166,7 +165,9 @@ impl Writer<'_> {
         after: Option<&Resource>,
     ) -> Result<(), String> {
         let own = [Subject::from(self.root).pure_id()];
-        refuse_installed(self.store, &own, self.app.subject.as_str(), before, after).await
+        self.store
+            .refuse_installed(&own, self.app.subject.as_str(), before, after)
+            .await
     }
 
     /// Refuses unless the person and the app's agent may both write `subject`.
