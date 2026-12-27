@@ -2175,6 +2175,13 @@ export class AtomicServer {
           '/code/browser/lib/src/clock_refusal_vectors.json',
           source.file('browser/lib/src/clock_refusal_vectors.json'),
         )
+        // And what only a person changes of an app (lib/src/app_rights.rs).
+        .withFile(
+          '/code/browser/data-browser/src/helpers/extensions/installed.json',
+          source.file(
+            'browser/data-browser/src/helpers/extensions/installed.json',
+          ),
+        )
         // server/src/forms.rs `include_str!`s the shared form validation
         // cases (also read by the TypeScript form-renderer tests). Mount only
         // that file, for the same reason as the plugin zip above.
