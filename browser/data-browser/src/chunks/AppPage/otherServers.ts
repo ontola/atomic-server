@@ -1,10 +1,9 @@
 // @wc-ignore-file
 import {
-  blobHashHex,
   core,
   getKnownClassDefBySubject,
   getKnownNameBySubject,
-  hexToBytes,
+  localFileBytes,
   type Store,
 } from '@tomic/react';
 import { isEmbeddedVocabulary } from '@tomic/lib';
@@ -31,12 +30,14 @@ export async function otherServersFor(
   store: ServerStore,
   drive: string,
   subject: string,
+  /** Other origins that need no question. */
+  more: string[] = [],
 ): Promise<string[]> {
   // As `Store.normalizeSubject` does, so `//host/x` is another server too.
   const url = URL.parse(subject) ?? URL.parse(subject, store.getServerUrl());
   if (!url || !isHttp(url)) return [];
 
-  const own = ownOrigins(store, drive);
+  const own = [...ownOrigins(store, drive), ...more];
   // An endpoint of the person's own server can look up an id it is given.
   const asked = own.includes(url.origin)
     ? [...url.searchParams.values()].flatMap(urlsIn)
@@ -59,22 +60,24 @@ export async function otherServersFor(
 /**
  * As `otherServersFor`, for a picture or file that the page itself loads from
  * `address`. The browser asks for that one whatever this device knows about the
- * id. Only the bytes of an uploaded file, `blob`, are read from here instead.
+ * id. Only the bytes of an uploaded file, its `blob` or `chunks`, are read from
+ * here instead. The server of this page needs no question either.
  */
 export async function otherServersToLoad(
   store: ServerStore,
   drive: string,
   address: string,
-  blob?: string,
+  blob?: unknown,
+  chunks?: unknown,
 ): Promise<string[]> {
   // Relative to this page, as the browser does.
   const url = URL.parse(address, document.baseURI);
   if (!url || !isHttp(url)) return [];
-  if (ownOrigins(store, drive).includes(url.origin))
-    return otherServersFor(store, drive, url.href);
-  if (url.origin === window.location.origin) return [];
+  const page = window.location.origin;
+  if ([...ownOrigins(store, drive), page].includes(url.origin))
+    return otherServersFor(store, drive, url.href, [page]);
 
-  return (await hasBytes(store, blob)) ? [] : [url.origin];
+  return (await hasBytes(store, blob, chunks)) ? [] : [url.origin];
 }
 
 /** `store.getResource`, for what no other server than `allowed` is needed for. */
@@ -182,12 +185,9 @@ async function isOnDevice(store: ServerStore, subject: string) {
   }
 }
 
-async function hasBytes(store: ServerStore, blob?: string) {
-  const hash = blob && blobHashHex(blob);
-  if (!hash) return false;
-
+async function hasBytes(store: ServerStore, blob: unknown, chunks: unknown) {
   try {
-    return !!(await store.getClientDb()?.getBlob(hexToBytes(hash)));
+    return !!(await localFileBytes(store.getClientDb(), blob, chunks));
   } catch {
     return false;
   }

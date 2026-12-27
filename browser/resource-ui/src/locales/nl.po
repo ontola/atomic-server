@@ -602,6 +602,7 @@ msgstr "Nadenken"
 #: ../data-browser/src/routes/DataRoute.tsx
 #: ../data-browser/src/views/File/FilePreview.tsx
 #: src/views/File/FilePreviewThumbnail.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
 #: src/views/File/TextPreview.tsx
 #: src/views/ResourceRow.tsx
 msgid "Loading..."
@@ -19439,3 +19440,8 @@ msgstr "In deze map staan ook drives waarvan een nieuwere versie van Atomic de b
 #: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
 msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
 msgstr "<0/> De laatste back-up is niet gelukt. Je nieuwste wijzigingen kunnen in deze map ontbreken. Atomic blijft het proberen."
+
+#: src/chunks/RTE/ImagePicker.tsx
+#: src/views/File/FilePreviewThumbnail.tsx
+msgid "This file is on another server"
+msgstr "Dit bestand staat op een andere server"
