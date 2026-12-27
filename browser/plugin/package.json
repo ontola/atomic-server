@@ -34,6 +34,7 @@
     "lint-fix": "oxlint -c ../.oxlintrc.json --fix . && pnpm format",
     "generate-bindings": "node --experimental-strip-types scripts/generate-export-bindings.mjs",
     "start": "tsdown --watch",
+    "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "pnpm run build"
   },

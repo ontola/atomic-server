@@ -24,6 +24,13 @@ function frame() {
   return { window, reply, parent };
 }
 
+/** What a view asked of the host. A drive app's client also asks for the
+ *  person's language before its first resource; that is left out. */
+const requests = (f: ReturnType<typeof frame>) =>
+  f.parent.postMessage.mock.calls
+    .map(([message]) => message)
+    .filter(message => message.op !== 'environment');
+
 it('validates version, correlation id, operation and argument envelope', () => {
   const valid = viewRequest('one', 'get', { subject: 'row' });
   expect(isViewRequest(valid)).toBe(true);
@@ -67,7 +74,7 @@ it.each(['packaged', 'generated'])(
     }
 
     const pending = getResource('row');
-    const request = f.parent.postMessage.mock.calls[0][0];
+    const [request] = requests(f);
     expect(isViewRequest(request)).toBe(true);
     expect(request).toMatchObject({ op: 'get', args: { subject: 'row' } });
     const result = {
@@ -506,8 +513,8 @@ it('reads many resources in one round trip, with errors in place', async () => {
   const store = generatedStore(f);
 
   const pending = store.getMany(['did:ad:a', 'did:ad:secret']);
-  expect(f.parent.postMessage).toHaveBeenCalledTimes(1);
-  const ask = f.parent.postMessage.mock.calls[0][0];
+  expect(requests(f)).toHaveLength(1);
+  const [ask] = requests(f);
   expect(ask).toMatchObject({
     op: 'getMany',
     args: { subjects: ['did:ad:a', 'did:ad:secret'] },
@@ -533,7 +540,7 @@ it('reads many resources in one round trip, with errors in place', async () => {
   await expect(
     store.getMany(Array.from({ length: 101 }, (_, i) => `did:ad:${i}`)),
   ).rejects.toThrow('at most 100');
-  expect(f.parent.postMessage).toHaveBeenCalledTimes(1);
+  expect(requests(f)).toHaveLength(1);
 });
 
 it('keeps a value set while an earlier save is on its way for the next save', async () => {

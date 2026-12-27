@@ -1024,6 +1024,8 @@ export class AtomicServer {
     // with a plain `readFileSync`, which resolves to `/desktop/` from
     // `/app/data-browser`; mount that one file so the test runs here too.
     // frameHandles.test.ts runs the script of the desktop app's frames.
+    // hostAbi.test.ts in `plugin` compares its types with the server's, and
+    // exportBindings.test.ts there reads an example plugin.
     const unitTests = this.testExec(
       prepared
         .withFile(
@@ -1033,6 +1035,14 @@ export class AtomicServer {
         .withFile(
           '/desktop/src/frame_handles.js',
           this.source.file('desktop/src/frame_handles.js'),
+        )
+        .withFile(
+          '/server/src/plugins/host_abi/mod.rs',
+          this.source.file('server/src/plugins/host_abi/mod.rs'),
+        )
+        .withDirectory(
+          '/plugin-examples/host-abi-statement',
+          this.source.directory('plugin-examples/host-abi-statement'),
         )
         .withWorkdir('/app'),
       ['pnpm', 'run', 'test'],
