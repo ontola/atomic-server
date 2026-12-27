@@ -1199,7 +1199,7 @@ async fn the_write_scope_of_an_installation_is_its_own_data() {
 }
 
 /// A place that is not here is not known to be the app's own. Rights wait for
-/// it, with the refusal that is tried again; the rest does not.
+/// it, with the refusal that says so; the rest does not.
 #[tokio::test]
 async fn rights_wait_for_a_parent_that_is_not_here() {
     let f = fixture("no_parent").await;
@@ -1223,21 +1223,39 @@ async fn rights_wait_for_a_parent_that_is_not_here() {
     let change = signed_for(&f, &f.app, &page, Some(&set)).await;
     let (_, new) = made_by_app(&f, &folder, &[(urls::READ, outsiders())]).await;
     // Without its parent nobody makes something here.
-    for (json, code) in [
-        (&change, error_code::UNAUTHORIZED_WRITE),
-        (&new, error_code::MISSING_PARENT),
-    ] {
-        let refused = ingest_commit_json(&f.db, json, &CommitIngestOpts::peer())
-            .await
-            .unwrap_err();
-        assert_eq!(refused.code, code, "{refused}");
+    for (_, opts) in doors() {
+        for json in [&change, &new] {
+            assert_waits(ingest_commit_json(&f.db, json, &opts).await);
+        }
     }
+    let state = elsewhere(&f, &page, &[(urls::APPEND, outsiders())]);
+    push_of(&f, &f.app, &page, &state).await;
+    assert_eq!(value_of(&f, &page, urls::APPEND).await, None);
     f.db.kv.insert(tree, key.as_bytes(), &row).unwrap();
+    push_of(&f, &f.app, &page, &state).await;
+    assert!(value_of(&f, &page, urls::APPEND).await.is_some());
     for json in [&change, &new] {
         ingest_commit_json(&f.db, json, &CommitIngestOpts::peer())
             .await
             .unwrap();
     }
+}
+
+/// Refused until a parent is here, in the words that say so everywhere.
+fn assert_waits<T>(result: crate::errors::AtomicResult<T>) {
+    let refused = result.map(|_| ()).unwrap_err();
+    assert_eq!(refused.code, error_code::MISSING_PARENT, "{refused}");
+    let text = refused.to_string();
+    assert!(text.starts_with("Parent of ") && text.contains(" not found"));
+    assert!(!text.contains("Unauthorized"), "{text}");
+}
+
+async fn moved_by(f: &Fixture, signer: &Agent, subject: &str, to: &str) -> String {
+    let set = |r: &mut Resource| {
+        r.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(to.into()))
+            .unwrap();
+    };
+    signed_for(f, signer, subject, Some(&set)).await
 }
 
 /// `subject` as another device has it after `change`: the whole state.
@@ -1371,6 +1389,16 @@ async fn a_commit_that_leaves_rights_alone_reads_nothing_extra() {
         r.push(urls::READ, next.as_str().into(), true).unwrap();
     };
     let own = folder_in(&f, &f.installation).await;
+    let places = [&f.drive, &own].map(|parent| folder_in(&f, parent));
+    let [there, inside] = places;
+    let places = [there.await, inside.await];
+    let to_and_fro = |r: &mut Resource| {
+        let here = r.get(urls::PARENT).unwrap().to_string();
+        let next = places.iter().find(|place| **place != here).unwrap();
+        r.set_unsafe(urls::PARENT.into(), Value::AtomicUrl(next.as_str().into()))
+            .unwrap();
+    };
+    let travels = folder_in(&f, &places[1]).await;
     let mut reads = Vec::new();
     for app_known in [true, false] {
         if !app_known {
@@ -1383,6 +1411,9 @@ async fn a_commit_that_leaves_rights_alone_reads_nothing_extra() {
             (&f.app, &page, &name as &(dyn Fn(&mut Resource) + Sync)),
             (&f.person, &page, &name),
             (&f.person, &page, &share),
+            // Out of the app's data and back in.
+            (&f.person, &travels, &to_and_fro),
+            (&f.person, &travels, &to_and_fro),
             (&f.app, &own, &name),
         ] {
             let json = signed_for(&f, signer, subject, Some(change)).await;
@@ -1395,4 +1426,118 @@ async fn a_commit_that_leaves_rights_alone_reads_nothing_extra() {
         reads.push(counted);
     }
     assert_eq!(reads[0], reads[1]);
+}
+
+/// An app does not move something of the person into its own data. Its other
+/// moves are as they were.
+#[tokio::test]
+async fn an_app_does_not_move_a_page_into_its_own_data() {
+    let f = fixture("move_in").await;
+    let [here, there] = [folder_in(&f, &f.drive).await, folder_in(&f, &f.drive).await];
+    let page = folder_in(&f, &here).await;
+    let own = folder_in(&f, &f.installation).await;
+    let nested = folder_in(&f, &own).await;
+    let place = || value_of(&f, &page, urls::PARENT);
+
+    for to in [&f.installation, &own, &nested] {
+        for (door, opts) in doors() {
+            let json = moved_by(&f, &f.app, &page, to).await;
+            let refused = ingest_commit_json(&f.db, &json, &opts)
+                .await
+                .expect_err(door);
+            assert_eq!(refused.code, error_code::UNAUTHORIZED_WRITE, "{refused}");
+        }
+        let into = [(urls::PARENT, Value::AtomicUrl(to.as_str().into()))];
+        let state = elsewhere(&f, &page, &into);
+        push_of(&f, &f.app, &page, &state).await;
+        assert_eq!(place().await.as_ref(), Some(&here));
+    }
+
+    for (_, opts) in doors() {
+        // Between two places outside its own data, by commit and by state.
+        for (to, by_state) in [(&there, false), (&here, false), (&there, true)] {
+            if by_state {
+                let to = [(urls::PARENT, Value::AtomicUrl(to.as_str().into()))];
+                push_of(&f, &f.app, &page, &elsewhere(&f, &page, &to)).await;
+            } else {
+                let json = moved_by(&f, &f.app, &page, to).await;
+                ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+            }
+            assert_eq!(place().await.as_ref(), Some(to));
+        }
+        let json = moved_by(&f, &f.app, &page, &here).await;
+        ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+
+        // Something new in its own data, within that, and out of it.
+        let (made, json) = made_by_app(&f, &own, &[]).await;
+        ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+        for to in [&nested, &f.installation, &there] {
+            let json = moved_by(&f, &f.app, &made, to).await;
+            ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+            assert_eq!(value_of(&f, &made, urls::PARENT).await.as_ref(), Some(to));
+        }
+    }
+
+    // What the person put in there is the app's own.
+    let json = moved_by(&f, &f.person, &page, &own).await;
+    let opts = CommitIngestOpts::peer();
+    ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+    let json = moved_by(&f, &f.app, &page, &nested).await;
+    ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+    // And what they listed in its `writeScope` already was.
+    let scope = subjects(&[&here]);
+    set_as(&f, &f.person, &f.installation, urls::WRITE_SCOPE, scope)
+        .await
+        .unwrap();
+    let listed = folder_in(&f, &here).await;
+    for subject in [&listed, &here] {
+        let json = moved_by(&f, &f.app, subject, &own).await;
+        ingest_commit_json(&f.db, &json, &opts).await.unwrap();
+    }
+}
+
+/// Where a parent is not here it is not known whose data something is, so a
+/// move into the app waits for that. One that stays on the same side does not.
+#[tokio::test]
+async fn a_move_waits_for_a_parent_that_is_not_here() {
+    let f = fixture("move_unknown").await;
+    let opts = CommitIngestOpts::peer();
+    let tree = crate::db::trees::Tree::Resources;
+    let folder = folder_in(&f, &f.drive).await;
+    let own = folder_in(&f, &f.installation).await;
+    let agents = [&f.person, &f.app].map(|a| a.subject.to_string());
+    let both = subjects(&agents.each_ref().map(String::as_str));
+
+    for (parent, is_own) in [(&folder, false), (&own, true)] {
+        let [here, there] = [folder_in(&f, parent).await, folder_in(&f, parent).await];
+        let page = folder_in(&f, &here).await;
+        let outside = folder_in(&f, &f.drive).await;
+        // So that the agent may write them without what they are in.
+        for subject in [&here, &there, &page] {
+            set_as(&f, &f.person, subject, urls::WRITE, both.clone())
+                .await
+                .unwrap();
+        }
+        let within = moved_by(&f, &f.app, &page, &there).await;
+        let key = crate::Subject::from(parent.as_str()).pure_id();
+        let row = f.db.kv.get(tree, key.as_bytes()).unwrap().unwrap();
+        f.db.kv.remove(tree, key.as_bytes()).unwrap();
+
+        // Where both lead to the same parent.
+        ingest_commit_json(&f.db, &within, &opts).await.unwrap();
+        // It was somewhere unknown, or goes there.
+        let into = moved_by(&f, &f.app, &page, &f.installation).await;
+        let from_outside = moved_by(&f, &f.app, &outside, &there).await;
+        for json in [&into, &from_outside] {
+            assert_waits(ingest_commit_json(&f.db, json, &opts).await);
+        }
+        let place = Some(there.clone());
+        assert_eq!(value_of(&f, &page, urls::PARENT).await, place);
+
+        f.db.kv.insert(tree, key.as_bytes(), &row).unwrap();
+        for (json, may) in [(&into, is_own), (&from_outside, !is_own)] {
+            let done = ingest_commit_json(&f.db, json, &opts).await;
+            assert_eq!(done.is_ok(), may, "{:?}", done.err());
+        }
+    }
 }

@@ -3406,6 +3406,17 @@ async fn dial_and_sync(
         remember_synced_drive(store, &agent.subject, drive);
     }
 
+    // The link's own worker may have stopped by now. Not awaited: the peer
+    // answers each edit on this link.
+    if super::outbox::retry_after_sync(store, drive).await > 0 {
+        let (store, peer) = (store.clone(), remote_key.clone());
+        tokio::spawn(async move {
+            if let Err(e) = drain_outbox_to_live_peer(&store, &peer).await {
+                tracing::warn!("[sync] edits could not be sent again: {e}");
+            }
+        });
+    }
+
     Ok(PeerSyncOutcome {
         count: total_imported,
         pushed: total_pushed,

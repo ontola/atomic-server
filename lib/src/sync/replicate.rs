@@ -177,6 +177,21 @@ async fn exchange_drive(
     auth: ReplicateAuth,
     way: Way,
 ) -> AtomicResult<ReplicateOutcome> {
+    let outcome = exchange(store, drive, target_ws_url, export_as, auth, way).await?;
+    if way.sends() {
+        super::outbox::retry_after_sync(store, drive).await;
+    }
+    Ok(outcome)
+}
+
+async fn exchange(
+    store: &Db,
+    drive: &str,
+    target_ws_url: &str,
+    export_as: &ForAgent,
+    auth: ReplicateAuth,
+    way: Way,
+) -> AtomicResult<ReplicateOutcome> {
     let started = std::time::Instant::now();
     let client = WsClient::connect(target_ws_url).await?;
 
@@ -622,6 +637,34 @@ mod tests {
         .unwrap();
         assert_eq!(peer.await.unwrap(), vec![inside]);
         assert_eq!(outcome.pushed, 1);
+    }
+
+    /// The exchange may have brought the parent an edit was parked for.
+    #[tokio::test]
+    async fn a_finished_push_lets_an_edit_parked_for_its_parent_go_again() {
+        let (db, drive) = source().await;
+        let node = crate::runtime::AtomicNode::from_db(db.clone());
+        let subject: crate::Subject = drive.as_str().into();
+        let mut root = db.get_resource(&subject).await.unwrap();
+        let name = crate::Value::String("Renamed".into());
+        root.set_unsafe(crate::urls::NAME.into(), name).unwrap();
+        node.save_locally(&mut root).await.unwrap();
+        node.outbox().park_for_missing_parent(&drive);
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("ws://{}/ws", listener.local_addr().unwrap());
+        let remote_drive = drive.clone();
+        let peer = tokio::spawn(async move {
+            let mut peer = accept_peer(listener, &["keepalive"]).await;
+            send(&mut peer, protocol::encode_sync_ok(&remote_drive)).await;
+        });
+        let auth = ReplicateAuth::PreSigned(vec![protocol::tag::AUTH]);
+        replicate_drive_to_remote(&db, &drive, &url, &ForAgent::Sudo, auth)
+            .await
+            .unwrap();
+        peer.await.unwrap();
+        assert!(node.outbox().has_pending(&drive));
+        assert!(!node.outbox().is_parked(&drive));
     }
 
     #[tokio::test]
