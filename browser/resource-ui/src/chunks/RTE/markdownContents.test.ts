@@ -12,7 +12,7 @@ it.each([
   ['next to HTML', `a <span>![a](${A})</span>`],
   ['with entities', `![a](&#104;ttps://example.com/a.png)`],
   ['in HTML, as the editor shows it', `<p>a <img src="${A}"> b</p>`],
-  ['in code that a cut can open', `\`![a](${A})\nb\``],
+  ['in code, by the line', `\`![a](${A})\nb\``],
 ])('finds an image %s', (_, markdown) => {
   expect(markdownContents(markdown).images).toContain(A);
 });

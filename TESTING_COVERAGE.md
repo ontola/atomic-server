@@ -3664,7 +3664,7 @@ question at a time when an app needs a server, a table and a page at once.
 `formContacts.test.ts` checks what the host's form for a row looks up (columns, their classes and
 options, relations, files, images in Markdown), and `markdownImages.test.ts` that the images it
 asks for are those the editor shows. `markdownContents.test.ts` has what is loaded where Markdown is
-read. `filePreviews.test.tsx` has the files to choose from, in
+read, and `markdownContents.shown.test.tsx` compares that with what `Markdown` shows, also of a text it cuts off. `filePreviews.test.tsx` has the files to choose from, in
 `store.ui.pickFile` and in such a form: no preview from a server that is not allowed.
 `ImagePicker.test.tsx` has the same for a picture in the editor. `app-read-access.spec.ts` opens
 the form and the file picker in the browser, and refuses a relation, a Markdown picture and a document.

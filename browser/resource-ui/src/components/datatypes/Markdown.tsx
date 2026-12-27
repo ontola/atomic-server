@@ -1,23 +1,21 @@
 import { resourceTheme } from '../../theme.js';
 import ReactMarkdown, { Components, defaultUrlTransform } from 'react-markdown';
 import { styled } from 'styled-components';
-import remarkGFM from 'remark-gfm';
 import remarkBreaks from 'remark-breaks';
-import remarkMath from 'remark-math';
 import { Button } from '@tomic/ui/components/Button';
-import { truncateMarkdown } from '../../helpers/markdown.js';
+import { truncateMarkdown, type CutLength } from '../../helpers/markdown.js';
 import { tryExpandRef } from '@tomic/react';
 import { FC, useState } from 'react';
 import { AtomicLink, AtomicLinkProps } from '../AtomicLink.js';
 import { isAtomicIdentifier, isOwnServerUrl, useStore } from '@tomic/react';
-import { remarkMention, Mention } from './markdown/MarkdownMention.js';
+import { Mention } from './markdown/MarkdownMention.js';
 import { addFieldsIf, addIf } from '../../helpers/addIf.js';
-import { diffComponents, remarkDiff } from './markdown/MarkdownDiff.js';
+import { diffComponents } from './markdown/MarkdownDiff.js';
+import { REMARK_PLUGINS } from './markdown/remarkPlugins.js';
 import { useRehypeKatex } from './markdown/useRehypeKatex.js';
 
 type Props = {
   text: string;
-  renderGFM?: boolean;
   /**
    * Treat single newlines inside paragraphs as hard breaks (like GitHub).
    * Use for diff output so line breaks match the source.
@@ -25,9 +23,9 @@ type Props = {
   preserveLineBreaks?: boolean;
   /**
    * If this is set, and the markdown is more characters than this number, the
-   * text will be truncated and a button will be shown
+   * text will be truncated and a button will be shown. `null` shows it whole.
    */
-  maxLength?: number;
+  maxLength?: CutLength | null;
   className?: string;
   nestedInLink?: boolean;
   markExternalLinks?: boolean;
@@ -131,7 +129,6 @@ const LocalOnlyImage = ({
 /** Renders a markdown value */
 const Markdown: FC<Props> = ({
   text,
-  renderGFM = true,
   preserveLineBreaks = false,
   maxLength = 5000,
   className,
@@ -146,15 +143,14 @@ const Markdown: FC<Props> = ({
     return null;
   }
 
+  const cut = collapsed && maxLength !== null && text.length > maxLength;
+
   return (
     <MarkdownWrapper className={className}>
       <ReactMarkdown
         remarkPlugins={[
-          ...addIf(renderGFM, remarkGFM),
           ...addIf(preserveLineBreaks, remarkBreaks),
-          remarkMath,
-          remarkMention,
-          remarkDiff,
+          ...REMARK_PLUGINS,
         ]}
         rehypePlugins={rehypeKatex ? [rehypeKatex] : []}
         // The default transform strips unknown protocols, which would turn
@@ -175,9 +171,9 @@ const Markdown: FC<Props> = ({
           } as unknown as Components
         }
       >
-        {collapsed ? truncateMarkdown(text, maxLength) : text}
+        {cut ? truncateMarkdown(text, maxLength) : text}
       </ReactMarkdown>
-      {text.length > maxLength && collapsed && (
+      {cut && (
         <Button subtle onClick={() => setCollapsed(false)}>
           {'Read more'}
         </Button>

@@ -1,8 +1,9 @@
 // @wc-ignore-file
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { type Options } from 'react-markdown';
 import remarkGFM from 'remark-gfm';
 import { visit } from 'unist-util-visit';
-import { remarkMention } from '../../components/datatypes/markdown/MarkdownMention.js';
+import { REMARK_PLUGINS } from '../../components/datatypes/markdown/remarkPlugins.js';
+import { CUT_LENGTHS, truncateMarkdown } from '../../helpers/markdown.js';
 import { imagesInMarkdown } from './markdownImages.js';
 
 export interface MarkdownContents {
@@ -14,22 +15,32 @@ export interface MarkdownContents {
 
 /** What may be loaded where `markdown` is shown: read, edited, or as a document. */
 export function markdownContents(markdown: string): MarkdownContents {
-  const { images, mentions } = readContents(markdown);
+  const texts = new Set([
+    markdown,
+    ...CUT_LENGTHS.map(length => truncateMarkdown(markdown, length)),
+  ]);
+  const read = [...texts].flatMap(text => [
+    readContents(text, REMARK_PLUGINS),
+    // As a form shows it, where a `$` is no math.
+    readContents(text, [remarkGFM]),
+  ]);
 
   return {
     images: [
       ...new Set([
-        ...images,
+        ...read.flatMap(({ images }) => images),
         ...imagesInMarkdown(markdown),
         ...imagesWritten(markdown),
       ]),
     ],
-    mentions,
+    mentions: [...new Set(read.flatMap(({ mentions }) => mentions))],
   };
 }
 
-/** What `Markdown` makes of it. */
-function readContents(markdown: string): MarkdownContents {
+function readContents(
+  markdown: string,
+  remarkPlugins: Options['remarkPlugins'],
+): MarkdownContents {
   const images: string[] = [];
   const mentions: string[] = [];
 
@@ -41,7 +52,7 @@ function readContents(markdown: string): MarkdownContents {
 
   ReactMarkdown({
     children: markdown,
-    remarkPlugins: [remarkGFM, remarkMention],
+    remarkPlugins,
     rehypePlugins: [collect],
   });
 
@@ -53,10 +64,7 @@ interface HastElement {
   properties: Record<string, unknown>;
 }
 
-/**
- * Those in code too. `Markdown` cuts a long text off, which can leave code open
- * so that it is no code, and a server decides by the line what is code.
- */
+/** Those in code too: a server makes a document, and decides by the line what is code. */
 const imagesWritten = (markdown: string): string[] =>
   markdown
     .split('![')
