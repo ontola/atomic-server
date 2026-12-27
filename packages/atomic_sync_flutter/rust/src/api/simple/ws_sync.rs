@@ -49,8 +49,21 @@ struct Link {
 struct Connection {
     link: Arc<Mutex<Link>>,
     worker: tokio::task::JoinSet<()>,
+    /// The background run that signed in last. The app signing in, connecting
+    /// or signing out makes another connection, without one.
+    run: Option<Run>,
     #[cfg(test)]
     recorder: Option<super::session_tests::Recorder>,
+}
+
+/// One background run of the app ([`SyncSession::begin_run`]).
+#[derive(Clone, Copy)]
+#[flutter_rust_bridge::frb(ignore)]
+struct Run {
+    id: u32,
+    /// The session stays open after it: the app had one, or came to the
+    /// foreground.
+    keep: bool,
 }
 
 /// One WebSocket sync session to a server: the connection, the task applying
@@ -169,6 +182,52 @@ impl SyncSession {
         *self.connection() = Connection::default();
     }
 
+    /// Whether there is a session, also one that is connecting again.
+    fn has_session(connection: &mut Connection) -> bool {
+        while connection.worker.try_join_next().is_some() {}
+        !connection.worker.is_empty()
+    }
+
+    /// Makes room for the session of the background run `id`, the way
+    /// [`Self::before_sign_in`] does for the app. False, and nothing changed,
+    /// when the app is in the foreground.
+    ///
+    /// Decided under the lock of the connection. An app that comes to the
+    /// foreground later signs in after this and so replaces it, and from then
+    /// on [`Self::open`] and [`Self::close_run`] do nothing for this run.
+    pub(crate) fn begin_run(&self, id: u32, in_foreground: impl Fn() -> bool) -> bool {
+        let mut connection = self.connection();
+        if in_foreground() {
+            return false;
+        }
+        // What a run that was stopped halfway left open is not the app's.
+        let keep = Self::has_session(&mut connection) && connection.run.is_none_or(|r| r.keep);
+        drive_sync::forget(drive_sync::Kind::Server, None);
+        *connection = Connection {
+            run: Some(Run { id, keep }),
+            ..Connection::default()
+        };
+        self.forget_account();
+        true
+    }
+
+    /// Ends the background run `id`: closes the session it opened, unless
+    /// that is the app's by now.
+    pub(crate) fn close_run(&self, id: u32) {
+        let mut connection = self.connection();
+        if connection.run.is_some_and(|run| run.id == id && !run.keep) {
+            drive_sync::forget(drive_sync::Kind::Server, None);
+            *connection = Connection::default();
+        }
+    }
+
+    /// The app is in the foreground: the session is the app's from now on.
+    pub(crate) fn keep_open(&self) {
+        if let Some(run) = &mut self.connection().run {
+            run.keep = true;
+        }
+    }
+
     /// Don't discard a live session on a typo. The database validates the
     /// secret again when it installs the agent.
     pub(crate) fn before_sign_in(&self, secret: &str) -> Result<(), AtomicError> {
@@ -182,6 +241,10 @@ impl SyncSession {
 
     pub(crate) fn leave_account(&self) {
         self.close();
+        self.forget_account();
+    }
+
+    fn forget_account(&self) {
         self.clear_denied();
         drive_sync::clear();
         *self.origin.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -197,19 +260,28 @@ impl SyncSession {
     /// send what waits in the outbox. Replaces a session that is open. `Err`
     /// when there is no session; the inner `Err` says why a session that is
     /// open does not serve `drive`. For `chosen` see [`Outbox::may_serve`].
+    /// `run`: for this background run ([`Self::begin_run`]), which gets none
+    /// once something else signed in, connected or closed the session.
     pub(crate) async fn open(
         &self,
         store: &Arc<atomic_lib::Db>,
         drive: Option<String>,
         server_origin: &str,
         chosen: bool,
+        run: Option<u32>,
     ) -> Result<Result<(), String>, String> {
         let url = server_origin_to_ws_url(server_origin)?;
-        drive_sync::forget(drive_sync::Kind::Server, None);
         let (ready, opened) = oneshot::channel();
         let link = {
             let mut connection = self.connection();
-            *connection = Connection::default();
+            let run = match run {
+                Some(id) => Some(
+                    connection.run.filter(|r| r.id == id).ok_or("The session is the app's")?,
+                ),
+                None => None,
+            };
+            drive_sync::forget(drive_sync::Kind::Server, None);
+            *connection = Connection { run, ..Connection::default() };
             let agent = store.get_default_agent().map_err(err)?;
             store.set_base_url(server_origin.trim_end_matches('/'));
             self.set_origin(server_origin);

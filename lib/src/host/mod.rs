@@ -26,6 +26,8 @@
 //! - [`create`]: a new resource of a class in a drive (the "New" buttons), and
 //!   the drive's default ontology.
 //! - [`move_resource`]: drag and drop in the drive tree: re-parent and reorder.
+//! - [`news`]: what is new for this agent since it was last told, for system
+//!   notifications: messages, comments, mentions and tasks.
 //! - [`notifications`]: the Inbox of the private drive: list, mark read.
 //! - [`files`]: upload a file (a blob and its `File`) and read its bytes.
 //! - [`folder_backup`]: an encrypted copy of the drives in a folder: back up,
@@ -42,6 +44,7 @@
 //! - [`recents`]: the event-driven, persisted index behind the home lists.
 //! - [`vault_backup`]: Cloud Vault: seal, import and restore the agent's own
 //!   drives, with the drive key kept in here.
+//! - [`wake`]: on a server: whose phone to wake for a change that can be news.
 //! - [`embed`]: the dispatcher the embedded web renderer's `NativeClientDb`
 //!   talks to, with its signing policy.
 //!
@@ -76,6 +79,7 @@ pub mod folder_backup;
 pub mod lists;
 pub mod log;
 pub mod move_resource;
+pub mod news;
 pub mod notifications;
 pub mod onboarding;
 pub mod own_profile;
@@ -90,6 +94,7 @@ pub mod shell;
 pub mod store_stats;
 pub mod tasks;
 pub mod vault_backup;
+pub mod wake;
 
 #[cfg(test)]
 mod standard_slot_tests;

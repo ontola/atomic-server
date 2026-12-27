@@ -52,6 +52,26 @@ The phone app talks to the watch only when it is built with
 `--dart-define=ATOMIC_WEAR=true`. The workflow does this. Add it yourself to a
 release you build outside GitHub.
 
+## Push messages
+
+The app gets push messages through Firebase when it is built with the values in
+`flutter/push.json`. The workflow does this. Add it yourself to a build you make
+outside GitHub, also to a debug build:
+
+```
+flutter build apk --debug --dart-define-from-file=push.json
+```
+
+Without it the app builds and runs too, and looks for news every 15 minutes at
+most. The values identify the Firebase project and are in every app we publish,
+so they are no secret. The secret is the service account key, which only the
+server has. For a Firebase project of your own, `lib/atomic/push_config.dart`
+says where in `google-services.json` each value is.
+
+`PUSH_GATEWAY` is the server that hands messages to Firebase, by default
+`https://node1.atomic.place`. That server needs `--push-fcm-credentials` of the
+same Firebase project.
+
 ## First build
 
 Version 1.0.0 (1), CI run 39424359675, artifact `atomic-place-aab`

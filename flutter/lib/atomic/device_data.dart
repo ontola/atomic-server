@@ -9,8 +9,10 @@ import 'account_store.dart';
 import 'accounts.dart';
 import 'atomic_client.dart';
 import 'background_sync.dart';
+import 'notifications.dart';
 import 'own_ai.dart';
 import 'peer_sync_host.dart';
+import 'push.dart';
 import 'session.dart';
 import 'store_location.dart';
 import 'vault_backup_host.dart';
@@ -99,12 +101,14 @@ class DeviceData {
 
   static Future<void> _clearSettings(SharedPreferences prefs) async {
     for (final key in prefs.getKeys()) {
-      if (key != _pending) await prefs.remove(key);
+      // The address of this phone at Firebase still has to go (`Push`).
+      if (key != _pending && key != Push.forgetKey) await prefs.remove(key);
     }
   }
 
   static Future<void> _stop() async {
     if (BackgroundSync.supported) await BackgroundSync().cancel();
+    await Notifications.instance.clear();
     await VaultBackupHost.instance.stop();
     await PeerSyncHost.instance.stop();
     await AtomicClient.closeWsSync();

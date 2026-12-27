@@ -43,7 +43,7 @@ async fn the_private_drive_on_this_device_is_found() {
     let device = open("found").await;
     let made = device.setup("Alice".into()).await.unwrap();
 
-    let here = resume_session_on(&device.db, "", &made.agent_secret, None)
+    let here = resume_session_on(&device.db, "", &made.agent_secret, None, None)
         .await
         .unwrap();
 
@@ -64,7 +64,7 @@ async fn a_new_device_works_on_the_private_drive_and_needs_a_sync() {
     let made = phone.setup("Alice".into()).await.unwrap();
     let tablet = open("needs-sync-b").await;
 
-    let here = resume_session_on(&tablet.db, "", &made.agent_secret, None)
+    let here = resume_session_on(&tablet.db, "", &made.agent_secret, None, None)
         .await
         .unwrap();
 
@@ -99,7 +99,7 @@ async fn a_wrapped_secret_signs_in_as_the_same_agent() {
             .join("\r\n")
     );
 
-    let here = resume_session_on(&tablet.db, "", &wrapped, None)
+    let here = resume_session_on(&tablet.db, "", &wrapped, None, None)
         .await
         .unwrap();
 
@@ -128,6 +128,7 @@ async fn a_drive_hint_that_is_not_here_needs_a_sync() {
         "",
         &made.agent_secret,
         Some(other.drive.clone()),
+        None,
     )
     .await
     .unwrap();
@@ -139,7 +140,7 @@ async fn a_drive_hint_that_is_not_here_needs_a_sync() {
     );
 
     // An empty hint is no hint: the private drive, which is here.
-    let here = resume_session_on(&device.db, "", &made.agent_secret, Some(String::new()))
+    let here = resume_session_on(&device.db, "", &made.agent_secret, Some(String::new()), None)
         .await
         .unwrap();
     assert!(here);
@@ -158,7 +159,7 @@ async fn another_secret_does_not_keep_the_previous_drive_active() {
     let elsewhere = open("switch-other").await;
     let second = elsewhere.setup("Bob".into()).await.unwrap();
 
-    let here = resume_session_on(&device.db, "", &second.agent_secret, None)
+    let here = resume_session_on(&device.db, "", &second.agent_secret, None, None)
         .await
         .unwrap();
 
@@ -176,7 +177,7 @@ async fn a_localhost_server_is_skipped() {
     let made = device.setup("Alice".into()).await.unwrap();
 
     let started = std::time::Instant::now();
-    let here = resume_session_on(&device.db, "http://localhost:9", &made.agent_secret, None)
+    let here = resume_session_on(&device.db, "http://localhost:9", &made.agent_secret, None, None)
         .await
         .unwrap();
 
@@ -221,7 +222,7 @@ async fn a_wrong_secret_is_refused() {
         &made.agent_secret[..30],
     ] {
         assert!(
-            resume_session_on(&device.db, "", wrong, None)
+            resume_session_on(&device.db, "", wrong, None, None)
                 .await
                 .is_err(),
             "{wrong:?} was accepted"
@@ -250,7 +251,7 @@ async fn signing_in_on_another_drive_fetches_the_personal_drive_first() {
     agent.initial_drive = None;
     let secret = agent.build_secret().unwrap();
 
-    resume_session_on(&tablet.db, "", &secret, Some(ontola.clone()))
+    resume_session_on(&tablet.db, "", &secret, Some(ontola.clone()), None)
         .await
         .unwrap();
 
@@ -283,7 +284,7 @@ async fn a_personal_drive_that_is_here_or_in_use_is_not_fetched() {
 
     // In use on a new device.
     let tablet = open("personal-in-use").await;
-    resume_session_on(&tablet.db, "", &made.agent_secret, None)
+    resume_session_on(&tablet.db, "", &made.agent_secret, None, None)
         .await
         .unwrap();
     let in_use = drives_to_fetch(&tablet.db, &made.drive).await.unwrap();
@@ -293,7 +294,7 @@ async fn a_personal_drive_that_is_here_or_in_use_is_not_fetched() {
     );
 
     // Here, while another drive is in use.
-    resume_session_on(&phone.db, "", &made.agent_secret, Some(other.clone()))
+    resume_session_on(&phone.db, "", &made.agent_secret, Some(other.clone()), None)
         .await
         .unwrap();
     let here = drives_to_fetch(&phone.db, &other).await.unwrap();
@@ -319,7 +320,7 @@ async fn a_drive_that_is_only_partly_here_is_fetched_again() {
     }
 
     let tablet = open("made-here").await;
-    resume_session_on(&tablet.db, "", &made.agent_secret, None)
+    resume_session_on(&tablet.db, "", &made.agent_secret, None, None)
         .await
         .unwrap();
     tablet.db.ensure_private_drive().await.unwrap();
@@ -377,7 +378,7 @@ async fn an_added_account_cannot_reach_the_data_of_the_other() {
     assert!(activity > 0);
 
     let secret = bob.build_secret().unwrap();
-    resume_session_on(&device.db, "", &secret, None)
+    resume_session_on(&device.db, "", &secret, None, None)
         .await
         .unwrap();
 
@@ -400,7 +401,7 @@ async fn an_added_account_cannot_reach_the_data_of_the_other() {
     assert_eq!((activity, page_hits.as_str()), (0, "[]"));
 
     // Back again: everything is still there.
-    resume_session_on(&device.db, "", &alice.agent_secret, Some(work.clone()))
+    resume_session_on(&device.db, "", &alice.agent_secret, Some(work.clone()), None)
         .await
         .unwrap();
     assert_eq!(device.db.get_active_drive(), Some(work));

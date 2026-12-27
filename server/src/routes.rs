@@ -366,6 +366,12 @@ pub fn config_routes(app: &mut actix_web::web::ServiceConfig) {
             .to(handlers::client_telemetry::handle),
     )
     .service(
+        web::resource("/push-devices")
+            .app_data(web::PayloadConfig::new(crate::push_devices::BODY_LIMIT))
+            .route(web::post().to(crate::push_devices::register))
+            .route(web::delete().to(crate::push_devices::unregister)),
+    )
+    .service(
         web::resource("/push/fcm/{token}")
             .guard(guard::Method(Method::POST))
             .to(crate::push_gateway::handle),
