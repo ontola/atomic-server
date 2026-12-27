@@ -246,15 +246,21 @@ pub async fn property_value<B: Backend>(
     Ok((property.subject, current))
 }
 
-/// `destroy SUBJECT...`: one commit each, one line per destroyed subject.
+/// `destroy SUBJECT...`: one commit each, one line per destroyed subject. A
+/// host that asks the person first gets the subjects instead
+/// ([`Backend::deletes_later`]).
 pub async fn destroy<B: Backend>(cx: Cx<'_, B>, subjects: &[String]) -> AtomicResult<()> {
     for given in subjects {
         halt(cx)?;
         let subject = subject_arg(cx, given)?;
         let mut resource = fetch(cx, &subject).await?;
-        let commit = resource
-            .sign_destroy_pending(cx.b.agent()?, cx.b.store())
-            .await?;
+        let agent = cx.b.agent()?;
+        if cx.b.deletes_later(&subject) {
+            cx.io
+                .line(&json!({"@id": subject, "toDelete": true}).to_string());
+            continue;
+        }
+        let commit = resource.sign_destroy_pending(agent, cx.b.store()).await?;
         cx.b.post_commit(&commit, &subject).await?;
         cx.io
             .line(&json!({"@id": subject, "destroyed": true}).to_string());

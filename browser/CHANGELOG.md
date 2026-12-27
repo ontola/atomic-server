@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
 - Desktop app: **Settings > Backup folder** keeps an encrypted copy of your drives in a folder you choose and says per drive when it was last backed up and what is missing. **Restore from a folder** brings them back, also on a new computer.
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
 - When a try fails and the app saved nothing at all, the assistant hears that. When the same step fails three times in a row, it hears to look somewhere else.

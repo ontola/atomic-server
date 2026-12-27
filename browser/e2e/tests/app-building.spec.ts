@@ -625,7 +625,7 @@ test.describe('an app the assistant builds', () => {
         notSeen: expect.stringContaining(
           'changing or deleting a row of "Zetten"',
         ),
-        note: expect.stringContaining('the user has none of it'),
+        note: expect.stringContaining('there is nothing to clean up'),
       });
 
       await model.next();

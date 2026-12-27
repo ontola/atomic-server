@@ -10422,7 +10422,9 @@ msgid "<0/> Also delete the results table and its responses"
 msgstr "<0/> Auch die Ergebnistabelle und ihre Antworten löschen"
 
 #. 0: hidden
+#. 0: rest
 #: ../data-browser/src/chunks/FormBuilder/FieldPreview.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "and {0} more"
 msgstr "und {0} weitere"
 
@@ -11030,6 +11032,7 @@ msgstr "Diese Ressource aus dem Papierkorb an ihren ursprünglichen Ort zurückv
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 #: ../table-page/src/TablePage/DestroyRowsDialog.tsx
 msgid "Delete permanently"
@@ -11114,6 +11117,7 @@ msgstr "Warte, bis die aktuelle Sicherung abgeschlossen ist."
 msgid "Discard history"
 msgstr "Verlauf verwerfen"
 
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 #: ../data-browser/src/components/Vault/VaultStorage.tsx
 msgid "This cannot be undone."
 msgstr "Dies kann nicht rückgängig gemacht werden."
@@ -11200,6 +11204,7 @@ msgid "This device hasn't kept a copy of the drive and isn't connected to its se
 msgstr "Dieses Gerät hat keine Kopie des Laufwerks gespeichert und ist noch nicht mit seinem Server verbunden. Es wird geöffnet, sobald der Server antwortet."
 
 #: ../data-browser/src/actions/resourceActions.tsx
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
 msgid "Move to Trash"
 msgstr "In den Papierkorb verschieben"
 
@@ -19411,3 +19416,59 @@ msgstr "Ansehen und zurücknehmen, was diese App lesen und ändern darf"
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
 msgstr "Du kannst das später zurücknehmen: Wähle „Was die App lesen und ändern kann“ im Menü der App."
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "You can restore it from the Trash later."
+msgstr "Du kannst es später aus dem Papierkorb wiederherstellen."
+
+#. 0: forGood
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} of these are in the Trash already and will be gone for good."
+msgstr "{0} davon sind bereits im Papierkorb und werden endgültig gelöscht."
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "The assistant wants to delete this:"
+msgstr "Der Assistent möchte Folgendes löschen:"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete \"{0}\" permanently?"
+msgstr "\"{0}\" endgültig löschen?"
+
+#. 0: items[0].title
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move \"{0}\" to the Trash?"
+msgstr "\"{0}\" in den Papierkorb verschieben?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Delete {0} items permanently?"
+msgstr "{0} Elemente endgültig löschen?"
+
+#. 0: count
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "Move {0} items to the Trash?"
+msgstr "{0} Elemente in den Papierkorb verschieben?"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} rows in it"
+msgstr "mit {0} Zeilen"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "{0} items in it"
+msgstr "mit {0} Elementen"
+
+#. 0: inside
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "more than {0} items in it"
+msgstr "mit mehr als {0} Elementen"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 row in it"
+msgstr "mit 1 Zeile"
+
+#: ../data-browser/src/components/DeleteQuestion/DeleteQuestionHost.tsx
+msgid "1 item in it"
+msgstr "mit 1 Element"

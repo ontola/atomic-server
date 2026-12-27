@@ -100,7 +100,7 @@ driveCheck({
     page["most"] = json!(most);
     page["words"] = json!({
         "tooLate": format!("the try was stopped, as it may take {} seconds at most", most / 1000),
-        "note": "What is in `saved` was only in this try and is not in the drive. The app ran on the server, in a small stand-in for a web page: this says what the app does, not how it looks.",
+        "note": "The rows in `saved` were only in this try and are gone: nothing went into the drive, so there is nothing to clean up. The app ran on the server, in a small stand-in for a web page: this says what the app does, not how it looks.",
         "limit": "This is a limit of the check, not a fault in the app. Open the app (app open APP), or ask the person to, and look there.",
         "next": "Do not say it works yet. Is the app wrong? Fix it with app update and try again. Is only the label or text in your step wrong? Change the step. If you stop here, tell the user what does not work.",
     });

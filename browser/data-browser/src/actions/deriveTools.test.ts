@@ -16,12 +16,13 @@ describe('deriveActionTools', () => {
 
     expect(names).toEqual(
       expect.arrayContaining([
-        'delete_resource',
         'favorite_resource',
         'open_share_settings',
         'show_history',
       ]),
     );
+    // The assistant deletes with `destroy` in a script, which asks first.
+    expect(names).not.toContain('delete');
     expect(names).not.toContain('edit');
     expect(names).not.toContain('setEmoji');
   });

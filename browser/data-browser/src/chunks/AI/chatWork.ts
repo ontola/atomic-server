@@ -1,6 +1,7 @@
 // @wc-ignore-file
 import { appBuildingSince, setAppBuilding } from '@tomic/lib';
 import type { Store } from '@tomic/react';
+import { MadeInChat } from './madeInChat';
 import {
   setWebsiteBuilding,
   websiteBuildingSince,
@@ -47,6 +48,7 @@ export interface FollowHost {
  * it works on.
  */
 export class ChatWork {
+  public readonly made = new MadeInChat();
   private item?: WorkItem;
   /** It was made or changed since the person's last message. */
   private current = false;
@@ -67,6 +69,7 @@ export class ChatWork {
   /** The person sent a message, with `context` attached to it. */
   public begin(drive: string, context: string[] = []) {
     this.current = false;
+    this.made.newMessage();
     this.pause();
     this.stopFollowing = this.host.onMove(() => {
       if (this.moving === 0) this.pause();

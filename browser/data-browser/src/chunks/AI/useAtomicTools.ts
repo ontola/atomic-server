@@ -99,6 +99,9 @@ import { guardStoreForTools } from './toolSubjectPolicy';
 import { brief } from './briefSchema';
 import type { ChatWork } from './chatWork';
 import pluginGuide from './skills/plugins/SKILL.md?raw';
+import { codeContext } from './codeMode';
+import { deleteForAssistant, mayRemoveForGood } from './deleteForAssistant';
+import { MadeInChat } from './madeInChat';
 import { columnsForModel, placeTable } from './placeTable';
 import { announceCheckedApp } from '@chunks/AppPage/openedApps';
 
@@ -523,17 +526,25 @@ export function useAtomicMCPTools({
   const addToOntology = useAddToOntology();
   const { drive } = useSettings();
   const [savedDrives] = useSavedDrives();
+  const [ownMade] = useState(() => new MadeInChat());
+  const made = work?.made ?? ownMade;
   // Every subject, class and property a tool is given comes from the model.
   // The tools work through this store, which refuses to load anything from a
   // host that is not the person's own (see `toolSubjectPolicy`).
   const store = useMemo(
     () =>
-      guardStoreForTools(ownStore, () => ({
-        serverUrl: ownStore.getServerUrl(),
-        drives: [drive, ...savedDrives],
-      })),
-    [ownStore, drive, savedDrives],
+      guardStoreForTools(
+        ownStore,
+        () => ({
+          serverUrl: ownStore.getServerUrl(),
+          drives: [drive, ...savedDrives],
+        }),
+        subject => made.add(subject),
+      ),
+    [ownStore, drive, savedDrives, made],
   );
+  const deleteAll = (subjects: string[], signal?: AbortSignal) =>
+    deleteForAssistant({ store: ownStore, drive, subjects, made, signal });
   const runDocumentEdit = useDocumentEditAgent(editModel, hosted);
   const [favorites, addFavorite, removeFavorite] = useFavorites();
   const [currentSubject] = useCurrentSubject();
@@ -552,12 +563,6 @@ export function useAtomicMCPTools({
       }),
   });
   const derivedWriteTools = {
-    ...(derivedActionTools[TOOL_NAMES.DELETE_RESOURCE]
-      ? {
-          [TOOL_NAMES.DELETE_RESOURCE]:
-            derivedActionTools[TOOL_NAMES.DELETE_RESOURCE],
-        }
-      : {}),
     ...(derivedActionTools[TOOL_NAMES.FAVORITE_RESOURCE]
       ? {
           [TOOL_NAMES.FAVORITE_RESOURCE]:
@@ -660,7 +665,7 @@ export function useAtomicMCPTools({
     }
 
     return names.size > 0
-      ? `\nNote: the user sees these new rows in ${[...names].join(', ')}. Were they a test? Delete them, and test with try_app instead.`
+      ? `\nNote: the user sees these new rows in ${[...names].join(', ')}. Were they a test? Destroy them, and test with try_app instead.`
       : '';
   };
 
@@ -669,6 +674,20 @@ export function useAtomicMCPTools({
     drive,
     work,
   );
+
+  /** Deletes what a script asked for: now, or when the code that ran the
+   *  script is done. */
+  const deleteOf = async (
+    subjects: string[],
+    context: unknown,
+    signal?: AbortSignal,
+  ) => {
+    const code = codeContext(context);
+    if (!code) return deleteAll(subjects, signal);
+    code.deletes.push(...subjects);
+
+    return 'Nothing is deleted yet: the user is asked when your code is done.';
+  };
 
   // The agent shell of `atomic_lib`: the one tool that reads and changes
   // data. It runs in the local database as the signed-in agent, so it needs
@@ -685,7 +704,10 @@ export function useAtomicMCPTools({
             'One short sentence that tells the person what the script does, for example "Counting open tasks per project".',
           ),
       }),
-      execute: async ({ script }) => {
+      execute: async (
+        { script },
+        { abortSignal, experimental_context: context },
+      ) => {
         try {
           // The database opens after sign-in; a first question can be early.
           if (!canRunShell(ownStore)) await ownStore.waitForClientDb();
@@ -702,11 +724,14 @@ export function useAtomicMCPTools({
             ),
           );
           if (page) work?.open(page);
+          made.add(...ran.created);
 
-          return (
+          const text =
             shellResultText(ran) +
-            (write ? await testRowsNote(ran.created) : '')
-          );
+            (write ? await testRowsNote(ran.created) : '');
+          if (ran.deletes.length === 0) return text;
+
+          return `${text.trimEnd()}\n${await deleteOf(ran.deletes, context, abortSignal)}`;
         } catch (error) {
           return `Error running the script: ${error}`;
         }
@@ -1777,19 +1802,23 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
         description:
           'Add a page (omit page), edit its name/description, reorder its fields, or remove an empty page. Read describe_form first. Order lists must contain every current item exactly once; conditional questions must stay after their dependencies.',
         inputSchema: configureFormPageSchema,
-        execute: async config => {
+        execute: async (config, { abortSignal }) => {
           try {
             return shortenRefsDeep(
-              await configureFormPage(store, {
-                ...config,
-                form: expandSubject(config.form),
-                page: config.page?.startsWith('#')
-                  ? expandSubject(config.page)
-                  : config.page,
-                fieldOrder: config.fieldOrder?.map(ref =>
-                  ref.startsWith('#') ? expandSubject(ref) : ref,
-                ),
-              }),
+              await configureFormPage(
+                store,
+                {
+                  ...config,
+                  form: expandSubject(config.form),
+                  page: config.page?.startsWith('#')
+                    ? expandSubject(config.page)
+                    : config.page,
+                  fieldOrder: config.fieldOrder?.map(ref =>
+                    ref.startsWith('#') ? expandSubject(ref) : ref,
+                  ),
+                },
+                mayRemoveForGood(made, abortSignal),
+              ),
             );
           } catch (err) {
             return { error: err instanceof Error ? err.message : String(err) };
@@ -1805,28 +1834,32 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               'Shallow patch of the `options` of a field, as in create_form: omitted keys stay unchanged, null removes a key.',
           },
         }),
-        execute: async config => {
+        execute: async (config, { abortSignal }) => {
           try {
             return shortenRefsDeep(
-              await configureFormField(store, {
-                ...config,
-                form: expandSubject(config.form),
-                page: config.page.startsWith('#')
-                  ? expandSubject(config.page)
-                  : config.page,
-                field: config.field?.startsWith('#')
-                  ? expandSubject(config.field)
-                  : config.field,
-                column: config.column?.startsWith('#')
-                  ? expandSubject(config.column)
-                  : config.column,
-                choices: config.choices?.map(choice => ({
-                  ...choice,
-                  subject: choice.subject
-                    ? expandSubject(choice.subject)
-                    : undefined,
-                })),
-              }),
+              await configureFormField(
+                store,
+                {
+                  ...config,
+                  form: expandSubject(config.form),
+                  page: config.page.startsWith('#')
+                    ? expandSubject(config.page)
+                    : config.page,
+                  field: config.field?.startsWith('#')
+                    ? expandSubject(config.field)
+                    : config.field,
+                  column: config.column?.startsWith('#')
+                    ? expandSubject(config.column)
+                    : config.column,
+                  choices: config.choices?.map(choice => ({
+                    ...choice,
+                    subject: choice.subject
+                      ? expandSubject(choice.subject)
+                      : undefined,
+                  })),
+                },
+                mayRemoveForGood(made, abortSignal),
+              ),
             );
           } catch (err) {
             return { error: err instanceof Error ? err.message : String(err) };
@@ -2040,6 +2073,5 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
     },
   };
 
-  // Return just the tools
-  return { tools };
+  return { tools, deleteAll };
 }
