@@ -71,6 +71,18 @@ void main() {
     expect(calls, ['enqueue', 'sync', 'enqueue', 'sync']);
   });
 
+  test('a push outlives a run that is stopped halfway', () async {
+    await make().arrived();
+    // The system stops the task: its run never ends.
+    unawaited(make(during: () => Completer<void>().future).run());
+    await pumpEventQueue();
+    await make().run();
+    expect(calls, ['enqueue', 'sync', 'sync']);
+    // That one covered it.
+    await make().run();
+    expect(calls, ['enqueue', 'sync', 'sync']);
+  });
+
   test('catches up in the handler before Android 12, or without a task',
       () async {
     android12 = false;
@@ -101,26 +113,31 @@ void main() {
     final sync = BackgroundSync(
       initRust: () async {},
       documentsPath: () async => '/docs',
-      openDb: (_) async {},
+      openDb: (_, {required allowCompaction}) async =>
+          calls.add('open, compact: $allowCompaction'),
       loadSession: () async =>
           (serverUrl: 'https://s.example', secret: 'sec', drive: null),
       secretUnreadable: () => false,
-      storeAlreadyLive: () async => false,
-      resume: (_) async => calls.add('resume'),
+      inForeground: () => false,
+      newRun: () => 1,
+      resume: (_, __) async {
+        calls.add('resume');
+        return true;
+      },
       activeJobs: () => 0,
       watch: () async {},
       lookForNews: () async => calls.add('news'),
       flush: () async {},
-      closeSession: () async => calls.add('close'),
+      closeRun: (_) async => calls.add('close'),
       delay: (_) async {},
     );
     final wake = PushWake(
-      sync: sync.runOnce,
+      background: sync,
       enabled: () async => true,
       canExpedite: () async => false,
     );
     await wake.arrived();
-    expect(calls, ['resume', 'news', 'close']);
+    expect(calls, ['open, compact: false', 'resume', 'news', 'close']);
   });
 
   group('one run at a time', () {
@@ -148,6 +165,17 @@ void main() {
           oneRunAtATime('test', () async => throw StateError('no')),
           throwsStateError);
       expect(IsolateNameServer.lookupPortByName('test'), isNull);
+    });
+
+    test('a run that lost its place leaves it to the other', () async {
+      final other = ReceivePort();
+      await oneRunAtATime('test', () async {
+        IsolateNameServer.removePortNameMapping('test');
+        IsolateNameServer.registerPortWithName(other.sendPort, 'test');
+      });
+      expect(IsolateNameServer.lookupPortByName('test'), other.sendPort);
+      IsolateNameServer.removePortNameMapping('test');
+      other.close();
     });
 
     test('an isolate that is gone does not hold it', () async {

@@ -25,19 +25,21 @@ void main() {
   late List<String> logs;
   late _FakeScheduler scheduler;
   late bool enabledPref;
+  late int runs;
 
   setUp(() {
     calls = [];
     logs = [];
     scheduler = _FakeScheduler();
     enabledPref = true;
+    runs = 0;
   });
 
   BackgroundSync make({
     BackgroundSession? session = _session,
     bool unreadable = false,
-    bool live = false,
-    Future<void> Function(BackgroundSession)? resume,
+    bool Function()? inForeground,
+    Future<bool> Function(BackgroundSession)? resume,
     int Function()? jobs,
     Future<void> Function(Duration)? delay,
     Future<void> Function()? openDb,
@@ -48,8 +50,8 @@ void main() {
       BackgroundSync(
         initRust: () async => calls.add('initRust'),
         documentsPath: () async => '/docs',
-        openDb: (path) async {
-          calls.add('openDb $path');
+        openDb: (path, {required allowCompaction}) async {
+          calls.add('openDb $path${allowCompaction ? '' : ' as it is'}');
           await openDb?.call();
         },
         loadSession: () async {
@@ -57,10 +59,12 @@ void main() {
           return session;
         },
         secretUnreadable: () => unreadable,
-        storeAlreadyLive: () async => live,
-        resume: (s) async {
+        inForeground: inForeground ?? () => false,
+        newRun: () => ++runs,
+        resume: (s, run) async {
           calls.add('resume');
-          await resume?.call(s);
+          expect(run, runs);
+          return await resume?.call(s) ?? true;
         },
         activeJobs: jobs ?? () => 0,
         watch: () async {
@@ -72,7 +76,7 @@ void main() {
           await news?.call();
         },
         flush: () async => calls.add('flush'),
-        closeSession: () async => calls.add('close'),
+        closeRun: (run) async => calls.add('close $run'),
         delay: delay ?? (_) async => calls.add('wait'),
         maxWait: maxWait,
         log: logs.add,
@@ -130,7 +134,7 @@ void main() {
         'watch',
         'news',
         'flush',
-        'close',
+        'close 1',
       ]);
       expect(calls.indexOf('watch'), greaterThan(calls.lastIndexOf('wait')));
       // 2 s quiet in 500 ms polls.
@@ -141,7 +145,7 @@ void main() {
       final failing =
           make(watch: () async => throw StateError('no Play services'));
       expect(await failing.runOnce(), isTrue);
-      expect(calls, containsAllInOrder(['watch', 'flush', 'close']));
+      expect(calls, containsAllInOrder(['watch', 'flush', 'close 1']));
       expect(logs.single, contains('no Play services'));
       calls.clear();
       final hanging = make(
@@ -149,26 +153,40 @@ void main() {
         maxWait: const Duration(milliseconds: 1),
       );
       expect(await hanging.runOnce(), isTrue);
-      expect(calls, containsAllInOrder(['watch', 'flush', 'close']));
+      expect(calls, containsAllInOrder(['watch', 'flush', 'close 2']));
     });
 
     test('failing or hanging news does not fail the run', () async {
       final failing = make(news: () async => throw StateError('no plugin'));
       expect(await failing.runOnce(), isTrue);
-      expect(calls, containsAllInOrder(['news', 'flush', 'close']));
+      expect(calls, containsAllInOrder(['news', 'flush', 'close 1']));
       calls.clear();
       final hanging = make(
         news: () => Completer<void>().future,
         maxWait: const Duration(milliseconds: 1),
       );
       expect(await hanging.runOnce(), isTrue);
-      expect(calls, containsAllInOrder(['news', 'flush', 'close']));
+      expect(calls, containsAllInOrder(['news', 'flush', 'close 2']));
     });
 
-    test('keeps a session the running app already holds open', () async {
-      expect(await make(live: true).runOnce(), isTrue);
-      expect(calls, contains('flush'));
-      expect(calls, isNot(contains('close')));
+    test('does nothing while the app is open', () async {
+      expect(await make(inForeground: () => true).runOnce(), isTrue);
+      expect(calls, ['initRust', 'openDb /docs', 'loadSession']);
+      expect(logs.single, contains('the app is open'));
+    });
+
+    test('does nothing when the app opens just before it signs in', () async {
+      final sync = make(resume: (_) async => false);
+      expect(await sync.runOnce(), isTrue);
+      expect(calls, isNot(contains('watch')));
+      expect(calls, isNot(contains('news')));
+    });
+
+    test('every run ends the session that is its own', () async {
+      final sync = make();
+      await sync.runOnce();
+      await sync.runOnce();
+      expect(calls.where((c) => c.startsWith('close')), ['close 1', 'close 2']);
     });
 
     test('activity restarts the quiet window', () async {
@@ -188,7 +206,7 @@ void main() {
       expect(ok, isTrue);
       // 20 s of 500 ms polls.
       expect(calls.where((c) => c.startsWith('wait')), hasLength(40));
-      expect(calls, containsAllInOrder(['resume', 'flush', 'close']));
+      expect(calls, containsAllInOrder(['resume', 'flush', 'close 1']));
       expect(logs.single, contains('stopped waiting'));
     });
 
@@ -198,7 +216,7 @@ void main() {
         resume: (_) async => throw StateError('socket'),
       ).runOnce();
       expect(ok, isFalse);
-      expect(calls, containsAllInOrder(['resume', 'flush', 'close']));
+      expect(calls, containsAllInOrder(['resume', 'flush', 'close 1']));
       expect(logs.single, contains('socket'));
     });
 

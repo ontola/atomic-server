@@ -48,6 +48,21 @@ pub async fn close_ws_sync() -> Result<(), String> {
     Ok(())
 }
 
+/// A number for one background run, for [`resume_app_session`] and
+/// [`close_sync_run`].
+#[frb(sync)]
+pub fn new_sync_run() -> u32 {
+    static LAST: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Close the session that the background run `run` opened. Does nothing when
+/// the app had a session before it, or took it over in the meantime.
+pub async fn close_sync_run(run: u32) -> Result<(), String> {
+    state::default_store()?.sync.close_run(run);
+    Ok(())
+}
+
 /// Push the active drive to a server, so it is hosted there as well as here.
 ///
 /// [`open_ws_sync`] fetches a drive this device lacks, and pushes commits made
@@ -130,14 +145,28 @@ pub async fn sync_drive_to_server(server_url: String) -> Result<i32, String> {
 /// Restore agent + drive on app start. Opens WS sync, fetches drive from server when missing,
 /// then falls back to Iroh discover / known peers (previous "auto pair on boot" behaviour).
 /// Returns `"ok"` or `"needs_sync"`.
+///
+/// `run`: for a background run ([`new_sync_run`]). It then does nothing and
+/// returns `"in_foreground"` when the app is in the foreground, which has, or
+/// is about to open, a session of its own.
 pub async fn resume_app_session(
     server_url: String,
     secret: String,
     drive_hint: Option<String>,
+    run: Option<u32>,
 ) -> Result<String, String> {
     let store = db()?;
-    state::default_store()?.sync.before_sign_in(&secret).map_err(err)?;
-    if !resume_session_on(store.as_ref(), &server_url, &secret, drive_hint).await? {
+    let session = &state::default_store()?.sync;
+    if let Some(run) = run {
+        // Not after it ended the session.
+        atomic_lib::agents::Agent::from_secret(&secret).map_err(err)?;
+        if !session.begin_run(run, is_app_in_foreground) {
+            return Ok("in_foreground".into());
+        }
+    } else {
+        session.before_sign_in(&secret).map_err(err)?;
+    }
+    if !resume_session_on(store.as_ref(), &server_url, &secret, drive_hint, run).await? {
         return Ok("needs_sync".into());
     }
     // Iroh comes up in the background: binding and waiting for the relay
@@ -162,6 +191,7 @@ pub(crate) async fn resume_session_on(
     server_url: &str,
     secret: &str,
     drive_hint: Option<String>,
+    run: Option<u32>,
 ) -> Result<bool, String> {
     store.load_agent_from_secret(secret).await.map_err(err)?;
 
@@ -188,7 +218,7 @@ pub(crate) async fn resume_session_on(
         // connect, a minute or more, on a spinner.
         match tokio::time::timeout(
             RESUME_WS_TIMEOUT,
-            ws_sync::open_ws_sync(origin, false),
+            state::default_store()?.open_session(origin, false, run),
         )
         .await
         {

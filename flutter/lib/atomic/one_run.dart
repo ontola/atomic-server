@@ -29,7 +29,10 @@ Future<T> oneRunAtATime<T>(
     try {
       return await action();
     } finally {
-      IsolateNameServer.removePortNameMapping(name);
+      // Another can have taken the place, when this one was silent too long.
+      if (IsolateNameServer.lookupPortByName(name) == here.sendPort) {
+        IsolateNameServer.removePortNameMapping(name);
+      }
     }
   } finally {
     here.close();

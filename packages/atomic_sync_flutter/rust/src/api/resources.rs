@@ -1011,10 +1011,22 @@ impl AtomicStore {
         server_origin: String,
         chosen: bool,
     ) -> Result<(), AtomicError> {
+        self.open_session(&server_origin, chosen, None).await
+    }
+
+    /// [`Self::open_ws_sync`], for a background run when `run` is given
+    /// ([`SyncSession::open`]).
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) async fn open_session(
+        &self,
+        server_origin: &str,
+        chosen: bool,
+        run: Option<u32>,
+    ) -> Result<(), AtomicError> {
         let drive = self.drive();
         let served = self
             .sync
-            .open(&self.db, drive.clone(), &server_origin, chosen)
+            .open(&self.db, drive.clone(), server_origin, chosen, run)
             .await;
         self.sync.note_undelivered(&self.db).await;
         let served = served.map_err(AtomicError::network)?;

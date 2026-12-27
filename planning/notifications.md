@@ -70,13 +70,20 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
   `Tree::PluginMeta`; an event that is in the Inbox too is one item.
   `flutter/lib/atomic/notifications.dart` shows it. `lookForNews()` is the
   one entry point: after a background sync, on a store change while the app is
-  in the background, and later for a push message. What was there before the
-  first look, or arrives with a whole drive, is not told.
+  in the background, and for a push message. What was there before the first
+  look is not told. Of a drive that arrives whole, the tasks and mentions for
+  the person are told when they are newer than that look, and its other chat
+  lines are not. What is in the Trash is silent.
   - Who assigned a task is read from the change that added the assignee: made
     with the task (then its creator), signed in a kept envelope, or asked from
     `/history-attribution`. A server sync sends no signers and a server keeps
     only the newest one, so it can stay unknown: the task is then told without
-    a name.
+    a name. All questions to the server in one look share four seconds.
+  - A background run (the periodic task or a push) does nothing while the app
+    is in the foreground, and closes only the session it opened itself. The
+    host decides both under the lock of the session (`SyncSession::begin_run`
+    and `close_run`): an app that signs in, or comes to the foreground, during
+    a run keeps its session.
   - Not yet: drives on another server than the one signed in to, taking a
     notification away because it was read on another device, `created` and
     `changed` of what someone follows.
@@ -96,6 +103,10 @@ on #1859 (toasts, OS notifications, Inbox in the private drive).
     extra wake-up.
   - The notifier wakes phones for mentions in documents and announcements in
     an Inbox it hosts, and does not push to a phone that is woken already.
+  - The queue holds 10,000 changes and one host gets 300 requests per minute
+    (3000 for the push gateways the server knows: its own, the app's default
+    and the configured private one). What is over that is dropped, because a
+    phone also looks every 15 minutes.
   - Not yet: trying again when the push service fails (the 15 minute task
     finds it), and mentions in documents for someone whose private drive is on
     no server.

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:firebase_messaging/firebase_messaging.dart' show RemoteMessage;
 import 'package:flutter/foundation.dart';
@@ -10,8 +11,12 @@ import 'background_sync.dart';
 /// WorkManager's unique name for the catching up that a push asks for.
 const pushWakeTaskId = 'io.ontola.atomic.push-wake';
 
-/// SharedPreferences key: a push came in that no run has started on yet.
-const _waitingKey = 'push_wake_waiting';
+/// SharedPreferences keys: which push came in last, and up to which one a run
+/// has caught up. Two, each with one writer: the push and the run are in
+/// isolates of their own, and one key would let the end of a run wipe out a
+/// push that comes at that moment.
+const _arrivedKey = 'push_wake_arrived';
+const _handledKey = 'push_wake_handled';
 
 /// Firebase starts this in an isolate of its own, also when the app is closed.
 /// Not called while the app is open: that has its own session, and the store's
@@ -32,12 +37,16 @@ Future<void> pushArrived(RemoteMessage message) async {
 /// foreground notification for it), so there the handler does it itself.
 class PushWake {
   PushWake({
+    BackgroundSync? background,
     Future<bool> Function()? sync,
     Future<bool> Function()? enabled,
     Future<bool> Function()? canExpedite,
     Future<void> Function()? enqueue,
     Future<void> Function(Duration)? delay,
-  })  : _sync = sync ?? (() => BackgroundSync().runOnce()),
+  })  : _sync = sync ??
+            // Compacting can take a minute: that is for the periodic task.
+            (() => (background ?? BackgroundSync())
+                .runOnce(allowCompaction: false)),
         _enabled = enabled ?? (() => BackgroundSync().isEnabled()),
         _canExpedite = canExpedite ?? _android12,
         _enqueue = enqueue ?? _enqueueExpedited,
@@ -52,7 +61,9 @@ class PushWake {
   /// A push came in.
   Future<void> arrived() async {
     if (!await _enabled()) return;
-    await _setWaiting(true);
+    final prefs = await SharedPreferences.getInstance();
+    final now = DateTime.now().microsecondsSinceEpoch;
+    await prefs.setString(_arrivedKey, '$now-${_random.nextInt(1 << 32)}');
     if (await _canExpedite()) {
       try {
         return await _enqueue();
@@ -65,31 +76,28 @@ class PushWake {
 
   /// Catches up when a push is waiting for it. Of several in a row the first
   /// run covers those that came before it started; the runs queued for those
-  /// find nothing waiting. One that comes during a run gets the next.
+  /// find nothing waiting. One that comes during a run gets the next. One whose
+  /// run is stopped halfway, or fails, keeps waiting for the next.
   ///
   /// Always true: a retry by WorkManager would hold up the pushes queued after
   /// this one, and the periodic task catches up on what is left.
   Future<bool> run() async {
+    final prefs = await SharedPreferences.getInstance();
     for (final again in [true, false]) {
-      if (!await _takeWaiting() || await _sync()) break;
-      if (!again) break;
-      await _setWaiting(true);
-      await _delay(const Duration(seconds: 5));
+      // Another isolate writes them.
+      await prefs.reload();
+      final push = prefs.getString(_arrivedKey);
+      if (push == null || push == prefs.getString(_handledKey)) break;
+      if (await _sync()) {
+        await prefs.setString(_handledKey, push);
+        break;
+      }
+      if (again) await _delay(const Duration(seconds: 5));
     }
     return true;
   }
 
-  static Future<void> _setWaiting(bool waiting) async =>
-      (await SharedPreferences.getInstance()).setBool(_waitingKey, waiting);
-
-  static Future<bool> _takeWaiting() async {
-    final prefs = await SharedPreferences.getInstance();
-    // Another isolate writes it.
-    await prefs.reload();
-    if (!(prefs.getBool(_waitingKey) ?? false)) return false;
-    await _setWaiting(false);
-    return true;
-  }
+  static final _random = Random();
 
   static Future<void> _enqueueExpedited() => Workmanager().registerOneOffTask(
         pushWakeTaskId,

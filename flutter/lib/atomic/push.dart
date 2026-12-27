@@ -77,7 +77,7 @@ class Push {
   static const _registeredKey = 'push_registered';
 
   /// Set until Firebase has dropped the token of an account that was left.
-  static const _forgetKey = 'push_forget_token';
+  static const forgetKey = 'push_forget_token';
 
   /// A server hears about the same endpoint once a day.
   static const _again = Duration(days: 1);
@@ -96,7 +96,7 @@ class Push {
   /// before it is known who is signed in.
   Future<void> finishLeaving() => _next(() async {
         final prefs = await SharedPreferences.getInstance();
-        if (prefs.getBool(_forgetKey) ?? false) await _forgetToken(prefs);
+        if (prefs.getBool(forgetKey) ?? false) await _forgetToken(prefs);
       });
 
   Future<void> _next(Future<void> Function() act) {
@@ -116,7 +116,7 @@ class Push {
       state = null;
     }
     // Offline: a new account must not go on with the token of the one before.
-    if ((prefs.getBool(_forgetKey) ?? false) && !await _forgetToken(prefs)) {
+    if ((prefs.getBool(forgetKey) ?? false) && !await _forgetToken(prefs)) {
       return;
     }
     if (!wanted) return;
@@ -167,7 +167,7 @@ class Push {
     final registered = _registered;
     if (state == null && registered == null) return;
     _registered = null;
-    await prefs.setBool(_forgetKey, true);
+    await prefs.setBool(forgetKey, true);
     await prefs.remove(_registeredKey);
     if (registered == null || state == null) return;
     await Future.wait([
@@ -179,7 +179,7 @@ class Push {
   Future<bool> _forgetToken(SharedPreferences prefs) async {
     try {
       await _messaging.deleteToken().timeout(timeout);
-      await prefs.remove(_forgetKey);
+      await prefs.remove(forgetKey);
       return true;
     } catch (e) {
       debugPrint('Push: the token is not deleted yet (${e.runtimeType})');

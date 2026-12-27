@@ -39,7 +39,9 @@ use crate::{
 };
 use serde_json::{json, Value as Json};
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
+use tokio::time::Instant;
 
 /// At most this many at once, the newest; the rest counts as told. Android
 /// shows no more than 50 of one app.
@@ -51,6 +53,10 @@ const TEXT_MAX: usize = 240;
 /// Two looks can run at once: the app's own and that of a background sync in
 /// the same process. What the first found is left to it for this long (ms).
 const SHOWING_MS: i64 = 10_000;
+
+/// How long one look waits for the server, all its questions together (who gave
+/// a task, what someone is called). After that things are told without a name.
+const ASK_FOR: Duration = Duration::from_secs(4);
 
 /// How many lists wait for their acknowledgement at most.
 const MAX_PENDING: u64 = 8;
@@ -117,7 +123,8 @@ struct Seen {
 enum Standing {
     /// Looked at before: what is not marked is new.
     Known,
-    /// Here for the first time: everything in it is marked and nothing told.
+    /// Here for the first time: what is addressed to the person is told, unless
+    /// it is older than [`SINCE`]. The other lines in its chats are only marked.
     Fresh,
     /// Not here completely; looked at once it is.
     Waiting,
@@ -317,6 +324,8 @@ struct Look<'a> {
     recorded: HashMap<String, Recorded>,
     seen: Seen,
     items: Vec<Json>,
+    /// When it stops waiting for the server; see [`ASK_FOR`].
+    ask_until: OnceLock<Instant>,
 }
 
 impl<'a> Look<'a> {
@@ -350,6 +359,7 @@ impl<'a> Look<'a> {
             recorded: HashMap::new(),
             seen,
             items: Vec::new(),
+            ask_until: OnceLock::new(),
         })
     }
 
@@ -465,6 +475,13 @@ impl<'a> Look<'a> {
         }
     }
 
+    /// The answer to a question to the server; `None` when the time for all of
+    /// them is up.
+    async fn ask<T>(&self, answer: impl std::future::Future<Output = Option<T>>) -> Option<T> {
+        let until = *self.ask_until.get_or_init(|| Instant::now() + ASK_FOR);
+        tokio::time::timeout_at(until, answer).await.ok().flatten()
+    }
+
     /// The name of an agent, waiting briefly for the server when this device
     /// does not hold them; "" when nobody knows.
     async fn name(&self, agent: &str) -> String {
@@ -475,8 +492,7 @@ impl<'a> Look<'a> {
         match held.map(|r| name_of(&r)).filter(|n| !n.is_empty()) {
             Some(name) => name,
             None => self
-                .profiles
-                .get(agent)
+                .ask(self.profiles.get(agent))
                 .await
                 .and_then(|json| name_from_json_ad(&json))
                 .unwrap_or_default(),
@@ -502,13 +518,12 @@ impl<'a> Look<'a> {
                 continue;
             }
             let drive = drive_of(&task);
-            match self.standing(&drive).await {
-                Standing::Waiting => continue,
-                Standing::Known if !self.is_alone(&drive, Some(&task)).await => {
-                    new.push((subject, Some(task)));
-                }
-                _ => new.push((subject, None)),
+            let standing = self.standing(&drive).await;
+            if standing == Standing::Waiting {
+                continue;
             }
+            let told = !self.is_alone(&drive, Some(&task)).await;
+            new.push((subject, told.then_some((task, standing))));
         }
         let add: Vec<u64> = new.iter().map(|(s, _)| hash(&id(s))).collect();
         if !add.is_empty() || told.iter().any(|t| !all.contains(t)) {
@@ -529,17 +544,21 @@ impl<'a> Look<'a> {
         let open = tasks::my_tasks(self.store, &self.me, self.clock).await?;
         for row in open {
             let subject = row["subject"].as_str().unwrap_or_default();
-            let Some((_, Some(task))) = new.iter().find(|(s, _)| id(s) == id(subject)) else {
+            let Some((_, Some((task, standing)))) = new.iter().find(|(s, _)| id(s) == id(subject))
+            else {
                 continue;
             };
             if !row["onboarding"].is_null() {
                 continue;
             }
-            let (who, given) = assigned_by(self.store, self.profiles, task, &self.me).await;
-            // In whole seconds, rounded down.
+            let (who, given) = self.assigned_by(task).await;
+            // Not known when: it came with everything else in the drive.
+            if given.is_none() && *standing == Standing::Fresh {
+                continue;
+            }
             let at = given.unwrap_or(self.clock.now);
             let who = who.unwrap_or_default();
-            if at + 1000 <= self.since || self.is_me(&who) || self.blocked.contains(&who) {
+            if self.is_old_task(at) || self.is_me(&who) || self.blocked.contains(&who) {
                 continue;
             }
             // A comment's task is about the entry; the notifier names that.
@@ -573,6 +592,68 @@ impl<'a> Look<'a> {
             self.items.push(item);
         }
         Ok(())
+    }
+
+    /// Whether a task given at `at`, in whole seconds rounded down, is older than
+    /// [`SINCE`].
+    fn is_old_task(&self, at: i64) -> bool {
+        at + 1000 <= self.since
+    }
+
+    /// Who gave `task` to the person, and when (ms).
+    ///
+    /// The assignee list says in which change they were added, and that change is
+    /// one of:
+    /// - the one that made the task, or one of the same editing session: its
+    ///   creator's;
+    /// - one whose signed commit this device keeps (its own, or a peer sync's);
+    /// - one the server still knows the signer of. A server's sync sends state
+    ///   without signers, so this is asked.
+    ///
+    /// What is left is unsure: `None`, also for a task they made. It is then told
+    /// without a name: a missed task is worse than one the person gave themselves
+    /// on another device.
+    async fn assigned_by(&self, task: &Resource) -> (Option<String>, Option<i64>) {
+        let subject = task.get_subject().to_string();
+        let creator = creator_of(task);
+        let change = {
+            let snapshot = self.store.get_loro_snapshot(task.get_subject());
+            let doc = snapshot.and_then(|s| crate::loro::AtomicLoroDoc::from_snapshot(&s).ok());
+            doc.and_then(|doc| assigning_change(&doc, &self.me))
+        };
+        let Some(Assigning {
+            at,
+            token,
+            by_creator,
+        }) = change
+        else {
+            return (None, None);
+        };
+        let at = (at > 0).then_some(at);
+        // Not told, so nobody has to be asked.
+        if at.is_some_and(|at| self.is_old_task(at)) {
+            return (None, at);
+        }
+        if by_creator && !creator.is_empty() {
+            return (Some(creator), at);
+        }
+        let Some(token) = token else {
+            return (None, at);
+        };
+        let kept = crate::envelopes::attribute_history(self.store, &subject)
+            .await
+            .ok()
+            .and_then(|h| {
+                h.attributions
+                    .into_iter()
+                    .find(|a| a.verified && a.tokens.contains(&token))
+            })
+            .map(|a| a.signer);
+        let signer = match kept {
+            Some(signer) => Some(signer),
+            None => self.ask(self.profiles.signer_of(&subject, &token)).await,
+        };
+        (signer, at)
     }
 
     // ── Chat rooms and comments ──────────────────────────────────────────
@@ -629,10 +710,10 @@ impl<'a> Look<'a> {
                 .collect();
             self.seen
                 .mark(row, version, new.iter().map(|key| hash(key)).collect());
-            if !self.tell || standing == Standing::Fresh || new.is_empty() {
+            if !self.tell || new.is_empty() || self.is_alone(&drive, held).await {
                 continue;
             }
-            if self.is_alone(&drive, held).await {
+            if crate::trash::is_in_trash(self.store, held.unwrap_or(&resource)) {
                 continue;
             }
             for key in new {
@@ -660,11 +741,15 @@ impl<'a> Look<'a> {
                 if is_my_task {
                     continue;
                 }
-                if !is_comment && held.is_some_and(is_room) {
+                let named = mentions(&line.text).iter().any(|who| self.is_me(who));
+                let is_fresh = standing == Standing::Fresh;
+                if !is_comment && held.is_some_and(is_room) && !(is_fresh && named) {
+                    if is_fresh {
+                        continue;
+                    }
                     rooms.entry(place.clone()).or_default().push(line);
                     continue;
                 }
-                let named = mentions(&line.text).iter().any(|who| self.is_me(who));
                 let kind = if named {
                     "mention"
                 } else if answered_author(self.store, &entries, &line)
@@ -855,6 +940,12 @@ impl<'a> Look<'a> {
             }
             let about = field("about");
             let held = row_resource(self.store, &Subject::from(about.as_str())).await;
+            if held
+                .as_ref()
+                .is_some_and(|r| crate::trash::is_in_trash(self.store, r))
+            {
+                continue;
+            }
             let title = held.as_ref().map(title_of).unwrap_or_default();
             // The body of a plain task only says who gave it, which is told
             // already. One in a comment or a document has its text there.
@@ -1001,63 +1092,6 @@ fn version_of(store: &Db, page: &str) -> u64 {
     let mut peers: Vec<_> = vv.into_iter().collect();
     peers.sort();
     hash(&format!("{peers:?}"))
-}
-
-/// Who gave `task` to `me`, and when (ms).
-///
-/// The assignee list says in which change `me` was added, and that change is
-/// one of:
-/// - the one that made the task, or one of the same editing session: its
-///   creator's;
-/// - one whose signed commit this device keeps (its own, or a peer sync's);
-/// - one the server still knows the signer of. A server's sync sends state
-///   without signers, so this is asked.
-///
-/// What is left is unsure: `None`, also for a task of `me`. It is then told
-/// without a name: a missed task is worse than one the person gave themselves
-/// on another device.
-async fn assigned_by(
-    store: &Db,
-    profiles: &AgentProfiles,
-    task: &Resource,
-    me: &str,
-) -> (Option<String>, Option<i64>) {
-    let subject = task.get_subject().to_string();
-    let creator = creator_of(task);
-    let change = {
-        let snapshot = store.get_loro_snapshot(task.get_subject());
-        let doc = snapshot.and_then(|s| crate::loro::AtomicLoroDoc::from_snapshot(&s).ok());
-        doc.and_then(|doc| assigning_change(&doc, me))
-    };
-    let Some(Assigning {
-        at,
-        token,
-        by_creator,
-    }) = change
-    else {
-        return (None, None);
-    };
-    let at = (at > 0).then_some(at);
-    if by_creator && !creator.is_empty() {
-        return (Some(creator), at);
-    }
-    let Some(token) = token else {
-        return (None, at);
-    };
-    let kept = crate::envelopes::attribute_history(store, &subject)
-        .await
-        .ok()
-        .and_then(|h| {
-            h.attributions
-                .into_iter()
-                .find(|a| a.verified && a.tokens.contains(&token))
-        })
-        .map(|a| a.signer);
-    let signer = match kept {
-        Some(signer) => Some(signer),
-        None => profiles.signer_of(&subject, &token).await,
-    };
-    (signer, at)
 }
 
 /// The change that added someone to the assignees.
@@ -1216,6 +1250,19 @@ mod tests {
             self.made_by(signer, props).await
         }
 
+        /// A change without a signer, as a server sends them, gives `task` to me.
+        async fn given_by_someone(&self, task: &str) {
+            let store = &self.d.store;
+            let snapshot = store.get_loro_snapshot(&task.into()).unwrap();
+            let doc = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
+            let assignees = Value::ResourceArray(vec![self.me.clone().into()]);
+            doc.set_property(ASSIGNEES, &assignees).unwrap();
+            doc.commit_with_message(task);
+            crate::sync::ws_apply::apply_state_update(store, task, &doc.export_snapshot())
+                .await
+                .unwrap();
+        }
+
         async fn list(&self) -> (u64, Vec<Json>) {
             self.list_at(now()).await
         }
@@ -1312,20 +1359,122 @@ mod tests {
         assert_eq!(p.look().await, Vec::<Json>::new());
     }
 
+    /// Somebody shares a drive with something for me in it, and all of it
+    /// arrives before the first look.
     #[tokio::test]
-    async fn a_drive_that_arrives_whole_is_not_news() {
+    async fn of_a_drive_that_arrives_whole_only_what_is_for_me_is_news() {
         let mut p = Phone::new().await;
         p.drive = p.shared_drive("Work").await;
         let room = p.room("Standup").await;
-        let line = [("a", Entry::new(p.alice(), "Hello", now()))];
-        p.d.receive_page(&room, None, &line).await;
-        let me = p.me.clone();
-        p.task_by(&p.other, "Old task", &[&me]).await;
+        let (me, alice, t) = (p.me.clone(), p.alice(), now());
+        let named = format!(r#"Welcome [@id="{me}" label="Me"]"#);
+        let lines = [
+            ("a", Entry::new(&alice, "Hello", t)),
+            ("b", Entry::new(&alice, &named, t + 1)),
+        ];
+        p.d.receive_page(&room, None, &lines).await;
+        let plan = p.task_by(&p.other, "Plan", &[]).await;
+        let comment = format!(r#"Read this [@id="{me}" label="Me"]"#);
+        let lines = [
+            ("c", Entry::new(&alice, "Draft", t)),
+            ("d", Entry::new(&alice, &comment, t + 2)),
+        ];
+        p.d.receive_page(&p.drive, Some(&plan), &lines).await;
+        p.task_by(&p.other, "Buy milk", &[&me]).await;
+
+        let items = p.look().await;
+        let mut told = texts(&items);
+        told.sort();
+        assert_eq!(
+            told,
+            ["Buy milk", "Read this @Me", "Welcome @Me"],
+            "{items:?}"
+        );
         assert_eq!(p.look().await, Vec::<Json>::new());
 
-        let line = [("b", Entry::new(p.alice(), "New", now()))];
+        let line = [("e", Entry::new(&alice, "New", now()))];
         p.d.receive_page(&room, None, &line).await;
         assert_eq!(texts(&p.look().await), ["New"]);
+    }
+
+    /// On a new phone the drives arrive after the first look, with everything
+    /// that was said and given in them before it.
+    #[tokio::test]
+    async fn signing_in_on_a_new_phone_replays_nothing() {
+        let mut p = Phone::unseen().await;
+        // The first look is later than all that follows was made.
+        let first = now() + 60_000;
+        let (token, items) = p.list_at(first).await;
+        p.news.acknowledge(&p.d.store, token).unwrap();
+        assert_eq!(items, Vec::<Json>::new());
+
+        p.drive = p.shared_drive("Work").await;
+        let room = p.room("Standup").await;
+        let (me, alice, t) = (p.me.clone(), p.alice(), now());
+        let named = format!(r#"Hello [@id="{me}" label="Me"]"#);
+        let line = |key, at| [(key, Entry::new(&alice, &named, at))];
+        p.d.receive_page(&room, None, &line("a", t)).await;
+        let task = p.task_by(&p.other, "Buy milk", &[&me]).await;
+        p.d.receive_page(&p.drive, Some(&task), &line("b", t)).await;
+        let inbox = notifications::tests::inbox(&p.d).await;
+        record_assigned(&p, &inbox, &task, t, false).await;
+        new_talk(&p.d, "Bob").await.say_as_other(&p.d, "Old").await;
+        let (token, items) = p.list_at(first + 1000).await;
+        p.news.acknowledge(&p.d.store, token).unwrap();
+        assert_eq!(items, Vec::<Json>::new());
+
+        p.d.receive_page(&room, None, &line("c", first + 2000))
+            .await;
+        assert_eq!(p.list_at(first + 3000).await.1.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn what_is_in_the_trash_is_silent() {
+        let p = Phone::new().await;
+        let (alice, t) = (p.alice(), now() + 1);
+        let room = p.room("Chat").await;
+        let doc = p.document("Plan").await;
+        let inbox = notifications::tests::inbox(&p.d).await;
+        for thing in [&room, &doc] {
+            assert!(crate::trash::trash(&p.d.store, thing, &p.drive)
+                .await
+                .unwrap());
+        }
+        let line = |key| [(key, Entry::new(&alice, "Hi", t))];
+        p.d.receive_page(&room, None, &line("a")).await;
+        p.d.receive_page(&p.drive, Some(&doc), &line("b")).await;
+        // A mention in the document itself is in the Inbox only.
+        let source = "did:ad:elsewhere#x";
+        notifications::tests::record(&p.d, &inbox, "mention", source, &doc, &alice, t, false).await;
+        assert_eq!(p.look().await, Vec::<Json>::new());
+    }
+
+    /// A server that never answers who gave a task.
+    struct Hangs;
+
+    #[async_trait::async_trait]
+    impl crate::host::AgentProfileFetcher for Hangs {
+        async fn fetch_agent_resource(&self, _agent: &str) -> Option<String> {
+            std::future::pending().await
+        }
+        async fn fetch_history_attribution(&self, _subject: &str) -> Option<String> {
+            std::future::pending().await
+        }
+    }
+
+    #[tokio::test]
+    async fn slow_lookups_do_not_hold_up_the_look() {
+        let mut p = Phone::new().await;
+        p.profiles = AgentProfiles::new(std::sync::Arc::new(Hangs));
+        let myself = p.d.store.get_default_agent().unwrap();
+        for n in 0..5 {
+            let task = p.task_by(&myself, &format!("Task {n}"), &[]).await;
+            p.given_by_someone(&task).await;
+        }
+        let started = std::time::Instant::now();
+        assert_eq!(p.look().await.len(), 5);
+        // One after the other would be ten seconds.
+        assert!(started.elapsed() < ASK_FOR * 2);
     }
 
     #[tokio::test]
@@ -1419,13 +1568,7 @@ mod tests {
         let p = Phone::new().await;
         let myself = p.d.store.get_default_agent().unwrap();
         let task = p.task_by(&myself, "Buy milk", &[]).await;
-        let snapshot = p.d.store.get_loro_snapshot(&task.as_str().into()).unwrap();
-        let doc = crate::loro::AtomicLoroDoc::from_snapshot(&snapshot).unwrap();
-        let assignees = Value::ResourceArray(vec![p.me.clone().into()]);
-        doc.set_property(ASSIGNEES, &assignees).unwrap();
-        crate::sync::ws_apply::apply_state_update(&p.d.store, &task, &doc.export_snapshot())
-            .await
-            .unwrap();
+        p.given_by_someone(&task).await;
         let items = p.look().await;
         assert_eq!(texts(&items), ["Buy milk"]);
         assert_eq!(items[0]["actor_name"], "");

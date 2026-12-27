@@ -194,7 +194,8 @@ impl Look<'_> {
         at > self.now - REPLICA_NEW_MS
     }
 
-    /// Tells `agent` when they have a device and may read all of `things`.
+    /// Tells `agent` when they have a device and may read all of `things`, none
+    /// of which is in the Trash.
     async fn tell(&mut self, agent: &str, things: &[&Resource]) {
         let Some(key) = agent_key(agent) else { return };
         if self.found.get(&key) == Some(&true) || !(self.has_device)(&key) {
@@ -203,7 +204,8 @@ impl Look<'_> {
         let who = ForAgent::AgentSubject(Subject::from(agent));
         let mut may = true;
         for thing in things {
-            may &= hierarchy::check_read(self.store, thing, &who).await.is_ok();
+            may &= !crate::trash::is_in_trash(self.store, thing)
+                && hierarchy::check_read(self.store, thing, &who).await.is_ok();
         }
         self.found.insert(key, may);
     }
@@ -239,6 +241,35 @@ impl Look<'_> {
         signer: Option<&str>,
         before: Option<&loro::VersionVector>,
     ) {
+        let about = tasks::text(page, urls::ABOUT);
+        let is_comment = !about.is_empty();
+        let place = if is_comment {
+            about
+        } else {
+            tasks::text(page, urls::PARENT)
+        };
+        let place = row_resource(self.store, &Subject::from(place)).await;
+        let is_signer = |who: &str| signer.is_some_and(|s| same_agent(s, who));
+        // Of a room, who would be told. First, because it is mostly nobody, and
+        // what follows reads the whole page.
+        let mut members = None;
+        if !is_comment {
+            match &place {
+                None => return,
+                Some(chat) if chat.has_class(AI_CHAT) => return,
+                Some(chat) if is_room(chat) => {
+                    let mut with_device = self.members(page).await;
+                    with_device.retain(|who| {
+                        !is_signer(who) && agent_key(who).is_some_and(|key| (self.has_device)(&key))
+                    });
+                    if with_device.is_empty() {
+                        return;
+                    }
+                    members = Some(with_device);
+                }
+                Some(_) => {}
+            }
+        }
         let subject = page.get_subject().pure_id();
         let Some(doc) = page_doc(self.store, &subject) else {
             return;
@@ -277,30 +308,13 @@ impl Look<'_> {
         if new.is_empty() {
             return;
         }
-
-        let about = tasks::text(page, urls::ABOUT);
-        let is_comment = !about.is_empty();
-        let place = if is_comment {
-            about
-        } else {
-            tasks::text(page, urls::PARENT)
-        };
-        let place = row_resource(self.store, &Subject::from(place)).await;
-        let is_signer = |who: &str| signer.is_some_and(|s| same_agent(s, who));
-        if !is_comment {
-            match &place {
-                None => return,
-                Some(chat) if chat.has_class(AI_CHAT) => return,
-                Some(chat) if is_room(chat) => {
-                    for who in self.members(page).await {
-                        if !is_signer(&who) && new.iter().any(|l| !same_agent(&l.author, &who)) {
-                            self.tell(&who, &[page]).await;
-                        }
-                    }
-                    return;
+        if let Some(members) = members {
+            for who in members {
+                if new.iter().any(|l| !same_agent(&l.author, &who)) {
+                    self.tell(&who, &[page]).await;
                 }
-                Some(_) => {}
             }
+            return;
         }
         let mut things = vec![page];
         things.extend(place.as_ref());

@@ -141,6 +141,9 @@ pub fn peer_search_again() {
 #[frb(sync)]
 pub fn set_app_foreground(foreground: bool) {
     IN_FOREGROUND.store(foreground, std::sync::atomic::Ordering::SeqCst);
+    if let (true, Ok(store)) = (foreground, state::default_store()) {
+        store.sync.keep_open();
+    }
     peer_search::set_foreground(foreground);
 }
 

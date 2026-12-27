@@ -25,7 +25,7 @@ use tokio::{
     time::Instant,
 };
 
-use crate::{appstate::AppState, push_devices::PushDevices};
+use crate::{appstate::AppState, push_devices::PushDevices, rate_limit::WriteRateLimiter};
 
 /// The whole message.
 const BODY: &str = r#"{"wake":"sync"}"#;
@@ -36,6 +36,21 @@ const APART: Duration = Duration::from_secs(10);
 /// Requests to push services at the same time.
 const SENDING: usize = 64;
 
+/// How many changes wait at most. One more is dropped: a wake-up is a hint, a
+/// phone also looks by itself every 15 minutes.
+const QUEUE: usize = 10_000;
+
+/// Wake-up requests one host gets per minute; the rest is dropped. A push
+/// service for some fifty people who are talking all the time.
+const PER_HOST: u32 = 300;
+
+/// The same for a push gateway of our own ([`crate::push_gateway`]), which
+/// serves everyone. It takes as many from one server.
+const PER_GATEWAY: u32 = 3000;
+
+/// The gateway the Atomic app registers by default (`push_config.dart`).
+const APP_GATEWAY: &str = "https://node1.atomic.place";
+
 enum Job {
     Change(Change),
     /// Something else that is news for the agent with this key.
@@ -45,13 +60,13 @@ enum Job {
 /// The registered devices and the queue to wake them.
 pub struct Wakes {
     pub devices: PushDevices,
-    jobs: mpsc::UnboundedSender<Job>,
-    waiting: Mutex<Option<mpsc::UnboundedReceiver<Job>>>,
+    jobs: mpsc::Sender<Job>,
+    waiting: Mutex<Option<mpsc::Receiver<Job>>>,
 }
 
 impl Wakes {
     pub fn new(devices: PushDevices) -> Self {
-        let (jobs, waiting) = mpsc::unbounded_channel();
+        let (jobs, waiting) = mpsc::channel(QUEUE);
         Self {
             devices,
             jobs,
@@ -65,14 +80,21 @@ impl Wakes {
             return;
         }
         if let Some(change) = Change::from_commit(response) {
-            let _ = self.jobs.send(Job::Change(change));
+            self.queue(Job::Change(change));
+        }
+    }
+
+    /// Never waits: this is on the write path.
+    fn queue(&self, job: Job) {
+        if self.jobs.try_send(job).is_err() {
+            tracing::debug!("wake-ups: the queue is full");
         }
     }
 
     /// Wakes the devices of `agent`, if there are any.
     pub fn agent(&self, agent: &str) {
         if let Some(key) = agent_key(agent).filter(|key| self.devices.has(key)) {
-            let _ = self.jobs.send(Job::Agent(key));
+            self.queue(Job::Agent(key));
         }
     }
 
@@ -108,13 +130,42 @@ impl Pace {
     }
 }
 
+/// Bounds the number of wake requests per host.
+struct Hosts {
+    /// Push gateways that get [`PER_GATEWAY`]: of the app, of this server and
+    /// the one its operator configured.
+    gateways: Vec<url::Origin>,
+    limiter: WriteRateLimiter,
+}
+
+impl Hosts {
+    fn new(own_origin: &str, private_origin: Option<&url::Url>) -> Self {
+        let known = [APP_GATEWAY, own_origin].map(|o| url::Url::parse(o).ok());
+        let gateways = known.iter().flatten().chain(private_origin);
+        Self {
+            gateways: gateways.map(url::Url::origin).collect(),
+            limiter: WriteRateLimiter::new(PER_GATEWAY, PER_HOST),
+        }
+    }
+
+    /// Whether one more request may go to the host of `endpoint` now.
+    fn allow(&self, endpoint: &str) -> bool {
+        let Ok(url) = url::Url::parse(endpoint) else {
+            return false;
+        };
+        let is_gateway = self.gateways.contains(&url.origin());
+        let host = url.host_str().unwrap_or_default();
+        self.limiter.check(host, !is_gateway).is_ok()
+    }
+}
+
 /// Queues what a sync writes: no commit announces it.
 async fn watch_syncs(store: Db, wakes: Arc<Wakes>) {
     let mut events = store.subscribe_events();
     let mut lag = LagCursor::new(&store);
     let queue = |subject| {
         if !wakes.devices.is_empty() {
-            let _ = wakes.jobs.send(Job::Change(Change::from_replica(subject)));
+            wakes.queue(Job::Change(Change::from_replica(subject)));
         }
     };
     loop {
@@ -146,6 +197,8 @@ pub fn spawn(appstate: AppState) {
     let wakes = appstate.wakes.clone();
     let store = appstate.store.clone();
     let private_origin = appstate.config.opts.notify_private_push_origin.clone();
+    let own_origin = appstate.config.get_origin();
+    let hosts = Arc::new(Hosts::new(&own_origin, private_origin.as_ref()));
     actix_web::rt::spawn(watch_syncs(store.clone(), wakes.clone()));
     actix_web::rt::spawn(async move {
         let sending = Arc::new(tokio::sync::Semaphore::new(SENDING));
@@ -189,9 +242,14 @@ pub fn spawn(appstate: AppState) {
                     let wakes = wakes.clone();
                     let sending = sending.clone();
                     let private_origin = private_origin.clone();
+                    let hosts = hosts.clone();
                     actix_web::rt::spawn(async move {
                         tokio::time::sleep_until(at).await;
                         for endpoint in wakes.devices.endpoints(&agent) {
+                            if !hosts.allow(&endpoint) {
+                                tracing::debug!("wake-ups: a push service has enough for now");
+                                continue;
+                            }
                             let (wakes, sending) = (wakes.clone(), sending.clone());
                             let (agent, origin) = (agent.clone(), private_origin.clone());
                             actix_web::rt::spawn(async move {
@@ -252,6 +310,34 @@ mod tests {
         // After the trailing one went out, again ten seconds later.
         assert_eq!(pace.next("a", after(11)), Some(after(20)));
         assert_eq!(pace.next("a", after(60)), Some(after(60)));
+    }
+
+    #[test]
+    fn the_number_of_wake_requests_per_host_is_bounded() {
+        let hosts = Hosts::new("https://my.example", None);
+        let allowed = |endpoint: &str| (0..1000).filter(|_| hosts.allow(endpoint)).count();
+        // A few more can be allowed while this runs.
+        assert!((300..400).contains(&allowed("https://push.example/a")));
+        assert!(allowed("https://push.example/b") < 100, "the same host");
+        assert!(allowed("https://other.example/a") >= 300);
+        for gateway in [APP_GATEWAY, "https://my.example"] {
+            assert_eq!(allowed(&format!("{gateway}/push/fcm/token")), 1000);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_full_queue_drops_the_rest() {
+        let store = Db::init_redb(None).await.unwrap();
+        let wakes = Wakes::new(PushDevices::open(store).unwrap());
+        for _ in 0..QUEUE + 5 {
+            wakes.queue(Job::Agent("a".into()));
+        }
+        let mut waiting = wakes.waiting.lock().unwrap().take().unwrap();
+        assert_eq!(waiting.len(), QUEUE);
+        // There is room again.
+        waiting.try_recv().unwrap();
+        wakes.queue(Job::Agent("a".into()));
+        assert_eq!(waiting.len(), QUEUE);
     }
 
     #[test]

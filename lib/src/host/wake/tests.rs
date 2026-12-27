@@ -279,3 +279,22 @@ fn what_was_seen_is_bounded() {
     assert!(!seen.add(&(MAX_SEEN + 9).to_string()));
     assert_eq!(seen.known.len(), MAX_SEEN);
 }
+
+#[tokio::test]
+async fn what_is_in_the_trash_wakes_nobody() {
+    let mut w = World::new().await;
+    let drive = w.drive.clone();
+    let named = vec![(urls::NAME, Value::String("Plan".into()))];
+    let room = w
+        .make(&w.anna, urls::CHATROOM, Some(&drive), named.clone())
+        .await;
+    let doc = w
+        .make(&w.bert, urls::DOCUMENT_V2, Some(&drive), named)
+        .await;
+    for thing in [&room, &doc] {
+        assert!(crate::trash::trash(&w.store, thing, &drive).await.unwrap());
+    }
+    w.page(&room, None, &entry(&w.anna, "Hello")).await;
+    w.page(&drive, Some(&doc), &entry(&w.anna, "Nice")).await;
+    assert_eq!(w.woken().await, "");
+}

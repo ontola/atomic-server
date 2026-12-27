@@ -110,7 +110,15 @@ class Notifications {
   /// One look at a time.
   Future<void> _looking = Future.value();
 
-  Future<void> _start() => _started ??= _tray.start((p) => _onTap?.call(p));
+  Future<void> _start() async {
+    try {
+      await (_started ??= _tray.start((p) => _onTap?.call(p)));
+    } catch (_) {
+      // The next one tries again.
+      _started = null;
+      rethrow;
+    }
+  }
 
   // ── Looking ──────────────────────────────────────────────────────────────
 
@@ -375,7 +383,9 @@ class PluginTray implements NotificationTray {
           when: news.at,
           importance: Importance.high,
           priority: Priority.high,
-          // The lock screen says that there is something, not what.
+          // A lock screen that hides sensitive content (a setting of the
+          // phone) says that there is something, not what. The plugin cannot
+          // give it a text without the content in any other case.
           visibility: NotificationVisibility.private,
           category: tasks
               ? AndroidNotificationCategory.reminder

@@ -78,16 +78,18 @@ class BackgroundSync {
   BackgroundSync({
     Future<void> Function()? initRust,
     Future<String> Function()? documentsPath,
-    Future<void> Function(String path)? openDb,
+    Future<void> Function(String path, {required bool allowCompaction})?
+        openDb,
     Future<BackgroundSession?> Function()? loadSession,
     bool Function()? secretUnreadable,
-    Future<bool> Function()? storeAlreadyLive,
-    Future<void> Function(BackgroundSession session)? resume,
+    bool Function()? inForeground,
+    int Function()? newRun,
+    Future<bool> Function(BackgroundSession session, int run)? resume,
     int Function()? activeJobs,
     Future<void> Function()? watch,
     Future<void> Function()? lookForNews,
     Future<void> Function()? flush,
-    Future<void> Function()? closeSession,
+    Future<void> Function(int run)? closeRun,
     Future<void> Function(Duration)? delay,
     void Function(String message)? log,
     BackgroundScheduler? scheduler,
@@ -102,14 +104,14 @@ class BackgroundSync {
         _loadSession = loadSession ?? savedSession,
         _secretUnreadable = secretUnreadable ??
             (() => AtomicSession.lastLoadProblem == SecretProblem.unreadable),
-        _storeAlreadyLive = storeAlreadyLive ??
-            (() async => await AtomicClient.getActiveAgent() != null),
+        _inForeground = inForeground ?? AtomicClient.isAppInForeground,
+        _newRun = newRun ?? AtomicClient.newSyncRun,
         _resume = resume ?? _defaultResume,
         _activeJobs = activeJobs ?? _jobsAndDrives,
         _watch = watch ?? (() => WatchTasks().sync()),
         _lookForNews = lookForNews ?? Notifications.instance.lookForNews,
         _flush = flush ?? AtomicClient.flushDb,
-        _closeSession = closeSession ?? AtomicClient.closeWsSync,
+        _closeRun = closeRun ?? AtomicClient.closeSyncRun,
         _delay = delay ?? Future<void>.delayed,
         _log = log ?? debugPrint,
         _scheduler = scheduler ?? const WorkmanagerScheduler(),
@@ -131,16 +133,21 @@ class BackgroundSync {
 
   final Future<void> Function() _initRust;
   final Future<String> Function() _documentsPath;
-  final Future<void> Function(String path) _openDb;
+  final Future<void> Function(String path, {required bool allowCompaction})
+      _openDb;
   final Future<BackgroundSession?> Function() _loadSession;
   final bool Function() _secretUnreadable;
-  final Future<bool> Function() _storeAlreadyLive;
-  final Future<void> Function(BackgroundSession session) _resume;
+  final bool Function() _inForeground;
+  final int Function() _newRun;
+
+  /// Signs in for a run. False when the app came to the foreground before it
+  /// could.
+  final Future<bool> Function(BackgroundSession session, int run) _resume;
   final int Function() _activeJobs;
   final Future<void> Function() _watch;
   final Future<void> Function() _lookForNews;
   final Future<void> Function() _flush;
-  final Future<void> Function() _closeSession;
+  final Future<void> Function(int run) _closeRun;
   final Future<void> Function(Duration) _delay;
   final void Function(String message) _log;
   final BackgroundScheduler _scheduler;
@@ -174,15 +181,19 @@ class BackgroundSync {
   /// soon, for a failure that a later run may not have. Never throws.
   ///
   /// One at a time: the periodic task and a push can start one each, and the
-  /// first to end would close the session the other is catching up over.
-  Future<bool> runOnce() => oneRunAtATime(backgroundSyncTaskId, _run);
+  /// second would replace the session the first is catching up over.
+  ///
+  /// [allowCompaction] is false when something waits for the run: see
+  /// [compactsTheStore].
+  Future<bool> runOnce({bool allowCompaction = true}) =>
+      oneRunAtATime(backgroundSyncTaskId, () => _run(allowCompaction));
 
-  Future<bool> _run() async {
-    var weOpenedTheSession = false;
+  Future<bool> _run(bool allowCompaction) async {
+    int? run;
     try {
       await _initRust();
       final path = await _documentsPath();
-      await _openDb(path);
+      await _openDb(path, allowCompaction: allowCompaction);
 
       final session = await _loadSession();
       if (session == null || session.secret.isEmpty) {
@@ -195,11 +206,13 @@ class BackgroundSync {
         return true;
       }
 
-      // A process the app is alive in (backgrounded, not killed) already
-      // holds the store and maybe a session of its own: use it, and leave it
-      // open when done. Only a session this run opened is closed.
-      weOpenedTheSession = !await _storeAlreadyLive();
-      await _resume(session);
+      // An app that is open has, or is about to open, a session of its own.
+      // The host looks again at the moment the run would end that one, and
+      // knows at the end whose session it is: one that the app had before the
+      // run (backgrounded, not killed) or opened since stays open.
+      if (_inForeground()) return _appIsOpen();
+      run = _newRun();
+      if (!await _resume(session, run)) return _appIsOpen();
       await _waitUntilQuiet();
       // While the session is open: a check waits briefly for its delivery. One
       // that takes longer stays in the outbox for the next run.
@@ -224,14 +237,20 @@ class BackgroundSync {
       } catch (_) {}
       return false;
     } finally {
-      if (weOpenedTheSession) {
+      if (run != null) {
         try {
-          await _closeSession();
+          await _closeRun(run);
         } catch (e) {
           _log('Closing the background session failed: $e');
         }
       }
     }
+  }
+
+  /// Nothing to do: the app syncs, and shows what is new itself.
+  bool _appIsOpen() {
+    _log('Background sync skipped: the app is open.');
+    return true;
   }
 
   /// Until the host has had no background job for [quietFor] in a row, or
@@ -347,11 +366,14 @@ Future<String> _defaultDocumentsPath() => resolveStoreDirectory(
       support: () async => (await getApplicationSupportDirectory()).path,
     );
 
-Future<void> _defaultResume(BackgroundSession s) => AtomicClient.resumeSession(
+Future<bool> _defaultResume(BackgroundSession s, int run) async =>
+    await AtomicClient.resumeSession(
       serverUrl: s.serverUrl,
       secret: s.secret,
       drive: s.drive,
-    );
+      run: run,
+    ) !=
+    AtomicClient.inForeground;
 
 Future<bool> _readEnabledPref() async =>
     (await SharedPreferences.getInstance()).getBool(backgroundSyncEnabledKey) ??

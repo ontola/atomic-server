@@ -665,9 +665,11 @@ for what was missing, and `changes_between_two_polls_are_told_too` (Flutter
 bridge) the store events the app relies on. No test opens the app during a sync.
 
 System notifications of the Flutter app: `lib/src/host/news.rs` tests decide
-what is new (first look silent, a drive that arrives whole, late lines, own and
-blocked authors, answered chats, mentions, replies and comments, sealed direct
-messages, who gave a task, one item for an event that is in the Inbox too).
+what is new (first look silent, a new phone that gets its drives later, a drive
+that arrives whole, late lines, own and blocked authors, answered chats,
+mentions, replies and comments, the Trash, sealed direct messages, who gave a
+task, a server that does not answer that, one item for an event that is in the
+Inbox too).
 `flutter/test/atomic/notifications_test.dart` covers the words, the stable id,
 acknowledging only after showing, foreground and account rules and taps;
 `flutter/test/screens/notifications_row_test.dart` the question, a refusal and
@@ -677,9 +679,9 @@ iOS, and a background run against a real server.
 
 Waking phones: `lib/src/host/wake/tests.rs` decides whose phone a commit or a
 synced state wakes (members, public chats, no rights, own changes, edits,
-assignees). `server/src/push_devices.rs` tests cover the signature, the rate
+assignees, the Trash). `server/src/push_devices.rs` tests cover the signature, the rate
 limit, refused endpoints, the cap and a phone that changes account;
-`server/src/wake.rs` the pace; `push_gateway.rs` which FCM answer drops a token.
+`server/src/wake.rs` the pace, the full queue and the requests per host; `push_gateway.rs` which FCM answer drops a token.
 `server/tests/it/push_wake.rs` runs a real server with a local push service: one
 empty wake-up for the other person, and a device forgotten after `410`. Not
 covered: real FCM, a sync from a peer end to end, and the notifier leaving out a
@@ -690,7 +692,8 @@ which servers get the endpoint and when (off without a Firebase project, a new
 token, a new server, an older server, sign-out with and without a connection,
 another account) with a fake Firebase and fake servers;
 `flutter/test/atomic/push_wake_test.dart` what a push starts (one run for a
-burst, a push during a run, one run at a time per process, one look for news).
+burst, a push during a run, a run that is stopped halfway, one run at a time per
+process, one look for news without compacting the store).
 Not covered: a real Firebase message, WorkManager on a phone, Doze, and
 `/push-devices` of a real server.
 
@@ -1651,7 +1654,7 @@ Both matter because `iroh_transport` holds the router and node identity in
 | Bridge `peer_sync` to an unreachable node errors rather than hanging | `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` | |
 | **`POST /iroh-sync` request shape, both sides** | `testdata/pairing-request.json` + `pairing.test.ts` + `iroh_pairing.rs` | shared fixture binds them |
 | Dart pairing-code parser, peer-sync result formatting | `flutter/test/atomic/` | pure parsers |
-| Flutter background sync: one run (no session, unreadable secret, resume, quiet wait with its hard cap, flush, closing only a session it opened, errors never thrown) and the schedule/switch logic, through fakes | `flutter/test/background_sync_test.dart` | not covered: WorkManager / `BGTaskScheduler` timing, the background isolate's `RustLib.init`, iOS Keychain while locked (all need a device) |
+| Flutter background sync: one run (no session, unreadable secret, resume, quiet wait with its hard cap, flush, nothing while the app is open, errors never thrown) and the schedule/switch logic, through fakes. Whose session a run closes, also with an app that signs in, opens or signs out during it, against a real localhost socket | `flutter/test/background_sync_test.dart`, `packages/atomic_sync_flutter/rust/src/api/simple/session_tests.rs` | not covered: a run and an app in two isolates of one process, WorkManager / `BGTaskScheduler` timing, the background isolate's `RustLib.init`, iOS Keychain while locked (all need a device) |
 | The User page's status per drive: connecting, syncing with counts, up to date, unreachable, did not finish, waiting; when a failure counts | `lib/src/host/drive_sync.rs` (unit tests), `lib/src/sync/iroh_e2e.rs` (`e2e_the_drive_status_goes_from_syncing_to_up_to_date`), `packages/atomic_sync_flutter/rust/src/api/simple/peer_tests.rs` (what the bridge hands over), `packages/atomic_sync_ui/test/drive_sync_status_test.dart`, `flutter/test/screens/drive_sync_screen_test.dart` (360 dp, light and dark, text at 1.3) | Not covered: a server that drops halfway through a catch-up, WebRTC peer links (they report no status) |
 | Rotation does not treat a metrics-change pop as "back to gallery" | `flutter/test/canvas/rotation_pop_test.dart` | |
 | Host layer: chat entries merged across `ChatLog` pages oldest first, AI chats of every drive by last activity, recents/activity index (events, bursts, deletes, persistence), favorites, opened resources, emoji on rows, search (scope, prefix, cross-drive with the hit's drive, synced resources, no full reads), conversations (titles, decrypt both sides, send sealed, unopenable), background agent-name lookup, resource text for an AI, the embed dispatcher (reads, query, search, sign/signBytes policy, applyCommit round trip and push) | `lib/src/host/*.rs` | an in-memory store per test (`host::test_support::Device`) |

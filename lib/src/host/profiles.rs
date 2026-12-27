@@ -175,16 +175,15 @@ impl AgentProfiles {
 
     /// Who signed the change `token` of `subject`, from the connected server.
     /// A server that keeps only the newest commit of a resource knows it only
-    /// until the next change. Bounded by the cache's timeout.
+    /// until the next change. Bounded by the cache's timeout; a failure is not
+    /// repeated for a while.
     pub(super) async fn signer_of(&self, subject: &str, token: &str) -> Option<String> {
-        let ask = self.0.fetcher.fetch_history_attribution(subject);
-        let body = tokio::time::timeout(self.0.timeout, ask).await.ok()??;
-        signer_from_json(&body, token)
+        signer_from_json(&self.attribution(subject).await?, token)
     }
 
-    /// Who signed the newest change of `subject`, from the connected server.
-    /// Bounded by the cache's timeout; a failure is not repeated for a while.
-    pub async fn last_editor(&self, subject: &str) -> Option<LastEditor> {
+    /// The server's `/history-attribution` answer about `subject`; `None` also
+    /// when asking failed lately.
+    async fn attribution(&self, subject: &str) -> Option<String> {
         {
             let failed = self.0.attribution_failed.lock().ok()?;
             if failed
@@ -195,18 +194,30 @@ impl AgentProfiles {
             }
         }
         let _busy = super::activity_status::begin(super::activity_status::Kind::History);
-        let found = tokio::time::timeout(
-            self.0.timeout,
-            self.0.fetcher.fetch_history_attribution(subject),
-        )
-        .await
-        .ok()
-        .flatten()
-        .and_then(|body| last_editor_from_json(&body));
+        let ask = self.0.fetcher.fetch_history_attribution(subject);
+        let body = tokio::time::timeout(self.0.timeout, ask)
+            .await
+            .ok()
+            .flatten();
+        if body.is_none() {
+            self.attribution_failed(subject);
+        }
+        body
+    }
+
+    fn attribution_failed(&self, subject: &str) {
+        if let Ok(mut failed) = self.0.attribution_failed.lock() {
+            failed.insert(subject.to_string(), Instant::now());
+        }
+    }
+
+    /// Who signed the newest change of `subject`, from the connected server.
+    /// Bounded by the cache's timeout; a failure is not repeated for a while.
+    pub async fn last_editor(&self, subject: &str) -> Option<LastEditor> {
+        let body = self.attribution(subject).await?;
+        let found = last_editor_from_json(&body);
         if found.is_none() {
-            if let Ok(mut failed) = self.0.attribution_failed.lock() {
-                failed.insert(subject.to_string(), Instant::now());
-            }
+            self.attribution_failed(subject);
         }
         found
     }

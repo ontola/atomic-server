@@ -8,13 +8,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 class FakeTray implements NotificationTray {
   bool allow = true;
   bool grants = true;
+  bool startFails = false;
   String? launch;
   void Function(String payload)? tap;
   final shown = <ShownNews>[];
   final calls = <String>[];
 
   @override
-  Future<void> start(void Function(String payload)? onTap) async => tap = onTap;
+  Future<void> start(void Function(String payload)? onTap) async {
+    if (startFails) throw StateError('no');
+    tap = onTap;
+  }
+
   @override
   Future<String?> openedWith() async => launch;
   @override
@@ -83,6 +88,15 @@ void main() {
 
   ShownNews words(String kind, [Map<String, dynamic> more = const {}]) =>
       shownNews(item(kind, more), me, tEn);
+
+  test('a start that failed is tried again at the next look', () async {
+    tray.startFails = true;
+    await notifications.lookForNews();
+    expect(host, isEmpty);
+    tray.startFails = false;
+    await notifications.lookForNews();
+    expect(tray.shown, hasLength(1));
+  });
 
   test('shows what is new, then says so to the host', () async {
     await notifications.lookForNews();

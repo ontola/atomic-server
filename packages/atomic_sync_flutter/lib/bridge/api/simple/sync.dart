@@ -37,6 +37,15 @@ List<String> drivesOnServer({required String serverUrl}) =>
 Future<void> closeWsSync() =>
     RustLib.instance.api.crateApiSimpleSyncCloseWsSync();
 
+/// A number for one background run, for [`resume_app_session`] and
+/// [`close_sync_run`].
+int newSyncRun() => RustLib.instance.api.crateApiSimpleSyncNewSyncRun();
+
+/// Close the session that the background run `run` opened. Does nothing when
+/// the app had a session before it, or took it over in the meantime.
+Future<void> closeSyncRun({required int run}) =>
+    RustLib.instance.api.crateApiSimpleSyncCloseSyncRun(run: run);
+
 /// Push the active drive to a server, so it is hosted there as well as here.
 ///
 /// [`open_ws_sync`] fetches a drive this device lacks, and pushes commits made
@@ -56,12 +65,17 @@ Future<int> syncDriveToServer({required String serverUrl}) =>
 /// Restore agent + drive on app start. Opens WS sync, fetches drive from server when missing,
 /// then falls back to Iroh discover / known peers (previous "auto pair on boot" behaviour).
 /// Returns `"ok"` or `"needs_sync"`.
+///
+/// `run`: for a background run ([`new_sync_run`]). It then does nothing and
+/// returns `"in_foreground"` when the app is in the foreground, which has, or
+/// is about to open, a session of its own.
 Future<String> resumeAppSession(
         {required String serverUrl,
         required String secret,
-        String? driveHint}) =>
+        String? driveHint,
+        int? run}) =>
     RustLib.instance.api.crateApiSimpleSyncResumeAppSession(
-        serverUrl: serverUrl, secret: secret, driveHint: driveHint);
+        serverUrl: serverUrl, secret: secret, driveHint: driveHint, run: run);
 
 /// Start Iroh, sync known peers (then pkarr). Returns JSON [`SyncConnectivityReport`].
 Future<String> syncConnectivityNow() =>
