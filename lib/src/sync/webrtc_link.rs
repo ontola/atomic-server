@@ -271,6 +271,12 @@ impl WebRtcPeerLink {
     /// built as the browser's `computeDriveSyncState` does. Send it right
     /// after the link is ready and then about every two seconds: it is the
     /// catch-up path for everything the live frames miss. `None` before ready.
+    ///
+    /// It carries no drive hash, so the peer always compares the vectors, which
+    /// are in the frame anyway. The hash that goes with this form of the frame
+    /// lists counters by position, without saying whose they are: two devices
+    /// that each made one edit apart hash the same when their new Loro peers
+    /// sort into the same place, and would be told they are level for good.
     pub async fn reconcile_frame(&self) -> AtomicResult<Option<Vec<u8>>> {
         let state = self.state.lock().await;
         if !state.ready() {
@@ -283,7 +289,7 @@ impl WebRtcPeerLink {
         if !vvs.is_empty() && !state.session.can_send(&self.db, &self.drive).await {
             return Err("Peer access removed".into());
         }
-        Ok(Some(engine::encode_dense_sync(&self.drive, &vvs, None)))
+        Ok(Some(engine::encode_catch_up(&self.drive, &vvs)))
     }
 
     /// Waits for a local write, or presence announced on this node, that the
@@ -519,6 +525,45 @@ mod tests {
         assert!(db_b.get_resource(&drive.as_str().into()).await.is_err());
         settle(&a, &b, (challenge_a, challenge_b)).await;
         assert!(db_b.get_resource(&drive.as_str().into()).await.is_ok());
+    }
+
+    /// Two devices that each edit once while apart hold different vectors that
+    /// can still hash the same (see `reconcile_frame`); they must exchange the
+    /// edits regardless.
+    #[tokio::test]
+    async fn edits_made_apart_are_exchanged_when_the_drive_hashes_collide() {
+        let (db_a, agent, drive) = node(None).await;
+        let (db_b, _, _) = node(Some(&agent)).await;
+        let edit = |db: Db, property: &'static str, value: String| {
+            let subject = crate::Subject::from(drive.as_str());
+            async move {
+                let mut resource = db.get_resource(&subject).await.unwrap();
+                resource
+                    .set_unsafe(property.into(), crate::Value::String(value))
+                    .unwrap();
+                resource.save_locally(&db).await.unwrap();
+            }
+        };
+        let vvs = |db: &Db| engine::build_drive_vvs(db, &[drive.clone()].into());
+        let mut collided = false;
+        for round in 0..100 {
+            let binding = "ab".repeat(32);
+            let peer = Some(agent.subject.to_string());
+            let (a, challenge_a) =
+                WebRtcPeerLink::new(db_a.clone(), &drive, &binding, peer.clone()).unwrap();
+            let (b, challenge_b) =
+                WebRtcPeerLink::new(db_b.clone(), &drive, &binding, peer).unwrap();
+            settle(&a, &b, (challenge_a, challenge_b)).await;
+            assert_eq!(vvs(&db_a), vvs(&db_b), "level after round {round}");
+            if collided {
+                return;
+            }
+            edit(db_a.clone(), crate::urls::NAME, format!("A {round}")).await;
+            edit(db_b.clone(), crate::urls::DESCRIPTION, format!("B {round}")).await;
+            collided =
+                engine::compute_drive_hash(&vvs(&db_a)) == engine::compute_drive_hash(&vvs(&db_b));
+        }
+        panic!("the hashes never collided");
     }
 
     /// After the link is up, a local edit reaches the peer as a live frame,

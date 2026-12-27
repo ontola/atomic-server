@@ -112,7 +112,7 @@ iai = "0.1"
 lazy_static = "1"
 ntest = "0.9.5"
 tracing-chrome = "0.7.2"
-tracing-subscriber = { version = "0.3.23", features = ["registry"] }
+tracing-subscriber = { version = "0.3.23", features = ["registry", "fmt"] }
 # Native durability tests and benchmarks construct Runtime::new() directly.
 # Keep the multithread runtime test-only so normal/WASM builds stay unchanged.
 tokio = { version = "1.52.3", features = ["rt-multi-thread", "macros", "test-util"] }
@@ -128,6 +128,13 @@ version = "0.32"
 # timeout. Native only: the WASM build has no tokio timer.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1.52.3", features = ["time"] }
+
+# Peer sync with browsers (`sync::webrtc`). Uses ring and tokio, like the rest.
+# `rtc` is the protocol core `webrtc` is built on, at the same version; one
+# setting (`MulticastDnsMode`) is only exported there.
+webrtc = { version = "0.21.5", default-features = false, features = ["runtime-tokio", "crypto-ring"], optional = true }
+rtc = { version = "0.21.5", default-features = false, optional = true }
+bytes = { version = "1", optional = true }
 
 # Reads the machine id (`sync::machine`).
 [target.'cfg(windows)'.dependencies]
@@ -150,6 +157,9 @@ discovery = ["dep:pkarr"]
 iroh = ["dep:iroh", "dep:iroh-mdns-address-lookup", "anyhow", "dep:hostname", "dep:windows-registry"]
 ## WebSocket client. Depends on `db` for the v2 binary protocol (`sync::protocol`).
 ws = ["tokio-tungstenite", "db", "dep:rustls", "dep:webpki-roots"]
+## Peer-to-peer drive sync with web browsers over WebRTC (`sync::webrtc`).
+## Native only: on wasm32 it adds nothing, the browser has its own WebRTC.
+webrtc = ["ws", "dep:webrtc", "dep:rtc", "dep:bytes"]
 rdf = ["dep:oxrdf"]
 ## The agent shell (`shell`): a bash-like interpreter over the store, with no
 ## access to files, processes or the network. Builds for WASM.
@@ -188,6 +198,12 @@ required-features = ["shell"]
 [[example]]
 name = "inspect_subject"
 required-features = ["db-redb"]
+
+# A small node that syncs a throwaway drive with browsers
+# (`browser/e2e/scripts/verify-native-peer-sync.mjs`).
+[[example]]
+name = "webrtc_peer"
+required-features = ["webrtc"]
 
 [[bench]]
 name = "benchmarks"

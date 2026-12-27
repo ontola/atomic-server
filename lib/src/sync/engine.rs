@@ -1476,6 +1476,7 @@ fn dense_rows(vvs: &DriveVectors) -> (Vec<String>, DenseRows) {
 
 /// Encode a full v1 offer. Iroh translates subjects after hashing the
 /// local rows. Other transports use the identifiers as supplied.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))] // Only native transports send it.
 pub(crate) fn encode_dense_sync(
     drive: &str,
     vvs: &DriveVectors,
