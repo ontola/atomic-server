@@ -1018,10 +1018,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             });
 
             return shortenRefsDeep({
-              columns: result.columns,
-              ...(Object.keys(result.tags).length > 0
-                ? { tags: result.tags }
-                : {}),
+              ...columnsForModel(result),
             });
           } catch (err) {
             return `Error adding columns: ${err}`;
@@ -1073,10 +1070,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             return shortenRefsDeep({
               ...placed,
               class: result.classSubject,
-              columns: result.columns,
-              ...(Object.keys(result.tags).length > 0
-                ? { tags: result.tags }
-                : {}),
+              ...columnsForModel(result),
               ...(result.rowSubjects.length > 0
                 ? { rows: result.rowSubjects }
                 : {}),
@@ -1310,7 +1304,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               ),
             }).then(columnsForModel, e => ({
               // The app is there, so what failed is a thing to repair.
-              error: `The columns were not all added: ${(e as Error).message}. Add the missing ones with add_table_columns on \`data\`.`,
+              columns: `The columns were not all added: ${(e as Error).message}. Add the missing ones with add_table_columns on \`data\`.`,
             }));
 
             return {
@@ -1319,7 +1313,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               entrypoint: shortenSubject(created.entrypoint),
               data: shortenSubject(created.data),
               rowClass: shortenSubject(created.rowClass),
-              columns: shortenRefsDeep(fields),
+              ...shortenRefsDeep(fields),
               created: true,
               unattended,
               ...(keyProblem ? { keyProblem } : {}),
@@ -2058,7 +2052,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
             return shortenRefsDeep({
               ...placed,
               class: result.classSubject,
-              columns: columnsForModel(result),
+              ...columnsForModel(result),
               ...(result.rowSubjects.length > 0
                 ? { rows: result.rowSubjects }
                 : {}),

@@ -789,6 +789,31 @@ async fn a_ready_made_list_is_used_as_a_person_does() {
         "{report:#}"
     );
 
+    // A write that was refused is said, also when the app keeps it to itself.
+    let quiet = "export async function view({ root, store }) {
+  const { table, rowClass, columns } = await store.getData();
+  root.innerHTML = '<select aria-label=\"Kind\"><option>None</option><option>Soup</option></select><button>Done</button>';
+  root.querySelector('button').onclick = async () => {
+    try { await store.newResource({ parent: table, isA: [rowClass], propVals: { [columns.aantal.property]: 3, [columns.Kleur]: 'rood' } }); } catch {}
+  };
+}";
+    let steps = json!([{"select": "Soup"}, {"press": "Done"}]);
+    let report = try_source(&appstate, &grant, app, quiet, steps).await;
+    assert_eq!(report["tried"], "failed", "{report:#}");
+    assert!(
+        report["steps"].to_string().contains(
+            "Atomic REFUSED a write, and the app caught the error: \\\"undefined\\\" is not a property. There is no column \\\"Kleur\\\""
+        ),
+        "{report:#}"
+    );
+    assert!(
+        report["note"]
+            .as_str()
+            .unwrap()
+            .contains("there is nothing to clean up"),
+        "{report:#}"
+    );
+
     // Editing starts from what the row has, and Cancel changes nothing.
     let mut steps = add.as_array().unwrap().clone();
     steps.extend(

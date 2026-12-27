@@ -171,6 +171,10 @@ export class AppTry extends CheckedFrame {
     });
   }
 
+  protected refused(call: string, message: string): void {
+    this.taker.refused(call, message);
+  }
+
   protected says(how: 'logged' | 'told the person', text: string): void {
     if (how === 'told the person') this.taker.tells(explained(text));
     else if (!text.includes(CHECK_NO_DATA_MESSAGE))

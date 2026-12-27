@@ -28,6 +28,8 @@ ${CHECK_FORM_SOURCE}
 isCheck = true;
 drawForm = checkForm({ send, fillsIn: ${fillsInForms} });
 onListed = list => post({ type: '__atomic_check_listed', ...list });
+onRefused = (call, message) =>
+  post({ type: '__atomic_check_refused', call, message });
 driveCheck({
   listen: listener => hostListeners.add(listener),
   post,
@@ -119,6 +121,8 @@ export abstract class CheckedFrame implements FrameCheck {
     how: 'logged' | 'told the person',
     text: string,
   ): void;
+  /** Atomic refused a call. The app may have caught the error. */
+  protected abstract refused(call: string, message: string): void;
   /** Anything else it says, and all it asks. */
   protected abstract hears(data: Record<string, unknown>): void;
 
@@ -138,6 +142,12 @@ export abstract class CheckedFrame implements FrameCheck {
 
       case '__atomic_plugin_rendered':
         return this.rendered(Number(data.children) || 0, session);
+
+      case '__atomic_check_refused':
+        if (!String(data.message).includes(CHECK_NO_DATA_MESSAGE))
+          this.refused(String(data.call), String(data.message));
+
+        return;
 
       case '__atomic_check_listed':
         return this.host.listed(data);
@@ -200,6 +210,9 @@ export class AppCheck extends CheckedFrame {
   private children: number | undefined;
   private pressing: string | undefined;
   private failures: { message: string; stack?: string }[] = [];
+  /** What was refused, and all it threw: the same is said once. */
+  private refusals: { message: string; said: string }[] = [];
+  private thrown: string[] = [];
   private use: AppUse = {
     shows: '',
     pressed: 0,
@@ -278,10 +291,23 @@ export class AppCheck extends CheckedFrame {
       return;
     }
 
+    this.thrown.push(message);
     const said = this.where('threw', message);
     if (isCertain(message, this.host.limited()))
       this.failures.push({ message: said, stack });
     else keep(this.use.unsure, said);
+  }
+
+  /** No failure: it presses buttons without filling in anything, and an app may
+   *  well count on a refusal then. */
+  protected refused(call: string, message: string): void {
+    this.refusals.push({
+      message,
+      said: this.where(
+        `called ${call}, which Atomic REFUSED, and caught the error`,
+        message,
+      ),
+    });
   }
 
   protected says(how: string, message: string): void {
@@ -295,6 +321,9 @@ export class AppCheck extends CheckedFrame {
   }
 
   private finishUse(): void {
+    for (const { message, said } of this.refusals)
+      if (!this.thrown.some(each => each.includes(message)))
+        keep(this.use.said, said);
     const [first] = this.failures;
     const messages = [...new Set(this.failures.map(each => each.message))];
 

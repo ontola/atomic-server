@@ -144,6 +144,8 @@ globalThis.__try = (function () {
           if (type === '__atomic_check_stepped') answered?.(message);
           if (type === '__atomic_check_told') steps.tells(String(message.text));
           if (type === '__atomic_check_dismissed') steps.dismisses(String(message.what));
+          if (type === '__atomic_check_refused' && !message.message.includes(__checkNoData))
+            steps.refused(message.call, message.message);
           if (type === '__atomic_plugin_error') steps.threw(message.message, { certain: true });
           if (type === '__atomic_plugin_console' && !message.message.includes(__checkNoData))
             steps.logs(message.message);

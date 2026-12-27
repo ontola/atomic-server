@@ -19,8 +19,8 @@
  *   for real, or one that is `seen` may not be.
  * - `lacks()`, optional: what the frame could not do for the app.
  *
- * What the app does meanwhile is told with `threw`, `logs`, `tells` and
- * `dismisses`. An error belongs to the step that is being taken.
+ * What the app does meanwhile is told with `threw`, `refused`, `logs`, `tells`
+ * and `dismisses`. An error belongs to the step that is being taken.
  */
 
 const MOST_STEPS = 40;
@@ -53,6 +53,7 @@ export class TrySteps {
   /** What happened during the step that is being taken. */
   #threwNow = [];
   #asides = [];
+  #refusedNow = [];
   #happenedChars = 0;
   /** What it logged so far, each once. */
   #logged = new Set();
@@ -151,6 +152,12 @@ export class TrySteps {
     this.#threwNow.push(
       `the app THREW: ${brief(message, NOTE_CHARS)}${where ? ` (${where})` : ''}${certain ? '' : '. Maybe only in this check.'}`,
     );
+  }
+
+  /** Atomic refused a call. An app that catches the error may go on as if all
+   *  went well. */
+  refused(call, message) {
+    this.#refusedNow.push({ call, message });
   }
 
   logs(text) {
@@ -345,17 +352,17 @@ export class TrySteps {
   /** Waits for a text, wherever a person or a screen reader would find it. */
   async #see(wanted, before) {
     const until = this.frame.now() + SEE_MS;
-    const has = (text = '') => plain(text).includes(plain(wanted));
+    const shows = text => has(text, wanted);
     let now = before;
 
     while (true) {
-      const seen = has(now?.text)
+      const seen = shows(now?.text)
         ? 'there'
-        : has(now?.inFields)
+        : shows(now?.inFields)
           ? 'there, in a field'
-          : has(now?.inLabels)
+          : shows(now?.inLabels)
             ? 'there, as a label'
-            : this.#told.some(has)
+            : this.#told.some(shows)
               ? 'there, in a message to the person'
               : undefined;
       if (seen || this.frame.now() >= until) return { seen, now };
@@ -366,7 +373,26 @@ export class TrySteps {
   }
 
   #sayWhatHappened(done) {
-    const happened = [...new Set([...this.#threwNow, ...this.#asides])];
+    const refused = this.#refusedNow
+      // Those it did not catch.
+      .filter(
+        ({ message }) =>
+          !this.#threwNow.some(each => has(each, message.slice(0, 100))),
+      )
+      .map(({ call, message }) => {
+        // Not when that is what is tried.
+        if (!this.steps.some(({ see }) => see && has(message, see)))
+          this.#blames(
+            !this.frame.limited(),
+            'Whether Atomic would refuse that for real too.',
+          );
+
+        return `Atomic REFUSED ${call}, and the app caught the error: ${brief(message, NOTE_CHARS)}`;
+      });
+    const happened = [
+      ...new Set([...this.#threwNow, ...refused, ...this.#asides]),
+    ];
+    this.#refusedNow = [];
     this.#threwNow = [];
     this.#asides = [];
 
@@ -391,19 +417,20 @@ function problemOpening({ message, stack, certain }, intro) {
 /** What a model calls a step that has another name here. */
 const OTHER_NAMES = {
   press: ['click', 'tap'],
-  type: ['fill', 'enter', 'select', 'choose', 'value'],
+  type: ['fill', 'enter', 'select', 'choose', 'value', 'option'],
   see: ['expect', 'assert'],
   reopen: ['reload'],
 };
 
 /** A step by the names used here, where only one thing can be meant. */
 function named(given) {
-  const step = { ...given };
+  const step = chosen({ ...given });
 
   for (const [name, others] of Object.entries(OTHER_NAMES))
     for (const other of others) {
       if (step[name] !== undefined || step[other] === undefined) continue;
-      // Only a field takes a text; `{ "select": "Soup" }` could be a button.
+      // Only a field takes a text. For `{ "select": "Soup" }` the driver looks
+      // which list has it.
       if (name === 'type' && step.into === undefined) continue;
       step[name] = name === 'reopen' ? !!step[other] : String(step[other]);
       delete step[other];
@@ -421,11 +448,29 @@ function named(given) {
       : rest;
 }
 
+/** `{ "select": "Kind", "option": "Soup" }`, which names the field first. */
+function chosen(step) {
+  for (const verb of ['select', 'choose'])
+    for (const what of ['option', 'value', 'to', 'text']) {
+      if (step[verb] === undefined || step[what] === undefined) continue;
+      if (step.type !== undefined || step.into !== undefined) continue;
+      const { [verb]: into, [what]: type, ...rest } = step;
+
+      return { ...rest, type: String(type), into: String(into) };
+    }
+
+  if (step.choose === undefined || step.into !== undefined) return step;
+  const { choose: select, ...rest } = step;
+
+  return { select, ...rest };
+}
+
 /** One step per thing to do: a model may put what it expects with what it
  *  does, which can only mean one order. */
 function inOrder(step) {
   return [
     ...(step.type !== undefined ? [{ type: step.type, into: step.into }] : []),
+    ...(step.select !== undefined ? [{ select: String(step.select) }] : []),
     ...(step.press !== undefined ? [{ press: step.press }] : []),
     ...(step.key !== undefined ? [{ key: step.key }] : []),
     ...(step.drag !== undefined ? [{ drag: step.drag, to: step.to }] : []),
@@ -464,6 +509,7 @@ function nameOf(step) {
 const leftOut = count =>
   count > 0 ? [`Stopped here: ${count} more not tried.`] : [];
 
+const has = (text = '', wanted) => plain(text).includes(plain(wanted));
 const plain = text => text.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export function brief(value, chars) {

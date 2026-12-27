@@ -300,7 +300,19 @@ function send(op, payload) {
   if (['get', 'getMany', 'create'].includes(op)) askLanguage();
   const id = ++nextId;
 
-  const answer = new Promise((resolve, reject) => {
+  const answer = new Promise((resolve, refuse) => {
+    const reject = error => {
+      // Not for the app: a read of our own, also of what was just deleted, or a
+      // form that says it itself.
+      if (
+        !payload?.unasked &&
+        !(op === 'get' && error.message.endsWith(' was deleted')) &&
+        !(op === 'form' && payload?.check)
+      )
+        onRefused?.(CALLS[op] ?? `store.${op}`, error.message);
+      refuse(error);
+    };
+
     // A host that never answers would otherwise leave the plugin waiting
     // forever. Allow the host's 30s database-leader / websocket recovery to
     // finish before abandoning a cold-start query after a page reload.
@@ -324,8 +336,94 @@ function send(op, payload) {
     : answer;
 }
 
+/** What an app calls for these. */
+const CALLS = {
+  get: 'store.getResource',
+  create: 'store.newResource',
+  save: 'resource.save',
+  destroy: 'resource.destroy',
+  form: 'store.ui.form',
+  setPreference: 'store.ui.setPreference',
+};
+
+/** Hears of every call that was refused. Only in a check, which sets it: an app
+ *  that catches the error may show something else as if all went well. */
+// oxlint-disable-next-line no-unassigned-vars
+let onRefused;
+
+/** The error for a call that never gets to the host. */
+function refusal(call, message) {
+  onRefused?.(call, message);
+
+  return new Error(message);
+}
+
+/**
+ * Styles that the app had in `root` and lost there by drawing over them, as
+ * `root.innerHTML = '<style>…'` and then `root.innerHTML = '<h1>…'` does. The
+ * second is about what is shown, not about how it looks, so they stay, in the
+ * head. Until the app has a style in `root` again: then it brings its own each
+ * time. One that is taken away by itself is gone: that is on purpose.
+ */
+function keepStyles(root) {
+  let kept = [];
+
+  const stylesIn = nodes =>
+    [...nodes].flatMap(node =>
+      node.nodeType !== 1
+        ? []
+        : node.tagName === 'STYLE'
+          ? [node]
+          : [...node.querySelectorAll('style')],
+    );
+
+  const drop = () => {
+    for (const style of kept) if (!root.contains(style)) style.remove();
+    kept = [];
+  };
+
+  new MutationObserver(records => {
+    if (root.querySelector('style')) return drop();
+
+    const gone = records
+      .filter(
+        ({ addedNodes, removedNodes: [only, ...more] }) =>
+          addedNodes.length > 0 || more.length > 0 || only?.tagName !== 'STYLE',
+      )
+      .flatMap(({ removedNodes }) => stylesIn(removedNodes))
+      .filter(style => !style.isConnected);
+    if (gone.length === 0) return;
+    drop();
+    // Drawn twice in a row: the same style once.
+    kept = [...new Map(gone.map(style => [style.textContent, style])).values()];
+    document.head.append(...kept);
+  }).observe(root, { childList: true, subtree: true });
+}
+
+// The page of a check on the server has no styles to watch.
+if (typeof MutationObserver === 'function') {
+  const root = globalThis.document?.getElementById('root');
+  if (root) keepStyles(root);
+}
+
 /** The names of all columns the app asked for, by subject. */
 const columnNames = new Map();
+
+/**
+ * A column is the subject of its property, a text. Code that expects an object
+ * of it (`columns.Score.property`) means that same subject, and would get
+ * `undefined` without a word. Only for columns: of any other text it stays that.
+ */
+// oxlint-disable-next-line no-extend-native
+Object.defineProperty(String.prototype, 'property', {
+  configurable: true,
+  get() {
+    return columnNames.has(String(this)) ? String(this) : undefined;
+  },
+  // As an own value would be: on a text it does nothing.
+  set() {},
+});
+
 /** What a value of a column can be, by its subject: `{ type, options }`. */
 const columnKinds = new Map();
 /** The classes whose columns are in those two: what a row of each is called. */
@@ -466,7 +564,7 @@ function notAProperty(property, verb) {
 function refuseUnknown(propVals) {
   for (const property of Object.keys(propVals ?? {})) {
     const mistake = notAProperty(property, 'set');
-    if (mistake) throw new Error(mistake);
+    if (mistake) throw refusal('a write', mistake);
   }
 }
 
@@ -488,7 +586,8 @@ function refuseUndefined(call, given, keys = ['property', 'value']) {
       const why =
         key === 'property' && missed.size > 0 ? ` ${missedColumns()}` : '';
 
-      throw new Error(
+      throw refusal(
+        call,
         `${call}: \`${key}\`${of} is undefined, which would match everything. The subject of a resource is its \`.subject\`; tables and columns are in store.getData().${why}`,
       );
     }
@@ -542,7 +641,7 @@ function makeResource(subject, propVals, title = subject) {
       // An app in use goes on without a column that someone deleted. In a
       // check it is a mistake that nothing on the screen would show.
       if (mistake && isCheck && property === undefined)
-        throw new Error(mistake);
+        throw refusal('resource.get', mistake);
 
       if (mistake && !logged.has(mistake)) {
         logged.add(mistake);
@@ -1303,14 +1402,37 @@ export const store = {
   /**
    * Subjects of a collection, like `CollectionBuilder` builds: `property` and
    * `value`, more `filters` (`[{ property, value }]`, at most 10), `sortBy`,
-   * `sortDesc`. Every member (at most 500), or one `page` of `pageSize` (up
-   * to 100).
+   * `sortDesc`. Every member (at most 500), or one `page` of `pageSize`.
    */
   async query(args) {
     for (const each of [args, ...[args?.filters ?? []].flat()])
       refuseUndefined('store.query', each);
 
-    return send('query', { ...args });
+    const { page, pageSize } = args ?? {};
+    if (!Number.isInteger(pageSize) || pageSize <= MAX_GET_MANY)
+      return send('query', { ...args });
+    if (page !== undefined && !(Number.isInteger(page) && page >= 0))
+      return send('query', { ...args, pageSize: MAX_GET_MANY });
+
+    // The host gives at most 100 at a time.
+    const from = (page ?? 0) * pageSize;
+    const first = Math.floor(from / MAX_GET_MANY);
+    const found = [];
+
+    for (let nth = first; nth * MAX_GET_MANY < from + pageSize; nth++) {
+      const some = await send('query', {
+        ...args,
+        page: nth,
+        pageSize: MAX_GET_MANY,
+      });
+      found.push(...some);
+      if (some.length < MAX_GET_MANY) break;
+    }
+
+    return found.slice(
+      from - first * MAX_GET_MANY,
+      from - first * MAX_GET_MANY + pageSize,
+    );
   },
 
   /** Full-text search: subjects, optionally of class `isA` (one or a list) or
@@ -1338,7 +1460,8 @@ export const store = {
     const list = Array.from(subjects ?? []);
 
     if (list.length > MAX_GET_MANY) {
-      throw new Error(
+      throw refusal(
+        'store.getMany',
         `getMany reads at most ${MAX_GET_MANY} subjects at a time; ask in batches`,
       );
     }

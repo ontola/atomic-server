@@ -79,6 +79,8 @@ pub async fn try_steps(source: String, mut page: Value, steps: Value, left: i64)
     const DRIVE: &str = "isCheck = true;
 drawForm = checkForm({ send, fillsIn: false });
 onListed = list => post({ type: '__atomic_check_listed', ...list });
+onRefused = (call, message) =>
+  post({ type: '__atomic_check_refused', call, message });
 driveCheck({
   listen: listener => hostListeners.add(listener),
   post,

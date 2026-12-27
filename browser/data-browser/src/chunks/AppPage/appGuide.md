@@ -31,7 +31,7 @@ The app is the screen, not a card on it: fill it, without an outer border, shado
 - `await store.newResource({ parent: table, isA: [rowClass], propVals: { [columns.Amount]: 5 } })`. A date is `"2026-12-26"`, a timestamp `Date.now()`, one relation a subject, several an array. A select takes the title of an option, and `.get` gives subjects.
 - `await store.query({ property, value, filters, sortBy, sortDesc, pageSize, page })` and `await store.search(text, { isA, parents, limit })` give SUBJECTS.
 - `await store.apply([{ op: 'create', localId, parent, isA, set }, { op: 'set', subject, set }, { op: 'destroy', subject }])`: all or nothing, `'local:' + localId` refers to a new one. `await store.undo()` reverts it.
-- `store.subscribe(subject, resource => ...)` returns an unsubscribe function. Writing from it without a guard loops.
+- `store.subscribe(table, draw)` for a list you draw yourself: calls `draw` when anyone adds, changes or removes a row. Do not write in it: that loops.
 - `await store.ui.confirm({ title, body, danger })`, `store.ui.toast(text, { kind: 'success' })`, `await store.ui.menu({ at: event, items: [{ id, label }] })`, `store.ui.resourceMenu(subject, { at: event })`, `store.ui.share(subject)`, `store.ui.openResource(subject)`, `await store.ui.pickResource({ isA })`, `await store.ui.pickFile({ accept: ['image/*'] })`. Settings of one person: `await store.ui.setPreference(key, value)`, `await store.ui.getPreferences()`.
 - `await store.files.upload(new File([blob], 'drawing.png', { type: 'image/png' }))` gives a subject, `await store.files.read(subject)` a Blob.
 

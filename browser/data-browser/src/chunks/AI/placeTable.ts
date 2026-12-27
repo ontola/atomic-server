@@ -101,16 +101,24 @@ async function isApp(store: Store, drive: string, subject: string) {
   );
 }
 
-/** A table's columns by name, with the subjects a model needs to use them. */
+/**
+ * A table's columns by name, as its app gets them from `store.getData()`: a
+ * model writes code after what it read here. `options` has those of a select.
+ */
 export function columnsForModel({
   columns,
   tags,
-}: Pick<BuildTableResult, 'columns' | 'tags'>) {
-  return Object.fromEntries([
-    ['name', { property: core.properties.name }],
-    ...Object.entries(columns).map(([name, property]) => [
-      name,
-      { property, ...(tags[name] ? { tags: tags[name] } : {}) },
-    ]),
-  ]) as Record<string, { property: string; tags?: Record<string, string> }>;
+}: Pick<BuildTableResult, 'columns' | 'tags'>): {
+  columns: Record<string, string>;
+  options?: Record<string, { title: string; subject: string }[]>;
+} {
+  const options = Object.entries(tags).map(([column, byTitle]) => [
+    column,
+    Object.entries(byTitle).map(([title, subject]) => ({ title, subject })),
+  ]);
+
+  return {
+    columns: { name: core.properties.name, ...columns },
+    ...(options.length > 0 ? { options: Object.fromEntries(options) } : {}),
+  };
 }

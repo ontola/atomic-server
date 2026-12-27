@@ -6,6 +6,7 @@ import {
   type Store,
 } from '@tomic/react';
 import { appSourceOf, isAtomicIdentifier } from '@tomic/lib';
+import { formTexts } from './formTexts';
 import type { CheckedApp } from './checkAnswers.js';
 import { entrypointOf } from './appCode';
 import { HostError } from '@tomic/plugin';
@@ -147,7 +148,13 @@ export async function readCheckedApp(
     outside.push({ table, rowClass, writable, asks });
   }
 
-  return { app, data, resources, outside };
+  return {
+    app,
+    data,
+    resources,
+    outside,
+    ...formTexts(Object.keys(resources)),
+  };
 }
 
 /** The tables that the code of the app names, but for those in `known`. */
