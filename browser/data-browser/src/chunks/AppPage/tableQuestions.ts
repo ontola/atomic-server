@@ -230,8 +230,8 @@ export class TableQuestions {
     });
   }
 
-  /** One window at a time, whatever it asks. */
-  private inTurn<T>(ask: () => Promise<T>): Promise<T> {
+  /** One window at a time, whatever it asks: also about a server. */
+  public inTurn<T>(ask: () => Promise<T>): Promise<T> {
     const answer = this.last.then(ask);
     this.last = answer.catch(() => undefined);
 

@@ -105,6 +105,20 @@ describe('aiRunTool', () => {
     expect(await error('echo', '[1]')).toMatch(/JSON object/);
   });
 
+  it('points to the web app for a plugin, where the person can be asked', async () => {
+    const run = vi.fn();
+    register({
+      run_plugin: { execute: run },
+      schedule_plugin: { execute: run },
+    });
+
+    for (const name of ['run_plugin', 'schedule_plugin'])
+      expect(JSON.parse(await aiRunTool(name, '{}')).error).toMatch(
+        /open the plugin in the web app/,
+      );
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('reports a tool that moved the page as failed', async () => {
     register({ moves: navigates });
 
@@ -217,18 +231,18 @@ describe('the denylist', () => {
 describe('fillAgentPrompt', () => {
   it('fills the placeholders as the web chat does and appends the skills', async () => {
     const prompt = await fillAgentPrompt(
-      '{{date}}|{{timestamp}}|{{drive}}|{{custom-classes}}|{{drive-structure}}',
+      '{{timestamp}}|{{drive}}|{{custom-classes}}|{{drive-structure}}',
       {
         drive: 'did:ad:d',
         driveTree: async () => '- Home (#a)',
         customClasses: async () => [],
-        now: new Date('2026-01-02T12:04:05Z'),
+        now: new Date('2026-01-02T03:04:05Z'),
         skills: 'SKILLS',
       },
     );
 
     expect(prompt).toBe(
-      'Friday 2026-01-02|2026-01-02T12:04:05.000Z|did:ad:d|No custom classes found on the current drive.|- Home (#a)\n\nSKILLS',
+      '2026-01-02T03:04:05.000Z|did:ad:d|No custom classes found on the current drive.|- Home (#a)\n\nSKILLS',
     );
   });
 });

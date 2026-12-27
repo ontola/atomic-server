@@ -36,6 +36,7 @@ import {
   propertyMistake,
   selectMistake,
 } from './checkAnswers.js';
+import { idsLookedUp, otherServersFor, readerWithin } from './otherServers';
 import { storedValues } from '@helpers/extensions/computedValues';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
@@ -165,11 +166,15 @@ export async function isWithinApp(
   app: string,
   drive?: string,
 ): Promise<boolean> {
-  if (await canViewAccess(store, subject, { kind: 'app', root: app }, 'write'))
+  // Nothing on another server is the app's to write, so none is contacted.
+  if ((await otherServersFor(store, drive ?? '', subject)).length) return false;
+  const here = readerWithin(store, drive ?? '', () => []);
+
+  if (await canViewAccess(here, subject, { kind: 'app', root: app }, 'write'))
     return true;
   if (drive === undefined) return false;
   const policy = await grantPolicy(store, drive, app);
-  if (!policy || !(await canViewAccess(store, subject, policy, 'write')))
+  if (!policy || !(await canViewAccess(here, subject, policy, 'write')))
     return false;
 
   // Outside its own subtree an app writes for the person using it, so the
@@ -313,6 +318,7 @@ export async function handleRequest(
 ): Promise<unknown> {
   await refuseInactive(store, { drive, app });
   const reads = appReads(store, { app, drive, table, pageOf }, consent);
+  await reads.reach(idsLookedUp(request));
 
   switch (request.op) {
     case 'apply': {
@@ -351,11 +357,13 @@ export async function handleRequest(
 
       if (!subject) return undefined;
 
+      // The app names its own table itself, so that can be any resource.
+      if (!table) await reads.reach([subject]);
+
       // The row class comes off the table rather than the app: a table already
       // names what its rows are, and duplicating that on the app would be two
       // places to disagree.
       const tableResource = await store.getResource(subject);
-      // The app names its own table itself, so that can be any resource.
       if (!table && !tableResource.error) await reads.require(subject);
       // A table an importer's Set up created together with others (a
       // manifest `destination.tables`): its siblings, by the keys the
@@ -425,15 +433,24 @@ export async function handleRequest(
     case 'importFile': {
       const url = importUrl(request.url);
       const parent = request.parent ?? app;
+      const file = {
+        ...optionalText(request.filename, 'filename'),
+        ...optionalText(request.mimeType, 'mimeType'),
+      };
 
+      needsNode(store, drive);
       await refuseOutsideApp(store, parent, app, drive);
+      const { origin } = new URL(url);
+      if (origin !== new URL(store.getServerUrl(drive)).origin)
+        await reads.contact(origin);
 
       const { subject } = await postAppWrite(store, drive, app, {
         op: 'importFile',
         parent,
         url,
-        ...optionalText(request.filename, 'filename'),
-        ...optionalText(request.mimeType, 'mimeType'),
+        // Where a redirect may go, besides the host of `url`.
+        importHosts: consent?.contacts().map(each => new URL(each).host) ?? [],
+        ...file,
       });
       await refresh(store, subject);
 
@@ -798,6 +815,7 @@ async function isInside(
     filter => filter.property === core.properties.parent && filter.value,
   )?.value;
   if (!parent) return false;
+  await reads.reach([parent]);
   if (await reads.allows(parent)) return true;
 
   const resource = await store.getResource(parent).catch(() => undefined);
@@ -1480,6 +1498,10 @@ async function refuseOutsideApp(
   writes: NativeAppWrite[] = [],
 ): Promise<void> {
   if (await isWithinApp(store, subject, app, drive)) return;
+
+  // Looking what is there would contact that server, and no yes allows it.
+  if ((await otherServersFor(store, drive, subject)).length > 0)
+    throw new Error(OUTSIDE_APP_MESSAGE);
 
   if (questions && writes.length > 0) {
     // What no yes can allow is refused before anybody is asked.

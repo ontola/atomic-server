@@ -8354,3 +8354,22 @@ async fn unsorted_prop_val_query_is_scoped_to_its_drive() {
     children.drive = Some(drive_b.clone().into());
     assert_eq!(store.query(&children).await.unwrap().count, 2);
 }
+
+#[tokio::test]
+async fn a_held_resource_is_never_fetched_from_another_server() {
+    let store = Db::init_temp("held_resource").await.unwrap();
+    let elsewhere = Subject::from("https://elsewhere.invalid/x");
+
+    let missing = store.get_held_resource(&elsewhere).await.unwrap_err();
+    assert!(
+        missing.to_string().contains("is not fetched"),
+        "refused before a request: {missing}"
+    );
+
+    // Stored here, it is read like any other.
+    store
+        .add_resource(&Resource::new(elsewhere.to_string()))
+        .await
+        .unwrap();
+    store.get_held_resource(&elsewhere).await.unwrap();
+}

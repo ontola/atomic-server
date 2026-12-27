@@ -37,6 +37,9 @@ owner decided: it may, after one question per table, and it can be taken back.
   and `changesInstalled` (`legacyViewAdapter.ts`) for packaged views. The same
   value sent back is no change. The rest of the app, such as its name, is its
   own.
+- **One question at a time.** Questions about a table, about reading and about
+  another server stand in one line (`TableQuestions.inTurn`). A write to a
+  resource on another server is refused before anything is looked up there.
 - **Refusals name no table.** An app that may not read a table also does not
   hear its title from a refused write.
 - **Forms and lists.** `store.ui.form` first asks to read the row (or the table,
@@ -49,7 +52,9 @@ owner decided: it may, after one question per table, and it can be taken back.
   what the person let it read on this device. Taking back ends both. Writes
   are refused from then on. The next one asks again, unless this opening of the
   app already did. When the tables cannot be loaded the list says so, with a
-  retry, and offers nothing to take back. When it is not known which agent the
+  retry, and offers no table or page to take back. The other servers the app may
+  contact are listed below it. They are kept on this device, so those show and
+  can be taken back also then. When it is not known which agent the
   app uses, taking back says so too.
 - **A refused save changes nothing here either** (`saveValues.ts`): the old
   rights are put back, so a second try is a real one.

@@ -63,7 +63,6 @@ Which tool:
 
 ## This drive
 
-Today is {{date}}. `date` in `sh` gives the time.
 The current drive is {{drive}}
 
 Classes defined on it, as `title: subject` (`cat` one for more):

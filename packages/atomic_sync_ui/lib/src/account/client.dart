@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:http/http.dart' as http;
+import '../strings.dart' show Translate, tEn;
 import 'identity_handback.dart';
 
 part 'vault_backup.dart';
@@ -888,9 +889,12 @@ class AtomicNoAssistedRecovery implements Exception {
   const AtomicNoAssistedRecovery(
       [this.reason = "This account's backup can't be opened in the app yet."]);
 
-  @override
-  String toString() => '$reason Paste your Atomic secret, or open your '
+  /// What to do about it, for after the [reason].
+  static const advice = 'Paste your Atomic secret, or open your '
       'identity once in the web app of your account and try again.';
+
+  @override
+  String toString() => '$reason $advice';
 }
 
 class AtomicDeviceLink {
@@ -982,11 +986,15 @@ class AtomicAiModel {
   String get name => label.isEmpty ? id : label;
 
   /// `$0.5 in, $3 out per 1M tokens`; empty when no price is given.
-  String get priceHint {
+  String get priceHint => priceHintIn(tEn);
+
+  /// [priceHint] in the language of [t].
+  String priceHintIn(Translate t) {
     if (maxPrompt <= 0 && maxCompletion <= 0) return '';
     String usd(double v) =>
         '\$${v.toStringAsFixed(2).replaceFirst(RegExp(r'\.?0+$'), '')}';
-    return '${usd(maxPrompt)} in, ${usd(maxCompletion)} out per 1M tokens';
+    return t('{input} in, {output} out per 1M tokens',
+        {'input': usd(maxPrompt), 'output': usd(maxCompletion)});
   }
 }
 

@@ -317,7 +317,7 @@ fn of_input(ctx: &rquickjs::Ctx<'_>, name: &str) -> Result<String, String> {
 
 /// Opens an app and returns the verdict as JSON.
 fn check(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<String, String> {
-    if let Some(verdict) = open(ctx, source)? {
+    if let Some(verdict) = open(ctx, source, || ())? {
         return Ok(verdict);
     }
     let page: rquickjs::Object = ctx.globals().get("__check").map_err(|e| e.to_string())?;
@@ -368,8 +368,13 @@ fn said<'js>(
 ///
 /// `input.check` brings the two modules the browser owns: the store client an
 /// app gets (`client`) and the answers it gets while it is checked
-/// (`answers`), so neither exists twice.
-fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, String> {
+/// (`answers`), so neither exists twice. `starts` is called when the page is
+/// there and the app's own code is next.
+fn open(
+    ctx: &rquickjs::Ctx<'_>,
+    source: String,
+    starts: impl FnOnce(),
+) -> Result<Option<String>, String> {
     let ours = |e: rquickjs::Error| describe(ctx, e, "the check");
     let globals = ctx.globals();
     globals
@@ -414,6 +419,7 @@ fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, Strin
         }
     };
 
+    starts();
     let declared = match Module::declare(ctx.clone(), "plugin", source) {
         Ok(declared) => declared,
         Err(e) => return judged(e, "parse").map(Some),
@@ -441,10 +447,23 @@ fn open(ctx: &rquickjs::Ctx<'_>, source: String) -> Result<Option<String>, Strin
 }
 
 /// How long the app may work at one thing, and all of a try together when the
-/// caller does not say (`input.check.most`), in milliseconds. An endless loop
-/// burns the fuel of a run in little over a second, and the report with it.
+/// caller does not say (`input.check.most`), in milliseconds. One server does
+/// one try at a time, so an endless loop has to make place for others.
+///
+/// Time alone says little: a busy server may leave the app standing for longer
+/// than this, and a large app has much to do. So it also has to have done
+/// [`WORK`]: calls and turns of a loop, which are as many on every machine.
+/// Atomic Education takes six million to make a course of 41 rows, and an
+/// empty loop does more than a hundred million in this time.
 const BUSY: u128 = 700;
+const WORK: u64 = 10_000_000;
 const MOST: u128 = 6000;
+/// QuickJS asks whether to go on once in so many calls and turns of a loop
+/// (`JS_INTERRUPT_COUNTER_INIT`).
+const ASKED_EVERY: u64 = 10_000;
+/// What a waiting job counts for at least: an endless chain of `await` makes
+/// few calls.
+const JOB: u64 = 400;
 const STILL_BUSY: &str = "the app did not stop working on this, as with an endless loop";
 
 /// Ends work of the app that does not end by itself.
@@ -454,18 +473,29 @@ struct Watch {
     most: std::rc::Rc<std::cell::Cell<u128>>,
     /// When the work that is going on began.
     since: std::rc::Rc<std::cell::Cell<std::time::Instant>>,
+    /// How much was done of it.
+    work: std::rc::Rc<std::cell::Cell<u64>>,
     stopped: std::rc::Rc<std::cell::Cell<bool>>,
+    /// Whether what runs now is the runtime's own, which ends by itself.
+    ours: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl Watch {
     fn over(&self) -> bool {
         self.started.elapsed().as_millis() > self.most.get()
     }
+    fn begin(&self) {
+        self.since.set(std::time::Instant::now());
+        self.work.set(0);
+    }
+    fn did(&self, work: u64) {
+        self.work.set(self.work.get() + work);
+    }
     fn over_since(&self, most: u128) -> bool {
         self.since.get().elapsed().as_millis() > most || self.over()
     }
     fn busy(&self) -> bool {
-        self.over_since(BUSY)
+        self.over() || (self.work.get() >= WORK && self.over_since(BUSY))
     }
 }
 
@@ -500,11 +530,14 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
         started: now,
         most: std::rc::Rc::new(std::cell::Cell::new(most.map_or(MOST, |most| most as u128))),
         since: std::rc::Rc::new(std::cell::Cell::new(now)),
+        work: Default::default(),
         stopped: Default::default(),
+        ours: Default::default(),
     };
     let watching = watch.clone();
     runtime.set_interrupt_handler(Some(Box::new(move || {
-        let busy = watching.busy();
+        watching.did(ASKED_EVERY);
+        let busy = !watching.ours.get() && watching.busy();
         if busy {
             watching.stopped.set(true);
         }
@@ -513,7 +546,7 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
     // Tells the desk that the app goes no further.
     let tell = |what: &str| {
         watch.stopped.set(false);
-        watch.since.set(std::time::Instant::now());
+        watch.begin();
         desk.with(|ctx| ctx.eval::<(), _>(what).map_err(|e| ours(&ctx, e)))
     };
 
@@ -522,12 +555,17 @@ fn try_app(runtime: &Runtime, desk: &Context, source: &str, input: &str) -> Resu
     let mut late = false;
     let mut silent = false;
     loop {
-        watch.since.set(std::time::Instant::now());
+        watch.begin();
         let turn = desk.with(|ctx| {
             // Only the report is left after a silence, and an app that never
             // ends would keep it waiting.
-            let most = if silent { 20 } else { BUSY };
-            while !watch.over_since(most) && ctx.execute_pending_job() {}
+            let enough = || match silent {
+                true => watch.over_since(20),
+                false => watch.busy(),
+            };
+            while !enough() && ctx.execute_pending_job() {
+                watch.did(JOB);
+            }
             match ctx.eval::<String, _>("__try.turn()") {
                 // The app was stopped in the middle of a timer.
                 Err(_) if watch.stopped.get() => {
@@ -577,6 +615,8 @@ fn open_page(
             .map(|page| rquickjs::Persistent::save(&ctx, page))
             .map_err(|e| describe(&ctx, e, "the try"))
     })?;
+    // Until the app's own code runs. Stopping halfway leaves no page to go on in.
+    watch.ours.set(true);
     let context = Context::full(runtime).map_err(|e| e.to_string())?;
     context.with(|ctx| {
         let ours = |e| describe(&ctx, e, "the try");
@@ -585,7 +625,11 @@ fn open_page(
         prepare(&ctx, &input.replacen('{', &format!("{{\"seed\":{nth},"), 1))?;
         let hears = hears.restore(&ctx).map_err(ours)?;
         ctx.globals().set("__desk", hears.clone()).map_err(ours)?;
-        let verdict = match open(&ctx, source.to_string()) {
+        let starts = || {
+            watch.ours.set(false);
+            watch.begin();
+        };
+        let verdict = match open(&ctx, source.to_string(), starts) {
             _ if watch.stopped.get() => Some(format!(
                 "{{\"verdict\":\"could not tell\",\"message\":\"{STILL_BUSY}\"}}"
             )),
@@ -593,7 +637,7 @@ fn open_page(
         };
         let page: rquickjs::Object = ctx.globals().get("__check").map_err(ours)?;
         watch.stopped.set(false);
-        watch.since.set(std::time::Instant::now());
+        watch.begin();
         hears
             .get::<_, Function>("opened")
             .and_then(|opened| opened.call::<_, ()>((page, verdict)))

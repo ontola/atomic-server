@@ -215,6 +215,7 @@ impl Test {
                 plugin: f.plugin.clone(),
                 for_agent: account.clone(),
                 manifest: None,
+                contacts: None,
             },
             provider: Default::default(),
         };
@@ -710,6 +711,7 @@ async fn hard_restart_stops_uncertain_create_then_resumes_from_verified_receipt(
                 plugin,
                 for_agent: account.clone(),
                 manifest: None,
+                contacts: None,
             },
             provider: Arc::new(Mutex::new(Provider {
                 writes: 1,

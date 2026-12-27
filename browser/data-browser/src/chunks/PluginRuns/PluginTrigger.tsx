@@ -3,7 +3,9 @@ import { signRequest, useStore } from '@tomic/react';
 import { Button } from '@tomic/ui/components/Button';
 import { Column, Row } from '@tomic/ui/components/Row';
 import { Card } from '@tomic/ui/components/Card';
-import { fetchPlugin, pluginUrl } from './pluginRequest';
+import { CodeChanged } from './CodeChanged';
+import { requirePluginContacts } from './runScript';
+import { fetchPlugin, otherError, pluginUrl } from './pluginRequest';
 
 interface TriggerInfo {
   queuedEvents: number;
@@ -13,6 +15,12 @@ interface TriggerInfo {
   autoApply: unknown | null;
   pendingVerdict: string | null;
   lastError: string | null;
+  /** Identifies the code the plugin has now. */
+  codeHash: string;
+  /** That is not the code that was approved, so runs wait. */
+  codeChanged: boolean;
+  /** `pendingVerdict` is a run that waits for an integration action. */
+  waitsForAction: boolean;
 }
 
 export function PluginTrigger({
@@ -55,12 +63,16 @@ export function PluginTrigger({
     };
   }, [store, endpoint, drive, plugin]);
 
-  const update = async (enabled: boolean) => {
+  const update = async (enabled: boolean, approveCode?: string) => {
     if (!trigger) return;
     setBusy(true);
     setError(undefined);
 
     try {
+      const contacts =
+        enabled || approveCode
+          ? await requirePluginContacts(store, { plugin, drive })
+          : undefined;
       const payload = JSON.stringify({
         drive,
         plugin,
@@ -71,6 +83,8 @@ export function PluginTrigger({
         onEnter: trigger.onEnter,
         onLeave: trigger.onLeave,
         autoApply: enabled,
+        approveCode,
+        contacts,
       });
       const response = await fetchPlugin(store.getAgent()!, endpoint, {
         method: 'POST',
@@ -86,6 +100,8 @@ export function PluginTrigger({
   };
 
   if (!trigger) return error ? <Card role='alert'>{error}</Card> : null;
+
+  const failure = error || otherError(trigger);
 
   return (
     <Column gap='0.5rem'>
@@ -111,9 +127,21 @@ export function PluginTrigger({
           {trigger.autoApply ? 'Require review' : 'Enable automatic execution'}
         </Button>
       </Row>
-      {(error || trigger.lastError) && (
-        <Card role='alert'>{error || trigger.lastError}</Card>
+      {trigger.codeChanged && (
+        <CodeChanged
+          codeHash={trigger.codeHash}
+          onApprove={hash => update(!!trigger.autoApply, hash)}
+        >
+          {trigger.waitsForAction && (
+            <p>
+              A run with the earlier code is waiting for an integration action.
+              It cannot continue with the new code. First abandon that run in
+              the action history of the integration.
+            </p>
+          )}
+        </CodeChanged>
       )}
+      {failure && <Card role='alert'>{failure}</Card>}
     </Column>
   );
 }

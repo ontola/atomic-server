@@ -7,12 +7,13 @@ import { TableAccessDialog } from './TableAccessDialog';
 import { TableQuestions, type TableQuestion } from './tableQuestions';
 
 /**
- * What the person lets this open app read and change outside its own data.
+ * What the person lets this open app read and change outside its own data, and
+ * which other servers it may contact.
  *
- * Reading is asked in the dialog that packaged views use, and kept on this
- * device where theirs is. Changing a table is a right on that table, which
- * includes reading it. Both questions stand in one line, and an app that is
- * known to do both with a table asks once (`TableQuestions.read`).
+ * Reading and contacting are asked in the dialogs that packaged views use, and
+ * kept on this device where theirs are. Changing a table is a right on that
+ * table, which includes reading it. All questions stand in one line, and an app
+ * that is known to read and change a table asks once (`TableQuestions.read`).
  */
 export function useAppAccess(
   place: AppPlace,
@@ -28,16 +29,22 @@ export function useAppAccess(
   const { app, drive } = place;
   const store = useStore();
   const permission = useRequestPermissionDialog(appTitle, 'read', app, drive);
-  const latest = useRef(permission);
+  const contact = useRequestPermissionDialog(appTitle, 'contact', app, drive);
+  const latest = useRef({ permission, contact });
   useEffect(() => {
-    latest.current = permission;
+    latest.current = { permission, contact };
   });
   const [question, setQuestion] = useState<TableQuestion>();
 
   const [{ consent, questions }] = useState(() => {
     const asked = readConsent(
-      () => latest.current.granted(),
-      root => tables.read(root, () => latest.current.request(root)),
+      () => latest.current.permission.granted(),
+      root => tables.read(root, () => latest.current.permission.request(root)),
+      {
+        granted: () => latest.current.contact.granted(),
+        ask: origin =>
+          tables.inTurn(() => latest.current.contact.request(origin)),
+      },
     );
 
     const tables: TableQuestions = new TableQuestions(
@@ -57,6 +64,7 @@ export function useAppAccess(
     dialog: (
       <>
         {permission.dialog}
+        {contact.dialog}
         {question && (
           <TableAccessDialog
             key={question.table}

@@ -8,12 +8,13 @@ import { ResourceInline } from '@tomic/resource-ui/views/ResourceInline/index';
 import { Button } from '@tomic/ui/components/Button';
 import { LoaderInline } from '@tomic/ui/components/Loader';
 import { Column } from '@tomic/ui/components/Row';
+import { serverName } from '@views/PluginView/useRequestPermissionDialog';
 import { useStoredPluginGrants } from '@views/PluginView/useStoredPluginGrants';
 import { revokeAppTable, tablesOfApp } from './appTableAccess';
 import { sameSubject } from './tableQuestions';
 
-/** What the person lets an app read and change outside its own data, to take it
- *  back. */
+/** What the person lets an app read, change and contact outside its own data, to
+ *  take it back. */
 export function AppAccessDialog({
   app,
   onClosed,
@@ -40,7 +41,14 @@ export function AppAccessDialog({
         <h1>What “{title}” can read and change</h1>
       </Dialog.Title>
       <Dialog.Content>
-        {drive ? <AppAccess app={app} drive={drive} /> : <LoaderInline />}
+        {drive ? (
+          <Column>
+            <AppAccess app={app} drive={drive} />
+            <AppServers app={app} drive={drive} />
+          </Column>
+        ) : (
+          <LoaderInline />
+        )}
       </Dialog.Content>
       <Dialog.Actions>
         <Button onClick={() => close(true)}>Done</Button>
@@ -161,6 +169,47 @@ function AppAccess({
         </List>
       )}
       {failure && <SimpleErrorBlock>{failure}</SimpleErrorBlock>}
+    </Column>
+  );
+}
+
+/**
+ * The other servers it may make Atomic contact, if any. Kept on this device, so
+ * they show and can be taken back when the tables could not be loaded.
+ */
+function AppServers({
+  app,
+  drive,
+}: {
+  app: string;
+  drive: string;
+}): React.JSX.Element | null {
+  const { grants, setGrants } = useStoredPluginGrants(app, 'contact', drive);
+  const { allowed } = grants;
+
+  if (allowed.length === 0) return null;
+
+  return (
+    <Column gap='0.5rem'>
+      <Text>You let it contact these servers:</Text>
+      <List>
+        {allowed.map(origin => (
+          <Item key={origin} as='li'>
+            <Name>{serverName(origin)}</Name>
+            <Button
+              subtle
+              onClick={() =>
+                setGrants({
+                  ...grants,
+                  allowed: allowed.filter(other => other !== origin),
+                })
+              }
+            >
+              Remove access
+            </Button>
+          </Item>
+        ))}
+      </List>
     </Column>
   );
 }

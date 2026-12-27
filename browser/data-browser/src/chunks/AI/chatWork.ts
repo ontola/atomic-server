@@ -1,6 +1,10 @@
 // @wc-ignore-file
 import { appBuildingSince, setAppBuilding } from '@tomic/lib';
 import type { Store } from '@tomic/react';
+import {
+  setWebsiteBuilding,
+  websiteBuildingSince,
+} from '@chunks/Website/websiteModel';
 
 /** Whether the person follows the assistant. Kept per device. */
 export const FOLLOW_KEY = 'atomic.ai.follow';
@@ -8,6 +12,20 @@ export const FOLLOW_KEY = 'atomic.ai.follow';
 /** Well within `BUILD_STOPPED_AFTER_MS`: a local model can take minutes to
  *  write an app's code, and the app should not look abandoned meanwhile. */
 const RENEW_EVERY_MS = 4 * 60_000;
+
+/** What the assistant makes in steps, and how each says it is not finished. */
+const KINDS = {
+  app: { since: appBuildingSince, mark: setAppBuilding },
+  website: { since: websiteBuildingSince, mark: setWebsiteBuilding },
+};
+
+type WorkKind = keyof typeof KINDS;
+
+interface WorkItem {
+  subject: string;
+  drive: string;
+  kind: WorkKind;
+}
 
 /** What following needs of the page the chat is on. */
 export interface FollowHost {
@@ -21,16 +39,16 @@ export interface FollowHost {
 }
 
 /**
- * What the assistant is working on in one chat: which app, and whether the
- * person is taken along. It lives as long as the chat does, also when the chat
- * moves from its page to the sidebar (`chatRunRegistry.ts`).
+ * What the assistant is working on in one chat: which app or website, and
+ * whether the person is taken along. It lives as long as the chat does, also
+ * when the chat moves from its page to the sidebar (`chatRunRegistry.ts`).
  *
  * This is the one place that decides whether to follow; a tool only says what
  * it works on.
  */
 export class ChatWork {
-  private app?: { subject: string; drive: string };
-  /** The app was made or changed since the person's last message. */
+  private item?: WorkItem;
+  /** It was made or changed since the person's last message. */
   private current = false;
   private creating: Promise<unknown> = Promise.resolve();
   /** One write after the other, or an older "still building" could come last. */
@@ -56,10 +74,11 @@ export class ChatWork {
 
     this.marking = this.marking
       .then(async () => {
-        // Asked to finish an app that somebody else, or another chat, left.
+        // Asked to finish something that somebody else, or another chat, left.
         for (const subject of context)
-          if (await this.isBuilding({ subject, drive }))
-            this.app = { subject, drive };
+          for (const kind of Object.keys(KINDS) as WorkKind[])
+            if (await this.isBuilding({ subject, drive, kind }))
+              this.item = { subject, drive, kind };
       })
       .catch(() => undefined);
     this.mark(() => Date.now());
@@ -73,7 +92,7 @@ export class ChatWork {
   /** The reply is over: finished, stopped or failed. */
   public end() {
     clearInterval(this.renewing);
-    // An app that is not ready by now is not being worked on any more.
+    // What is not ready by now is not being worked on any more.
     this.mark(() => 0);
   }
 
@@ -93,18 +112,18 @@ export class ChatWork {
     return made;
   }
 
-  public worksOn(app: string, drive: string) {
-    this.app = { subject: app, drive };
+  public worksOn(subject: string, drive: string, kind: WorkKind = 'app') {
+    this.item = { subject, drive, kind };
     this.current = true;
-    this.open(app);
+    this.open(subject);
   }
 
-  /** The app of this chat, as long as it is not ready to open. */
-  public async unfinishedApp(): Promise<string | undefined> {
+  /** The app or website of this chat, as long as it is not finished. */
+  public async unfinished(kind: WorkKind): Promise<string | undefined> {
     await this.creating;
 
-    return this.app && (await this.isBuilding(this.app))
-      ? this.app.subject
+    return this.item?.kind === kind && (await this.isBuilding(this.item))
+      ? this.item.subject
       : undefined;
   }
 
@@ -116,7 +135,9 @@ export class ChatWork {
   public async appForNewTable(): Promise<string | undefined> {
     await this.creating;
 
-    return this.current ? this.app?.subject : this.unfinishedApp();
+    return this.current && this.item?.kind === 'app'
+      ? this.item.subject
+      : this.unfinished('app');
   }
 
   /** Takes the person to `subject`, unless they went their own way. */
@@ -150,17 +171,15 @@ export class ChatWork {
 
   private mark(since: () => number) {
     this.marking = this.marking
-      .then(
-        () =>
-          this.app &&
-          setAppBuilding(this.store, this.app.drive, this.app.subject, since()),
-      )
+      .then(async () => {
+        if (!this.item) return;
+        const { subject, drive, kind } = this.item;
+        await KINDS[kind].mark(this.store, drive, subject, since());
+      })
       .catch(() => undefined);
   }
 
-  private async isBuilding(app: { subject: string; drive: string }) {
-    return (
-      (await appBuildingSince(this.store, app.drive, app.subject)) !== undefined
-    );
+  private async isBuilding({ subject, drive, kind }: WorkItem) {
+    return (await KINDS[kind].since(this.store, drive, subject)) !== undefined;
   }
 }

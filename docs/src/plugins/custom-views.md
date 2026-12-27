@@ -161,6 +161,15 @@ With this right an app changes rows. The table itself, its columns, its other vi
 
 What an app may read and change stands in one list under **What it can read and change** in the menu of the app. The person takes it back there; that ends both.
 
+#### Other servers
+
+The person is also asked before an app makes Atomic contact a server that is not their own: the drive's server and the one the Data Browser uses. The question names the host, and is asked once for each host. It comes before anything is fetched, for:
+
+- a resource with an `http(s):` subject on another server, in any call that takes a subject, and also when it is named as a parent, a class or a property
+- `store.files.importFromUrl`
+
+There is no question for a resource that is already on the device, for an `atomic:` or `did:ad:` subject, or for the classes and properties that ship with Atomic. Any other subject on `atomicdata.dev` is asked about like the rest. A refusal rejects with the code `forbidden`, counts among the three above, and is taken back in the same menu.
+
 ### Host UI
 
 Some things a frame cannot do well on its own: a menu is cut off at the frame's edge, and a share dialog or a confirmation should look like the rest of Atomic. `store.ui` asks the Data Browser to draw them with its own components. Each one names your plugin to the person, so a prompt can never pass as the Data Browser's own. One question is open at a time: asking a new one answers the open one as cancelled.
@@ -255,6 +264,7 @@ Not kept when reading a body back: text alignment, underline and colours, image 
 - Every address the host resolves to must be public: loopback, private, link-local, carrier-grade NAT and cloud metadata addresses are refused, also after each redirect (at most four).
 - At most 50 MB (50,000,000 bytes) and 45 seconds per file. A larger or slower download fails; nothing is stored.
 - Imports count towards the server's per-account write rate limit, like uploads.
+- The person is asked about the host first (see [Other servers](#other-servers)). A redirect is only followed to the same host, or to one the person allowed this app too. Otherwise the import fails with an error that names the host: import the file from its address there instead.
 
 The request carries no cookies or credentials, so a URL has to be readable by anyone who has it, such as a signed download link. Import it soon after you get it: such links usually expire.
 

@@ -664,7 +664,11 @@ export function useAtomicMCPTools({
       : '';
   };
 
-  const { describe_website, ...websiteWriteTools } = websiteTools(store, drive);
+  const { describe_website, ...websiteWriteTools } = websiteTools(
+    store,
+    drive,
+    work,
+  );
 
   // The agent shell of `atomic_lib`: the one tool that reads and changes
   // data. It runs in the local database as the signed-in agent, so it needs
@@ -1226,7 +1230,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
         }) => {
           try {
             const make = async () => {
-              const unfinished = await work?.unfinishedApp();
+              const unfinished = await work?.unfinished('app');
 
               // Asked again, a model tends to start over: two apps, one of
               // them left half done.
@@ -1608,7 +1612,11 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               await setPluginSource(store, subject, drive, source, association);
 
             if (plugin)
-              return { plugin: shortenSubject(subject), updated: true };
+              return {
+                plugin: shortenSubject(subject),
+                updated: true,
+                next: 'If it runs on a schedule or trigger, those runs wait until the user approves the new code on the plugin page.',
+              };
 
             return {
               plugin: shortenSubject(subject),
@@ -1622,7 +1630,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
       }),
       [TOOL_NAMES.RUN_PLUGIN]: tool({
         description:
-          'Run a plugin and see what it proposes, WITHOUT writing anything: the user reviews and approves the changes. Use this after create_plugin and after each fix.',
+          'Run a plugin and see what it proposes, WITHOUT writing anything: the user reviews and approves the changes. Use this after create_plugin and after each fix. The user is asked before the plugin contacts a server for the first time.',
         inputSchema: z.object({
           plugin: z.string().describe('Subject of the plugin to run.'),
           sampleEvent: previewEventSchema
@@ -1660,6 +1668,7 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
                 startedAt(),
               ),
               { plugin: subject, drive },
+              'assistant',
             );
 
             const { plan } = prepared;
@@ -1710,6 +1719,8 @@ Repeat as few unchanged lines as possible, but enough to find the place. NEVER l
               store,
               { plugin: subject, drive },
               intervalSeconds,
+              undefined,
+              'assistant',
             );
 
             return {

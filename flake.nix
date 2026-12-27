@@ -86,6 +86,7 @@
                 ./browser/data-browser/src/chunks/AppPage/appTrySteps.js
                 ./browser/data-browser/src/chunks/AppPage/checkForm.js
                 ./browser/data-browser/src/chunks/AppPage/appGuide.md
+                ./browser/data-browser/src/chunks/Website/websiteGuide.md
                 ./browser/lib/src/plugin-schema-terms.json
               ];
             };

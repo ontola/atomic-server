@@ -17,7 +17,7 @@ export type RequestPermissionFn = (subject: string) => Promise<boolean>;
 // Due to the way React works we need a lot of refs to keep a consistent queueing behavior for all the popups.
 export function useRequestPermissionDialog(
   plugin: string,
-  type: 'read' | 'write',
+  type: 'read' | 'write' | 'contact',
   installation: string,
   /**
    * Set for a drive app: the drive it is in. Its questions are about a place
@@ -32,6 +32,7 @@ export function useRequestPermissionDialog(
   /** Allows `subject` because the person chose it, so without a question. */
   grant: (subject: string) => void;
 } {
+  // For `contact` every `subject` here is the origin of a server.
   const [show, setShow] = useState(false);
   const [requestedSubject, setRequestedSubject] = useState<string | undefined>(
     undefined,
@@ -159,19 +160,32 @@ export function useRequestPermissionDialog(
     permissionsRef.current = next;
   };
 
-  const dialog = (
-    <RequestPermissionDialog
-      wholePlace={appDrive !== undefined}
-      plugin={plugin}
-      show={show}
-      subject={requestedSubject}
-      allowAll={allowAll}
-      setAllowAll={setAllowAll}
-      onResult={handleGrantResult}
-      bindShow={setShow}
-      type={type}
-    />
-  );
+  const dialog =
+    type === 'contact' ? (
+      <ContactDialog
+        app={plugin}
+        origin={show ? requestedSubject : undefined}
+        onAnswer={allowed =>
+          handleGrantResult({
+            subject: requestedSubject!,
+            allowed,
+            allowAll: false,
+          })
+        }
+      />
+    ) : (
+      <RequestPermissionDialog
+        wholePlace={appDrive !== undefined}
+        plugin={plugin}
+        show={show}
+        subject={requestedSubject}
+        allowAll={allowAll}
+        setAllowAll={setAllowAll}
+        onResult={handleGrantResult}
+        bindShow={setShow}
+        type={type}
+      />
+    );
 
   return {
     request: requestPermission,
@@ -269,6 +283,64 @@ const RequestPermissionDialog = ({
   );
 };
 
+/** A server as a person knows it: its host, and how, if that is not https. */
+export const serverName = (origin: string): string =>
+  origin.replace(/^https:\/\//, '');
+
+/** Asks whether `app` may make Atomic contact the server at `origin`. */
+export function ContactDialog({
+  app,
+  origin,
+  onAnswer,
+}: {
+  app: string;
+  /** Without one there is no question. */
+  origin: string | undefined;
+  onAnswer: (allowed: boolean) => void;
+}): React.JSX.Element {
+  const [dialogProps, showDialog, closeDialog] = useDialog({
+    onCancel: () => onAnswer(false),
+    onSuccess: () => onAnswer(true),
+  });
+
+  useEffect(() => {
+    if (origin) showDialog();
+  }, [origin, showDialog]);
+
+  // It fades out after the answer, so it keeps what it asked until then.
+  const [asked, setAsked] = useState(origin);
+  if (origin && origin !== asked) setAsked(origin);
+
+  return (
+    <Dialog {...dialogProps}>
+      {asked && (
+        <>
+          <Dialog.Title>
+            <Question>
+              Let “{app}” contact {serverName(asked)}?
+            </Question>
+          </Dialog.Title>
+          <Dialog.Content>
+            <Column>
+              <Text>It can send that server what it knows.</Text>
+              <Text>
+                You can take this back later: choose “What it can read and
+                change” in the menu of the app.
+              </Text>
+            </Column>
+          </Dialog.Content>
+          <Dialog.Actions>
+            <Button subtle onClick={() => closeDialog(false)}>
+              Deny
+            </Button>
+            <Button onClick={() => closeDialog(true)}>Allow</Button>
+          </Dialog.Actions>
+        </>
+      )}
+    </Dialog>
+  );
+}
+
 /** What a drive app asks to read: one place, with everything in it. */
 function WholePlace({
   app,
@@ -303,5 +375,10 @@ function WholePlace({
 
 const Text = styled.p`
   margin: 0;
+  overflow-wrap: anywhere;
+`;
+
+/** The name of a host is one long word. */
+const Question = styled.h1`
   overflow-wrap: anywhere;
 `;

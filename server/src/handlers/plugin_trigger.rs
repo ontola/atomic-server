@@ -17,6 +17,7 @@ use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
     helpers::authorize_plugin_in_drive,
+    plugins::scheduler::Code,
 };
 
 #[derive(serde::Deserialize, Debug)]
@@ -40,6 +41,14 @@ pub struct SetTriggerBody {
     /// Write without review. Only accepted with a reviewed run behind it.
     #[serde(default)]
     pub auto_apply: bool,
+    /// The `codeHash` a person looked at and approves. Without it a change
+    /// keeps what was approved before.
+    #[serde(default)]
+    pub approve_code: Option<String>,
+    /// The origins the person allowed for this plugin. When present, a draft
+    /// that names another one is refused.
+    #[serde(default)]
+    pub contacts: Option<Vec<String>>,
 }
 
 #[derive(serde::Deserialize, Debug)]
@@ -62,10 +71,13 @@ pub async fn handle_set_trigger(
             .await?;
     let key = PluginTriggerKey::new(&body.drive, &body.plugin);
 
+    let mut code = Code::current(&appstate.store, "trigger", &body.drive, &body.plugin).await;
+    code.expect(body.approve_code.as_deref())?;
+
     let Some(filters) = &body.filters else {
         appstate.store.delete_plugin_trigger(&key)?;
 
-        return Ok(HttpResponse::Ok().json(read(&appstate, &key)?));
+        return Ok(HttpResponse::Ok().json(read(&appstate, &key).await?));
     };
 
     if filters.is_empty() {
@@ -83,6 +95,8 @@ pub async fn handle_set_trigger(
         &body.plugin,
     )
     .await?;
+
+    let contacts = code.allowed_contacts(body.contacts).await?;
 
     let query = QueryFilter {
         filters: filters
@@ -102,28 +116,45 @@ pub async fn handle_set_trigger(
 
     if body.auto_apply {
         // The same precondition a schedule's grant has, checked the same way.
-        trigger.auto_apply = Some(
-            crate::handlers::plugin_schedule::build_auto_apply_grant(
-                &appstate,
-                &agent,
-                &body.drive,
-                &body.plugin,
-            )
-            .await?,
-        );
+        let grant = crate::handlers::plugin_schedule::build_auto_apply_grant(
+            &appstate,
+            &agent,
+            &body.drive,
+            &body.plugin,
+        )
+        .await?;
+        code = code.reviewed(&grant)?;
+        trigger.auto_apply = Some(grant);
     }
 
     // Changing automatic execution must not silently discard a queued
     // proposal. A reviewed manual run is the operation that resolves it.
-    if let Some(previous) = appstate.store.get_plugin_trigger(&key)? {
+    let previous = appstate.store.get_plugin_trigger(&key)?;
+    if let Some(previous) = &previous {
         if atomic_lib::db::query_id(&previous.query)? == atomic_lib::db::query_id(&trigger.query)? {
-            trigger.pending_verdict = previous.pending_verdict;
+            trigger.pending_verdict = previous.pending_verdict.clone();
         }
     }
-    trigger.run_as = Some(agent.to_string());
+    let agent = agent.to_string();
+    match previous {
+        // Turning it on approves the code, and so does the review behind
+        // automatic writes. Changing it does not.
+        Some(previous) if body.approve_code.is_none() && trigger.auto_apply.is_none() => {
+            if code.hand_over(previous.run_as.as_ref(), &agent, contacts.as_deref())? {
+                trigger.run_as = Some(agent);
+            } else {
+                trigger.run_as = previous.run_as;
+                trigger.last_error = previous.last_error;
+            }
+        }
+        _ => {
+            code.approve(&agent, contacts.as_deref())?;
+            trigger.run_as = Some(agent);
+        }
+    }
     appstate.store.set_plugin_trigger(&key, &trigger)?;
 
-    Ok(HttpResponse::Ok().json(read(&appstate, &key)?))
+    Ok(HttpResponse::Ok().json(read(&appstate, &key).await?))
 }
 
 #[tracing::instrument(skip(appstate, req))]
@@ -135,13 +166,16 @@ pub async fn handle_get_trigger(
 ) -> AtomicServerResult<HttpResponse> {
     authorize_plugin_in_drive(&appstate, &req, &context, &[], &query.drive, &query.plugin).await?;
 
-    Ok(HttpResponse::Ok().json(read(
-        &appstate,
-        &PluginTriggerKey::new(&query.drive, &query.plugin),
-    )?))
+    Ok(HttpResponse::Ok().json(
+        read(
+            &appstate,
+            &PluginTriggerKey::new(&query.drive, &query.plugin),
+        )
+        .await?,
+    ))
 }
 
-fn read(
+async fn read(
     appstate: &AppState,
     key: &PluginTriggerKey,
 ) -> AtomicServerResult<Option<serde_json::Value>> {
@@ -150,7 +184,14 @@ fn read(
     };
     let mut info = PluginTriggerInfo::from(&trigger);
     info.queued_events = appstate.store.pending_trigger_events(key, &trigger)?;
-    Ok(Some(trigger_response(&info)))
+    let mut response = trigger_response(&info);
+    crate::handlers::plugin_schedule::describe_code(
+        &mut response,
+        Code::current(&appstate.store, "trigger", &key.drive, &key.plugin).await,
+        trigger.auto_apply.as_ref(),
+        trigger.run_as.as_ref(),
+    )?;
+    Ok(Some(response))
 }
 
 /// HTTP filters use the same string values accepted by FilterBody, not the

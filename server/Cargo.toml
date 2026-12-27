@@ -57,6 +57,11 @@ colored = "3.1.1"
 cookie = "0.18.3"
 dialoguer = "0.12"
 directories = "6"
+# Parses the pages of a website that a connected agent wrote (`mcp/website_check.rs`).
+# The desktop app has it already, through wry.
+dom_query = { version = "0.30", default-features = false }
+# The parser under dom_query, which only this takes a page in parts.
+html5ever = "0.40"
 dotenv = "0.15"
 futures = "0.3.32"
 # Parses, sanitizes and minifies form owners' custom CSS before it is served

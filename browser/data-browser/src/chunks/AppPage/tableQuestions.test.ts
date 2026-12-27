@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { core, dataBrowser, Datatype, server, type Store } from '@tomic/react';
+import { core, dataBrowser, Datatype, server, Store } from '@tomic/react';
 import {
   appChanges,
   appReads,
@@ -28,6 +28,9 @@ vi.mock('@tomic/react', async importOriginal => ({
   ...(await importOriginal<typeof import('@tomic/react')>()),
   signRequest: async () => ({}),
 }));
+
+// Making one tells which terms this build ships with.
+new Store();
 
 const key = (letter: string) => `did:ad:agent:${letter.repeat(43)}`;
 const ME = key('B');
@@ -299,6 +302,25 @@ describe.each([
     expect(writersOf(TABLE)).toEqual([]);
     await expect(ask('save', water)).rejects.toThrow('only write its own data');
     expect(asked).toHaveLength(1);
+  });
+
+  it('looks nothing up on another server to refuse a write there', async () => {
+    const store = storeOf(unhosted);
+    const looked = vi.spyOn(store, 'getResource');
+    const { ask, asked } = opened(store);
+    const there = 'https://evil.example/x?q=secret';
+
+    for (const [op, extra] of [
+      ['save', { subject: there, propVals: { [p.name]: 'x' } }],
+      ['destroy', { subject: there }],
+      ['create', { parent: there, isA: [PLANT] }],
+      ['setMarkdown', { subject: there, markdown: 'x' }],
+    ] as const)
+      await expect(ask(op, extra), op).rejects.toThrow('its own data');
+
+    expect(looked.mock.calls.flat()).not.toContain(there);
+    expect(asked).toEqual([]);
+    expect(sent).toEqual([]);
   });
 
   it('is never asked for anything but rows', async () => {

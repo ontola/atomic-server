@@ -234,6 +234,80 @@ test.describe('what an app can read', () => {
     });
   }
 
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`nothing reaches another server before the person allows it, in a drive that is ${kind}`, async ({
+      page,
+      browserDiagnostics,
+    }) => {
+      const address = 'https://api.example.com/prices?q=secret';
+      browserDiagnostics.expect(
+        'error',
+        /404/,
+        'The other server has nothing at this address.',
+        2,
+      );
+      const requests: string[] = [];
+      await page.route(/api\.example\.com/, route => {
+        requests.push(route.request().url());
+
+        return route.fulfill({ status: 404, body: '' });
+      });
+
+      if (kind === 'unhosted')
+        await openSubject(page, await useUnhostedDrive(page));
+      await newApp(page);
+      await setAppSource(
+        page,
+        `export async function view({ root, store }) {
+          const out = document.createElement('p');
+          out.setAttribute('role', 'status');
+          const button = document.createElement('button');
+          button.textContent = 'Load';
+          let run = 0;
+          button.onclick = async () => {
+            const code = await store.getResource(${JSON.stringify(address)})
+              .then(() => 'read', e => e.code ?? 'failed');
+            out.textContent = code + ' ' + ++run;
+          };
+          root.append(button, out);
+        }`,
+      );
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const out = app.getByRole('status');
+      const load = app.getByRole('button', { name: 'Load' });
+      const question = page
+        .getByRole('dialog')
+        .filter({ hasText: 'contact api.example.com?' });
+
+      await load.click();
+      await expect(question).toBeVisible();
+      expect(requests).toEqual([]);
+      await question.getByRole('button', { name: 'Deny' }).click();
+      await expect(out).toHaveText('forbidden 1');
+      await load.click();
+      await expect(out).toHaveText('forbidden 2');
+      expect(requests).toEqual([]);
+
+      await page.reload();
+      await load.click();
+      await question.getByRole('button', { name: 'Allow' }).click();
+      await expect.poll(() => requests).not.toEqual([]);
+      await expect(out).toHaveText(/ 1$/);
+
+      await contextMenuClick('appAccess', page);
+      const list = page.getByRole('dialog');
+      await expect(list.getByRole('listitem')).toHaveText(/api\.example\.com/);
+      await list.getByRole('button', { name: 'Remove access' }).click();
+      await list.getByRole('button', { name: 'Done' }).click();
+      const sent = requests.length;
+      await load.click();
+      await expect(question).toBeVisible();
+      expect(requests).toHaveLength(sent);
+    });
+  }
+
   test('an app asks for the drive before it calls another app', async ({
     page,
   }) => {

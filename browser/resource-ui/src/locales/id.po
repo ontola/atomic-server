@@ -97,8 +97,6 @@ msgstr "Agen AI"
 #: ../data-browser/src/chunks/PluginRuns/AddMarketplaceDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/RunPluginDialog.tsx
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/AssignDialogHost.tsx
 #: ../data-browser/src/components/Cloud/DriveAddress.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
@@ -193,6 +191,10 @@ msgstr "Prompt sistem yang menentukan perilaku agen"
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "System Prompt"
 msgstr "Prompt sistem"
+
+#: ../data-browser/src/chunks/AI/AgentConfig.tsx
+msgid "The system prompt that defines how the agent behaves. You can use the following placeholders: {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
+msgstr "Prompt sistem yang menentukan perilaku agen. Anda dapat menggunakan placeholder berikut: {{timestamp}} - tanggal dan waktu saat ini, {{drive}} - subjek drive saat ini, {{drive-structure}} - hierarki sumber daya pada drive, {{custom-classes}} - daftar kelas yang ditentukan pada drive saat ini."
 
 #: ../data-browser/src/chunks/AI/AgentConfig.tsx
 msgid "Atomic Data Access"
@@ -447,6 +449,7 @@ msgstr "Header HTTP opsional yang dikirim saat menghubungkan ke server MCP ini"
 
 #: ../data-browser/src/actions/resourceActions.tsx
 #: ../data-browser/src/chunks/AI/AgentConfigItem.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/MetaSetter.tsx
 #: ../data-browser/src/routes/ResourceActionPage.tsx
 #: ../table-page/src/TablePage/ColumnSpecHeading.tsx
@@ -1175,6 +1178,7 @@ msgstr "Folder"
 msgid "ChatRoom"
 msgstr "Ruang obrolan"
 
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
 #: ../data-browser/src/components/MyTasks/MyTasksList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/BasicInstanceHandlers.ts
@@ -1907,6 +1911,7 @@ msgid "Press Enter to edit. Tab and Shift+Tab move between cells. Escape cancels
 msgstr "Tekan Enter untuk mengedit. Tab dan Shift+Tab berpindah antar sel. Escape membatalkan pengeditan."
 
 #: ../data-browser/src/chunks/FormBuilder/FieldOptions/LinkOptionsDialog.tsx
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
 #: ../data-browser/src/components/forms/NewForm/CustomCreateActions/CustomForms/NewTableDialog.tsx
 #: ../data-browser/src/routes/NewResource/creationCatalog.ts
 #: ../data-browser/src/views/Drive/DriveHome.tsx
@@ -2101,12 +2106,14 @@ msgid "Write Request"
 msgstr "Permintaan tulis"
 
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Deny"
 msgstr "Tolak"
 
 #: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 #: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
 #: ../data-browser/src/components/ConnectAppForm.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "Allow"
 msgstr "Izinkan"
@@ -3776,6 +3783,7 @@ msgstr "Memasangkan perangkat"
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/PluginRuns/WorkspaceControls.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/MyTasks/TimeSpent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
 #: ../data-browser/src/components/SaveWork/SaveWorkContent.tsx
@@ -5667,6 +5675,7 @@ msgstr "Membaca"
 msgid "Config"
 msgstr "Konfigurasi"
 
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Update"
 msgstr "Perbarui"
@@ -6151,6 +6160,7 @@ msgid "Fix it"
 msgstr "Perbaiki"
 
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Dismiss"
 msgstr "Tutup"
 
@@ -6610,7 +6620,6 @@ msgstr "Tinjau tindakan eksternal ini sebelum menyetujuinya."
 
 #: ../data-browser/src/chunks/PluginRuns/FileImport.tsx
 #: ../data-browser/src/chunks/PluginRuns/IntegrationConnection.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Preparing preview…"
 msgstr "Menyiapkan pratinjau…"
 
@@ -6938,72 +6947,17 @@ msgstr "Informasi ketersediaan kursi editor untuk drive ini tidak tersedia."
 msgid "Preparing invite…"
 msgstr "Menyiapkan undangan…"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Prepare release"
-msgstr "Siapkan rilis"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Create release"
-msgstr "Buat rilis"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Review release"
-msgstr "Tinjau rilis"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "This freezes the pages shown below. It does not make your website public."
-msgstr "Ini membekukan halaman yang ditampilkan di bawah. Ini tidak membuat situs web Anda menjadi publik."
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Review website release"
-msgstr "Tinjau rilis situs web"
-
 #: ../data-browser/src/chunks/FormBuilder/PageSettingsPanel.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 msgid "Page"
 msgstr "Halaman"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add a document"
-msgstr "Tambahkan dokumen"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Show draft"
-msgstr "Tampilkan draf"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Show release"
-msgstr "Tampilkan rilis"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Release review"
-msgstr "Peninjauan rilis"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Frozen release"
-msgstr "Rilis beku"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
 msgid "Website preview"
 msgstr "Pratinjau situs web"
 
 #: ../data-browser/src/routes/NewResource/createDriveResource.ts
 msgid "My website"
 msgstr "Situs web saya"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Done editing"
-msgstr "Selesai menyunting"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Saving content…"
-msgstr "Menyimpan konten…"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Content saved. The existing release is unchanged."
-msgstr "Konten disimpan. Rilis yang ada tidak berubah."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "The response was interrupted."
@@ -7067,37 +7021,18 @@ msgstr "Unduh situs web"
 
 #: ../data-browser/src/chunks/Plugins/NewPluginButton.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/views/Installation/InstallationPage.tsx
 msgid "Publishing…"
 msgstr "Menerbitkan…"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Update site"
-msgstr "Perbarui situs"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Publish site"
-msgstr "Terbitkan situs"
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Previous version"
 msgstr "Versi sebelumnya"
 
 #. 0: app.version
-#. 0: status.state!.deployments.indexOf(entry.deployment) + 1
 #: ../data-browser/src/chunks/PluginRuns/CatalogApps.tsx
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Version {0}"
 msgstr "Versi {0}"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "View site"
-msgstr "Lihat situs"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Hosted on your Atomic Server. Updates publish the current draft."
-msgstr "Dihosting di Atomic Server Anda. Pembaruan menerbitkan draf saat ini."
 
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Choose a version"
@@ -7107,80 +7042,34 @@ msgstr "Pilih versi"
 msgid "Design with AI"
 msgstr "Desain dengan AI"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add content"
-msgstr "Tambahkan konten"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Add to page"
-msgstr "Tambahkan ke halaman"
-
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 msgid "Drop files to attach"
 msgstr "Letakkan file untuk melampirkan"
 
 #. 0: error instanceof Error ? error.message \\: String(error)
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/chunks/Website/useWebsiteDraft.ts
 msgid "Website preview failed: {0}"
 msgstr "Pratinjau situs web gagal: {0}"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Publishing is unavailable until the draft preview can be built. Check access to the selected content, then retry."
-msgstr "Penerbitan tidak tersedia sampai pratinjau draf dapat dibangun. Periksa akses ke konten yang dipilih, lalu coba lagi."
-
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-#: ../data-browser/src/chunks/Website/WebsitePreview.tsx
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
 msgid "Retry preview"
 msgstr "Coba pratinjau lagi"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Preview unavailable. Resolve the error above and retry."
-msgstr "Pratinjau tidak tersedia. Selesaikan kesalahan di atas dan coba lagi."
 
 #. 0: error instanceof Error ? error.message \\: String(error)
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Could not load website hosting status: {0}"
 msgstr "Tidak dapat memuat status hosting situs web: {0}"
 
-#. 0: String(error)
+#. 0: String(cause)
 #: ../data-browser/src/chunks/Website/useWebsitePreviewHtml.ts
 msgid "Website preview assets failed: {0}"
 msgstr "Aset pratinjau situs web gagal: {0}"
 
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Up to date"
-msgstr "Terbaru"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Cannot check changes"
-msgstr "Tidak dapat memeriksa perubahan"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Checking changes…"
-msgstr "Memeriksa perubahan…"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "All changes are published"
-msgstr "Semua perubahan telah diterbitkan"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Unpublished changes"
-msgstr "Perubahan belum diterbitkan"
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Not published yet"
-msgstr "Belum diterbitkan"
-
-#. 0: new Date(artifact.createdAt).toLocaleString()
+#. 0: new Date(artifact.createdAt).toLocaleString(getAppLocale())
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
 msgid "Saved version · {0}"
 msgstr "Versi tersimpan · {0}"
-
-#: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
-msgid "Preview page"
-msgstr "Pratinjau halaman"
 
 #: ../data-browser/src/chunks/Website/WebsiteExportPage.tsx
 msgid "Back to website"
@@ -7194,18 +7083,6 @@ msgstr "Tindakan ekspor"
 msgid "Loading saved preview…"
 msgstr "Memuat pratinjau tersimpan…"
 
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Website content"
-msgstr "Konten situs web"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Could not load saved website version: "
-msgstr "Tidak dapat memuat versi situs web tersimpan: "
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Updating preview…"
-msgstr "Memperbarui pratinjau…"
-
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Website versions"
@@ -7215,26 +7092,9 @@ msgstr "Versi situs web"
 msgid "Preview, restore and inspect publication history"
 msgstr "Pratinjau, pulihkan, dan periksa riwayat penerbitan"
 
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Click an outlined field to edit its Atomic record. Leave the field to save. Documents save automatically as you type."
-msgstr "Klik kolom berbingkai untuk menyunting catatan Atomic-nya. Tinggalkan kolom untuk menyimpan. Dokumen disimpan otomatis saat Anda mengetik."
-
-#. 0: targets.length; 1: documents.length
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "{0} editable fields and {1} documents"
-msgstr "{0} kolom yang dapat disunting dan {1} dokumen"
-
 #: src/chunks/RTE/LinkPopoverButton.tsx
 msgid "Set link"
 msgstr "Atur tautan"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "Page edit"
-msgstr "Sunting halaman"
-
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "AI edit"
-msgstr "Sunting AI"
 
 #: ../data-browser/src/components/ForkBar.tsx
 msgid "Hide changes"
@@ -7566,6 +7426,7 @@ msgstr "<0/> Salin tautan"
 
 #: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/FormBuilder/ConditionsEditor.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
 #: ../data-browser/src/components/Assign/InviteByEmail.tsx
 #: ../data-browser/src/components/CreateKeyDialog.tsx
 #: ../data-browser/src/components/LauncherResourcePreview.tsx
@@ -7762,8 +7623,10 @@ msgid "Pinned to <0/>"
 msgstr "Disematkan ke <0/>"
 
 #. 0: pending.release.url
+#. 0: offer.price
 #. 0: amount
 #: ../data-browser/src/chunks/Plugins/InstallationReviewDialog.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "from {0}"
 msgstr "dari {0}"
@@ -7856,6 +7719,7 @@ msgstr "{0} lainnya melalui {1} <0/>"
 msgid "Show"
 msgstr "Tampilkan"
 
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
 #: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
@@ -8643,6 +8507,8 @@ msgid "Unpublish"
 msgstr "Batalkan penerbitan"
 
 #: ../data-browser/src/chunks/FormBuilder/PublishToggle.tsx
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Publish"
 msgstr "Terbitkan"
 
@@ -9355,11 +9221,13 @@ msgid "Connect or self-host a server in Sync settings to share it."
 msgstr "Hubungkan atau jalankan server sendiri di pengaturan Sinkronisasi untuk membagikannya."
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 #: ../data-browser/src/components/HostingHint.tsx
 msgid "Get a Cloud Server"
 msgstr "Dapatkan Cloud Server"
 
 #: ../data-browser/src/chunks/FormBuilder/ShareLinkPanel.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
 msgid "Open Sync settings"
 msgstr "Buka pengaturan Sinkronisasi"
 
@@ -10341,7 +10209,7 @@ msgstr "Dikonfirmasi setelah memeriksa penyedia:{0} {1}"
 msgid "<0/> Run"
 msgstr "<0/> Jalankan"
 
-#. 0: schedule.lastError
+#. 0: failure
 #: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
 msgid "The last background run failed: {0}"
 msgstr "Eksekusi latar belakang terakhir gagal: {0}"
@@ -10360,11 +10228,6 @@ msgstr "Digunakan sebagai <0/>. URL-nya disusun saat dijalankan, jadi tentukan o
 msgid "{0} events queued. They remain saved while waiting for review."
 msgstr "{0} peristiwa dalam antrean. Peristiwa tetap tersimpan sambil menunggu peninjauan."
 
-#. 0: index + 1; 1: id === status.state?.active ? ' (live)' \\: ''
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Version {0} {1}"
-msgstr "Versi {0} {1}"
-
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Preview version"
 msgstr "Pratinjau versi"
@@ -10376,15 +10239,6 @@ msgstr "Riwayat penerbitan"
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "Restore version"
 msgstr "Pulihkan versi"
-
-#. 0: page.title; 1: page.documents.length; 2: ' '; 3: page.tables.reduce((n, table) => n + table.rows.length, 0); 4: ' '
-#: ../data-browser/src/chunks/Website/WebsitePage.tsx
-msgid "{0}: {1} documents,{2} {3}{4} selected rows"
-msgstr "{0}: {1} dokumen,{2} {3}{4} baris yang dipilih"
-
-#: ../data-browser/src/chunks/Website/WebsiteInlinePreview.tsx
-msgid "Loading document editor…"
-msgstr "Memuat editor dokumen…"
 
 #: ../table-page/src/TablePage/QuickAddFields.tsx
 #: ../table/src/QuickAddFields.tsx
@@ -12606,6 +12460,7 @@ msgstr "Model selesai tanpa menulis jawaban."
 
 #: ../data-browser/src/chunks/AI/RealAIChat.tsx
 #: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+#: ../data-browser/src/chunks/Website/WebsiteNotice.tsx
 #: ../data-browser/src/components/MyTasks/TaskFields.tsx
 msgid "Details"
 msgstr "Detail"
@@ -18530,7 +18385,7 @@ msgstr "Membuka apa yang dibuat atau diubah asisten, agar Anda bisa melihatnya. 
 msgid "Still being built"
 msgstr "Masih dibuat"
 
-#: ../data-browser/src/chunks/AppPage/AppBuilding.tsx
+#: ../data-browser/src/chunks/AppPage/BuildingScreen.tsx
 msgid "Ask the assistant to finish it"
 msgstr "Minta asisten menyelesaikannya"
 
@@ -18629,194 +18484,29 @@ msgstr "Halaman ini tidak ada di perangkat ini maupun di server. Mungkin sudah d
 msgid "It is not on this device, and its drive has no server to ask. It may have been deleted, or another device still has to sync it."
 msgstr "Halaman ini tidak ada di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Mungkin sudah dihapus, atau perangkat lain masih harus menyinkronkannya."
 
-#. 0: app; 1: title
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "{0} can't change {1}"
-msgstr "{0} tidak dapat mengubah {1}"
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed after this was turned on, so it no longer runs by itself. Check the code first, then approve it."
+msgstr "Kode berubah setelah ini diaktifkan, jadi tidak lagi berjalan sendiri. Periksa kodenya dulu, lalu setujui."
 
-#. 0: app; 1: title
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "Let {0} change {1}?"
-msgstr "Izinkan {0} mengubah {1}?"
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "Approve current code"
+msgstr "Setujui kode saat ini"
 
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "Don't allow"
-msgstr "Jangan izinkan"
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "The code changed again. Check it once more."
+msgstr "Kode berubah lagi. Periksa sekali lagi."
 
-#. 0: app; 1: title; 2: place
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
-msgstr "{0} ingin mengubah baris di {1} ({2}), tetapi Anda sendiri tidak dapat mengedit tabel itu. Minta akses kepada orang yang bisa."
+#: ../data-browser/src/chunks/PluginRuns/CodeChanged.tsx
+msgid "I checked the new code"
+msgstr "Saya sudah memeriksa kode baru"
 
-#. 0: app; 1: title; 2: place
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
-msgstr "{0} ingin mengubah baris di {1} ({2}). Orang lain membuat aplikasi ini, jadi hanya orang itu yang dapat mengizinkannya. Minta dia membuka aplikasi dan melakukan ini satu kali."
+#: ../data-browser/src/chunks/PluginRuns/PluginTrigger.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. First abandon that run in the action history of the integration."
+msgstr "Eksekusi dengan kode sebelumnya sedang menunggu tindakan integrasi. Eksekusi itu tidak dapat dilanjutkan dengan kode baru. Tinggalkan dulu eksekusi itu di riwayat tindakan integrasi."
 
-#. 0: app; 1: title; 2: place
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "{0} can then add, change and delete rows in {1} ({2})."
-msgstr "{0} kemudian dapat menambah, mengubah, dan menghapus baris di {1} ({2})."
-
-#. 0: appTitle; 1: place.table
-#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
-msgid "Asked by {0}, for the table {1}"
-msgstr "Diminta oleh {0}, untuk tabel {1}"
-
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Only open it if you trust who changed it."
-msgstr "Buka hanya jika Anda memercayai orang yang mengubahnya."
-
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Someone else may have made this app."
-msgstr "Aplikasi ini mungkin dibuat oleh orang lain."
-
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "Only open it if you trust who made it."
-msgstr "Buka hanya jika Anda memercayai pembuatnya."
-
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
-msgstr "Aplikasi ini dapat membaca datanya sendiri dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
-
-#. 0: title
-#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
-msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
-msgstr "Aplikasi ini dapat membaca datanya sendiri, “{0}” beserta semua isinya, dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
-
-#. 0: app; 1: title
-#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
-msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
-msgstr "“{0}” ingin membaca seluruh drive “{1}”, beserta semua isinya."
-
-#. 0: app; 1: title
-#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
-msgid "“{0}” wants to read “{1}” and everything in it."
-msgstr "“{0}” ingin membaca “{1}” beserta semua isinya."
-
-#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
-msgid "The app can then read what you choose, and everything in it."
-msgstr "Setelah itu, aplikasi dapat membaca yang Anda pilih beserta semua isinya."
-
-#. 0: title
-#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
-msgid "What “{0}” can read and change"
-msgstr "Yang dapat dibaca dan diubah “{0}”"
-
-#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
-msgid "Only its own data. When it needs anything else of yours, you are asked first."
-msgstr "Hanya datanya sendiri. Jika memerlukan hal lain milik Anda, Anda ditanya lebih dulu."
-
-#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
-msgid "Besides its own data:"
-msgstr "Selain datanya sendiri:"
-
-#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
-msgid "Everything that you can read"
-msgstr "Semua yang dapat Anda baca"
-
-#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
-msgid "Can read it, and add, change and delete rows"
-msgstr "Dapat membaca, serta menambah, mengubah, dan menghapus baris"
-
-#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
-msgid "Can read it, on this device"
-msgstr "Dapat membaca, di perangkat ini"
-
-#. 0: app; 1: title
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "Let {0} read and change {1}?"
-msgstr "Izinkan {0} membaca dan mengubah {1}?"
-
-#. 0: app; 1: title; 2: place
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "{0} can then read everything in {1} ({2}), and also add, change and delete rows in it."
-msgstr "{0} kemudian dapat membaca semua isi {1} ({2}), dan juga menambah, mengubah, serta menghapus baris di dalamnya."
-
-#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
-msgid "It can't change the columns of the table or who has access. You can take this back in the menu of the app, under “What it can read and change”."
-msgstr "Aplikasi tidak dapat mengubah kolom tabel atau siapa yang memiliki akses. Anda dapat mencabutnya di menu aplikasi, di “Yang dapat dibaca dan diubah”."
-
-#: ../data-browser/src/components/ResourceContextMenu/index.tsx
-msgid "What it can read and change"
-msgstr "Yang dapat dibaca dan diubah"
-
-#: ../data-browser/src/components/ResourceContextMenu/index.tsx
-msgid "See and take back what you let this app read and change"
-msgstr "Lihat dan cabut apa yang boleh dibaca dan diubah aplikasi ini"
-
-#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
-msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
-msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca dan diubah” di menu aplikasi."
-
-#: ../data-browser/src/chunks/AI/AgentConfig.tsx
-msgid "The system prompt that defines how the agent behaves. You can use the following placeholders: {{date}} - the current day, {{timestamp}} - the current date and time, {{drive}} - subject of the current drive, {{drive-structure}} - a tree of resources on the drive, {{custom-classes}} - a list of classes defined on the current drive."
-msgstr "Prompt sistem yang menentukan perilaku agen. Anda dapat menggunakan placeholder berikut: {{date}} - hari ini, {{timestamp}} - tanggal dan waktu saat ini, {{drive}} - subjek drive saat ini, {{drive-structure}} - hierarki sumber daya pada drive, {{custom-classes}} - daftar kelas yang ditentukan pada drive saat ini."
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "No server hosts this drive, so this website cannot be published. You can still edit and preview it."
-msgstr "Tidak ada server yang menampung drive ini, jadi situs web ini tidak dapat diterbitkan. Anda tetap dapat mengedit dan melihat pratinjaunya."
-
-#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
-msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
-msgstr "Penerbitan situs web tidak diaktifkan di server ini. Anda tetap dapat mengedit situs web ini dan melihat pratinjaunya."
-
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
-msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
-msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan servernya tidak dapat dijangkau. Coba lagi setelah Anda terhubung."
-
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
-msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
-msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Perangkat lain masih harus menyinkronkannya."
-
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
-msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
-msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan akun ini tidak dapat membacanya. Minta pemiliknya membagikannya kepada Anda."
-
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
-msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
-msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan tidak dapat ditemukan. Mungkin sudah dihapus."
-
-#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
-msgid "This app isn't complete on this device yet"
-msgstr "Aplikasi ini belum lengkap di perangkat ini"
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "Code from the email"
-msgstr "Kode dari email"
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "Signing in"
-msgstr "Sedang masuk"
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
-msgstr "Kami telah mengirim email ke <0/>. Buka tautan di dalamnya, atau ketik kodenya di sini. Kode berlaku selama 10 menit."
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
-msgid "Sending"
-msgstr "Mengirim"
-
-#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
-msgid "Send a new email"
-msgstr "Kirim email baru"
-
-#: ../data-browser/src/helpers/managed/accountProviders.ts
-msgid "That code is not right. Check the email and try again."
-msgstr "Kode itu salah. Periksa emailnya dan coba lagi."
-
-#: ../data-browser/src/helpers/managed/accountProviders.ts
-msgid "This code no longer works. Ask for a new email."
-msgstr "Kode ini tidak berlaku lagi. Minta email baru."
-
-#: ../data-browser/src/helpers/managed/accountProviders.ts
-msgid "Could not sign in with the code. Try again."
-msgstr "Tidak dapat masuk dengan kode. Coba lagi."
-
-#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
-msgid "Could not load what this app can change."
-msgstr "Tidak dapat memuat apa yang dapat diubah oleh aplikasi ini."
+#: ../data-browser/src/chunks/PluginRuns/PluginSchedule.tsx
+msgid "A run with the earlier code is waiting for an integration action. It cannot continue with the new code. Discard that run first."
+msgstr "Eksekusi dengan kode sebelumnya sedang menunggu tindakan integrasi. Eksekusi itu tidak dapat dilanjutkan dengan kode baru. Buang dulu eksekusi itu."
 
 #: ../data-browser/src/components/MyTasks/EditTimeDialog.tsx
 msgid "Fill in both a start and an end."
@@ -18903,6 +18593,134 @@ msgstr "Tidak ada waktu terpakai pada minggu itu."
 msgctxt "duration"
 msgid "Hours"
 msgstr "Jam"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Publishing websites is not turned on for this server. You can still edit and preview this website."
+msgstr "Penerbitan situs web tidak diaktifkan di server ini. Anda tetap dapat mengedit situs web ini dan melihat pratinjaunya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its server could not be reached. Try again once you are connected."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan servernya tidak dapat dijangkau. Coba lagi setelah Anda terhubung."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and its drive has no server to ask. Another device still has to sync it."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan drive-nya tidak punya server untuk ditanya. Perangkat lain masih harus menyinkronkannya."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and this account cannot read it. Ask its owner to share it with you."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini, dan akun ini tidak dapat membacanya. Minta pemiliknya membagikannya kepada Anda."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "Part of this app is not stored on this device, and could not be found. It may have been deleted."
+msgstr "Sebagian aplikasi ini tidak tersimpan di perangkat ini dan tidak dapat ditemukan. Mungkin sudah dihapus."
+
+#: ../data-browser/src/chunks/AppPage/AppFrame.tsx
+msgid "This app isn't complete on this device yet"
+msgstr "Aplikasi ini belum lengkap di perangkat ini"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Code from the email"
+msgstr "Kode dari email"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Signing in"
+msgstr "Sedang masuk"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "We sent an email to <0/>. Open the link in it, or type the code here. The code works for 10 minutes."
+msgstr "Kami telah mengirim email ke <0/>. Buka tautan di dalamnya, atau ketik kodenya di sini. Kode berlaku selama 10 menit."
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+#: ../data-browser/src/views/getting-started/accountSignInCopy.ts
+msgid "Sending"
+msgstr "Mengirim"
+
+#: ../data-browser/src/views/getting-started/AccountSignInPanel.tsx
+msgid "Send a new email"
+msgstr "Kirim email baru"
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "That code is not right. Check the email and try again."
+msgstr "Kode itu salah. Periksa emailnya dan coba lagi."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "This code no longer works. Ask for a new email."
+msgstr "Kode ini tidak berlaku lagi. Minta email baru."
+
+#: ../data-browser/src/helpers/managed/accountProviders.ts
+msgid "Could not sign in with the code. Try again."
+msgstr "Tidak dapat masuk dengan kode. Coba lagi."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Website updated"
+msgstr "Situs web diperbarui"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Your website is online"
+msgstr "Situs web Anda sudah online"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "QR code for the website link"
+msgstr "Kode QR untuk tautan situs web"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Changes you make stay private until you click Update."
+msgstr "Perubahan Anda tetap privat sampai Anda mengeklik Perbarui."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Anyone with this link can open it."
+msgstr "Siapa pun yang memiliki tautan ini dapat membukanya."
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "An older version"
+msgstr "Versi yang lebih lama"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Put your website online"
+msgstr "Jadikan situs web Anda online"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "A website needs a server that is always on. This drive has no server yet, so nobody else can open your website."
+msgstr "Situs web membutuhkan server yang selalu menyala. Drive ini belum memiliki server, jadi orang lain tidak dapat membuka situs web Anda."
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "Connect or self-host a server in Sync settings to publish it."
+msgstr "Hubungkan atau jalankan server sendiri di pengaturan Sinkronisasi untuk menerbitkannya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who changed it."
+msgstr "Buka hanya jika Anda memercayai orang yang mengubahnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Someone else may have made this app."
+msgstr "Aplikasi ini mungkin dibuat oleh orang lain."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "Only open it if you trust who made it."
+msgstr "Buka hanya jika Anda memercayai pembuatnya."
+
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/OpenAppGate.tsx
+msgid "It can read its own data, “{0}” with everything in it, and what you already let it read. It asks you before it reads anything else."
+msgstr "Aplikasi ini dapat membaca datanya sendiri, “{0}” beserta semua isinya, dan apa yang sudah Anda izinkan. Aplikasi akan bertanya sebelum membaca hal lain."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read the whole drive “{1}”, with everything in it."
+msgstr "“{0}” ingin membaca seluruh drive “{1}”, beserta semua isinya."
+
+#. 0: app; 1: title
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "“{0}” wants to read “{1}” and everything in it."
+msgstr "“{0}” ingin membaca “{1}” beserta semua isinya."
+
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "The app can then read what you choose, and everything in it."
+msgstr "Setelah itu, aplikasi dapat membaca yang Anda pilih beserta semua isinya."
 
 #. 0: accountName
 #. 0: name
@@ -19143,6 +18961,88 @@ msgstr "<0/> Tugaskan ke saya"
 msgid "This assignment was deleted for good. Assign the item again."
 msgstr "Penugasan ini telah dihapus permanen. Tugaskan item ini lagi."
 
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "This website is being built. It appears here as soon as there is something to see."
+msgstr "Situs web ini sedang dibuat. Situs akan muncul di sini begitu ada yang bisa dilihat."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Building this website seems to have stopped before it was done."
+msgstr "Pembuatan situs web ini tampaknya berhenti sebelum selesai."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Being built"
+msgstr "Sedang dibuat"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Change the text on the page"
+msgstr "Ubah teks di halaman"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "This website cannot be shown now."
+msgstr "Situs web ini tidak dapat ditampilkan sekarang."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Something on this website does not work yet, so it cannot go online."
+msgstr "Ada bagian situs web ini yang belum berfungsi, jadi belum bisa online."
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Fix with AI"
+msgstr "Perbaiki dengan AI"
+
+#: ../data-browser/src/chunks/Website/WebsitePage.tsx
+msgid "Whether this website is online could not be checked."
+msgstr "Tidak dapat memeriksa apakah situs web ini online."
+
+#: ../data-browser/src/chunks/Website/WebsiteFrame.tsx
+msgid "Website is loading"
+msgstr "Situs web sedang dimuat"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "<0/> Online"
+msgstr "<0/> Online"
+
+#. 0: madeAt(entry.deployment)
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "The version of {0}"
+msgstr "Versi {0}"
+
+#. 0: text
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "“{0}” is not saved: someone else changed this in the meantime. Look at what it says now and try again."
+msgstr "“{0}” tidak disimpan: orang lain telah mengubahnya sementara itu. Lihat isinya sekarang dan coba lagi."
+
+#. 0: text
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "“{0}” is not saved: a number goes here."
+msgstr "“{0}” tidak disimpan: di sini harus berupa angka."
+
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Change this document"
+msgstr "Ubah dokumen ini"
+
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Open this in Atomic to change it"
+msgstr "Buka di Atomic untuk mengubahnya"
+
+#. 0: shown
+#: ../data-browser/src/chunks/Website/WebsiteEditor.tsx
+msgid "Change “{0}”"
+msgstr "Ubah “{0}”"
+
+#. 0: monthly
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "from {0} per month"
+msgstr "mulai {0} per bulan"
+
+#: ../data-browser/src/chunks/Website/WebsiteNeedsHosting.tsx
+msgid "With a Cloud Server your website stays online, also when your laptop is closed."
+msgstr "Dengan Cloud Server, situs web Anda tetap online, juga saat laptop Anda ditutup."
+
+#: ../data-browser/src/chunks/Website/starterWebsite.ts
+msgid "Click Edit to change this text."
+msgstr "Klik Sunting untuk mengubah teks ini."
+
 #: ../data-browser/src/components/SideBar/TasksPanel.tsx
 msgid "Could not load all tasks"
 msgstr "Tidak dapat memuat semua tugas"
@@ -19159,6 +19059,29 @@ msgstr "Tidak dapat membacanya dari server. Periksa koneksi Anda dan coba lagi."
 #: ../data-browser/src/components/OverlayContainer.tsx
 msgid "Switch to this drive"
 msgstr "Beralih ke drive ini"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "You let it contact these servers:"
+msgstr "Anda mengizinkannya menghubungi server ini:"
+
+#. 0: declared.importHosts.join(', ')
+#: ../data-browser/src/chunks/AppPage/BackgroundDialog.tsx
+msgid "It can contact {0}, to copy files into this drive."
+msgstr "Ini dapat menghubungi {0}, untuk menyalin file ke drive ini."
+
+#. 0: app; 1: serverName(asked)
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "Let “{0}” contact {1}?"
+msgstr "Izinkan “{0}” menghubungi {1}?"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "It can send that server what it knows."
+msgstr "Aplikasi ini dapat mengirimkan apa yang diketahuinya ke server itu."
+
+#. 0: host
+#: ../data-browser/src/chunks/PluginRuns/pluginContacts.ts
+msgid "You have not allowed this app to contact {0}."
+msgstr "Anda belum mengizinkan aplikasi ini menghubungi {0}."
 
 #: ../data-browser/src/helpers/syncPresentation.ts
 msgid "This drive is only on this device. There is no backup."
@@ -19217,3 +19140,129 @@ msgstr "ID node perangkat ini"
 #: ../data-browser/src/components/Settings/SyncSettings.tsx
 msgid "Node ID of the server"
 msgstr "ID node server"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "What is on this website"
+msgstr "Isi situs web ini"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "From another or an unknown drive"
+msgstr "Dari drive lain atau yang tidak diketahui"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "From this drive"
+msgstr "Dari drive ini"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "Anyone with the link to your website can then read what it shows of these:"
+msgstr "Siapa pun yang memiliki tautan ke situs web Anda dapat membaca apa yang ditampilkannya dari hal-hal ini:"
+
+#: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
+msgid "This becomes public"
+msgstr "Ini akan menjadi publik"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "A picture in this document"
+msgstr "Gambar dalam dokumen ini"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Picture"
+msgstr "Gambar"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Only the name"
+msgstr "Hanya namanya"
+
+#: ../data-browser/src/chunks/Website/WebsiteShownList.tsx
+msgid "Some of its fields"
+msgstr "Beberapa kolomnya"
+
+#. 0: title
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "What “{0}” can read and change"
+msgstr "Yang dapat dibaca dan diubah “{0}”"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Could not load what this app can change."
+msgstr "Tidak dapat memuat apa yang dapat diubah oleh aplikasi ini."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Only its own data. When it needs anything else of yours, you are asked first."
+msgstr "Hanya datanya sendiri. Jika memerlukan hal lain milik Anda, Anda ditanya lebih dulu."
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Besides its own data:"
+msgstr "Selain datanya sendiri:"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Everything that you can read"
+msgstr "Semua yang dapat Anda baca"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, and add, change and delete rows"
+msgstr "Dapat membaca, serta menambah, mengubah, dan menghapus baris"
+
+#: ../data-browser/src/chunks/AppPage/AppAccessDialog.tsx
+msgid "Can read it, on this device"
+msgstr "Dapat membaca, di perangkat ini"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can't change {1}"
+msgstr "{0} tidak dapat mengubah {1}"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}), but you can't edit that table yourself. Ask someone who can to give you access."
+msgstr "{0} ingin mengubah baris di {1} ({2}), tetapi Anda sendiri tidak dapat mengedit tabel itu. Minta akses kepada orang yang bisa."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} wants to change rows in {1} ({2}). Someone else made this app, so only they can let it. Ask them to open the app and do this once."
+msgstr "{0} ingin mengubah baris di {1} ({2}). Orang lain membuat aplikasi ini, jadi hanya orang itu yang dapat mengizinkannya. Minta dia membuka aplikasi dan melakukan ini satu kali."
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} read and change {1}?"
+msgstr "Izinkan {0} membaca dan mengubah {1}?"
+
+#. 0: app; 1: title
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Let {0} change {1}?"
+msgstr "Izinkan {0} mengubah {1}?"
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then read everything in {1} ({2}), and also add, change and delete rows in it."
+msgstr "{0} kemudian dapat membaca semua isi {1} ({2}), dan juga menambah, mengubah, serta menghapus baris di dalamnya."
+
+#. 0: app; 1: title; 2: place
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "{0} can then add, change and delete rows in {1} ({2})."
+msgstr "{0} kemudian dapat menambah, mengubah, dan menghapus baris di {1} ({2})."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "It can't change the columns of the table or who has access. You can take this back in the menu of the app, under “What it can read and change”."
+msgstr "Aplikasi tidak dapat mengubah kolom tabel atau siapa yang memiliki akses. Anda dapat mencabutnya di menu aplikasi, di “Yang dapat dibaca dan diubah”."
+
+#: ../data-browser/src/chunks/AppPage/TableAccessDialog.tsx
+msgid "Don't allow"
+msgstr "Jangan izinkan"
+
+#. 0: appTitle; 1: place.table
+#: ../data-browser/src/components/HostUI/hostUIDialogs.tsx
+msgid "Asked by {0}, for the table {1}"
+msgstr "Diminta oleh {0}, untuk tabel {1}"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "What it can read and change"
+msgstr "Yang dapat dibaca dan diubah"
+
+#: ../data-browser/src/components/ResourceContextMenu/index.tsx
+msgid "See and take back what you let this app read and change"
+msgstr "Lihat dan cabut apa yang boleh dibaca dan diubah aplikasi ini"
+
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+#: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
+msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
+msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca dan diubah” di menu aplikasi."

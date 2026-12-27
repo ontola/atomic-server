@@ -10,13 +10,18 @@ import {
 import { canonicalizeScheme } from '@tomic/lib';
 import { HostError } from '@tomic/plugin';
 import { canViewAccess } from '@helpers/extensions/viewPolicy';
+import { otherServersFor, readerWithin } from './otherServers';
 
-/** What the person lets an app read outside its own data. */
+/** What the person lets an app read outside its own data, and contact. */
 export interface ReadConsent {
   /** What they allowed: each of these, with everything below it. */
   granted(): string[];
   /** Asks them about `root`. False when they refuse, or refused it before. */
   ask(root: string): Promise<boolean>;
+  /** The servers they let it contact, as origins. */
+  contacts(): string[];
+  /** Asks them about the server at `origin`, as `ask` does about a place. */
+  askContact(origin: string): Promise<boolean>;
   /** Tells the app's author, once, that a list was cut short. */
   leftOut(): void;
 }
@@ -65,6 +70,8 @@ export function isReadableById(resource: Resource): boolean {
 export class AppReads {
   private agent?: Promise<string | undefined>;
   private siblings?: Promise<string[]>;
+  /** Reads without a question, so from no server that would need one. */
+  private quiet: Pick<Store, 'getResource'>;
 
   constructor(
     private store: Store,
@@ -72,7 +79,35 @@ export class AppReads {
     /** The app's own agent, as whoever holds its key says. */
     private findAgent: () => Promise<string | undefined>,
     private consent?: ReadConsent,
-  ) {}
+  ) {
+    this.quiet = readerWithin(
+      store,
+      place.drive,
+      () => consent?.contacts() ?? [],
+    );
+  }
+
+  /** Asks the person about each other server that looking up `ids` contacts. */
+  async reach(ids: string[]): Promise<void> {
+    for (const id of ids)
+      for (const origin of await otherServersFor(
+        this.store,
+        this.place.drive,
+        id,
+      ))
+        await this.contact(origin);
+  }
+
+  /** Before an app makes Atomic contact another server, the person allows it. */
+  async contact(origin: string): Promise<void> {
+    if (this.consent?.contacts().includes(origin)) return;
+    if (await this.consent?.askContact(origin)) return;
+
+    throw new HostError(
+      'forbidden',
+      `The person has not allowed this app to contact ${new URL(origin).host}.`,
+    );
+  }
 
   /** Whether the app may read `subject` without a question. */
   async allows(subject: string): Promise<boolean> {
@@ -99,6 +134,7 @@ export class AppReads {
 
   /** The subject's resource. Asks the person if it is not the app's to read. */
   async read(subject: string): Promise<Resource> {
+    await this.reach([subject]);
     const resource = await this.store.getResource(subject);
     if (resource.error) throw resource.error;
     if (!isReadableById(resource)) await this.require(resource.subject);
@@ -108,6 +144,7 @@ export class AppReads {
 
   /** Asks the person about `root`, by default what `subject` is part of. */
   async require(subject: string, root?: string): Promise<void> {
+    await this.reach([subject]);
     if (await this.allows(subject)) return;
     if (await this.consent?.ask(root ?? (await this.rootOf(subject)))) return;
 
@@ -128,7 +165,7 @@ export class AppReads {
     scope: { readRoots?: string[]; agent?: string },
   ): Promise<boolean> {
     return canViewAccess(
-      this.store,
+      this.quiet,
       subject,
       { kind: 'app', root: this.place.app, ...scope },
       'read',
@@ -143,7 +180,7 @@ export class AppReads {
     const { drive, table } = this.place;
     if (!table) return [];
     const parentOf = async (subject: string) =>
-      (await this.store.getResource(subject)).get(core.properties.parent);
+      (await this.quiet.getResource(subject)).get(core.properties.parent);
 
     try {
       const tables = await destinationTablesFor(this.store, drive, table);
@@ -167,7 +204,7 @@ export class AppReads {
 
     while (typeof current === 'string' && !seen.has(current)) {
       seen.add(current);
-      const resource: Resource | undefined = await this.store
+      const resource: Resource | undefined = await this.quiet
         .getResource(current)
         .catch(() => undefined);
       if (!resource || resource.error) break;
@@ -183,43 +220,52 @@ export class AppReads {
 /** A person who refused this often is not asked again until the app reopens. */
 export const MAX_REFUSALS = 3;
 
+interface Answers {
+  granted: () => string[];
+  ask: (what: string) => Promise<boolean>;
+}
+
 /**
  * The answers of a person in one open app. Each question is asked once, also
  * when a hundred rows need it at the same time, so that an app can't nag.
  */
 export function readConsent(
-  granted: () => string[],
-  ask: (root: string) => Promise<boolean>,
+  granted: Answers['granted'],
+  ask: Answers['ask'],
+  contact: Answers = { granted: () => [], ask: async () => false },
 ): ReadConsent {
   const asking = new Map<string, Promise<boolean>>();
   const refused = new Set<string>();
   let last: Promise<unknown> = Promise.resolve();
   let told = false;
 
+  const once = (key: string, question: () => Promise<boolean>) => {
+    if (refused.has(key)) return Promise.resolve(false);
+
+    let answer = asking.get(key);
+
+    if (!answer) {
+      // One after the other, so that a refusal counts for those that wait.
+      answer = last
+        .then(() => refused.size < MAX_REFUSALS && question())
+        .then(allowed => {
+          if (!allowed) refused.add(key);
+
+          return allowed;
+        })
+        .finally(() => asking.delete(key));
+      asking.set(key, answer);
+      last = answer.catch(() => undefined);
+    }
+
+    return answer;
+  };
+
   return {
     granted,
-    ask: subject => {
-      const root = canonicalizeScheme(subject);
-      if (refused.has(root)) return Promise.resolve(false);
-
-      let answer = asking.get(root);
-
-      if (!answer) {
-        // One after the other, so that a refusal counts for those that wait.
-        answer = last
-          .then(() => refused.size < MAX_REFUSALS && ask(subject))
-          .then(allowed => {
-            if (!allowed) refused.add(root);
-
-            return allowed;
-          })
-          .finally(() => asking.delete(root));
-        asking.set(root, answer);
-        last = answer.catch(() => undefined);
-      }
-
-      return answer;
-    },
+    ask: root => once(canonicalizeScheme(root), () => ask(root)),
+    contacts: contact.granted,
+    askContact: origin => once(`contact ${origin}`, () => contact.ask(origin)),
     leftOut: () => {
       if (told) return;
       told = true;

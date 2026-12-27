@@ -319,6 +319,8 @@ what was not saved. A wait moves the page's own clock and takes no time.
   so an app can make its own steps look good. `ok` is no judgement on somebody
   else's app.
 - A handler that keeps the page busy for 0.7 seconds is stopped and reported.
+  It must also have done a fixed amount of work by then, so a busy server does
+  not make a good app look like an endless loop.
   All steps together get 6 seconds, or what is left of the script.
 - Its time ends a try, not the runtime's fuel, so the steps taken by then are
   always reported.
@@ -381,6 +383,47 @@ What could someone with a connection gain?
 What stays: who may write an app may report errors on it, so the text in
 `app errors` can be made up, also to talk to the agent that reads it. It is
 data, not instructions, and the command says so. Reports are limited to 20 a minute per agent.
+
+## Websites (built)
+
+The verb `website` of the `sh` tool (`server/src/mcp/website.rs`): `create`,
+`update`, `source`, `check`, `open`, and `--help` with `websiteGuide.md`, the
+guide the assistant in the app has too (`SHARED_FILES`). What is stored is in
+[`website-pages.md`](./website-pages.md).
+
+- **Files** come from the script's scratch space, by name or as a directory
+  (`website update SITE site`), or one from stdin with `--file`. A command of
+  the host could not read those files before; `Host::run_with_files` in
+  `lib/src/shell` hands them over, to read only.
+- **Short refs** in the reference attributes are written out before saving, as
+  `atomic:…` and as the assistant's `#…`. (`app` does not do this for sources.)
+- **One commit per command.** The check runs on the files before they are
+  saved, so what is saved already says whether it is finished
+  (`buildingSince`). A broken website is saved, files that cannot be a website
+  (a wrong path, too large) are not.
+- **Only what the connection can read.** A person publishes with rights of
+  their own, so a file that names something this connection cannot read
+  (`data-each`, `data-resource`, `data-document`, `data-file`, also in a part
+  that is not on the page now) is refused and nothing is saved. The message is
+  the same whether or not it exists. What the stored files show already may
+  stay, as long as it shows no more: the same options, no other fields. The app
+  asks the person before publishing as well.
+- **Edits meanwhile.** `update` reads the website again right before it writes,
+  and changes only the files it was given in that. A given file that changed
+  during the check is refused, with the message to read it again.
+- **The check** (`website_check.rs`) parses with html5ever and follows the rules
+  of the app's build (`cleanWebsite.ts`, `buildWebsite.ts`); a rule that changes
+  there has to change here. It reads no rows, so an address in a row that is
+  no address, or a table with more than 500 rows, is only noticed in the app.
+  Parts of a page that a link names and that are not there are only reported here.
+  The parser gets the page in parts and reads the script's clock in between:
+  deeply nested elements would keep it busy for minutes. Of many messages it
+  keeps the first 40 and counts the rest, and a message names 30 columns at most.
+- **Never public.** Publishing takes a request signed by a person, for which
+  there is no command. `create` and `update` refuse a place whose `read` or
+  `write` has the public agent, also when a parent higher up does.
+- **Version 1** and websites on a drive's own terms are not converted here: the
+  person opens and changes them in the app once.
 
 ## Behind a gateway: one address for a provider
 
