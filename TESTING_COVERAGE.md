@@ -229,6 +229,9 @@ through a second reader’s ten-second deadline. It checks subscription cleanup,
 a private error result without an internal ID, and a late success with one GET.
 `websockets.test.ts` checks that GET and GET_MANY timeouts are transport errors
 and that a second GET on reconnect loads the previously unavailable document.
+It also checks that a "Blob not found" answer leaves a pending GET and COMMIT
+alone and shows no error, while another error without a request id still fails
+what is pending.
 `get-started.spec.ts` and `desktop-app.spec.ts` cover shared task IDs between the Welcome board and My tasks, contextual hints, completion, private timers and mobile actions. `task-context.spec.ts` checks that the task bar affects the assignment when showing another resource or an assigned comment. `notifications.spec.ts` covers sidebar unread state and full-page navigation.
 
 `desktopDrive.test.ts` exercises a missing home during sign-in with and without a linked account. It checks that the hosting lookup stays scoped to the drive, returning to a local drive works, and a public replica cannot displace a pending Vault recovery.
