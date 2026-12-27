@@ -1311,6 +1311,55 @@ async fn a_run_may_name_what_is_here_and_leave_what_was_there() {
     );
 }
 
+/// Published sync packages save this address with every row. It is left out,
+/// and the row is saved.
+#[actix_rt::test]
+async fn a_row_is_saved_without_its_address_at_the_service() {
+    let (setup, page) = turned_on("background_open_target").await;
+    let db = &setup.fixture.appstate.store;
+    let target = "https://atomicdata.dev/syncables/v1/properties/syncable-open-target";
+    let mut property = atomic_lib::Resource::new(target.into());
+    for (name, value) in [
+        (
+            urls::IS_A,
+            Value::ResourceArray(vec![urls::PROPERTY.into()]),
+        ),
+        (urls::SHORTNAME, Value::Slug("syncable-open-target".into())),
+        (urls::DESCRIPTION, Value::Markdown("Where it is".into())),
+        (
+            urls::DATATYPE_PROP,
+            Value::AtomicUrl(urls::ATOMIC_URL.into()),
+        ),
+    ] {
+        property.set_unsafe(name.into(), value).unwrap();
+    }
+    db.add_resource_opts(&property, false, true, true)
+        .await
+        .unwrap();
+    let row =
+        |host: &str, name: &str| json!({ target: format!("https://{host}/row"), urls::NAME: name });
+    let done = steps(
+        &setup,
+        json!([
+            { "op": "create", "propVals": row("other.example", "Made") },
+            { "op": "save", "subject": page, "propVals": row("files.example", "First") },
+            { "op": "save", "subject": page, "propVals": row("other.example", "Second") },
+        ]),
+    )
+    .await;
+    assert_eq!(done[2], "saved", "{done:?}");
+    let made = done[0].as_str().unwrap_or_else(|| panic!("{done:?}"));
+    let made = db.get_resource(&made.into()).await.unwrap();
+    assert_eq!(made.get(urls::NAME).unwrap().to_string(), "Made");
+    assert!(made.get(target).is_err());
+    let page = db.get_resource(&page.as_str().into()).await.unwrap();
+    assert_eq!(page.get(urls::NAME).unwrap().to_string(), "Second");
+    assert_eq!(
+        page.get(target).unwrap().to_string(),
+        "https://files.example/row"
+    );
+}
+
 /// A sync goes on when a page has one picture elsewhere: it becomes a link.
 #[actix_rt::test]
 async fn a_picture_elsewhere_in_a_body_a_run_writes_becomes_a_link() {

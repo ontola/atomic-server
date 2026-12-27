@@ -140,6 +140,11 @@ impl StoreApplyHost {
         ))
     }
 
+    fn leaves_out(&self, property: &str, value: &Value) -> bool {
+        let servers = self.servers.as_ref();
+        servers.is_some_and(|servers| servers.leaves_out(&self.store, property, value))
+    }
+
     /// The rule of [`Servers`] for a value that replaces `before`.
     fn may_name(
         &self,
@@ -509,6 +514,9 @@ impl ApplyHost for StoreApplyHost {
             let value = self
                 .value_for(&property, stamp_import_approval(&property, value))
                 .await?;
+            if self.leaves_out(&property, &value) {
+                continue;
+            }
             self.may_name(&property, &value, None)?;
 
             resource
@@ -555,7 +563,8 @@ impl ApplyHost for StoreApplyHost {
             let value = self
                 .value_for(&property, stamp_import_approval(&property, value))
                 .await?;
-            if sends_back(&before, &property, &value, &agent) {
+            if sends_back(&before, &property, &value, &agent) || self.leaves_out(&property, &value)
+            {
                 continue;
             }
             self.may_name(&property, &value, before.get(&property).ok())?;

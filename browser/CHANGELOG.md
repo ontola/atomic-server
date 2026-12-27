@@ -65,6 +65,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - A page or app that was still loading something when it got deleted no longer waits ten seconds to show that.
 - When the server does not have an attachment, you no longer get the red error "Blob not found". Pages that were loading and changes that were being saved at that moment no longer fail along with it.
 - When you let a plugin work in the background, the question says which servers it may show things from, or that it saves nothing that is loaded from other servers.
+- A list of changes shows a picture from another server as its address, and a mention by the name in the text, so looking at a change loads nothing from another server.
 
 ## [v0.42.6] - 2026-12-26
 

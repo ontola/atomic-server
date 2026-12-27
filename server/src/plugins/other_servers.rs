@@ -42,6 +42,10 @@ const LOOKED_UP: &[&str] = &[
 ];
 /// Addresses that are loaded as they are.
 const LOADED: &[&str] = &[urls::DOWNLOAD_URL, urls::IMAGE_URL];
+/// Where a synced item is at its service. Published packages save it with every
+/// row, as a relation, and nothing here shows it, so it is left out instead of
+/// refused: the rest of the row is what the person asked for.
+const LEFT_OUT: &str = "https://atomicdata.dev/syncables/v1/properties/syncable-open-target";
 /// Names classes and properties, which may be on the public vocabulary site.
 const VOCABULARY: &[&str] = &[
     urls::IS_A,
@@ -98,6 +102,11 @@ impl Servers {
             }
         }
         Ok(())
+    }
+
+    /// Whether a value that `check` refuses is left out of the write instead.
+    pub fn leaves_out(&self, store: &Db, property: &str, value: &Value) -> bool {
+        property == LEFT_OUT && self.check(store, property, value, None).is_err()
     }
 
     /// Whether a page may load `address` by itself.
@@ -191,6 +200,7 @@ static IMAGE: LazyLock<Regex> =
 /// `vec![1]`: no image, unless the text defines what `[1]` stands for.
 static NO_IMAGE: LazyLock<Regex> = LazyLock::new(|| regex(r"!\[[^\[\]`\\<$\n]*\](?:[^(\[]|$)"));
 static IMAGE_TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)<\s*ima?ge?\b"));
+static TAG: LazyLock<Regex> = LazyLock::new(|| regex(r"<[a-zA-Z/!?]"));
 static ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
     regex(r#"(?i)https?:[/\\]*[^\s"'<>()\[\]{}`\\,]+|[/\\]{2}[^\s"'<>()\[\]{}`\\,/]+"#)
 });
@@ -213,7 +223,17 @@ fn addresses(text: &str) -> Vec<String> {
 /// every address in it counts as one.
 fn contacts_in_markdown(text: &str) -> Vec<Contact> {
     let mut found = Vec::new();
-    for text in [text, &without_escapes(text)] {
+    // `\![a](b)` is a link after an exclamation mark, and `\<img>` is text. In
+    // an address `%21` and `%3C` stand for the same characters.
+    let written = text;
+    let text = ESCAPED.replace_all(text, |escaped: &regex::Captures| match &escaped[1] {
+        "!" => "%21".to_string(),
+        "<" => "%3C".to_string(),
+        _ => escaped[0].to_string(),
+    });
+    // Within HTML a backslash is no escape.
+    let in_html = TAG.is_match(&text) && IMAGE_TAG.is_match(written);
+    for text in [&*text, &without_escapes(&text)] {
         let images = IMAGE.captures_iter(text).map(|c| c[1].to_string());
         let plain = if text.contains("]:") {
             0
@@ -221,7 +241,9 @@ fn contacts_in_markdown(text: &str) -> Vec<Contact> {
             NO_IMAGE.find_iter(text).count()
         };
         let images: Vec<String> = images.collect();
-        let odd = images.len() + plain < text.matches("![").count() || IMAGE_TAG.is_match(text);
+        let odd = images.len() + plain < text.matches("![").count()
+            || in_html
+            || IMAGE_TAG.is_match(text);
         let loaded = if odd {
             addresses(&text.replace('\t', ""))
         } else {
@@ -302,6 +324,10 @@ mod tests {
             "![a](\nhttps://there.example/x.png)",
             "![a [b] c](https://there.example/x.png)",
             "![a\\]](https://there.example/x.png)",
+            "\\\\![a](https://there.example/x.png)",
+            "`\\`![a](https://there.example/x.png)",
+            "&#92;![a](https://there.example/x.png)",
+            "![a\\!](https://there.example/x\\!.png)",
             "[![a](https://there.example/x.png)](https://here.example)",
             "![a][b]\n\n[b]: https://there.example/x.png",
             "![b]\n\n[b]: https://there.example/x.png",
@@ -311,6 +337,8 @@ mod tests {
             "![a](ht&#x9;tps&#58;&sol;&sol;there.example/x.png)",
             "![a](https\\://there.example/x.png)",
             "a <img src=\"https://there.example/x.png\">",
+            "<div>\\<img src=\"https://there.example/x.png\"></div>",
+            "\\\\<img src=\"https://there.example/x.png\">",
             "a <IMAGE href='//there.example/x.png'>",
             "[@id=\"https://there.example/x\" label=\"a\"]",
             "[/ type=\"skill\" id=\"https&colon;//there.example/x\" label=\"a\"]",
@@ -328,6 +356,10 @@ mod tests {
         for text in [
             "[a](https://there.example/x) and https://there.example/x",
             "<https://there.example/x>",
+            "\\<img src=\"https://there.example/x.png\">",
+            "Hi\\![a](https://there.example/x)",
+            "Hi!\\![a](https://there.example/x)",
+            "\\\\\\![a](https://there.example/x)",
             "![a](https://here.example/x.png) [a](https://there.example/x)",
             "![a](/x.png) [a](https://there.example/x)",
             "`vec![1]` and `println![\"x\"]` [a](https://there.example/x)",
