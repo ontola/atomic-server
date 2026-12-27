@@ -2479,6 +2479,25 @@ and hashes to the same id. Gap
 Installation that names its Release by id only cannot show its view until the
 Release is fetched again, and nothing tests that refetch.
 
+### Offline backup to a folder
+
+- Rust, `lib/src/host/folder_backup_tests.rs`, real databases and a real folder:
+  two drives with nested resources, a file and a chunked file restored with only
+  the folder and the secret; an unchanged pass writes nothing; the size of a
+  delta; deletions, also after the folder went back to an older copy; an emptied
+  folder; an interrupted write; a wrong secret; pruning; missing bytes; a folder
+  that is gone; two devices on one folder; the Cloud Vault's own lane state;
+  the list of drives when the app made one at sign-in.
+- `server/tests/it/folder_backup.rs`: a hosted drive is brought to the device
+  with its file bytes before it is sealed, and what happens without its server.
+- `desktop/src/folder_backup.rs`: which folders are refused.
+- Vitest: `FolderBackupSettings.test.tsx` and `folderBackup.test.ts`, with the
+  desktop commands stubbed.
+- Not covered in CI: the native folder dialog, the timer for automatic passes
+  and the Tauri commands themselves. A backup, a wipe and a restore were done by
+  hand in the Linux app. Unplugging a real disk, macOS, Windows and a chunked
+  file written through a mounted virtual drive were not tried.
+
 ### Cloud Vault lanes of copied installs
 
 An install writes a lane of its own (`planning/encrypted-vault-format.md`).

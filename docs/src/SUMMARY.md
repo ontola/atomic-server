@@ -99,6 +99,7 @@
   - [Connect AI agents (MCP)](app/connect-ai-agents.md)
   - [Canvas](app/canvas.md)
   - [Folders and drives](app/folders-and-drives.md)
+  - [Back up to a folder](app/backup-folder.md)
   - [Sharing](app/sharing.md)
   - [Interface language](app/language.md)
   - [Apps](app/apps.md)

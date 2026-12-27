@@ -467,7 +467,7 @@ fn checkpoint_seat(device: &str) -> String {
     format!("checkpoint:{device}")
 }
 
-fn is_checkpoint_seat(lane: &str) -> bool {
+pub(super) fn is_checkpoint_seat(lane: &str) -> bool {
     lane.starts_with("checkpoint:")
 }
 
@@ -3273,30 +3273,134 @@ pub async fn restore_blob_group(
 /// Distinct `File.internalId` hashes (lower-case hex BLAKE3) referenced by
 /// File resources under `drive`, and the packages of the plugin Releases its
 /// Installations pin.
+///
+/// A file stored in chunks (the desktop app's virtual drive) is listed by the
+/// hash of the whole, which no store holds. [`drive_files`] tells its chunks.
 pub async fn drive_file_hashes(store: &Db, drive: &Subject) -> Vec<String> {
+    let hashes: BTreeSet<String> = drive_files(store, drive)
+        .await
+        .into_iter()
+        .filter(|file| file.in_blobs)
+        .filter_map(|file| file.whole)
+        .collect();
+    hashes.into_iter().collect()
+}
+
+/// A file the drive refers to, and which blobs hold its bytes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct DriveFile {
+    pub name: String,
+    /// Hash of all its bytes.
+    pub whole: Option<String>,
+    /// The blobs its bytes are cut into, in order. Such a file is not stored
+    /// under `whole`, so these are what a backup needs.
+    pub chunks: Vec<String>,
+    /// Whether the resource says that its bytes are blobs. A file from before
+    /// that, or one that only links to an address elsewhere, does not.
+    pub in_blobs: bool,
+}
+
+impl DriveFile {
+    /// The blobs a copy of this file needs. None when nothing says which.
+    #[cfg(feature = "ws")]
+    pub fn blobs(&self) -> &[String] {
+        if self.chunks.is_empty() {
+            self.whole.as_slice()
+        } else {
+            &self.chunks
+        }
+    }
+}
+
+/// Every File under `drive` and every package of a plugin Release that its
+/// Installations pin.
+pub(crate) async fn drive_files(store: &Db, drive: &Subject) -> Vec<DriveFile> {
     let subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
-    let mut hashes: BTreeSet<String> = pinned_releases(store, &subjects)
+    let mut files: Vec<DriveFile> = pinned_releases(store, &subjects)
         .await
         .into_values()
         .filter_map(|release| release.package)
-        .map(|package| package.to_ascii_lowercase())
+        .map(|package| DriveFile {
+            name: "App".into(),
+            whole: Some(package.to_ascii_lowercase()),
+            chunks: Vec::new(),
+            in_blobs: true,
+        })
         .collect();
     for subject_str in subjects {
         let subject = Subject::from_raw(&subject_str, store.get_base_domain().as_deref());
         let Ok(resource) = store.get_resource(&subject).await else {
             continue;
         };
-        if resource.get(crate::urls::BLOB).is_err() {
+        let in_blobs = resource.get(crate::urls::BLOB).is_ok();
+        if !in_blobs && resource.get(crate::urls::DOWNLOAD_URL).is_err() {
             continue;
         }
-        if let Ok(id) = resource.get(crate::urls::INTERNAL_ID) {
-            let id = id.to_string().to_ascii_lowercase();
-            if blake3::Hash::from_hex(&id).is_ok() {
-                hashes.insert(id);
-            }
-        }
+        let whole = resource
+            .get(crate::urls::INTERNAL_ID)
+            .ok()
+            .map(|id| id.to_string().to_ascii_lowercase())
+            .filter(|id| blake3::Hash::from_hex(id).is_ok());
+        let chunks: Vec<String> = match resource.get(crate::urls::CHUNKS) {
+            Ok(crate::Value::ResourceArray(chunks)) => chunks
+                .iter()
+                .filter_map(|chunk| {
+                    let hash = Subject::from(chunk.to_string().as_str())
+                        .blob_hash_hex()?
+                        .to_ascii_lowercase();
+                    blake3::Hash::from_hex(&hash).is_ok().then_some(hash)
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        files.push(DriveFile {
+            name: resource
+                .get(crate::urls::NAME)
+                .map(|name| name.to_string())
+                .unwrap_or_default(),
+            whole,
+            chunks,
+            in_blobs,
+        });
     }
-    hashes.into_iter().collect()
+    files
+}
+
+/// What a stored history object claims about others, after reading it whole.
+/// An error when it does not open, or not completely.
+#[cfg(feature = "ws")]
+pub(crate) fn read_claims(
+    key: &DriveVaultKey,
+    vault: &dyn VaultObjectStore,
+    object_key: &str,
+) -> AtomicResult<Claims> {
+    match read_history_pack(key, vault, object_key)? {
+        HistoryRead::Pack(pack) => Ok(Claims {
+            coverage: pack.coverage,
+            contains: pack.contains,
+        }),
+        HistoryRead::Skip => Err(format!("{object_key} holds no history").into()),
+        HistoryRead::Incomplete(why) => Err(why.into()),
+    }
+}
+
+/// See [`Pack::coverage`] and [`Pack::contains`]. Empty for a segment.
+#[cfg(feature = "ws")]
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Claims {
+    coverage: BTreeMap<String, u32>,
+    contains: BTreeSet<u64>,
+}
+
+#[cfg(feature = "ws")]
+impl Claims {
+    /// Whether the checkpoint holds everything `object_key` does.
+    pub fn include(&self, object_key: &str) -> bool {
+        if let Some((lane, segment)) = parse_segment_key(object_key) {
+            return self.coverage.get(&lane).is_some_and(|to| segment <= *to);
+        }
+        parse_checkpoint_key(object_key).is_some_and(|n| self.contains.contains(&n))
+    }
 }
 
 /// Upload the sealed bytes of every File in `drive` that this vault does not

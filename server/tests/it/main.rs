@@ -18,6 +18,7 @@ mod drive_presence;
 mod drive_presence_shared;
 mod export_csv;
 mod file_search_repro;
+mod folder_backup;
 mod history_attribution;
 mod iroh_pairing;
 mod loro_ephemeral_sync;

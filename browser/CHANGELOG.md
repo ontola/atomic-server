@@ -4,6 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
+- Desktop app: **Settings > Backup folder** keeps an encrypted copy of your drives in a folder you choose and says per drive when it was last backed up and what is missing. **Restore from a folder** brings them back, also on a new computer.
 - Plugins: when the code changed after you turned on a schedule or trigger, the plugin page says so right away and has one button to approve the current code. It also says when the code changes again before you approve it, and when a waiting run has to be discarded first.
 - Websites are ordinary HTML and CSS pages. The Assistant writes them in any design, and they show your tables, documents and pictures as they are now, also in a drive without a server. It checks its work: links and columns that do not exist, things in the Trash, rows that could not be read, pictures without a description, pages too wide for a phone. Existing websites keep their pages and show the same content; the search box above a table is gone. What is already published stays as it is until you publish again.
 - A website fills the page, with one bar above it. You go to another page by clicking in the site. **Edit** lets you change texts, prices and documents where they are, also in Safari and on a phone. While an agent is still building you see the site grow, and a mistake in it is one line with **Fix with AI**. The page picker, **AI edit** and **Add content** are gone; **Design with AI** is in the More menu.
