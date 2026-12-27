@@ -44,7 +44,7 @@ import {
   propertyMistake,
   selectMistake,
 } from './checkAnswers.js';
-import { idsLookedUp, otherServersFor, readerWithin } from './otherServers';
+import { otherServersFor, readerWithin } from './otherServers';
 import { storedValues } from '@helpers/extensions/computedValues';
 import { noServerHost } from './noServer';
 import { appAgentOf, refuseInactive } from './appAgent';
@@ -324,7 +324,7 @@ export async function handleRequest(
 ): Promise<unknown> {
   await refuseInactive(store, { drive, app });
   const reads = appReads(store, { app, drive, table, pageOf }, consent);
-  await reads.reach(idsLookedUp(request));
+  await reads.reachFor(request);
 
   switch (request.op) {
     case 'apply': {
