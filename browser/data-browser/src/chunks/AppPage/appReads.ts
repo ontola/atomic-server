@@ -10,7 +10,10 @@ import {
 import { canonicalizeScheme } from '@tomic/lib';
 import { HostError } from '@tomic/plugin';
 import { canViewAccess } from '@helpers/extensions/viewPolicy';
+import type { HostRequest } from './hostStore';
 import {
+  addressesSaved,
+  idsLookedUp,
   otherServersFor,
   otherServersToLoad,
   readerWithin,
@@ -103,6 +106,13 @@ export class AppReads {
         id,
       ))
         await this.contact(origin);
+  }
+
+  /** Asks for all that serving `request` contacts, or what it saves later. */
+  async reachFor(request: HostRequest): Promise<void> {
+    await this.reach(idsLookedUp(request));
+    for (const address of addressesSaved(request))
+      await this.reachLoad(address);
   }
 
   /** Asks as `reach` does, for a picture or file the page itself loads. */

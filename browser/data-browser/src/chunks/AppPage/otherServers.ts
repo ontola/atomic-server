@@ -107,8 +107,9 @@ export function readerWithin(
  * Not what `AppReads` is given to read: it asks for that itself. Nor where a
  * write goes: another server is never the app's to write (`isWithinApp`).
  * Values are only stored, so a link in a row is not one either, unless it is
- * the row's class or parent, or what the page loads wherever it shows the row
- * (`LOADED_WHEN_SHOWN`). A form shows values, so it asks (`reachFields`).
+ * the row's class or parent, or a picture the page loads wherever it shows the
+ * row. `addressesSaved` has the addresses it loads there. A form shows values,
+ * so it asks (`reachFields`).
  */
 export function idsLookedUp(request: HostRequest): string[] {
   const args = request as unknown as Record<string, unknown>;
@@ -139,30 +140,51 @@ const OPENS_SUBJECT = new Set([
 ]);
 
 function schemaIds(write: Record<string, unknown> | undefined): unknown[] {
-  const values = (write?.propVals ?? write?.set ?? {}) as Record<
-    string,
-    unknown
-  >;
-
   return [
     write?.isA,
-    Object.keys(values),
-    values[core.properties.isA],
-    values[core.properties.parent],
-    LOADED_WHEN_SHOWN.map(property => values[property]),
+    valuesIn(write).map(values => [
+      Object.keys(values),
+      values[core.properties.isA],
+      values[core.properties.parent],
+      PICTURES.map(property => values[property]),
+    ]),
   ];
 }
 
-/** Where a file is, and the pictures of a resource: loaded without a click. */
-const LOADED_WHEN_SHOWN = [
-  server.properties.downloadUrl,
+/**
+ * The addresses a frame's request saves that the page itself loads wherever it
+ * shows the resource, whatever this device has: for `otherServersToLoad`.
+ */
+export function addressesSaved(request: HostRequest): string[] {
+  const args = request as unknown as Record<string, unknown>;
+
+  return textsIn(
+    [args, ...listOf(args.intents)]
+      .flatMap(valuesIn)
+      .map(values => ADDRESSES.map(property => values[property])),
+  );
+}
+
+/** The File that is a picture of a resource: loaded without a click. */
+const PICTURES = [
   dataBrowser.properties.icon,
   dataBrowser.properties.image,
-  dataBrowser.properties.imageUrl,
   dataBrowser.properties.coverImage,
   atomicArgu.properties.coverImage,
   forms.properties.coverImage,
 ];
+
+const ADDRESSES = [
+  server.properties.downloadUrl,
+  dataBrowser.properties.imageUrl,
+];
+
+/** Both, as an intent is made from its `set` whatever else it holds. */
+const valuesIn = (write: Record<string, unknown> | undefined) =>
+  [write?.propVals, write?.set].filter(
+    (values): values is Record<string, unknown> =>
+      typeof values === 'object' && values !== null,
+  );
 
 const ownOrigins = (store: ServerStore, drive: string) =>
   [store.getServerUrl(), store.getServerUrl(drive), drive].map(
