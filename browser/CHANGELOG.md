@@ -4,7 +4,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
+- The assistant asks you before it deletes something: one question that says how many things it wants to delete, their names, and how many rows or items are in them. They go to the Trash, where you can restore them. It does not ask for what it made itself in the same chat, except when that is deleted for good. It could not delete rows or pages before, and it deleted a drive without asking; a drive you now only delete yourself.
 - When the assistant tries an app and Atomic refuses to save something, the assistant hears it, also when the app keeps the error to itself. It said the app worked while nothing was saved.
 - The check of an app the assistant made fails when most of a drawing or game board is cut off in a window that is not high, and says what to change.
 - An app keeps its style when it draws over it. White and black chess pieces looked the same in an app that did.

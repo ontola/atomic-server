@@ -69,7 +69,7 @@ owner decided: it may, after one question per table, and it can be taken back.
     it.
     - With `full-drive-access` its own data is the whole drive, so such an
       Installation may share anything in it.
-    - An app does not move something from outside its own data to below itself:
+    - An app does not move something from outside its own data into it:
       that would make it the app's own. A move between two places outside it is
       allowed on a commit, and so are moves of its own data. Something new in
       its own data is no move. The hosts that write as an app are stricter: they
@@ -187,7 +187,10 @@ someone else.
   app refuse them; a commit may do it. The Notion sync moves rows and pages
   (`applyPage` in the Syncables app of atomic-plugins) under a service that is in
   the drive and not in the Installation. First decide whether the data of a
-  service counts as the Installation's own; then the rule can be the same.
+  service counts as the Installation's own; then the rule can be the same. Weigh in
+  that a page takes over who can read it from what it is in, so a move can
+  change that. A middle way: allow such a move only when both places are in the
+  same service.
 - An unhosted drive that gets a server: the app gets a new key there, so it asks
   once more. The old agent stays in `write` and has no key.
 - Whether apps from the catalog, and apps by a person's own connected agent,

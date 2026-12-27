@@ -1411,11 +1411,14 @@ export const store = {
     const { page, pageSize } = args ?? {};
     if (!Number.isInteger(pageSize) || pageSize <= MAX_GET_MANY)
       return send('query', { ...args });
-    if (page !== undefined && !(Number.isInteger(page) && page >= 0))
+    // Without a page it gives every member, whatever the size of a page is.
+    if (page === undefined)
+      return send('query', { ...args, pageSize: undefined });
+    if (!(Number.isInteger(page) && page >= 0))
       return send('query', { ...args, pageSize: MAX_GET_MANY });
 
     // The host gives at most 100 at a time.
-    const from = (page ?? 0) * pageSize;
+    const from = page * pageSize;
     const first = Math.floor(from / MAX_GET_MANY);
     const found = [];
 

@@ -120,7 +120,7 @@ it('gives more rows at once than the host does', async () => {
         })),
       );
       const of = { property: PARENT, value: PLANTS.table };
-      const all = await store.query({ ...of, pageSize: 200 });
+      const all = await store.query({ ...of, pageSize: 110 });
       const second = await store.query({ ...of, page: 1, pageSize: 120 });
       const same = second.every(
         (each: string, i: number) => each === all[120 + i],
