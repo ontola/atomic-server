@@ -4,7 +4,6 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 
 ## UNRELEASED
 
-- Desktop app: **Settings > Backup folder** keeps an encrypted copy of your drives in a folder you choose and says per drive when it was last backed up and what is missing. **Restore from a folder** brings them back, also on a new computer.
 - When the assistant checks an app, it also opens the app with made-up rows in its tables, so an app that breaks as soon as you add something is found before you do.
 - When a try fails and the app saved nothing at all, the assistant hears that. When the same step fails three times in a row, it hears to look somewhere else.
 - In a long chat the assistant no longer puts notes about its own shortened history in the code of your app.
@@ -22,6 +21,7 @@ This changelog covers all five packages, as they are (for now) updated as a whol
 - What you let an app read and change is in one list under **What it can read and change** in the menu of the app, where you can take it back. When that list cannot be loaded, it says so and you can try again.
 - Only you change who may read and write an app, where it is, and which catalog it came from. The app itself changes the rest of its own data.
 - For app authors: `propVals` in `store.ui.form` can have a value that is no column: the person sees it in the form. A property that has no field, such as `drive`, `localId` or a calculated column, is refused.
+- Desktop app: **Settings > Backup folder** keeps an encrypted copy of your drives in a folder you choose and says per drive when it was last backed up and what is missing. **Restore from a folder** brings them back, also on a new computer. It says when a whole backup did not work and why, and lists drives that could not be restored apart from those that are back.
 - Cloud Vault also backs up and restores files over 4 MB that were saved in the virtual drive of the desktop app, also from an earlier snapshot. They open and download in the browser without a server.
 - `@tomic/lib`: `localFileBytes` reads the bytes of a File from this device, also when they are stored in chunks. `@tomic/react`: `useBlobObjectUrl` takes the `chunks` of a File.
 - Plugins: when the code changed after you turned on a schedule or trigger, the plugin page says so right away and has one button to approve the current code. It also says when the code changes again before you approve it, and when a waiting run has to be discarded first.

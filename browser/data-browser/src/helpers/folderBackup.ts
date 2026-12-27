@@ -17,6 +17,7 @@ export type BackupProblem =
   | { kind: 'host-unreachable' }
   | { kind: 'files-missing'; count: number; names: string[] }
   | { kind: 'too-large' }
+  | { kind: 'newer-version' }
   | { kind: 'unreadable'; count: number }
   | { kind: 'failed'; detail: string };
 
@@ -39,6 +40,8 @@ export interface FolderBackupStatus {
   folder: string | null;
   /** `away`: the disk is not connected. `busy`: another app is using it. */
   state: 'off' | 'ready' | 'away' | 'busy';
+  /** Why the last pass did not get through. Null once one did. */
+  failed: string | null;
   drives: BackedUpDrive[];
   /** Set while a backup or a restore runs. */
   progress: {
@@ -56,6 +59,8 @@ export interface FolderBackupContents {
   drives: { subject: string; name: string; lastBackup: number | null }[];
   /** Drives that were backed up with another secret. */
   otherIdentity: number;
+  /** Drives that a newer version of the app backed up. */
+  newerVersion: number;
 }
 
 export interface RestoredDrive {

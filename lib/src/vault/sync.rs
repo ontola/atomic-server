@@ -1171,6 +1171,22 @@ fn cheap_version_vector(store: &Db, subject: &str) -> Option<VersionVectorMap> {
     Some(vv.into_iter().collect())
 }
 
+/// Which version of what a whole export of `drive` would hold, for telling
+/// whether it changed. `None` for a resource that cannot be read cheaply.
+#[cfg(feature = "ws")]
+pub(crate) async fn drive_versions(
+    store: &Db,
+    drive: &Subject,
+) -> BTreeMap<String, Option<VersionVectorMap>> {
+    let mut subjects = crate::sync::engine::collect_drive_subjects(store, drive).await;
+    subjects.extend(drive_agent_subjects(store, drive).await);
+    let versions = subjects.into_iter().map(|subject| {
+        let version = cheap_version_vector(store, &subject);
+        (subject, version)
+    });
+    versions.collect()
+}
+
 /// One resource's contribution to this pass.
 enum Contribution {
     /// Ship these bytes and advance the cursor to this vector.

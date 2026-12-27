@@ -38,6 +38,8 @@ function problemText(problem: BackupProblem): string {
         : `Files that could not be found: ${problem.names.join(', ')}`;
     case 'too-large':
       return 'This drive is too large to back up.';
+    case 'newer-version':
+      return 'A newer version of Atomic made the backup of this drive. Update this app to go on with it.';
     case 'unreadable':
       return 'Part of the backup could not be read.';
     case 'failed':
@@ -109,6 +111,13 @@ function DriveRow({
   );
 }
 
+/** Why nothing of `drive` could be restored. */
+function failedDetail(drive: RestoredDrive): string | undefined {
+  for (const problem of drive.problems) {
+    if (problem.kind === 'failed') return problem.detail;
+  }
+}
+
 /** What is in the folder that was opened, and what came of restoring it. */
 function Restore({
   contents,
@@ -128,15 +137,36 @@ function Restore({
     .filter(subject => !skipped.includes(subject));
 
   if (restored) {
+    const failed = restored.filter(failedDetail);
+    const back = restored.filter(drive => !failed.includes(drive));
+
     return (
       <Column gap='0.75rem'>
-        <p role='status'>These drives are back on this computer:</p>
-        {restored.map(drive => (
-          <div key={drive.subject}>
-            {drive.name}
-            <Problems problems={drive.problems} />
+        {back.length > 0 && (
+          <div role='status'>
+            <p>These drives are back on this computer:</p>
+            {back.map(drive => (
+              <div key={drive.subject}>
+                {drive.name}
+                <Problems problems={drive.problems} />
+              </div>
+            ))}
           </div>
-        ))}
+        )}
+        {failed.length > 0 && (
+          <div role='alert'>
+            <Problem>
+              <FaTriangleExclamation aria-hidden /> These drives could not be
+              restored:
+            </Problem>
+            {failed.map(drive => (
+              <div key={drive.subject}>
+                {drive.name}
+                <Detail>{failedDetail(drive)}</Detail>
+              </div>
+            ))}
+          </div>
+        )}
         <Row>
           <Button onClick={onClose}>Done</Button>
         </Row>
@@ -148,9 +178,11 @@ function Restore({
     return (
       <Column gap='0.75rem'>
         <p role='status'>
-          {contents.otherIdentity > 0
-            ? 'This backup was made with another secret. Sign in with that secret to restore it.'
-            : 'There is no Atomic backup in this folder.'}
+          {contents.newerVersion > 0
+            ? 'This backup was made by a newer version of Atomic. Update this app to restore it.'
+            : contents.otherIdentity > 0
+              ? 'This backup was made with another secret. Sign in with that secret to restore it.'
+              : 'There is no Atomic backup in this folder.'}
         </p>
         <Row>
           <Button subtle onClick={onClose}>
@@ -187,6 +219,12 @@ function Restore({
       {contents.otherIdentity > 0 && (
         <Muted>
           This folder also has drives that were backed up with another secret.
+        </Muted>
+      )}
+      {contents.newerVersion > 0 && (
+        <Muted>
+          This folder also has drives that a newer version of Atomic backed up.
+          Update this app to restore those.
         </Muted>
       )}
       <Row center gap='1ch'>
@@ -332,6 +370,15 @@ function FolderBackup() {
           now. The backup continues when it is back.
         </Problem>
       )}
+      {status?.failed && status.state !== 'away' && (
+        <div role='alert'>
+          <Problem>
+            <FaTriangleExclamation aria-hidden /> The last backup did not work,
+            so this folder may lack your newest changes. Atomic keeps trying.
+          </Problem>
+          <Detail>{status.failed}</Detail>
+        </div>
+      )}
       {status?.folder &&
         status.drives
           .filter(drive => !elsewhere?.includes(drive))
@@ -393,6 +440,10 @@ function FolderBackup() {
 
 const Muted = styled.p`
   color: ${p => p.theme.colors.textLight};
+`;
+
+const Detail = styled(Muted)`
+  overflow-wrap: anywhere;
 `;
 
 const UnderCheckbox = styled.div`

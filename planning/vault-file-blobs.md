@@ -114,5 +114,9 @@ history only.
    and the backup folder are the only ways such a file reaches another device.
    Copying a drive to or from a server counts it as missing for the same
    reason (`attachmentHash` in `local-drive-copy.ts`).
+   Reproduced 27 Dec 2026 with local servers and over Iroh: the File arrives,
+   the exchange counts as in sync, and no chunk is asked for, then or later. The
+   server's `/download/files/<whole>` then answers 500. A server that has the
+   chunks does serve the whole there.
 6. Server GC: the control plane's `blob_gc.rs` assumes it owns its bucket
    prefix. Vault objects live under `vault/`, so keep them out of its scope.

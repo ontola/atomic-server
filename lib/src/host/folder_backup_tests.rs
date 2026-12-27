@@ -6,6 +6,19 @@ use crate::host::test_support::Device;
 use crate::values::SubResource;
 use crate::Value;
 
+thread_local! {
+    /// What fits in an object, instead of the real gigabyte.
+    pub(super) static SPLIT: std::cell::Cell<Option<ObjectSplit>> = const { std::cell::Cell::new(None) };
+    /// How often a pass prepared the history of a drive.
+    pub(super) static PREPARED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+const NOTHING_FITS: ObjectSplit = ObjectSplit {
+    max_object_bytes: 100,
+    part_bytes: 1,
+    max_parts: 1,
+};
+
 const FILE: &[u8] = b"the contents of a drawing";
 
 struct Setup {
@@ -71,6 +84,7 @@ impl Setup {
         let proof = vault_proof(&self.get_default_agent().unwrap()).unwrap();
         let found = manifests(self, &self.root(), &proof).unwrap();
         let manifest = found
+            .open
             .iter()
             .find(|m| same_drive(&m.info.subject, drive))
             .unwrap();
@@ -555,7 +569,7 @@ async fn an_object_nobody_noted_does_no_harm() {
     let proof = vault_proof(&agent).unwrap();
     let root = setup.root();
     let mut found = manifests(&setup, &root, &proof).unwrap();
-    let vault = Vault::for_drive(&setup, &root, &mut found, work, &proof).unwrap();
+    let vault = Vault::for_drive(&setup, &root, &mut found.open, work, &proof).unwrap();
     let own = OwnLane::read(&setup, &vault.pseudonym).unwrap();
     export_vault_segment_split(
         &setup,
@@ -975,4 +989,173 @@ async fn a_restore_from_an_old_copy_does_not_hide_that_it_is_old() {
         .vault(work)
         .join("checkpoints/ckpt-000002.loro")
         .exists());
+}
+
+async fn run_pass(setup: &Setup) -> AtomicResult<FolderState> {
+    run(setup, &BTreeMap::new(), &|_, _, _| {}).await
+}
+
+/// Most passes start by themselves, so the reason has to be kept.
+#[tokio::test]
+async fn a_pass_that_does_not_get_through_says_why_until_one_does() {
+    let setup = Setup::new().await;
+    setup.back_up_all().await;
+    let failed = || async { status(&setup).await.unwrap().failed };
+    assert_eq!(failed().await, None);
+
+    // The lock file cannot be opened, as on a disk that became read-only.
+    let lock = setup.root().join(LOCK);
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    let error = run_pass(&setup).await.unwrap_err().to_string();
+    assert!(error.contains("Could not write to"), "{error}");
+    assert_eq!(failed().await, Some(error.clone()));
+    assert!(setup.reports().await.iter().all(DriveReport::is_complete));
+
+    // Not there, or used by somebody else, says nothing about the next pass.
+    let aside = setup.dir.path().join("aside");
+    std::fs::rename(setup.root(), &aside).unwrap();
+    assert_eq!(run_pass(&setup).await.unwrap(), FolderState::Away);
+    assert_eq!(failed().await, Some(error.clone()));
+    std::fs::rename(&aside, setup.root()).unwrap();
+    std::fs::remove_dir(&lock).unwrap();
+    let held = lock_folder(&setup.root()).unwrap().unwrap();
+    assert_eq!(run_pass(&setup).await.unwrap(), FolderState::Busy);
+    assert_eq!(failed().await, Some(error));
+    drop(held);
+    setup.back_up_all().await;
+    assert_eq!(failed().await, None);
+
+    // Being busy is no failure of its own.
+    let _held = lock_folder(&setup.root()).unwrap().unwrap();
+    assert_eq!(run_pass(&setup).await.unwrap(), FolderState::Busy);
+    assert_eq!(failed().await, None);
+}
+
+#[tokio::test]
+async fn why_a_pass_failed_is_kept_when_the_app_restarts_and_goes_with_the_folder() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = tempfile::tempdir().unwrap();
+    let db = dir.path().join("db");
+    let open = || Db::init_redb_file(&db, None, dir.path());
+    let store = open().await.unwrap();
+    let agent = store.create_agent(Some("me")).await.unwrap();
+    store.set_default_agent(agent.clone());
+    set_folder(&store, Some(folder.path())).unwrap();
+    std::fs::create_dir(folder.path().join(FOLDER_NAME).join(LOCK)).unwrap();
+    let error = run(&store, &BTreeMap::new(), &|_, _, _| {}).await;
+    let error = error.unwrap_err().to_string();
+    drop(store);
+
+    let store = open().await.unwrap();
+    store.set_default_agent(agent);
+    assert_eq!(status(&store).await.unwrap().failed, Some(error));
+    let other = tempfile::tempdir().unwrap();
+    set_folder(&store, Some(other.path())).unwrap();
+    assert_eq!(status(&store).await.unwrap().failed, None);
+}
+
+/// A first backup that does not fit, and one after the folder was damaged:
+/// both have to come out whole once they do fit.
+#[tokio::test]
+async fn a_drive_that_is_too_large_is_prepared_again_only_after_a_change() {
+    let setup = Setup::new().await;
+    let work = setup.drives[1].clone();
+    set_included(&setup, &setup.drives[0], false).unwrap();
+    let doomed = note(&setup, &work, "Doomed").await;
+    let kept = note(&setup, &work, "Kept").await;
+    let pass = async || {
+        PREPARED.set(0);
+        let report = setup.back_up().await.remove(1);
+        (report.problems == [Problem::TooLarge], PREPARED.get())
+    };
+    let lane = || OwnLane::read(&setup, setup.vault(&work).file_name()?.to_str()?);
+
+    SPLIT.set(Some(NOTHING_FITS));
+    assert_eq!(pass().await, (true, 1));
+    // Only now it is known what to compare with.
+    assert_eq!(pass().await, (true, 1));
+    let before = lane();
+    assert_eq!(pass().await, (true, 0));
+    assert_eq!(pass().await, (true, 0));
+    assert!(before.is_some() && lane() == before, "the same lane");
+    rename(&setup, &kept, "Kept, renamed").await;
+    assert_eq!(pass().await, (true, 1));
+    assert_eq!(pass().await, (true, 0));
+    // An app that can write more tries again.
+    SPLIT.set(None);
+    assert_eq!(pass().await, (false, 1));
+    assert_eq!(
+        name_of(&setup.restored().await, &doomed).as_deref(),
+        Some("Doomed")
+    );
+
+    // Its only checkpoint is damaged: a change on top of it would be lost.
+    let checkpoint = setup.vault(&work).join("checkpoints/ckpt-000001.loro");
+    std::fs::write(&checkpoint, b"damaged").unwrap();
+    SPLIT.set(Some(NOTHING_FITS));
+    assert_eq!(pass().await, (true, 1));
+    let before = lane();
+    assert_eq!(pass().await, (true, 1));
+    assert_eq!(pass().await, (true, 0));
+    assert_eq!(lane(), before, "did not start over again");
+    SPLIT.set(None);
+    assert_eq!(pass().await, (false, 1));
+    let fresh = setup.restored().await;
+    assert_eq!(name_of(&fresh, &doomed).as_deref(), Some("Doomed"));
+    assert_eq!(name_of(&fresh, &kept).as_deref(), Some("Kept, renamed"));
+}
+
+/// That everything has to be said again outlives a pass that could not write it.
+#[tokio::test]
+async fn a_whole_backup_that_did_not_fit_is_still_due() {
+    let setup = Setup::new().await;
+    let work = setup.drives[1].clone();
+    setup.back_up_all().await;
+    let vault = setup.vault(&work);
+    // Another device's changes, that do not open.
+    let lane = vault.join("lanes").join("ab".repeat(32));
+    std::fs::create_dir_all(&lane).unwrap();
+    std::fs::write(lane.join("seg-000001.pack"), b"damaged").unwrap();
+    note(&setup, &work, "New").await;
+
+    SPLIT.set(Some(NOTHING_FITS));
+    assert_eq!(setup.back_up().await[1].problems, [Problem::TooLarge]);
+    assert!(!lane.join("seg-000001.pack").exists(), "set aside");
+    SPLIT.set(None);
+    setup.back_up_all().await;
+    assert_eq!(names_in(&vault.join("checkpoints")).len(), 2);
+}
+
+#[tokio::test]
+async fn a_backup_from_a_newer_version_is_left_alone() {
+    let setup = Setup::new().await;
+    let work = setup.drives[1].clone();
+    setup.back_up_all().await;
+    let vault = setup.vault(&work);
+    note(&setup, &work, "Meanwhile").await;
+    // Also when the newer app stopped before the second copy, so the other
+    // still opens, and when it changed everything else about the file.
+    for copies in [&MANIFESTS[..1], &MANIFESTS[..]] {
+        for name in copies {
+            std::fs::write(vault.join(name), br#"{"format":2,"keys":[]}"#).unwrap();
+        }
+        rename(&setup, &work, &format!("Work {}", copies.len())).await;
+        let before = files_in(&vault);
+        let vaults = pseudonyms(&setup.root()).unwrap();
+        let reports = setup.back_up().await;
+        assert_eq!(reports[1].problems, [Problem::NewerVersion]);
+        assert!(reports[1].last_backup.is_some());
+        assert!(reports[0].is_complete());
+        assert_eq!(files_in(&vault), before);
+        assert_eq!(
+            pseudonyms(&setup.root()).unwrap(),
+            vaults,
+            "none next to it"
+        );
+
+        let found = contents(&setup, setup.dir.path()).unwrap();
+        assert_eq!((found.drives.len(), found.other_identity), (1, 0));
+        assert_eq!(found.newer_version, 1);
+    }
 }

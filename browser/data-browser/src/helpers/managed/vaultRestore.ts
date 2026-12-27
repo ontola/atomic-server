@@ -146,8 +146,9 @@ const BLAKE3_HEX = /^[0-9a-f]{64}$/;
 
 /**
  * The files a snapshot's File resources reference: plain BLAKE3 hashes from
- * `internalId`, with those of its `chunks` (a list of blob references). The snapshot, not the drive as it is now, decides which file
- * bytes a restore to it needs.
+ * `internalId`, with those of its `chunks` (a list of blob references). The
+ * snapshot, not the drive as it is now, decides which file bytes a restore to
+ * it needs.
  */
 export function snapshotFiles(states: Iterable<Uint8Array>): VaultFiles {
   const files: VaultFiles = new Map();

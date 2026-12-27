@@ -19408,3 +19408,23 @@ msgstr "Ver y retirar lo que dejas leer y cambiar a esta aplicación"
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
 msgstr "Puedes retirarlo más tarde: elige «Lo que puede leer y cambiar» en el menú de la aplicación."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+msgstr "Una versión más reciente de Atomic hizo la copia de seguridad de este drive. Actualiza esta app para continuarla."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> These drives could not be restored:"
+msgstr "<0/> No se pudieron restaurar estos drives:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made by a newer version of Atomic. Update this app to restore it."
+msgstr "Esta copia de seguridad se hizo con una versión más reciente de Atomic. Actualiza esta app para restaurarla."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+msgstr "Esta carpeta también tiene drives que guardó una versión más reciente de Atomic. Actualiza esta app para restaurarlos."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
+msgstr "<0/> La última copia de seguridad no funcionó, así que en esta carpeta pueden faltar tus cambios más recientes. Atomic lo sigue intentando."
