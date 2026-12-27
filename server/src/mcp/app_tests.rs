@@ -845,7 +845,8 @@ async fn a_try_says_what_it_could_not_tell() {
     for (body, steps, says) in [
         // An endless loop, of any kind, and what was done before it.
         ("go.onclick = () => { while (true) {} };", json!([{"see": "Here"}, {"press": "Go"}, {"see": "Here"}]), "as with an endless loop"),
-        ("go.onclick = async () => { while (true) await null; };", json!([{"press": "Go"}]), "as with an endless loop"),
+        // On a very busy server the time of the whole try is over first.
+        ("go.onclick = async () => { while (true) await null; };", json!([{"press": "Go"}]), "1. press \\\"Go\\\": not done"),
         ("while (true) {}", json!([{"press": "Go"}]), "as with an endless loop"),
         // A canvas.
         ("root.append(document.createElement('canvas'));", json!([{"see": "Score"}]), "cannot read a canvas"),

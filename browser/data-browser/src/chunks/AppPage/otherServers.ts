@@ -1,0 +1,167 @@
+// @wc-ignore-file
+import {
+  core,
+  getKnownClassDefBySubject,
+  getKnownNameBySubject,
+  type Store,
+} from '@tomic/react';
+import { isEmbeddedVocabulary } from '@tomic/lib';
+import type { HostRequest } from './hostStore';
+
+/** What a store needs to say which server it would ask. */
+type ServerStore = Pick<
+  Store,
+  'getServerUrl' | 'getLocalResource' | 'getResource'
+>;
+
+/** A URL anywhere in a value of a query string. */
+const URLS = /https?:\/\/[^\s"'<>\\\]},]+/gi;
+
+/**
+ * The servers that reading `subject` contacts, as origins, other than those the
+ * person uses already. Also in the Flutter app, where the host contacts it for
+ * the page. One on this device needs none. An `atomic:` or `did:ad:`
+ * id never does either: the person's own server or devices have it or not, and
+ * a `?drive=` in it only says which drive it is in.
+ */
+export async function otherServersFor(
+  store: ServerStore,
+  drive: string,
+  subject: string,
+): Promise<string[]> {
+  // As `Store.normalizeSubject` does, so `//host/x` is another server too.
+  const url = URL.parse(subject) ?? URL.parse(subject, store.getServerUrl());
+  if (!url || !isHttp(url)) return [];
+
+  const own = [store.getServerUrl(), store.getServerUrl(drive), drive].map(
+    each => URL.parse(each)?.origin,
+  );
+  // An endpoint of the person's own server can look up an id it is given.
+  const asked = own.includes(url.origin)
+    ? [...url.searchParams.values()].flatMap(urlsIn)
+    : [url.href];
+  const origins = await Promise.all(
+    asked.map(async each => {
+      const { origin } = new URL(each);
+      const known =
+        own.includes(origin) ||
+        isShippedSchema(each) ||
+        (await isOnDevice(store, each));
+
+      return known ? [] : [origin];
+    }),
+  );
+
+  return [...new Set(origins.flat())];
+}
+
+/** `store.getResource`, for what no other server than `allowed` is needed for. */
+export function readerWithin(
+  store: ServerStore,
+  drive: string,
+  allowed: () => string[],
+): Pick<Store, 'getResource'> {
+  return {
+    getResource: async (subject: string) => {
+      const others = await otherServersFor(store, drive, subject);
+      const refused = others.find(origin => !allowed().includes(origin));
+      if (refused) throw new Error(`Not allowed to contact ${refused}`);
+
+      return store.getResource(subject);
+    },
+  } as Pick<Store, 'getResource'>;
+}
+
+/**
+ * The ids in a frame's request that this page or the drive's server looks up.
+ * Not what `AppReads` is given to read: it asks for that itself. Nor where a
+ * write goes: another server is never the app's to write (`isWithinApp`).
+ * Values are only stored, so a link in a row is not one either, unless it is
+ * the row's class or parent.
+ */
+export function idsLookedUp(request: HostRequest): string[] {
+  const args = request as unknown as Record<string, unknown>;
+
+  return textsIn([
+    OPENS_SUBJECT.has(request.op) ? args.subject : undefined,
+    args.class,
+    args.parents,
+    args.property,
+    args.sortBy,
+    listOf(args.filters).map(filter => filter?.property),
+    schemaIds(args),
+    // Planned before it is checked where they may write.
+    listOf(args.intents).map(intent => [
+      intent?.subject,
+      intent?.parent,
+      schemaIds(intent),
+    ]),
+  ]);
+}
+
+/** Host UI about any resource the app names. */
+const OPENS_SUBJECT = new Set([
+  'openResource',
+  'resourceMenu',
+  'share',
+  'execution',
+]);
+
+function schemaIds(write: Record<string, unknown> | undefined): unknown[] {
+  const values = (write?.propVals ?? write?.set ?? {}) as Record<
+    string,
+    unknown
+  >;
+
+  return [
+    write?.isA,
+    Object.keys(values),
+    values[core.properties.isA],
+    values[core.properties.parent],
+  ];
+}
+
+const listOf = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value : [];
+
+const textsIn = (value: unknown): string[] =>
+  Array.isArray(value)
+    ? value.flatMap(textsIn)
+    : typeof value === 'string'
+      ? [value]
+      : [];
+
+const isHttp = (url: URL) =>
+  url.protocol === 'https:' || url.protocol === 'http:';
+
+/**
+ * Terms of the ontologies in this build. There is a fixed number of them, so
+ * asking for one says nothing about the person. Any other id could.
+ */
+const isShippedSchema = (subject: string) =>
+  isEmbeddedVocabulary(subject) ||
+  getKnownNameBySubject(subject) !== undefined ||
+  getKnownClassDefBySubject(subject) !== undefined;
+
+async function isOnDevice(store: ServerStore, subject: string) {
+  try {
+    await store.getLocalResource(subject);
+
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function urlsIn(value: string): string[] {
+  let text = value;
+
+  try {
+    // JSON can spell a URL with escapes.
+    text = JSON.stringify(JSON.parse(value));
+  } catch {
+    // Not JSON.
+  }
+
+  return (text.match(URLS) ?? []).filter(each => URL.canParse(each));
+}

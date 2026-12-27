@@ -10,7 +10,9 @@ import 'package:atomic_sync_ui/atomic_sync_ui.dart'
         AppScrollPhysics,
         Perf,
         SectionHeaderStyle,
+        Translate,
         atomicCheckboxTheme,
+        tEn,
         tOf;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -956,7 +958,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   /// resources open), a page of its own on a phone. Opened once. The rows are
   /// built when they scroll into view, from [item].
   void _openAll(HomeSection id, int count, Widget Function(int) item,
-          {String empty = 'Nothing here yet'}) =>
+          {String? empty}) =>
       _openPage(
           id,
           (_) => _ListPage(
@@ -996,8 +998,9 @@ class _ChatsScreenState extends State<ChatsScreen> {
       crossAxisAlignment: WrapCrossAlignment.center,
       alignment: WrapAlignment.center,
       children: [
-        const Text('Couldn’t load drives'),
-        TextButton(onPressed: _refreshDrives, child: const Text('Retry')),
+        Text(tOf(context)('Couldn’t load drives')),
+        TextButton(
+            onPressed: _refreshDrives, child: Text(tOf(context)('Retry'))),
       ],
     );
   }
@@ -1111,13 +1114,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
         key: const Key('chats-empty-new'),
         icon: Icons.add,
         shape: RowShape.circle,
-        title: 'New AI chat',
+        title: tOf(context)('New AI chat'),
         onTap: () => _openChat(null),
       );
 
   /// Favorites and conversations are not tied to one drive: they open in the
   /// current one.
-  Widget _homeRow(RecentResource r) => _resourceRow(r, _openResource, _drive);
+  Widget _homeRow(RecentResource r) => _resourceRow(
+      tOf(context), r, _openResource, _drive);
 
   /// A notification: its title and excerpt, when it happened and an unread
   /// dot. A tap opens what it is about and marks it read.
@@ -1132,11 +1136,11 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: n.actor == null ? RowShape.square : RowShape.circle,
       showInitial: n.actor != null,
       label: (n.actor?.name ?? '').isEmpty ? n.title : n.actor!.name,
-      title: n.title.isEmpty ? 'Notification' : n.title,
+      title: n.title.isEmpty ? tOf(context)('Notification') : n.title,
       detail: body.length > 80 ? '${body.substring(0, 79)}…' : body,
       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
         if (n.occurredAt > 0)
-          Text(timeAgo(n.occurredAt),
+          Text(timeAgo(n.occurredAt, t: tOf(context)),
               style: TextStyle(color: c.textSecondary, fontSize: 12)),
         if (!n.read) ...[
           const SizedBox(width: 8),
@@ -1671,10 +1675,10 @@ class _ChatsScreenState extends State<ChatsScreen> {
       shape: lead.shape,
       showInitial: lead.initial,
       label: r.picture?.name,
-      title: r.title.isEmpty ? 'Untitled' : r.title,
+      title: r.title.isEmpty ? tOf(context)('Untitled') : r.title,
       detail: preview.length > 80 ? '${preview.substring(0, 79)}…' : preview,
       trailing: r.openedAt > 0
-          ? Text(timeAgo(r.openedAt),
+          ? Text(timeAgo(r.openedAt, t: tOf(context)),
               style: TextStyle(
                   color: context.appColors.textSecondary, fontSize: 12))
           : null,
@@ -1690,13 +1694,14 @@ class _ChatsScreenState extends State<ChatsScreen> {
         final showDrive = ActivityDriveFilter.of(context) == null;
         final wide = MediaQuery.sizeOf(context).width >= 600;
         final c = context.appColors;
-        final verb = switch (a.kind) {
-          'created' => ' created',
-          'deleted' => ' deleted',
-          _ => '',
+        final t = tOf(context);
+        final who = a.actor ?? t('Unknown member');
+        final did = switch (a.kind) {
+          'created' => t('{name} created', {'name': who}),
+          'deleted' => t('{name} deleted', {'name': who}),
+          _ => who,
         };
-        final who = a.actor ?? 'Unknown member';
-        final when = shortTimeAgo(a.at.toInt());
+        final when = shortTimeAgo(a.at.toInt(), t: t);
         final lead = leadingOf(a.picture, _icons[a.subject], a.className);
         final style = TextStyle(color: c.textSecondary, fontSize: 12);
         final driveName = a.driveName ?? '';
@@ -1733,7 +1738,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
           image: lead.image,
           shape: lead.shape,
           showInitial: lead.initial,
-          title: a.name.isEmpty ? 'Untitled' : a.name,
+          title: a.name.isEmpty ? t('Untitled') : a.name,
           detailWidget: Row(children: [
             RowLeading(
               key: const Key('activity-actor-avatar'),
@@ -1746,7 +1751,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
             ),
             const SizedBox(width: 6),
             Flexible(
-                child: Text('$who$verb',
+                child: Text(did,
                     maxLines: 1, overflow: TextOverflow.ellipsis)),
           ]),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -2263,7 +2268,7 @@ class _ChatsScreenState extends State<ChatsScreen> {
   }
 }
 
-ResourceRow _resourceRow(RecentResource r,
+ResourceRow _resourceRow(Translate t, RecentResource r,
     void Function(String drive, RecentResource) onOpen, String drive,
     {String? driveName}) {
   final lead = leadingOf(r.picture, r.emoji, r.className);
@@ -2275,11 +2280,11 @@ ResourceRow _resourceRow(RecentResource r,
     showInitial: lead.initial,
     label: r.picture?.name,
     taskDone: r.picture?.task?.done,
-    title: r.title.isEmpty ? 'Untitled' : r.title,
+    title: r.title.isEmpty ? t('Untitled') : r.title,
     detail: [
       if (driveName != null) driveName,
-      if (r.openedAt > 0) timeAgo(r.openedAt)
-    ].where((t) => t.isNotEmpty).join(' · '),
+      if (r.openedAt > 0) timeAgo(r.openedAt, t: t)
+    ].where((s) => s.isNotEmpty).join(' · '),
     onTap: () => onOpen(drive, r),
   );
 }
@@ -2493,7 +2498,9 @@ class _SectionState<T> extends State<_Section<T>>
     final unread = _list == null ? 0 : (widget.badge?.call(_list!) ?? 0);
     final c = context.appColors;
     final fold = widget.fold;
-    final label = '${widget.title}${unread > 0 ? ', $unread unread' : ''}';
+    final label = unread > 0
+        ? '${widget.title}, ${tOf(context)('{n} unread', {'n': unread})}'
+        : widget.title;
     final m = SidebarMetrics.of(context);
     final compact = m.compact;
     final icon = homeSectionIcon(fold.section);
@@ -2717,7 +2724,7 @@ class _ShowAllRow extends StatelessWidget {
     final m = SidebarMetrics.of(context);
     final c = context.appColors;
     return SidebarRow(
-      title: 'Show all ($count)',
+      title: tOf(context)('Show all ({n})', {'n': count}),
       slot: SidebarIconsScope.of(context),
       titleStyle: SidebarRow.text(c.main, m.textSize, weight: FontWeight.w600),
       onTap: onTap,
@@ -2732,14 +2739,14 @@ class _ListPage extends StatelessWidget {
   final int count;
   final Widget Function(int index) item;
 
-  /// What an empty list says.
-  final String empty;
+  /// What an empty list says; "Nothing here yet" when null.
+  final String? empty;
 
   const _ListPage(
       {required this.title,
       required this.count,
       required this.item,
-      this.empty = 'Nothing here yet'});
+      this.empty});
 
   @override
   Widget build(BuildContext context) {
@@ -2753,7 +2760,8 @@ class _ListPage extends StatelessWidget {
           child: count == 0
               ? Align(
                   alignment: Alignment.topLeft,
-                  child: _Empty(empty, c, key: const Key('list-empty')))
+                  child: _Empty(empty ?? tOf(context)('Nothing here yet'), c,
+                      key: const Key('list-empty')))
               : ListView.builder(
                   itemCount: count, itemBuilder: (_, i) => item(i))),
     );
@@ -2874,6 +2882,7 @@ class _ActivityPageState extends State<_ActivityPage> {
   @override
   Widget build(BuildContext context) {
     final c = context.appColors;
+    final t = tOf(context);
     final entries = _entries;
     final empty = entries.isEmpty && _done;
     return Scaffold(
@@ -2893,10 +2902,10 @@ class _ActivityPageState extends State<_ActivityPage> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: Text(
                     _failed
-                        ? 'Could not read the activity'
+                        ? t('Could not read the activity')
                         : widget.mine()
-                            ? 'Nothing changed yet'
-                            : 'No activity from others yet',
+                            ? t('Nothing changed yet')
+                            : t('No activity from others yet'),
                     style: TextStyle(color: c.textSecondary)),
               )
             : ActivityDriveFilter(
@@ -2935,8 +2944,8 @@ class _ActivityPageState extends State<_ActivityPage> {
                                   child: Center(
                                       child: Text(
                                           entries.isEmpty
-                                              ? 'Nothing in this drive yet'
-                                              : "You're all caught up",
+                                              ? t('Nothing in this drive yet')
+                                              : t("You're all caught up"),
                                           style: TextStyle(
                                               color: c.textSecondary))),
                                 );
@@ -2956,9 +2965,12 @@ class _ActivityPageState extends State<_ActivityPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
           children: [
             for (final (key, label) in [
-              (null, 'All drives'),
+              (null, tOf(context)('All drives')),
               for (final d in _driveList)
-                (driveKey(d.subject), d.name.isEmpty ? 'Untitled drive' : d.name),
+                (
+                  driveKey(d.subject),
+                  d.name.isEmpty ? tOf(context)('Untitled drive') : d.name
+                ),
             ])
               Padding(
                 padding: const EdgeInsets.only(right: 8),
@@ -3121,7 +3133,7 @@ class _ChatsPageState extends State<_ChatsPage> {
             key: const Key('chats-new'),
             onPressed: widget.onNew,
             icon: const Icon(Icons.add),
-            label: const Text('New'),
+            label: Text(tOf(context)('New')),
           ),
         ),
       ]),
@@ -3135,7 +3147,7 @@ class _ChatsPageState extends State<_ChatsPage> {
                     key: const Key('list-empty'),
                     icon: Icons.add,
                     shape: RowShape.circle,
-                    title: 'New AI chat',
+                    title: tOf(context)('New AI chat'),
                     onTap: widget.onNew))
             : ListView.builder(
                 key: const Key('chats-all-list'),
@@ -3167,7 +3179,8 @@ class _ChatsPageState extends State<_ChatsPage> {
                         child: widget.row(chat)),
                     final String label => KeyedSubtree(
                         key: ValueKey('heading-$label'),
-                        child: _Heading(label, widget.colors)),
+                        child: _Heading(
+                            _ageLabel(tOf(context), label), widget.colors)),
                     _ => const SizedBox.shrink(),
                   };
                 },
@@ -3265,26 +3278,35 @@ List<(String, List<ChatSummary>)> groupChatsByAge(List<ChatSummary> chats,
   ];
 }
 
+/// A heading of [groupChatsByAge], in the language of [t].
+String _ageLabel(Translate t, String label) => switch (label) {
+      'Today' => t('Today'),
+      'Yesterday' => t('Yesterday'),
+      'This week' => t('This week'),
+      'This month' => t('This month'),
+      _ => t('Earlier'),
+    };
+
 /// The web's short relative time: "just now", "5m ago", "16h ago", "1d ago",
 /// "3w ago", then the date after eight weeks.
-String shortTimeAgo(int ms, {DateTime? now}) {
+String shortTimeAgo(int ms, {DateTime? now, Translate t = tEn}) {
   final then = DateTime.fromMillisecondsSinceEpoch(ms);
   final diff = (now ?? DateTime.now()).difference(then);
-  if (diff.inMinutes < 1) return 'just now';
-  if (diff.inHours < 1) return '${diff.inMinutes}m ago';
-  if (diff.inDays < 1) return '${diff.inHours}h ago';
-  if (diff.inDays < 7) return '${diff.inDays}d ago';
-  if (diff.inDays < 56) return '${diff.inDays ~/ 7}w ago';
+  if (diff.inMinutes < 1) return t('just now');
+  if (diff.inHours < 1) return t('{n}m ago', {'n': diff.inMinutes});
+  if (diff.inDays < 1) return t('{n}h ago', {'n': diff.inHours});
+  if (diff.inDays < 7) return t('{n}d ago', {'n': diff.inDays});
+  if (diff.inDays < 56) return t('{n}w ago', {'n': diff.inDays ~/ 7});
   return then.toIso8601String().substring(0, 10);
 }
 
 /// "just now", "5 min ago", "3 h ago", "2 d ago", then the date.
-String timeAgo(int ms, {DateTime? now}) {
+String timeAgo(int ms, {DateTime? now, Translate t = tEn}) {
   final then = DateTime.fromMillisecondsSinceEpoch(ms);
   final diff = (now ?? DateTime.now()).difference(then);
-  if (diff.inMinutes < 1) return 'just now';
-  if (diff.inHours < 1) return '${diff.inMinutes} min ago';
-  if (diff.inDays < 1) return '${diff.inHours} h ago';
-  if (diff.inDays < 7) return '${diff.inDays} d ago';
+  if (diff.inMinutes < 1) return t('just now');
+  if (diff.inHours < 1) return t('{n} min ago', {'n': diff.inMinutes});
+  if (diff.inDays < 1) return t('{n} h ago', {'n': diff.inHours});
+  if (diff.inDays < 7) return t('{n} d ago', {'n': diff.inDays});
   return then.toIso8601String().substring(0, 10);
 }

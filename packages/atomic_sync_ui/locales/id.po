@@ -14,6 +14,7 @@ msgstr "Galeri foto"
 
 #: ../../../flutter/lib/assistant/photo_picker.dart
 #: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/resource_row.dart
 msgid "File"
 msgstr "File"
@@ -143,8 +144,21 @@ msgstr "Tugas"
 #: ../../../flutter/lib/atomic/notifications.dart
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 #: ../../atomic_chat/lib/src/home_sections.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Messages"
 msgstr "Pesan"
+
+#: ../../../flutter/lib/atomic/own_ai.dart
+msgid "{amount} this month"
+msgstr "{amount} bulan ini"
+
+#: ../../../flutter/lib/atomic/own_ai.dart
+msgid "{amount} used"
+msgstr "{amount} terpakai"
+
+#: ../../../flutter/lib/atomic/own_ai.dart
+msgid "{amount} left"
+msgstr "{amount} tersisa"
 
 #: ../../../flutter/lib/atomic/secret_input.dart
 msgid "On a device or browser that is signed in, open Settings and copy your secret, then paste it here."
@@ -209,6 +223,7 @@ msgstr "Gunakan {address} sebagai akun tertaut di perangkat ini?"
 #: ../../../flutter/lib/screens/pair_screen.dart
 #: ../../atomic_chat/lib/src/ai_sign_up_dialog.dart
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
@@ -237,6 +252,10 @@ msgstr "Tidak dapat masuk dengan tautan itu"
 msgid "Couldn't sync right now. We'll keep trying."
 msgstr "Saat ini tidak dapat menyinkronkan. Kami akan terus mencoba."
 
+#: ../../../flutter/lib/main.dart
+msgid "Welcome to Atomic"
+msgstr "Selamat datang di Atomic"
+
 #: ../../../flutter/lib/screens/account_list.dart
 #: ../lib/src/user_panel.dart
 msgid "Could not switch account"
@@ -253,6 +272,7 @@ msgstr "Hapus kunci"
 #: ../../../flutter/lib/screens/ai_settings_screen.dart
 #: ../../../flutter/lib/screens/edit_profile_screen.dart
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../lib/src/user_panel.dart
 msgid "Save"
 msgstr "Simpan"
@@ -607,6 +627,7 @@ msgid "That is not a secret. A secret is the long code you saved when you made y
 msgstr "Itu bukan kunci rahasia. Kunci rahasia adalah kode panjang yang kamu simpan saat membuat identitasmu. Di perangkat yang sudah masuk, kamu menemukannya di Sinkronisasi → Salin kunci rahasia."
 
 #: ../../../flutter/lib/screens/needs_sync_view.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Back"
 msgstr "Kembali"
 
@@ -712,6 +733,8 @@ msgstr "Selesai"
 
 #: ../../../flutter/lib/screens/pair_screen.dart
 #: ../../../flutter/lib/screens/sync_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Retry"
 msgstr "Coba lagi"
@@ -798,6 +821,7 @@ msgid "Try again, or restart the app. If this keeps happening, copy the details 
 msgstr "Coba lagi atau mulai ulang aplikasi. Jika terus terjadi, salin detailnya dan kirimkan kepada kami."
 
 #: ../../../flutter/lib/screens/startup_failed_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/markdown_view.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 #: ../lib/src/copyable_error.dart
@@ -1082,10 +1106,12 @@ msgid "hidden"
 msgstr "tersembunyi"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Search"
 msgstr "Cari"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "New"
 msgstr "Baru"
@@ -1130,6 +1156,7 @@ msgid "Switch account"
 msgstr "Ganti akun"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "All drives"
 msgstr "Semua drive"
 
@@ -1138,6 +1165,7 @@ msgstr "Semua drive"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/new_document_sheet.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 #: ../../atomic_sync_flutter/lib/src/settings_backend.dart
 #: ../lib/src/strings.dart
 msgid "Untitled drive"
@@ -1145,6 +1173,7 @@ msgstr "Drive tanpa judul"
 
 #: ../../atomic_chat/lib/src/app_bottom_bar.dart
 #: ../../atomic_chat/lib/src/home_sections.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "AI chats"
 msgstr "Obrolan AI"
 
@@ -1235,6 +1264,7 @@ msgid "Search your drives"
 msgstr "Cari di drive-mu"
 
 #: ../../atomic_chat/lib/src/attachments.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Remove {name}"
 msgstr "Hapus {name}"
 
@@ -1273,6 +1303,7 @@ msgstr "Tulisan mereka disembunyikan dan Anda tidak menerima notifikasi dari mer
 
 #: ../../atomic_chat/lib/src/blocked_people_screen.dart
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 #: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Unknown member"
@@ -1296,6 +1327,7 @@ msgid "Message"
 msgstr "Pesan"
 
 #: ../../atomic_chat/lib/src/chat_room_screen.dart
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Rename chat"
 msgstr "Ganti nama obrolan"
 
@@ -1348,8 +1380,85 @@ msgid "Could not load the usage: {why}"
 msgstr "Pemakaian tidak dapat dimuat: {why}"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not keep the changes. Try again."
+msgstr "Tidak dapat mempertahankan perubahan. Coba lagi."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not undo the changes. Try again."
+msgstr "Tidak dapat mengurungkan perubahan. Coba lagi."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "They are saved. Undo them now if you do not want them: that is no longer offered when you come back."
+msgstr "Perubahan sudah disimpan. Urungkan sekarang jika kamu tidak menginginkannya: pilihan ini tidak ada lagi saat kamu kembali."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Stay"
+msgstr "Tetap di sini"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Undo all"
+msgstr "Urungkan semua"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Keep all"
+msgstr "Pertahankan semua"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "1 change by AI"
+msgstr "1 perubahan oleh AI"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "{n} changes by AI"
+msgstr "{n} perubahan oleh AI"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Using this device instead."
+msgstr "Perangkat ini dipakai sebagai gantinya."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Leave the meeting call first, then start a voice call."
 msgstr "Tinggalkan dulu panggilan rapat, lalu mulai panggilan suara."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't save the answer, retrying"
+msgstr "Tidak dapat menyimpan jawaban, mencoba lagi"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't save the user message"
+msgstr "Tidak dapat menyimpan pesanmu"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't save the assistant message"
+msgstr "Tidak dapat menyimpan jawaban"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't save the message"
+msgstr "Tidak dapat menyimpan pesan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't rename the chat"
+msgstr "Tidak dapat mengganti nama obrolan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/people_actions.dart
+msgid "Copy message"
+msgstr "Salin pesan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Regenerate response"
+msgstr "Buat ulang respons"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Hide message"
+msgstr "Sembunyikan pesan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Only on this screen; the chat keeps it"
+msgstr "Hanya di layar ini; pesan tetap ada di obrolan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Could not open {url}"
+msgstr "Tidak dapat membuka {url}"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Voice chat"
@@ -1361,12 +1470,25 @@ msgstr "Obrolan baru"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 #: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Untitled chat"
 msgstr "Obrolan tanpa judul"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "AI"
+msgstr "AI"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "AI assistant"
 msgstr "Asisten AI"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Attached file"
+msgstr "File terlampir"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Resource"
+msgstr "Sumber daya"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Add context?"
@@ -1385,12 +1507,36 @@ msgid "Edit before it is sent"
 msgstr "Edit sebelum dikirim"
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "image"
+msgstr "gambar"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Couldn't attach"
+msgstr "Tidak dapat melampirkan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "AI chat needs an atomic.place account"
+msgstr "Obrolan AI memerlukan akun atomic.place"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Sign in or create an account"
+msgstr "Masuk atau buat akun"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "The AI runs on the account, and this device has none linked. Your drives, documents and chat rooms work without one."
+msgstr "AI berjalan lewat akun, dan perangkat ini belum ditautkan ke akun. Drive, dokumen, dan ruang obrolanmu tetap berfungsi tanpa akun."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Included AI is unavailable or your credits have run out. Check your account allowance. There are no automatic extra charges."
 msgstr "AI bawaan tidak tersedia atau kredit Anda sudah habis. Periksa jatah akun Anda. Tidak ada biaya tambahan otomatis."
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "No answer from Included AI: {error}"
 msgstr "Tidak ada jawaban dari AI bawaan: {error}"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Included AI is not available."
+msgstr "AI bawaan tidak tersedia."
 
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Turn on AI"
@@ -1407,6 +1553,35 @@ msgstr "Hentikan"
 #: ../../atomic_chat/lib/src/chat_screen.dart
 msgid "Stop and send"
 msgstr "Berhenti dan kirim"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Didn't hear anything. Check the language (long-press the mic) and try again."
+msgstr "Tidak terdengar apa-apa. Periksa bahasanya (tekan lama mikrofon) lalu coba lagi."
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Stop voice input"
+msgstr "Hentikan input suara"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Start voice input"
+msgstr "Mulai input suara"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "transcribing…"
+msgstr "mentranskripsi…"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Review"
+msgstr "Tinjau"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Undo"
+msgstr "Urungkan"
+
+#: ../../atomic_chat/lib/src/chat_screen.dart
+msgid "Keep"
+msgstr "Pertahankan"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
 msgid "Jan"
@@ -1457,11 +1632,13 @@ msgid "Dec"
 msgstr "Des"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Today"
 msgstr "Hari ini"
 
 #: ../../atomic_chat/lib/src/chat_window.dart
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Yesterday"
 msgstr "Kemarin"
 
@@ -1492,6 +1669,18 @@ msgstr "Menyinkronkan drive…"
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Loading drives…"
 msgstr "Memuat drive…"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Couldn’t load drives"
+msgstr "Tidak dapat memuat drive"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "New AI chat"
+msgstr "Obrolan AI baru"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Notification"
+msgstr "Notifikasi"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Mark done"
@@ -1531,10 +1720,6 @@ msgid "Moved to {date}"
 msgstr "Dipindahkan ke {date}"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
-msgid "Undo"
-msgstr "Urungkan"
-
-#: ../../atomic_chat/lib/src/chats_screen.dart
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Pause task timer"
 msgstr "Jeda pengatur waktu tugas"
@@ -1548,6 +1733,14 @@ msgstr "Mulai pengatur waktu tugas"
 #: ../../atomic_chat/lib/src/my_tasks.dart
 msgid "Add subtask"
 msgstr "Tambah subtugas"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{name} created"
+msgstr "Dibuat oleh {name}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{name} deleted"
+msgstr "Dihapus oleh {name}"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "No open tasks assigned to you"
@@ -1587,12 +1780,88 @@ msgid "Discover apps"
 msgstr "Temukan aplikasi"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n} unread"
+msgstr "{n} belum dibaca"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Expand {section}"
 msgstr "Buka {section}"
 
 #: ../../atomic_chat/lib/src/chats_screen.dart
 msgid "Collapse {section}"
 msgstr "Ciutkan {section}"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Show all ({n})"
+msgstr "Tampilkan semua ({n})"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../../atomic_chat/lib/src/drive_home.dart
+msgid "Nothing here yet"
+msgstr "Belum ada apa-apa di sini"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Could not read the activity"
+msgstr "Tidak dapat membaca aktivitas"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Nothing in this drive yet"
+msgstr "Belum ada apa-apa di drive ini"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "You're all caught up"
+msgstr "Kamu sudah melihat semuanya"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "This week"
+msgstr "Minggu ini"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "This month"
+msgstr "Bulan ini"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "Earlier"
+msgstr "Sebelumnya"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/device_stats.dart
+msgid "just now"
+msgstr "baru saja"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/device_stats.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "{n}m ago"
+msgstr "{n} mnt lalu"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/device_stats.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "{n}h ago"
+msgstr "{n} jam lalu"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+#: ../lib/src/device_stats.dart
+#: ../lib/src/peer_details_sheet.dart
+msgid "{n}d ago"
+msgstr "{n} hari lalu"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n}w ago"
+msgstr "{n} mgg lalu"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n} min ago"
+msgstr "{n} mnt lalu"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n} h ago"
+msgstr "{n} jam lalu"
+
+#: ../../atomic_chat/lib/src/chats_screen.dart
+msgid "{n} d ago"
+msgstr "{n} hari lalu"
 
 #: ../../atomic_chat/lib/src/conversation_screen.dart
 msgid "Conversation"
@@ -1615,11 +1884,13 @@ msgid "List all drives"
 msgstr "Tampilkan semua drive"
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Search drives"
 msgstr "Cari drive"
 
 #: ../../atomic_chat/lib/src/drive_home.dart
 #: ../../atomic_chat/lib/src/home_sections.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 #: ../lib/src/peer_details_sheet.dart
 msgid "Drives"
 msgstr "Drive"
@@ -1682,6 +1953,7 @@ msgid "Remove from list…"
 msgstr "Hapus dari daftar…"
 
 #: ../../atomic_chat/lib/src/drive_home.dart
+#: ../../atomic_chat/lib/src/search_screen.dart
 msgid "Clear search"
 msgstr "Bersihkan pencarian"
 
@@ -1710,10 +1982,6 @@ msgstr "Menyinkronkan…"
 #: ../../atomic_chat/lib/src/drive_home.dart
 msgid "Loading…"
 msgstr "Memuat…"
-
-#: ../../atomic_chat/lib/src/drive_home.dart
-msgid "Nothing here yet"
-msgstr "Belum ada apa-apa di sini"
 
 #: ../../atomic_chat/lib/src/feedback_dialog.dart
 msgid "Report a bug or suggest an improvement. Your message and optional email go to the Atomic team through Sentry. Please leave out private content."
@@ -1763,6 +2031,46 @@ msgstr "Aplikasi"
 #: ../../atomic_chat/lib/src/home_sections_dialog.dart
 msgid "Reset to default"
 msgstr "Kembalikan ke bawaan"
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "your account provider"
+msgstr "penyedia akunmu"
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Web searches go to Exa."
+msgstr "Pencarian web dikirim ke Exa."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the model picked for you."
+msgstr "Pesanmu, file yang kamu tambahkan, dan apa yang dibaca asisten di drive-mu untuk menjawab dikirim ke OpenRouter dengan kuncimu, lalu dari sana ke perusahaan yang menjalankan model yang dipilihkan untukmu."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Your messages, the files you add and what the assistant reads in your drives to answer are sent to OpenRouter with your key, and from there to the company that runs the chosen model (now {company})."
+msgstr "Pesanmu, file yang kamu tambahkan, dan apa yang dibaca asisten di drive-mu untuk menjawab dikirim ke OpenRouter dengan kuncimu, lalu dari sana ke perusahaan yang menjalankan model yang kamu pilih (sekarang {company})."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Voice recordings go through OpenRouter to Google; the sound of a live voice call and recent messages of its chat go through OpenRouter to OpenAI."
+msgstr "Rekaman suara dikirim ke Google melalui OpenRouter; suara dari panggilan suara langsung dan pesan terbaru di obrolannya dikirim ke OpenAI melalui OpenRouter."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "OpenRouter bills your key."
+msgstr "OpenRouter menagihnya ke kuncimu."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the model picked for you."
+msgstr "Pesanmu, file yang kamu tambahkan, dan apa yang dibaca asisten di drive-mu untuk menjawab dikirim ke {provider}, dari sana ke OpenRouter, lalu ke perusahaan yang menjalankan model yang dipilihkan untukmu."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Your messages, the files you add and what the assistant reads in your drives to answer are sent to {provider}, from there to OpenRouter, and then to the company that runs the chosen model (now {company})."
+msgstr "Pesanmu, file yang kamu tambahkan, dan apa yang dibaca asisten di drive-mu untuk menjawab dikirim ke {provider}, dari sana ke OpenRouter, lalu ke perusahaan yang menjalankan model yang kamu pilih (sekarang {company})."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "Voice recordings go the same way to OpenAI; the sound of a live voice call and recent messages of its chat go from there to OpenAI, directly or through OpenRouter."
+msgstr "Rekaman suara dikirim ke OpenAI lewat jalur yang sama; suara dari panggilan suara langsung dan pesan terbaru di obrolannya dikirim dari sana ke OpenAI, langsung atau melalui OpenRouter."
+
+#: ../../atomic_chat/lib/src/hosted_ai.dart
+msgid "This uses your account's credits."
+msgstr "Ini memakai kredit akunmu."
 
 #: ../../atomic_chat/lib/src/hosted_voice.dart
 msgid "Dutch"
@@ -2008,10 +2316,6 @@ msgid "Create"
 msgstr "Buat"
 
 #: ../../atomic_chat/lib/src/people_actions.dart
-msgid "Copy message"
-msgstr "Salin pesan"
-
-#: ../../atomic_chat/lib/src/people_actions.dart
 msgid "Report {name}"
 msgstr "Laporkan {name}"
 
@@ -2220,6 +2524,59 @@ msgstr "1 pesan baru"
 #: ../../atomic_chat/lib/src/scroll_to_bottom_button.dart
 msgid "{n} new"
 msgstr "{n} baru"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search AI chats"
+msgstr "Cari obrolan AI"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search messages"
+msgstr "Cari pesan"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Recently opened"
+msgstr "Baru dibuka"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Close search"
+msgstr "Tutup pencarian"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search everything"
+msgstr "Cari di semuanya"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+#: ../lib/src/server_settings_section.dart
+msgid "this drive"
+msgstr "drive ini"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "In: {name}"
+msgstr "Di: {name}"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search all drives"
+msgstr "Cari di semua drive"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Nothing found for “{query}” in {kind}"
+msgstr "Tidak ada hasil untuk “{query}” di {kind}"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Nothing found for “{query}”"
+msgstr "Tidak ada hasil untuk “{query}”"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Nothing found for “{query}” in this drive"
+msgstr "Tidak ada hasil untuk “{query}” di drive ini"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search in this drive"
+msgstr "Cari di drive ini"
+
+#: ../../atomic_chat/lib/src/search_screen.dart
+msgid "Search in {name}"
+msgstr "Cari di {name}"
 
 #: ../../atomic_chat/lib/src/send_to_team_dialog.dart
 msgid "Email for a reply (optional)"
@@ -2700,6 +3057,10 @@ msgstr "Pencadangan gagal"
 msgid "Not backed up: {reason}"
 msgstr "Belum dicadangkan: {reason}"
 
+#: ../lib/src/account/client.dart
+msgid "{input} in, {output} out per 1M tokens"
+msgstr "{input} masuk, {output} keluar per 1 juta token"
+
 #: ../lib/src/account/delete_account_dialog.dart
 msgid "This account is already being deleted. You do not have to do anything."
 msgstr "Akun ini sudah dalam proses penghapusan. Kamu tidak perlu melakukan apa pun."
@@ -2872,25 +3233,6 @@ msgstr "{count} item"
 msgid "{count} resources"
 msgstr "{count} item"
 
-#: ../lib/src/device_stats.dart
-msgid "just now"
-msgstr "baru saja"
-
-#: ../lib/src/device_stats.dart
-#: ../lib/src/peer_details_sheet.dart
-msgid "{n}m ago"
-msgstr "{n} mnt lalu"
-
-#: ../lib/src/device_stats.dart
-#: ../lib/src/peer_details_sheet.dart
-msgid "{n}h ago"
-msgstr "{n} jam lalu"
-
-#: ../lib/src/device_stats.dart
-#: ../lib/src/peer_details_sheet.dart
-msgid "{n}d ago"
-msgstr "{n} hari lalu"
-
 #: ../lib/src/drive_sync_status.dart
 msgid "another device"
 msgstr "perangkat lain"
@@ -3032,6 +3374,18 @@ msgstr "Akun ini belum punya cadangan."
 #: ../lib/src/error_texts.dart
 msgid "This account has an older backup the app cannot open."
 msgstr "Akun ini punya cadangan lama yang tidak dapat dibuka aplikasi."
+
+#: ../lib/src/error_texts.dart
+msgid "This account's backup was made with a key that is no longer in use."
+msgstr "Cadangan akun ini dibuat dengan kunci yang sudah tidak dipakai lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "This account's backup can't be opened in the app yet."
+msgstr "Cadangan akun ini belum dapat dibuka di aplikasi."
+
+#: ../lib/src/error_texts.dart
+msgid "Paste your Atomic secret, or open your identity once in the web app of your account and try again."
+msgstr "Tempel kunci rahasia Atomic-mu, atau buka identitasmu sekali di aplikasi web akunmu lalu coba lagi."
 
 #: ../lib/src/error_texts.dart
 msgid "Account backup belongs to another account"
@@ -3354,6 +3708,54 @@ msgid "Voice input failed."
 msgstr "Input suara gagal."
 
 #: ../lib/src/error_texts.dart
+msgid "The account is not available."
+msgstr "Akun tidak tersedia."
+
+#: ../lib/src/error_texts.dart
+msgid "Voice input is not available. Allow the microphone in system settings."
+msgstr "Input suara tidak tersedia. Izinkan mikrofon di pengaturan sistem."
+
+#: ../lib/src/error_texts.dart
+msgid "No internet connection for speech recognition."
+msgstr "Tidak ada koneksi internet untuk pengenalan suara."
+
+#: ../lib/src/error_texts.dart
+msgid "Microphone permission is needed."
+msgstr "Izin mikrofon diperlukan."
+
+#: ../lib/src/error_texts.dart
+msgid "Voice input is busy, try again."
+msgstr "Input suara sedang sibuk, coba lagi."
+
+#: ../lib/src/error_texts.dart
+msgid "OpenRouter failed"
+msgstr "OpenRouter gagal"
+
+#: ../lib/src/error_texts.dart
+msgid "OpenRouter rejected the key"
+msgstr "OpenRouter menolak kuncinya"
+
+#: ../lib/src/error_texts.dart
+msgid "OpenRouter returned no transcript."
+msgstr "OpenRouter tidak mengembalikan transkrip."
+
+#: ../lib/src/error_texts.dart
+msgid "Web tools and search are unavailable for this answer."
+msgstr "Alat web dan pencarian tidak tersedia untuk jawaban ini."
+
+#: ../lib/src/error_texts.dart
+msgid "Some tools are unavailable for this answer."
+msgstr "Beberapa alat tidak tersedia untuk jawaban ini."
+
+#: ../lib/src/error_texts.dart
+msgid "Something went wrong."
+msgstr "Terjadi kesalahan."
+
+#: ../lib/src/error_texts.dart
+msgid "Stopped"
+msgstr "Dihentikan"
+
+#: ../lib/src/error_texts.dart
 msgid "The welcome drive came back without a document to open"
 msgstr "Drive selamat datang kembali tanpa dokumen untuk dibuka"
 
@@ -3531,10 +3933,6 @@ msgstr "Salin ID"
 #: ../lib/src/server_settings_section.dart
 msgid "Server for {drive}"
 msgstr "Server untuk {drive}"
-
-#: ../lib/src/server_settings_section.dart
-msgid "this drive"
-msgstr "drive ini"
 
 #: ../lib/src/server_settings_section.dart
 msgid "This drive has no server yet. Every drive has its own."

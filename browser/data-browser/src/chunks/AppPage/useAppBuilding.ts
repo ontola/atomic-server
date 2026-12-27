@@ -9,20 +9,44 @@ export const BUILD_STOPPED_AFTER_MS = 10 * 60_000;
 /** `unknown` while it is being looked up. */
 export type AppBuildState = 'unknown' | 'ready' | 'building' | 'stopped';
 
+/** Follows what was last heard of a builder: working on it, or gone. Without a
+ *  time, there is nothing to wait for. */
+export function useBuildState(
+  since: number | undefined,
+): Exclude<AppBuildState, 'unknown'> {
+  const until =
+    since === undefined ? undefined : since + BUILD_STOPPED_AFTER_MS;
+  const [now, setNow] = useState(Date.now);
+
+  useEffect(() => {
+    if (until === undefined) return;
+    const timer = setTimeout(
+      () => setNow(Date.now()),
+      Math.max(0, until - Date.now()),
+    );
+
+    return () => clearTimeout(timer);
+  }, [until]);
+
+  if (until === undefined) return 'ready';
+
+  return until <= now ? 'stopped' : 'building';
+}
+
 /** Whether an app can be opened, or is still being built (`building-since`). */
 export function useAppBuilding(
   app: string,
   drive: string | undefined,
 ): AppBuildState {
   const store = useStore();
-  const [found, setFound] = useState<{ app: string; state: AppBuildState }>();
+  const [found, setFound] = useState<{ app: string; since?: number }>();
+  const state = useBuildState(found?.since);
 
   useEffect(() => {
     if (!drive) return;
 
     let live = true;
     let latest = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
 
     const look = async () => {
       latest += 1;
@@ -31,16 +55,7 @@ export function useAppBuilding(
         () => undefined,
       );
 
-      if (!live || turn !== latest) return;
-
-      clearTimeout(timer);
-
-      if (since === undefined) return setFound({ app, state: 'ready' });
-
-      const left = since + BUILD_STOPPED_AFTER_MS - Date.now();
-      setFound({ app, state: left > 0 ? 'building' : 'stopped' });
-
-      if (left > 0) timer = setTimeout(look, left);
+      if (live && turn === latest) setFound({ app, since });
     };
 
     void look();
@@ -48,10 +63,9 @@ export function useAppBuilding(
 
     return () => {
       live = false;
-      clearTimeout(timer);
       unsubscribe();
     };
   }, [store, app, drive]);
 
-  return found?.app === app ? found.state : 'unknown';
+  return found?.app === app ? state : 'unknown';
 }

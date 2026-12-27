@@ -10,7 +10,7 @@ export function grantIdentity(
   return `${PREFIX}${JSON.stringify([server, drive, actor, installation])}`;
 }
 
-/** Whether `actor` let `installation` read something on this device. */
+/** Whether `actor` let `installation` read or contact something, on this device. */
 export function hasReadGrants(actor: string, installation: string): boolean {
   return Object.keys(localStorage).some(key => {
     if (!key.startsWith(PREFIX)) return false;
@@ -18,9 +18,13 @@ export function hasReadGrants(actor: string, installation: string): boolean {
     try {
       const [, , who, what] = JSON.parse(key.slice(PREFIX.length)) as string[];
       if (who !== actor || what !== installation) return false;
-      const { read } = JSON.parse(localStorage.getItem(key) ?? '{}');
+      const { read, contact } = JSON.parse(localStorage.getItem(key) ?? '{}');
 
-      return read?.allowAll === true || read?.allowed?.length > 0;
+      return (
+        read?.allowAll === true ||
+        read?.allowed?.length > 0 ||
+        contact?.allowed?.length > 0
+      );
     } catch {
       return false;
     }

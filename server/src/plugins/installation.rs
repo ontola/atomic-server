@@ -98,6 +98,14 @@ impl Scopes {
 
 pub use atomic_lib::app_rights::within;
 
+/// The release `resource` pins, when it is an Installation.
+pub fn pinned_release(resource: &Resource) -> Option<String> {
+    resource
+        .has_class(urls::INSTALLATION)
+        .then(|| resource.get(urls::RELEASE_ID).ok().map(|v| v.to_string()))
+        .flatten()
+}
+
 /// Whether this resource is an Installation that is not running.
 ///
 /// Read from the resource rather than from any cached state, so pausing takes

@@ -50,7 +50,9 @@ Future<shared.AtomicAiModel?> showAiModelPicker(
               ListTile(
                 key: Key('ai-model-${m.id}'),
                 title: Text(m.name),
-                subtitle: m.priceHint.isEmpty ? null : Text(m.priceHint),
+                subtitle: m.priceHint.isEmpty
+                    ? null
+                    : Text(m.priceHintIn(shared.tOf(sheet))),
                 trailing: m.id == selected ? const Icon(Icons.check) : null,
                 onTap: () => Navigator.pop(sheet, m),
               ),
@@ -160,7 +162,7 @@ class _AllAiModelsPageState extends State<AllAiModelsPage> {
                             title: Text(m.name),
                             subtitle: Text([
                               m.id,
-                              if (m.priceHint.isNotEmpty) m.priceHint,
+                              if (m.priceHint.isNotEmpty) m.priceHintIn(t),
                             ].join('\n')),
                             isThreeLine: m.priceHint.isNotEmpty,
                             trailing: m.id == widget.selected

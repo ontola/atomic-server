@@ -8,14 +8,18 @@
 //! That symmetry is the point. The placement changes; the contract does not.
 
 use actix_web::{web, HttpResponse};
+use atomic_lib::Storelike;
 
 use crate::{
     appstate::AppState,
     errors::{AtomicServerError, AtomicServerResult},
     plugins::{
         host_abi::JsAbi,
+        installation::pinned_release,
         js_runtime,
+        manifest::Manifest,
         run_places::{self, WithoutHost},
+        scheduler::binding_contacts,
     },
 };
 
@@ -30,6 +34,10 @@ pub struct RunBody {
     pub source: String,
     /// The RunInput as JSON: trigger, records, config, cursor.
     pub input: String,
+    /// The origins the person allowed for this plugin. When present, a draft
+    /// that names another one is refused.
+    #[serde(default)]
+    pub contacts: Option<Vec<String>>,
 }
 
 #[derive(serde::Serialize, Debug)]
@@ -64,6 +72,7 @@ pub async fn handle_plugin_run(
     // Checked before it takes a place in the name of that drive.
     let mut host =
         js_runtime::StoreHost::bound(store, &body.drive, &body.plugin, agent, None).await?;
+    refuse_other_code_than_installed(store, &body.plugin, &body.source).await?;
     let place = run_places::take_for_request(&body.drive).await?;
     // Waiting for the place is not part of the run.
     let started = std::time::Instant::now();
@@ -74,6 +83,12 @@ pub async fn handle_plugin_run(
         .await
         .map_err(AtomicServerError::bad_request)?;
     check_upload(manifest.as_ref(), &body.input)?;
+    // The run's requests are held against this same manifest and list.
+    host.contacts = binding_contacts(store, &body.plugin, body.contacts).await?;
+    if let Some(contacts) = &host.contacts {
+        Manifest::check_contacts(manifest.as_ref(), contacts)
+            .map_err(AtomicServerError::bad_request)?;
+    }
     host.manifest = manifest;
 
     let host = JsAbi::new(host, appstate.host_abi.clone());
@@ -95,6 +110,24 @@ pub async fn handle_plugin_run(
             error: Some(error),
         },
     }))
+}
+
+/// An Installation runs the release it pins. A draft runs what its editor sends.
+async fn refuse_other_code_than_installed(
+    store: &atomic_lib::Db,
+    plugin: &str,
+    source: &str,
+) -> AtomicServerResult<()> {
+    let resource = store.get_resource(&plugin.into()).await?;
+    let Some(pinned) = pinned_release(&resource) else {
+        return Ok(());
+    };
+    if store.get_plugin_release(&pinned)?.source.as_deref() == Some(source) {
+        return Ok(());
+    }
+    Err(AtomicServerError::bad_request(
+        "This app runs only the version that is installed",
+    ))
 }
 
 /// How long one `/plugin-run` may take once it has its place, waiting for
@@ -157,10 +190,7 @@ pub const RUN_JSON_LIMIT: usize = crate::serve::PAYLOAD_MAX;
 /// A file handed to the plugin (`input.upload`) must be one it declared it
 /// accepts, and no larger than it said. The browser checks this too, before
 /// reading the file; this is the check that holds.
-fn check_upload(
-    manifest: Option<&crate::plugins::manifest::Manifest>,
-    input: &str,
-) -> AtomicServerResult<()> {
+fn check_upload(manifest: Option<&Manifest>, input: &str) -> AtomicServerResult<()> {
     let input: serde_json::Value = serde_json::from_str(input)
         .map_err(|e| AtomicServerError::bad_request(format!("input is not JSON: {e}")))?;
     let Some(upload) = input.get("upload") else {
@@ -189,7 +219,7 @@ fn check_upload(
 
 #[cfg(test)]
 mod tests {
-    use super::{check_upload, RunSlot, RUNS_PER_AGENT};
+    use super::{check_upload, Manifest, RunSlot, RUNS_PER_AGENT};
     use crate::errors::AppErrorType;
 
     /// The only test that takes slots: the count is the process's.
@@ -206,7 +236,6 @@ mod tests {
         drop(mine);
         RunSlot::take("did:ad:agent:one").expect("free again");
     }
-    use crate::plugins::manifest::Manifest;
 
     fn manifest(raw: serde_json::Value) -> Manifest {
         Manifest::parse(raw).unwrap().unwrap()

@@ -322,7 +322,6 @@ EOF
 log "Starting the data-browser on http://localhost:$VITE_PORT (log: $SESSION/vite.log)"
 (
   cd "$DATA_BROWSER"
-  node scripts/build-website-runtime.mjs
   VITE_ATOMIC_SERVER_URL="http://localhost:$PORT" \
   VITE_UX_LOG=true \
     exec env ${PLUGIN:+"VITE_INTEGRATION_PROXY_URL=http://127.0.0.1:$MOCK_PORT"} \

@@ -46,4 +46,14 @@ void main() {
     expect(shownError(tEn, 'The backup failed (503)'),
         'The backup failed (503)');
   });
+
+  test('an account without assisted recovery: the reason and what to do', () {
+    final nl = tFor('nl');
+    const error = AtomicNoAssistedRecovery('This account has no backup yet.');
+    expect(
+        shownError(nl, error),
+        '${nl('This account has no backup yet.')} '
+        '${nl(AtomicNoAssistedRecovery.advice)}');
+    expect(shownError(tEn, error), '$error');
+  });
 }

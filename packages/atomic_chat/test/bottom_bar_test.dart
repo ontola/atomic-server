@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:atomic_chat/atomic_chat.dart';
+import 'package:atomic_sync_ui/atomic_sync_ui.dart' show tEn;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -776,7 +777,7 @@ void main() {
         expect(
             find.descendant(
                 of: find.byKey(const Key('search-kind')),
-                matching: find.text(kind.label)),
+                matching: find.text(kind.label(tEn))),
             findsOneWidget);
       }
     });
