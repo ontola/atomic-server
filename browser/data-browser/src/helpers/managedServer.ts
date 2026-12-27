@@ -136,6 +136,10 @@ export async function fetchManagedInfo(
       credentials: 'omit',
     });
 
+    // A node refuses a signature it cannot verify, for example behind a proxy
+    // that does not say the page is https. The description itself is public.
+    if (res.status === 401 && agent) return fetchManagedInfo(serverUrl);
+
     if (!res.ok) return DEFAULT;
 
     const data = await res.json();
