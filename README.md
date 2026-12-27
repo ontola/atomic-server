@@ -45,9 +45,11 @@ flowchart LR
 - **Works offline, also for changes.** An edit is saved on the device first and sent when another device can be reached.
 - **Edits merge.** Every resource is a [Loro](https://loro.dev) CRDT document, so changes made apart come together.
 - **Identity without a signup.** A user is a key pair made on the device.
-- **Every device checks permissions.** A device that receives a change verifies the signature and the right to write.
-- **Devices sync directly.** Native apps connect over [Iroh](https://iroh.computer), browsers over WebRTC. A browser and a
-  native app need an AtomicServer between them, which also keeps the data reachable when your devices are off.
+- **Permissions are checked on both sides.** A device only sends what the other may read, and only takes changes from
+  someone who may write. Every edit is signed by its maker.
+- **Devices sync directly.** Native apps connect over [Iroh](https://iroh.computer), browsers over WebRTC.
+  Between a browser and a native app, count on an AtomicServer for now. It also keeps the data reachable when your
+  devices are off.
 
 ```sh
 npm install @tomic/lib loro-crdt
