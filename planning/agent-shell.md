@@ -413,10 +413,14 @@ a drive no server hosts. `browser/e2e/tests/ai.spec.ts` shows it in the page,
 Undo included.
 
 What a script may not do in the browser, refused in the Gate with a line that
-names the tool to use: `destroy` (the assistant's `delete_resource` asks the
-person first) and any change of a grant (`read`, `write`, `append`) or of
+names the tool to use: any change of a grant (`read`, `write`, `append`) or of
 where a drive hangs (`open_share_settings`). `call` is not offered. With
-`write: false` every write is refused.
+`write: false` every write is refused. `destroy` deletes nothing in the Gate
+(`deletes_later`): the subjects come back as `deletes`, and the tab asks the
+person once about all of them, with their names and what is in them, before it
+moves them to the Trash (`deleteForAssistant.ts`). What the same chat made
+needs no question. (`delete_resource` was gone after this: it said it asked and
+did not, and refused everything that was not in the Trash or a drive.)
 
 Moving a resource to another folder is allowed, although the folder it
 lands in then decides who can read it. The agent may move things in the app,
@@ -622,14 +626,14 @@ The four reasons the tools were kept before, checked one by one:
    - Semantic search: not covered. It is the server's vector index;
      `search` is full text. `semantic_search` stays.
    - Short refs: taught (`expand_refs`).
-4. *Delete and sharing are refused in scripts.* `delete_resource` and
-   `open_share_settings` stay; both ask the person.
+4. *Sharing is refused in scripts*; `open_share_settings` stays. `destroy` asks
+   the person first, see above.
 
 Kept, and why: `semantic_search` (vector index); `find_schema` and
 `ensure_ontology` (the first searches atomicdata.dev and the drive for
 classes, the second makes classes and properties from a JSON Schema); `read_file_resource` (file contents, which the verbs do not read);
 `edit_document_resource` (the rich-text editor's Loro document);
-`delete_resource`, `open_share_settings`, `favorite_resource`,
+`open_share_settings`, `favorite_resource`,
 `show_history`, `navigate_to_resource`, `change_theme` (the UI); the table
 tools (`create_table`, `add_table_columns`,
 `configure_view`, the templates, `import_csv_to_table`), the form,
@@ -738,7 +742,8 @@ and takes tools from two places:
   were saved, so the gate checks the write against the grants in the data
   (`check_write` on a `LocalStore`, which has no agent of its own) before the
   commit is applied. Reads are the store's, as for the app itself.
-- `destroy` and any change to who has access are refused, as in the browser.
+- `destroy` and any change to who has access are refused. (In a desktop app's
+  page `destroy` works as in the browser.)
 - The bridge: `run_shell(script, drive, drives, write)` and
   `shell_tool_description(write)` in `api/assistant.rs`; Dart:
   `AssistantApi.runShell` / `shellToolDescription`, and `assistantTools` is

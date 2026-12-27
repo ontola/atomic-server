@@ -61,8 +61,11 @@ function fakeDb() {
           if (json === RELEASE) releases.set(id, json);
       },
     ),
-    vaultFileHashes: vi.fn(async () =>
-      [...releases.values()].map(json => JSON.parse(json).package as string),
+    vaultFileChunks: vi.fn(
+      async () =>
+        new Map<string, string[]>(
+          [...releases.values()].map(json => [JSON.parse(json).package, []]),
+        ),
     ),
     vaultBlobPresent: vi.fn(async (h: string) => files.has(h)),
     blake3Hash: vi.fn(async (data: Uint8Array) => hash(data)),

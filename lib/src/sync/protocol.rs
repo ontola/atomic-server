@@ -104,6 +104,7 @@ pub mod tag {
 ///   client whose `HELLO` lists `commit-pace` (see [`encode_commit_ok_paced`])
 ///   and may refuse commits with `error_code::BUSY` when overloaded.
 /// - `envelope-refs`, `envelope-refs-snapshot64`: see [`CAP_ENVELOPE_REFS`].
+/// - `missing-blobs`: see [`CAP_MISSING_BLOBS`].
 pub const CAPABILITIES: &[&str] = &[
     "keepalive",
     "commit-ok-slim",
@@ -116,7 +117,13 @@ pub const CAPABILITIES: &[&str] = &[
     CAP_ENVELOPE_REFS,
     #[cfg(target_pointer_width = "64")]
     CAP_ENVELOPE_SNAPSHOT_REFS,
+    CAP_MISSING_BLOBS,
 ];
+
+/// Server capability: after the `SYNC_OK` that answers a `SYNC`, asks
+/// (`BLOB_REQUEST`) for bytes of files in that drive that it still lacks. So
+/// when it asks for nothing there, it found nothing missing.
+pub const CAP_MISSING_BLOBS: &str = "missing-blobs";
 
 /// Server capability: answers a hash-first `SYNC` probe (`probe: true`) with
 /// `SYNC_OK` or `SYNC_RESEND`.

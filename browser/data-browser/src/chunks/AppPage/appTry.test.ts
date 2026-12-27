@@ -117,7 +117,7 @@ describe('AppTry', () => {
         { table: 'Partijen', did: ['add'] },
         { table: 'Zetten', did: [] },
       ],
-      note: expect.stringContaining('the user has none of it'),
+      note: expect.stringContaining('there is nothing to clean up'),
     });
     expect(frames).toHaveLength(2);
   });

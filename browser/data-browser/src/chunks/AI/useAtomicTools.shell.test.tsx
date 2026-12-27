@@ -192,7 +192,7 @@ it('says that rows it adds while it makes an app are really there', async () => 
   const shell = vi.mocked(runShell);
   const real = shell.getMockImplementation()!;
   shell.mockImplementation(
-    async () => ({ ...JSON.parse(ran()), created }) as never,
+    async () => ({ ...JSON.parse(ran()), created, deletes: [] }) as never,
   );
   vi.spyOn(store, 'getClientDb').mockReturnValue({ sh: vi.fn() } as never);
   const run = (app?: string) =>
@@ -208,6 +208,34 @@ it('says that rows it adds while it makes an app are really there', async () => 
   shell.mockImplementation(real);
 });
 
+it('deletes nothing a script asks for when nobody can agree to it', async () => {
+  const store = await signedIn();
+  const row = new Resource('atomic:row');
+  row.applyHydratedValues([[core.properties.name, 'Training']]);
+  row.loading = false;
+  vi.spyOn(row, 'canWrite').mockResolvedValue([true, undefined]);
+  store.addResource(row);
+  const destroy = vi.spyOn(row, 'destroy');
+  const sh = async () =>
+    ran({ output: '{"toDelete":true}\n', deletes: ['atomic:row'] });
+  vi.spyOn(store, 'getClientDb').mockReturnValue({ sh } as never);
+  vi.spyOn(store, 'getResource').mockResolvedValue(row);
+  const tool = tools(store).write[TOOL_NAMES.SH];
+  const input = { script: 'destroy x', description: '' };
+
+  expect(await tool.execute(input, call)).toMatch(
+    /toDelete.*\nNothing was deleted: nobody is here/,
+  );
+
+  // Within run_code they wait until the code is done, for one question.
+  const context = { deletes: [] as string[] };
+  expect(
+    await tool.execute(input, { ...call, experimental_context: context }),
+  ).toContain('asked when your code is done');
+  expect(context.deletes).toEqual(['atomic:row']);
+  expect(destroy).not.toHaveBeenCalled();
+});
+
 it('describes the commands, and says what a script may not do', async () => {
   const store = await signedIn();
   vi.spyOn(store, 'getClientDb').mockReturnValue({ sh: vi.fn() } as never);
@@ -216,12 +244,13 @@ it('describes the commands, and says what a script may not do', async () => {
   for (const tool of [read[TOOL_NAMES.SH], write[TOOL_NAMES.SH]]) {
     expect(tool.description).toContain('query --class CLASS');
     expect(tool.description).toContain('pipe them into jq');
-    expect(tool.description).not.toMatch(/^ *(destroy|share) /m);
+    expect(tool.description).toMatch(/^ *destroy .*asked once/m);
+    expect(tool.description).not.toMatch(/^ *share /m);
   }
 
   expect(read[TOOL_NAMES.SH].description).toContain('only read');
   expect(write[TOOL_NAMES.SH].description).toContain(
-    'cannot delete, change the read, write or append grants',
+    'cannot change the read, write or append grants',
   );
   expect(write[TOOL_NAMES.SH].description).toContain('saved at once');
 });

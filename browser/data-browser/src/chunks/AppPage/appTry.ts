@@ -29,7 +29,7 @@ const MOST_MS = 120_000;
 /** Atomic's own windows, which a check closes at once. */
 const DISMISSED = ['menu', 'pickResource', 'pickFile'];
 const NOTE =
-  'Tell the user only what these steps showed, and what you did not try. `saved` was only in this check: the user has none of it. Test with try_app alone: rows you make elsewhere to test stay in their drive.';
+  'Tell the user only what these steps showed, and what you did not try. The rows in `saved` were only in this try and are gone: nothing went into the drive, so there is nothing to clean up. Test with try_app alone.';
 const NEXT =
   'Do not say it works yet. Is the app wrong? Fix it with `edits` in update_app and try again. Is only the label or text in your step wrong? Change the step. If you stop here, tell the user what does not work.';
 
@@ -169,6 +169,10 @@ export class AppTry extends CheckedFrame {
       where: /\(?(app:\d+:\d+)/.exec(stack ?? '')?.[1],
       certain: isCertain(message, this.host.limited()),
     });
+  }
+
+  protected refused(call: string, message: string): void {
+    this.taker.refused(call, message);
   }
 
   protected says(how: 'logged' | 'told the person', text: string): void {

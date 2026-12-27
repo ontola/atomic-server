@@ -19,7 +19,7 @@
 //! Both are checked per subject (the parent for a create). The server also
 //! bounds an Installation by its `writeScope`; an app made on this device has
 //! none, so only the two rights apply here. Outside its own data (the app's
-//! subtree) the app changes data only, never `write`, `read` or `parent`, and
+//! subtree) the app changes data only, never who may do what or where it is, and
 //! what the app itself may do only the person changes: the rule every app
 //! write path shares (`crate::app_rights`).
 //!

@@ -8,6 +8,8 @@ export interface TryStep {
   into?: string;
   /** What to type, for a model that says `"type": "text"` with it. */
   text?: string;
+  /** An option of a list. */
+  select?: string;
   key?: string;
   drag?: string;
   to?: string;
@@ -88,6 +90,7 @@ export class TrySteps {
     message: string,
     how: { where?: string; certain: boolean },
   ): void;
+  public refused(call: string, message: string): void;
   public logs(text: string): void;
   public tells(text: string): void;
   public dismisses(what: string): void;

@@ -464,7 +464,11 @@ pub(super) async fn handle_request(
     wire: WireScheme,
 ) -> HandleOutput {
     use protocol::tag;
-    let frames = match request {
+    let level_drive = match &request {
+        Request::Sync(sync) => Some(sync.drive.to_string()),
+        _ => None,
+    };
+    let mut frames = match request {
         Request::Invalid(name) => vec![protocol::encode_error(
             0,
             protocol::error_code::UNKNOWN,
@@ -688,83 +692,68 @@ pub(super) async fn handle_request(
             )],
         },
         Request::BlobResponse(resp) => {
-            // F4 (planning/unified-sync.md): a `BLOB_RESPONSE` with no
-            // matching `BLOB_REQUEST` we issued is unsolicited — reject
-            // it rather than storing arbitrary bytes with no admission
-            // check at all. A matching entry names the (already-
-            // admitted at request time) drive; re-check admission here
-            // too, since enrollment/quota state can change between the
-            // request and this response.
-            match store.take_pending_blob_request(&resp.hash) {
-                // Blobs are content-addressed: the bytes must hash to the
-                // key they are stored under, or any session that answers
-                // a pending request poisons what every later reader of
-                // that hash gets.
-                Some(_drive) if blake3::hash(&resp.bytes).as_bytes() != &resp.hash => {
+            use super::wanted_blobs::{blob_arrived, Arrived};
+            // F4 (planning/unified-sync.md): bytes nobody here asked for are
+            // refused, and so are those of a drive that is no longer admitted.
+            let refused = match blob_arrived(store, &resp.hash, &resp.bytes).await {
+                Arrived::Stored(requests) => return frames_only(requests),
+                Arrived::Known => return HandleOutput::default(),
+                Arrived::Corrupt => {
                     tracing::warn!(
                         "BLOB_RESPONSE: bytes do not hash to {}, dropped",
                         hex::encode(resp.hash)
                     );
-                    vec![]
+                    return HandleOutput::default();
                 }
-                Some(drive) if store.sync_policy().admit_drive_write(&drive) => {
-                    match store.put_blob(&resp.hash, &resp.bytes).await {
-                        Ok(()) => vec![],
-                        Err(error) => {
-                            tracing::warn!("BLOB_RESPONSE: storage failed: {error}");
-                            vec![protocol::encode_error(
-                                0,
-                                protocol::error_code::UNKNOWN,
-                                "Blob storage failed",
-                            )]
-                        }
-                    }
+                Arrived::Failed(error) => {
+                    tracing::warn!("BLOB_RESPONSE: storage failed: {error}");
+                    "Blob storage failed"
                 }
-                Some(drive) => {
+                Arrived::NotAdmitted(drive) => {
                     tracing::warn!(
-                        "BLOB_RESPONSE: drive {} not admitted by sync policy, dropping blob",
-                        drive
+                        "BLOB_RESPONSE: drive {drive} not admitted by sync policy, dropping blob"
                     );
-                    vec![protocol::encode_error(
-                        0,
-                        protocol::error_code::UNKNOWN,
-                        "Drive not admitted for sync",
-                    )]
+                    "Drive not admitted for sync"
                 }
-                None => {
+                Arrived::NotAsked => {
                     tracing::warn!(
                         "BLOB_RESPONSE: no matching pending BLOB_REQUEST, dropping blob"
                     );
-                    vec![protocol::encode_error(
-                        0,
-                        protocol::error_code::UNKNOWN,
-                        "Unsolicited blob response",
-                    )]
+                    "Unsolicited blob response"
                 }
-            }
+            };
+            vec![protocol::encode_error(
+                0,
+                protocol::error_code::UNKNOWN,
+                refused,
+            )]
         }
     };
+    if let Some(drive) = level_drive {
+        // The same history on both sides says nothing about the bytes of
+        // files. Asked after the `SYNC_OK`, like after that of a push.
+        if frames.last().and_then(|f| f.first()) == Some(&tag::SYNC_OK) {
+            let missing =
+                super::wanted_blobs::request_missing_files(store, &drive, Some(agent)).await;
+            frames.extend(missing);
+        }
+    }
+    frames_only(frames)
+}
+
+fn frames_only(frames: Vec<Vec<u8>>) -> HandleOutput {
     HandleOutput {
         frames,
         ..Default::default()
     }
 }
 
-/// If `resource` points at a blob this store does not hold, record which
-/// (already-admitted) drive the hash belongs to and return the BLOB_REQUEST
-/// frame to send. Recording the drive lets the BLOB_RESPONSE handler gate the
-/// write instead of accepting it unconditionally (planning/unified-sync.md F4).
-pub(crate) async fn missing_blob_request(
-    store: &Db,
-    resource: &crate::Resource,
-    admitted_drive: &str,
-) -> Option<Vec<u8>> {
-    let hash = resource.blob_hash()?;
-    if store.has_blob(&hash).await.unwrap_or(false) {
-        return None;
+/// Whether bytes of the File `subject` are not here.
+async fn lacks_file(store: &Db, subject: &str) -> bool {
+    match store.get_resource_shallow(&subject.into()) {
+        Ok(file) => super::wanted_blobs::lacks_bytes(store, &file).await,
+        Err(_) => false,
     }
-    store.note_pending_blob_request(hash, admitted_drive.to_owned());
-    Some(protocol::encode_blob_request(&hash))
 }
 
 /// `SUB <subject>`: parse, `check_read`, and tell the transport to register.
@@ -1288,17 +1277,9 @@ pub async fn collect_drive_subjects(
     // there are not here, so go by the drive each resource is stamped with.
     let origin = store.get_base_domain();
     if store.get_resource_shallow(&drive_subject).is_err() {
-        for value in parent_index_spellings(&drive_str, origin.as_deref()) {
-            if let Ok(stamped) = store
-                .query(&reference_query(crate::urls::DRIVE_PROP, value))
-                .await
-            {
-                for subject in stamped.subjects {
-                    let subject = store.normalize_subject(&subject).pure_id();
-                    if result.insert(subject.clone()) {
-                        queue.push(subject);
-                    }
-                }
+        for subject in subjects_stamped_with(store, &drive_subject).await {
+            if result.insert(subject.clone()) {
+                queue.push(subject);
             }
         }
     }
@@ -1328,6 +1309,44 @@ pub async fn collect_drive_subjects(
     }
 
     result
+}
+
+/// Every resource (`pure_id`) that names this drive as its drive, wherever its
+/// parents lead.
+pub(crate) async fn subjects_stamped_with(
+    store: &Db,
+    drive_subject: &crate::Subject,
+) -> Vec<String> {
+    let drive = store.normalize_subject(drive_subject).pure_id();
+    let mut found = Vec::new();
+    for value in parent_index_spellings(&drive, store.get_base_domain().as_deref()) {
+        let query = reference_query(crate::urls::DRIVE_PROP, value);
+        if let Ok(stamped) = store.query(&query).await {
+            let subjects = stamped.subjects.iter();
+            found.extend(subjects.map(|subject| store.normalize_subject(subject).pure_id()));
+        }
+    }
+    found
+}
+
+/// Whether the parents of a stored resource lead to no drive at all: they end
+/// at one without a parent, or at one that is not here.
+pub(crate) fn is_outside_every_drive(store: &Db, subject: &str) -> bool {
+    let mut key = subject.to_string();
+    for _ in 0..crate::hierarchy::MAX_PARENT_DEPTH {
+        let Ok(step) = store.get_resource_shallow(&key.as_str().into()) else {
+            return true;
+        };
+        let own_drive = pure_value(store, &step, crate::urls::DRIVE_PROP);
+        if is_drive(&step) || own_drive.as_ref() == Some(&key) {
+            return false;
+        }
+        match pure_value(store, &step, crate::urls::PARENT) {
+            Some(parent) => key = parent,
+            None => return true,
+        }
+    }
+    true
 }
 
 /// How far up the `parent` chain [`drive_owner_chain`] looks.
@@ -1571,13 +1590,13 @@ pub async fn drive_items_for(
 }
 
 /// One subject a drive walk found, with what a reconcile reads of it:
-/// whether `agent` may read it and the blob it points at. Kept with the probe's
+/// whether `agent` may read it and whether it points at a blob. Kept with the probe's
 /// cache entry so the full `SYNC` that follows a probe miss need not walk again.
 pub struct WalkedSubject {
     subject: String,
     vv: std::collections::HashMap<String, i32>,
     readable: bool,
-    blob: Option<[u8; 32]>,
+    blob: bool,
 }
 
 // A probe fills in access and blob metadata immediately. A reconcile
@@ -1588,7 +1607,7 @@ fn drive_rows(store: &Db, subjects: &std::collections::HashSet<String>) -> Vec<W
             subject,
             vv,
             readable: false,
-            blob: None,
+            blob: false,
         })
         .collect();
     rows.sort_unstable_by(|a, b| a.subject.cmp(&b.subject));
@@ -1653,7 +1672,7 @@ async fn fill_access(
                 stamps.insert(crate::Subject::from(stamp.to_string()).pure_id());
             }
             row.readable = may_sync(store, &r, agent, root_readable, &rights).await;
-            row.blob = r.blob_hash();
+            row.blob = r.blob_hash().is_some();
         }
     }
     stamps
@@ -2112,7 +2131,7 @@ pub async fn handle_sync_vv_reconcile(
             {
                 continue;
             }
-            (r.blob_hash(), Some(r))
+            (r.blob_hash().is_some(), Some(r))
         };
 
         let Some(client_vv) = client_vv else {
@@ -2141,12 +2160,7 @@ pub async fn handle_sync_vv_reconcile(
 
         // Metadata can arrive before the blob. Check storage only if we
         // aren't already asking the client for this subject.
-        if ahead(&client_vv, &row.vv)
-            || match blob {
-                Some(hash) => !store.has_blob(&hash).await.unwrap_or(false),
-                None => false,
-            }
-        {
+        if ahead(&client_vv, &row.vv) || (blob && lacks_file(store, subject).await) {
             request(subject, row.vv.clone());
         }
     }
@@ -2829,7 +2843,7 @@ pub async fn import_sync_push(
     // Skipped without a line of their own; counted in the one at the end.
     let (mut skipped_deleted, mut skipped_signed) = (0, 0);
     let (mut skipped_unusable, mut skipped_other_drive) = (0, 0);
-    let mut blob_requests = Vec::new();
+    let mut files = BTreeSet::new();
     let mut existing_resources = HashMap::new();
     let mut staged: Vec<(crate::Resource, Option<Vec<u8>>)> = Vec::new();
     let mut staged_by_subject: HashMap<&str, usize> = HashMap::new();
@@ -2896,7 +2910,7 @@ pub async fn import_sync_push(
 
             // Before anything of it is kept.
             if let Err(e) = store
-                .refuse_app_state(for_agent, existing_resource, None)
+                .refuse_app_state(for_agent, existing_resource, None, None)
                 .await
             {
                 tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
@@ -3007,20 +3021,20 @@ pub async fn import_sync_push(
                 }
             }
 
+            // Entries staged by this frame count as stored.
+            let staged_parent = |key: &str| {
+                staged_by_subject.get(normalize(key).as_str()).map(|index| {
+                    staged[*index]
+                        .0
+                        .get(crate::urls::PARENT)
+                        .ok()
+                        .map(|v| v.to_string())
+                })
+            };
             // Parent chains are finite and bounded, also for state that
-            // arrives without a commit. Entries staged by this frame count as
-            // stored.
+            // arrives without a commit.
             if new_resource || reparented {
                 if let Ok(parent_val) = resource.get(crate::urls::PARENT) {
-                    let staged_parent = |key: &str| {
-                        staged_by_subject.get(normalize(key).as_str()).map(|index| {
-                            staged[*index]
-                                .0
-                                .get(crate::urls::PARENT)
-                                .ok()
-                                .map(|v| v.to_string())
-                        })
-                    };
                     if let Err(e) = crate::hierarchy::check_parent_chain(
                         store,
                         resource.get_subject(),
@@ -3051,7 +3065,12 @@ pub async fn import_sync_push(
             }
 
             if let Err(e) = store
-                .refuse_app_state(for_agent, existing_resource, Some(&resource))
+                .refuse_app_state(
+                    for_agent,
+                    existing_resource,
+                    Some(&resource),
+                    Some(&staged_parent),
+                )
                 .await
             {
                 tracing::warn!("import_sync_push: {} skipped: {e}", entry.subject);
@@ -3060,8 +3079,8 @@ pub async fn import_sync_push(
 
             // All scope checks have passed. Inspect the resource before moving
             // it into the batch: cloning it would round-trip its Loro document.
-            if let Some(request) = missing_blob_request(store, &resource, &push.drive).await {
-                blob_requests.push(request);
+            if resource.blob_hash().is_some() {
+                files.insert(snapshot_key);
             }
             let row = (resource, Some(snapshot));
             if let Some(index) = staged_by_subject.get(snapshot_key).copied() {
@@ -3099,6 +3118,14 @@ pub async fn import_sync_push(
     drop(_subject_guards);
     store.finish_replicated_resources(post_commit).await;
     let _ = super::ws_apply::forget_found(store, &push.drive);
+
+    let mut blob_requests = Vec::new();
+    for file in files {
+        if let Ok(file) = store.get_resource_shallow(&file.into()) {
+            blob_requests
+                .extend(super::wanted_blobs::request_file(store, &file, &push.drive).await);
+        }
+    }
 
     // Envelopes ride with the entries they sign. Only a subject imported
     // above may receive one (same admission as its entry), and each is

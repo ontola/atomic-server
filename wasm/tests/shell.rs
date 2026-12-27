@@ -222,13 +222,16 @@ async fn a_script_stays_inside_the_agents_rights() {
     );
     assert_eq!(ran["commits"].as_array().unwrap().len(), 0);
 
-    // Deleting asks the person, so it is not a script's to do.
-    let ran = sh(&w, &w.owner, true, &format!("destroy {folder}")).await;
+    // Deleting asks the person, so it is handed back and nothing is gone.
+    let script = format!("destroy {folder}; cat {folder} | jq -r .name");
+    let ran = sh(&w, &w.owner, true, &script).await;
+    assert_eq!(ran["exitCode"], 0, "{ran}");
+    assert_eq!(ran["deletes"], serde_json::json!([folder]), "{ran}");
+    assert_eq!(ran["commits"].as_array().unwrap().len(), 0, "{ran}");
+    assert!(ran["output"].as_str().unwrap().contains("Private"), "{ran}");
+    let ran = sh(&w, &w.owner, false, &format!("destroy {folder}")).await;
     assert_ne!(ran["exitCode"], 0, "{ran}");
-    assert!(
-        ran["stderr"].as_str().unwrap().contains("cannot delete"),
-        "{ran}"
-    );
+    assert!(ran["deletes"].as_array().unwrap().is_empty(), "{ran}");
 
     // Who has access is not a script's to change.
     let ran = sh(

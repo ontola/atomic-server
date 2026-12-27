@@ -291,6 +291,7 @@ describe('writing as the app', () => {
       for (const property of [
         core.properties.write,
         core.properties.read,
+        'https://atomicdata.dev/properties/append',
         core.properties.parent,
       ])
         await expect(

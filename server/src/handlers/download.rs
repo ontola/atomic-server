@@ -178,9 +178,18 @@ async fn reconstruct_file_bytes(
                 let hash_hex = subject
                     .blob_hash_hex()
                     .ok_or_else(|| format!("Invalid chunk reference: {did}"))?;
-                let bytes = blob_by_hash_hex(hash_hex, appstate)
-                    .await?
-                    .ok_or_else(|| format!("Chunk blob not found: {hash_hex}"))?;
+                let Some(bytes) = blob_by_hash_hex(hash_hex, appstate).await? else {
+                    // A backup can bring such a file back as one blob.
+                    if let Some(whole) = resource.blob_hash() {
+                        if let Some(bytes) = appstate.store.get_blob(&whole).await? {
+                            return Ok(bytes);
+                        }
+                    }
+                    return Err(atomic_lib::errors::AtomicError::not_found(
+                        "This server does not have all of this file yet.".to_string(),
+                    )
+                    .into());
+                };
                 out.extend_from_slice(&bytes);
             }
 
@@ -202,11 +211,9 @@ async fn reconstruct_file_bytes(
         .into());
     }
 
-    appstate
-        .store
-        .get_blob(&hash_bytes)
-        .await?
-        .ok_or_else(|| format!("Blob not found: {}", internal_id).into())
+    appstate.store.get_blob(&hash_bytes).await?.ok_or_else(|| {
+        atomic_lib::errors::AtomicError::not_found(format!("Blob not found: {internal_id}")).into()
+    })
 }
 
 /// Every File resource whose whole-file `internalId` is this hash. Lets the

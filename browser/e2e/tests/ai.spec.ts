@@ -1,10 +1,13 @@
 import { isAtomicIdentifier } from '@tomic/lib';
+import type { Page } from '@playwright/test';
 import { test, expect } from './fixtures';
 import {
   before,
+  currentDriveTitle,
   editTitle,
   getCurrentSubject,
   newResource,
+  openSubject,
   waitForSynced,
   reloadReconnected,
 } from './test-utils';
@@ -20,6 +23,7 @@ import {
   setupAIToolCallMocks,
   setupScriptedToolCallMocks,
 } from './ai-mock';
+import { expectCodeFrame } from './ollama-mock';
 
 const MOCK_RESPONSE = 'This is a mock AI response.';
 
@@ -454,6 +458,180 @@ ls | jq -r .name | grep -c "Shell Plans"`;
       error: undefined,
       description: 'Made by a script',
     });
+  });
+});
+
+/** What Qwen wrote to clean up a row that never existed: every row goes. */
+const DESTROY_ALL = (table: string) =>
+  `for s in $(ls ${table} | jq -r '."@id"'); do destroy "$s"; done 2>/dev/null`;
+
+test.describe('AI deletes', () => {
+  let results: { toolResults: string[] };
+  let table = '';
+
+  const tries = async (page: Page, script: () => string, reply: string) => {
+    results = await setupScriptedToolCallMocks(
+      page,
+      [
+        {
+          tool: 'sh',
+          args: () => ({ script: script(), description: 'Cleaning up' }),
+        },
+      ],
+      reply,
+    );
+  };
+
+  /** A table with seven rows, which the person made. */
+  const makeTrainings = (page: Page) =>
+    page.evaluate(async () => {
+      const { store } = window;
+      const p = (name: string) => `https://atomicdata.dev/properties/${name}`;
+      const drive = store.getDrive()!;
+
+      const make = async (
+        parent: string,
+        isA: string,
+        propVals: Record<string, string>,
+      ) => {
+        const made = await store.newResource({ parent, isA, propVals });
+        await made.save();
+
+        return made.subject;
+      };
+
+      const rowClass = await make(
+        drive,
+        'https://atomicdata.dev/classes/Class',
+        {
+          [p('shortname')]: 'training',
+          [p('description')]: 'One training',
+        },
+      );
+      const made = await make(drive, 'https://atomicdata.dev/classes/Table', {
+        [p('name')]: 'Trainingen',
+        [p('classtype')]: rowClass,
+      });
+      for (let i = 1; i <= 7; i++)
+        await make(made, rowClass, { [p('name')]: `Training ${i}` });
+
+      return made;
+    });
+
+  const rowsOf = (page: Page) =>
+    page.evaluate(
+      subject =>
+        [...window.store.resources.values()].filter(
+          each =>
+            each.get('https://atomicdata.dev/properties/parent') === subject &&
+            each.title.startsWith('Training '),
+        ).length,
+      table,
+    );
+
+  for (const hosted of [false, true])
+    test(`asks once about all rows of a loop, on ${hosted ? 'a hosted drive' : 'a drive no server hosts'}`, async ({
+      page,
+    }) => {
+      await tries(page, () => DESTROY_ALL(table), 'So I left them.');
+      await enableAIForTesting(page);
+      await before({ page });
+
+      if (!hosted) {
+        const drive = await page.evaluate(async () => {
+          const made = await window.store.createDrive('Zonder server', {
+            personal: false,
+            unhosted: true,
+          });
+
+          return made.subject;
+        });
+        await openSubject(page, drive);
+        await page
+          .getByRole('button', { name: 'Set as current drive' })
+          .click();
+        await expect(currentDriveTitle(page)).toHaveText('Zonder server');
+      }
+
+      table = await makeTrainings(page);
+      if (hosted) await waitForSynced(page);
+      const chat = page.getByTestId('ai-sidebar');
+      const question = page.getByTestId('delete-question');
+      const dialog = page.getByRole('dialog').filter({ has: question });
+
+      await sendChatMessage(page, 'Clean up your test row');
+      await expect(
+        dialog.getByRole('heading', { name: 'Move 7 items to the Trash?' }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(question.getByRole('listitem')).toHaveCount(6);
+      await expect(question).toContainText('Training 1');
+      await expect(question).toContainText('and 2 more');
+      expect(await rowsOf(page)).toBe(7);
+
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(chat.getByText('So I left them.')).toBeVisible();
+      await expect(question).toHaveCount(0);
+      expect(results.toolResults.at(-1)).toContain(
+        'the user was asked and said no. 7 resources are still there',
+      );
+      expect(await rowsOf(page)).toBe(7);
+
+      // Asked for it now: one question about the table, with what is in it.
+      await tries(page, () => `destroy ${table}`, 'It is in the Trash.');
+      await sendChatMessage(page, 'Delete the whole table');
+      await expect(
+        dialog.getByRole('heading', { name: 'Move "Trainingen" to the' }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(question).toContainText('7 rows in it');
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+      await expect(chat.getByText('It is in the Trash.')).toBeVisible();
+
+      await tries(page, () => DESTROY_ALL(table), 'They are gone.');
+      await sendChatMessage(page, 'Delete all trainings');
+      await dialog.getByRole('button', { name: 'Move to Trash' }).click();
+      await expect(chat.getByText('They are gone.')).toBeVisible();
+      expect(results.toolResults.at(-1)).toContain(
+        'The user agreed. 7 resources are now in the Trash',
+      );
+      expect(await rowsOf(page)).toBe(0);
+    });
+
+  test('takes away what it made itself without a question', async ({
+    page,
+    browserDiagnostics,
+  }) => {
+    expectCodeFrame(browserDiagnostics);
+    results = await setupScriptedToolCallMocks(
+      page,
+      [
+        {
+          tool: 'sh',
+          args: {
+            script: 'create --class folder name="Kladblok" | jq -r \'."@id"\'',
+            description: 'Making a folder',
+          },
+        },
+        {
+          tool: 'run_code',
+          args: ([made]: string[]) => ({
+            code: `return await tools.sh({ script: 'destroy ${made.trim().split('\n')[0]}', description: 'Removing it' });`,
+          }),
+        },
+      ],
+      'Made and removed.',
+    );
+    await enableAIForTesting(page);
+    await before({ page });
+    await sendChatMessage(page, 'Try to make a folder');
+    await expect(
+      page.getByTestId('ai-sidebar').getByText('Made and removed.'),
+    ).toBeVisible({ timeout: 30_000 });
+    expect(results.toolResults.at(-1)).toContain(
+      'You made this in this conversation, so the user was not asked. 1 resource is now in the Trash',
+    );
+    await expect(page.getByTestId('sidebar').getByText('Kladblok')).toHaveCount(
+      0,
+    );
   });
 });
 

@@ -136,8 +136,11 @@ function database(files = 0) {
 
       return outcome;
     }),
-    vaultFileHashes: vi.fn(async () =>
-      Array.from({ length: files }, (_, n) => hashOf(n)),
+    vaultFileChunks: vi.fn(
+      async () =>
+        new Map<string, string[]>(
+          Array.from({ length: files }, (_, n) => [hashOf(n), []]),
+        ),
     ),
     vaultBlobPresent: vi.fn(async (hash: string) => present.has(hash)),
     vaultBlobRestore: vi.fn(

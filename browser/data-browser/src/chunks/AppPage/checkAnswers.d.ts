@@ -19,6 +19,10 @@ export interface CheckedApp {
   app: string;
   /** The language the person has Atomic in. */
   locale?: string;
+  /** What a form calls the columns that everybody has, in that language. */
+  labels?: Record<string, string>;
+  /** And its buttons. */
+  buttons?: { save: string; cancel: string };
   /** What `getData()` answers. */
   data?: {
     table: string;

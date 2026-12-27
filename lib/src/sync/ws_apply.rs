@@ -752,11 +752,11 @@ impl ResolvedUpdate {
         // What waits for its base is not in the resource yet.
         if self.pending.is_some() {
             store
-                .refuse_app_state(agent, existing.as_ref(), None)
+                .refuse_app_state(agent, existing.as_ref(), None, None)
                 .await?;
         }
         store
-            .refuse_app_state(agent, existing.as_ref(), Some(&self.resource))
+            .refuse_app_state(agent, existing.as_ref(), Some(&self.resource), None)
             .await?;
         let id = subject.pure_id();
         super::engine::check_pushed_identity(&id, &self.resource, existing.as_ref())?;

@@ -31,8 +31,8 @@ owner decided: it may, after one question per table, and it can be taken back.
   unhosted drive the agent in `write` is the one of `appIdentityOf`, found
   through the app's own `read` and `write`.
 - **What an app or Installation may do is changed only by a person**, wherever
-  the app runs and whichever way the write comes: its `read`, `write` and
-  `parent`, `grants`, the read, write and call scopes, `installationStatus`,
+  the app runs and whichever way the write comes: its `read`, `write`,
+  `append` and `parent`, `grants`, the read, write and call scopes, `installationStatus`,
   the release and agent it is bound to, its catalog entry, version and download
   (`INSTALLATION_PROPERTIES`, `ORIGIN_SHORTNAMES`). Taking one away counts too,
   and so does deleting or moving the Installation, and deleting, moving or
@@ -60,8 +60,55 @@ owner decided: it may, after one question per table, and it can be taken back.
     not here (the walk of `hierarchy::check_rights`). That goes for the other
     apps in the drive too, also in a folder: deleting, moving or changing the
     rights of what one is in is for a person. An app cleans up its own data,
-    whatever is in it, but not an Installation itself. An invite signed by an
-    app's agent follows the same rule (`Db::refuse_app_invite`).
+    whatever is in it, but not an Installation itself.
+  - Who may do what outside an app's own data (`read`, `write`, `append`) is
+    held to in the same two places, for a commit and for state
+    (`Db::refuse_outside_own_data`). Its own data is the same as for the hosts:
+    what is below it, for an Installation also what its `writeScope` lists. The
+    agent's own resource is its own too: it is public and only that agent signs
+    it.
+    - With `full-drive-access` its own data is the whole drive, so such an
+      Installation may share anything in it.
+    - An app does not move something from outside its own data to below itself:
+      that would make it the app's own. A move between two places outside it is
+      allowed on a commit, and so are moves of its own data. Something new in
+      its own data is no move. The hosts that write as an app are stricter: they
+      refuse every move outside its own data.
+    - The Notion sync gives a page the place it has in Notion: under the account
+      in the service's Platform, which is in the root of the drive. It makes
+      nothing in the Installation. Only when a person puts synced data in the
+      Installation can something else have to go there; the hosts refuse that
+      already, and the sync says which page could not be saved.
+    - Something new gets no rights from an app outside its own data. That
+      `write` names the agent that made it is what every node adds by itself,
+      so that is no change.
+    - Where a parent is not here it is not known whose data it is, so rights
+      and a move to or from there are refused until it is (`MISSING_PARENT`);
+      other changes are not. A move that leads to the same missing parent on
+      both sides stays on its side, and is not refused. Something new is refused
+      without its parent anyway, for everyone, with the same code.
+    - An outbox tries `MISSING_PARENT` eight times, in about a minute and a half,
+      and then parks it. When a sync of the drive has finished it tries once
+      more, until the next edit (`Outbox::retry_missing_parent`,
+      `rearmParentBlocked` in the browser). `UNAUTHORIZED_WRITE` waits for an
+      edit or another server. State that is refused comes again with the next
+      reconcile.
+    - In one push, parents that come along count as being here. When a parent
+      comes in a later one, its child with rights waits for the next reconcile.
+    - Two nodes can differ until a person's device or server syncs with both.
+      A node takes an older commit it already applied as before, but not one
+      that is new there, and state that an app's agent brings is refused as a
+      whole when it changes rights outside its own data, whoever changed them
+      first. State that a person or a server brings has it, and is not judged
+      by who signed its parts. That is how it was for what is installed and
+      what holds an app; it now goes for every page. When an app's agent is the
+      only one that syncs with a node, the difference stays.
+    - State that waits for its base is judged for what is installed and what
+      holds an app only: what it changes is not known yet.
+    - A person's commit, and one of an app that changes none of the three and
+      moves nothing, costs no extra read.
+  - An invite signed by an app's agent is only for that app's own data
+    (`Db::refuse_app_invite`), when it is shown and when it is accepted.
   - What that costs: the other apps are looked up only when an app's agent
     deletes or moves something outside its own data, or changes its rights. Then
     each app this node knows in the drive is read once, and each folder they are
@@ -107,8 +154,9 @@ owner decided: it may, after one question per table, and it can be taken back.
 
 Adding, changing and deleting what is under the table. `app_rights.rs` and
 `hostStore.ts` refuse the rest: the table itself, its views other than the app's
-own tab, its columns (they are elsewhere in the drive), and `read`, `write` and
-`parent` of anything outside the app, so a row cannot be moved or shared.
+own tab, its columns (they are elsewhere in the drive), and `read`, `write`,
+`append` and `parent` (`RIGHTS_PROPERTIES`) of anything outside the app, so a row
+cannot be moved or shared and only a person changes who may add things.
 
 What remains: a row's class can be changed, things other than rows can be put
 under the table, and an app that runs on a server can use the right while it is
@@ -135,6 +183,11 @@ someone else.
 
 ## Open
 
+- Moves between two places outside an app's own data. The hosts that write as an
+  app refuse them; a commit may do it. The Notion sync moves rows and pages
+  (`applyPage` in the Syncables app of atomic-plugins) under a service that is in
+  the drive and not in the Installation. First decide whether the data of a
+  service counts as the Installation's own; then the rule can be the same.
 - An unhosted drive that gets a server: the app gets a new key there, so it asks
   once more. The old agent stays in `write` and has no key.
 - Whether apps from the catalog, and apps by a person's own connected agent,

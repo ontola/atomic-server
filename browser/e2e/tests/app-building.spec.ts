@@ -121,6 +121,22 @@ export async function view({ root }) {
   draw();
   root.append(line, field, button);
 }`;
+/** A drawing board in a column as high as the window: its box is the one part
+ *  that can shrink. As a local model made it. */
+const CUT_OFF = `export async function view({ root }) {
+  root.innerHTML = '<style>.tb{display:flex;flex-direction:column;gap:14px;height:100%;box-sizing:border-box;overflow:auto}.tb .board{overflow:hidden}.tb canvas{display:block;width:100%;height:auto}</style><div class="tb"><div style="padding:60px">Titel</div><div class="board"><canvas width="1000" height="700"></canvas></div><div style="padding:140px">Kleuren</div></div>';
+}`;
+/** The same, whole. It draws over its own style, takes a column for an object,
+ *  and asks for more rows at once than the host gives. */
+const HABITS = `export async function view({ root, store }) {
+  const { table, columns } = await store.getData();
+  const notatie = columns.Notatie && columns.Notatie.property;
+  let count = 'geen';
+  try { count = (await store.query({ property: 'https://atomicdata.dev/properties/parent', value: table, pageSize: 200 })).length; } catch {}
+  root.innerHTML = '<style>.pc{color:rgb(1, 2, 3)}.tb{display:flex;flex-direction:column;height:100%;overflow:auto}.board{overflow:hidden;flex-shrink:0}canvas{display:block;width:100%}</style>';
+  root.innerHTML = '<div class="tb"><p class="pc"></p><div class="board"><canvas width="1000" height="700"></canvas></div></div>';
+  root.querySelector('.pc').textContent = count + ' rijen, kolom ' + (notatie === columns.Notatie);
+}`;
 /** Two buttons made in HTML, of which only the second does something, and a
  *  style for a class that nothing gets. */
 const INLINE = `export async function view({ root }) {
@@ -491,7 +507,9 @@ test.describe('an app the assistant builds', () => {
       () => ({ calls: CREATE }),
       // The option as the assistant was given it: a short ref.
       results => {
-        const option = /"½-½":\s*"(#[^"]+)"/.exec(results.join())![1];
+        const option = /"title":\s*"½-½",\s*"subject":\s*"(#[^"]+)"/.exec(
+          results.join(),
+        )![1];
 
         return update(
           SAVES.replace(
@@ -625,7 +643,7 @@ test.describe('an app the assistant builds', () => {
         notSeen: expect.stringContaining(
           'changing or deleting a row of "Zetten"',
         ),
-        note: expect.stringContaining('the user has none of it'),
+        note: expect.stringContaining('there is nothing to clean up'),
       });
 
       await model.next();
@@ -667,6 +685,61 @@ test.describe('an app the assistant builds', () => {
       const names = await namesIn(page, app);
       expect(names).toContain('Zetten');
       expect(rows[names.indexOf('Zetten')]).toEqual([]);
+    } finally {
+      model.close();
+    }
+  });
+
+  test('hears that a drawing board is cut off, and keeps a style it draws over', async ({
+    page,
+  }) => {
+    const model = await fakeOllama([
+      () => ({ calls: CREATE }),
+      update(CUT_OFF),
+      update(HABITS),
+      () => ({ text: 'Klaar.' }),
+    ]);
+
+    try {
+      await useModel(page, model.url);
+      await openUnhostedDrive(page);
+      await sendChatMessage(page, 'Maak een tekenbord');
+      await model.next();
+      await model.next();
+
+      const answer = async (request: number) => {
+        await expect
+          .poll(() => model.requests.length, { timeout: 40_000 })
+          .toBe(request + 1);
+
+        return model.requests[request].messages.map(m => m.content);
+      };
+
+      const made = await answer(1);
+      expect(
+        JSON.parse(made.find(each => each.includes('"rowClass"'))!).columns,
+      ).toEqual({
+        name: 'https://atomicdata.dev/properties/name',
+        Notatie: expect.any(String),
+      });
+      expect(JSON.parse((await answer(2)).at(-1)!)).toMatchObject({
+        ran: 'failed',
+        error: expect.stringMatching(
+          /^Of the canvas, \d+ px high, only \d+ px can be seen in a window of 600 px.*Give "\.board" `flex-shrink: 0`/,
+        ),
+      });
+
+      await model.next();
+      expect(JSON.parse((await answer(3)).at(-1)!)).toMatchObject({
+        ran: 'ok',
+      });
+      await model.next();
+      const line = page
+        .locator('main')
+        .frameLocator('iframe')
+        .getByText('0 rijen, kolom true');
+      await expect(line).toBeVisible({ timeout: 20_000 });
+      await expect(line).toHaveCSS('color', 'rgb(1, 2, 3)');
     } finally {
       model.close();
     }

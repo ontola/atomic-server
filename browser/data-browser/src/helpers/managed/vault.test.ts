@@ -2181,7 +2181,7 @@ describe('compacting the backup', () => {
     for (const discard of [false, true]) {
       const db = {
         ...dbWith('checkpoint'),
-        vaultFileHashes: vi.fn(async () => []),
+        vaultFileChunks: vi.fn(async () => new Map()),
         vaultBlobOpen: vi.fn(),
         vaultBlobChunk: vi.fn(),
         vaultBlobClose: vi.fn(async () => {}),

@@ -1613,7 +1613,9 @@ async fn park_live_update(
         return Ok(false);
     }
     let stored = store.get_resource(&parked.key.as_str().into()).await.ok();
-    store.refuse_app_state(agent, stored.as_ref(), None).await?;
+    store
+        .refuse_app_state(agent, stored.as_ref(), None, None)
+        .await?;
     super::ws_apply::park_resolved(store, parked)?;
     Ok(true)
 }
@@ -2281,7 +2283,7 @@ fn register_live_peer(
                                         store.get_base_domain().as_deref(),
                                     );
                                     if let Ok(resource) = store.get_resource(&subject).await {
-                                        if let Some(frame) = super::engine::missing_blob_request(
+                                        for frame in super::wanted_blobs::request_file(
                                             &store,
                                             &resource,
                                             &admitted_drive,
@@ -3302,6 +3304,13 @@ async fn dial_and_sync(
         add_own_device(store, &remote_key, peer_display_name.as_deref());
     }
     let took_all = not_taken.is_empty();
+    if acked_in_sync && !refused_push {
+        // Level, so the peer holds every File of the drive. It may have bytes
+        // that did not arrive here in an earlier sync.
+        for request in super::wanted_blobs::request_missing_files(store, drive, None).await {
+            write_frame(&mut send, &request).await.map_err(io_err)?;
+        }
+    }
     // Told before the link goes live, which can add to it, and whatever becomes
     // of our own push.
     let progress = if took_all {
@@ -3351,7 +3360,12 @@ async fn dial_and_sync(
 
     REFUSED_DRIVES.record_success(&refusal_key);
     if let Some(progress) = progress {
-        progress.done();
+        if store.waits_for_blobs_since(drive).is_some() {
+            // The resources are here, but files are still on their way.
+            tokio::spawn(done_after_files(store.clone(), drive.to_string(), progress));
+        } else {
+            progress.done();
+        }
         super::first_transfer::completed(store, drive, &remote_key, !drive_not_at_peer)?;
         if let Ok(home) = store.private_drive_subject() {
             if same_drive(store, &home, drive) {
@@ -3404,6 +3418,17 @@ async fn dial_and_sync(
         remember_synced_drive(store, &agent.subject, drive);
     }
 
+    // The link's own worker may have stopped by now. Not awaited: the peer
+    // answers each edit on this link.
+    if super::outbox::retry_after_sync(store, drive).await > 0 {
+        let (store, peer) = (store.clone(), remote_key.clone());
+        tokio::spawn(async move {
+            if let Err(e) = drain_outbox_to_live_peer(&store, &peer).await {
+                tracing::warn!("[sync] edits could not be sent again: {e}");
+            }
+        });
+    }
+
     Ok(PeerSyncOutcome {
         count: total_imported,
         pushed: total_pushed,
@@ -3412,6 +3437,24 @@ async fn dial_and_sync(
         probe_hit: acked_in_sync && probed && !full_sync_sent,
         peer_name: peer_display_name,
     })
+}
+
+/// How long the bytes of files may stay away before the other side is taken not
+/// to have them.
+const FILES_IDLE: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Ends `progress` once the bytes of files that were asked for are here. The
+/// other side may lack them as well, so it does not wait for them forever.
+async fn done_after_files(store: Db, drive: String, progress: drive_sync::Run) {
+    while let Some(since) = store.waits_for_blobs_since(&drive) {
+        if since.elapsed() > FILES_IDLE {
+            tracing::warn!("[sync] some files of {drive} did not arrive; asking again next sync");
+            break;
+        }
+        progress.moving();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    progress.done();
 }
 
 /// Makes `drive` the active one after `agent` synced it. Not when someone else is

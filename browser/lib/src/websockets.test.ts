@@ -31,6 +31,8 @@ import type { Commit } from './commit.js';
 import type { ClientDbWorker } from './client-db.js';
 import type { DriveSyncSession } from './store.js';
 import { serializeDeterministically } from './commit.js';
+import { blake3 } from '@noble/hashes/blake3.js';
+import { bytesToHex } from './value.js';
 
 /**
  * Frame-level tests for the client side of the COMMIT round trip and the
@@ -2705,6 +2707,52 @@ describe('WSClient.fetchBlobs', () => {
     expect(putBlob).not.toHaveBeenCalled();
     socket.receive(encodeBlobResponse(hash, new Uint8Array([1, 2])));
     await vi.waitFor(() => expect(putBlob).toHaveBeenCalledOnce());
+  });
+
+  it('fetches the chunks of a File it receives, and looks once', async ({
+    expect,
+  }) => {
+    const { client, socket, store } = await connectedClient();
+    const parts = [1, 2].map(n => new Uint8Array([n]));
+    const hashes = parts.map(part => blake3(part));
+    const stored = new Map<string, Uint8Array>();
+    const getBlob = vi.fn(
+      async (hash: Uint8Array) => stored.get(bytesToHex(hash)) ?? null,
+    );
+    vi.spyOn(store, 'getClientDb').mockReturnValue({
+      getBlob,
+      blake3Hash: async (bytes: Uint8Array) => blake3(bytes),
+      putBlob: async (hash: Uint8Array, bytes: Uint8Array) => {
+        stored.set(bytesToHex(hash), bytes);
+      },
+    } as unknown as ClientDbWorker);
+    const values: Record<string, unknown> = {
+      'https://atomicdata.dev/properties/blob': `atomic:blob:${'0a'.repeat(32)}`,
+      'https://atomicdata.dev/properties/chunks': hashes.map(
+        hash => `atomic:blob:${bytesToHex(hash)}`,
+      ),
+    };
+    const file = { get: (property: string) => values[property] };
+    const check = () =>
+      (
+        client as unknown as {
+          checkForMissingBlobs(file: unknown): Promise<void>;
+        }
+      ).checkForMissingBlobs(file);
+
+    const done = check();
+    await vi.waitFor(() =>
+      expect(framesWithTag(socket, Tag.BLOB_REQUEST)).toHaveLength(2),
+    );
+    hashes.forEach((hash, i) =>
+      socket.receive(encodeBlobResponse(hash, parts[i])),
+    );
+    await done;
+    expect([...stored.keys()]).toEqual(hashes.map(bytesToHex));
+
+    getBlob.mockClear();
+    await check();
+    expect(getBlob).not.toHaveBeenCalled();
   });
 
   it('gives up on a blob the server does not send', async ({ expect }) => {

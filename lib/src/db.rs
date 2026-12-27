@@ -8,6 +8,7 @@ pub mod app_agent;
 pub mod app_errors;
 pub mod blob_backend;
 pub mod blob_gc;
+mod blob_refs;
 pub mod bring_along;
 mod canonical_scheme;
 mod chat_migration;
@@ -467,8 +468,6 @@ impl DriveFilters {
 #[cfg(not(target_arch = "wasm32"))]
 pub const DURABLE_FLUSH_INTERVAL: std::time::Duration = std::time::Duration::from_millis(100);
 
-type PendingBlobRequests = HashMap<[u8; 32], (String, web_time::Instant)>;
-
 /// Which apps (pure ids) this node knows an agent of.
 #[derive(Default)]
 struct AppIndex {
@@ -585,20 +584,13 @@ pub struct Db {
     /// (`crate::envelopes`). `Latest` by default; a node that wants a signed
     /// audit log runs `All`.
     envelope_retention: Arc<RwLock<crate::envelopes::EnvelopeRetention>>,
-    /// Short-lived hash → (drive-subject, requested-at) map for blob hashes
-    /// the server has asked a peer for (via `BLOB_REQUEST`, emitted from
-    /// `import_sync_push` for an already-admitted drive). Consulted when
-    /// the matching `BLOB_RESPONSE` arrives — a frame with no matching
-    /// entry here was never requested and is rejected outright; one with a
-    /// match is gated through `sync_policy().admit_drive_write` before the
-    /// bytes are stored (planning/unified-sync.md F4). Node-wide rather
-    /// than per-connection: cloning `Db` shares the same `Arc`, so it
-    /// works uniformly whether the response arrives over the WS or Iroh
-    /// transport. Entries are normally consumed (removed) on first use; a
-    /// peer that never responds would otherwise leak one entry per missing
-    /// blob forever, so `note_pending_blob_request` also lazily prunes
-    /// anything older than `PENDING_BLOB_REQUEST_TTL`.
-    pending_blob_requests: Arc<RwLock<PendingBlobRequests>>,
+    /// Bytes of files that this node asked other devices for, or still has to
+    /// (`crate::sync::wanted_blobs`). A `BLOB_RESPONSE` without an entry here
+    /// is refused. Node-wide rather than per connection, so it works the same
+    /// over WebSocket and Iroh.
+    pub(crate) wanted_blobs: Arc<std::sync::Mutex<crate::sync::wanted_blobs::WantedBlobs>>,
+    /// Sizes of blobs, so storage figures ask the backend for each only once.
+    blob_sizes: Arc<std::sync::Mutex<blob_refs::BlobSizes>>,
     /// How often the full-decode vs propvals-only fetch paths ran. Shared
     /// across clones; used by tests to pin query-path cost to call counts
     /// rather than wall clock (snapshots in a fresh store are too small
@@ -633,12 +625,6 @@ struct FetchCounters {
 fn default_fetch_counters() -> Arc<FetchCounters> {
     Arc::new(FetchCounters::default())
 }
-
-/// How long an unanswered `BLOB_REQUEST` stays in `pending_blob_requests`
-/// before lazy pruning drops it. Generous relative to a realistic peer
-/// round trip (seconds) — this bounds a slow leak from peers that vanish
-/// mid-sync, not a normal-latency budget.
-const PENDING_BLOB_REQUEST_TTL: std::time::Duration = std::time::Duration::from_secs(300);
 
 /// How long a remote 404/410 is remembered before the subject is asked for again.
 const REMOTE_NOT_FOUND_TTL: std::time::Duration = std::time::Duration::from_secs(300);
@@ -763,7 +749,8 @@ impl Db {
             base_domain,
             sync_policy: default_sync_policy(),
             envelope_retention: Arc::new(RwLock::new(Default::default())),
-            pending_blob_requests: Arc::new(RwLock::new(HashMap::new())),
+            wanted_blobs: Default::default(),
+            blob_sizes: Default::default(),
             fetch_counters: default_fetch_counters(),
             lenses: Default::default(),
             pending_lenses: Default::default(),
@@ -1544,39 +1531,6 @@ impl Db {
             .filter_map(|right| propvals.get(*right)?.to_subjects(None).ok())
             .flatten()
             .any(|named| crate::hierarchy::normalize_agent(self, &named) == agent)
-    }
-
-    /// Record that the server asked a peer for `hash` while importing a
-    /// `SYNC_PUSH` for `drive` (already admission-checked at that point).
-    /// Consulted by the `BLOB_RESPONSE` handler (planning/unified-sync.md
-    /// F4) so it can gate the write against that same drive instead of
-    /// accepting arbitrary blob bytes unconditionally.
-    pub fn note_pending_blob_request(&self, hash: [u8; 32], drive: String) {
-        if let Ok(mut guard) = self.pending_blob_requests.write() {
-            let now = web_time::Instant::now();
-            guard.retain(|_, (_, requested_at)| {
-                now.duration_since(*requested_at) < PENDING_BLOB_REQUEST_TTL
-            });
-            guard.insert(hash, (drive, now));
-        }
-    }
-
-    /// Consume (remove) the drive a pending `BLOB_REQUEST` for `hash` was
-    /// issued for, if any. `None` means this hash was never requested by
-    /// this node (or the request expired — see `PENDING_BLOB_REQUEST_TTL`)
-    /// — the caller should reject the response outright.
-    pub fn take_pending_blob_request(&self, hash: &[u8; 32]) -> Option<String> {
-        let (drive, requested_at) = self
-            .pending_blob_requests
-            .write()
-            .ok()
-            .and_then(|mut guard| guard.remove(hash))?;
-
-        if requested_at.elapsed() < PENDING_BLOB_REQUEST_TTL {
-            Some(drive)
-        } else {
-            None
-        }
     }
 
     /// Creates a new store at the specified path, or opens the store if it already exists.
@@ -2615,11 +2569,7 @@ impl Db {
                     loro_bytes: 0,
                 },
             );
-            let ds: crate::Subject = drive_subject.as_str().into();
-            // The drive root resource itself is part of the drive;
-            // collect_drive_subjects only walks its children.
-            subject_to_drive.insert(ds.pure_id(), drive_subject.clone());
-            for subject in crate::sync::engine::collect_drive_subjects(self, &ds).await {
+            for subject in self.drive_subjects_for_usage(drive_subject).await {
                 subject_to_drive.insert(subject, drive_subject.clone());
             }
         }
@@ -2629,9 +2579,7 @@ impl Db {
         // drive makes this O(store) rather than O(drive) — measured at ~4s for a
         // 43-resource drive on a multi-GB store, and it is paid on every Sync
         // page load.
-        let mut seen_blobs: HashSet<(&str, [u8; 32])> = HashSet::new();
-        // Share metadata lookups, not quota attribution, across drives.
-        let mut blob_sizes: HashMap<[u8; 32], Option<u64>> = HashMap::new();
+        let mut blobs: HashMap<&str, HashSet<[u8; 32]>> = HashMap::new();
 
         for (subject, drive) in &subject_to_drive {
             let Some(row) = usage.get_mut(drive) else {
@@ -2642,54 +2590,45 @@ impl Db {
                 row.loro_bytes += snapshot.len() as u64;
             }
 
-            // Propvals only — the materialized state carries `blob`, and a Loro
+            // Propvals only — the materialized state names the blobs, and a Loro
             // decode per resource would put the cost right back.
             let Ok(propvals) = self.get_propvals(subject) else {
                 continue;
             };
 
             row.resource_count += 1;
+            blobs
+                .entry(drive)
+                .or_default()
+                .extend(blob_refs::named_blobs(&propvals));
+        }
 
-            let Some(blob_val) = propvals.get(urls::BLOB) else {
-                continue;
-            };
-            let Some(hash) = crate::Subject::from_raw(&blob_val.to_string(), None).blob_hash()
-            else {
-                continue;
-            };
-            if !seen_blobs.insert((drive.as_str(), hash)) {
-                continue;
-            }
-            let size = match blob_sizes.get(&hash) {
-                Some(size) => *size,
-                None => {
-                    let size = self.blob_size_for_usage(&hash).await;
-                    blob_sizes.insert(hash, size);
-                    size
-                }
-            };
-            if let Some(size) = size {
-                row.blob_bytes += size;
+        // Share metadata lookups, not quota attribution, across drives.
+        let all: HashSet<[u8; 32]> = blobs.values().flatten().copied().collect();
+        let sizes = self.sizes_of_blobs(all).await;
+        for (drive, blobs) in blobs {
+            if let Some(row) = usage.get_mut(drive) {
+                row.blob_bytes = blobs.iter().filter_map(|hash| sizes.get(hash)).sum();
             }
         }
 
         Ok(usage.into_values().collect())
     }
 
-    /// A blob's size for usage accounting. A blob whose size cannot be read
-    /// (object storage answering 403 to one HEAD) counts as unknown instead of
-    /// failing the whole usage report; the error is logged so it is still seen.
-    async fn blob_size_for_usage(&self, hash: &[u8; 32]) -> Option<u64> {
-        match self.blob_size(hash).await {
-            Ok(size) => size,
-            Err(e) => {
-                tracing::error!(
-                    blob = %hex::encode(hash),
-                    "Could not read blob size for drive usage, not counting it: {e}"
-                );
-                None
+    /// The resources of a drive (`pure_id`s, the drive itself included), with
+    /// those that only say so themselves: they name the drive, and going up
+    /// from them ends at a resource without a parent or one that is not here.
+    async fn drive_subjects_for_usage(&self, drive_subject: &str) -> HashSet<String> {
+        use crate::sync::engine;
+
+        let drive: Subject = drive_subject.into();
+        let mut subjects = engine::collect_drive_subjects(self, &drive).await;
+        for subject in engine::subjects_stamped_with(self, &drive).await {
+            if !subjects.contains(&subject) && engine::is_outside_every_drive(self, &subject) {
+                subjects.insert(subject);
             }
         }
+        subjects
     }
 
     /// Per-resource storage of one drive: Loro snapshot bytes (history) and the
@@ -2699,10 +2638,8 @@ impl Db {
         &self,
         drive_subject: &str,
     ) -> AtomicResult<Vec<ResourceUsage>> {
-        use std::collections::HashSet;
-
-        let ds: crate::Subject = drive_subject.into();
-        let mut subjects: Vec<String> = crate::sync::engine::collect_drive_subjects(self, &ds)
+        let mut subjects: Vec<String> = self
+            .drive_subjects_for_usage(drive_subject)
             .await
             .into_iter()
             .collect();
@@ -2720,29 +2657,29 @@ impl Db {
                 .map(|s| s.len() as u64)
                 .unwrap_or(0);
 
-            let mut blob_bytes = 0;
-            if let Some(blob_val) = propvals.get(urls::BLOB) {
-                if let Some(hash) =
-                    crate::Subject::from_raw(&blob_val.to_string(), None).blob_hash()
-                {
-                    if seen_blobs.insert(hash) {
-                        blob_bytes = self.blob_size_for_usage(&hash).await.unwrap_or(0);
-                    }
-                }
-            }
+            let mut blobs = blob_refs::named_blobs(&propvals);
+            blobs.retain(|hash| seen_blobs.insert(*hash));
 
             let text = |prop: &str| propvals.get(prop).map(|v| v.to_string());
-            rows.push(ResourceUsage {
+            let row = ResourceUsage {
                 name: text(urls::NAME).or_else(|| text(urls::FILENAME)),
                 parent: text(urls::PARENT),
                 is_a: text(urls::IS_A).and_then(|c| c.split(',').next().map(str::to_string)),
                 subject,
                 loro_bytes,
-                blob_bytes,
-            });
+                blob_bytes: 0,
+            };
+            rows.push((row, blobs));
         }
 
-        Ok(rows)
+        let sizes = self.sizes_of_blobs(seen_blobs).await;
+        Ok(rows
+            .into_iter()
+            .map(|(mut row, blobs)| {
+                row.blob_bytes = blobs.iter().filter_map(|hash| sizes.get(hash)).sum();
+                row
+            })
+            .collect())
     }
 
     /// Get children of a resource, optionally filtered by class.
@@ -4340,9 +4277,32 @@ impl Db {
         }
     }
 
+    /// Refuses that an app (`apps`, the pure ids of what `agent` is the agent
+    /// of) changes who may do what with something outside its own data, or
+    /// moves that into it.
+    async fn refuse_outside_own_data(
+        &self,
+        apps: &[String],
+        agent: &str,
+        change: (Option<&Resource>, &Resource),
+        staged: Option<&crate::hierarchy::StagedParents<'_>>,
+    ) -> Result<(), crate::app_rights::Refused> {
+        use crate::app_rights::{refuse_moving_in, refuse_sharing};
+        let index = self.app_index().map_err(|e| e.to_string())?;
+        let drive_of = |app: &str| {
+            let mut drives = index.by_drive.iter();
+            drives
+                .find(|(_, known)| known.iter().any(|known| known == app))
+                .map(|(drive, _)| drive.clone())
+        };
+        refuse_sharing(self, apps, agent, change, staged, &drive_of).await?;
+        refuse_moving_in(self, apps, agent, change, staged, &drive_of).await
+    }
+
     /// What an app may do is changed only by a person, whichever way the
-    /// commit came ([`Self::refuse_installed`]). Nothing is read
-    /// from the store for a commit that is not signed by an app.
+    /// commit came ([`Self::refuse_installed`]), and so is who may do what
+    /// outside its own data ([`Self::refuse_outside_own_data`]). Nothing is
+    /// read from the store for a commit that is not signed by an app.
     ///
     /// Not asked of a copy of what another node accepted: a local cache, which
     /// checks nothing, and a deletion passed on by someone who may delete it.
@@ -4364,10 +4324,17 @@ impl Db {
             .resource_new
             .as_ref()
             .filter(|_| commit.destroy != Some(true));
-        let Err(refusal) = self
-            .refuse_installed(&apps, commit.signer.as_str(), before, after)
+        let agent = commit.signer.as_str();
+        let mut judged = self
+            .refuse_installed(&apps, agent, before, after)
             .await
-        else {
+            .map_err(Into::into);
+        if let (Ok(()), Some(after)) = (&judged, after) {
+            judged = self
+                .refuse_outside_own_data(&apps, agent, (before, after), None)
+                .await;
+        }
+        let Err(refusal) = judged else {
             return Ok(());
         };
         if let (None, Some(before), Some(by)) =
@@ -4387,19 +4354,20 @@ impl Db {
                 return Ok(());
             }
         }
-        Err(AtomicError::unauthorized(refusal)
-            .with_code(crate::sync::protocol::error_code::UNAUTHORIZED_WRITE))
+        Err(refusal.into())
     }
 
     /// The same for state that `agent` sends without a commit. Such state does
     /// not say who made it, so of what is installed an app's agent sends none.
     /// `after` is absent while it is not known yet, or not all of it: then the
-    /// same goes for what holds an app.
+    /// same goes for what holds an app. `staged` says the parent of what is
+    /// written together with it.
     pub(crate) async fn refuse_app_state(
         &self,
         agent: &ForAgent,
         before: Option<&Resource>,
         after: Option<&Resource>,
+        staged: Option<&crate::hierarchy::StagedParents<'_>>,
     ) -> AtomicResult<()> {
         let ForAgent::AgentSubject(agent) = agent else {
             return Ok(());
@@ -4413,27 +4381,35 @@ impl Db {
                 "An app sends changes to what is installed as commits.".into(),
             ));
         }
-        let refused = match (before, after) {
-            (None, None) => Ok(()),
-            (Some(before), None) => self.refuse_over_apps(&apps, before).await,
-            (before, Some(after)) => {
-                let agent = agent.as_str();
-                self.refuse_installed(&apps, agent, before, Some(after))
+        let agent = agent.as_str();
+        let Some(after) = after else {
+            return match before {
+                Some(before) => self
+                    .refuse_over_apps(&apps, before)
                     .await
-            }
+                    .map_err(AtomicError::unauthorized),
+                None => Ok(()),
+            };
         };
-        refused.map_err(AtomicError::unauthorized)
+        self.refuse_installed(&apps, agent, before, Some(after))
+            .await
+            .map_err(AtomicError::unauthorized)?;
+        self.refuse_outside_own_data(&apps, agent, (before, after), staged)
+            .await
+            .map_err(AtomicError::from)
     }
 
-    /// The same for an invite: `signer` gives nobody rights on an app, or on
-    /// what holds one, when it is the agent of an app.
+    /// Refuses an invite signed by the agent of an app, unless it is to that
+    /// app's own data. Nothing more is read for one signed by a person. A
+    /// device without a server only accepts invites of its own agent
+    /// (`sync::invite_grant`), which is a person's.
     pub async fn refuse_app_invite(&self, signer: &str, target: &Subject) -> AtomicResult<()> {
         let target = self.get_resource(target).await?;
         let apps = self.apps_of(signer, Some(&target)).await?;
         if apps.is_empty() {
             return Ok(());
         }
-        self.refuse_over_apps(&apps, &target)
+        crate::app_rights::refuse_invite(self, &apps, &target)
             .await
             .map_err(AtomicError::unauthorized)
     }
@@ -7903,61 +7879,6 @@ mod drive_mapping_tests {
         assert_eq!(
             store.list_drive_mappings().unwrap(),
             vec![("good.example.com".to_string(), "did:ad:good".to_string())]
-        );
-    }
-}
-
-#[cfg(test)]
-mod pending_blob_request_ttl_tests {
-    use super::*;
-
-    /// F4 follow-up: a `BLOB_REQUEST` the server issued but the peer never
-    /// answers must not sit in `pending_blob_requests` forever — that's an
-    /// unbounded leak, one entry per missing blob a peer never delivers.
-    /// `note_pending_blob_request` lazily prunes anything older than
-    /// `PENDING_BLOB_REQUEST_TTL` on every insert; this reaches the private
-    /// map directly to backdate an entry past the TTL without an actual
-    /// 300s sleep, then drives the prune through the public API.
-    #[tokio::test]
-    async fn stale_entry_is_pruned_on_next_insert() {
-        let db = Db::init_temp("pending_blob_ttl_prune").await.unwrap();
-
-        let stale_hash = [1u8; 32];
-        let backdated = web_time::Instant::now()
-            .checked_sub(PENDING_BLOB_REQUEST_TTL + std::time::Duration::from_secs(1))
-            .expect("test host must have been up longer than the TTL");
-        db.pending_blob_requests.write().unwrap().insert(
-            stale_hash,
-            ("https://example.com/old-drive".into(), backdated),
-        );
-
-        // Insert a second, fresh entry — this is what triggers the prune.
-        let fresh_hash = [2u8; 32];
-        db.note_pending_blob_request(fresh_hash, "https://example.com/new-drive".into());
-
-        assert!(
-            db.take_pending_blob_request(&stale_hash).is_none(),
-            "an entry older than the TTL must be pruned, not returned"
-        );
-        assert_eq!(
-            db.take_pending_blob_request(&fresh_hash),
-            Some("https://example.com/new-drive".to_string()),
-            "a fresh entry inserted in the same call must survive its own prune"
-        );
-    }
-
-    /// Sanity check for the inverse: a request answered promptly (the
-    /// normal case) is unaffected by the TTL machinery.
-    #[tokio::test]
-    async fn fresh_entry_survives_take() {
-        let db = Db::init_temp("pending_blob_ttl_fresh").await.unwrap();
-
-        let hash = [3u8; 32];
-        db.note_pending_blob_request(hash, "https://example.com/drive".into());
-
-        assert_eq!(
-            db.take_pending_blob_request(&hash),
-            Some("https://example.com/drive".to_string())
         );
     }
 }

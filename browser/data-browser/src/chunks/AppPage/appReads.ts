@@ -16,6 +16,9 @@ import {
   readerWithin,
 } from './otherServers';
 
+/** Its address, and its `blob` and `chunks` when it is an uploaded one. */
+type FileToLoad = [address: string, blob?: unknown, chunks?: unknown];
+
 /** What the person lets an app read outside its own data, and contact. */
 export interface ReadConsent {
   /** What they allowed: each of these, with everything below it. */
@@ -103,14 +106,19 @@ export class AppReads {
   }
 
   /** Asks as `reach` does, for a picture or file the page itself loads. */
-  async reachLoad(address: string, blob?: string): Promise<void> {
-    for (const origin of await otherServersToLoad(
-      this.store,
-      this.place.drive,
-      address,
-      blob,
-    ))
-      await this.contact(origin);
+  async reachLoad(...file: FileToLoad): Promise<void> {
+    for (const origin of await this.serversOf(file)) await this.contact(origin);
+  }
+
+  /** Whether that needs no question. Asks nothing. */
+  async mayLoad(...file: FileToLoad): Promise<boolean> {
+    const allowed = this.consent?.contacts() ?? [];
+
+    return (await this.serversOf(file)).every(each => allowed.includes(each));
+  }
+
+  private serversOf(file: FileToLoad): Promise<string[]> {
+    return otherServersToLoad(this.store, this.place.drive, ...file);
   }
 
   /** Before an app makes Atomic contact another server, the person allows it. */

@@ -22,6 +22,10 @@ import { useStore } from '@tomic/react';
 import type { Contacts } from './formContacts';
 import { formPlace, type FormPlace } from './formPlace';
 import { FilePickerDialog } from '@tomic/resource-ui/components/forms/FilePicker/FilePickerDialog';
+import {
+  MayLoadFileContext,
+  type MayLoadFile,
+} from '@tomic/resource-ui/views/File/MayLoadFileContext';
 import type { HostReply } from '@chunks/AppPage/hostStore';
 import {
   AppFormDialog,
@@ -463,11 +467,17 @@ export function useHostUI({
     [finish],
   );
 
+  const mayLoadFile: MayLoadFile = useCallback(
+    async (...file) =>
+      (await latest.current.contacts?.mayLoad(...file)) ?? false,
+    [],
+  );
+
   return {
     handle,
     forwardKey,
     element: (
-      <>
+      <MayLoadFileContext value={contacts && mayLoadFile}>
         {ask?.kind === 'confirm' && (
           <ConfirmationDialog
             key={String(ask.id)}
@@ -580,7 +590,7 @@ export function useHostUI({
             onClosed={() => finish(ask, true)}
           />
         )}
-      </>
+      </MayLoadFileContext>
     ),
   };
 }

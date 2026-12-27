@@ -221,6 +221,49 @@ export function driveCheck({
     };
   }
 
+  /**
+   * A canvas of which most is cut off and cannot be scrolled to, as the column
+   * around it is not as high as what is in it: a drawing board in a window that
+   * is not high. Only when that is why: it says so if the canvas is there once
+   * its box does not shrink. A view on a larger world is not.
+   */
+  let cutOff;
+
+  function lookAtCanvases() {
+    if (cutOff) return;
+
+    for (const canvas of document.querySelectorAll('canvas')) {
+      const { height } = canvas.getBoundingClientRect();
+      if (height < 100 || !isShown(canvas)) continue;
+
+      for (
+        let box = canvas.parentElement;
+        box && box !== document.body;
+        box = box.parentElement
+      ) {
+        const { overflowY } = getComputedStyle(box);
+        if (/auto|scroll/.test(overflowY)) break;
+        const before = box.clientHeight;
+        if (!/hidden|clip/.test(overflowY) || before > height / 2) continue;
+        const own = box.getAttribute('style');
+        box.style.setProperty('flex-shrink', '0', 'important');
+        const after = box.clientHeight;
+        if (own === null) box.removeAttribute('style');
+        else box.setAttribute('style', own);
+        if (after < height * 0.9) continue;
+        const name = box.classList[0]
+          ? `.${box.classList[0]}`
+          : `<${box.tagName.toLowerCase()}>`;
+        cutOff = {
+          message: `Of the canvas, ${Math.round(height)} px high, only ${before} px can be seen in a window of ${window.innerHeight} px: the flex column it is in is lower than what is in it, and shrinks "${name}" (overflow: hidden) around the canvas. Give "${name}" \`flex-shrink: 0\`, or let the column be as high as its content (min-height instead of height).`,
+          certain: true,
+        };
+
+        return;
+      }
+    }
+  }
+
   const inState = wanted =>
     [...states].flatMap(([label, state]) => (state === wanted ? [label] : []));
 
@@ -253,6 +296,7 @@ export function driveCheck({
   async function use() {
     await settle();
     noteStates();
+    lookAtCanvases();
     post({ type: '__atomic_check_shows', text: document.body.innerText });
     const until = performance.now() + MAX_MS;
     let next;
@@ -272,6 +316,7 @@ export function driveCheck({
       button.element.click();
       await settle();
       noteStates();
+      lookAtCanvases();
     }
 
     post({
@@ -279,7 +324,7 @@ export function driveCheck({
       left: left().length,
       hidden: inState(0),
       disabled: inState(1),
-      style: styleMistake(),
+      style: cutOff ?? styleMistake(),
       id,
       unsaved: unsaved(),
     });
@@ -306,7 +351,8 @@ export function driveCheck({
   const takeStep = stepTaker(settle, wait);
 
   const step = async given => {
-    if (given.press !== undefined || given.key !== undefined) presses++;
+    if ([given.press, given.select, given.key].some(each => each !== undefined))
+      presses++;
 
     return { ...(await takeStep(given)), ...look(), id, unsaved: unsaved() };
   };
@@ -571,6 +617,23 @@ function stepTaker(settle, wait) {
     return note;
   }
 
+  /** An option, in the only list that has it. A list can be made of buttons. */
+  function selectOption(text) {
+    const having = fields().filter(
+      ({ element }) => element.tagName === 'SELECT' && optionOf(element, text),
+    );
+    if (having.length === 0) return press(text);
+    if (having.length > 1)
+      throw new Cannot(
+        `more than one list has the option "${text}": say with \`into\` which. ${listed(
+          'They are',
+          having.map(each => each.label),
+        )}`,
+      );
+
+    return typeInto(text, having[0].label);
+  }
+
   function pressKey(name) {
     const key = /^(space|spatie)$/i.test(name)
       ? ' '
@@ -675,15 +738,17 @@ function stepTaker(settle, wait) {
       const note =
         step.press !== undefined
           ? press(step.press)
-          : step.type !== undefined
-            ? typeInto(step.type, step.into)
-            : step.key !== undefined
-              ? pressKey(step.key)
-              : step.drag !== undefined
-                ? await drag(step.drag, step.to)
-                : step.wait !== undefined
-                  ? await wait(step.wait)
-                  : undefined;
+          : step.select !== undefined
+            ? selectOption(step.select)
+            : step.type !== undefined
+              ? typeInto(step.type, step.into)
+              : step.key !== undefined
+                ? pressKey(step.key)
+                : step.drag !== undefined
+                  ? await drag(step.drag, step.to)
+                  : step.wait !== undefined
+                    ? await wait(step.wait)
+                    : undefined;
       went = { note };
     } catch (e) {
       if (e instanceof Missing && performance.now() < until) {
@@ -706,13 +771,16 @@ function stepTaker(settle, wait) {
   };
 }
 
-function choose(select, text) {
-  const options = [...select.options];
-  const same = option =>
+const optionOf = (select, text) =>
+  [...select.options].find(option =>
     [option.text, option.value].some(
       each => clean(each).toLowerCase() === clean(text).toLowerCase(),
-    );
-  const option = options.find(same);
+    ),
+  );
+
+function choose(select, text) {
+  const options = [...select.options];
+  const option = optionOf(select, text);
   if (!option)
     throw new Cannot(
       `there is no option "${text}" in that list. ${listed(

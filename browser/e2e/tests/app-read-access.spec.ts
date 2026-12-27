@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { collections, core, dataBrowser } from '@tomic/lib';
+import { collections, core, dataBrowser, server } from '@tomic/lib';
 import { test, expect } from './fixtures';
 import {
   before,
@@ -380,6 +380,106 @@ test.describe('what an app can read', () => {
       await question('images').getByRole('button', { name: 'Allow' }).click();
       await expect(form.getByAltText('A picture')).toBeVisible();
       expect(requests).toContain('images.example.com');
+    });
+  }
+
+  for (const kind of ['hosted', 'unhosted'] as const) {
+    test(`choosing a file loads no preview from another server, in a drive that is ${kind}`, async ({
+      page,
+    }) => {
+      const requests: string[] = [];
+      // Of the context: a picture is asked for by the service worker.
+      await page.context().route(/files\.example\.com/, route => {
+        requests.push(route.request().url());
+
+        return route.fulfill({ status: 404, body: '' });
+      });
+
+      if (kind === 'unhosted')
+        await openSubject(page, await useUnhostedDrive(page));
+      // A new app opens before the server has its key. A reload in between
+      // makes the server refuse the first write, which is not what this tests.
+      const hasKey =
+        kind === 'hosted' &&
+        page.waitForResponse(
+          response =>
+            response.request().method() === 'POST' &&
+            response.url().endsWith('/app-agent') &&
+            response.ok(),
+          { timeout: 60_000 },
+        );
+      await newApp(page);
+      await hasKey;
+      await page.evaluate(
+        async parent => {
+          await window.store.uploadFiles(
+            [
+              new File(
+                [
+                  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><circle cx="4.5" cy="4.5" r="4" fill="teal"/></svg>',
+                ],
+                'drawing.svg',
+                { type: 'image/svg+xml' },
+              ),
+            ],
+            parent,
+          );
+        },
+        await getCurrentSubject(page),
+      );
+      await setAppSource(
+        page,
+        `export async function view({ root, store }) {
+          const out = document.createElement('p');
+          out.setAttribute('role', 'status');
+          const button = (label, onClick) => {
+            const b = document.createElement('button');
+            b.textContent = label;
+            b.onclick = async () => {
+              out.textContent = await onClick().catch(e => e.code ?? String(e));
+            };
+            root.append(b);
+          };
+          button('Save', async () => {
+            await store.newResource({
+              isA: ['${server.classes.file}'],
+              propVals: {
+                '${core.properties.name}': 'Holiday',
+                '${server.properties.downloadUrl}':
+                  'https://files.example.com/a.png?v=1',
+                '${server.properties.mimetype}': 'image/png',
+                '${server.properties.filesize}': 10,
+              },
+            });
+            return 'saved';
+          });
+          button('Choose', async () =>
+            (await store.getResource(await store.ui.pickFile())).title);
+          root.append(out);
+        }`,
+      );
+      await page.reload();
+
+      const app = page.frameLocator('iframe[title="App"]');
+      const out = app.getByRole('status');
+      await app.getByRole('button', { name: 'Save' }).click();
+      await expect(out).toHaveText('saved');
+      await app.getByRole('button', { name: 'Choose' }).click();
+
+      const picker = page.getByRole('dialog').filter({ hasText: 'Asked by' });
+      const card = (name: string) => picker.getByRole('button', { name });
+      await expect(card('drawing.svg').locator('img')).toHaveAttribute(
+        'src',
+        /^blob:/,
+      );
+      await expect(card('Holiday')).toContainText(
+        'This file is on another server',
+      );
+      expect(requests).toEqual([]);
+
+      await card('Holiday').click();
+      await expect(out).toHaveText('Holiday');
+      expect(requests).toEqual([]);
     });
   }
 

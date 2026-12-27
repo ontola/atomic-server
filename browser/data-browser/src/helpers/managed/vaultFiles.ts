@@ -18,12 +18,7 @@ export async function driveFiles(
   db: Partial<VaultBlobDb>,
   driveSubject: string,
 ): Promise<VaultFiles> {
-  const hashes = (await db.vaultFileHashes?.(driveSubject)) ?? [];
-  const chunks = await db.vaultFileChunks?.(driveSubject);
-
-  return new Map(
-    hashes.map(hash => [hash.toLowerCase(), chunks?.get(hash) ?? []]),
-  );
+  return (await db.vaultFileChunks?.(driveSubject)) ?? new Map();
 }
 
 /** Add a file, or another resource with the same bytes. */

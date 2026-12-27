@@ -32,6 +32,11 @@ export interface ShellResult {
   changed: string[];
   /** Those of `changed` that the script made. */
   created: string[];
+  /**
+   * What the script asked to delete. Nothing of it is deleted: the caller
+   * asks the person first, once for the whole script, and then does it.
+   */
+  deletes: string[];
 }
 
 export interface RunShellOptions {
@@ -53,14 +58,15 @@ export interface RunShellOptions {
 /**
  * The data commands, as a model reads them in the tool's description
  * (`shellToolDescription`). The Rust side has the same lines as
- * `verbs::HELP`; `destroy` and `share` are left out because a script in the
- * app may not delete or change grants.
+ * `verbs::HELP`; `share` is left out because a script in the app may not change
+ * grants, and `destroy` only hands back what it wants deleted.
  */
 export const SHELL_COMMANDS = `  ls [-l] [SUBJECT]  what is in the drive, a folder or a table
   search WORDS [--parent SUBJECT]  full-text search in names, descriptions and document text
   query --class CLASS [--where prop=value] [--sort prop] [--limit N]  resources of a class
   cat SUBJECT...  whole resources; cat --text SUBJECT prints a document's body
   set SUBJECT prop=value...  change properties (remove SUBJECT prop... drops them)
+  destroy SUBJECT...  move to the Trash, after the script: the person is asked once, about all of it
   create --class CLASS [--parent SUBJECT] prop=value...  new resources (--json - reads NDJSON); a row: create --parent TABLE prop=value...
   log SUBJECT  versions, newest first, each with what it changed ({from, to} per property)
   cat --at VERSION SUBJECT  the resource at a version; revert SUBJECT VERSION makes it current again`;
@@ -68,7 +74,7 @@ export const SHELL_COMMANDS = `  ls [-l] [SUBJECT]  what is in the drive, a fold
 /** What a model is told about the shell tool. `write`: whether scripts may change data. */
 export function shellToolDescription(write: boolean): string {
   const rights = write
-    ? 'Changes are made as the person and saved at once. The person is shown each edit to an existing resource and can undo it. A script cannot delete, change the read, write or append grants of a resource, or move a drive: use the tools for that. It can move a resource to another folder, which then decides who can read it. A select column takes a tag by its name (status=Lead). A script takes a short ref like #QyJIHE1k for a subject.'
+    ? 'Changes are made as the person and saved at once. The person is shown each edit to an existing resource and can undo it. A script cannot change the read, write or append grants of a resource, or move a drive: use the tools for that. It can move a resource to another folder, which then decides who can read it. A select column takes a tag by its name (status=Lead). A script takes a short ref like #QyJIHE1k for a subject.'
     : 'Scripts here only read: the commands that change data are refused.';
 
   return `Runs a bash script against the person's data and returns what it printed, with the exit code when it is not 0. ${rights}
@@ -163,6 +169,7 @@ export async function runShell(
 
   return {
     ...ran,
+    deletes: [...new Set(ran.deletes)],
     ...(await adopt(
       store,
       commits.map(parseCommitJSON),
