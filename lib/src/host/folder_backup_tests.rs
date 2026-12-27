@@ -286,6 +286,47 @@ async fn the_folder_and_the_secret_bring_two_drives_back() {
     }
 }
 
+/// The app makes a private drive with a list of its own at sign-in. Loro keeps
+/// one of two lists, and which one depends on the random peer ids.
+#[tokio::test]
+async fn a_list_made_at_sign_in_does_not_replace_the_one_in_the_backup() {
+    let setup = Setup::new().await;
+    let home = &setup.drives[0];
+    let elsewhere = "atomic:a-drive-on-another-computer";
+    setup.list_drive_in_home(elsewhere).await.unwrap();
+    setup.back_up().await;
+
+    for _ in 0..6 {
+        let fresh = second_device(&setup).await;
+        fresh.ensure_private_drive().await.unwrap();
+        fresh.mark_private_drive_synced(home).unwrap();
+        fresh.list_drive_in_home("atomic:made-here").await.unwrap();
+        for _ in 0..2 {
+            restore(&fresh, setup.dir.path(), None, &|_, _, _| {})
+                .await
+                .unwrap();
+            let home = fresh.get_resource(&home.as_str().into()).await.unwrap();
+            let mut listed = home.get(urls::DRIVES).unwrap().to_subjects(None).unwrap();
+            listed.sort();
+            let mut expected = [elsewhere, "atomic:made-here", &setup.drives[1]];
+            expected.sort();
+            assert_eq!(listed, expected);
+        }
+    }
+
+    // A drive that was taken off the list since the backup stays off it.
+    let mut list = setup.get_resource(&home.as_str().into()).await.unwrap();
+    let kept = Value::ResourceArray(vec![setup.drives[1].as_str().into()]);
+    list.set_unsafe(urls::DRIVES.into(), kept).unwrap();
+    list.save_locally(&*setup).await.unwrap();
+    restore(&setup, setup.dir.path(), None, &|_, _, _| {})
+        .await
+        .unwrap();
+    let list = setup.get_resource(&home.as_str().into()).await.unwrap();
+    let listed = list.get(urls::DRIVES).unwrap().to_subjects(None).unwrap();
+    assert_eq!(listed, [setup.drives[1].clone()]);
+}
+
 #[tokio::test]
 async fn nothing_readable_is_in_the_folder() {
     let setup = Setup::new().await;

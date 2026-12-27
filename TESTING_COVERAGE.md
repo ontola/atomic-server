@@ -2482,7 +2482,8 @@ Release is fetched again, and nothing tests that refetch.
   the folder and the secret; an unchanged pass writes nothing; the size of a
   delta; deletions, also after the folder went back to an older copy; an emptied
   folder; an interrupted write; a wrong secret; pruning; missing bytes; a folder
-  that is gone; two devices on one folder; the Cloud Vault's own lane state.
+  that is gone; two devices on one folder; the Cloud Vault's own lane state;
+  the list of drives when the app made one at sign-in.
 - `server/tests/it/folder_backup.rs`: a hosted drive is brought to the device
   with its file bytes before it is sealed, and what happens without its server.
 - `desktop/src/folder_backup.rs`: which folders are refused.

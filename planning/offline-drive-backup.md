@@ -63,6 +63,10 @@ Browsing older versions in the backup, phones and browsers, a readable export
 - A file that has only a web address, or only a `chunks` list, has no `blob`.
   Chunks are backed up here; a file with neither is reported as missing. The
   Cloud Vault still cannot back up chunked files. That needs its own fix.
+- Signing in on an empty app makes a private drive with its own list of drives,
+  and Loro keeps one of the two lists. The restore adds back what was on the
+  other (`drives_of_the_lost_list`). A Cloud Vault restore or a sync into such
+  an app may have the same problem; that was not checked.
 
 ## Known limits
 

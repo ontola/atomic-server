@@ -53,8 +53,12 @@ use crate::vault::{
     },
 };
 use crate::{
-    agents::Agent, errors::AtomicResult, identifiers, sync::tombstones, urls, Db, Storelike,
-    Subject,
+    agents::Agent,
+    errors::AtomicResult,
+    identifiers,
+    loro::{AtomicLoroDoc, VersionID},
+    sync::tombstones,
+    urls, Db, Storelike, Subject,
 };
 
 const FOLDER_NAME: &str = "Atomic backup";
@@ -1369,6 +1373,51 @@ pub async fn restore(
     Ok(out)
 }
 
+/// The drives on the list that merging the private drive dropped. The app makes
+/// that drive with a list of its own when somebody signs in, and of two lists
+/// that do not know each other Loro keeps one. `here` is the drive before the
+/// merge.
+fn drives_of_the_lost_list(here: &[u8], merged: &[u8]) -> AtomicResult<Vec<String>> {
+    let here = AtomicLoroDoc::from_snapshot(here)?.doc().oplog_frontiers();
+    let merged = AtomicLoroDoc::from_snapshot(merged)?;
+    let kept = drive_list(&merged);
+    let restored: loro::Frontiers = merged
+        .doc()
+        .oplog_frontiers()
+        .iter()
+        .filter(|head| !here.contains(head))
+        .collect();
+    let mut lost = Vec::new();
+    for side in [here, restored] {
+        // One side that knows the other has nothing to lose: what is not on its
+        // list was taken off.
+        if side.is_empty() || side == merged.doc().oplog_frontiers() {
+            return Ok(Vec::new());
+        }
+        let side = drive_list(&merged.fork_at(&VersionID::from_frontiers(&side))?);
+        if let Some((id, drives)) = side {
+            if kept.as_ref().is_none_or(|(kept, _)| *kept != id) {
+                lost.extend(drives);
+            }
+        }
+    }
+    Ok(lost)
+}
+
+/// The list of drives in a private drive, and which list it is.
+fn drive_list(doc: &AtomicLoroDoc) -> Option<(loro::ContainerID, Vec<String>)> {
+    use loro::ContainerTrait;
+    let list = doc.doc().get_map("properties").get(urls::DRIVES)?;
+    let list = list.into_container().ok()?.into_list().ok()?;
+    let drives = list.to_vec().into_iter();
+    Some((
+        list.id(),
+        drives
+            .filter_map(|drive| Some(drive.into_string().ok()?.to_string()))
+            .collect(),
+    ))
+}
+
 /// `None` when the folder holds nothing of it yet.
 async fn restore_drive(
     store: &Db,
@@ -1393,6 +1442,11 @@ async fn restore_drive(
         true => None,
         false => Some(begin_lane(store, &vault.pseudonym, &listing.lanes)?.lane),
     };
+    let home = store.private_drive_subject()?;
+    let is_home = same_drive(&home, &subject);
+    let home_here = store
+        .get_loro_snapshot(&home.as_str().into())
+        .filter(|_| is_home);
     let summary = import_vault_objects_into(
         store,
         &vault.key,
@@ -1432,11 +1486,16 @@ async fn restore_drive(
     }
     vault.remember()?;
 
-    let home = store.private_drive_subject()?;
-    if same_drive(&home, &subject) {
+    if is_home {
         // With its list of drives, so more can be added to that.
         store.mark_private_drive_synced(&home)?;
         store.list_waiting_drives().await?;
+        let merged = store.get_loro_snapshot(&home.as_str().into());
+        if let (Some(here), Some(merged)) = (home_here, merged) {
+            for drive in drives_of_the_lost_list(&here, &merged)? {
+                store.list_drive_in_home(&drive).await?;
+            }
+        }
     } else {
         store.list_drive_in_home(&subject).await?;
     }
