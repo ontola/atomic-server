@@ -2574,7 +2574,7 @@ msgstr "This resource has <0/> children"
 #. 0: label
 #. 0: label
 #. 0: title
-#. 0: edited.title
+#. 0: editedName
 #. 0: property.shortname
 #: ../table-page/src/TablePage/EditorCells/JSONCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MarkdownCell.tsx
@@ -12424,6 +12424,7 @@ msgid "Start here"
 msgstr "Start here"
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/newTask.ts
 msgid "Tasks"
 msgstr "Tasks"
 
@@ -19289,6 +19290,10 @@ msgstr "<0/> Not on this computer, so not in the backup:{0} {1}"
 msgid "Last change {0}"
 msgstr "Last change {0}"
 
+#: ../data-browser/src/hooks/useNewTask.ts
+msgid "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+msgstr "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "What is on this website"
 msgstr "What is on this website"
@@ -19414,3 +19419,23 @@ msgstr "See and take back what you let this app read and change"
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
 msgstr "You can take this back later: choose “What it can read and change” in the menu of the app."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+msgstr "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> These drives could not be restored:"
+msgstr "<0/> These drives could not be restored:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made by a newer version of Atomic. Update this app to restore it."
+msgstr "This backup was made by a newer version of Atomic. Update this app to restore it."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+msgstr "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
+msgstr "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."

@@ -2487,7 +2487,9 @@ Release is fetched again, and nothing tests that refetch.
   delta; deletions, also after the folder went back to an older copy; an emptied
   folder; an interrupted write; a wrong secret; pruning; missing bytes; a folder
   that is gone; two devices on one folder; the Cloud Vault's own lane state;
-  the list of drives when the app made one at sign-in.
+  the list of drives when the app made one at sign-in; a pass that fails before
+  the first drive, kept over a restart; a drive that is too large, prepared again
+  only after a change; a manifest from a newer version, never overwritten.
 - `server/tests/it/folder_backup.rs`: a hosted drive is brought to the device
   with its file bytes before it is sealed, and what happens without its server.
 - `desktop/src/folder_backup.rs`: which folders are refused.
@@ -3413,6 +3415,20 @@ picking a snapshot restores the file bytes its resources name and reports
 files left behind. `helpers/managed/vaultBlobs.test.ts` (`repairing files that
 are missing on this device`) covers getting back only missing file contents.
 
+A file over 4 MiB from the virtual drive is stored in chunks, each a vault file
+of its own. `desktop/src/vfs.rs` (`a_large_file_comes_back_from_the_vault`) puts
+what the real chunker makes through a vault into an empty store, and an edit
+sends one chunk. `vault/sync.rs`: `a_file_in_chunks_is_backed_up_by_chunk_and_restored`,
+`a_file_that_lacks_chunks_is_one_missing_file` (also damaged chunks and a chunk
+two files share) and `a_file_in_chunks_also_comes_back_as_a_whole`.
+`host/vault_backup_tests.rs`: `a_file_in_chunks_counts_as_one_file`, for
+Flutter. `wasm/tests/vault.rs`: `the_chunks_of_a_file_cross_as_a_map`.
+`vaultBlobs.test.ts` (`a file that is stored in chunks`) has the browser side
+with the counts a person reads, `vaultRestore.test.ts` the snapshot,
+`driveCarryOver.test.ts` a switch of identity. Opening one:
+`browser/lib/src/file-bytes.test.ts` and `useFileObjectUrl.test.tsx`. Not
+covered: a real browser with a real vault, and a mounted virtual drive.
+
 A restore in the browser: `helpers/managed/vaultRestoreJoin.test.ts` has several
 callers join one restore of a drive (one import, progress for all, one session
 that ends, a failure), says once that documents are incomplete, and fetches
@@ -3624,6 +3640,10 @@ hosted and not, and checks that the question comes before any fetch, once per ho
 not for shipped terms or what is on the device. `AppFrameReads.test.tsx` has the dialog,
 also for host UI, taking it back (also when the tables cannot be loaded), and one
 question at a time when an app needs a server, a table and a page at once.
+`formContacts.test.ts` checks what the host's form for a row looks up (columns, their classes and
+options, relations, files, images in Markdown), and `markdownImages.test.ts` that the images it
+asks for are those the editor shows. `app-read-access.spec.ts` opens such a form in the browser.
+Not covered: a class or column that changes while the form is open.
 `tableQuestions.test.ts` checks that a refused write looks nothing up on another server. `hostStore.test.ts` has the file import.
 `pluginContacts.test.tsx` runs and schedules a draft plugin with the real dialog, as the
 person and as the assistant, where no dialog can be shown, and what is sent to the server.
@@ -4484,6 +4504,33 @@ checks isolated native identity installation and actual bidirectional iroh/Loro
 with BLAKE3 files introduced after pairing. Production account approval, Vault
 transport and recovery on a physical device are not covered by these tests.
 
+## Slots (`planning/slot-ids.md`)
+
+IDs, seed peers and the bytes of a seed are fixed in
+`lib/tests/fixtures/slots.json`, read by `slot::tests` in `lib/src/slot.rs` and
+`browser/lib/src/slot.test.ts`, with a merge of one slot made by each language.
+`lib/src/slot_tests.rs` covers rights, repeat genesis, deletion and re-creation,
+what an outsider can learn, and two devices or agents meeting at a server or in
+a reconcile. `e2e_a_slot_made_on_both_peers_merges` does it over Iroh, and
+`vault::multi_device_tests` through the Vault in both lane orders.
+`slot-ensure.test.ts` covers `ensureSlot` and the outbox, and
+`browser/lib/tests/slot.integration.test.ts` two offline devices with the real
+WASM database and a real server.
+
+What the app makes with them has its keys and seeds in
+`lib/tests/fixtures/standard-slots.json`, read by `standard_slots::tests` and
+`standard-slots.test.ts`. Two devices that both make and use each of them, with
+minting on (one) and off (two): `lib/src/host/standard_slot_tests.rs` (also
+through a server, with two agents, and with only append rights),
+`standard-slots.devices.test.ts` (every location, the task table, app tables) and
+`newTask.devices.test.ts` in table-page (quick add, and waiting for a row class
+that has not arrived). The task table that each language made is a fixture
+(`task-table-by-rust.json`, `task-table-by-ts.json`) that the other one merges.
+`browser/e2e/tests/standard-slots.spec.ts` adds a first task and a first AI chat
+in two offline browsers, on a hosted and an unhosted drive; for the unhosted
+drive the test carries the updates over itself. Not covered: the Flutter app,
+browser to browser sync over WebRTC, and MCP's App identities folder in Rust.
+
 ## Lenses (`docs/src/schema/lenses.md`)
 
 Both implementations run the cases in `lib/tests/fixtures/lenses.json`
@@ -4872,7 +4919,7 @@ Cloud Vault in the Flutter app: `packages/atomic_sync_flutter/rust/src/api/vault
 
 Building an app with the assistant: `chatWork.test.ts` covers when the person is taken along (not after they navigated, not with following off), which app a new table goes under and the `building-since` renewals of a reply; `placeTable.test.ts` a table under the app, under a given parent, and a repeated request for the same table; `useAppBuilding.test.tsx` the change from building to ready and to stopped. `app-building.spec.ts` runs a scripted Ollama against a drive without a server: create the app and a second table at once, the loading screen, broken code, working code, the full-page chat that moves to the sidebar, a reply that is stopped, and a new version that opens by itself unless somebody is typing in the app (`viewClient.test.js` covers what counts as typing). A real model is not tested.
 
-The ready-made parts of an app: `appParts.test.ts` runs the frame's real client, the check's store and its form together in jsdom, with `store.ui.list` as the app: add, edit, delete, a date, a select, a relation, only the rows of one parent, a change from elsewhere, another language, and a table outside the app. `NewFormDialog.test.tsx` covers the host's own form for a row (names of columns, options, Cancel leaves the row alone, required, a new file or linked item goes under the row, a refused save leaves the row as it was), `formPlace.test.ts` for what an app may open it, `hostUIRequests.test.ts` that a form begins with no value the person would not see, `appLook.test.ts` that the default look has no weight, `lastPass.test.ts` the note on what was not seen, and on a list that never had two rows. `app-building.spec.ts` does it in a real frame with the real form, on a hosted drive and one without a server, a file that is added to a row and is there after a reload included, and compares the computed style of an app with a style of its own to that of one without. Not covered: the form in the WebView of the desktop app, and Safari and Firefox.
+The ready-made parts of an app: `appParts.test.ts` runs the frame's real client, the check's store and its form together in jsdom, with `store.ui.list` as the app: add, edit, delete, a date, a select, a relation, only the rows of one parent, a change from elsewhere, another language, and a table outside the app. `NewFormDialog.test.tsx` covers the host's own form for a row (names of columns, options, Cancel leaves the row alone, required, a new file or linked item goes under the row, a refused save leaves the row as it was), `formPlace.test.ts` for what an app may open it, `hostUIRequests.test.ts` that a form begins with no value the person would not see, `appLook.test.ts` that the default look has no weight, `lastPass.test.ts` the note on what was not seen. `appParts.test.ts` also covers `row.text` for each kind of column in two languages, the options and names a select takes, that nobody is asked to read what a row links to, five ways to use `onChange`, and that the buttons of a list count as seen. `unknownColumn.test.ts` runs an app that a local model wrote (`fixtures/seatingPlan.js`) and covers a column looked up in the wrong table, and that `columns` is otherwise an ordinary object. `appReads.test.ts` covers the refusal without a question, on another server too, `subscribeWithin.test.ts` what an app that follows a table is told, and `app-building.spec.ts` a row added, changed and deleted in the page while the app is open, on both kinds of drive, and in another tab on a hosted one. In a drive without a server another tab does not show the changes of this one before it is opened again, in an app or anywhere else. Not covered: the same from another device. `app-building.spec.ts` does it in a real frame with the real form, on a hosted drive and one without a server, a file that is added to a row and is there after a reload included, and compares the computed style of an app with a style of its own to that of one without. Not covered: the form in the WebView of the desktop app, and Safari and Firefox.
 
 Trying out an app (`try_app`): `appTry.test.ts` covers the order of steps, what counts as failed or as unknown, waiting for a text, opening again on the same store, telling a `subscribe` of a change, the time limit, Stop, and the saved rows by name; `checkDriver.test.ts` finding buttons and fields by label, typing, keys, handlers in the HTML that never run, and what cannot be done, also a moment later. `useAtomicTools.tryApp.test.tsx` covers the count of failed tries of the same code. In a real frame, `app-building.spec.ts` saves in two tables and opens again, finds an app that forgets, drags with pointer capture, with drag and drop, and over a canvas, and answers a question of chance against the clock. `checkClock.test.ts` covers the numbers that are the same in every try and the time that can be skipped. `appFrameDocument.test.ts` checks that the client loads before the app. `noServerApp.test.tsx` checks that an app may go full screen on the web and not in the desktop app; going full screen itself is not tested. Not covered: touch events, Safari and Firefox. The same steps on the server (`app try`), also with `store.ui.list` and the form of the host, are in `server/src/mcp/app_tests.rs`; not covered: the same app side by side in a browser and on the server.
 
@@ -4884,6 +4931,8 @@ What the assistant hears about an app (round 4 of the live test): `appCheck.test
 
 What goes along with the first message: `firstRequest.test.tsx` keeps the system prompt and the tools under a size, and the start of the prompt the same over time and drives; `briefSchema.test.ts` leaves out what another tool explains without accepting more than before. That a model works as well with the shorter text is only seen in the live suite.
 
+What an app or Installation may do is changed only by a person (`planning/app-table-access.md`): `lib/src/app_rights/applied_tests.rs` covers it on applied commits, per property, set and removed, from the hub and from a peer, deleting and moving, state sent without a commit, the person changing all of it, history from before, passed-on deletions, an agent whose identity was replaced or revoked, the rights on what holds an app or another app (deleting, moving, by state and by invite), an app that cleans up its own data, what that costs in reads, a person who is named as the agent, and a property that is not held here; `app_agent.rs` (`the_row_keeps_its_format`) the stored row, `peer.rs` (`a_live_update_of_an_app_…`) an UPDATE over a live link, applied and parked, `invite.rs` invites; `store_host.rs` (`an_installation_does_not_change_what_it_may_do`, `an_installation_does_not_delete_a_folder_with_another_app`) every server path that writes as it, `embed.rs` (`an_installation_on_this_device_…`) the device host, and `a_value_an_app_sends_back_is_not_written` there what is not written, `hostStore.test.ts`, `pluginRPC.test.ts` and `installed.test.ts` the page and packaged views on a drive no server hosts. A Rust test compares the browser's lists. Not covered: a browser test of a real packaged view that tries it, and a node that holds neither the key nor a stored `pluginAgent`.
+
 An app that changes a table of the person (`planning/app-table-access.md`): `tableQuestions.test.ts` covers, on a drive no server hosts and on a hosted one, one question for writes at once, no and asked again at the next opening, refused after taking it back, `apply` with several rows and undo, and what is never asked for: other resources, the table itself, its columns and views, rights, a row moved elsewhere, a table of another drive, an app from a catalog or made by another app; and who hears why instead of a question. It also covers one question for reading and changing, for an app that was seen changing the table, and that an app that only reads is asked nothing more. That the rights, place and origin of an app are changed only by the person is covered per way of writing: `tableQuestions.test.ts`, `pluginRPC.test.ts` (packaged views), `app_endpoints_test.rs` (background runs) and `embed.rs` (a device host). `appTableAccess.test.ts` covers a refused save, and `AppFrameReads.test.tsx` the list of what an app may do while the tables cannot be loaded. Certificates are faked in `tableQuestions.test.ts`. `embed.rs` (`an_app_granted_a_table_changes_its_rows_not_the_table_or_its_views`) and `app_endpoints_test.rs` (`a_grant_on_a_table_is_for_its_rows`) cover the same limit on the device and on the server. `app-building.spec.ts` does no, yes for reading and changing at once, reload, taking back and refused on both kinds of drive. `formPlace.test.ts` checks that a form asks to read first. Not covered end to end: someone else's app, and a drive that gets a server after a yes.
 
-The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused and the names `getColumns` knows a column by; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit), naming those that stayed hidden or disabled, and styles for classes that no element has (once in a real frame, in `app-building.spec.ts`); `appCheck.test.ts` which errors count against the app. `useAtomicTools.appSource.test.tsx` covers the short refs a model copies into its code (`source`, both sides of `edits`), `sourceEdits.test.ts` what must stay as it is. `hostStoreSelect.test.ts` covers what an app hears that writes text in a select column, for real, that a refused write leaves no row or half a change, and that nothing is stored under a name that is no property, with a server and without; `checkBridge.test.ts` does so in the check. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, a select option included, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does). Rows of a table outside the app are made up: `checkBridge.test.ts` covers a value per datatype and the refusal to write there, `readCheckedApp.test.ts` that only a table named in the code is described and that no row of it is read. `viewClientForms.test.ts` covers `submit` in a form, and `app-building.spec.ts` both in a real frame. Not covered: such a table on a drive with a server.
+The check of an app the assistant made: `checkBridge.test.ts` runs the app's own store client (`viewClient.js`) against the in-memory store, and covers what is refused and the names `getColumns` knows a column by; `readCheckedApp.test.ts` compares everything that is handed over about the app's tables, so a field that is added has to be added there; `checkDriver.test.ts` pressing buttons (redraws, buttons that go away, the limit), naming those that stayed hidden or disabled, an id that is shown, and styles for classes that no element has (once in a real frame, in `app-building.spec.ts`), with the one class that all or most rules hang on; not on the server, whose page knows no style rules; `appCheck.test.ts` which errors count against the app. `useAtomicTools.appSource.test.tsx` covers the short refs a model copies into its code (`source`, both sides of `edits`), `sourceEdits.test.ts` what must stay as it is. `hostStoreSelect.test.ts` covers what an app hears that writes something else than an option in a select column, for real, that a refused write leaves no row or half a change, and that nothing is stored under a name that is no property, with a server and without; `checkBridge.test.ts` does so in the check. `app-building.spec.ts` has a save button that throws, is fixed with `edits` and then saves for real, a select option included, and that nothing of the check is left. The server's check has `a_check_knows_the_tables_of_the_app_and_not_what_is_in_them` in `server/src/mcp/app_tests.rs`. Not covered: pressing buttons on the server (it does not), and typing into fields (neither does). Rows of a table outside the app are made up: `checkBridge.test.ts` covers a value per datatype and the refusal to write there, `readCheckedApp.test.ts` that only a table named in the code is described and that no row of it is read. `viewClientForms.test.ts` covers `submit` in a form, and `app-building.spec.ts` both in a real frame. Not covered: such a table on a drive with a server.

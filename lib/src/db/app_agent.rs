@@ -321,6 +321,94 @@ mod store_tests {
         );
     }
 
+    /// The row of an app agent as it has been since it could be revoked. An
+    /// older or newer version of this program opens the same store, so it
+    /// stays this one.
+    #[derive(Serialize, Deserialize)]
+    struct Row {
+        agent: String,
+        secret: String,
+        created_at: i64,
+        #[serde(default)]
+        revoked: bool,
+    }
+
+    #[tokio::test]
+    async fn the_row_keeps_its_format() {
+        let db = db("format").await;
+        db.set_node_key(NODE_KEY);
+        let encoded = key().encode().unwrap();
+        let tree = crate::db::trees::Tree::AppAgent;
+        let row = || {
+            let bytes = db.kv.get(tree, &encoded).unwrap().unwrap();
+            rmp_serde::from_slice::<Row>(&bytes).expect("the same format")
+        };
+        let app = crate::Subject::from(key().app).pure_id();
+        let known = |agent: &Agent| {
+            let apps = db.apps_of_agent(agent.subject.as_str()).unwrap();
+            apps == std::slice::from_ref(&app)
+        };
+
+        // One from before, in the two forms there are.
+        let first = Agent::new(Some("first")).unwrap();
+        let secret = first.build_secret().unwrap();
+        let old = rmp_serde::to_vec(&(first.subject.to_string(), &secret, 1_i64)).unwrap();
+        db.kv.insert(tree, &encoded, &old).unwrap();
+        assert!(db.with_app_agent(&key(), |_| ()).unwrap().is_some());
+        let old = rmp_serde::to_vec(&Row {
+            agent: first.subject.to_string(),
+            secret,
+            created_at: 1,
+            revoked: false,
+        })
+        .unwrap();
+        db.kv.insert(tree, &encoded, &old).unwrap();
+        assert!(db.with_app_agent(&key(), |_| ()).unwrap().is_some());
+
+        let second = Agent::new(Some("second")).unwrap();
+        for _ in 0..2 {
+            let agent = second.subject.to_string();
+            let secret = second.build_secret().unwrap();
+            db.set_app_agent(&key(), &AppAgent::new(agent, secret, 2))
+                .unwrap();
+            assert_eq!(row().agent, second.subject.to_string());
+            assert_eq!((row().created_at, row().revoked), (2, false));
+        }
+        assert!(known(&first) && known(&second));
+
+        db.delete_app_agent(&key()).unwrap();
+        assert!(row().revoked && row().secret.is_empty());
+        assert!(known(&first) && known(&second));
+        let drive = db.app_agents_in_drive("did:ad:drive");
+        for agent in [&first, &second] {
+            assert!(drive.contains(&agent.subject.to_string()));
+        }
+
+        // Written again by a version that keeps no names.
+        let third = Agent::new(Some("third")).unwrap();
+        let agent = third.subject.to_string();
+        let old = rmp_serde::to_vec(&(agent, third.build_secret().unwrap(), 3_i64)).unwrap();
+        db.kv.insert(tree, &encoded, &old).unwrap();
+        db.delete_app_agent(&key()).unwrap();
+        assert!(known(&first) && known(&second) && known(&third));
+    }
+
+    #[tokio::test]
+    async fn a_key_is_kept_under_the_agent_it_signs_as() {
+        let db = db("whose").await;
+        db.set_node_key(NODE_KEY);
+        let person = Agent::new(Some("a person")).unwrap().subject;
+        let mut agent = Agent::new(Some("test app")).unwrap();
+        let own = agent.subject.clone();
+        agent.subject = person.clone();
+        let secret = agent.build_secret().unwrap();
+        let row = AppAgent::new(person.to_string(), secret.clone(), 0);
+        assert!(db.set_app_agent(&key(), &row).is_err());
+        assert!(db.apps_of_agent(person.as_str()).unwrap().is_empty());
+        db.set_app_agent(&key(), &AppAgent::new(own.to_string(), secret, 0))
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn apps_do_not_share_a_key() {
         let db = db("distinct").await;

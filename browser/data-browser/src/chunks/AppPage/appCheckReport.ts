@@ -3,6 +3,7 @@ import type { AppVerdict } from './appCheck';
 import {
   asksNote,
   brokenWithRows,
+  idNote,
   madeUpNote,
   unsavedNote,
 } from './appTrySteps.js';
@@ -43,6 +44,7 @@ export function appCheckReport(
     ...madeUp,
     ...(check.unsaved?.length ? { notSaved: unsavedNote(check.unsaved) } : {}),
     ...(check.style ? { style: check.style } : {}),
+    ...(check.id ? { showsId: idNote(check.id) } : {}),
     ...(notPressed.length
       ? {
           notPressed: `${notPressed.join(' ')} That may be right: use try_app to do what makes them available, and press them.`,
@@ -64,7 +66,7 @@ export function appCheckReport(
       error: check.message,
       ...(check.stack ? { stack: check.stack } : {}),
       ...seen,
-      mustFix: `The app you just wrote does NOT work: this is what it threw ${check.pressed === undefined ? 'when opened' : 'when it was used'}. Fix it with \`edits\` in update_app and let it be checked again. Do not tell the user the app is ready until it runs.`,
+      mustFix: `The app you just wrote does NOT work: see \`error\` for what went wrong ${check.pressed === undefined ? 'when opened' : 'when it was used'}. Fix it with \`edits\` in update_app and let it be checked again. Do not tell the user the app is ready until it runs.`,
     };
   }
 

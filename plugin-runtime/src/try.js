@@ -91,9 +91,8 @@ globalThis.__try = (function () {
   });
   // What was not seen is only worth a line about an app that does the rest.
   steps.run().then(({ seen, ...done }) => {
-    const notSeen =
-      done.tried === 'ok' && notSeenNote(neverSeen(seen), 'in this try', oneRowIn(seen));
-    report = notSeen ? { ...done, notSeen } : done;
+    const never = done.tried === 'ok' && neverSeen(seen);
+    report = never ? { ...done, notSeen: notSeenNote(never, 'in this try') } : done;
   });
 
   /** `verdict`: of `judge` in `check.js`. */

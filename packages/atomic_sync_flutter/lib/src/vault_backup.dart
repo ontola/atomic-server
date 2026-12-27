@@ -1323,6 +1323,11 @@ class VaultBackup with WidgetsBindingObserver {
               await open.vault.discardDownloaded();
             }
           }
+          // A part that two large files share can complete both at once, and
+          // only one of them is told.
+          if (wanted.isNotEmpty) {
+            wanted = await _native(open.vault.missingFiles);
+          }
         }
         return VaultRestored(
           resources: got.resources,

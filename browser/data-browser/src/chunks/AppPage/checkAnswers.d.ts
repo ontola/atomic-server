@@ -12,6 +12,7 @@ export function formMistake(
   isComputed?: boolean,
 ): string | undefined;
 export function isAboutExample(message: string): boolean;
+export function isUnknownColumn(message: string): boolean;
 
 /** All a checked app can see. See `readCheckedApp`. */
 export interface CheckedApp {
@@ -57,17 +58,17 @@ export function propertyMistake(property: string): string | undefined;
 
 export function preferenceMistake(value: unknown): string | undefined;
 
-/** What an app was seen doing with the rows of one of its tables. */
+/** What an app was seen doing with the rows of one of its tables, or has the
+ *  buttons of `store.ui.list` for. */
 export interface SeenRows {
   /** Its name. */
   table: string;
   did: ('add' | 'change' | 'delete')[];
-  /** When the app listed its rows: the most that the app had made at once. */
-  listed?: number;
 }
 
 export interface CheckHost {
   answer: (request: HostRequest) => HostReply;
+  listed: (list: { table?: string; add?: boolean }) => void;
   limited: () => boolean;
   madeUp: () => string[];
   asksFor: () => string[];

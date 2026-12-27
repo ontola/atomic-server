@@ -28,9 +28,15 @@ import type { Agent } from './agent.js';
 import { Client } from './client.js';
 import type { Collection } from './collection.js';
 import { CollectionBuilder } from './collectionBuilder.js';
-import { CommitBuilder, isCommitSubject, Commit } from './commit.js';
+import {
+  CommitBuilder,
+  getTimestampNow,
+  isCommitSubject,
+  Commit,
+} from './commit.js';
 import {
   isAgentSubject,
+  isSlotSubject,
   isPropertySubject,
   isAtomicIdentifier,
   isNewPlaceholderSubject,
@@ -77,6 +83,7 @@ import {
 } from './forks.js';
 import { GENESIS, properties, instances } from './urls.js';
 import { withDeadline } from './withDeadline.js';
+import { slotMadeAt, slotMarks, type SlotMark } from './slot.js';
 
 /** How long a save the server already acknowledged waits on the local mirror. */
 const LOCAL_MIRROR_AFTER_ACK_DEADLINE_MS = 3_000;
@@ -2642,6 +2649,10 @@ export class Resource<C extends OptionalClass = any> {
    * resources created before certificates. No commit fetch is required.
    */
   public getCreatedAt(): number | undefined {
+    const mark = this.getSlotMark();
+
+    if (mark) return mark.madeAt;
+
     // The inline certificate is the source of truth for DID resources. The
     // materialized propval exists for queries / JSON-AD compatibility; the
     // Loro change remains a fallback for resources created before certs.
@@ -2682,7 +2693,24 @@ export class Resource<C extends OptionalClass = any> {
     return creator === undefined ? undefined : currentAgentSubject(creator);
   }
 
+  /**
+   * Who made this slot first, and when. `undefined` when this is not a slot.
+   * Read from its history, not from the propvals: another device that made the
+   * same slot earlier may have been merged in since.
+   */
+  private getSlotMark(): SlotMark | undefined {
+    if (!isSlotSubject(this.subject)) return undefined;
+
+    const doc = this.getLoroDoc();
+
+    return doc && slotMarks(doc)[0];
+  }
+
   private getCreatedByRaw(): string | undefined {
+    const mark = this.getSlotMark();
+
+    if (mark) return mark.agent;
+
     const cert = this.getGenesisCertificate();
 
     if (cert) {
@@ -3336,7 +3364,13 @@ export class Resource<C extends OptionalClass = any> {
       );
     }
 
-    const commit = await newCommitBuilder.sign(agent);
+    // A slot that was made after its deletion stays, so by the clock of this
+    // device the deletion may not seem older than the slot it is about.
+    const slotDoc = isSlotSubject(this.subject) ? this.getLoroDoc() : undefined;
+    const commit = await newCommitBuilder.signAt(
+      agent,
+      Math.max(getTimestampNow(), (slotDoc && slotMadeAt(slotDoc)) ?? 0),
+    );
 
     if (this.store.isUnhostedSubject(this.subject)) {
       await this.store.destroyLocalResource(commit);
@@ -3348,7 +3382,7 @@ export class Resource<C extends OptionalClass = any> {
     // true when the `ResourceRemoved` listeners run, so nothing they
     // trigger (a refetch, a SUB push) can bring the resource back.
     this.store.outbox.setDestroyCommit(this.subject, commit);
-    this.store.removeResource(this.subject);
+    this.store.removeResource(this.subject, true, commit.createdAt);
 
     if (!this.store.canCommit) {
       // Queued; the reconnect drain POSTs it. Resolve once the queued
@@ -3986,6 +4020,35 @@ export class Resource<C extends OptionalClass = any> {
     return this.new || !!this._pendingGenesis;
   }
 
+  /**
+   * Start this new resource from an already signed genesis, without reading
+   * anything back from the document: another device's copy may be merged into
+   * it at any moment. The first {@link save} sends it.
+   *
+   * @internal used by `ensureSlot` only.
+   */
+  public startFromGenesis(commit: Commit): void {
+    const update = commit.loroUpdate;
+    if (!update) throw new Error('A genesis needs a loroUpdate');
+
+    this.applyRawValue(commits.properties.loroUpdate, update);
+
+    if (!this.getLoroDoc()) throw new Error('Loro is not loaded');
+
+    // Only what the genesis holds is saved by it.
+    this._loroVersionAtLastSave = LoroLoader.Loro.decodeImportBlobMeta(
+      update,
+      false,
+    ).partialEndVersionVector;
+    this._dirty = false;
+    this.appliedCommitSignatures.add(commit.signature);
+    this.loading = false;
+    this.new = false;
+    this.error = undefined;
+    this.store.logPendingCommit(commit);
+    this.stashGenesis(commit);
+  }
+
   /** @internal — set by `store.newResource` to hand off the
    *  DID-derivation genesis commit. Held until the first `save()`. */
   public stashGenesis(commit: Commit): void {
@@ -4480,7 +4543,7 @@ export class Resource<C extends OptionalClass = any> {
     // Server sets `createdAt` on apply; unhosted resources need it
     // locally for sorting (mirrors `saveOffline`).
     if (this.get(commits.properties.createdAt) === undefined) {
-      this.setCreatedAtValue(Date.now());
+      this.setCreatedAtValue(this.getSlotMark()?.madeAt ?? Date.now());
     }
 
     for (const commit of settled) {
@@ -4543,7 +4606,7 @@ export class Resource<C extends OptionalClass = any> {
   ): Promise<boolean> {
     // Server sets createdAt on apply; we need it locally for sort.
     if (this.get(commits.properties.createdAt) === undefined) {
-      this.setCreatedAtValue(Date.now());
+      this.setCreatedAtValue(this.getSlotMark()?.madeAt ?? Date.now());
     }
 
     const signedGenesis = this.store.outbox.getEntry(

@@ -5,7 +5,7 @@ import { describe, it, vi, afterEach } from 'vitest';
 import { Resource, Store, core, Core, Datatype } from './index.js';
 import { bootstrapCoreVocab } from './test-vocab.js';
 import { testStore } from './test-store.js';
-import { isTransportError } from './error.js';
+import { ErrorType, isTransportError } from './error.js';
 
 describe('Store', () => {
   it('settles a background reader at its deadline without poisoning a late result', async ({
@@ -53,6 +53,39 @@ describe('Store', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('tells who waits for a resource at once that it was deleted', async ({
+    expect,
+  }) => {
+    const store = new Store({ serverUrl: 'https://example.com' });
+    store.setServerConnected(true);
+    const subject = 'atomic:deleted-while-read';
+    const reply = Promise.withResolvers<Resource>();
+    vi.spyOn(store, 'getWebSocketForSubject').mockReturnValue({
+      readyState: WebSocket.OPEN,
+      fetch: vi.fn(() => reply.promise),
+      subscribe: vi.fn(),
+      unsubscribeAgentProfile: vi.fn(),
+      subscribeAgentProfile: vi.fn(),
+    } as never);
+    const soon = (read: Promise<Resource>) =>
+      Promise.race([
+        read,
+        new Promise<undefined>(resolve => setTimeout(resolve, 500)),
+      ]);
+
+    const current = store.getResourceLoading(subject);
+    const waiting = store.getResource(subject);
+    await Promise.resolve();
+    store.removeResource(subject);
+
+    const read = await soon(waiting);
+    expect(read?.error?.type).toBe(ErrorType.NotFound);
+    expect(read?.loading).toBe(false);
+    // The answer that was on its way does not bring it back.
+    reply.resolve(current);
+    expect((await soon(store.getResource(subject)))?.isReady()).toBe(false);
   });
 
   it('settles concurrent readers when a WebSocket GET fails', async ({

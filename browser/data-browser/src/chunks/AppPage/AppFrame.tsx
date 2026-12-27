@@ -52,6 +52,7 @@ import { loadAppCode, type AppCode, type NoAppCode } from './appCode';
 import { hashAppCode, onCheckedApp } from './openedApps';
 import { appAgentOf, refuseInactive } from './appAgent';
 import { subscribeAppKeyHandover } from './appKeyHandover';
+import { subscribeWithin } from './subscribeWithin';
 import { ConnectDialog } from './ConnectDialog';
 import type { TableQuestions } from './tableQuestions';
 import { OpenAppGate } from './OpenAppGate';
@@ -355,6 +356,7 @@ function AppFrameSession({
     onPicked: allow,
     requireRead: subject =>
       appReads(store, { app, drive, table, pageOf }, consent).read(subject),
+    contacts: appReads(store, { app, drive, table, pageOf }, consent),
     mayWriteUnder: async subject => {
       await refuseInactive(store, { drive, app });
 
@@ -671,7 +673,8 @@ function AppFrameSession({
             .then(
               () => {
                 session.watch(subject, () =>
-                  store.subscribe(
+                  subscribeWithin(
+                    store,
                     subject,
                     () => void changed().catch(() => {}),
                   ),

@@ -230,7 +230,7 @@ impl BrowserPeerSession {
                     // Other mesh edges may still be sending a delta when a
                     // signed deletion lands. The shared importer ignores it;
                     // do not reconstruct that delta without its deleted base.
-                    if super::tombstones::is_tombstoned(db, &entry.subject) {
+                    if super::tombstones::refuses(db, &entry.subject, &entry.loro_bytes) {
                         continue;
                     }
                     let Some(candidate) = self
@@ -275,7 +275,11 @@ impl BrowserPeerSession {
                 // Apply signed parents before considering cascaded tombstones.
                 for subject in &diff.remove {
                     if let Some(envelope) = diff.remove_commits.get(subject) {
-                        self.apply_commit(db, envelope, &mut out).await?;
+                        super::ws_apply::passed_on(
+                            self.agent.clone(),
+                            self.apply_commit(db, envelope, &mut out),
+                        )
+                        .await?;
                     }
                 }
                 for subject in &diff.remove {

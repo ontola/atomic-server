@@ -82,7 +82,7 @@ await page.save();
 | `store.newResource({ parent?, isA?, propVals? })` | `ViewResource` | Created and saved. `parent` defaults to the current page (to the app, for a drive app). |
 | `store.query({ property?, value?, filters?, sortBy?, sortDesc?, pageSize?, page? })` | `string[]` | The subjects of a [collection](../schema/collections.md), not resources: `getMany` reads those, and `getRows` gives all rows of a table. Needs a `property` or a filter. A `value` that is `undefined` is refused: leave it out to find every resource with the `property`. Without `page`: every member, at most 500. `pageSize` is 1 to 100, `filters` at most 10 `{ property, value }` pairs. |
 | `store.search(text, { isA?, parents?, limit? })` | `string[]` | Full-text search, `limit` 1 to 50 (default 20). `isA` is one class, or a list to find resources of any of them. |
-| `store.subscribe(subject, resource => ...)` | unsubscribe function | Called with the fresh resource on every change. |
+| `store.subscribe(subject, resource => ...)` | unsubscribe function | Called with the fresh resource on every change. In a drive app, that of a table is also called when a row in it is added, changed or deleted. |
 
 | `store.apply(intents)` | `{ subjects }` | Several writes as one change. See below. |
 | `store.undo()` | `true`, or `false` when there is nothing to undo | Reverts this view's latest `apply`. |
@@ -315,18 +315,20 @@ for (const row of rows) if (!row.error) render(row.get(NAME));
 
 #### `store.getColumns(rowClass)` and `store.getRows({ table, rowClass })`
 
-What `getData()` names for a table, read in one call. Use `getRows` for rows, not a query on the table as parent: the saved views of a table are children of it too, so that query gives them as well. `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. The name a column shows works as well, as in `column['Hourly rate']`, but only the shortnames are listed by `Object.keys` and `for...in`. A name that no column has gives `undefined`, so you can test for a column. Setting a value by it is refused, with an error that names the columns there are, and reading a value by it logs the same. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
+What `getData()` names for a table, read in one call. Use `getRows` for rows, not a query on the table as parent: the saved views of a table are children of it too, so that query gives them as well. `getColumns` gives the property of each column by its shortname, and `getRows` every row, without the table's views. A row or column that cannot be read is left out. The name a column shows works as well, as in `column['Hourly rate']`, but only the shortnames are listed by `Object.keys` and `for...in`. A name that no column has gives `undefined`, so you can test for a column. Setting a value by it is refused, with an error that names the columns there are, and the table that does have it. Reading a value by it (`row.get`, `row.text`) logs the same, and fails the check of an app. An app from a marketplace can [declare its columns](publishing-apps.md#give-the-rows-columns).
 
-A relation column that holds several resources has an array of subjects. A select column holds an array with the subjects of the chosen options, not their names. The options are in the `enum` of the column, in the `constraints` of the row class.
+A relation column that holds several resources has an array of subjects. A select column holds an array with the subjects of the chosen options.
+
+To show a value, use `row.text(column)`. It gives the text a person reads, for every kind of column: the names of the chosen options or of the linked resources, a date or a number in their language, yes or no, and `''` when there is none. It answers at once, as `getRows`, `getMany` and `getResource` read those names along with the resource. A linked resource that the app may not read has no name there, and the console says so once: read it with `getMany` to ask the person. The `title` of a row without a name is the name of its class.
 
 ```js
 const { table, rowClass } = await store.getData();
 const column = await store.getColumns(rowClass);
 const rows = await store.getRows({ table, rowClass });
-rows.forEach(row => render(row.get(column.amount)));
+rows.forEach(row => render(row.text(column.amount)));
 ```
 
-An app finds each of its own tables in `tables`, by a key made from the table's name: `const { table, rowClass, columns } = (await store.getData()).tables['played-games']`. `columns` is what `getColumns(rowClass)` gives, and stands next to the main `table` too. AtomicServer v0.42.5 and older leaves out `columns`, and `tables` when there is one table.
+An app finds each of its own tables in `tables`, by a key made from the table's name: `const { table, rowClass, columns, options } = (await store.getData()).tables['played-games']`. `columns` is what `getColumns(rowClass)` gives, and stands next to the main `table` too, for that table alone. `options` has the options of each select column, by the same names: `options.status` is `[{ subject, title }, …]`, to fill a `<select>` with. For a text column with a few texts to choose from, both are that text. AtomicServer v0.42.6 and older has no `options` and no `row.text`. AtomicServer v0.42.5 and older leaves out `columns`, and `tables` when there is one table.
 
 #### `store.ui.list({ root, … })`
 
@@ -347,7 +349,7 @@ export async function view({ root, store }) {
 | `render(row)` | An element or text in the place of the name and the values of a row. |
 | `title` | The heading, by default the name of the table. `''` for none. |
 | `add` | `false` for rows that the app makes itself, such as scores. |
-| `onChange(rows)` | Called each time it was drawn, for a total or a chart. |
+| `onChange(rows)` | Called each time it was drawn, for a total or a chart. At the start twice with the same rows: before `list` resolves, and once the code after it has run. |
 
 It resolves to `{ refresh }` once it is drawn. Call `refresh()` when what `filter` looks at changed.
 
@@ -387,9 +389,11 @@ What `propVals`, `set` and `apply` take, by the datatype of the column. A value 
 | AtomicURL (a relation to one resource) | The subject: `'<subject>'` |
 | ResourceArray (a relation to several, or a select) | `['<subject>', '<subject>']` |
 
+One subject is fine for a ResourceArray too, and a list of one for an AtomicURL. In a select column, the name of an option works as well as its subject, if no other option has that name: `propVals: { [columns.status]: 'Done' }`.
+
 #### The check of an app the assistant makes
 
-When the assistant in the Data Browser writes or changes an app, the app is run once, out of sight, before the assistant hears that it is saved. The app is opened, and its visible buttons are pressed once each (at most twenty). What it throws goes back to the assistant with the name of the button, together with the text the app shows. It also hears of a value that was set on a resource but never saved.
+When the assistant in the Data Browser writes or changes an app, the app is run once, out of sight, before the assistant hears that it is saved. The app is opened, and its visible buttons are pressed once each (at most twenty). What it throws goes back to the assistant with the name of the button, together with the text the app shows. It also hears of a value that was set on a resource but never saved, and of a subject that the app shows where a person needs a name. When every style rule needs a class that no element has, the check fails and names the class. It also fails when the app reads a column that the table does not have.
 
 Nobody has read the code at that point, so the app does not get your data. In the check, `store` knows the app's name, where its tables are, and how their rows are defined: row classes, columns and the options of a select column. The app's own tables have no rows. A table outside the app, whose subject is in the code, has three made-up rows: "Example 1", 1, a date, the first option of a select column. They come from the definitions of the columns, never from your rows, and what the app saves in it changes only those. If the person will be asked about that table, the assistant hears so. If the app may not write there, saving is refused as it is for real. Other resources, files and services are refused. What the app creates, changes or deletes stays in the memory of the check. Questions, menus and pickers are answered without showing them.
 

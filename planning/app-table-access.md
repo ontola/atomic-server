@@ -30,13 +30,57 @@ owner decided: it may, after one question per table, and it can be taken back.
 - **`write` includes reading**, for the server and for `AppReads.allows`. In an
   unhosted drive the agent in `write` is the one of `appIdentityOf`, found
   through the app's own `read` and `write`.
-- **An app's own `read`, `write`, `parent` and catalog entry are changed only by
-  the person**, wherever the app runs. `refuse_app_itself`
-  (`lib/src/app_rights.rs`) says so for the server, background runs included,
-  and for the device host; `refuseAppItself` (`hostStore.ts`) for the host page,
-  and `changesInstalled` (`legacyViewAdapter.ts`) for packaged views. The same
-  value sent back is no change. The rest of the app, such as its name, is its
+- **What an app or Installation may do is changed only by a person**, wherever
+  the app runs and whichever way the write comes: its `read`, `write` and
+  `parent`, `grants`, the read, write and call scopes, `installationStatus`,
+  the release and agent it is bound to, its catalog entry, version and download
+  (`INSTALLATION_PROPERTIES`, `ORIGIN_SHORTNAMES`). Taking one away counts too,
+  and so does deleting or moving the Installation, and deleting, moving or
+  changing the rights (`read`, `write`, `append`) of what holds it. The same
+  value sent back is no change. The rest, such as its name or settings, is its
   own.
+  - One rule: `Db::refuse_installed` (`lib/src/app_rights.rs`). It compares the
+    resource before and after, so neither the operation nor the right that
+    allowed it matters. `StoreApplyHost` and the device host ask it before they
+    sign, `Db::refuse_app_commit` on every commit that is applied, and
+    `Db::refuse_app_state` on state a peer sends without a commit.
+  - Who is an app: the agents in `Tree::AppAgent`, kept in memory
+    (`Db::apps_of_agent`), so a person's commit costs no read. Replaced and
+    revoked ones stay an app's: `Tree::AppAgentNames` keeps their names. That is
+    a tree of its own because the rows of `Tree::AppAgent` are also read by
+    other versions of the program; their format does not change.
+  - A node without the app's key goes by what is stored on the Installation:
+    its `pluginAgent`. A node that knows an agent of the app does not use it.
+    The node's own agent, and whoever signed the genesis of the Installation or
+    of its drive, is a person whatever is stored. Such a node judges changes to
+    the Installation; for what holds it, or another app, that app's key has to
+    be known.
+    Activation does not store `pluginAgent`.
+  - What holds an app: its parents, or the `drive` it names where a parent is
+    not here (the walk of `hierarchy::check_rights`). That goes for the other
+    apps in the drive too, also in a folder: deleting, moving or changing the
+    rights of what one is in is for a person. An app cleans up its own data,
+    whatever is in it, but not an Installation itself. An invite signed by an
+    app's agent follows the same rule (`Db::refuse_app_invite`).
+  - What that costs: the other apps are looked up only when an app's agent
+    deletes or moves something outside its own data, or changes its rights. Then
+    each app this node knows in the drive is read once, and each folder they are
+    in. A person's commit, an app writing data and an app deleting its own data
+    read nothing for it.
+  - The origin properties belong to the drive and are looked up in this store
+    only. One that is not here counts as an origin when the app already has it,
+    because installing may have put it there. One that the app adds is its own
+    setting, which can be there before its property is.
+  - A host does not write a value that is sent back as it was
+    (`app_rights::sends_back`; `valuesToWrite` in the browser, for what a person
+    decides), so it does not compete with a change made elsewhere. A signed
+    commit that holds one is accepted.
+  - What was applied before stays: a snapshot is not judged by who once signed
+    its parts, a commit that was applied before changes nothing, and a signed
+    deletion is passed on by whoever may delete it.
+  - `helpers/extensions/installed.ts` is the same rule for the host page
+    (`hostStore.ts`) and packaged views (`legacyViewAdapter.ts`), for a drive no
+    server hosts, where the person signs. A Rust test compares the lists.
 - **One question at a time.** Questions about a table, about reading and about
   another server stand in one line (`TableQuestions.inTurn`). A write to a
   resource on another server is refused before anything is looked up there.

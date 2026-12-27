@@ -138,6 +138,12 @@ export const isAboutExample = message =>
     message,
   );
 
+/** Whether an app stopped on a column that a table does not have (`viewClient.js`
+ *  says so): its own mistake, whatever the check could answer. Both checks use
+ *  this. */
+export const isUnknownColumn = message =>
+  message.includes('There is no column "');
+
 const MAX_PREFERENCE = 16_384;
 
 /** Why `value` cannot be a preference, or undefined when it can. Both hosts of
@@ -203,24 +209,6 @@ export function checkHost(known, { validate, changed } = {}) {
   const asksFor = new Set();
   /** What the app was seen doing with rows, by table. */
   const seen = new Map();
-
-  /** Of each of its own tables that it listed: how many rows it made itself
-   *  were there at once. */
-  const listed = new Map();
-
-  const countRows = () => {
-    for (const [table, most] of listed) {
-      const rows = [...resources].filter(
-        ([subject, props]) =>
-          subject.startsWith(MADE) &&
-          props[PARENT] === table &&
-          props[IS_A]?.includes(
-            own.find(each => each.table === table).rowClass,
-          ),
-      );
-      listed.set(table, Math.max(most, rows.length));
-    }
-  };
 
   const sees = (table, what) => {
     if (!seen.has(table)) seen.set(table, new Set());
@@ -319,6 +307,18 @@ export function checkHost(known, { validate, changed } = {}) {
 
     return resources.get(subject) ?? refuse();
   }
+
+  /** What the host calls a resource in its own windows, never its subject. */
+  const labelOf = subject => {
+    const { title, props } = read(subject);
+    const [rowClass] = props[IS_A] ?? [];
+
+    return title !== subject
+      ? title
+      : resources.has(rowClass)
+        ? labelOf(rowClass)
+        : '…';
+  };
 
   const read = subject => {
     const props = find(subject);
@@ -501,7 +501,7 @@ export function checkHost(known, { validate, changed } = {}) {
     if (check === 'fields')
       return {
         title: subject
-          ? `Edit ${read(subject).title}`
+          ? `Edit ${labelOf(subject)}`
           : `New ${read(rowClass).title}`,
         fields,
       };
@@ -597,7 +597,7 @@ export function checkHost(known, { validate, changed } = {}) {
 
     return [...new Set([...offered, ...[value ?? []].flat()])].map(subject => ({
       value: subject,
-      label: resources.has(subject) ? read(subject).title : subject,
+      label: resources.has(subject) ? labelOf(subject) : '…',
     }));
   }
 
@@ -721,13 +721,6 @@ export function checkHost(known, { validate, changed } = {}) {
     // About something outside the app: that may well exist.
     if (!wanted.some(each => resources.has(each.value))) limited = true;
 
-    for (const { table, rowClass } of own)
-      if (
-        !listed.has(table) &&
-        wanted.some(each => [table, rowClass].includes(each.value))
-      )
-        listed.set(table, 0);
-
     const found = [...resources]
       .filter(([, props]) => wanted.every(each => has(props, each)))
       .sort(([, a], [, b]) => order(a[sortBy], b[sortBy], sortDesc))
@@ -816,6 +809,9 @@ export function checkHost(known, { validate, changed } = {}) {
         return (Array.isArray(request.subjects) ? request.subjects : []).map(
           each => {
             try {
+              if (request.unasked && !resources.has(each))
+                throw new Error(CHECK_NO_DATA_MESSAGE);
+
               return read(each);
             } catch (e) {
               return { subject: each, error: e.message };
@@ -894,13 +890,15 @@ export function checkHost(known, { validate, changed } = {}) {
   return {
     answer(request) {
       try {
-        const result = handle(request);
-        countRows();
-
-        return { id: request.id, result };
+        return { id: request.id, result: handle(request) };
       } catch (e) {
         return { id: request.id, error: e.message };
       }
+    },
+    /** It shows `table` with `store.ui.list`, which has buttons for these. */
+    listed({ table, add: adds }) {
+      for (const what of [...(adds ? ['add'] : []), 'change', 'delete'])
+        sees(table, what);
     },
     /**
      * Whether an answer so far may differ from what the app gets for real,
@@ -919,7 +917,8 @@ export function checkHost(known, { validate, changed } = {}) {
     usesOwn: () => usesOwn && own.length > 0,
     /** Whether it uses its own table and never asked to write anything. */
     savedNothing: () => usesOwn && !wrote,
-    /** What the app was seen doing with the rows of each of its own tables. */
+    /** What the app was seen doing with the rows of each of its own tables, or
+     *  has the buttons of `store.ui.list` for. */
     seen: () =>
       [
         ...new Set(
@@ -930,7 +929,6 @@ export function checkHost(known, { validate, changed } = {}) {
         .map(table => ({
           table: read(table).title,
           did: [...(seen.get(table) ?? [])],
-          ...(listed.has(table) ? { listed: listed.get(table) } : {}),
         })),
     /** What the app made or changed, and did not delete: values by subject. */
     made: () =>

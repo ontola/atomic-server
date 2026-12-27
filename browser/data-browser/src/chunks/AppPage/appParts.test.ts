@@ -1,12 +1,17 @@
 // @vitest-environment jsdom
 // @wc-ignore-file
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { core, urls } from '@tomic/react';
-import type { FrameSession } from '@helpers/extensions/FrameBridge';
-import { AppCheck, checkClient, type AppVerdict } from './appCheck';
-import type { FrameCheck } from './appCheck';
-import { AppTry, type TryStep } from './appTry';
+import type { TryStep } from './appTry';
 import type { CheckedApp } from './checkBridge';
+import { appCheckReport } from './appCheckReport';
+import {
+  checkView,
+  checkViewTwice,
+  tryView,
+  useAppPage,
+  type View,
+} from './openApp.testing';
 
 const { name, shortname, requires, recommends, datatype, constraints } =
   core.properties;
@@ -60,113 +65,16 @@ const known = (): CheckedApp => ({
   },
 });
 
-type View = (given: { root: HTMLElement; store: unknown }) => Promise<void>;
-
-/** Opens an app as the page around its frame does. */
-async function open(view: View, frame: FrameCheck, times: { count: number }) {
-  const listeners: ((event: { data: unknown }) => void)[] = [];
-  const tell = (data: object) =>
-    listeners.forEach(listener => listener({ data }));
-  const session = {
-    post: (reply: Record<string, unknown>) =>
-      setTimeout(() =>
-        tell(
-          reply.__atomicChanged
-            ? {
-                type: 'atomic.view.change',
-                version: 1,
-                subject: reply.__atomicChanged,
-              }
-            : reply.type
-              ? reply
-              : { type: 'atomic.view.response', version: 1, ...reply },
-        ),
-      ),
-  } as unknown as FrameSession;
-  const port = {
-    addEventListener: (_: string, listener: (typeof listeners)[number]) =>
-      listeners.push(listener),
-    start: () => undefined,
-    postMessage: (message: Record<string, unknown>) =>
-      frame.handle(
-        message.type === 'atomic.view.request'
-          ? {
-              ...(message.args as object),
-              __atomic: true,
-              id: message.id,
-              op: message.op,
-            }
-          : message,
-        session,
-      ),
-  };
-  vi.stubGlobal('__atomicHostPort', Promise.resolve(port));
-  document.body.innerHTML = '<div id="root"></div>';
-  const { store } = await import(
-    /* @vite-ignore */ `data:text/javascript,${encodeURIComponent(`${checkClient(frame)}\n// ${++times.count}`)}`
-  );
-  const root = document.getElementById('root')!;
-
-  try {
-    await view({ root, store });
-    port.postMessage({
-      type: '__atomic_plugin_rendered',
-      children: root.childElementCount,
-    });
-  } catch (e) {
-    frame.failed((e as Error).message, (e as Error).stack);
-  }
-}
-
-const opened = { count: 0 };
-
 const tryApp = (view: View, steps: TryStep[], of = known()) =>
-  new AppTry(of, steps, frame => void open(view, frame, opened)).run();
-
-const check = (view: View) =>
-  new Promise<AppVerdict>(resolve => {
-    void open(view, new AppCheck(known(), resolve), opened);
-  });
+  tryView(of, view, steps);
+const check = (view: View) => checkView(known(), view);
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const BOOK: View = async ({ root, store }: any) => {
   await store.ui.list({ root });
 };
 
-// Each app gets a clock on top of the one that is there (`checkClock.js`), and
-// here they all share a window.
-const { setTimeout: later, clearTimeout: notLater } = window;
-const { setInterval: often, clearInterval: notOften } = window;
-const realDate = window.Date;
-const realNow = performance.now;
-
-beforeEach(() => {
-  // jsdom lays nothing out, has no innerText and no clock to skip.
-  vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(
-    function (this: Element) {
-      return (this.closest('[hidden]') ? [] : [{}]) as never;
-    },
-  );
-  Object.defineProperty(HTMLElement.prototype, 'innerText', {
-    configurable: true,
-    get(this: HTMLElement) {
-      return this.textContent;
-    },
-  });
-});
-
-afterEach(() => {
-  Object.assign(window, {
-    setTimeout: later,
-    clearTimeout: notLater,
-    setInterval: often,
-    clearInterval: notOften,
-    Date: realDate,
-  });
-  performance.now = realNow;
-  vi.unstubAllGlobals();
-  vi.restoreAllMocks();
-});
+useAppPage();
 
 it('makes an app of a list alone, where a row can be added, changed and deleted', async () => {
   const report = await tryApp(BOOK, [
@@ -411,8 +319,8 @@ it("knows a row by its '@id' too", async () => {
 
   expect(report.tried).toBe('ok');
   expect(report.seen).toEqual([
-    { table: 'Recipes', did: ['add'], listed: 2 },
-    { table: 'Items', did: ['add'], listed: 2 },
+    { table: 'Recipes', did: ['add'] },
+    { table: 'Items', did: ['add'] },
   ]);
 });
 
@@ -579,4 +487,310 @@ it('still finds every row with a property when no value is named', async () => {
   );
 
   expect(report.tried).toBe('ok');
+});
+
+/** Only opens the app: a try without a step says how to write one. */
+const OPENED = [{ wait: 1 }];
+
+/** An app that shows what `say` gives, on a line of its own each time. */
+const saying =
+  (run: (store: any, say: (text: unknown) => void) => Promise<unknown>): View =>
+  async ({ root, store }) => {
+    await run(store, text => {
+      const line = document.createElement('p');
+      line.textContent = `<${typeof text === 'string' ? text : JSON.stringify(text)}>`;
+      root.append(line);
+    });
+  };
+
+const makeSoup = (store: any, propVals: object = {}) =>
+  store.newResource({
+    parent: RECIPES.table,
+    isA: [RECIPES.rowClass],
+    propVals: { [name]: 'Pea soup', ...propVals },
+  });
+
+it.each([
+  ['en', '<Soup><Hot, Quick><Dec 26, 2026><Pea soup><2.5><Yes><>'],
+  ['nl', '<Soup><Hot, Quick><26 dec 2026><Pea soup><2,5><Ja><>'],
+])('gives any value as a person reads it, in %s', async (locale, expected) => {
+  const of = { ...known(), locale };
+  of.resources[ITEMS.rowClass][recommends] = [
+    'atomic:of',
+    'atomic:amount',
+    'atomic:done',
+  ];
+  of.resources['atomic:done'] = column('Done', urls.datatypes.boolean);
+  const report = await tryView(
+    of,
+    saying(async (store, say) => {
+      const { columns, tables } = await store.getData();
+      const soup = await makeSoup(store, {
+        [columns.Kind]: 'atomic:soup',
+        [columns.Tags]: ['atomic:hot', 'atomic:quick'],
+        [columns.Made]: '2026-12-26',
+      });
+      for (const each of ['Kind', 'Tags', 'Made'])
+        say(soup.text(columns[each]));
+      const { columns: item } = tables.items;
+      await store.newResource({
+        parent: ITEMS.table,
+        isA: [ITEMS.rowClass],
+        propVals: {
+          [item.Of]: soup.subject,
+          [item.Amount]: 2.5,
+          [item.Done]: true,
+        },
+      });
+      const [row] = await store.getRows(tables.items);
+      for (const each of ['Of', 'Amount', 'Done']) say(row.text(item[each]));
+      row.remove(item.Done);
+      say(row.text(item.Done));
+    }),
+    OPENED,
+  );
+
+  expect(report.shows).toBe(expected);
+});
+
+it('knows the columns of a row by itself, when the code has their subjects', async () => {
+  const report = await tryApp(
+    saying(async (store, say) => {
+      await makeSoup(store, { 'atomic:kind': 'Cake' });
+      const [row] = await store.getRows(RECIPES);
+      say(row.text('atomic:kind'));
+      row.set('atomic:kind', 'Soup');
+      say(row.text('atomic:kind'));
+      say(row.get('atomic:kind'));
+    }),
+    OPENED,
+  );
+
+  expect(report.shows).toBe('<Cake><Soup><["atomic:soup"]>');
+});
+
+it('has the options of a select column for a list to choose from', async () => {
+  const report = await tryApp(
+    saying(async (store, say) => {
+      const { options, tables } = await store.getData();
+      say(options.Kind);
+      say(Object.keys(options));
+      say(tables.items.options);
+    }),
+    OPENED,
+  );
+
+  expect(report.shows).toBe(
+    '<[{"subject":"atomic:soup","title":"Soup"},{"subject":"atomic:cake","title":"Cake"}]><["kind","tags"]><{}>',
+  );
+});
+
+it('has the texts of a text column with a few to choose from', async () => {
+  const of = known();
+  (of.resources[ITEMS.rowClass][constraints] as any)[name] = {
+    enum: ['Salt', 'Peas'],
+  };
+  const report = await tryApp(
+    saying(async (store, say) => {
+      const { tables } = await store.getData();
+      say(tables.items.options.name);
+    }),
+    OPENED,
+    of,
+  );
+
+  expect(report.shows).toBe(
+    '<[{"subject":"Salt","title":"Salt"},{"subject":"Peas","title":"Peas"}]>',
+  );
+});
+
+it('says why something linked has no name, and asks nobody for it', async () => {
+  const of = known();
+  delete of.resources['atomic:soup'];
+  const logs = vi.spyOn(console, 'error').mockReturnValue();
+  const report = await tryView(
+    of,
+    saying(async (store, say) => {
+      const { columns } = await store.getData();
+      const row = await makeSoup(store, { [columns.Kind]: ['atomic:soup'] });
+      say(row.text(columns.Kind));
+      await store.getRows(RECIPES);
+    }),
+    [{ see: '<>' }],
+  );
+
+  // Not what a check cannot tell about, either.
+  expect(report.tried).toBe('ok');
+  expect(logs).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining('text: what "Kind" links to is not read'),
+  );
+});
+
+it('calls a row without a name what a row of its table is called', async () => {
+  const report = await tryApp(
+    async ({ root, store }: any) => {
+      await makeSoup(store, { [name]: undefined });
+      await store.ui.list({ root, render: (row: any) => `* ${row.title}` });
+    },
+    [
+      { see: '* Recipe' },
+      { press: 'Edit Recipe' },
+      { see: 'Edit Recipe' },
+      { press: 'Cancel' },
+    ],
+  );
+
+  expect(report.tried).toBe('ok');
+  expect(report).not.toHaveProperty('showsId');
+});
+
+it('takes one subject for a select in what a form begins with', async () => {
+  // As an app does that fills in the category it filters on.
+  const report = await tryApp(
+    async ({ root, store }: any) => {
+      const { rowClass, columns, options } = await store.getData();
+      const button = document.createElement('button');
+      const place = document.createElement('div');
+      const kind = options.Kind[1].subject;
+      button.textContent = 'New';
+      button.onclick = () =>
+        store.ui.form({ class: rowClass, propVals: { [columns.Kind]: kind } });
+      root.append(button, place);
+      await store.ui.list({ root: place, propVals: { [columns.Kind]: kind } });
+    },
+    [
+      { press: 'New' },
+      { type: 'Apple pie', into: 'Name' },
+      { press: 'Save' },
+      { see: 'Edit Apple pie' },
+    ],
+  );
+
+  expect(report.tried).toBe('ok');
+  expect(JSON.stringify(report.saved)).toContain('"Kind":"Cake"');
+});
+
+/** Ways in which a model uses the rows that `onChange` gives. */
+it.each<
+  [
+    string,
+    (
+      list: (more: object) => Promise<any>,
+      show: (rows: any[]) => void,
+    ) => Promise<unknown>,
+  ]
+>([
+  [
+    'an empty start after the list',
+    async (list, show) => {
+      await list({ onChange: show });
+      show([]);
+    },
+  ],
+  [
+    'an empty start before the list',
+    async (list, show) => {
+      show([]);
+      await list({ onChange: show });
+    },
+  ],
+  [
+    'the rows used after the list',
+    async (list, show) => {
+      let rows: any[] = [];
+      await list({ onChange: (all: any[]) => (rows = all) });
+      show(rows);
+    },
+  ],
+  [
+    'what the list resolves to used in it',
+    async (list, show) => {
+      const parts = await list({
+        onChange: (rows: any[]) => {
+          if (typeof parts.refresh === 'function') show(rows);
+        },
+      });
+    },
+  ],
+  [
+    'nothing awaited',
+    async (list, show) => {
+      void list({ onChange: show });
+      show([]);
+    },
+  ],
+])('shows the rows with %s', async (how, use) => {
+  const report = await tryApp(
+    async ({ root, store }: any) => {
+      await makeSoup(store);
+      const total = root.appendChild(document.createElement('p'));
+      const place = root.appendChild(document.createElement('div'));
+      await use(
+        more => store.ui.list({ root: place, ...more }),
+        rows => (total.textContent = `Rows: ${rows.length}`),
+      );
+    },
+    [
+      { see: 'Rows: 1' },
+      { press: 'Delete Pea soup' },
+      // Who only kept them has to draw again by itself.
+      ...(how !== 'the rows used after the list' ? [{ see: 'Rows: 0' }] : []),
+    ],
+  );
+
+  expect(report.steps.join('\n')).not.toMatch(/NOT|THREW/);
+});
+
+it('still reports a mistake in `onChange`', async () => {
+  const verdict = await check(async ({ root, store }: any) => {
+    await store.ui.list({
+      root,
+      add: false,
+      onChange: (rows: any) => rows.nothing.length,
+    });
+  });
+
+  expect(verdict).toMatchObject({
+    verdict: 'broken',
+    message: expect.stringContaining("reading 'length'"),
+  });
+});
+
+it('counts the buttons of a list as seen, also when nobody pressed them', async () => {
+  const seen = async (more: object) =>
+    (
+      await tryApp(
+        async ({ root, store }: any) => store.ui.list({ root, ...more }),
+        OPENED,
+      )
+    ).seen;
+
+  expect(await seen({})).toEqual([
+    { table: 'Recipes', did: ['add', 'change', 'delete'] },
+    { table: 'Items', did: [] },
+  ]);
+  expect(await seen({ add: false, ...ITEMS })).toEqual([
+    { table: 'Recipes', did: [] },
+    { table: 'Items', did: ['change', 'delete'] },
+  ]);
+});
+
+it('notes an id that the app shows, also when it takes a row to see it', async () => {
+  const of = known();
+  const kinds = of.resources[RECIPES.rowClass][constraints] as any;
+  kinds['atomic:kind'].enum = ['atomic:2PsvctAbC'];
+  of.resources['atomic:2PsvctAbC'] = { [name]: 'Soup' };
+
+  const verdict = await checkViewTwice(of, async ({ root, store }: any) => {
+    const { columns, ...table } = await store.getData();
+    for (const row of await store.getRows(table))
+      root.append(`${row.title}: ${row.get(columns.Kind).join()}`);
+    root.append('Recipes', document.createElement('p'));
+  });
+
+  expect(verdict).toMatchObject({
+    verdict: 'renders',
+    id: expect.stringMatching(/^atomic:2PsvctAbC/),
+  });
+  expect(appCheckReport(verdict).showsId).toContain('use row.text(column)');
 });

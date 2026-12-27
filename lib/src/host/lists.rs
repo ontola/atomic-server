@@ -14,7 +14,10 @@ use super::{
     LocalWritePusher,
 };
 use crate::{
-    errors::AtomicResult, runtime::AtomicNode, urls, Db, Resource, Storelike, Subject, Value,
+    errors::AtomicResult,
+    runtime::AtomicNode,
+    standard_slots::{self, AI_CHATS_FOLDER},
+    urls, Db, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Value as Json};
 use std::collections::HashMap;
@@ -511,6 +514,8 @@ pub(super) fn hidden_from_children(parent: &Resource) -> std::collections::HashS
     .filter_map(|p| parent.get(p).ok().map(|v| v.to_string()))
     .filter(|s| !s.is_empty())
     .map(|s| crate::identifiers::canonicalize_scheme(&s))
+    // Also when who made it could not set the pointer.
+    .chain(standard_slots::hidden_ids(parent.get_subject().as_str()))
     .collect()
 }
 
@@ -531,10 +536,6 @@ fn is_about_an_agent(child: &Resource, about: &str) -> bool {
     crate::identifiers::is_agent_id(about)
         && (child.has_class(urls::PLAIN_TEXT) || child.has_class(urls::FILE))
 }
-
-/// `ai.properties.aiChatsFolder` (`browser/lib/src/ontologies/ai.ts`).
-const AI_CHATS_FOLDER: &str =
-    "https://atomicdata.dev/01jtjxtsa9syxmfca2zx5gcnmj/property/ai-chats-folder";
 
 /// Classes whose children the web sidebar does not unfold: they show them in
 /// their own page (table rows, messages, classes, results).

@@ -5,7 +5,9 @@ import {
   contextMenuClick,
   currentDriveTitle,
   getCurrentSubject,
+  newApp,
   openSubject,
+  setAppSource,
   waitForSynced,
 } from './test-utils';
 import { sendChatMessage } from './ai-mock';
@@ -316,6 +318,59 @@ const questionOf = (page: Page) =>
   });
 
 /** What is directly in `parent`, by name. */
+/** Counts its rows, and how often it was told of them. */
+const FOLLOWS = `export async function view({ root, store }) {
+  root.innerHTML = '<p>Rijen: 0</p><p></p><div></div>';
+  const [count, drawn, place] = root.children;
+  let times = 0;
+  await store.ui.list({
+    root: place,
+    onChange: rows => {
+      count.textContent = 'Rijen: ' + rows.length;
+      drawn.textContent = 'Getekend: ' + ++times;
+    },
+  });
+}`;
+
+/** Makes the row `title` in the table of an app, calls it `to`, or deletes it
+ *  without. */
+async function changeRow({
+  app,
+  title,
+  to,
+}: {
+  app: string;
+  title: string;
+  to?: string;
+}) {
+  const p = 'https://atomicdata.dev/properties/';
+  const inside = async (value: string) =>
+    Promise.all(
+      (
+        (await window.store.queryLocalDb({ property: `${p}parent`, value }))
+          ?.subjects ?? []
+      ).map(subject => window.store.getResource(subject)),
+    );
+  const table = (await inside(app)).find(each => each.get(`${p}classtype`))!;
+  const row = (await inside(table.subject)).find(
+    each => each.get(`${p}name`) === title,
+  );
+
+  if (!row) {
+    const made = await window.store.newResource({
+      parent: table.subject,
+      isA: table.get(`${p}classtype`) as string,
+      propVals: { [`${p}name`]: title },
+    });
+    await made.save();
+  } else if (to === undefined) {
+    await row.destroy();
+  } else {
+    await row.set(`${p}name`, to);
+    await row.save();
+  }
+}
+
 const namesIn = (page: Page, parent: string) =>
   page.evaluate(
     async ({ property, value }) => {
@@ -937,8 +992,8 @@ test.describe('an app the assistant builds', () => {
             Ingredienten: 'no rows',
           },
         });
-        // All of a recipe was seen, of an ingredient all but this.
-        expect(tried.notSeen).toContain(': changing a row of "Ingredienten".');
+        // An ingredient was not changed, and the list has a button for that.
+        expect(tried).not.toHaveProperty('notSeen');
         expect(tried).not.toHaveProperty('seen');
 
         // The same for the person, in Atomic's own form.
@@ -1002,6 +1057,62 @@ test.describe('an app the assistant builds', () => {
       } finally {
         model.close();
       }
+    });
+
+  for (const hosted of [false, true])
+    test(`shows what is added, changed and deleted outside the app, on ${hosted ? 'a hosted drive' : 'a drive no server hosts'}`, async ({
+      page,
+      context,
+    }) => {
+      if (!hosted) await openUnhostedDrive(page);
+      await newApp(page);
+      const app = await getCurrentSubject(page);
+      await setAppSource(page, FOLLOWS);
+      await page.reload();
+      const frame = page.locator('main').frameLocator('iframe');
+      await expect(frame.getByText('Rijen: 0')).toBeVisible({
+        timeout: 30_000,
+      });
+
+      const change = (from: Page, title: string, to?: string) =>
+        from.evaluate(changeRow, { app, title, to });
+      const shows = (rows: number, title: string) =>
+        Promise.all([
+          expect(frame.getByText(`Rijen: ${rows}`)).toBeVisible(),
+          expect(
+            frame.getByRole('button', { name: `Edit ${title}` }),
+          ).toHaveCount(rows > 0 ? 1 : 0),
+        ]);
+
+      const places = [page];
+
+      // Tabs hear of each other's changes through the server. Without one, no
+      // part of Atomic shows them before it is opened again.
+      if (hosted) {
+        const other = await context.newPage();
+        await other.goto(page.url());
+        await expect(currentDriveTitle(other)).toHaveText('Dev drive', {
+          timeout: 30_000,
+        });
+        places.push(other);
+      }
+
+      for (const from of places) {
+        await change(from, 'Soep', 'Soep');
+        await shows(1, 'Soep');
+        await change(from, 'Soep', 'Snert');
+        await shows(1, 'Snert');
+        await change(from, 'Snert');
+        await shows(0, 'Snert');
+      }
+
+      // Drawing it reads the rows, and that is no change.
+      const drawn = () => frame.getByText('Getekend:').textContent();
+      // What was still on its way of the last change.
+      await page.waitForTimeout(1500);
+      const times = await drawn();
+      await page.waitForTimeout(2000);
+      expect(await drawn()).toBe(times);
     });
 
   for (const hosted of [false, true])

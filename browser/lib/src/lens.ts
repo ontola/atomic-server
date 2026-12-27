@@ -1,6 +1,7 @@
 import { blake3 } from '@noble/hashes/blake3.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { Datatype } from './datatypes.js';
+import { jcs } from './jcs.js';
 import type { JSONValue } from './value.js';
 import { canonicalizeScheme, isLensSubject, lensSubject } from './subject.js';
 
@@ -283,24 +284,6 @@ export function backward(transform: Transform, value: JSONValue): JSONValue {
     case 'convert':
       return convert(value, transform.from ?? Datatype.STRING);
   }
-}
-
-/** JSON Canonicalization Scheme (RFC 8785) for the JSON a lens hashes. */
-function jcs(value: unknown): string {
-  if (value === null || typeof value !== 'object') {
-    return JSON.stringify(value);
-  }
-
-  if (Array.isArray(value)) {
-    return `[${value.map(jcs).join(',')}]`;
-  }
-
-  const obj = value as Record<string, unknown>;
-
-  return `{${Object.keys(obj)
-    .sort()
-    .map(key => `${JSON.stringify(key)}:${jcs(obj[key])}`)
-    .join(',')}}`;
 }
 
 /**

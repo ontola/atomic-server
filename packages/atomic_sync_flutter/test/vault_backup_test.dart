@@ -319,7 +319,12 @@ class FakeVault implements AtomicVault {
     if (id == 'damaged') {
       throw const AtomicError(kind: ErrorKind.other, message: 'damaged');
     }
-    return wanted.contains(id) ? id : null;
+    if (!wanted.contains(id)) return null;
+    node.filesElsewhere = [
+      for (final file in node.filesElsewhere)
+        if (file != id) file,
+    ];
+    return id;
   }
 
   @override

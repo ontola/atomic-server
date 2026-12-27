@@ -4,8 +4,8 @@ import { core } from './ontologies/core.js';
 import { dataBrowser } from './ontologies/dataBrowser.js';
 import type { Resource } from './resource.js';
 
-const DRIVE = 'did:ad:drive';
-const TRASH = 'did:ad:trash';
+const DRIVE = 'atomic:drive';
+const TRASH = 'atomic:trash';
 
 type Fake = Record<string, unknown>;
 

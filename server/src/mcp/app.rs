@@ -27,9 +27,12 @@ use atomic_lib::{
         ImportOptions, OntologyPlan,
     },
     shell::{Clock, Files, Host, Output, Stdin},
+    slot::{is_slot_origin, minting_enabled},
+    standard_slots::{Location, APP_IDENTITIES},
+    sync::tombstones::destroyed_at,
     urls,
     verbs::{iso_time, Backend, DbBackend, ShellHost},
-    Resource, Storelike, Subject, Value,
+    Commit, Resource, Storelike, Subject, Value,
 };
 use serde_json::{json, Map, Value as Json};
 
@@ -79,7 +82,7 @@ app check [APP] [< view.js]
 app try APP STEPS   or: app try [APP] STEPS < view.js, for a source that is not saved
   Uses the app as a person does, and says what came of each step, what the app shows and what it saved. Exits with 1 when it failed. Example:
   app try APP '[{\"type\":\"Oma\",\"into\":\"Name\"},{\"press\":\"Save\"},{\"see\":\"Oma\"},{\"reopen\":true},{\"see\":\"Oma\"}]'
-  STEPS is a JSON list, at most 40, or comes from stdin: app try APP < steps.json. A step is one of: press (label of a button; \"Save (2)\" is the second), type with into (label of the field), key (\"Enter\"), drag with to, wait (seconds, which take no time), see (text that must be there), reopen (what was not saved is gone).
+  STEPS is a JSON list, at most 40, or comes from stdin: app try APP < steps.json. A step is one of: press (label of a button; \"Save (2)\" is the second), type with into (label of the field), key (\"Enter\"), drag with to, wait (seconds, which take no time), see (text that must be there), reopen (what was not saved is gone). Every try starts without rows, also without those of an earlier one.
 app update APP [--name NAME] [--emoji EMOJI] [< view.js]
   Replaces the source, the name or the emoji, and checks it. Rows, fields and rights stay.
 app source APP
@@ -1173,16 +1176,40 @@ impl Edits<'_> {
                 return Ok(folder);
             }
         }
-        let folder = self
-            .create(
-                urls::FOLDER,
-                drive,
-                vec![(urls::NAME, Value::String("App identities".into()))],
-            )
-            .await?;
+        let folder = match self.make_slot(drive, &APP_IDENTITIES).await? {
+            Some(slot) => slot,
+            None => {
+                self.create(
+                    APP_IDENTITIES.class,
+                    drive,
+                    vec![(urls::NAME, Value::String(APP_IDENTITIES.name.into()))],
+                )
+                .await?
+            }
+        };
         self.set(&mut resource, vec![(pointer, json!(folder))])
             .await?;
         Ok(folder)
+    }
+
+    /// Makes a standard location, unless it is there. `None` while slots are not
+    /// made yet, and in a drive with an address instead of an Atomic ID.
+    async fn make_slot(&self, drive: &str, slot: &Location) -> Result<Option<String>, String> {
+        if !minting_enabled() || !is_slot_origin(drive) {
+            return Ok(None);
+        }
+        let store = self.store();
+        let seed = slot.seed(drive).map_err(|e| e.to_string())?;
+        let id = seed.id().map_err(|e| e.to_string())?;
+        if store.get_resource(&id.as_str().into()).await.is_err() {
+            let after_deletion = destroyed_at(store, &id).map_or(0, |gone| gone + 1);
+            let at = atomic_lib::utils::now().max(after_deletion);
+            let commit = Commit::create_slot(&seed, drive, &self.writer.agent, at, store)
+                .await
+                .map_err(|e| e.to_string())?;
+            self.submit(commit).await?;
+        }
+        Ok(Some(id))
     }
 
     /// Gives the row class its fields, after `name`, which every row has.

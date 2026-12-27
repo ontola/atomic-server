@@ -1,4 +1,4 @@
-import { unknownSubject, useResource, useTitle } from '@tomic/react';
+import { unknownSubject, useResource } from '@tomic/react';
 import { useCallback, useEffect, useState } from 'react';
 import {
   Dialog,
@@ -10,6 +10,7 @@ import {
 import { ResourceForm, ResourceFormVariant } from './ResourceForm.js';
 import { Button } from '@tomic/ui/components/Button';
 import { InlineErrMessage } from '@tomic/ui/components/forms/InputStyles';
+import { useNameInForm } from './hooks/useNameInForm.js';
 import { useSaveResource } from './hooks/useSaveResource.js';
 
 interface EditFormDialogProps {
@@ -27,7 +28,7 @@ export function EditFormDialog({
     bindShow,
   });
   const resource = useResource(subject ?? unknownSubject);
-  const [title] = useTitle(resource);
+  const title = useNameInForm(subject);
 
   const [isFormValid, setIsFormValid] = useState(false);
 

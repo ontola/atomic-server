@@ -81,9 +81,12 @@ it.each([
       async () => ({ confirmed_objects: 2 }) as never,
     );
     const vaultFileHashes = vi.fn(async () => ['aa', 'bb']);
+    // The missing one lacks two chunks, and is one file to the person.
+    const vaultFileChunks = async () => new Map([['bb', ['b1', 'b2', 'aa']]]);
     const props = {
       db: {
         vaultFileHashes,
+        vaultFileChunks,
         vaultBlobPresent: async (hash: string) => hash === 'aa',
       } as unknown as vault.VaultCapableDb,
       store: {

@@ -61,15 +61,26 @@ Browsing older versions in the backup, phones and browsers, a readable export
   counts the deletions stored only in a lost checkpoint as not stored
   (`distrust_vault`). Without that they came back.
 - A file that has only a web address, or only a `chunks` list, has no `blob`.
-  Chunks are backed up here; a file with neither is reported as missing. The
-  Cloud Vault still cannot back up chunked files. That needs its own fix.
+  Chunks are backed up here; a file with neither is reported as missing.
 - Signing in on an empty app makes a private drive with its own list of drives,
   and Loro keeps one of the two lists. The restore adds back what was on the
   other (`drives_of_the_lost_list`). A Cloud Vault restore or a sync into such
   an app may have the same problem; that was not checked.
 
+- A pass that fails before the first drive is kept in this device's settings
+  (`Status::failed`) until one gets through. Busy and away are no failures.
+- A drive that was too large is prepared again only when the drive, the folder
+  or the limit changed (`Known::too_large`). A drive that is edited all the time
+  is still prepared every pass.
+- A manifest of a newer `format`, in either copy, is never written to. The drive
+  is reported when this device kept the older manifest; otherwise the app cannot
+  tell which drive it is and only counts it for a restore.
+
 ## Known limits
 
+- The app does not fetch from a server at a private address.
+- When a new checkpoint is too large but a change alone would fit, that change
+  is not written either.
 - Damage to a file object on the disk is noticed at restore, not by a pass:
   a pass checks only that the object is there with the right size.
 - A merge with a host never applies its deletions, so something deleted
@@ -86,4 +97,4 @@ Browsing older versions in the backup, phones and browsers, a readable export
 - [x] Check in the real desktop app on Linux, screenshots
 - [x] Docs, CHANGELOG, TESTING_COVERAGE
 - [ ] Check on macOS and Windows, with a real external disk
-- [ ] Cloud Vault: back up files stored in chunks
+- [x] Cloud Vault: back up files stored in chunks

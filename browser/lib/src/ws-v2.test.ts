@@ -67,7 +67,7 @@ import {
   decodeGetMany,
   decodeGetManyResult,
   encodeGetMany,
-  decodeSubject,
+  decodeDestroy,
   decodeSyncDiff,
   decodeSyncOk,
   decodeSyncResend,
@@ -135,6 +135,7 @@ describe('wire vectors shared with lib/src/sync/protocol.rs', () => {
       'get_many_result',
       'update_delta_push',
       'destroy',
+      'destroy_slot',
       'commit',
       'commit_ok',
       'sub',
@@ -362,8 +363,11 @@ describe('wire vectors shared with lib/src/sync/protocol.rs', () => {
     expect(snapshot?.requestId).toBe(5);
     expect(snapshot?.commitId).toBeUndefined();
 
-    // DESTROY: [request_id: u16] [subject]; `handleBinary` skips the id.
-    expect(decodeSubject(payload('destroy').subarray(2))).toBe('did:ad:x');
+    expect(decodeDestroy(payload('destroy'))).toEqual({ subject: 'did:ad:x' });
+    expect(decodeDestroy(payload('destroy_slot'))).toEqual({
+      subject: 'atomic:slot:x',
+      destroyedAt: 1_700_000_000_000,
+    });
 
     expect(decodeCommit(payload('commit_ok'))).toEqual({
       requestId: 9,

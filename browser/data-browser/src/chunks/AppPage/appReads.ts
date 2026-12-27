@@ -10,7 +10,11 @@ import {
 import { canonicalizeScheme } from '@tomic/lib';
 import { HostError } from '@tomic/plugin';
 import { canViewAccess } from '@helpers/extensions/viewPolicy';
-import { otherServersFor, readerWithin } from './otherServers';
+import {
+  otherServersFor,
+  otherServersToLoad,
+  readerWithin,
+} from './otherServers';
 
 /** What the person lets an app read outside its own data, and contact. */
 export interface ReadConsent {
@@ -98,6 +102,17 @@ export class AppReads {
         await this.contact(origin);
   }
 
+  /** Asks as `reach` does, for a picture or file the page itself loads. */
+  async reachLoad(address: string, blob?: string): Promise<void> {
+    for (const origin of await otherServersToLoad(
+      this.store,
+      this.place.drive,
+      address,
+      blob,
+    ))
+      await this.contact(origin);
+  }
+
   /** Before an app makes Atomic contact another server, the person allows it. */
   async contact(origin: string): Promise<void> {
     if (this.consent?.contacts().includes(origin)) return;
@@ -132,12 +147,17 @@ export class AppReads {
     return !!agent && (await this.within(subject, { agent }));
   }
 
-  /** The subject's resource. Asks the person if it is not the app's to read. */
-  async read(subject: string): Promise<Resource> {
-    await this.reach([subject]);
-    const resource = await this.store.getResource(subject);
+  /** The subject's resource. Asks the person if it is not the app's to read,
+   *  or refuses it when `mayAsk` is false. */
+  async read(subject: string, mayAsk = true): Promise<Resource> {
+    if (mayAsk) await this.reach([subject]);
+    const from = mayAsk ? this.store : this.quiet;
+    const resource = await from.getResource(subject);
     if (resource.error) throw resource.error;
-    if (!isReadableById(resource)) await this.require(resource.subject);
+    if (isReadableById(resource)) return resource;
+    if (mayAsk) await this.require(resource.subject);
+    else if (!(await this.allows(resource.subject)))
+      throw new HostError('forbidden', REFUSED);
 
     return resource;
   }

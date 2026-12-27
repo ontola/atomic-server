@@ -10,6 +10,7 @@ import {
   canonicalDriveHashV2,
 } from './canonical-drive-hash.js';
 import { createAuthentication } from './authentication.js';
+import { commits } from './ontologies/commits.js';
 import {
   isAgentSubject,
   isBlobSubject,
@@ -70,7 +71,7 @@ import {
   decodeSyncPush,
   decodeBlobRequest,
   decodeBlobResponse,
-  decodeSubject,
+  decodeDestroy,
   encodeBlobResponse,
   encodeBlobRequest,
   encodeSyncPushChunks,
@@ -345,6 +346,17 @@ function shortPropName(url: string): string {
   const lastSlash = url.lastIndexOf('/');
 
   return lastSlash >= 0 ? url.slice(lastSlash + 1) : url;
+}
+
+/** `createdAt` of a destroy commit in JSON-AD. */
+function parseDestroyedAt(envelope: string): number | undefined {
+  try {
+    const at = JSON.parse(envelope)[commits.properties.createdAt];
+
+    return typeof at === 'number' ? at : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -1752,10 +1764,10 @@ export class WSClient {
       }
 
       case Tag.DESTROY: {
-        const subject = decodeSubject(payload.subarray(2));
+        const { subject, destroyedAt } = decodeDestroy(payload);
 
         if (subject) {
-          this.store.removeResource(subject);
+          this.store.removeResource(subject, true, destroyedAt);
         }
 
         break;
@@ -2881,7 +2893,9 @@ export class WSClient {
       }
 
       if (!current()) return;
-      this.store.removeResource(subject);
+      const destroyedAt = envelope ? parseDestroyedAt(envelope) : undefined;
+
+      this.store.removeResource(subject, true, destroyedAt);
     }
 
     const entries: Array<{ subject: string; loroBytes: Uint8Array }> = [];

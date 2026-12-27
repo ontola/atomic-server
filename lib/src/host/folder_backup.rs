@@ -46,10 +46,10 @@ use crate::vault::{
     secret_envelope::{SecretEnvelope, Unlock},
     store::{write_whole, FilesystemVaultStore, VaultObjectStore},
     sync::{
-        blob_chunks, blob_id_hex, commit_lane_state, drive_files, export_vault_segment_split,
-        import_vault_objects_into, open_blob, plan_pull, read_claims, read_lane_state,
-        read_verified_blob, seal_blob_chunk, CheckpointPolicy, Claims, DriveFile, SegmentKind,
-        BLOB_SEAL_OVERHEAD,
+        blob_chunks, blob_id_hex, commit_lane_state, drive_files, drive_versions,
+        export_vault_segment_split, import_vault_objects_into, open_blob, plan_pull, read_claims,
+        read_lane_state, read_verified_blob, seal_blob_chunk, CheckpointPolicy, Claims, DriveFile,
+        SegmentKind, BLOB_SEAL_OVERHEAD,
     },
 };
 use crate::{
@@ -96,6 +96,8 @@ pub enum Problem {
     },
     /// More history than one object can hold.
     TooLarge,
+    /// A newer version of the app made its backup, which this one leaves alone.
+    NewerVersion,
     /// Objects of another device that could not be read in full.
     Unreadable {
         count: usize,
@@ -153,6 +155,8 @@ pub enum FolderState {
 pub struct Status {
     pub folder: Option<PathBuf>,
     pub state: FolderState,
+    /// Why the last pass on this device did not get through. None once one did.
+    pub failed: Option<String>,
     pub drives: Vec<DriveStatus>,
 }
 
@@ -175,6 +179,8 @@ pub struct FolderContents {
     pub drives: Vec<Restorable>,
     /// Drives that were backed up with another secret.
     pub other_identity: usize,
+    /// Drives that a newer version of the app backed up.
+    pub newer_version: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -204,6 +210,8 @@ struct Settings {
     /// Drives that are left out.
     excluded: BTreeSet<String>,
     reports: BTreeMap<String, DriveReport>,
+    /// See [`Status::failed`].
+    failed: Option<String>,
 }
 
 fn drive_id(subject: &str) -> String {
@@ -257,6 +265,7 @@ pub fn set_folder(store: &Db, chosen: Option<&Path>) -> AtomicResult<()> {
     Settings::change(store, |settings| {
         if settings.folder != folder {
             settings.reports.clear();
+            settings.failed = None;
         }
         settings.is_disk = folder.as_deref().is_some_and(is_mount_point);
         settings.folder = folder;
@@ -305,6 +314,7 @@ pub async fn status(store: &Db) -> AtomicResult<Status> {
     Ok(Status {
         folder: settings.folder,
         state,
+        failed: settings.failed,
         drives,
     })
 }
@@ -412,6 +422,28 @@ struct DriveInfo {
     name: String,
 }
 
+const MANIFEST_FORMAT: u8 = 1;
+
+/// Whether a newer version of the app wrote this manifest. Looks at nothing
+/// else: the rest can have another shape by then.
+fn is_newer(json: &[u8]) -> bool {
+    #[derive(Deserialize)]
+    struct Format {
+        format: u64,
+    }
+    serde_json::from_slice::<Format>(json).is_ok_and(|m| m.format > MANIFEST_FORMAT.into())
+}
+
+/// What there is of the manifest of one vault.
+enum Found {
+    Open(OpenManifest),
+    /// At least one copy is from a newer version of the app, which can have
+    /// stopped before it wrote the other. Nothing may be written here.
+    Newer,
+    /// Damaged, gone or of another identity.
+    Closed,
+}
+
 struct OpenManifest {
     pseudonym: String,
     key: DriveVaultKey,
@@ -427,7 +459,7 @@ impl OpenManifest {
     ) -> AtomicResult<Vec<u8>> {
         let sealed = envelope::seal(key, ObjectKind::Index, &serde_json::to_vec(info)?)?;
         Ok(serde_json::to_vec_pretty(&Manifest {
-            format: 1,
+            format: MANIFEST_FORMAT,
             key_epoch: key.epoch(),
             key: wrapped,
             drive: hex::encode(sealed),
@@ -436,8 +468,8 @@ impl OpenManifest {
 
     fn open(pseudonym: &str, json: Vec<u8>, proof: &[u8]) -> AtomicResult<Self> {
         let manifest: Manifest = serde_json::from_slice(&json)?;
-        if manifest.format != 1 {
-            return Err("This backup was made by a newer version of Atomic.".into());
+        if manifest.format != MANIFEST_FORMAT {
+            return Err(format!("Unknown format {}", manifest.format).into());
         }
         let raw: [u8; 32] = manifest
             .key
@@ -463,36 +495,58 @@ impl OpenManifest {
         Ok(())
     }
 
-    /// The manifest of one vault in the folder. `None` when none of its copies
-    /// opens with `proof`.
-    fn read(root: &Path, pseudonym: &str, proof: &[u8]) -> Option<Self> {
-        MANIFESTS.iter().find_map(|name| {
-            let json = std::fs::read(root.join(drive_prefix(pseudonym)).join(name)).ok()?;
-            Self::open(pseudonym, json, proof)
-                .inspect_err(|e| tracing::debug!("[backup] {pseudonym}/{name}: {e}"))
-                .ok()
-        })
+    fn read(root: &Path, pseudonym: &str, proof: &[u8]) -> Found {
+        let copies: Vec<_> = MANIFESTS
+            .iter()
+            .filter_map(|name| std::fs::read(root.join(drive_prefix(pseudonym)).join(name)).ok())
+            .collect();
+        if copies.iter().any(|json| is_newer(json)) {
+            return Found::Newer;
+        }
+        copies
+            .into_iter()
+            .find_map(|json| {
+                Self::open(pseudonym, json, proof)
+                    .inspect_err(|e| tracing::debug!("[backup] manifest of {pseudonym}: {e}"))
+                    .ok()
+            })
+            .map_or(Found::Closed, Found::Open)
     }
 }
 
-/// The drives in the folder that this identity can open. A manifest that is
-/// damaged or gone is put back when this device kept it.
-fn manifests(store: &Db, root: &Path, proof: &[u8]) -> AtomicResult<Vec<OpenManifest>> {
-    let mut found = Vec::new();
+/// The vaults in the folder that this identity can open.
+#[derive(Default)]
+struct Manifests {
+    open: Vec<OpenManifest>,
+    /// Drives, as far as this device knows them, whose backup a newer version
+    /// of the app has taken over.
+    newer: Vec<String>,
+}
+
+/// Reads the manifests. One that is damaged or gone is put back when this
+/// device kept it.
+fn manifests(store: &Db, root: &Path, proof: &[u8]) -> AtomicResult<Manifests> {
+    let mut out = Manifests::default();
     for pseudonym in pseudonyms(root).map_err(|e| format!("{}: {e}", root.display()))? {
-        if let Some(manifest) = OpenManifest::read(root, &pseudonym, proof) {
-            found.push(manifest);
+        let found = OpenManifest::read(root, &pseudonym, proof);
+        if let Found::Open(manifest) = found {
+            out.open.push(manifest);
             continue;
         }
         let Some(kept) = Known::read(store, &pseudonym)?.manifest else {
             continue;
         };
-        if let Ok(manifest) = OpenManifest::open(&pseudonym, kept.into_bytes(), proof) {
+        let Ok(manifest) = OpenManifest::open(&pseudonym, kept.into_bytes(), proof) else {
+            continue;
+        };
+        if matches!(found, Found::Newer) {
+            out.newer.push(manifest.info.subject);
+        } else {
             OpenManifest::write(root, &pseudonym, &manifest.json)?;
-            found.push(manifest);
+            out.open.push(manifest);
         }
     }
-    Ok(found)
+    Ok(out)
 }
 
 // ── What this device knows of one vault ─────────────────────────────────────
@@ -516,6 +570,12 @@ struct Known {
     /// Files in the folder that the drive no longer refers to, with the
     /// checkpoint at which that was first seen.
     unused: BTreeMap<String, u64>,
+    /// The next object has to hold everything, and the pass that found that
+    /// out wrote none.
+    whole: bool,
+    /// What was too large to write ([`Vault::to_write`]), so it is not
+    /// prepared again for nothing. Empty: something was, not known what.
+    too_large: Option<String>,
 }
 
 impl Known {
@@ -654,8 +714,10 @@ impl<'a> Vault<'a> {
                 OpenManifest::write(root, &pseudonym, &json)?;
                 written = json.len() as u64;
                 // What a restore reads, not what was meant to be written.
-                OpenManifest::read(root, &pseudonym, proof)
-                    .ok_or("The backup could not be read back after writing it.")?
+                match OpenManifest::read(root, &pseudonym, proof) {
+                    Found::Open(manifest) => manifest,
+                    _ => return Err("The backup could not be read back after writing it.".into()),
+                }
             }
         };
         let mut vault = Self::open(store, root, manifest)?;
@@ -709,7 +771,11 @@ impl<'a> Vault<'a> {
             return true;
         };
         let state = read_lane_state(self.store, &self.pseudonym, &own.lane);
-        if self.known.seen.is_empty() || state.applied_checkpoint > listing.newest() {
+        // A first backup that was too large left nothing.
+        let nothing_yet = own.segment == 0 && listing.objects.is_empty();
+        if (self.known.seen.is_empty() && !nothing_yet)
+            || state.applied_checkpoint > listing.newest()
+        {
             return false;
         }
         let mut gone = BTreeSet::new();
@@ -735,7 +801,7 @@ impl<'a> Vault<'a> {
     /// put in the folder.
     async fn catch_up(&mut self) -> AtomicResult<CaughtUp> {
         let mut out = CaughtUp {
-            whole: false,
+            whole: self.known.whole,
             unreadable: 0,
         };
         let mut listing = self.list()?;
@@ -820,12 +886,35 @@ impl<'a> Vault<'a> {
         Ok(any)
     }
 
+    /// Says whether the next object would come out the same: what the drive
+    /// is, what it is added to and how much fits. Reads no documents.
+    async fn to_write(&self, listing: &Listing, whole: bool, split: ObjectSplit) -> String {
+        let drive = drive_versions(self.store, &self.drive).await;
+        let folder: Vec<_> = listing.objects.keys().collect();
+        let all = format!("{drive:?} {folder:?} {whole} {:?}", split.max_bytes());
+        blake3::hash(all.as_bytes()).to_hex().to_string()
+    }
+
     /// Write what the folder lacks as the next object. True when it was too
     /// large, and nothing was written.
     async fn write_history(&mut self, agent: &Agent, caught_up: &CaughtUp) -> AtomicResult<bool> {
         let listing = self.list()?;
         let own = OwnLane::read(self.store, &self.pseudonym).ok_or("No lane to write")?;
         let segment = own.segment.checked_add(1).ok_or("This lane is full")?;
+        let split = object_split();
+        // Looked up before the export, so a change made during it counts as one.
+        let to_write = match &self.known.too_large {
+            Some(refused) => {
+                let now = self.to_write(&listing, caught_up.whole, split).await;
+                if now == *refused {
+                    return Ok(true);
+                }
+                now
+            }
+            None => String::new(),
+        };
+        #[cfg(test)]
+        tests::PREPARED.with(|n| n.set(n.get() + 1));
         let Some(summary) = export_vault_segment_split(
             self.store,
             &self.drive,
@@ -838,7 +927,7 @@ impl<'a> Vault<'a> {
             listing.newest() > 0 && !caught_up.whole,
             &listing.lanes,
             CheckpointPolicy::default(),
-            ObjectSplit::hosted(MAX_PARTS),
+            split,
         )
         .await?
         else {
@@ -847,6 +936,10 @@ impl<'a> Vault<'a> {
             return Ok(false);
         };
         if summary.too_large {
+            self.known.too_large = Some(to_write);
+            self.known.whole = caught_up.whole;
+            self.known.seen = listing.objects;
+            self.remember()?;
             return Ok(true);
         }
         self.written += summary.sealed_bytes;
@@ -868,6 +961,8 @@ impl<'a> Vault<'a> {
             self.prune(&claims, caught_up.unreadable == 0).await?;
         }
         self.known.seen = self.list()?.objects;
+        self.known.whole = false;
+        self.known.too_large = None;
         self.remember()?;
         Ok(false)
     }
@@ -1099,6 +1194,14 @@ impl<'a> Vault<'a> {
     }
 }
 
+fn object_split() -> ObjectSplit {
+    #[cfg(test)]
+    if let Some(split) = tests::SPLIT.with(std::cell::Cell::get) {
+        return split;
+    }
+    ObjectSplit::hosted(MAX_PARTS)
+}
+
 /// Refuse to go on for somebody else than who the pass started for.
 fn check_agent(store: &Db, agent: &Agent) -> AtomicResult<()> {
     let now = store.get_default_agent()?;
@@ -1114,9 +1217,45 @@ fn check_agent(store: &Db, agent: &Agent) -> AtomicResult<()> {
 /// Bring the folder up to date. `hosts` says on which server a drive is hosted
 /// (`https://…`), as far as the app knows: this device can be behind on it.
 ///
-/// What comes of each drive is kept for [`status`]. Returns the state of the
-/// folder; anything but `Ready` means nothing was done, or not everything.
+/// What comes of each drive is kept for [`status`], and so is why a pass did
+/// not get through: most passes start by themselves, with nobody to tell.
+/// Returns the state of the folder; anything but `Ready` means nothing was
+/// done, or not everything.
 pub async fn run(
+    store: &Db,
+    hosts: &BTreeMap<String, String>,
+    on_progress: OnProgress<'_>,
+) -> AtomicResult<FolderState> {
+    let settings = Settings::read(store)?;
+    let agent = store.get_default_agent()?;
+    let result = pass(store, hosts, on_progress).await;
+    // Of another identity these are not the settings, nor is it their failure.
+    check_agent(store, &agent)?;
+    let failed = match &result {
+        Ok(FolderState::Ready) => None,
+        Ok(_) => return result,
+        // The disk went.
+        Err(_)
+            if settings
+                .folder
+                .as_deref()
+                .is_some_and(|root| !is_there(root, settings.is_disk)) =>
+        {
+            return Ok(FolderState::Away)
+        }
+        Err(e) => Some(e.to_string()),
+    };
+    if Settings::read(store)?.failed != failed {
+        Settings::change(store, |now| {
+            if now.folder == settings.folder {
+                now.failed = failed;
+            }
+        })?;
+    }
+    result
+}
+
+async fn pass(
     store: &Db,
     hosts: &BTreeMap<String, String>,
     on_progress: OnProgress<'_>,
@@ -1191,13 +1330,17 @@ async fn back_up(
     store: &Db,
     root: &Path,
     agent: &Agent,
-    found: &mut Vec<OpenManifest>,
+    found: &mut Manifests,
     drive: &str,
     host: Option<&str>,
 ) -> AtomicResult<DriveReport> {
     let mut report = DriveReport::default();
     if !Subject::from(drive).is_did() {
         report.problems.push(Problem::Unsupported);
+        return Ok(report);
+    }
+    if found.newer.iter().any(|newer| same_drive(newer, drive)) {
+        report.problems.push(Problem::NewerVersion);
         return Ok(report);
     }
     let host = match host {
@@ -1217,7 +1360,7 @@ async fn back_up(
         return Ok(report);
     }
 
-    let mut vault = Vault::for_drive(store, root, found, drive, &vault_proof(agent)?)?;
+    let mut vault = Vault::for_drive(store, root, &mut found.open, drive, &vault_proof(agent)?)?;
     let caught_up = vault.catch_up().await?;
     // The files first, so no history refers to one that is not there yet.
     vault.write_files(host).await?;
@@ -1283,15 +1426,23 @@ pub fn contents(store: &Db, chosen: &Path) -> AtomicResult<FolderContents> {
         folder: find(chosen),
         drives: Vec::new(),
         other_identity: 0,
+        newer_version: 0,
     };
     let Some(root) = &out.folder else {
         return Ok(out);
     };
     let proof = vault_proof(&store.get_default_agent()?)?;
     for pseudonym in pseudonyms(root).map_err(|e| format!("{}: {e}", root.display()))? {
-        let Some(manifest) = OpenManifest::read(root, &pseudonym, &proof) else {
-            out.other_identity += 1;
-            continue;
+        let manifest = match OpenManifest::read(root, &pseudonym, &proof) {
+            Found::Open(manifest) => manifest,
+            Found::Newer => {
+                out.newer_version += 1;
+                continue;
+            }
+            Found::Closed => {
+                out.other_identity += 1;
+                continue;
+            }
         };
         let DriveInfo { subject, name } = manifest.info.clone();
         let objects = Vault::open(store, root, manifest)?.list()?.keys();
@@ -1328,6 +1479,11 @@ pub async fn restore(
     let root = found
         .folder
         .ok_or_else(|| format!("There is no Atomic backup in {}.", chosen.display()))?;
+    if found.drives.is_empty() && found.newer_version > 0 {
+        return Err(
+            "This backup was made by a newer version of Atomic. Update the app first.".into(),
+        );
+    }
     if found.drives.is_empty() && found.other_identity > 0 {
         return Err(
             "This backup was made with another secret. Sign in with that one first.".into(),
@@ -1344,11 +1500,12 @@ pub async fn restore(
     let proof = vault_proof(&agent)?;
     let mut wanted = Vec::new();
     for pseudonym in pseudonyms(&root).map_err(|e| format!("{}: {e}", root.display()))? {
-        wanted.extend(
-            OpenManifest::read(&root, &pseudonym, &proof).filter(|manifest| {
-                only.is_none_or(|only| only.iter().any(|d| same_drive(d, &manifest.info.subject)))
-            }),
-        );
+        let Found::Open(manifest) = OpenManifest::read(&root, &pseudonym, &proof) else {
+            continue;
+        };
+        if only.is_none_or(|only| only.iter().any(|d| same_drive(d, &manifest.info.subject))) {
+            wanted.push(manifest);
+        }
     }
     let total = wanted.len();
     let mut out = Vec::new();

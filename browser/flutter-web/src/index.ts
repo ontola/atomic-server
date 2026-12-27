@@ -21,15 +21,19 @@ import {
   Agent as AgentClass,
   canonicalIdentifier,
   core,
+  createSlotSeed,
   dataBrowser,
+  ensureSlot,
   generateInviteToken,
   isAgentSubject,
   isAtomicIdentifier,
+  isSlotOrigin,
   listChatLogEntries,
   orderChildren,
   sameAgent,
   server,
   signRequest,
+  standardSlots,
   verifiedInviteServer,
 } from '@tomic/lib';
 import { forgetAgent, keepAgent, keptAgent } from './agent-storage.js';
@@ -39,7 +43,6 @@ import { fromTyped, resourceProps, type TypedProps } from './values.js';
 const SORT_ORDER = 'https://atomicdata.dev/properties/sortOrder';
 const DRIVE = 'https://atomicdata.dev/properties/drive';
 const BLOB = 'https://atomicdata.dev/properties/blob';
-const COMMENTS = 'Comments';
 /** `CHAT_LOG_CAPACITY` in lib/src/chat_log.rs. */
 const PAGE_CAPACITY = 256;
 /** `MAX_UPLOAD_BYTES` in lib/src/host/files.rs. */
@@ -770,8 +773,18 @@ class Bridge {
     const resource = this.get(drive);
     const known = this.link(resource, dataBrowser.properties.commentsFolder);
     if (known && this.ready(known)) return known;
+
+    if (isSlotOrigin(drive)) {
+      const slot = await ensureSlot(
+        this.online(),
+        createSlotSeed({ origin: drive, ...standardSlots.comments }),
+        { pointer: dataBrowser.properties.commentsFolder },
+      );
+      if (slot) return canonicalIdentifier(slot);
+    }
+
     const folder = await this.create(drive, [dataBrowser.classes.folder], {
-      [core.properties.name]: ['string', COMMENTS],
+      [core.properties.name]: ['string', standardSlots.comments.name],
     });
     await this.put(resource, {
       [dataBrowser.properties.commentsFolder]: ['link', folder],

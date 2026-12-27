@@ -1201,18 +1201,22 @@ fn xml_escape(input: &str) -> String {
 }
 
 /// Read a File resource's bytes: concatenate its chunk blobs when it is chunked,
-/// otherwise the single blob. (Whole file into memory; there is no range API
+/// otherwise the single blob. A backup can bring a chunked file back as one
+/// blob, so that is tried too when a chunk is not here. (Whole file into memory; there is no range API
 /// yet.)
 fn read_blob(store: &Db, resource: &Resource) -> Result<Vec<u8>, nfsstat3> {
   if let Ok(Value::ResourceArray(chunks)) = resource.get(urls::CHUNKS) {
     if !chunks.is_empty() {
       let mut out = Vec::new();
+      let complete = chunks.iter().all(|chunk| {
+        blob_by_did(store, &chunk.to_string())
+          .map(|bytes| out.extend_from_slice(&bytes))
+          .is_ok()
+      });
 
-      for chunk in chunks {
-        out.extend_from_slice(&blob_by_did(store, &chunk.to_string())?);
+      if complete {
+        return Ok(out);
       }
-
-      return Ok(out);
     }
   }
 
@@ -2680,6 +2684,106 @@ mod tests {
 
     // And the edit is reflected on read.
     assert_eq!(read_blob(&store, &resource).unwrap(), data);
+  }
+
+  /// What the chunker makes of a file goes through Cloud Vault: every chunk
+  /// comes back on an empty device, and an edit sends only what it changed.
+  #[tokio::test]
+  async fn a_large_file_comes_back_from_the_vault() {
+    use atomic_lib::vault::{dek::DriveVaultKey, store::MemoryVaultStore, sync};
+
+    let source = Db::init_temp("vfs_vault_source").await.unwrap();
+    let drive = source.create_drive("Vault Drive").await.unwrap();
+    let file = source
+      .create_resource(
+        urls::FILE,
+        &drive,
+        "big.bin",
+        Some(hash_props(&source, "", 0)),
+      )
+      .await
+      .unwrap();
+    let drive = Subject::from(drive.as_str());
+    let key = DriveVaultKey::from_bytes([7; 32], 1);
+    let vault = MemoryVaultStore::new();
+    let store_and_export = async |data: &[u8]| {
+      commit_file(&source, &file, data).await.unwrap();
+      sync::export_vault_blobs(&source, &drive, &key, "vault", &vault)
+        .await
+        .unwrap()
+    };
+
+    let mut data: Vec<u8> = (0..6_000_000u32)
+      .map(|i| (i.wrapping_mul(2_654_435_761) >> 13) as u8)
+      .collect();
+    let first = store_and_export(&data).await;
+    assert!(first.blobs_uploaded > 1);
+    assert_eq!(first.blobs_missing, 0);
+    data[100] ^= 1;
+    let edit = store_and_export(&data).await;
+    assert_eq!((edit.blobs_uploaded, edit.blobs_missing), (1, 0));
+
+    sync::export_vault_segment(
+      &source,
+      &drive,
+      &key,
+      &vault,
+      "vault",
+      "device",
+      1,
+      1,
+      false,
+      &Default::default(),
+      Default::default(),
+    )
+    .await
+    .unwrap();
+    let target = Db::init_temp("vfs_vault_target").await.unwrap();
+    let prefix = sync::drive_prefix("vault");
+    sync::import_vault_batch(&target, &key, &vault, &prefix, None)
+      .await
+      .unwrap();
+    let restored = sync::import_vault_blobs(&target, &drive, &key, "vault", &vault)
+      .await
+      .unwrap();
+    assert_eq!((restored.blobs_restored, restored.blobs_missing), (1, 0));
+    let resource = target
+      .get_resource(&Subject::from(file.as_str()))
+      .await
+      .unwrap();
+    assert!(read_blob(&target, &resource).unwrap() == data);
+  }
+
+  /// A backup can hold a file in chunks as one blob.
+  #[tokio::test]
+  async fn a_file_in_chunks_is_read_from_the_whole_when_only_that_is_here() {
+    let store = Db::init_temp("vfs_whole").await.unwrap();
+    let drive = store.create_drive("Drive").await.unwrap();
+    let file = store
+      .create_resource(
+        urls::FILE,
+        &drive,
+        "a.bin",
+        Some(hash_props(
+          &store,
+          blake3::hash(b"whole").to_hex().as_str(),
+          5,
+        )),
+      )
+      .await
+      .unwrap();
+    let mut resource = store
+      .get_resource(&Subject::from(file.as_str()))
+      .await
+      .unwrap();
+    let chunk = atomic_lib::identifiers::blob_subject(&blake3::hash(b"who").to_hex());
+    let refs = Value::ResourceArray(vec![SubResource::from(chunk)]);
+    resource.set_unsafe(urls::CHUNKS.into(), refs).unwrap();
+    assert!(read_blob(&store, &resource).is_err());
+
+    let hash = blake3::hash(b"whole");
+    store.put_blob(hash.as_bytes(), b"whole").await.unwrap();
+    assert_eq!(read_blob(&store, &resource).unwrap(), b"whole");
   }
 
   /// A controller whose "server" is a channel the test answers by hand.

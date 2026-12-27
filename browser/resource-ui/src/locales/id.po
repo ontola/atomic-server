@@ -2573,7 +2573,7 @@ msgstr "Sumber daya ini memiliki <0/> turunan"
 #. 0: label
 #. 0: label
 #. 0: title
-#. 0: edited.title
+#. 0: editedName
 #. 0: property.shortname
 #: ../table-page/src/TablePage/EditorCells/JSONCell.tsx
 #: ../table-page/src/TablePage/EditorCells/MarkdownCell.tsx
@@ -12413,6 +12413,7 @@ msgid "Start here"
 msgstr "Mulai di sini"
 
 #: ../data-browser/src/chunks/Templates/starters/team.ts
+#: ../table-page/src/TablePage/newTask.ts
 msgid "Tasks"
 msgstr "Tugas"
 
@@ -19269,6 +19270,10 @@ msgstr "<0/> Tidak ada di komputer ini, jadi tidak ada di cadangan:{0} {1}"
 msgid "Last change {0}"
 msgstr "Perubahan terakhir {0}"
 
+#: ../data-browser/src/hooks/useNewTask.ts
+msgid "Not added yet: a table of this drive is still arriving on this device. Try again in a moment."
+msgstr "Belum ditambahkan: sebuah tabel di drive ini masih dalam perjalanan ke perangkat ini. Coba lagi sebentar lagi."
+
 #: ../data-browser/src/chunks/Website/WebsiteHosting.tsx
 msgid "What is on this website"
 msgstr "Isi situs web ini"
@@ -19394,3 +19399,23 @@ msgstr "Lihat dan cabut apa yang boleh dibaca dan diubah aplikasi ini"
 #: ../data-browser/src/views/PluginView/useRequestPermissionDialog.tsx
 msgid "You can take this back later: choose “What it can read and change” in the menu of the app."
 msgstr "Anda dapat mencabutnya nanti: pilih “Yang dapat dibaca dan diubah” di menu aplikasi."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "A newer version of Atomic made the backup of this drive. Update this app to go on with it."
+msgstr "Versi Atomic yang lebih baru membuat cadangan drive ini. Perbarui aplikasi ini untuk melanjutkannya."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> These drives could not be restored:"
+msgstr "<0/> Drive ini tidak dapat dipulihkan:"
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This backup was made by a newer version of Atomic. Update this app to restore it."
+msgstr "Cadangan ini dibuat oleh versi Atomic yang lebih baru. Perbarui aplikasi ini untuk memulihkannya."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "This folder also has drives that a newer version of Atomic backed up. Update this app to restore those."
+msgstr "Folder ini juga berisi drive yang dicadangkan oleh versi Atomic yang lebih baru. Perbarui aplikasi ini untuk memulihkannya."
+
+#: ../data-browser/src/components/Settings/FolderBackupSettings.tsx
+msgid "<0/> The last backup did not work, so this folder may lack your newest changes. Atomic keeps trying."
+msgstr "<0/> Pencadangan terakhir gagal, jadi perubahan terbaru Anda mungkin belum ada di folder ini. Atomic terus mencoba."

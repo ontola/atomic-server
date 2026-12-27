@@ -16,6 +16,7 @@ import {
   dataBrowser,
   notifications,
   CollectionBuilder,
+  standardSlots,
   type Resource,
   type Store,
 } from '@tomic/react';
@@ -47,7 +48,7 @@ export const getOrCreateInbox = (
     store,
     privateDrive,
     notifications.properties.inbox,
-    { isA: notifications.classes.inbox, name: 'Inbox' },
+    standardSlots.inbox,
   );
 
 /** The Notifications recorded for a source, in this private drive. */

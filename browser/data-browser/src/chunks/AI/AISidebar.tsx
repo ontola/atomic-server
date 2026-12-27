@@ -20,6 +20,7 @@ import {
   core,
   dataBrowser,
   useStore,
+  aiChatsParent,
   type Ai,
   type Resource,
 } from '@tomic/react';
@@ -132,16 +133,19 @@ const AISidebar: React.FC = () => {
       const aboutSubject = withoutContextRef.current
         ? undefined
         : (autoContextSubjectRef.current ?? currentSubjectRef.current);
-      draftChatPromiseRef.current = store.newResource<Ai.AiChat>({
-        parent: privateDrive,
-        isA: ai.classes.aiChat,
-        propVals: {
-          [core.properties.name]: DEFAULT_AICHAT_NAME,
-          ...(aboutSubject && {
-            [dataBrowser.properties.about]: aboutSubject,
+      draftChatPromiseRef.current = aiChatsParent(store, privateDrive).then(
+        parent =>
+          store.newResource<Ai.AiChat>({
+            parent,
+            isA: ai.classes.aiChat,
+            propVals: {
+              [core.properties.name]: DEFAULT_AICHAT_NAME,
+              ...(aboutSubject && {
+                [dataBrowser.properties.about]: aboutSubject,
+              }),
+            },
           }),
-        },
-      });
+      );
     }
 
     const draftChatPromise = draftChatPromiseRef.current;

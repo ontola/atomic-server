@@ -62,7 +62,8 @@ pub enum WsMessage {
         is_push: bool,
     },
     /// A binary v2 `DESTROY` (0x12) frame: a subscribed resource was deleted.
-    Destroy { subject: String },
+    /// `at` (Unix ms) is when, which only a slot's frame says.
+    Destroy { subject: String, at: Option<i64> },
     /// Server confirmed a posted commit (binary COMMIT_OK). `commit_id` is
     /// the server's id for it; `commit_json` is the full commit only when
     /// the server sent the legacy full form (this client asks for the slim
@@ -708,12 +709,11 @@ fn parse_binary_message(bin: &[u8]) -> Option<WsMessage> {
         }
         tag::UPDATE => decode_update_frame(&bin[1..]),
         tag::DESTROY => {
-            // [tag] [request_id: u16] [subject: utf8]
-            if bin.len() < 3 {
-                return None;
-            }
-            let subject = std::str::from_utf8(&bin[3..]).ok()?.to_string();
-            Some(WsMessage::Destroy { subject })
+            let (subject, at) = protocol::decode_destroy(&bin[1..])?;
+            Some(WsMessage::Destroy {
+                subject: subject.to_string(),
+                at,
+            })
         }
         tag::COMMIT_OK => {
             let decoded = protocol::decode_commit_ok(&bin[1..])?;

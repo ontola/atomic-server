@@ -337,8 +337,11 @@ export class NativeClientDb {
     await this.channel.call('applyPeerCommit', [commitJsonAd]);
   }
 
-  async removeResource(subject: string): Promise<void> {
-    await this.channel.call('removeResource', [subject]);
+  async removeResource(subject: string, destroyedAt?: number): Promise<void> {
+    await this.channel.call(
+      'removeResource',
+      destroyedAt === undefined ? [subject] : [subject, destroyedAt],
+    );
   }
 
   /**

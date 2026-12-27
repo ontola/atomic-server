@@ -103,4 +103,11 @@ it('says that trying the same code again does not help, until it changes', async
 
   expect([await stuck(), await stuck()]).toEqual([undefined, undefined]);
   expect(await stuck()).toContain('failed 3 times in a row');
+
+  // What a model calls a step reaches the try, that knows what is meant.
+  const { inputSchema } = result.current.tools.write[TOOL_NAMES.TRY_APP] as {
+    inputSchema: { parse: (input: object) => object };
+  };
+  const input = { app: 'atomic:app', steps: [{ click: 'Save' }, {}] };
+  expect(inputSchema.parse(input)).toEqual(input);
 });

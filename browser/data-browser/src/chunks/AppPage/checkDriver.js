@@ -109,7 +109,11 @@ export function driveCheck({
     while (isWaiting() && performance.now() < until);
     reportDead();
     lookAtClasses();
+    id ??= idIn(document.body.innerText);
   };
+
+  /** The first id that was shown to the person, if any. */
+  let id;
 
   /** The best each button got, by label: hidden, disabled or usable. */
   const states = new Map();
@@ -144,32 +148,77 @@ export function driveCheck({
 
   /** Whether an element has an attribute `className`, which does nothing. */
   let misnamed = false;
-  /** The classes in the styles of the app, until an element has one of them. */
-  const unused = new Set();
-  let styled = false;
+  /** The selectors in the styles of the app. Of each with a class, those
+   *  classes that no element had while there was one for the rest of the selector. */
+  const rules = new Map();
+  const selectors = new Set();
+  /** Of the classes in them: whether an element had it at any time. */
+  const classes = new Map();
 
   function lookAtClasses() {
-    if (styled) return;
     // The theme is ours: `appFrameDocument.ts`.
     for (const { sheet } of document.querySelectorAll(
       'style:not(#__atomic_theme)',
     ))
-      for (const name of classesIn(sheet)) unused.add(name);
-    styled = [...unused].some(
-      name => document.getElementsByClassName(name).length > 0,
-    );
+      for (const selector of selectorsIn(sheet)) {
+        selectors.add(selector);
+        if (classesOf(selector).length > 0 && !rules.has(selector))
+          rules.set(selector, new Set());
+      }
+
+    for (const [selector, without] of rules)
+      for (const name of classesOf(selector)) {
+        const isThere =
+          classes.get(name) || document.getElementsByClassName(name).length > 0;
+        classes.set(name, isThere);
+        if (
+          !isThere &&
+          !selectors.has(plainOf(selector, name)) &&
+          isOfSomething(withoutClass(selector, name))
+        )
+          without.add(name);
+      }
   }
 
-  /** Why the app looks bare, if none of its styles for a class did anything. */
+  /**
+   * Why the app looks bare, if its styles for a class did nothing: as `message`,
+   * and whether that is so for all of them, which is `certain` when what they
+   * are for was there.
+   */
   function styleMistake() {
     if (misnamed)
-      return 'An element has an attribute "className", which gives it no class, so its styles do nothing. Use element.className = "…" or setAttribute("class", "…"), also in a helper that sets attributes.';
-    if (styled || unused.size === 0) return undefined;
+      return {
+        message:
+          'An element has an attribute "className", which gives it no class, so its styles do nothing. Use element.className = "…" or setAttribute("class", "…"), also in a helper that sets attributes.',
+      };
+    // One class around everything that no element has.
+    const all = [...rules];
+    const missing = [...classes]
+      .filter(([, isThere]) => !isThere)
+      .map(([name]) => ({
+        name,
+        hang: all.filter(([selector]) => classesOf(selector).includes(name))
+          .length,
+        would: all.filter(([, without]) => without.has(name)).length,
+      }))
+      .filter(({ hang, would }) => would >= FEW_RULES && hang > all.length / 2)
+      .sort((a, b) => b.hang - a.hang)[0];
 
-    return `The <style> of the app has ${listed(
-      'the classes',
-      [...unused].map(name => `.${name}`),
-    )}, but no element had any of them, so the app may look bare. Are the classes set, with element.className = "…"?`;
+    if (missing)
+      return {
+        message: `${missing.hang} of the ${all.length} style rules with a class need ".${missing.name}" around what they style, and no element has that class, so they do nothing. Give it to the element around it all, as in root.className = 'atomic-ui ${missing.name}', or take it out of the rules.`,
+        certain: missing.hang === all.length,
+      };
+
+    if ([...classes.values()].some(Boolean) || classes.size === 0)
+      return undefined;
+
+    return {
+      message: `The <style> of the app has ${listed(
+        'the classes',
+        [...classes.keys()].map(name => `.${name}`),
+      )}, but no element had any of them, so the app may look bare. Are the classes set, with element.className = "…"?`,
+    };
   }
 
   const inState = wanted =>
@@ -231,6 +280,7 @@ export function driveCheck({
       hidden: inState(0),
       disabled: inState(1),
       style: styleMistake(),
+      id,
       unsaved: unsaved(),
     });
   }
@@ -258,7 +308,7 @@ export function driveCheck({
   const step = async given => {
     if (given.press !== undefined || given.key !== undefined) presses++;
 
-    return { ...(await takeStep(given)), ...look(), unsaved: unsaved() };
+    return { ...(await takeStep(given)), ...look(), id, unsaved: unsaved() };
   };
 
   listen(message => {
@@ -271,15 +321,76 @@ export function driveCheck({
   });
 }
 
-/** Also of the rules inside `@media` and the like. */
-function classesIn(rules) {
-  return [...(rules?.cssRules ?? [])].flatMap(rule => [
-    ...[...(rule.selectorText ?? '').matchAll(/\.(-?[a-z_][\w-]*)/gi)].map(
-      ([, name]) => name,
-    ),
-    ...classesIn(rule),
-  ]);
+/** The rule that `.night .card` is a variant of: another look for what `.card`
+ *  styles already, which may wait for its class. */
+const plainOf = (selector, name) =>
+  selector.replaceAll(`.${name}`, '').replace(/\s+/g, ' ').trim();
+
+/** Below this, rules that style nothing say nothing: a state that never came. */
+const FEW_RULES = 5;
+
+/** One for each part between commas, also of the rules inside `@media` and
+ *  inside another rule. */
+function selectorsIn(rules, around) {
+  return [...(rules?.cssRules ?? [])].flatMap(rule => {
+    const own = partsOf(rule.selectorText ?? '').map(part =>
+      around === undefined
+        ? part
+        : part.includes('&')
+          ? part.replaceAll('&', `:is(${around})`)
+          : `${around} ${part}`,
+    );
+
+    return [
+      ...own,
+      ...(own.length > 0
+        ? own.flatMap(part => selectorsIn(rule, part))
+        : selectorsIn(rule, around)),
+    ];
+  });
 }
+
+/** Without a comma in `:is(a, b)`. */
+const partsOf = selector =>
+  selector
+    .split(/,(?![^(]*\))/)
+    .map(part => part.trim())
+    .filter(Boolean);
+
+const CLASS = /\.(-?[a-z_][\w-]*)/gi;
+const classesOf = selector => [
+  ...new Set([...selector.matchAll(CLASS)].map(([, name]) => name)),
+];
+
+/** The same, where an element does not need the class. */
+const withoutClass = (selector, name) =>
+  selector.replaceAll(CLASS, (all, found) =>
+    found === name ? ':not(atomic-none)' : all,
+  );
+
+/** Whether an element has this style, also if only while it is pointed at. */
+function isOfSomething(selector) {
+  const lasting = selector
+    .replace(
+      /::?(before|after|placeholder|marker|backdrop|selection|[a-z]*-[a-z-]+(\([^)]*\))?)/gi,
+      '',
+    )
+    .replace(
+      /:(hover|active|focus|visited|target|checked|disabled|enabled|invalid|valid|empty|open)\b/gi,
+      '',
+    )
+    .trim();
+
+  try {
+    return document.querySelector(lasting || '*') !== null;
+  } catch {
+    // Not one this can read, so nothing is wrong with it.
+    return true;
+  }
+}
+
+/** An id where a person expects a name. */
+const idIn = text => /(atomic|did|internal):[\w:/.-]{8,}/.exec(text)?.[0];
 
 function isUsable(element) {
   return (
@@ -582,7 +693,11 @@ function stepTaker(settle, wait) {
       }
 
       // Anything else than `Cannot` is a mistake of this check.
-      went = { problem: e.message, unsure: e.unsure ?? true };
+      went = {
+        problem: e.message,
+        unsure: e.unsure ?? true,
+        missing: e instanceof Missing,
+      };
     }
 
     await settle();

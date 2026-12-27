@@ -6,6 +6,7 @@ import type { CheckedApp } from './checkBridge';
 import { brief } from './appTrySteps.js';
 import {
   isAboutExample,
+  isUnknownColumn,
   type CheckHost,
   type SeenRows,
 } from './checkAnswers.js';
@@ -24,7 +25,9 @@ export const checkClient = ({
 ${CHECK_CLOCK_SOURCE}
 ${CHECK_DRIVER_SOURCE}
 ${CHECK_FORM_SOURCE}
+isCheck = true;
 drawForm = checkForm({ send, fillsIn: ${fillsInForms} });
+onListed = list => post({ type: '__atomic_check_listed', ...list });
 driveCheck({
   listen: listener => hostListeners.add(listener),
   post,
@@ -136,6 +139,9 @@ export abstract class CheckedFrame implements FrameCheck {
       case '__atomic_plugin_rendered':
         return this.rendered(Number(data.children) || 0, session);
 
+      case '__atomic_check_listed':
+        return this.host.listed(data);
+
       case '__atomic_check_wait':
         setTimeout(
           () => session.post({ type: '__atomic_check_waited' }),
@@ -159,6 +165,12 @@ export interface Unsaved {
   past: boolean;
 }
 
+/** From `styleMistake` in `checkDriver.js`. */
+interface StyleMistake {
+  message: string;
+  certain?: boolean;
+}
+
 /** How using it went. */
 interface AppUse {
   /** Its visible text, once open. */
@@ -175,6 +187,8 @@ interface AppUse {
   disabled: string[];
   /** Why its styles seem to do nothing, if so. */
   style?: string;
+  /** An id that it showed to the person. */
+  id?: string;
   /** Values that were set some presses ago and never saved. */
   unsaved?: string[];
 }
@@ -233,11 +247,18 @@ export class AppCheck extends CheckedFrame {
         this.use.left = Number(data.left) || 0;
         this.use.hidden = labels(data.hidden);
         this.use.disabled = labels(data.disabled);
-        if (data.style) this.use.style = String(data.style);
+        if (typeof data.id === 'string') this.use.id = data.id;
+        this.looks(data.style as StyleMistake | undefined);
         for (const { what, past } of (data.unsaved ?? []) as Unsaved[])
           if (past) keep((this.use.unsaved ??= []), brief(what, 100));
         this.finishUse();
     }
+  }
+
+  /** An app whose every style misses what it is for is not what was asked. */
+  private looks(mistake?: StyleMistake): void {
+    if (mistake?.certain) this.failures.push({ message: mistake.message });
+    else this.use.style = mistake?.message;
   }
 
   protected rendered(children: number, session: FrameSession): void {
@@ -329,11 +350,22 @@ export async function checkEmptyAndFilled(
 
   const { verdict: filled } = await run({ ...known, filled: true });
 
+  // Which columns there are is not made up.
+  if (filled.verdict === 'broken' && isUnknownColumn(filled.message))
+    return { verdict: filled, changes };
+
+  const isBroken =
+    filled.verdict === 'broken' && !isAboutExample(filled.message);
+  // Some of it is only there once there is a row.
+  const { style, id } = filled.verdict === 'unknown' ? {} : filled;
+
   return {
-    verdict:
-      filled.verdict === 'broken' && !isAboutExample(filled.message)
-        ? { ...verdict, withRows: filled.message }
-        : verdict,
+    verdict: {
+      ...verdict,
+      style: verdict.style ?? style,
+      id: verdict.id ?? id,
+      ...(isBroken ? { withRows: filled.message } : {}),
+    },
     changes,
   };
 }
@@ -386,6 +418,7 @@ export function isCertain(message: string, limited: boolean): boolean {
   return (
     !limited ||
     isEvalRefusal(message) ||
+    isUnknownColumn(message) ||
     / is not defined$|^Can't find variable: |^on[a-z]+=".* never runs: /.test(
       message,
     )

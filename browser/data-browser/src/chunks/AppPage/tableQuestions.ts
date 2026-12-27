@@ -71,7 +71,7 @@ export async function tableOfRow(
 
 /** The property that says from which entry of a catalog `app` was installed,
  *  if it was. */
-export async function catalogProperty(
+async function catalogProperty(
   store: Store,
   drive: string,
   app: string,

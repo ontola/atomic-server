@@ -325,9 +325,11 @@ it('says that no style for a class did anything', async () => {
   document.body.innerHTML = `${BARE}<div>Kaart</div><button>Meer</button>`;
 
   expect((await use()).at(-1)).toMatchObject({
-    style: expect.stringMatching(
-      /the classes "\.card", "\.row", but no element/,
-    ),
+    style: {
+      message: expect.stringMatching(
+        /the classes "\.card", "\.row", but no element/,
+      ),
+    },
   });
 });
 
@@ -354,7 +356,68 @@ it('says that an attribute className gives no class', async () => {
   document.querySelector('p')!.setAttribute('className', 'card');
 
   expect((await use()).at(-1)).toMatchObject({
-    style: expect.stringContaining('setAttribute("class", "…")'),
+    style: { message: expect.stringContaining('setAttribute("class", "…")') },
+  });
+});
+
+/** The rules of a board, all inside one class. */
+const BOARD = ['.board', '.square', '.square.dark', 'h1', '.side > p', '.moves']
+  .map(each => `.chess ${each} { color: red }`)
+  .join('\n');
+const CHESS =
+  '<h1>Schaken</h1><div class="board"><i class="square dark"></i></div><div class="side"><p>Wit</p><p class="moves"></p></div>';
+
+const styleOf = async (html: string) => {
+  document.body.innerHTML = html;
+
+  return ((await use()).at(-1) as { style?: { certain?: boolean } }).style;
+};
+
+it('names the class around everything that no element has', async () => {
+  expect(await styleOf(`<style>${BOARD}</style>${CHESS}`)).toEqual({
+    message: expect.stringMatching(
+      /^6 of the 6 style rules with a class need "\.chess" .*root\.className = 'atomic-ui chess'/,
+    ),
+    certain: true,
+  });
+  // Some of it does something.
+  expect(
+    await styleOf(
+      `<style>${BOARD} .moves { color: blue } @media (min-width: 9px) { .chess .board { color: blue } }</style>${CHESS}`,
+    ),
+  ).toMatchObject({ certain: false });
+});
+
+it('says nothing about rules for what is not there yet', async () => {
+  for (const css of [
+    // The class is there.
+    BOARD.replaceAll('.chess ', 'body '),
+    // States, and a dark look next to a light one.
+    `.board {} .square {} .side {} .square.selected {} .square.won {} .board.over .square {} .check:hover {} .toast {}`,
+    `${BOARD.replaceAll('.chess ', '')} ${BOARD.replaceAll('.chess ', '.night ')}`,
+    // Too few to tell.
+    '.chess .board {} .chess .side {} .chess .square {}',
+  ])
+    expect(await styleOf(`<style>${css}</style>${CHESS}`)).toBeUndefined();
+
+  // Another screen, that nothing on this one is a part of.
+  expect(
+    await styleOf(
+      `<style>${BOARD} .menu {}</style><h2 class="menu">Menu</h2><p>Kies</p>`,
+    ),
+  ).toBeUndefined();
+});
+
+it('gives the id that a person saw', async () => {
+  document.body.innerHTML = '<p>Soep</p><button>Meer</button>';
+
+  document.querySelector('button')!.onclick = () => {
+    document.querySelector('p')!.textContent = 'Soort: atomic:2PsvctAbC';
+  };
+
+  expect((await use()).at(-1)).toMatchObject({
+    // jsdom puts no line between the two.
+    id: expect.stringMatching(/^atomic:2PsvctAbC/),
   });
 });
 
